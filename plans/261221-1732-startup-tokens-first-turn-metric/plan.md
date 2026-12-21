@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "Startup-token measure: each Claude Code session's first-turn input tokens, per persona, as an Observe projection"
-status: draft
+status: done
 blockedBy: []
-base: 1c1650b6bddc460c871d32f00dfc5a5067c37527
 source:
   - plans/discussions/ds-43hlqp2ymv-startup-tokens-first-turn-metric/DISCUSSION.md
   - p-r6jn7tmawe
@@ -173,11 +172,11 @@ throw-away scripts over the run directories and `.fgos/observe/records/`:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 01 | [Head start record names its launch](phase-01-start-record-launch-ref.md) | - | packages/agent-start-context/contracts/start-request.v1.json, packages/agent-start-context/rust/src/**, packages/agent-start-context/rust/tests/**, apps/fgos/src/wiring/start_context.rs, apps/fgos/src/wiring/head_session/start.rs, docs/platform/agent-start-context/spec.md | 1 | draft |
-| 02 | [First-turn projection and matcher in Observe](phase-02-first-turn-projection.md) | - | packages/observe/rust/src/sources/claude_transcripts.rs, packages/observe/rust/src/sources/transcript_records.rs, packages/observe/rust/src/sources/first_turn.rs, packages/observe/rust/src/sources/mod.rs, packages/observe/rust/transcript-kinds.json, packages/observe/rust/tests/transcript_records_test.rs, packages/observe/rust/tests/fixtures/**, docs/platform/observe/spec.md | 1 | draft |
-| 03 | [Run-directory roots in the composition root](phase-03-run-roots-wiring.md) | 02 | apps/fgos/src/wiring/observe_query.rs, apps/fgos/src/wiring/metrics_sources.rs | 2 | draft |
-| 04 | [Definition, docs and changelog](phase-04-definition-and-docs.md) | 02 | core/coach/observe/definitions/startup-tokens.v1.query.json, packages/observe/rust/tests/coach_views.rs, core/skills/fgos-coach/references/views.md, .agents/skills/fgos-coach/references/views.md, plugins/fgOS/skills/fgos-coach/references/views.md, changelog.d/261221-1732-startup-tokens-first-turn.md | 2 | draft |
-| 05 | [Integration and closing gate](phase-05-integration.md) | 01, 03, 04 | plans/261221-1732-startup-tokens-first-turn-metric/reports/closing-report.md | 3 | draft |
+| 01 | [Head start record names its launch](phase-01-start-record-launch-ref.md) | - | packages/agent-start-context/contracts/start-request.v1.json, packages/agent-start-context/rust/src/**, packages/agent-start-context/rust/tests/**, apps/fgos/src/wiring/start_context.rs, apps/fgos/src/wiring/head_session/start.rs, docs/platform/agent-start-context/spec.md | 1 | done |
+| 02 | [First-turn projection and matcher in Observe](phase-02-first-turn-projection.md) | - | packages/observe/rust/src/sources/claude_transcripts.rs, packages/observe/rust/src/sources/transcript_records.rs, packages/observe/rust/src/sources/first_turn.rs, packages/observe/rust/src/sources/mod.rs, packages/observe/rust/transcript-kinds.json, packages/observe/rust/tests/transcript_records_test.rs, packages/observe/rust/tests/fixtures/**, docs/platform/observe/spec.md | 1 | done |
+| 03 | [Run-directory roots in the composition root](phase-03-run-roots-wiring.md) | 02 | apps/fgos/src/wiring/observe_query.rs, apps/fgos/src/wiring/metrics_sources.rs | 2 | done |
+| 04 | [Definition, docs and changelog](phase-04-definition-and-docs.md) | 02 | core/coach/observe/definitions/startup-tokens.v1.query.json, packages/observe/rust/tests/coach_views.rs, core/skills/fgos-coach/references/views.md, .agents/skills/fgos-coach/references/views.md, plugins/fgOS/skills/fgos-coach/references/views.md, changelog.d/261221-1732-startup-tokens-first-turn.md | 2 | done |
+| 05 | [Integration and closing gate](phase-05-integration.md) | 01, 03, 04 | plans/261221-1732-startup-tokens-first-turn-metric/reports/closing-report.md | 3 | done |
 
 Phases 01 and 02 run in parallel. They share only the ref name `start` and its id (the head key), which this plan
 fixes. Phases 03 and 04 run in parallel after 02: 03 needs the port, and 04 needs the kind and its measures. Phase 05

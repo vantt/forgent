@@ -1,7 +1,8 @@
 ---
 id: p-r6jn7tmawe
 title: Declare a startup-token metric kind with a writer that logs each agent session's first-turn input tokens by persona, agent CLI and source
-status: proposed
+status: done
+statusC: done
 area: agent-start-context
 workType: task
 goal: p-y7lompzyli
