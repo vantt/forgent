@@ -1,0 +1,1 @@
+- Fixed: `npm test` run in a head whose `.fgos` is read-only now reuses the checkout's fresh staged addon (as the other scripts do) and, when none is staged, ends with `git-addon-unavailable: ... Restage it from an unconfined session with node scripts/git-addon.mjs` instead of a bare `EROFS` on a `.tmp` path.
