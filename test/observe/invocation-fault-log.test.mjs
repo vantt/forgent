@@ -146,20 +146,20 @@ test('a fault from a linked worktree records into the main checkout, never into 
   assert.equal(records[0].cwd, fs.realpathSync(wt), 'the record must name where the bad call came from');
 });
 
-test('concurrent faults append whole lines, never a torn one', () => {
+test('faults that differ each append a whole line, never a torn one', () => {
   const cwd = tmpGitCwd();
   const runs = [
-    ['nosuchverb', '--one'],
-    ['nosuchverb', '--two'],
-    ['nosuchverb', '--three'],
+    ['nosuchverb-one'],
+    ['nosuchverb-two'],
+    ['nosuchverb-three'],
   ].map((args) => run(cwd, args));
 
   for (const r of runs) assert.equal(r.status, 4);
   const records = faultRecords(cwd); // parses every line — a torn line throws here
   assert.equal(records.length, 3);
   assert.deepEqual(
-    records.map((r) => r.argv[1]).sort(),
-    ['--one', '--three', '--two'],
+    records.map((r) => r.argv[0]).sort(),
+    ['nosuchverb-one', 'nosuchverb-three', 'nosuchverb-two'],
   );
 });
 

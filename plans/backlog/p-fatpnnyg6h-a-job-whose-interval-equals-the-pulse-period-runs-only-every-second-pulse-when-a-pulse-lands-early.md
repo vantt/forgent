@@ -10,7 +10,7 @@ createdBy: agent:claude-wzg5@fg-server
 
 # Why
 
-Measured in plan 261221-1511 phase 12 (reports/integration.md): over 30 pulses at a 60 s cadence the keep job (intervalSec 60) started 21 times; gaps between starts were 60 to 159 s, so detection-to-action lag reached 113 s (mean 61 s) against the 60 s the plan accepted (D2). scheduler pulse reads now once and next due = last start + interval, so a pulse that arrives even 1 s sooner than 60 s after the previous one finds the job not yet due and waits a whole further pulse. The OS timer (OnUnitActiveSec=60, AccuracySec=1s) jitters around 60 s, so this should happen on real machines too, at a rate to be measured.
+Measured in plan 261221-1511 phase 12 (reports/integration.md): over 30 pulses at a 60 s cadence the keep job (intervalSec 60) started 21 times; gaps between starts were 60 to 159 s, so detection-to-action lag reached 113 s (mean 61 s) against the 60 s the plan accepted. scheduler pulse reads now once and next due = last start + interval, so a pulse that arrives even 1 s sooner than 60 s after the previous one finds the job not yet due and waits a whole further pulse. The OS timer (OnUnitActiveSec=60, AccuracySec=1s) jitters around 60 s, so this should happen on real machines too, at a rate to be measured.
 
 # Done when
 
@@ -18,4 +18,4 @@ A job whose interval equals the pulse period starts at every pulse regardless of
 
 # Notes
 
-Owner area: scheduler (packages/scheduler/rust/src/pulse.rs next_due). Fix is inside the existing pulse rule, no new mechanism (RUL104). Found by plan 261221-1511 phase 12.
+Owner area: scheduler (packages/scheduler/rust/src/pulse.rs next_due). Fix is inside the existing pulse rule, no new mechanism RUL104 (better, not bigger). Found by plan 261221-1511 phase 12.

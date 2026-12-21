@@ -10,7 +10,7 @@ createdBy: agent:claude-wzg5@fg-server
 
 # Why
 
-Plan 261221-1732-startup-tokens-first-turn-metric (ds-43hlqp2ymv, step 1 of goal p-y7lompzyli) is on main and its definition answers on a worktree (17 sessions seen from a cage), but acceptance criterion 4 can only be proved on the activated release: the kind is embedded in the host binary, only the supervisor persona may run `metrics query` (lead and coach answer ask), and a head cage sees neither ~/.claude/projects nor the main checkout's run directories. Without this run the goal has no baseline to re-measure later steps against (ST-D5).
+Plan 261221-1732-startup-tokens-first-turn-metric (ds-43hlqp2ymv, step 1 of goal p-y7lompzyli) is on main and its definition answers on a worktree (17 sessions seen from a cage), but acceptance criterion 4 can only be proved on the activated release: the kind is embedded in the host binary, only the supervisor persona may run `metrics query` (lead and coach answer ask), and a head cage sees neither ~/.claude/projects nor the main checkout's run directories. Without this run the goal has no baseline to re-measure later steps against.
 
 # Done when
 
