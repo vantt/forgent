@@ -164,7 +164,9 @@ impl StoreLog {
 
     /// The stream as the store orders it, and this store's own origin id: empty while the clone has
     /// no store yet, as the store's own status reads it, so only other machines' entries are read.
-    fn read_stream(&self) -> Result<(fgos_event_store::read::ReadResult, String), Refusal> {
+    pub(super) fn read_stream(
+        &self,
+    ) -> Result<(fgos_event_store::read::ReadResult, String), Refusal> {
         let fault = |e: &dyn std::fmt::Debug| store_fault("event-store-read-failed", e);
         let origin = match std::fs::symlink_metadata(self.layout.store()) {
             Ok(_) => {

@@ -214,20 +214,24 @@ impl LogOpener for HostLogOpener {
 #[cfg(unix)]
 /// The receipt hook folds a checkpointed stream read, never the potentially stale question view.
 /// Its rebuildable checkpoint lives in machine state so reads leave project state untouched.
-pub(super) fn receipt_fold(dir: &Path) -> Option<fgos_questions::store::Fold> {
+pub(super) fn receipt_fold(dir: &Path) -> Option<(fgos_questions::store::Fold, bool)> {
     let log = super::identity_log::StoreLogDoor
         .open_store(dir, "questions-reader", STREAM)
         .ok()??;
     // The verbs refuse only deferred or missing history; a skipped mirror is read as they read it.
-    let (envelopes, _) = log.envelopes().ok()?;
-    let events: Vec<_> = envelopes
+    let (result, _) = log.read_stream().ok()?;
+    // Whether this read certified and saved a new checkpoint: the hook names it when the read was slow.
+    let checkpoint_written = result.checkpoint.written;
+    let events: Vec<_> = result
+        .sequence
         .into_iter()
+        .filter(|event| event.stream == STREAM)
         .map(|event| LoggedEvent {
             event_type: event.event_type,
             payload: event.payload,
         })
         .collect();
-    Some(fgos_questions::store::fold(&events))
+    Some((fgos_questions::store::fold(&events), checkpoint_written))
 }
 
 // ---------------------------------------------------------------------------------------------
