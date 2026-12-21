@@ -4,6 +4,7 @@ title: Clean the watcher/keeper boundary and detect resources that need cleaning
 status: proposed
 priority: P2
 area: supervision
+workType: task
 created: 2026-12-21
 createdBy: secretary:fgos-lqfl@fg-server2
 ---
