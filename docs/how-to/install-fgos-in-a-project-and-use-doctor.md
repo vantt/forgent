@@ -337,7 +337,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-121 rows, in the order the doctor runs them.
+119 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -379,9 +379,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `run-supervisor-config` | dispatch.gateKillGraceMs and dispatch.cancelWaitMs read through the config door (each at least 1000 ms) and the cancel wait is not shorter than the grace | none registered |
 | `mailbox-hook` | agent mailbox: whether this project opted in to the mailbox hook rows (mailbox.enabled), and when it did, the record verdict from fgos mailbox status | none registered |
 | `mailbox-claude-accept` | agent mailbox: whether the Claude Code user settings accept cross-session input (crossSessionInbound), which decides if mail wakes an idle Claude session; report only, fgOS never sets it | none registered |
-| `mailbox-sync-timer` | agent mailbox: when cross-machine mail is on, an OS timer runs the mailbox sync child every eventStore.sync.intervalSec, so mail is taken on a machine where no session runs a tool | `fgos doctor --fix --only mailbox-sync-timer` |
-| `account-probe-timer` | account health: when dispatch.probeAccount.intervalSec is set, an OS timer runs fgos dispatch probe-account --all --record --leg direct every that many seconds, so an exhausted or logged-out account is found between runs; off (0) by default | `fgos doctor --fix --only account-probe-timer` |
-| `watcher-timer` | project supervision: when watcher.enabled is true, an OS timer runs fgos watcher tick every watcher.activeIntervalSec and keeps a head it starts alive after the timer's run ends; off by default; a platform without a timer scheduler only warns | `fgos doctor --fix --only watcher-timer` |
+| `scheduler-timer` | project scheduler: when any job of the scheduler's table is enabled (presence always is), an OS timer runs fgos scheduler pulse every 60 s and keeps a head a job starts alive after the pulse ends; the one timer replaces the mailbox-sync, account-probe and watcher timers, and its fix removes this project's units of those three; a platform without a timer scheduler only warns | `fgos doctor --fix --only scheduler-timer` |
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
@@ -447,7 +445,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `identity-ssh-keygen` | ssh-keygen from OpenSSH 8.1 or later is installed: the Identity component signs and verifies through it (no crypto library of its own); no fix, install OpenSSH | none registered |
 | `identity-project-id` | this repository carries one project id in the tracked file .fgos/project.json, the same in every clone; absent only warns, and there is no fix: run `fgos identity project --init` once on one machine, commit, pull elsewhere | none registered |
 | `identity-shared-directory` | the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides | none registered |
-| `identity-claims-presence` | read-only pointer: this machine holds claims of plans or discussions but runs neither the mailbox-sync nor the watcher-tick timer, the two that publish its presence, so peers read it as never seen; warns, never fails, no fix (turn on watcher.enabled or mailbox.crossMachine.enabled) | none registered |
+| `identity-claims-presence` | read-only pointer: this machine holds claims of plans or discussions but runs no scheduler pulse timer, the one that publishes its presence through the presence job, so peers read it as never seen; warns, never fails, no fix (fgos doctor --fix installs the scheduler-timer) | none registered |
 | `models-served-by-cli` | read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure) | none registered |
 | `event-store-open-root` | Event Store open-root | none registered |
 | `event-store-machine-id` | Event Store machine-id | none registered |
