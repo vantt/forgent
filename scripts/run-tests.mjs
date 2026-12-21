@@ -109,6 +109,10 @@ const TEST_FILE_CPU_FILE = 'test-file-cpu.jsonl';
 const WRITE_WITNESS_FILE = 'write-witness.jsonl';
 const CASE_COUNT_FILE = 'case-counts.json';
 export const RUN_OWNER_MARKER = '.fgos-run-owner.json';
+// Windows PowerShell probes the execution policy by writing a `__PSScriptPolicyTest_<random>.ps1` (or `.psm1`) file
+// into the temp directory of the process that starts it, and keeps it. The per-file watchdog starts PowerShell on
+// Windows with the run's temp directory, so these files appear in the run root without any test leaving them.
+const POWERSHELL_POLICY_PROBE = /^__PSScriptPolicyTest_[0-9a-z.]+\.ps(?:m)?1$/i;
 export const RUNNER_OWN_FILES = Object.freeze([
   RUN_OWNER_MARKER, WATCHDOG_LIMITS_FILE, WATCHDOG_TIMEOUTS_FILE, WATCHDOG_MEMORY_FILE, GIT_SPAWN_SPY_FILE, TEST_FILE_CPU_FILE, WRITE_WITNESS_FILE, CASE_COUNT_FILE,
 ]);
@@ -665,7 +669,7 @@ export function leftoverTempPrefixes(root, readdir = fs.readdirSync) {
   let names = [];
   try { names = readdir(root); } catch { return counts; }
   for (const name of names) {
-    if (RUNNER_OWN_FILES.includes(name)) continue;
+    if (RUNNER_OWN_FILES.includes(name) || POWERSHELL_POLICY_PROBE.test(name)) continue;
     const prefix = name.replace(/[A-Za-z0-9_]{6}$/, '');
     counts[prefix] = (counts[prefix] || 0) + 1;
   }

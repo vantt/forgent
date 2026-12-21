@@ -209,20 +209,14 @@ test('fgos workflow start detached exits 0 on successful process spawn', () => {
     assert.equal(envelope.contract, 'fgos.v1');
     assert.equal(envelope.data.status, 'running');
 
-    // Wait until the detached child finishes advancing before cleanup
-    const deadline = Date.now() + 10000;
-    while (Date.now() < deadline) {
-      const statusRes = spawnFgos(['workflow', 'status', envelope.data.workflowRunId, '--dir', repoDir], {
-        cwd: repoDir,
-        encoding: 'utf8',
-        env: { ...process.env, XDG_STATE_HOME: stateDir },
-      });
-      if (statusRes.status === 0) {
-        const s = JSON.parse(statusRes.stdout).data?.status;
-        if (s !== 'running') break;
-      }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-    }
+    // The detached advance runs in the repository directory, so the directory cannot be removed (EPERM on Windows)
+    // until that process has exited. The start answer names it; wait for it to end, not for the case to settle.
+    const advancePid = envelope.data.detached?.pid;
+    assert.ok(Number.isInteger(advancePid), `the start answer names the detached advance: ${res.stdout}`);
+    const deadline = Date.now() + 30000;
+    const alive = () => { try { process.kill(advancePid, 0); return true; } catch (error) { return error.code === 'EPERM'; } };
+    while (alive() && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    assert.equal(alive(), false, 'the detached advance ended before its directory is removed');
   } finally {
     fs.rmSync(repoDir, { recursive: true, force: true });
     fs.rmSync(stateDir, { recursive: true, force: true });

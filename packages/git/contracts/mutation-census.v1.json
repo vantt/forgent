@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "87f33061aa8a544b88b15133d86df179ae4af0a3b7ad5bdaa4f1437978190ce5",
+  "payloadDigest": "e6f982a5af8f8f80d984f4b00e8cbad88fea32b7d911d3ddf8ad07f71f92a2c7",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -505,7 +505,7 @@
     "packages/distribution/rust/src/extract.rs": "101e822a4d17774deba3585f7afd3a6718f847e6e2a392c980fa3dfd85b843a6",
     "packages/distribution/rust/src/fetch.rs": "db6b587f0e46836a8de148423ad3cb59d36d04bb00fd1567b0fc8347274c1383",
     "packages/distribution/rust/src/fgctl_refresh.rs": "bc0090bcc4f4a98016e104b1a193d71c57bfd6ef4b69dc3cadb3cda8ead1a023",
-    "packages/distribution/rust/src/git_gate.rs": "dfd82f347393a24752ea1c297cce41934af1a423a1d8096643947f4aecd028cb",
+    "packages/distribution/rust/src/git_gate.rs": "6451cf20e142faccc5ceedd7a0884cc28567e8d8fc4a3464082aa5d9581b0bb7",
     "packages/distribution/rust/src/init.rs": "193217cd70193b31e3996e0e8deb88520458ece9c146bae150c0316a0089351d",
     "packages/distribution/rust/src/launcher.rs": "0daa3048e7d4d0fc5bd071c054726125ac06bc26408f2711025a1c704a221bc4",
     "packages/distribution/rust/src/launcher.sh": "9014030b32cb37ed6a012843f08b4766316c37f956a6781b20cb255e56258c35",
@@ -1811,7 +1811,7 @@
     "scripts/render-doctor-howto-tables.mjs": "242fc6e77cf5824e4d52cb003b19f67f35fb1cdc4f0f6d63cfb58090cf9a0456",
     "scripts/run-rust-dev-host.mjs": "4d69b89728e826b3c34ed950b3b1048398b1393774d5388245737f9399b5de5f",
     "scripts/run-test-canary.mjs": "ef25e2f8237ffefddbf707c68289c0fe00ee95bd10da6a51a80fd965b30c42ba",
-    "scripts/run-tests.mjs": "2b475f222a0e86351573cf4eb2b1964ed33f43461e14c90c74d85323a6e78f49",
+    "scripts/run-tests.mjs": "5797dd0d229ce728613d9cb8a0a2246c1986d404eded47e27ab935d83a9c2a8c",
     "scripts/stress-test-files.mjs": "1c9298587bae21b5971c2e1eba5effd3c2a0c85ba94372936fa5e0c1d70d4f4e",
     "scripts/test-proof-inventory.mjs": "20bca919379f0b912371b782c574435f93b6890a14bfe099a1d536164adb0b36",
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",

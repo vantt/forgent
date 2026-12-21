@@ -95,10 +95,12 @@ fn path_from_bytes(bytes: Vec<u8>) -> PathBuf {
 const STARTING_PROCESS_ATTEMPTS: u32 = 8;
 const STARTING_PROCESS_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// The marker `quiesce-scan` puts on a process whose argv is still empty: it was forked and has not yet run its
-/// program. Such a process shows its real argv within moments, so it is judged again; a process that stays unreadable
-/// for the whole wait still refuses.
-const STARTING_PROCESS_MARK: &str = "argv empty (still starting?)";
+/// What `quiesce-scan` says of a process whose command line could not be judged yet. A process whose argv is still
+/// empty was forked and has not yet run its program; one whose argv cannot be read at all is, on Windows, most often a
+/// process that is ending (its parameter block is already gone while its handle is still open, as a detached
+/// `fgos events sync` child's is just after it finishes). Both show their real argv or leave the table within
+/// moments, so the scan is judged again; a process that stays unreadable for the whole wait still refuses.
+const STARTING_PROCESS_MARKS: [&str; 2] = ["argv empty (still starting?)", "argv unreadable"];
 
 fn settle_starting_processes(
     attempts: u32,
@@ -108,7 +110,11 @@ fn settle_starting_processes(
     let mut last = scan();
     for _ in 1..attempts {
         match &last {
-            Err(error) if error.to_string().contains(STARTING_PROCESS_MARK) => {
+            Err(error)
+                if STARTING_PROCESS_MARKS
+                    .iter()
+                    .any(|mark| error.to_string().contains(mark)) =>
+            {
                 std::thread::sleep(pause);
                 last = scan();
             }
@@ -358,7 +364,7 @@ mod tests {
         let starting = || {
             refusal(
                 "git-predecessor-writer-live",
-                format!("pid 7 ({STARTING_PROCESS_MARK})"),
+                format!("pid 7 ({})", STARTING_PROCESS_MARKS[0]),
             )
         };
         let pause = std::time::Duration::ZERO;
@@ -376,6 +382,24 @@ mod tests {
         assert_eq!(
             calls, 3,
             "the scan is repeated only while the starting process remains"
+        );
+
+        let mut calls = 0;
+        let ending = settle_starting_processes(8, pause, || {
+            calls += 1;
+            if calls < 2 {
+                Err(refusal(
+                    "git-predecessor-writer-live",
+                    "process scan incomplete: 1 unreadable process(es) could be fgOS: pid 3076 argv unreadable (argv unreadable, cwd unreadable)",
+                ))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(ending.is_ok());
+        assert_eq!(
+            calls, 2,
+            "a process whose argv cannot be read is judged again, and is gone the second time"
         );
 
         let mut calls = 0;

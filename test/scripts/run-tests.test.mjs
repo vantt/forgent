@@ -979,6 +979,8 @@ test('leftoverTempPrefixes groups by prefix without the random suffix and tolera
   assert.deepEqual(leftoverTempPrefixes('/nope', () => ['fgos-cli-AAAAAA', 'fgos-cli-BBBBBB', 'hcQ1w2E3', RUN_OWNER_MARKER]), { 'fgos-cli-': 2, hc: 1 });
   assert.deepEqual(leftoverTempPrefixes('/nope', () => [...RUNNER_OWN_FILES]), {}, 'a run root holding only the runner\'s own files has no leftover');
   assert.deepEqual(leftoverTempPrefixes('/nope', () => [...RUNNER_OWN_FILES, 'rot-AbC123', 'srhXyZ789']), { 'rot-': 1, srh: 1 });
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => ['__PSScriptPolicyTest_9a8b7c6d.ps1', '__PSScriptPolicyTest_0f1e2d3c.psm1']), {}, 'the files Windows PowerShell writes to probe its execution policy are not a test\'s leftover');
+  assert.deepEqual(leftoverTempPrefixes('/nope', () => ['__PSScriptPolicyTest_9a8b7c6d.txt']), { '__PSScriptPolicyTest_9a8b7c6d.txt': 1 }, 'only the policy probe names are passed over');
   assert.deepEqual(leftoverTempPrefixes('/nope', () => { throw new Error('ENOENT'); }), {});
 });
 
