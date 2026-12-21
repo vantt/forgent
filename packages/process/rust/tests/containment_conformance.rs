@@ -177,12 +177,19 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    // The double fork is complete only once the escapee has been handed to
-    // launchd: until then its intermediate parent still links it to the tree
-    // and a tree walk can legitimately end it.
+    // The double fork is complete only once the shell that forked the escapee
+    // has itself been orphaned to launchd: until then the escapee still hangs
+    // under the leader and a tree walk can legitimately end it.
     #[cfg(target_os = "macos")]
     {
         let start = Instant::now();
+        let ppid_of = |pid: &str| {
+            let out = std::process::Command::new("ps")
+                .args(["-o", "ppid=", "-p", pid])
+                .output()
+                .expect("ps");
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        };
         loop {
             let out = std::process::Command::new("pgrep")
                 .args(["-f", &escape])
@@ -192,20 +199,17 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
                 .lines()
                 .map(str::to_string)
                 .collect();
-            let orphaned = !pids.is_empty()
+            let adopted = !pids.is_empty()
                 && pids.iter().all(|pid| {
-                    let ppid = std::process::Command::new("ps")
-                        .args(["-o", "ppid=", "-p", pid])
-                        .output()
-                        .expect("ps");
-                    String::from_utf8_lossy(&ppid.stdout).trim() == "1"
+                    let parent = ppid_of(pid);
+                    parent == "1" || ppid_of(&parent) == "1"
                 });
-            if orphaned {
+            if adopted {
                 break;
             }
             assert!(
                 start.elapsed() < Duration::from_secs(20),
-                "escapee never reached launchd"
+                "the escapee's forking shell never reached launchd (escapee pids {pids:?})"
             );
             std::thread::sleep(Duration::from_millis(20));
         }
