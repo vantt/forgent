@@ -2002,3 +2002,14 @@
   path: packages/choice/contracts/event-streams.v1.json
   evidence: []
   status: live
+- id: scheduler/job-table.v1
+  canonical: scheduler/job-table.v1
+  aliases:
+    - scheduler-job-table-v1
+  meaning: "The rows the scheduler pulses: name, argv, interval (seconds or a configuration key), optional switch key, and whether the job leaves processes running. Built-in rows ship in config-standard; a project adds its own, a clash with a built-in name is refused."
+  provider: scheduler
+  consumers:
+    - supervision
+  path: packages/scheduler/contracts/job-table.v1.json
+  evidence: []
+  status: live

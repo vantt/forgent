@@ -71,6 +71,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `resource-referee` | `resource-referee` | Applying ruleset data to facts about units and resource claims. | `docs/platform/resource-referee/spec.md` |
 | `run-supervisor` | `run-supervisor` | Rust supervisor process owning attempt lifecycle, deadlines, containment domain, and adopt door. | `docs/platform/run-supervisor/spec.md` |
 | `runner` | `execution-core`, `run-result`, `runner` | Single authority for how a Unit runs (mechanism, posture, gates) through run door. In agent-harness terms it is the execution engine around the agent CLI: the one door to run an agent unit, drive its attempt and settle its result.; Evidence and confidence boundary for assignment run results.; Top-level runner orchestration, paths, locks, rigor, and agent definitions. | `docs/platform/runner/spec.md` |
+| `scheduler` | `scheduler` | The one component that knows what is due when: it starts each due recurring job of the job table in its own process under its own lock, skips a job still running, records each run, and raises one event for each one-off entry that falls due. It runs no job's work and orders no job. | `docs/platform/scheduler/spec.md` |
 | `seat-binding` | `seat-binding` | Authority for which executor, invocation, model, effort, tier and account runs an agent seat. In agent-harness terms it is the model interface fgOS holds: which language model provider, model and account an agent calls; the model call itself stays inside the agent CLI. | `docs/platform/seat-binding/spec.md` |
 | `secrets` | `secrets` | Secrets vault and safe token management. | `docs/platform/secrets/spec.md` |
 | `semantic-search` | `semantic-search` | The one door to search by meaning: the only crate that links pkm and opens an index database. Each search space is declared once (id, owner, question, door, corpus, threshold, worker) and a query names exactly one space. | `docs/platform/semantic-search/spec.md` |
@@ -256,6 +257,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | cross-flow routing | `runner` | `docs/platform/runner/spec.md` |
 | park/halt behavior | `runner` | `docs/platform/runner/spec.md` |
 | invoking lifecycle verbs and dispatch surfaces | `runner` | `docs/platform/runner/spec.md` |
+| the job table and its merge of built-in and project rows | `scheduler` | `docs/platform/scheduler/spec.md` |
+| the pulse: which due job starts, which is skipped | `scheduler` | `docs/platform/scheduler/spec.md` |
+| run records and one-off due entries | `scheduler` | `docs/platform/scheduler/spec.md` |
 | seat ranking and tier ladder | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | account assignment policy | `seat-binding` | `docs/platform/seat-binding/spec.md` |
 | executor binding | `seat-binding` | `docs/platform/seat-binding/spec.md` |

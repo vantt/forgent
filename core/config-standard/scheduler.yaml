@@ -1,0 +1,32 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc The scheduler: the one pulse of a project that starts each due recurring job in its own process and raises one event for each one-off entry that falls due.
+scheduler:
+  # @fgos:doc Rows a project adds to the job table, each {name, argv, intervalSec or intervalKey, switchKey, leavesProcessesRunning}. A name that clashes with a built-in row is refused. Default: [].
+  jobs: []
+  # @fgos:doc The built-in job table. Each row names the existing switch and interval keys its job reads; a project does not edit it.
+  builtinJobs:
+    - name: presence
+      argv: [fgos, presence, heartbeat]
+      intervalSec: 60
+    - name: mailbox-sync
+      argv: [fgos, hook, mailbox-sync]
+      intervalKey: eventStore.sync.intervalSec
+      switchKey: mailbox.crossMachine.enabled
+    - name: account-probe
+      argv: [fgos, dispatch, probe-account]
+      intervalKey: dispatch.probeAccount.intervalSec
+    - name: detect
+      argv: [fgos, watcher, tick]
+      intervalKey: watcher.activeIntervalSec
+      switchKey: watcher.enabled
+      leavesProcessesRunning: true
+    - name: keep
+      argv: [fgos, keeper, run]
+      intervalKey: watcher.activeIntervalSec
+      switchKey: watcher.enabled
+      leavesProcessesRunning: true
+    - name: cleanup-digest
+      argv: [fgos, keeper, digest]
+      intervalSec: 86400
+      switchKey: watcher.enabled

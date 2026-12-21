@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:fgos:contract:scheduler-job-table:v1",
+  "title": "Scheduler job table",
+  "description": "The rows the scheduler pulses. Built-in rows are listed in core/config-standard/scheduler.yaml (scheduler.builtinJobs); a project adds its own under scheduler.jobs in .fgos/config.yaml. A name that clashes with a built-in row is refused by name. No project row is shipped.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["name", "argv"],
+    "additionalProperties": false,
+    "oneOf": [{ "required": ["intervalSec"] }, { "required": ["intervalKey"] }],
+    "properties": {
+      "name": { "type": "string", "minLength": 1, "description": "Unique in the table; names the job's lock and its run records." },
+      "argv": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "The command the scheduler starts, in its own process, one argv element each." },
+      "intervalSec": { "type": "integer", "minimum": 1, "description": "Seconds between starts." },
+      "intervalKey": { "type": "string", "description": "A configuration key that holds the seconds between starts." },
+      "switchKey": { "type": "string", "description": "A boolean configuration key; unset or false turns the job off. Absent: always on." },
+      "leavesProcessesRunning": { "type": "boolean", "default": false, "description": "The job may start processes that must outlive the pulse." }
+    }
+  }
+}

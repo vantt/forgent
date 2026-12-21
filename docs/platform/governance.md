@@ -591,6 +591,7 @@ strings do not get renamed in historical decisions. The generated
 | run-result<br>Run Result Evaluator | `docs/platform/runner/spec.md` | `docs/platform/runner/spec.md` |
 | run-supervisor<br>attempt-supervisor<br>supervisor-process | `docs/platform/run-supervisor/spec.md` | `docs/platform/run-supervisor/spec.md` |
 | runner<br>decision-kind:runner<br>runner-orchestration-paths<br>execution-runner-top | `docs/platform/runner/spec.md` | `docs/platform/runner/decisions/` |
+| scheduler<br>one pulse<br>job table<br>due entries | `docs/platform/scheduler/spec.md` | `docs/platform/scheduler/spec.md` |
 | seat-binding<br>agent-seat-ranking<br>seat-tier-ladder<br>agent model interface | `docs/platform/seat-binding/spec.md` | `docs/platform/seat-binding/spec.md` |
 | secrets<br>credentials-secrets-vault<br>secret-token-store | `docs/platform/secrets/spec.md` | `docs/platform/secrets/spec.md` |
 | semantic-search<br>search space<br>search-space<br>search spaces<br>pkm<br>pkm link<br>semantic index | `docs/platform/semantic-search/spec.md` | `docs/platform/semantic-search/spec.md` |

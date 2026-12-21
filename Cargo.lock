@@ -1067,6 +1067,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-scheduler"
+version = "0.2.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "fgos-seat-binding"
 version = "0.2.0"
 dependencies = [

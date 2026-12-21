@@ -1558,3 +1558,30 @@
     - judgments that need investigation or design
   spec: docs/platform/choice/spec.md
   status: live
+- id: scheduler
+  canonical: scheduler
+  aliases:
+    - one pulse
+    - job table
+    - due entries
+    - bộ lập lịch
+  meaning: "The one component that knows what is due when: it starts each due recurring job of the job table in its own process under its own lock, skips a job still running, records each run, and raises one event for each one-off entry that falls due. It runs no job's work and orders no job."
+  summary: Pulses the job table and raises due events; does no job's work.
+  hexagon: use-case
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/scheduler/
+    - core/config-standard/scheduler.yaml
+    - core/config-schema/scheduler.schema.yaml
+  owns:
+    - the job table and its merge of built-in and project rows
+    - "the pulse: which due job starts, which is skipped"
+    - run records and one-off due entries
+  mustNotOwn:
+    - any job's work (watcher detects, keeper keeps)
+    - the OS timer unit (managed-timer door)
+    - lock semantics (holder-lock)
+  spec: docs/platform/scheduler/spec.md
+  status: live
+  reason: The crate packages/scheduler/rust exists; verbs and adapters land in later phases of plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary.

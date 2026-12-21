@@ -1,0 +1,10 @@
+[package]
+name = "fgos-scheduler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# Pure use-case code: ports in, a report out. The OS timer, the processes, the locks and the event store are
+# adapters the composition root (`apps/fgos`) wires in; none of them is a dependency of this crate.
+[dependencies]
+serde_json = { workspace = true }
