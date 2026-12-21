@@ -192,8 +192,10 @@ fn a_closed_port_is_unreachable() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.local_addr().unwrap().port()
     };
+    // Windows reports a refused connection only after its own connect retries (about two seconds), so the
+    // call needs a bound above that to see the refusal instead of its own timeout; Linux refuses at once.
     assert_eq!(
-        clef(port, 1000).ask(&state(), &questions()).unwrap_err(),
+        clef(port, 5000).ask(&state(), &questions()).unwrap_err(),
         ModelError::Unreachable
     );
 }
