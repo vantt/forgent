@@ -37,3 +37,5 @@ The phase row's footprint in `plan.md`.
 ## Rollback
 
 Revert the phase commit; `wait_due` returns.
+
+- Verify (added from phase 07): one owning test that an event raised by a watcher detection (`claim-holder-stale`) and one raised by a keeper rule (`claim-taken-over`) each carry `ownerMachine`: the claim host when a claim names the subject, else the raising machine (`Queue::raise`, `packages/supervision/rust/src/queue.rs`); the title says why no existing test proves it.

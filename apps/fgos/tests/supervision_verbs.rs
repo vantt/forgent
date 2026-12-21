@@ -490,7 +490,7 @@ fn git_events(scene: &Scene, event_type: &str) -> usize {
 
 // No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
 // criterion 8). Which questions default (boundary, answered, cancelled, discovery) is owned by the questions crate's
-// `apply_due_defaults` tests; this proves the tick calls it once per full tick and that a key of 0 turns it off.
+// `apply_due_defaults` tests; this proves a keeper run (never a supervisor wake) calls it once per run and that a key of 0 turns it off.
 #[test]
 fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     let off = Scene::new(
@@ -516,6 +516,9 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 
+    // The supervisor wake tends nothing: only a keeper run applies the default.
+    on.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(question_state(&on, &due), "open");
     keep(&on);
     assert_eq!(question_state(&on, &due), "defaulted");
     keep(&on);

@@ -2331,24 +2331,18 @@ impl keeper::Logins for KeeperLogins {
     }
 }
 
-/// The keeper's rules over live heads, after its wake: sleep the idle ones, rotate those on an old release
-/// (never one just put to sleep), keep each live head's account login fresh, nudge idle heads with unread mail,
-/// and raise `lead-turn-ended` for live leads whose turn ended with unfinished phases left. None blocks the wake.
-fn tend_heads(
+/// The keeper's release rule: rotates each live head on an old release, never one just put to sleep.
+fn rule_release_rotations(
     root: &Path,
-    records: &[keeper::Input],
-    plans: &[Plan],
+    heads: &BTreeSet<String>,
+    slept: &BTreeSet<String>,
+    sleepers: &KeeperSleepers,
     queue: &Queue,
-) -> Vec<RaisedEvent> {
-    let sleepers = KeeperSleepers {
-        root: root.to_path_buf(),
-    };
-    let slept = sleep_idle_heads(root, records, &sleepers);
-    let heads = running_heads(root, records);
+) {
     for (order, result) in keeper::run_release_rotations(
-        &heads,
-        &slept,
-        &sleepers,
+        heads,
+        slept,
+        sleepers,
         &KeeperReleases {
             root: root.to_path_buf(),
         },
@@ -2357,8 +2351,12 @@ fn tend_heads(
             raise_tending_failure(queue, "release-rotation", &order.role, &code);
         }
     }
+}
+
+/// The keeper's login rule: keeps each live head's account login fresh.
+fn rule_login_refresh(root: &Path, heads: &BTreeSet<String>, queue: &Queue) {
     for (account, result) in keeper::refresh_logins(
-        &heads,
+        heads,
         &KeeperLogins {
             root: root.to_path_buf(),
             leases: RefCell::new(BTreeMap::new()),
@@ -2368,8 +2366,6 @@ fn tend_heads(
             raise_tending_failure(queue, "login-refresh", &account, &code);
         }
     }
-    nudge_idle_heads(root, &heads, queue);
-    raise_ended_leads(root, plans, &slept, queue)
 }
 
 fn is_lead_role(role: &str) -> bool {
@@ -2407,22 +2403,16 @@ fn lead_pane_activity(root: &Path, role: &str) -> wake::Activity {
 /// Raises `lead-turn-ended` once per idle period for each live lead (`head:lead-` or `lead:`) of a
 /// running plan on this machine whose pane is idle, with no running request ticket and unfinished
 /// phases left. Never reads a pane for a non-lead head.
-fn raise_ended_leads(
-    root: &Path,
-    plans: &[Plan],
-    slept: &BTreeSet<String>,
-    queue: &Queue,
-) -> Vec<RaisedEvent> {
+fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queue: &Queue) {
     let Ok(machine) = machine_id() else {
-        return Vec::new();
+        return;
     };
     let Some(project) = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     }) else {
-        return Vec::new();
+        return;
     };
     let mut seen_roles = BTreeSet::new();
-    let mut raised = Vec::new();
     for plan in plans {
         if plan.status != "running"
             || matches!(
@@ -2461,14 +2451,9 @@ fn raise_ended_leads(
         let Some(since) = idle_since else {
             continue;
         };
-        let event = decision.into_event(role, &iso_of(since));
-        if let Ok(answers) = queue.raise(vec![event.clone()]) {
-            if answers.first() == Some(&Raised::New) {
-                raised.push(event);
-            }
-        }
+        // A failed raise is tried again by the next run: the event id names the idle period.
+        let _ = queue.raise(vec![decision.into_event(role, &iso_of(since))]);
     }
-    raised
 }
 
 /// Seconds an idle head's mail must wait, and a nudge must stay unanswered, before the next step:
@@ -3621,14 +3606,6 @@ fn run_wake(
             &wake_settings(root),
             wake::Trigger { trigger, subject },
         );
-        let _ = tend_heads(
-            root,
-            &snapshot.read.borrow(),
-            &snapshot.plans.borrow(),
-            &queue,
-        );
-        tend_disk(root, &queue);
-        tend_question_defaults(root, &queue);
         outcome
     })
 }
@@ -5398,7 +5375,10 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     Ok(report)
 }
 
-/// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
+/// The keeper's tending rules, in order, each independent of the others: sleep idle heads, release rotations, login
+/// refresh, idle-mail nudge, lead-turn-ended, close dead-runner tickets, question defaults, disk sweep. A rule that
+/// fails raises its one keeper event and the next rule still runs. The head rules read the keeper's records; an
+/// unreadable snapshot skips them and nothing else. Every keeper run applies all of them: the supervisor wake tends nothing.
 fn tend_on_keep(root: &Path, queue: &Queue) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
@@ -5412,16 +5392,20 @@ fn tend_on_keep(root: &Path, queue: &Queue) {
         plans: RefCell::new(Vec::new()),
     };
     if keeper::Snapshot::read(&snapshot).is_ok() {
-        tend_heads(
-            root,
-            &snapshot.read.borrow(),
-            &snapshot.plans.borrow(),
-            queue,
-        );
+        let records = snapshot.read.borrow();
+        let sleepers = KeeperSleepers {
+            root: root.to_path_buf(),
+        };
+        let slept = sleep_idle_heads(root, &records, &sleepers);
+        let heads = running_heads(root, &records);
+        rule_release_rotations(root, &heads, &slept, &sleepers, queue);
+        rule_login_refresh(root, &heads, queue);
+        nudge_idle_heads(root, &heads, queue);
+        raise_ended_leads(root, &snapshot.plans.borrow(), &slept, queue);
     }
     tend_tickets(root, queue);
-    tend_disk(root, queue);
     tend_question_defaults(root, queue);
+    tend_disk(root, queue);
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {

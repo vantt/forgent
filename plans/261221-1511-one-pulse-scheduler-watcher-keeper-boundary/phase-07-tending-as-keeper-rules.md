@@ -35,3 +35,17 @@ The phase row's footprint in `plan.md`.
 ## Rollback
 
 Revert the phase commit.
+
+## Landing notes (2026-12-21)
+
+- Delivered: `tend_on_keep` now runs the rules as separate steps in the phase order (sleep, release, login, idle-mail nudge,
+  lead-turn-ended, tickets, question defaults, disk); `tend_heads` and the tending calls in `run_wake` are deleted
+  (`tend_on_tick` and `tick_needs_tending` were already gone with phase 06). Each rule still raises its own failure event
+  and the next rule runs; the existing sweep, ticket and keeper-run tests own that.
+- Not moved: the idle-nudge step-3 raise and the `lead-turn-ended` raise stay in their keeper rules, not on the detect side.
+  They read the same nudge history and slept set as the actions, and the watcher ports (outside this footprint) have no pane
+  or mailbox read. Moving them needs a watcher port: open as a follow-up if the owner wants detection-only purity.
+- Test: `a_keeper_run_defaults_a_due_question_once...` now also asserts a supervisor wake leaves a due question open.
+  The ownerMachine test moved to phase 08 by the owner's order (see its Verify).
+- The presence follow-up row p-yp2g5xvejt (verb `fgos presence heartbeat`, remove the `mailbox_sync.rs` call) is not in this
+  footprint; left as is.

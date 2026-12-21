@@ -1,0 +1,1 @@
+- Changed: `fgos supervisor wake` no longer tends heads, the disk sweep or question defaults; every `fgos keeper run` applies those rules, in one fixed order (sleep idle heads, release rotations, login refresh, idle-mail nudge, lead-turn-ended, dead-runner tickets, question defaults, disk sweep).
