@@ -191,7 +191,7 @@ pub trait Notifier {
 /// The removal door as the cleanup rules see it. An `Err` is the door keeping the item (undelivered, dirty, in use):
 /// not a failure of the rule.
 pub trait Cleanup {
-    fn remove_worktree(&self, path: &str) -> Result<(), String>;
+    fn free_worktree(&self, path: &str) -> Result<(), String>;
     fn delete_branch(&self, name: &str) -> Result<(), String>;
 }
 
@@ -383,7 +383,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
 /// report-only kinds are never acted on here; the daily digest reads them.
 fn clean_up(ports: &Ports, event: &RaisedEvent, r: &mut Report) {
     let removed = match event.kind.as_str() {
-        WORKTREE_DELIVERED_KIND => ports.cleanup.remove_worktree(&event.subject),
+        WORKTREE_DELIVERED_KIND => ports.cleanup.free_worktree(&event.subject),
         BRANCH_MERGED_KIND => ports.cleanup.delete_branch(&event.subject),
         _ => return,
     };

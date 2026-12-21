@@ -39,7 +39,7 @@ impl HostCleanup {
 }
 
 impl keep::Cleanup for HostCleanup {
-    fn remove_worktree(&self, path: &str) -> Result<(), String> {
+    fn free_worktree(&self, path: &str) -> Result<(), String> {
         let trunk = self.trunk()?;
         run_worktree_words(
             &self.main,

@@ -1263,7 +1263,7 @@ mod event_rules {
     }
 
     impl Cleanup for World {
-        fn remove_worktree(&self, path: &str) -> Result<(), String> {
+        fn free_worktree(&self, path: &str) -> Result<(), String> {
             if *self.door_keeps.borrow() {
                 return Err("worktree-undelivered".into());
             }
