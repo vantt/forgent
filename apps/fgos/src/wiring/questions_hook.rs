@@ -1,8 +1,9 @@
 //! `fgos hook questions [--cli <claude|codex>] --event <user-prompt-submit|stop|post-tool-use>`: the receipt hook,
 //! served natively before the composition root (the route table's `native_subcommands` of `hook`).
 //!
-//! It tells a session that the owner answered its question. On its receipt events it writes no project state (it
-//! may initialize machine Git state and cache a stream checkpoint): it reads the questions crate's stream fold and,
+//! It tells a session that the owner answered its question. On its receipt events it writes no project state
+//! except one best-effort, deduplicated friction row (through the friction door, at most one per cause per 10
+//! minutes) when its Event Store read is slower than 1 s or misses the deadline: it reads the questions crate's stream fold and,
 //! on a stop, the session's transcript. Outside a repository or when the stream cannot be read it can read the bounded per-machine view
 //! `.fgos/cache/questions.json`. A question belongs to
 //! this session when the asker is this session or holds one of the `head:` roles of this session, which covers a
@@ -26,10 +27,14 @@ use fgos_mailbox::hook::{Adapter, HookEvent};
 use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::store::LogOpener;
 use fgos_questions::usecase::{Questions, VIEW_FILE};
+use fgos_observe::friction::{record_unless_recent, FrictionInput};
+use fgos_observe::record::types::SubjectRef;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 const MAX_STDIN: u64 = 4 * 1024 * 1024;
 const MAX_VIEW: u64 = 4 * 1024 * 1024;
@@ -228,19 +233,126 @@ fn view_path(claude_project_dir: Option<&std::ffi::OsStr>, cwd: &Path) -> PathBu
         .join(VIEW_FILE)
 }
 
-/// Read the authoritative fold whenever a repository is available. No cache watermark describes the
-/// stream's causal contents, so even a newer local view cannot certify it contains a remote answer.
-/// Outside a repository or on any stream-read failure, retain the bounded, possibly stale view fallback.
-fn receipt_view(path: &Path) -> Option<Value> {
-    let stream = || {
-        let project = path.parent()?.parent()?.parent()?;
-        // Disk-only discovery avoids initializing machine Git state outside a repository.
-        fgos_git::GitDriver::topology_at(project).ok()??;
-        let folded = super::questions::receipt_fold(project)?;
-        Some(serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }))
+/// The whole stream read (repository check, store open, fold) is given this long; past it the cached view serves.
+const STREAM_DEADLINE: Duration = Duration::from_secs(2);
+/// The most the friction record may wait on its own thread.
+const FRICTION_WAIT: Duration = Duration::from_millis(500);
+/// The hook's overall budget: the stream deadline plus the friction wait.
+const HOOK_BUDGET: Duration = Duration::from_millis(2_500);
+/// A stream read slower than this leaves one friction row.
+const SLOW_READ: Duration = Duration::from_secs(1);
+/// The same cause from this hook leaves one friction inside this window.
+const FRICTION_WINDOW: Duration = Duration::from_secs(10 * 60);
+
+/// What the stream read did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// The read finished; the flag says it certified and saved a new checkpoint.
+    Read { checkpoint_written: bool },
+    /// The read gave no stream (not a repository, a store fault, or a worker that died).
+    NoStream,
+    /// The read did not finish within the deadline.
+    TimedOut,
+}
+
+/// A stream reader: the project directory in, the view and whether a checkpoint was written out.
+type Reader = fn(&Path) -> Option<(Value, bool)>;
+
+/// The production reader: the authoritative fold of the stream.
+fn read_stream(project: &Path) -> Option<(Value, bool)> {
+    // Disk-only discovery avoids initializing machine Git state outside a repository.
+    fgos_git::GitDriver::topology_at(project).ok()??;
+    let (folded, written) = super::questions::receipt_fold(project)?;
+    Some((
+        serde_json::json!({ "v": 1, "questions": folded.questions().collect::<Vec<_>>() }),
+        written,
+    ))
+}
+
+/// Read the authoritative fold whenever a repository is available, on a worker thread under `deadline`. No cache
+/// watermark describes the stream's causal contents, so even a newer local view cannot certify it contains a
+/// remote answer. Outside a repository, on a stream-read failure, a dead worker or past the deadline, retain the
+/// bounded, possibly stale view fallback. A worker past the deadline is not joined: the process ends first, and
+/// its checkpoint write is atomic.
+fn receipt_view(path: &Path, deadline: Duration, reader: Reader) -> (Option<Value>, Outcome) {
+    let project = path
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .map(Path::to_path_buf);
+    let (view, outcome) = match project {
+        None => (None, Outcome::NoStream),
+        Some(project) => {
+            let (tx, rx) = mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(reader(&project));
+            });
+            match rx.recv_timeout(deadline) {
+                Ok(Some((view, checkpoint_written))) => {
+                    (Some(view), Outcome::Read { checkpoint_written })
+                }
+                Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => (None, Outcome::NoStream),
+                Err(mpsc::RecvTimeoutError::Timeout) => (None, Outcome::TimedOut),
+            }
+        }
     };
-    stream()
-        .or_else(|| read_head(path, MAX_VIEW).and_then(|bytes| serde_json::from_slice(&bytes).ok()))
+    let view = view
+        .or_else(|| read_head(path, MAX_VIEW).and_then(|bytes| serde_json::from_slice(&bytes).ok()));
+    (view, outcome)
+}
+
+/// The friction row, if any, for a stream read of this outcome and time: none for a read that was fast and did
+/// not time out.
+fn friction_for(
+    outcome: Outcome,
+    elapsed: Duration,
+    session: Option<&str>,
+) -> Option<FrictionInput> {
+    let (class, cause) = match outcome {
+        Outcome::TimedOut => ("questions-hook-timed-out", "the stream read timed out"),
+        _ if elapsed <= SLOW_READ => return None,
+        Outcome::Read {
+            checkpoint_written: true,
+        } => (
+            "questions-hook-checkpoint-written",
+            "the stream read was slow and wrote a new checkpoint",
+        ),
+        _ => ("questions-hook-slow-read", "the stream read was slow"),
+    };
+    let subject = match session {
+        Some(id) => SubjectRef {
+            kind: "session".to_owned(),
+            id: id.to_owned(),
+        },
+        None => SubjectRef {
+            kind: "run".to_owned(),
+            id: "questions-hook".to_owned(),
+        },
+    };
+    Some(FrictionInput {
+        subject,
+        kind: Some("instability".to_owned()),
+        refs: Vec::new(),
+        layer: "state".to_owned(),
+        error_class: class.to_owned(),
+        disposition: "advisory".to_owned(),
+        detail: format!("{cause}: {} ms", elapsed.as_millis()),
+        producer: "questions-hook".to_owned(),
+        attempts: None,
+        doc_type: None,
+    })
+}
+
+/// Records the friction on its own thread (the friction door scans its whole store), waiting at most
+/// `FRICTION_WAIT` and never past the hook's budget; a record that does not finish is dropped. Fail-safe.
+fn record_friction(project: &Path, input: FrictionInput, started: Instant) {
+    let wait = FRICTION_WAIT.min(HOOK_BUDGET.saturating_sub(started.elapsed()));
+    let root = project.to_path_buf();
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(record_unless_recent(&root, input, FRICTION_WINDOW));
+    });
+    let _ = rx.recv_timeout(wait);
 }
 
 /// The caller of this hook call: for Codex the thread its payload names, else this process as Identity knows it.
@@ -374,8 +486,20 @@ fn run(args: &[OsString]) {
         }
         return;
     }
-    let Some(view) = receipt_view(&view_path(project_dir.as_deref(), &cwd)).filter(has_answered)
-    else {
+    let started = Instant::now();
+    let (view, outcome) = receipt_view(
+        &view_path(project_dir.as_deref(), &cwd),
+        STREAM_DEADLINE,
+        read_stream,
+    );
+    let elapsed = started.elapsed();
+    if elapsed > SLOW_READ || outcome == Outcome::TimedOut {
+        let session = fgos_identity::resolve::resolve_current().id.to_string();
+        if let Some(input) = friction_for(outcome, elapsed, Some(&session)) {
+            record_friction(project_root(project_dir.as_deref(), &cwd), input, started);
+        }
+    }
+    let Some(view) = view.filter(has_answered) else {
         return;
     };
     // A stop's payload: the CLI adapter's facts (first stop, the session it names) and the transcript's path.
@@ -427,6 +551,74 @@ fn run(args: &[OsString]) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn sleeping(_: &Path) -> Option<(Value, bool)> {
+        std::thread::sleep(Duration::from_secs(3));
+        None
+    }
+
+    fn scratch_view(tag: &str, cached: Option<&Value>) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("fgos-qhook-{tag}-{}", std::process::id()));
+        let cache = root.join(".fgos").join("cache");
+        std::fs::create_dir_all(&cache).unwrap();
+        let path = cache.join(VIEW_FILE);
+        if let Some(view) = cached {
+            std::fs::write(&path, view.to_string()).unwrap();
+        }
+        path
+    }
+
+    #[test]
+    fn a_stalled_stream_read_returns_within_the_deadline_with_the_cached_view_or_nothing() {
+        let cached = json!({ "v": 1, "questions": [] });
+        let with = scratch_view("with", Some(&cached));
+        let started = Instant::now();
+        let (view, outcome) = receipt_view(&with, Duration::from_millis(100), sleeping);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!((view, outcome), (Some(cached), Outcome::TimedOut));
+        let without = scratch_view("without", None);
+        let (view, outcome) = receipt_view(&without, Duration::from_millis(100), sleeping);
+        assert_eq!((view, outcome), (None, Outcome::TimedOut));
+    }
+
+    #[test]
+    fn a_dead_worker_counts_as_no_stream_and_a_finished_read_is_the_view() {
+        let path = scratch_view("dead", None);
+        let (view, outcome) = receipt_view(&path, STREAM_DEADLINE, |_| panic!("worker dies"));
+        assert_eq!((view, outcome), (None, Outcome::NoStream));
+        let (view, outcome) =
+            receipt_view(&path, STREAM_DEADLINE, |_| Some((json!({ "v": 1 }), true)));
+        assert_eq!(
+            (view, outcome),
+            (
+                Some(json!({ "v": 1 })),
+                Outcome::Read {
+                    checkpoint_written: true
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn a_slow_or_timed_out_read_names_its_cause_in_a_valid_friction_and_a_fast_read_records_none() {
+        let slow = SLOW_READ + Duration::from_millis(1);
+        let read = |checkpoint_written| Outcome::Read { checkpoint_written };
+        let cases = [
+            (Outcome::TimedOut, STREAM_DEADLINE, "questions-hook-timed-out"),
+            (read(true), slow, "questions-hook-checkpoint-written"),
+            (read(false), slow, "questions-hook-slow-read"),
+            (Outcome::NoStream, slow, "questions-hook-slow-read"),
+        ];
+        for (outcome, elapsed, class) in cases {
+            for session in [Some("s-1"), None] {
+                let input = friction_for(outcome, elapsed, session).unwrap();
+                assert_eq!(input.error_class, class);
+                fgos_observe::friction::validate_record_input(&input).unwrap();
+            }
+        }
+        assert!(friction_for(read(true), SLOW_READ, Some("s-1")).is_none());
+        assert!(friction_for(Outcome::NoStream, Duration::ZERO, None).is_none());
+    }
 
     fn question(id: &str, state: &str, session: &str, roles: &[&str]) -> Value {
         json!({
