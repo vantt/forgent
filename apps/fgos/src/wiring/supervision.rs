@@ -22,7 +22,6 @@ use fgos_host_runtime::{
 use fgos_land::land::LandCommand;
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
-use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
@@ -3570,7 +3569,7 @@ impl keep::Wake for WakeInProcess {
             wake::stop_stuck(
                 ports,
                 wake::Trigger {
-                    trigger: watcher::STUCK_KIND,
+                    trigger: fgos_supervision::queue::STUCK_KIND,
                     subject,
                 },
             )
@@ -5154,12 +5153,12 @@ impl watcher::ClaimWatch for HostClaimWatch {
         fgos_identity::machine::read(&Self::state()).map_err(|e| format!("machine id: {e}"))
     }
 
-    fn claims(&self) -> Result<Vec<watcher::HeldClaim>, String> {
+    fn claims(&self) -> Result<Vec<portfolio::HeldClaim>, String> {
         Ok(
             portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&self.root))?
                 .into_iter()
                 .filter_map(|(address, facts)| {
-                    Some(watcher::HeldClaim {
+                    Some(portfolio::HeldClaim {
                         address,
                         holder: facts.holder?,
                         host: facts.host?,
@@ -5192,14 +5191,14 @@ impl watcher::ClaimWatch for HostClaimWatch {
 }
 
 impl keep::Claims for HostClaimWatch {
-    fn held(&self, address: &str) -> Result<Option<watcher::HeldClaim>, String> {
+    fn held(&self, address: &str) -> Result<Option<portfolio::HeldClaim>, String> {
         let me = watcher::ClaimWatch::machine(self)?;
         Ok(watcher::ClaimWatch::claims(self)?
             .into_iter()
             .find(|claim| claim.address == address && claim.host != me))
     }
 
-    fn take_over(&self, claim: &watcher::HeldClaim, reason: &str) -> Result<bool, String> {
+    fn take_over(&self, claim: &portfolio::HeldClaim, reason: &str) -> Result<bool, String> {
         let record = DoorRecord::resolved(&self.main())?;
         let call = super::portfolio::DoorCall {
             sub: "claim".to_owned(),
@@ -5262,6 +5261,51 @@ fn run_tick(
         },
     };
     Ok(watcher::tick(&ports, &watcher_settings(root)))
+}
+
+// The mailbox notifier: tells a human-facing mailbox that an event was raised, through the host's own
+// `mailbox send` verb.
+/// The one-line mailbox body for `event`.
+fn notice(event: &RaisedEvent) -> String {
+    format!(
+        "{} {}: {}; next: {}",
+        event.kind, event.subject, event.reason, event.next_command
+    )
+}
+
+/// Runs `<host> mailbox send --to <notify_to> -- "<message>"`. A `None` recipient is `Unavailable`.
+struct MailboxNotifier {
+    host: String,
+    notify_to: Option<String>,
+}
+
+impl MailboxNotifier {
+    fn new(host: impl Into<String>, notify_to: Option<String>) -> Self {
+        Self {
+            host: host.into(),
+            notify_to,
+        }
+    }
+}
+
+impl keep::Notifier for MailboxNotifier {
+    fn notify(&self, event: &RaisedEvent) -> keep::NotifyOutcome {
+        let Some(to) = self.notify_to.as_deref().filter(|t| !t.is_empty()) else {
+            return keep::NotifyOutcome::Unavailable;
+        };
+        let output = std::process::Command::new(&self.host)
+            .args(["mailbox", "send", "--to", to, "--"])
+            .arg(notice(event))
+            .output();
+        match output {
+            Ok(out) if out.status.success() => keep::NotifyOutcome::Sent,
+            Ok(out) => {
+                keep::NotifyOutcome::Refused(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => keep::NotifyOutcome::Unavailable,
+            Err(e) => keep::NotifyOutcome::Refused(e.to_string()),
+        }
+    }
 }
 
 /// What the keeper remembers between runs, in `.fgos/runtime/keeper/rules.json`.

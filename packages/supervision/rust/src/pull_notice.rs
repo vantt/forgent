@@ -37,7 +37,7 @@ impl Notice {
     /// true on a later wake is the same event and the queue does not raise it twice.
     pub fn event(&self, ts: &str) -> RaisedEvent {
         RaisedEvent {
-            id: crate::watcher::event_id(OWNER_NOTICE, &self.subject, &self.key),
+            id: crate::queue::event_id(OWNER_NOTICE, &self.subject, &self.key),
             kind: OWNER_NOTICE.to_owned(),
             subject: self.subject.clone(),
             ts: ts.to_owned(),
@@ -51,7 +51,7 @@ impl Notice {
 pub fn jump_event(item: &str, key: &str, reason: &str, ts: &str) -> RaisedEvent {
     let subject = format!("work:{item}");
     RaisedEvent {
-        id: crate::watcher::event_id(PULL_JUMP, &subject, key),
+        id: crate::queue::event_id(PULL_JUMP, &subject, key),
         kind: PULL_JUMP.to_owned(),
         subject,
         ts: ts.to_owned(),

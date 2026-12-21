@@ -514,9 +514,6 @@
     - path: packages/supervision/rust/src/watcher.rs
       reason: polls filesystem and store state on a timer for supervision wake events
       hexagon: infra
-    - path: packages/supervision/rust/src/notify.rs
-      reason: delivers notifications and wake messages across external session channels
-      hexagon: infra
     - path: packages/supervision/rust/src/queue.rs
       reason: supervision event queue rules and deduplication invariants
       hexagon: domain

@@ -285,7 +285,7 @@ impl Raise for Queue {
             self,
             vec![RaisedEvent {
                 // Keep domain IDs containing ':' distinct even when their logical display keys match.
-                id: crate::watcher::event_id(
+                id: crate::queue::event_id(
                     "keeper",
                     &serde_json::to_string(&(&decision.item, &decision.step))
                         .map_err(|e| e.to_string())?,

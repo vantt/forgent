@@ -1,10 +1,11 @@
 //! The watcher tick over fake ports: one behaviour per test.
 use fgos_supervision::{
-    queue::{QueueError, Raised, RaisedEvent},
+    portfolio::HeldClaim,
+    queue::{event_id, QueueError, Raised, RaisedEvent},
     watcher::{
-        event_id, tick, ClaimWatch, Clock, DeadHeadSocket, Definitions, EventSink, Fetch,
-        HeldClaim, Mode, Outcome, Portfolio, Ports, QuestionsView, Row, Settings, Span, Standing,
-        State, Telemetry, TickLock, TickState,
+        tick, ClaimWatch, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode, Outcome,
+        Portfolio, Ports, QuestionsView, Row, Settings, Span, Standing, State, Telemetry, TickLock,
+        TickState,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};

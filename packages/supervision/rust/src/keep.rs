@@ -4,10 +4,9 @@
 //! supervisor. Every rule acts only through a door that already exists, and a rule that fails raises one event
 //! and lets the next rule run. The watcher (`crate::watcher`) only detects; it knows none of this.
 use crate::{
-    notify::{Notifier, NotifyOutcome},
-    queue::RaisedEvent,
+    portfolio::HeldClaim,
+    queue::{event_id, RaisedEvent, CLAIM_HOLDER_STALE_KIND, STUCK_KIND},
     wake::Drain,
-    watcher::{event_id, HeldClaim, CLAIM_HOLDER_STALE_KIND, STUCK_KIND},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -169,6 +168,19 @@ pub trait Ledger {
     /// `Err` means missing or unreadable: the run starts from an empty state.
     fn load(&self) -> Result<State, String>;
     fn save(&self, state: &State) -> Result<(), String>;
+}
+
+/// What one notification did. A refusal or a missing host never aborts a run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NotifyOutcome {
+    Sent,
+    Refused(String),
+    Unavailable,
+}
+
+/// Tells a human-facing mailbox that an event was raised; `crate::notify::MailboxNotifier` is the real one.
+pub trait Notifier {
+    fn notify(&self, event: &RaisedEvent) -> NotifyOutcome;
 }
 
 /// The claim door as the take-over rule sees it.
@@ -357,7 +369,7 @@ fn take_claim_over(ports: &Ports, event: &RaisedEvent, r: &mut Report) {
     let handled = |r: &mut Report| {
         if let Err(e) = ports
             .events
-            .mark_handled(&[event.id.clone()], "keeper-claim")
+            .mark_handled(std::slice::from_ref(&event.id), "keeper-claim")
         {
             r.count("claim-take-over", address, e);
         }

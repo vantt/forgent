@@ -2,8 +2,10 @@
 //! detection definitions and records each raised event once, by stable id. It acts on none of them: waking the
 //! supervisor, starting a review, notifying, stopping a stuck head and taking a claim over are the keeper's rules
 //! (`crate::keep`), which read the events this tick raised.
-use crate::queue::{Queue, QueueError, Raised, RaisedEvent};
-use sha2::{Digest, Sha256};
+use crate::{
+    portfolio::HeldClaim,
+    queue::{event_id, Queue, QueueError, Raised, RaisedEvent, CLAIM_HOLDER_STALE_KIND},
+};
 use std::{any::Any, collections::BTreeMap};
 
 /// A detection row in the attention view's shape. `subject` and `ts` are optional here so a
@@ -78,8 +80,6 @@ pub const USER_MANAGER_GONE_KIND: &str = "user-manager-gone";
 /// The row kind raised once per idle period when a live lead ends its turn with unfinished phases
 /// left and no running request ticket.
 pub const LEAD_TURN_ENDED_KIND: &str = "lead-turn-ended";
-/// The row kind that says a live supervisor's queue is not shrinking.
-pub const STUCK_KIND: &str = "supervisor-stuck";
 /// Ready and running plan counts, over the portfolio reader.
 pub trait Portfolio {
     fn counts(&self) -> Result<(u64, u64), String>;
@@ -118,18 +118,6 @@ pub struct Span {
 pub trait Telemetry {
     fn emit(&self, span: &Span);
 }
-/// A claim of a plan or discussion as the sweep reads it from the work-item record.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeldClaim {
-    pub address: String,
-    pub holder: String,
-    pub host: String,
-    /// The hard constraint: only this machine may hold the item.
-    pub pin: Option<String>,
-    /// The soft preference: this machine is left the item while it is fresh.
-    pub prefer: Option<String>,
-}
-
 /// How one machine's presence stands, on this machine's own clock. `since` is the `at` of the presence record
 /// judged: it names the episode of silence, and changes only when the machine publishes again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,9 +144,7 @@ pub trait ClaimWatch {
     fn standings(&self) -> Result<BTreeMap<String, Standing>, String>;
 }
 
-/// The row kinds the claim sweep raises. `claim-holder-stale` is the keeper's cue to take the claim over; the
-/// other two are for the owner.
-pub const CLAIM_HOLDER_STALE_KIND: &str = "claim-holder-stale";
+/// The row kinds the claim sweep raises for the owner, besides the keeper's `claim-holder-stale` cue.
 pub const PINNED_HOST_SILENT_KIND: &str = "pinned-host-silent";
 pub const HOLDER_PRESENCE_UNKNOWN_KIND: &str = "holder-presence-unknown";
 
@@ -497,12 +483,6 @@ pub fn lead_turn_ended(
             plan.dir
         ),
     })
-}
-
-/// Event id: the first 16 hex characters of sha256 of `kind|subject|ts`.
-pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
-    let digest = Sha256::digest(format!("{kind}|{subject}|{ts}"));
-    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Counts one error and names it, `<source>: <detail>`: every error row carries its problem.

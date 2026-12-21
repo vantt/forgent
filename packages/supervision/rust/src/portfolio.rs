@@ -1499,3 +1499,15 @@ fn header_of(line: &str) -> Vec<String> {
         })
         .collect()
 }
+
+/// A claim of a plan or discussion as the claim sweep reads it from the work-item record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldClaim {
+    pub address: String,
+    pub holder: String,
+    pub host: String,
+    /// The hard constraint: only this machine may hold the item.
+    pub pin: Option<String>,
+    /// The soft preference: this machine is left the item while it is fresh.
+    pub prefer: Option<String>,
+}

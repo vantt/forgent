@@ -2,8 +2,8 @@
 //! The event queue over real clones: one Event Store per clone, peers joined through a bare remote.
 use fgos_event_store::layout::Layout;
 use fgos_git::{GitDriver, ResolveRepo};
+use fgos_supervision::queue::event_id;
 use fgos_supervision::queue::{CheckGreen, Queue, Raised, RaisedEvent, COORDINATION_KINDS};
-use fgos_supervision::watcher::event_id;
 use std::{
     fs,
     os::unix::fs::PermissionsExt,

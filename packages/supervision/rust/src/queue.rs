@@ -15,6 +15,7 @@ use fgos_event_store::{
 use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_identity::text::iso_utc_now;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::PathBuf,
@@ -120,7 +121,7 @@ impl RaisedEvent {
         if ts.is_empty() {
             return Err(bad("ts is empty"));
         }
-        let id = crate::watcher::event_id(kind, subject, ts);
+        let id = event_id(kind, subject, ts);
         let event = Self {
             id,
             kind: kind.to_owned(),
@@ -630,3 +631,14 @@ pub fn bounded<T>(events: Vec<T>, size_of: impl Fn(&T) -> usize, budget: usize) 
     let left = total - kept.len();
     (kept, left)
 }
+
+/// Event id: the first 16 hex characters of sha256 of `kind|subject|ts`.
+pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
+    let digest = Sha256::digest(format!("{kind}|{subject}|{ts}"));
+    digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// The row kind the watcher raises when a claim's holder went stale: the keeper's cue to take the claim over.
+pub const CLAIM_HOLDER_STALE_KIND: &str = "claim-holder-stale";
+/// The row kind that says a live supervisor's queue is not shrinking.
+pub const STUCK_KIND: &str = "supervisor-stuck";

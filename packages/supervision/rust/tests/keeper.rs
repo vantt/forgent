@@ -1163,13 +1163,13 @@ fn a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank() {
 mod event_rules {
     use fgos_supervision::{
         keep::{
-            self, action, parse_review_findings, Action, Claims, Ledger, Outcome, Report, Review,
-            ReviewFinding, ReviewSettlement, Settings, State, StopOutcome, Wake, WakeOutcome,
+            self, action, parse_review_findings, Action, Claims, Ledger, Notifier, NotifyOutcome,
+            Outcome, Report, Review, ReviewFinding, ReviewSettlement, Settings, State, StopOutcome,
+            Wake, WakeOutcome,
         },
-        notify::{Notifier, NotifyOutcome},
-        queue::{QueueError, Raised, RaisedEvent},
+        portfolio::HeldClaim,
+        queue::{event_id, QueueError, Raised, RaisedEvent},
         wake::{Clock, Drain},
-        watcher::{event_id, HeldClaim},
     };
     use std::{cell::RefCell, collections::BTreeMap};
 

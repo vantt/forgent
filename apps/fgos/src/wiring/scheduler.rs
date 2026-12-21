@@ -296,7 +296,7 @@ impl DueSink for QueueSink {
     fn raise(&self, entry: &DueEntry) -> Result<Raised, String> {
         let stable = entry.id();
         let event = RaisedEvent {
-            id: fgos_supervision::watcher::event_id("due", &stable, ""),
+            id: fgos_supervision::queue::event_id("due", &stable, ""),
             kind: "due".to_owned(),
             subject: entry.reference.clone(),
             ts: fgos_identity::text::iso_utc_now(),

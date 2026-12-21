@@ -9,7 +9,6 @@ pub mod discussion_source;
 pub mod fast_lane;
 pub mod keep;
 pub mod keeper;
-pub mod notify;
 pub mod pending;
 pub mod plan_guard;
 pub mod portfolio;
