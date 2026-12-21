@@ -81,3 +81,28 @@ that changing the text makes installed hook rows drift once: an owner call, so i
 
 None blocking. One decision waits in row p-4zil3e3yjs: whether to change the generated delete-guard glob (and so every
 installed hook row once) to survive Git Bash argument handling, or accept the gap on Windows.
+
+## Addendum: dir-resolution doctor comparison (run 50708959051, shard 5/6)
+
+Symptom: the test "fgos doctor run bare from a linked worktree reports the same checks as running directly at the main
+checkout" failed on Windows; the two check lists differed in exactly one row.
+
+Cause (measured; not a path-spelling problem): the row was `lock-borrow-vectors`. The bare run answered "the borrow
+vectors did not finish within 30 s" (fail) while the run at the main checkout answered green. Path spelling, verbatim
+paths, case and main-checkout detection agree between the two runs; every other row was identical. The 30 s bound in
+`apps/fgos/src/wiring/doctor/holder_lock.rs` is a hang guard whose comment claimed the vectors take "well under a
+second". They start dozens of git children and write thousands of loose objects. A Windows runner measured (per-row
+`elapsedMs`, probe run 50720659601) 30 s (timed out), 27 s and 18 s for three consecutive doctors, so the verdict
+depended on which of the two runs was slower. Reproduced 2 of 2 before the fix (run 50717933947).
+
+Fix: `BORROW_VECTORS_TIMEOUT` is 120 s. It is still a hang guard and still fails the row on a real hang; its comment now
+states the measured Windows cost. No test was changed. Linux and macOS behaviour is unchanged (about a second there).
+
+Proof: Windows scratch run 50723390132 (the test file alone, three parallel jobs): 2 pass, 0 fail in each of the three.
+The cold first doctor of a job took the vectors 30 to 40 s (the old bound would have failed all three), the warm ones 17
+to 21 s. Linux: cargo fmt --check, clippy --locked -D warnings -p fgos --all-targets, cargo test -p fgos
+and `npm test -- test/setup/dir-resolution.test.mjs` (2 pass) green.
+
+Not fixed, no row: a doctor run costs 30 to 45 s on Windows, mostly `lock-borrow-vectors` (18 to 30 s),
+`seat-binding-dry-bind` and `blind-steps-use-proven-pools` (about 6 s each); the file's 110 s is three such runs.
+Shared file touched: `holder_lock.rs` only (the doctor lock rows).
