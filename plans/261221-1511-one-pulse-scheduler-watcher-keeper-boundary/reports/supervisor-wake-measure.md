@@ -20,9 +20,8 @@ Measured 2026-12-21 on this machine from existing records only. Read-only; nothi
 ## Wake durations (19 wakes)
 
 - Total 375.8 min. Median about 5.8 min; 15 of 19 are under 17 min.
-- Ended by `cancel` 15, `gate-lost` 2 (forgent-1, live-after-rc-2), 17 in all with a cancel/gate-lost shape; the receipt of
-  the others is the same `cancelled`. No receipt shows a clean `supervisor done` outcome: every run closes as `cancelled`
-  (a stop after `done` and a stop by hand look the same here). So "how it ended" cannot be split into done vs session-stop.
+- Ended: `cancelled` (stopped by `cancel`) 17, `gate-lost` 2 (forgent-1, live-after-rc-2). No receipt shows a clean
+  `supervisor done` outcome (a stop after `done` and a stop by hand look the same here), so done vs session-stop cannot be split.
 - Over 30 min: two, `head-supervisor-forgent-4` (136.6 min) and `-5` (129.7 min), both 2026-11-28. They are 260 of the 375.8
   min (69%).
 
