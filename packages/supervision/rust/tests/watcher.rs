@@ -3,9 +3,9 @@ use fgos_supervision::{
     portfolio::HeldClaim,
     queue::{event_id, QueueError, Raised, RaisedEvent},
     watcher::{
-        tick, ClaimWatch, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode, Outcome,
-        Portfolio, Ports, QuestionsView, Row, Settings, Span, Standing, State, Telemetry, TickLock,
-        TickState,
+        tick, ClaimWatch, CleanupFinding, Clock, DeadHeadSocket, Definitions, EventSink, Fetch,
+        Mode, Outcome, Portfolio, Ports, QuestionsView, Row, Settings, Span, Standing, State,
+        Telemetry, TickLock, TickState,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};
@@ -36,6 +36,8 @@ struct World {
     spans: RefCell<Vec<Span>>,
     /// The queue refuses a raise of findings while set.
     raise_refused: RefCell<bool>,
+    /// What the fake source judges delivered, abandoned, merged or leftover.
+    cleanup: RefCell<Vec<CleanupFinding>>,
     /// The live heads whose request socket the fake kernel table does not hold.
     dead_sockets: RefCell<Vec<DeadHeadSocket>>,
     /// Whether any head is alive.
@@ -92,6 +94,9 @@ impl Definitions for World {
     }
     fn user_manager_gone_since(&self) -> Result<Option<String>, String> {
         Ok(self.manager_gone.borrow().clone())
+    }
+    fn cleanup_findings(&self) -> Result<Vec<CleanupFinding>, String> {
+        Ok(self.cleanup.borrow().clone())
     }
     fn status_changed_since(&self, since: i64) -> Result<bool, String> {
         self.status_since.borrow_mut().push(since);
@@ -949,4 +954,28 @@ fn the_lead_turn_ended_event_id_is_stable_for_one_idle_period() {
         )
     );
     assert_ne!(first.id, next_idle.id);
+}
+
+#[test]
+fn a_cleanup_finding_becomes_one_event_per_tip_and_a_moved_tip_is_a_new_one() {
+    // Why no existing test proves it: only the keeper's rules and the host adapter know the kinds; this owns the
+    // stable id `kind:subject:tip` the plan fixes, so a repeated scan raises nothing and a moved branch raises again.
+    let found = |tip: &str| CleanupFinding {
+        kind: "branch-merged",
+        subject: "fix/x".into(),
+        tip: tip.into(),
+        reason: "merged into trunk".into(),
+    };
+    let w = World::default();
+    *w.cleanup.borrow_mut() = vec![found("aaa")];
+    *w.now.borrow_mut() = 1000;
+    let first = run(&w, &settings());
+    assert_eq!((first.raised, first.duplicate), (1, 0));
+    *w.now.borrow_mut() = 1700;
+    let again = run(&w, &settings());
+    assert_eq!((again.raised, again.duplicate), (0, 1));
+    *w.cleanup.borrow_mut() = vec![found("bbb")];
+    *w.now.borrow_mut() = 2400;
+    assert_eq!(run(&w, &settings()).raised, 1);
+    assert_eq!(w.raised.borrow().len(), 2);
 }

@@ -1214,9 +1214,9 @@ fn a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank() {
 mod event_rules {
     use fgos_supervision::{
         keep::{
-            self, action, parse_review_findings, Action, Claims, Ledger, Notifier, NotifyOutcome,
-            Outcome, Report, Review, ReviewFinding, ReviewSettlement, Settings, State, StopOutcome,
-            Wake, WakeOutcome,
+            self, action, parse_review_findings, Action, Claims, Cleanup, Ledger, Notifier,
+            NotifyOutcome, Outcome, Report, Review, ReviewFinding, ReviewSettlement, Settings,
+            State, StopOutcome, Wake, WakeOutcome,
         },
         portfolio::HeldClaim,
         queue::{event_id, QueueError, Raised, RaisedEvent},
@@ -1254,6 +1254,29 @@ mod event_rules {
         take_over_fails: RefCell<bool>,
         state: RefCell<Option<State>>,
         failures: RefCell<Vec<(String, String, String)>>,
+        /// The worktrees and branches the fake removal door took, as `worktree <path>` / `branch <name>`.
+        removed: RefCell<Vec<String>>,
+        /// The door keeps everything (undelivered, dirty or in use) while set.
+        door_keeps: RefCell<bool>,
+        /// The messages the digest sent.
+        sent: RefCell<Vec<String>>,
+    }
+
+    impl Cleanup for World {
+        fn remove_worktree(&self, path: &str) -> Result<(), String> {
+            if *self.door_keeps.borrow() {
+                return Err("worktree-undelivered".into());
+            }
+            self.removed.borrow_mut().push(format!("worktree {path}"));
+            Ok(())
+        }
+        fn delete_branch(&self, name: &str) -> Result<(), String> {
+            if *self.door_keeps.borrow() {
+                return Err("branch-unmerged".into());
+            }
+            self.removed.borrow_mut().push(format!("branch {name}"));
+            Ok(())
+        }
     }
 
     impl Clock for World {
@@ -1337,6 +1360,17 @@ mod event_rules {
                 .unwrap_or(NotifyOutcome::Sent);
             if answer == NotifyOutcome::Sent {
                 self.notified.borrow_mut().push(event.kind.clone());
+            }
+            answer
+        }
+        fn send(&self, text: &str) -> NotifyOutcome {
+            let answer = self
+                .notifier
+                .borrow()
+                .clone()
+                .unwrap_or(NotifyOutcome::Sent);
+            if answer == NotifyOutcome::Sent {
+                self.sent.borrow_mut().push(text.to_owned());
             }
             answer
         }
@@ -1434,6 +1468,7 @@ mod event_rules {
                 review: w,
                 notifier: w,
                 claims: w,
+                cleanup: w,
                 ledger: w,
                 clock: w,
                 failed: &failed,
@@ -1444,6 +1479,62 @@ mod event_rules {
 
     fn kinds(w: &World) -> Vec<String> {
         w.open.borrow().values().map(|e| e.kind.clone()).collect()
+    }
+
+    #[test]
+    fn a_delivered_worktree_and_a_merged_branch_are_removed_without_waking_and_a_kept_one_stays_open(
+    ) {
+        // Why no existing test proves it: the cleanup rules are new; the removal door's own judgement is proven
+        // in its crate, so this owns only the keeper's side (no gate, own route, event closed on success).
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "worktree-delivered", "/w/lead-a", "aaa");
+        open(&w, "branch-merged", "fix/x", "bbb");
+        let s = settings(Action::WakeSupervisor);
+        *w.door_keeps.borrow_mut() = true;
+        let kept = run(&w, &s);
+        assert_eq!((kept.cleaned, kept.woke, kept.errors), (0, 0, 0));
+        assert!(w.wakes.borrow().is_empty() && w.removed.borrow().is_empty());
+        *w.door_keeps.borrow_mut() = false;
+        let done = run(&w, &s);
+        assert_eq!(
+            (done.cleaned, done.woke, done.outcome),
+            (2, 0, Outcome::Acted)
+        );
+        assert_eq!(
+            *w.removed.borrow(),
+            vec!["worktree /w/lead-a".to_owned(), "branch fix/x".to_owned()]
+        );
+        assert_eq!(w.handled.borrow().len(), 2);
+    }
+
+    #[test]
+    fn the_report_only_findings_are_never_acted_on_and_the_digest_sends_each_id_once() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "worktree-abandoned", "/w/old", "aaa");
+        open(&w, "branch-unmerged", "idea", "bbb");
+        open(&w, "branch-remote", "origin/gone", "ccc");
+        open(&w, "timer-leftover", "fgos-scheduler-x", "unit");
+        let s = settings(Action::WakeSupervisor);
+        let report = run(&w, &s);
+        assert_eq!((report.cleaned, report.woke), (0, 0));
+        assert!(w.removed.borrow().is_empty());
+        // A recipient that is missing leaves them open for the next digest.
+        *w.notifier.borrow_mut() = Some(NotifyOutcome::Unavailable);
+        assert!(keep::digest(&w, &w).is_err());
+        assert!(w.handled.borrow().is_empty());
+        *w.notifier.borrow_mut() = None;
+        assert_eq!(keep::digest(&w, &w), Ok(4));
+        let sent = w.sent.borrow();
+        assert_eq!(sent.len(), 1);
+        assert!(
+            sent[0].contains("worktree-abandoned /w/old") && sent[0].contains("timer-leftover")
+        );
+        drop(sent);
+        // Every id was handled by the one send, so a second digest sends nothing.
+        assert_eq!(keep::digest(&w, &w), Ok(0));
+        assert_eq!(w.sent.borrow().len(), 1);
     }
 
     #[test]

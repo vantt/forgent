@@ -61,6 +61,21 @@ pub trait Definitions {
     fn status_changed_since(&self, _since: i64) -> Result<bool, String> {
         Ok(false)
     }
+    /// The delivered, abandoned, merged and leftover worktrees, branches and timer units of this machine, judged
+    /// read-only. A source that cannot tell answers none.
+    fn cleanup_findings(&self) -> Result<Vec<CleanupFinding>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// One cleanup finding: what the keeper's cleanup rules and the daily digest act on. `tip` is the commit the
+/// finding was judged at (the unit name for a timer), so a moved branch is a new finding and a repeat is not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanupFinding {
+    pub kind: &'static str,
+    pub subject: String,
+    pub tip: String,
+    pub reason: String,
 }
 
 /// A live head whose request socket has no listener. `since` names the episode and must be a value fixed
@@ -631,6 +646,31 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
     }
 
     rows.extend(claim_sweep(ports, &mut r));
+    match ports.definitions.cleanup_findings() {
+        Ok(found) => rows.extend(found.into_iter().map(|f| Row {
+            kind: f.kind.to_owned(),
+            next_command: match f.kind {
+                crate::queue::WORKTREE_DELIVERED_KIND => {
+                    format!(
+                        "fgos worktree remove {} --delivered-to <trunk> --discard-ignored",
+                        f.subject
+                    )
+                }
+                crate::queue::BRANCH_MERGED_KIND => {
+                    format!(
+                        "fgos worktree remove --branch {} --delivered-to <trunk>",
+                        f.subject
+                    )
+                }
+                _ => String::new(),
+            },
+            reason: f.reason,
+            subject: Some(f.subject),
+            ts: Some(f.tip),
+            unmeasured: false,
+        })),
+        Err(e) => fail(&mut r, "cleanup", e),
+    }
 
     // Every row becomes an event first, so the queue sees the whole tick in one raise and folds its
     // stream once.

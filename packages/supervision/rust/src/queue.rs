@@ -640,5 +640,28 @@ pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
 
 /// The row kind the watcher raises when a claim's holder went stale: the keeper's cue to take the claim over.
 pub const CLAIM_HOLDER_STALE_KIND: &str = "claim-holder-stale";
+/// A delivered worktree the keeper removes: subject is its path, `ts` its tip.
+pub const WORKTREE_DELIVERED_KIND: &str = "worktree-delivered";
+/// A local branch merged into trunk the keeper deletes: subject is its name, `ts` its tip.
+pub const BRANCH_MERGED_KIND: &str = "branch-merged";
+/// The kinds only reported, never acted on (the daily digest lists them): a never-delivered worktree or unmerged
+/// branch idle past `cleanup.ttlDays`, a merged remote branch, and a fgOS timer unit whose project is gone.
+pub const WORKTREE_ABANDONED_KIND: &str = "worktree-abandoned";
+pub const BRANCH_UNMERGED_KIND: &str = "branch-unmerged";
+pub const BRANCH_REMOTE_KIND: &str = "branch-remote";
+pub const TIMER_LEFTOVER_KIND: &str = "timer-leftover";
+pub const CLEANUP_REPORT_KINDS: [&str; 4] = [
+    WORKTREE_ABANDONED_KIND,
+    BRANCH_UNMERGED_KIND,
+    BRANCH_REMOTE_KIND,
+    TIMER_LEFTOVER_KIND,
+];
+/// Whether `kind` is a cleanup finding: its own route, never a supervisor wake.
+pub fn is_cleanup_kind(kind: &str) -> bool {
+    kind == WORKTREE_DELIVERED_KIND
+        || kind == BRANCH_MERGED_KIND
+        || CLEANUP_REPORT_KINDS.contains(&kind)
+}
+
 /// The row kind that says a live supervisor's queue is not shrinking.
 pub const STUCK_KIND: &str = "supervisor-stuck";

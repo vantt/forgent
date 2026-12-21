@@ -45,7 +45,7 @@ pub const SLOTS_OPERATION_ID: &str = "slots.read";
 /// The sub-commands `fgos watcher` serves.
 pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
 /// The sub-commands `fgos keeper` serves.
-pub const KEEPER_SUBCOMMANDS: &[&str] = &["run"];
+pub const KEEPER_SUBCOMMANDS: &[&str] = &["run", "digest"];
 /// The sub-commands `fgos supervisor` serves.
 pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "wake",
@@ -123,6 +123,8 @@ pub enum Verb {
     Tick,
     /// `keeper run`: the keeper's tending steps and event rules over the open events.
     Keep,
+    /// `keeper digest`: the daily mailbox message listing the report-only cleanup findings.
+    Digest,
     Wake,
     Plans,
     Queue,
@@ -196,7 +198,7 @@ impl SupervisionRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
-            Verb::Tick | Verb::Keep => TICK_OPERATION_ID,
+            Verb::Tick | Verb::Keep | Verb::Digest => TICK_OPERATION_ID,
             Verb::Wake
             | Verb::Handled { .. }
             | Verb::Raise(_)
@@ -283,6 +285,7 @@ pub fn project_request(
         },
         "keeper" => match call.sub_word() {
             Some("run") => Verb::Keep,
+            Some("digest") => Verb::Digest,
             other => {
                 return Err(validation(format!(
                     "unknown keeper subcommand {}. Available: {}",
@@ -2636,6 +2639,8 @@ fn raise_tending_failure_with_detail(
 }
 
 /// The shortest time a delivered worktree must have been untouched before the sweep removes it.
+mod cleanup;
+
 const SWEEP_IDLE_FLOOR_SECS: u64 = 3600;
 
 type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
@@ -2658,9 +2663,19 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
             Box::new(|| super::git_housekeeping::sweep_journal(root, &main)),
         ),
     ];
+    // Closed lanes' build targets go every run; only the shared trim is gated by the disk floor.
+    steps.push((
+        "reap-targets",
+        Box::new(|| {
+            // The door judges a lane closed by the worktrees it can list; with none linked there is nothing to reap.
+            if fgos_run_supervisor::head_request::linked_worktree_roots(&main).is_empty() {
+                return Ok(());
+            }
+            run_worktree_words(&main, &["worktree", "targets", "--reap", "--json"])
+        }),
+    ));
     if below_disk_floor(&main) {
         steps.push(("targets", Box::new(|| sweep_targets(&main))));
-        steps.push(("worktrees", Box::new(|| sweep_worktrees(&main))));
     }
     run_sweep_steps(raise, steps);
 }
@@ -3049,62 +3064,6 @@ fn live_session_clones() -> Vec<PathBuf> {
         .collect()
 }
 
-/// Removes the delivered, clean, idle linked worktrees under `<project>-worktrees/` through the delivered-removal
-/// door (`worktree remove --delivered-to <trunk> --discard-ignored`). The door keeps what is undelivered, dirty or
-/// used by a process; a kept worktree is left, never forced. Release-check checkouts belong to their reaper.
-fn sweep_worktrees(main: &Path) -> Result<(), String> {
-    let Some((driver, repo)) = GitDriver::open_at(main).map_err(|e| e.cause)? else {
-        return Ok(());
-    };
-    let TrunkFact::Known { trunk, .. } = driver.resolve_trunk(&repo, None).map_err(|e| e.cause)?
-    else {
-        return Ok(());
-    };
-    let Some(name) = main.file_name().and_then(|n| n.to_str()) else {
-        return Ok(());
-    };
-    let Some(holder) = main.parent().map(|p| p.join(format!("{name}-worktrees"))) else {
-        return Ok(());
-    };
-    let holder = std::fs::canonicalize(&holder).unwrap_or(holder);
-    let ttl_days = config_value(main, "cleanup.leafTtlDays")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let idle = std::time::Duration::from_secs(SWEEP_IDLE_FLOOR_SECS.max(ttl_days * 86_400));
-    let live = live_session_clones();
-    let now = SystemTime::now();
-    let mut linked = fgos_run_supervisor::head_request::linked_worktree_roots(main);
-    linked.sort();
-    for path in linked {
-        let kept_apart = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_none_or(|n| n.starts_with("release-check-"));
-        let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        if kept_apart || canonical.parent() != Some(holder.as_path()) {
-            continue;
-        }
-        if !worktree_is_idle_and_unheld(worktree_last_activity(&path), now, idle, &canonical, &live)
-        {
-            continue;
-        }
-        // A refusal is the door keeping the worktree (undelivered, dirty, in use): not a failure of the sweep.
-        let _ = run_worktree_words(
-            main,
-            &[
-                "worktree",
-                "remove",
-                &path.to_string_lossy(),
-                "--delivered-to",
-                trunk.as_str(),
-                "--discard-ignored",
-                "--json",
-            ],
-        );
-    }
-    Ok(())
-}
-
 /// The `session-idle` rows whose session has been silent for `silent_sec`: the definition raises a row for every
 /// session with recent activity, dated at its newest activity, so the row exists only once the silence has lasted
 /// that long, and a session that works again and falls silent again is a new row. Other rows pass untouched; a row
@@ -3433,6 +3392,10 @@ impl watcher::Definitions for QueryDefinitions {
         Ok(answer["rows"]
             .as_array()
             .is_some_and(|rows| !rows.is_empty()))
+    }
+
+    fn cleanup_findings(&self) -> Result<Vec<watcher::CleanupFinding>, String> {
+        cleanup::findings(&self.root)
     }
 
     fn dead_head_sockets(&self) -> Result<Vec<watcher::DeadHeadSocket>, String> {
@@ -5425,12 +5388,16 @@ impl MailboxNotifier {
 
 impl keep::Notifier for MailboxNotifier {
     fn notify(&self, event: &RaisedEvent) -> keep::NotifyOutcome {
+        self.send(&notice(event))
+    }
+
+    fn send(&self, text: &str) -> keep::NotifyOutcome {
         let Some(to) = self.notify_to.as_deref().filter(|t| !t.is_empty()) else {
             return keep::NotifyOutcome::Unavailable;
         };
         let output = std::process::Command::new(&self.host)
             .args(["mailbox", "send", "--to", to, "--"])
-            .arg(notice(event))
+            .arg(text)
             .output();
         match output {
             Ok(out) if out.status.success() => keep::NotifyOutcome::Sent,
@@ -5479,6 +5446,16 @@ impl keep::Ledger for KeeperLedger {
     }
 }
 
+/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mailbox message.
+fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
+    let queue = open_queue(root)?;
+    let notifier = MailboxNotifier::new(
+        host_binary().to_string_lossy().into_owned(),
+        config_value(root, "watcher.notifyTo").and_then(|v| v.as_str().map(str::to_owned)),
+    );
+    keep::digest(&queue, &notifier).map_err(|e| refused("keeper-digest-unsent", e))
+}
+
 /// One `fgos keeper run`: the tending steps the tick used to ride, then the event rules over the open events the
 /// watcher raised, under the `keeper` repo lock.
 fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, CategorisedRefusal> {
@@ -5510,6 +5487,12 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     let claims = HostClaimWatch {
         root: root.to_path_buf(),
     };
+    let cleanup = cleanup::HostCleanup {
+        main: fgos_git::main_checkout_root(root)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| root.to_path_buf()),
+    };
     let ledger = KeeperLedger {
         root: root.to_path_buf(),
     };
@@ -5523,6 +5506,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
             review: &review,
             notifier: &notifier,
             claims: &claims,
+            cleanup: &cleanup,
             ledger: &ledger,
             clock: &Clock,
             failed: &failed,
@@ -5578,7 +5562,7 @@ fn tick_json(r: &watcher::TickReport) -> Value {
 fn keep_json(r: &keep::Report) -> Value {
     json!({
         "outcome": r.outcome.as_str(), "woke": r.woke, "notified": r.notified,
-        "reviewsStarted": r.reviews_started, "claimsTaken": r.claims_taken,
+        "reviewsStarted": r.reviews_started, "claimsTaken": r.claims_taken, "cleaned": r.cleaned,
         "errors": r.errors, "problems": r.problems,
     })
 }
@@ -7118,6 +7102,13 @@ pub fn answer(
                 report.mode.as_str()
             );
             Ok(done(tick_json(&report), text))
+        }
+        Verb::Digest => {
+            let sent = run_digest(root)?;
+            Ok(done(
+                json!({ "sent": sent }),
+                format!("keeper digest: {sent} finding(s) sent"),
+            ))
         }
         Verb::Keep => {
             let report = run_keep(root, payload_root)?;

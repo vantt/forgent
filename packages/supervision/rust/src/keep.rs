@@ -5,7 +5,10 @@
 //! and lets the next rule run. The watcher (`crate::watcher`) only detects; it knows none of this.
 use crate::{
     portfolio::HeldClaim,
-    queue::{event_id, RaisedEvent, CLAIM_HOLDER_STALE_KIND, STUCK_KIND},
+    queue::{
+        event_id, is_cleanup_kind, RaisedEvent, BRANCH_MERGED_KIND, CLAIM_HOLDER_STALE_KIND,
+        CLEANUP_REPORT_KINDS, STUCK_KIND, WORKTREE_DELIVERED_KIND,
+    },
     wake::Drain,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -181,6 +184,15 @@ pub enum NotifyOutcome {
 /// Tells a human-facing mailbox that an event was raised; `crate::notify::MailboxNotifier` is the real one.
 pub trait Notifier {
     fn notify(&self, event: &RaisedEvent) -> NotifyOutcome;
+    /// Sends one free-form message to the same recipient.
+    fn send(&self, text: &str) -> NotifyOutcome;
+}
+
+/// The removal door as the cleanup rules see it. An `Err` is the door keeping the item (undelivered, dirty, in use):
+/// not a failure of the rule.
+pub trait Cleanup {
+    fn remove_worktree(&self, path: &str) -> Result<(), String>;
+    fn delete_branch(&self, name: &str) -> Result<(), String>;
 }
 
 /// The claim door as the take-over rule sees it.
@@ -199,6 +211,7 @@ pub struct Ports<'a> {
     pub review: &'a dyn Review,
     pub notifier: &'a dyn Notifier,
     pub claims: &'a dyn Claims,
+    pub cleanup: &'a dyn Cleanup,
     pub ledger: &'a dyn Ledger,
     pub clock: &'a dyn crate::wake::Clock,
     /// Raises one keeper event for a failed rule, as `(rule, subject, code)`. The id the host gives it carries
@@ -232,6 +245,8 @@ pub struct Report {
     pub notified: u64,
     pub reviews_started: u64,
     pub claims_taken: u64,
+    /// Delivered worktrees removed and merged branches deleted.
+    pub cleaned: u64,
     pub errors: u64,
     /// Why a rule failed, named: `<rule>: <subject>: <detail>`.
     pub problems: Vec<String>,
@@ -253,6 +268,7 @@ impl Report {
             notified: 0,
             reviews_started: 0,
             claims_taken: 0,
+            cleaned: 0,
             errors: 0,
             problems: Vec::new(),
         }
@@ -302,6 +318,10 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             take_claim_over(ports, event, &mut r);
             continue;
         }
+        if is_cleanup_kind(&event.kind) {
+            clean_up(ports, event, &mut r);
+            continue;
+        }
         match action(settings, &event.kind) {
             Action::StartReview => start_review(ports, event, &mut state, now, &mut r),
             Action::Notify => notify(ports, event, &mut state, &mut r),
@@ -331,7 +351,9 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
     // `wake-supervisor` may wake; a kind set to none, notify or review has its own route.
     if !stopped {
         if let Some(oldest) = open.iter().find(|e| {
-            e.kind != CLAIM_HOLDER_STALE_KIND && action(settings, &e.kind) == Action::WakeSupervisor
+            e.kind != CLAIM_HOLDER_STALE_KIND
+                && !is_cleanup_kind(&e.kind)
+                && action(settings, &e.kind) == Action::WakeSupervisor
         }) {
             // A refused wake woke nobody. The wake door raises its own failure events, so this is counted only.
             if ports.wake.wake(&oldest.kind, &oldest.subject) == WakeOutcome::Refused {
@@ -348,12 +370,69 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
     save_ledger(ports, &state, &mut r);
     r.outcome = if r.errors > 0 {
         Outcome::Error
-    } else if r.woke + r.notified + r.reviews_started + r.claims_taken > 0 {
+    } else if r.woke + r.notified + r.reviews_started + r.claims_taken + r.cleaned > 0 {
         Outcome::Acted
     } else {
         Outcome::Noop
     };
     r
+}
+
+/// Applies the cleanup rule of a delivered worktree or a merged branch, with no disk gate: the removal door judges
+/// it (delivered, clean, unused) and keeps what is not, so a kept item's event stays open for the next run. The
+/// report-only kinds are never acted on here; the daily digest reads them.
+fn clean_up(ports: &Ports, event: &RaisedEvent, r: &mut Report) {
+    let removed = match event.kind.as_str() {
+        WORKTREE_DELIVERED_KIND => ports.cleanup.remove_worktree(&event.subject),
+        BRANCH_MERGED_KIND => ports.cleanup.delete_branch(&event.subject),
+        _ => return,
+    };
+    if removed.is_err() {
+        return;
+    }
+    r.cleaned += 1;
+    if let Err(e) = ports
+        .events
+        .mark_handled(std::slice::from_ref(&event.id), "keeper-cleanup")
+    {
+        r.count("cleanup", &event.subject, e);
+    }
+}
+
+/// The daily digest: one message to the notify recipient listing every report-only cleanup finding not yet sent,
+/// then those findings are handled, so an id is never sent twice (a re-detected finding has the same id and
+/// raises nothing). A recipient that refuses or is missing leaves them open for the next digest.
+pub fn digest(events: &dyn Drain, notifier: &dyn Notifier) -> Result<u64, String> {
+    let mut found: Vec<RaisedEvent> = events
+        .unhandled()
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|e| CLEANUP_REPORT_KINDS.contains(&e.kind.as_str()))
+        .collect();
+    if found.is_empty() {
+        return Ok(0);
+    }
+    found.sort_by(|a, b| (&a.kind, &a.subject).cmp(&(&b.kind, &b.subject)));
+    let lines: Vec<String> = found
+        .iter()
+        .map(|e| format!("- {} {}: {}", e.kind, e.subject, e.reason))
+        .collect();
+    let text = format!(
+        "cleanup digest: {} finding(s) to look at, none acted on\n{}",
+        found.len(),
+        lines.join("\n")
+    );
+    match notifier.send(&text) {
+        NotifyOutcome::Sent => {
+            let ids: Vec<String> = found.iter().map(|e| e.id.clone()).collect();
+            events
+                .mark_handled(&ids, "keeper-digest")
+                .map_err(|e| e.to_string())?;
+            Ok(found.len() as u64)
+        }
+        NotifyOutcome::Refused(why) => Err(format!("refused: {why}")),
+        NotifyOutcome::Unavailable => Err("unavailable".to_owned()),
+    }
 }
 
 fn save_ledger(ports: &Ports, state: &State, r: &mut Report) {

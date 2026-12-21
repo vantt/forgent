@@ -7,6 +7,7 @@
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -661,12 +662,14 @@ fn age_worktree(project: &Path, path: &Path, name: &str) {
 }
 
 #[test]
-fn a_keeper_run_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest() {
+fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_the_disk_far_above_the_floor_and_only_report_the_rest(
+) {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_keeper_run_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest: running under the fgOS gate");
+        eprintln!("skip: a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_the_disk_far_above_the_floor_and_only_report_the_rest: running under the fgOS gate");
         return;
     }
-    let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n");
+    // A one-day idle age reports what was never delivered; no disk floor is set, so no sweep gate is open.
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  ttlDays: 1\n");
     let scene = Scene::new("disk-sweep", &config);
     let project = scene.project();
     let worktrees = scene.root.join("project-worktrees");
@@ -692,8 +695,84 @@ fn a_keeper_run_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_th
         .spawn()
         .unwrap();
 
-    // A build target over its budget while the disk is below the floor.
-    let head_target = worktrees.join("targets/head-lead-x");
+    // A merged branch with no checkout, and a never-merged branch whose only commit is years old.
+    git(&project, &["branch", "merged-b"]);
+    git(&project, &["checkout", "-q", "-b", "old-idea"]);
+    fs::write(project.join("idea.txt"), "idea\n").unwrap();
+    git(&project, &["add", "idea.txt"]);
+    let old = Command::new("git")
+        .arg("-C")
+        .arg(&project)
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+        .args(["commit", "-q", "-m", "old idea"])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_COMMITTER_DATE", "2020-01-01T00:00:00Z")
+        .status()
+        .unwrap();
+    assert!(old.success());
+    git(&project, &["checkout", "-q", "-"]);
+    git(
+        &project,
+        &["commit", "-q", "--allow-empty", "-m", "trunk moves"],
+    );
+    // The trunk is the remote's main, so it moves only once pushed.
+    git(&project, &["push", "-q", "origin", "main"]);
+
+    first_tick(&scene);
+    let report = keep(&scene);
+    assert_eq!(report["cleaned"], 2, "{report}");
+    let alive = |name: &str| worktrees.join(name).is_dir();
+    let branches = git(&project, &["branch", "--format=%(refname:short)"]);
+    assert_eq!(
+        (
+            alive("idle"),
+            alive("fresh"),
+            alive("used"),
+            alive("undelivered")
+        ),
+        (false, true, true, true),
+        "removes only the idle delivered worktree: {branches}"
+    );
+    assert!(
+        !branches.lines().any(|b| b == "merged-b") && branches.lines().any(|b| b == "old-idea"),
+        "deletes the merged branch and keeps the unmerged one: {branches}"
+    );
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    let kinds: BTreeSet<String> = queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        kinds.contains("worktree-abandoned") && kinds.contains("branch-unmerged"),
+        "the undelivered worktree and the old branch are reported, not removed: {queue}"
+    );
+    // The acted findings are closed; the delivered worktree a process uses stays open for the next run.
+    let text = queue.to_string();
+    assert!(
+        !kinds.contains("branch-merged")
+            && text.matches("worktree-delivered").count() == 1
+            && text.contains("project-worktrees/used"),
+        "{queue}"
+    );
+    assert!(
+        !kinds.contains("needs-judgement"),
+        "no step failed: {queue}"
+    );
+    user.kill().unwrap();
+    user.wait().unwrap();
+}
+
+#[test]
+fn a_keeper_run_below_the_disk_floor_trims_an_idle_head_target_over_its_budget() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_below_the_disk_floor_trims_an_idle_head_target_over_its_budget: running under the fgOS gate");
+        return;
+    }
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n");
+    let scene = Scene::new("disk-trim", &config);
+    let head_target = scene.root.join("project-worktrees/targets/head-lead-x");
     fs::create_dir_all(head_target.join("debug/deps")).unwrap();
     fs::write(
         head_target.join("CACHEDIR.TAG"),
@@ -701,37 +780,13 @@ fn a_keeper_run_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_th
     )
     .unwrap();
     fs::write(head_target.join("debug/deps/big.bin"), vec![0u8; 1 << 20]).unwrap();
-
     keep(&scene);
-    let alive = |name: &str| worktrees.join(name).is_dir();
-    let after_first = (
-        alive("idle"),
-        alive("fresh"),
-        alive("used"),
-        alive("undelivered"),
-        head_target.join("debug/deps/big.bin").exists(),
-    );
-    let listing = git(&project, &["worktree", "list", "--porcelain"]);
-    assert_eq!(
-        after_first,
-        (false, true, true, true, false),
-        "removes only the idle delivered worktree, keeps the fresh, the used and the undelivered one, and trims \
-         the head target: {listing}"
-    );
-
-    keep(&scene);
-    assert_eq!(
-        git(&project, &["worktree", "list", "--porcelain"]),
-        listing,
-        "a second run changes nothing"
-    );
+    assert!(!head_target.join("debug/deps/big.bin").exists());
     let queue = scene.data(&["supervisor", "queue", "--json"]);
     assert!(
         !queue.to_string().contains("disk-sweep"),
         "no step failed: {queue}"
     );
-    user.kill().unwrap();
-    user.wait().unwrap();
 }
 
 /// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`

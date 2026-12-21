@@ -1293,7 +1293,7 @@ impl GitDriver {
     }
     pub fn list_branches(&self, repo: &RepoHandle, prefix: &str) -> Result<Vec<String>> {
         RefName::parse(prefix.trim_end_matches('/')).map_err(|_| failure("invalid-ref-prefix"))?;
-        if !prefix.starts_with("refs/heads/") {
+        if !prefix.starts_with("refs/heads/") && !prefix.starts_with("refs/remotes/") {
             return Err(failure("invalid-ref-prefix"));
         }
         let out = self.checked(

@@ -1747,6 +1747,11 @@
     ],
     "subcommands": true,
     "subcommand_flags": {
+      "digest": [
+        "dir",
+        "json",
+        "help"
+      ],
       "run": [
         "dir",
         "json",
