@@ -1,3 +1,5 @@
+# Coding domain: software changes, bug fixes, tests, plans, backlog rows and repository work
+
 ## fgOS Workflow
 
 A session opening in this repo to work an item through its lifecycle loads

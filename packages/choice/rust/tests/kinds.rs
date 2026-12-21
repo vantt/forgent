@@ -43,8 +43,8 @@ fn the_shared_kinds_load_and_domain_options_come_from_the_domain_directories() {
         options.keys().map(String::as_str).collect::<Vec<_>>(),
         ["coding", "council", "marketing"]
     );
-    // `domains/coding/AGENTS.md` has no `# ` heading, so its meaning is the directory name.
-    assert_eq!(options["coding"], "coding");
+    // `domains/coding/AGENTS.md` opens with a `# ` heading, so its meaning is that sentence, not the bare directory name.
+    assert!(options["coding"].starts_with("Coding domain:"));
     assert_eq!(options["council"], "Council domain: deliberation workflows");
     let intent = kinds.get("intent").unwrap();
     assert_eq!(kinds.options_for(intent).unwrap().unwrap().len(), 2);
