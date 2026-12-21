@@ -72,7 +72,7 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
    is yours alone (`priority-owner-only` for every other persona), because you relay the owner. A `lock-busy` refusal
    means another write holds the store lock: retry the same argv, it is never an owner question. A `lock-unavailable`
    refusal means the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref <plan or head> --reason "lock-unavailable <lock>: <reason and cause>"`.
-   Neither is ever an owner question. `fgos session write` on `plans/backlog/*` edits a row's prose section only
+   Neither is ever an owner question. A live-proof follow-up row (a lead's closing report names its owner persona and due instant) gets both facts after `add`: `fgos backlog set <id> --not-before <instant> --waiting-on owner:<persona>`; at that instant the keeper mails the persona's head, else you, once. `fgos session write` on `plans/backlog/*` edits a row's prose section only
    (`Why`, `Done when`, `Notes`), never a structured fact and never a new row; every fact of a row or a plan below is
    written with `fgos backlog set|link` and read with `show|query`, and a hand edit of a rendered field in a landed file
    is imported by the next `fgos backlog checkpoint` like any frontmatter edit.
