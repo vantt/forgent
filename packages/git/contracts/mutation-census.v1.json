@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "10b125728556c80e86f22dcd1589db98a00c385232c4c97a61a67b49c17f295b",
+  "payloadDigest": "52a35e22dca429b2b58a0b44113b443ad4857f425ae7688a85e3b102d72b8d37",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -338,7 +338,7 @@
     "domains/coding/skills/fgos-coding-implement/references/verify-and-commit.md": "c70380072373374bfee140edf15dee21309024ccc7b2015e80f4fcf8b447c8f5",
     "domains/coding/skills/fgos-coding-implement/references/worker-contract-and-orient.md": "a75a5efa273dd119e32eebcd6dbf45c963d60e646c585dc8861669858dfe7aaf",
     "domains/coding/skills/fgos-coding-knowledge/SKILL.md": "833958ce0fd401a99c4641c5197d270ac4e0f7ffdcdc215d888dba6d2dcf6e06",
-    "domains/coding/skills/fgos-coding-planning/SKILL.md": "489d12b12c9ede8ce3bce1fe4854d38433ba0b732da8df9973035dd912b5182b",
+    "domains/coding/skills/fgos-coding-planning/SKILL.md": "68ec2d5158bdfafa71ed86ecdd92719844cc3e1b7741d20cca6c0feb505c58c6",
     "domains/coding/skills/fgos-coding-planning/references/approach-and-shape.md": "850ab093af53ae52080bae982cf1bf5ab9b2ede274ece73a790385a0dab53ac1",
     "domains/coding/skills/fgos-coding-planning/references/bootstrap-and-lane.md": "40532b9ccb899713fd469b29febc9aed5cb560499d9dca033741c2e98171eb8c",
     "domains/coding/skills/fgos-coding-planning/references/split-and-child-specs.md": "c98e82f724d349e5d3bb60b9d17f91932c43b0f3a8debc6eb2b9f14e32040fa3",

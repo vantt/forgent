@@ -159,7 +159,7 @@ item steps (bootstrap, `Mode:` lane, split specs, verify sync) and:
    Write `host` (an Identity machine id) only when the discussion or the owner names the machine that must run the
    plan; otherwise leave it out, so any machine may claim it.
 3. Run `fgos coding plan check plans/<dir>` and fix every error.
-4. Land the plan directory with `fgos land --paths plans/<dir> --message "..."`, with `status: draft`, then set
+4. Land the plan directory with `fgos land --paths "plans/<dir>/**" --message "..."` (use `plans/<dir>/**` or explicit files, never a bare directory `plans/<dir>`), with `status: draft`, then set
    `status: ready` through the work-item door: `fgos backlog set plan:<dir> --status ready`. `ready` is a fact of the
    artifact, not a second land of `plan.md`; it is what wakes the supervisor, so it comes after the files are on
    `main`. The plan's frontmatter and the phase table are renders that the next `fgos backlog checkpoint` writes and lands.
