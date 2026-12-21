@@ -24,11 +24,11 @@
 //!   context line per recorded answer.
 use super::portfolio::question_ports::{IdentityCaller, PayloadKeyCaller};
 use fgos_mailbox::hook::{Adapter, HookEvent};
+use fgos_observe::friction::{record_unless_recent, FrictionInput};
+use fgos_observe::record::types::SubjectRef;
 use fgos_questions::caller::{Caller, CallerSource};
 use fgos_questions::store::LogOpener;
 use fgos_questions::usecase::{Questions, VIEW_FILE};
-use fgos_observe::friction::{record_unless_recent, FrictionInput};
-use fgos_observe::record::types::SubjectRef;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
@@ -296,8 +296,9 @@ fn receipt_view(path: &Path, deadline: Duration, reader: Reader) -> (Option<Valu
             }
         }
     };
-    let view = view
-        .or_else(|| read_head(path, MAX_VIEW).and_then(|bytes| serde_json::from_slice(&bytes).ok()));
+    let view = view.or_else(|| {
+        read_head(path, MAX_VIEW).and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    });
     (view, outcome)
 }
 
@@ -604,7 +605,11 @@ mod tests {
         let slow = SLOW_READ + Duration::from_millis(1);
         let read = |checkpoint_written| Outcome::Read { checkpoint_written };
         let cases = [
-            (Outcome::TimedOut, STREAM_DEADLINE, "questions-hook-timed-out"),
+            (
+                Outcome::TimedOut,
+                STREAM_DEADLINE,
+                "questions-hook-timed-out",
+            ),
             (read(true), slow, "questions-hook-checkpoint-written"),
             (read(false), slow, "questions-hook-slow-read"),
             (Outcome::NoStream, slow, "questions-hook-slow-read"),
