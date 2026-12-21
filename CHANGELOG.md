@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.52] - 2026-12-21
+
+- Changed: the Windows CI legs are now required in `ci.yml` and in the release gate, so a red Windows test blocks a release candidate like a red Linux one; the Windows-only test fixes behind it (detached child handles, process scan paths, unreadable-process judgement) ship with it.
+
 ## [v0.2.0-rc.51] - 2026-12-21
 
 - Fixed: `fgos session start planner` now claims a discussion settled under its short id (`discussion:ds-<id>`) as well as one recorded under its directory name, instead of refusing it with `discussion-not-settled`.

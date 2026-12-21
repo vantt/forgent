@@ -1,1 +1,0 @@
-- Changed: the Windows CI legs are now required in `ci.yml` and in the release gate, so a red Windows test blocks a release candidate like a red Linux one; the Windows-only test fixes behind it (detached child handles, process scan paths, unreadable-process judgement) ship with it.
