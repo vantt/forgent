@@ -126,7 +126,7 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    "worktree kept: <path> (<refusal code>)"`). Never run a hand-made land script and never edit the mutation census by
    hand.
    Before the final land, the domain doctrine's pre-land verification ends with the closing gate
-   `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against the target at the branch point, not target-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row. At close, follow the cleanup,
+   `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against the target at the branch point, not target-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row; the closing report names its owner persona and its due instant (default: 24 hours after the release that carries the plan is activated), which the secretary writes on the row as `notBefore` and `waitingOn: owner:<persona>`. At close, follow the cleanup,
    debt-recording and done steps of the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in
    .fgos/instructions/effective/rules.json). A `[core]` criterion you cannot meet at close goes to the owner as a question
    to accept the close, asked with `stage: close` so the supervisor's moot drain spares it once the plan is `done`.

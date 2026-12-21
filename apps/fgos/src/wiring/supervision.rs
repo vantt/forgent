@@ -5410,6 +5410,33 @@ impl keep::Notifier for MailboxNotifier {
     }
 }
 
+/// The follow-up rule's host side: a row's `waitingOn` from the work-item record, and the mail to its persona
+/// (`head:<persona>`) through the same `mailbox send` the notifier runs.
+struct HostFollowups {
+    root: PathBuf,
+    host: String,
+}
+
+impl keep::Followups for HostFollowups {
+    fn owner(&self, row: &str) -> Result<Option<String>, String> {
+        let view = super::backlog_host::view(&self.root, "keeper-followup").map_err(|e| e.code)?;
+        Ok(view
+            .items
+            .get(row)
+            .and_then(|item| item.waiting_on.as_deref())
+            .and_then(|w| w.strip_prefix("owner:"))
+            .filter(|persona| !persona.is_empty())
+            .map(str::to_owned))
+    }
+
+    fn deliver(&self, persona: &str, text: &str) -> keep::NotifyOutcome {
+        keep::Notifier::send(
+            &MailboxNotifier::new(self.host.clone(), Some(format!("head:{persona}"))),
+            text,
+        )
+    }
+}
+
 /// What the keeper remembers between runs, in `.fgos/runtime/keeper/rules.json`.
 struct KeeperLedger {
     root: PathBuf,
@@ -5493,6 +5520,10 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
             .flatten()
             .unwrap_or_else(|| root.to_path_buf()),
     };
+    let followups = HostFollowups {
+        root: root.to_path_buf(),
+        host: host_binary().to_string_lossy().into_owned(),
+    };
     let ledger = KeeperLedger {
         root: root.to_path_buf(),
     };
@@ -5507,6 +5538,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
             notifier: &notifier,
             claims: &claims,
             cleanup: &cleanup,
+            followups: &followups,
             ledger: &ledger,
             clock: &Clock,
             failed: &failed,

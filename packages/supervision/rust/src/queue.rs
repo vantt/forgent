@@ -638,6 +638,8 @@ pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
+/// The kind of the event the scheduler raises when a one-off entry falls due.
+pub const DUE_KIND: &str = "due";
 /// The row kind the watcher raises when a claim's holder went stale: the keeper's cue to take the claim over.
 pub const CLAIM_HOLDER_STALE_KIND: &str = "claim-holder-stale";
 /// A delivered worktree the keeper removes: subject is its path, `ts` its tip.

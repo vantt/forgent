@@ -7,7 +7,7 @@ use crate::{
     portfolio::HeldClaim,
     queue::{
         event_id, is_cleanup_kind, RaisedEvent, BRANCH_MERGED_KIND, CLAIM_HOLDER_STALE_KIND,
-        CLEANUP_REPORT_KINDS, STUCK_KIND, WORKTREE_DELIVERED_KIND,
+        CLEANUP_REPORT_KINDS, DUE_KIND, STUCK_KIND, WORKTREE_DELIVERED_KIND,
     },
     wake::Drain,
 };
@@ -195,6 +195,18 @@ pub trait Cleanup {
     fn delete_branch(&self, name: &str) -> Result<(), String>;
 }
 
+/// The follow-up rule's two reads and one send: who a backlog row waits on, and a message to that persona.
+pub trait Followups {
+    /// The persona the row waits on when its `waitingOn` reads `owner:<persona>`; `None` when it names none (or the
+    /// row is gone).
+    fn owner(&self, row: &str) -> Result<Option<String>, String>;
+    /// Mails `text` to the persona's head on this project. A persona with no head answers `Unavailable`.
+    fn deliver(&self, persona: &str, text: &str) -> NotifyOutcome;
+}
+
+/// The persona a project falls back to when the named owner's head cannot be mailed.
+pub const FOLLOWUP_FALLBACK: &str = "secretary";
+
 /// The claim door as the take-over rule sees it.
 pub trait Claims {
     /// The claim of `address` as the record holds it now, when another machine holds it; `None` when it is gone
@@ -212,6 +224,7 @@ pub struct Ports<'a> {
     pub notifier: &'a dyn Notifier,
     pub claims: &'a dyn Claims,
     pub cleanup: &'a dyn Cleanup,
+    pub followups: &'a dyn Followups,
     pub ledger: &'a dyn Ledger,
     pub clock: &'a dyn crate::wake::Clock,
     /// Raises one keeper event for a failed rule, as `(rule, subject, code)`. The id the host gives it carries
@@ -313,6 +326,8 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
     };
     open.sort_by(|a, b| a.ts.cmp(&b.ts));
     state.notified.retain(|id| open.iter().any(|e| e.id == *id));
+    // The `not-before` events whose owner got their mail: closed, so no supervisor wake rides on them.
+    let mut delivered = BTreeSet::new();
     for event in &open {
         if event.kind == CLAIM_HOLDER_STALE_KIND {
             take_claim_over(ports, event, &mut r);
@@ -320,6 +335,10 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
         }
         if is_cleanup_kind(&event.kind) {
             clean_up(ports, event, &mut r);
+            continue;
+        }
+        if is_not_before(event) && deliver_followup(ports, event, &mut r) {
+            delivered.insert(event.id.clone());
             continue;
         }
         match action(settings, &event.kind) {
@@ -352,6 +371,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
     if !stopped {
         if let Some(oldest) = open.iter().find(|e| {
             e.kind != CLAIM_HOLDER_STALE_KIND
+                && !delivered.contains(&e.id)
                 && !is_cleanup_kind(&e.kind)
                 && action(settings, &e.kind) == Action::WakeSupervisor
         }) {
@@ -397,6 +417,43 @@ fn clean_up(ports: &Ports, event: &RaisedEvent, r: &mut Report) {
     {
         r.count("cleanup", &event.subject, e);
     }
+}
+
+/// Whether `event` is the scheduler's `due` event of a backlog row's `notBefore`.
+fn is_not_before(event: &RaisedEvent) -> bool {
+    event.kind == DUE_KIND && event.reason.starts_with("not-before ")
+}
+
+/// Delivers a `not-before` event to the persona its row waits on (`waitingOn: owner:<persona>`), once: the head of
+/// that persona, else the secretary, and closes the event. `false` leaves it open for the supervisor: the row
+/// names no owner, or nobody could be mailed. A row read that fails raises one keeper event.
+fn deliver_followup(ports: &Ports, event: &RaisedEvent, r: &mut Report) -> bool {
+    let persona = match ports.followups.owner(&event.subject) {
+        Ok(Some(persona)) => persona,
+        Ok(None) => return false,
+        Err(e) => {
+            fail(ports, r, "followup", &event.subject, "row-unreadable", e);
+            return false;
+        }
+    };
+    let text = format!(
+        "follow-up due: backlog row {} reached its notBefore ({}); read it with `fgos backlog show {}`",
+        event.subject, event.reason, event.subject
+    );
+    let sent = [persona.as_str(), FOLLOWUP_FALLBACK]
+        .into_iter()
+        .any(|to| ports.followups.deliver(to, &text) == NotifyOutcome::Sent);
+    if !sent {
+        return false;
+    }
+    r.notified += 1;
+    if let Err(e) = ports
+        .events
+        .mark_handled(std::slice::from_ref(&event.id), "keeper-followup")
+    {
+        r.count("followup", &event.subject, e);
+    }
+    true
 }
 
 /// The daily digest: one message to the notify recipient listing every report-only cleanup finding not yet sent,

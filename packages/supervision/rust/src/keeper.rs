@@ -212,7 +212,7 @@ pub fn due_stable_id(kind: &str, reference: &str, instant_sec: i64) -> String {
 
 /// The queue id of the `due` event for a stable id.
 pub fn due_event_id(stable: &str) -> String {
-    crate::queue::event_id("due", stable, "")
+    crate::queue::event_id(crate::queue::DUE_KIND, stable, "")
 }
 
 /// The scheduler entry a record's wait stands for: its reference (`item:step`) and the second its `until` falls

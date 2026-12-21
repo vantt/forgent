@@ -1214,9 +1214,9 @@ fn a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank() {
 mod event_rules {
     use fgos_supervision::{
         keep::{
-            self, action, parse_review_findings, Action, Claims, Cleanup, Ledger, Notifier,
-            NotifyOutcome, Outcome, Report, Review, ReviewFinding, ReviewSettlement, Settings,
-            State, StopOutcome, Wake, WakeOutcome,
+            self, action, parse_review_findings, Action, Claims, Cleanup, Followups, Ledger,
+            Notifier, NotifyOutcome, Outcome, Report, Review, ReviewFinding, ReviewSettlement,
+            Settings, State, StopOutcome, Wake, WakeOutcome,
         },
         portfolio::HeldClaim,
         queue::{event_id, QueueError, Raised, RaisedEvent},
@@ -1260,6 +1260,26 @@ mod event_rules {
         door_keeps: RefCell<bool>,
         /// The messages the digest sent.
         sent: RefCell<Vec<String>>,
+        /// The persona each backlog row waits on, and the `(persona, text)` mails the follow-up rule sent.
+        owners: RefCell<BTreeMap<String, String>>,
+        mailed: RefCell<Vec<(String, String)>>,
+        /// The personas with no head to mail.
+        headless: RefCell<Vec<String>>,
+    }
+
+    impl Followups for World {
+        fn owner(&self, row: &str) -> Result<Option<String>, String> {
+            Ok(self.owners.borrow().get(row).cloned())
+        }
+        fn deliver(&self, persona: &str, text: &str) -> NotifyOutcome {
+            if self.headless.borrow().iter().any(|p| p == persona) {
+                return NotifyOutcome::Unavailable;
+            }
+            self.mailed
+                .borrow_mut()
+                .push((persona.to_owned(), text.to_owned()));
+            NotifyOutcome::Sent
+        }
     }
 
     impl Cleanup for World {
@@ -1469,6 +1489,7 @@ mod event_rules {
                 notifier: w,
                 claims: w,
                 cleanup: w,
+                followups: w,
                 ledger: w,
                 clock: w,
                 failed: &failed,
@@ -1506,6 +1527,49 @@ mod event_rules {
             vec!["worktree /w/lead-a".to_owned(), "branch fix/x".to_owned()]
         );
         assert_eq!(w.handled.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_not_before_event_of_a_row_with_an_owner_is_mailed_to_that_owner_once_and_wakes_nobody() {
+        // Why no existing test proves it: the follow-up rule is new (criterion 8); the scheduler's event for a
+        // `notBefore` is proven in its own crate and the host, so this owns the keeper's side only.
+        let w = World::default();
+        at(&w, 1000);
+        let mut due = event("due", "p-row1", "t1");
+        due.reason = "not-before fell due at 900".into();
+        w.open.borrow_mut().insert(due.id.clone(), due);
+        w.owners.borrow_mut().insert("p-row1".into(), "lead".into());
+        let s = settings(Action::WakeSupervisor);
+        let first = run(&w, &s);
+        assert_eq!((first.notified, first.woke, first.errors), (1, 0, 0));
+        assert_eq!(w.mailed.borrow().len(), 1);
+        assert_eq!(w.mailed.borrow()[0].0, "lead");
+        assert!(w.mailed.borrow()[0].1.contains("p-row1"));
+        assert_eq!(w.handled.borrow().len(), 1);
+        // Closed, so a second run mails nothing.
+        run(&w, &s);
+        assert_eq!(w.mailed.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_follow_up_whose_owner_has_no_head_goes_to_the_secretary_and_a_row_with_no_owner_stays_for_the_supervisor(
+    ) {
+        let w = World::default();
+        at(&w, 1000);
+        let mut due = event("due", "p-row2", "t1");
+        due.reason = "not-before fell due at 900".into();
+        w.open.borrow_mut().insert(due.id.clone(), due);
+        let mut other = event("due", "p-row3", "t2");
+        other.reason = "not-before fell due at 900".into();
+        w.open.borrow_mut().insert(other.id.clone(), other);
+        w.owners.borrow_mut().insert("p-row2".into(), "lead".into());
+        w.headless.borrow_mut().push("lead".into());
+        let report = run(&w, &settings(Action::WakeSupervisor));
+        assert_eq!(w.mailed.borrow().len(), 1);
+        assert_eq!(w.mailed.borrow()[0].0, "secretary");
+        // The ownerless row is left open and the supervisor is woken for it.
+        assert_eq!((report.notified, report.woke), (1, 1));
+        assert_eq!(w.handled.borrow().len(), 1);
     }
 
     #[test]
