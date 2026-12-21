@@ -1,0 +1,314 @@
+//! Machine presence: the record a machine publishes to origin to say it is alive, the judge that tells fresh from
+//! stale, and the port the host adapts to origin. Pure: no Git and no network here; the adapter is
+//! `apps/fgos/src/wiring/presence.rs`.
+//!
+//! A presence is `stale` when its value has not changed for the threshold, measured on the observer's own clock
+//! from the moment the observer first saw that value. The record's own `at` is never compared with the observer's
+//! clock, so two machines whose clocks differ by hours reach the same verdict (the claims plan, criterion 4).
+//! A machine whose presence never existed is `unknown`, never `stale`: only a machine that was seen alive can be
+//! judged gone.
+
+use crate::machine::{self, valid_machine_id};
+use crate::refusal::Refusal;
+use crate::signing::{self, Signature};
+use crate::text::iso_utc_now;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The signature domain of a presence record.
+const DOMAIN: &str = "fgos-presence/1\n";
+
+/// What a retirement says: who retired the machine and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retirement {
+    /// The machine that made the retirement (its signature is the record's).
+    pub by: String,
+    pub reason: String,
+}
+
+/// One presence record: a heartbeat of `machine`, or the retired marker another machine put in its place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PresenceRecord {
+    pub machine: String,
+    pub handle: String,
+    /// Grows by one at every publish of the ref.
+    pub seq: u64,
+    pub at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retired: Option<Retirement>,
+    pub sig: Signature,
+}
+
+fn refuse(reason: &'static str, detail: impl Into<String>) -> Refusal {
+    Refusal {
+        reason,
+        detail: detail.into(),
+        candidates: Vec::new(),
+    }
+}
+
+/// The canonical bytes a record's signature covers: the record without `sig`, under [`DOMAIN`].
+fn signed_bytes(record: &serde_json::Value) -> Result<Vec<u8>, Refusal> {
+    let mut unsigned = record.clone();
+    if let Some(object) = unsigned.as_object_mut() {
+        object.remove("sig");
+    }
+    let canonical = fgos_canonical_json::canonical_json(&unsigned)
+        .map_err(|e| refuse("invalid-payload", e.to_string()))?;
+    Ok(format!("{DOMAIN}{canonical}").into_bytes())
+}
+
+impl PresenceRecord {
+    /// A heartbeat of this machine, signed with its key.
+    pub fn heartbeat(state_root: &Path, handle: &str, seq: u64) -> Result<Self, Refusal> {
+        let machine = machine_id(state_root)?;
+        Self::signed(state_root, machine, handle.to_owned(), seq, None)
+    }
+
+    /// The marker this machine puts in `machine`'s place: `machine` is retired, by this machine, for `reason`.
+    pub fn retirement(
+        state_root: &Path,
+        machine: &str,
+        seq: u64,
+        reason: &str,
+    ) -> Result<Self, Refusal> {
+        let me = machine_id(state_root)?;
+        if me == machine {
+            return Err(refuse(
+                "retire-self-refused",
+                "a machine cannot retire itself; run the verb from another machine",
+            ));
+        }
+        if !valid_machine_id(machine) {
+            return Err(refuse(
+                "invalid-machine-id",
+                format!("{machine:?} is not a machine id"),
+            ));
+        }
+        let retired = Retirement {
+            by: me,
+            reason: reason.to_owned(),
+        };
+        Self::signed(
+            state_root,
+            machine.to_owned(),
+            String::new(),
+            seq,
+            Some(retired),
+        )
+    }
+
+    fn signed(
+        state_root: &Path,
+        machine: String,
+        handle: String,
+        seq: u64,
+        retired: Option<Retirement>,
+    ) -> Result<Self, Refusal> {
+        let mut value = serde_json::json!({
+            "machine": machine, "handle": handle, "seq": seq, "at": iso_utc_now(),
+        });
+        if let Some(retired) = &retired {
+            value["retired"] = serde_json::to_value(retired).expect("Retirement serializes");
+        }
+        let sig = signing::sign(state_root, &signed_bytes(&value)?)?;
+        Ok(Self {
+            machine,
+            handle,
+            seq,
+            at: value["at"].as_str().unwrap_or_default().to_owned(),
+            retired,
+            sig,
+        })
+    }
+
+    /// The value the observer remembers: it changes at every publish and at nothing else.
+    pub fn value(&self) -> String {
+        format!("{}:{}:{}", self.seq, self.at, self.retired.is_some())
+    }
+
+    /// Checks the record is what its ref says: `expected` is the machine id the ref is named for, a heartbeat is
+    /// signed by that machine and a retirement by the machine it names as `by`. The check is the signature's own
+    /// (`signing::verify`), which also pins the signer's key on first sight.
+    pub fn check(&self, state_root: &Path, expected: &str) -> Result<(), Refusal> {
+        if self.machine != expected {
+            return Err(refuse(
+                "presence-invalid",
+                format!("the record is of {}, not of {expected}", self.machine),
+            ));
+        }
+        let signer = match &self.retired {
+            Some(r) => &r.by,
+            None => &self.machine,
+        };
+        if &self.sig.machine_id != signer {
+            return Err(refuse(
+                "presence-invalid",
+                format!("signed by {}, not by {signer}", self.sig.machine_id),
+            ));
+        }
+        let value = serde_json::to_value(self).expect("PresenceRecord serializes");
+        signing::verify(state_root, &signed_bytes(&value)?, &self.sig).map(|_| ())
+    }
+}
+
+fn machine_id(state_root: &Path) -> Result<String, Refusal> {
+    machine::read(state_root).map_err(|e| refuse("machine-id-missing", e.to_string()))
+}
+
+/// The default of `supervisor.claimTakeoverAfterSec` (`core/config-standard/supervisor.yaml`): how long a value may
+/// stand unchanged before the presence is stale. A later step reads the config where this default stands.
+pub const DEFAULT_STALE_AFTER_SECS: u64 = 1800;
+
+/// What the observer has seen of one machine's presence: the value, and when (on the observer's clock) it first
+/// saw that value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Seen {
+    pub value: String,
+    pub first_seen_secs: u64,
+}
+
+/// The verdict on one machine's presence.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum Verdict {
+    /// No presence ref was ever seen: nothing proves the machine alive or gone.
+    Unknown,
+    /// The value changed within the threshold.
+    #[serde(rename_all = "camelCase")]
+    Fresh { age_secs: u64 },
+    /// The value has not changed for the threshold or longer.
+    #[serde(rename_all = "camelCase")]
+    Stale { age_secs: u64 },
+    /// Another machine retired it: its claims are takeable at once.
+    #[serde(rename_all = "camelCase")]
+    Retired { by: String, reason: String },
+}
+
+/// The judge: pure. `seen` is the observer's memory *after* it recorded `record`'s value (see [`observe`]); `now`
+/// is the observer's own clock in seconds; `stale_after` the threshold T.
+pub fn judge(
+    record: Option<&PresenceRecord>,
+    seen: Option<&Seen>,
+    now: u64,
+    stale_after: u64,
+) -> Verdict {
+    let Some(record) = record else {
+        return Verdict::Unknown;
+    };
+    if let Some(r) = &record.retired {
+        return Verdict::Retired {
+            by: r.by.clone(),
+            reason: r.reason.clone(),
+        };
+    }
+    let first = seen
+        .filter(|s| s.value == record.value())
+        .map_or(now, |s| s.first_seen_secs);
+    let age_secs = now.saturating_sub(first);
+    if age_secs >= stale_after {
+        Verdict::Stale { age_secs }
+    } else {
+        Verdict::Fresh { age_secs }
+    }
+}
+
+fn seen_dir(state_root: &Path) -> PathBuf {
+    state_root.join("identity").join("presence-seen")
+}
+
+/// Remembers `record`'s value for its machine on the observer's clock `now`: a value the observer already holds
+/// keeps its first-seen time, a new value starts a new age. Returns what is now remembered. One small file per
+/// observed machine, replaced atomically.
+pub fn observe(state_root: &Path, record: &PresenceRecord, now: u64) -> Result<Seen, Refusal> {
+    let dir = seen_dir(state_root);
+    fs::create_dir_all(&dir).map_err(|e| refuse("presence-seen-unwritable", e.to_string()))?;
+    let value = record.value();
+    let previous: Option<Seen> = fs::read(dir.join(&record.machine))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    if let Some(previous) = previous.filter(|p| p.value == value) {
+        return Ok(previous);
+    }
+    let seen = Seen {
+        value,
+        first_seen_secs: now,
+    };
+    let mut bytes = serde_json::to_vec(&seen).expect("Seen serializes");
+    bytes.push(b'\n');
+    fgos_durable_file::replace_durably_with_mode(&dir, &record.machine, &bytes, 0o600)
+        .map_err(|e| refuse("presence-seen-unwritable", e.to_string()))?;
+    Ok(seen)
+}
+
+/// What one read of origin found for one machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Found {
+    /// No presence ref of this machine exists on origin.
+    Absent,
+    Record(PresenceRecord),
+    /// The ref exists but is not a valid record of the machine it is named for.
+    Invalid(String),
+}
+
+/// The port to origin's presence refs; the host adapts it over Git (`apps/fgos/src/wiring/presence.rs`).
+pub trait PresenceDoor: std::fmt::Debug + Send + Sync {
+    /// Fetches the presence ref of each of `machines` and answers what each holds, in the same order.
+    fn read(&self, machines: &[String]) -> Result<Vec<Found>, Refusal>;
+    /// Publishes `record` as the new value of `refs/fgos/presence/<record.machine>`, without force.
+    fn publish(&self, record: &PresenceRecord) -> Result<(), Refusal>;
+}
+
+/// One machine's line of `identity presence`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Line {
+    pub machine: String,
+    #[serde(flatten)]
+    pub verdict: Verdict,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// The machines this machine can ask about: itself and every machine whose key it pinned.
+pub fn known_machines(state_root: &Path) -> Result<Vec<String>, Refusal> {
+    let mut machines: BTreeMap<String, ()> = BTreeMap::new();
+    if let Ok(me) = machine::read(state_root) {
+        machines.insert(me, ());
+    }
+    for pin in crate::pins::list(state_root)? {
+        machines.insert(pin.machine_id, ());
+    }
+    Ok(machines.into_keys().collect())
+}
+
+/// Reads and judges every known machine through `door`, on the observer's clock `now`.
+pub fn survey(
+    state_root: &Path,
+    door: &dyn PresenceDoor,
+    now: u64,
+    stale_after: u64,
+) -> Result<Vec<Line>, Refusal> {
+    let machines = known_machines(state_root)?;
+    let found = door.read(&machines)?;
+    let mut lines = Vec::new();
+    for (machine, found) in machines.into_iter().zip(found) {
+        let (verdict, detail) = match &found {
+            Found::Absent => (Verdict::Unknown, None),
+            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone())),
+            Found::Record(record) => {
+                let seen = observe(state_root, record, now)?;
+                (judge(Some(record), Some(&seen), now, stale_after), None)
+            }
+        };
+        lines.push(Line {
+            machine,
+            verdict,
+            detail,
+        });
+    }
+    Ok(lines)
+}

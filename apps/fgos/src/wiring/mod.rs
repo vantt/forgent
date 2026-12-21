@@ -72,6 +72,7 @@ pub mod owner_reaction_hook;
 pub mod plan_branch_push;
 pub mod plan_lint;
 pub mod portfolio;
+pub mod presence;
 pub mod questions;
 #[cfg(unix)]
 pub mod questions_hook;

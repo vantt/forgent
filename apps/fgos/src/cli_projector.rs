@@ -722,7 +722,10 @@ fn project_identity_request(args: &[OsString]) -> Result<fgos_identity::Identity
     let subcommand = call.sub_word();
     let (verb, allowed): (fgos_identity::Verb, &[&str]) = match subcommand {
         None | Some("writer") => (fgos_identity::Verb::Writer, &["pid"]),
-        Some("machine") => (fgos_identity::Verb::Machine { alias: None }, &["alias"]),
+        Some("machine") => (
+            fgos_identity::Verb::Machine { alias: None },
+            &["alias", "reason"],
+        ),
         Some("session") => (
             fgos_identity::Verb::Session(fgos_identity::SessionAction::Read),
             &["pid", "register", "role", "drop-role", "take"],
@@ -756,6 +759,7 @@ fn project_identity_request(args: &[OsString]) -> Result<fgos_identity::Identity
             fgos_identity::Verb::Pins(fgos_identity::PinsAction::List),
             &["forget", "confirm", "fingerprint"],
         ),
+        Some("presence") => (fgos_identity::Verb::Presence, &[]),
         Some(other) => {
             return Err(format!(
                 "unknown identity subcommand '{other}'. Available: {}",
@@ -785,6 +789,22 @@ fn project_identity_request(args: &[OsString]) -> Result<fgos_identity::Identity
             *query = positional.next().ok_or_else(|| {
                 "resolve requires a handle or a role such as lead:MAIL or work:<name>".to_string()
             })?;
+        }
+        // `machine retire <machine-id> --reason <text>`: the one positional form of `machine`.
+        fgos_identity::Verb::Machine { .. } => {
+            if let Some(word) = positional.next() {
+                if word != "retire" {
+                    return Err(format!("unknown identity option '{word}'"));
+                }
+                let machine_id = positional
+                    .next()
+                    .ok_or_else(|| "retire requires a machine id".to_string())?;
+                let reason = call
+                    .value("reason")?
+                    .filter(|r| !r.is_empty())
+                    .ok_or_else(|| "retire requires --reason <text>".to_string())?;
+                request.verb = fgos_identity::Verb::Retire { machine_id, reason };
+            }
         }
         _ => {}
     }

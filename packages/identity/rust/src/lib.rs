@@ -18,6 +18,8 @@ pub mod machine;
 pub mod mint;
 #[cfg(feature = "directory")]
 pub mod pins;
+#[cfg(feature = "directory")]
+pub mod presence;
 pub mod proc_tree;
 #[cfg(feature = "directory")]
 pub mod project;
@@ -49,6 +51,8 @@ pub use mint::{claim_counter, claim_sequence, release_sequence, Claim, MAX_CLAIM
 pub use mint::{random, Kind, RandomKind, SequenceKind, KIND_NAMES, RANDOM_CHARS};
 #[cfg(feature = "directory")]
 pub use pins::{Pin, PinState, Recorded};
+#[cfg(feature = "directory")]
+pub use presence::{Found, PresenceDoor, PresenceRecord};
 pub use proc_tree::{confined_by_os, os_process_tree, ProcStat, ProcessTree};
 #[cfg(feature = "directory")]
 pub use project::{project_info, project_init, ProjectInfo, ProjectMinted};

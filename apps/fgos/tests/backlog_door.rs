@@ -16,6 +16,9 @@ mod identity_log;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
+#[allow(dead_code)]
+#[path = "../src/wiring/presence.rs"]
+mod presence;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;
@@ -1594,6 +1597,56 @@ fn a_signed_claim_ref_carries_handle_and_epoch_and_a_forged_or_legacy_ref_is_jud
     let advanced = m1.advance(PLAN, "lead", "new").unwrap();
     assert_eq!(advanced.epoch, 0, "an advance keeps even the legacy epoch");
     m1.delete(PLAN, "lead").unwrap();
+}
+
+#[test]
+fn presence_refs_round_trip_through_origin_between_two_machines_and_a_retirement_replaces_one() {
+    use fgos_identity::presence::{Found, PresenceDoor, PresenceRecord};
+    let scene = Scene::new("presence");
+    let clone = |name: &str| {
+        let dir = scene.base.join(name);
+        git(
+            &scene.base,
+            &[
+                "clone",
+                "-q",
+                scene.remote.to_str().unwrap(),
+                dir.to_str().unwrap(),
+            ],
+        );
+        fixture_fence(&dir);
+        dir
+    };
+    let (c1, c2) = (clone("c1"), clone("c2"));
+    let (s1, s2) = (
+        machine_state(&scene.base, "m1"),
+        machine_state(&scene.base, "m2"),
+    );
+    let (one, two) = (
+        presence::OriginPresence::at(c1, s1.clone()),
+        presence::OriginPresence::at(c2, s2.clone()),
+    );
+    let ask = |door: &presence::OriginPresence, machine: &str| {
+        door.read(&[machine.to_owned()]).unwrap().remove(0)
+    };
+    assert_eq!(
+        ask(&two, "m1"),
+        Found::Absent,
+        "a machine never seen has no presence"
+    );
+    one.heartbeat("one").unwrap();
+    one.heartbeat("one").unwrap();
+    let Found::Record(seen) = ask(&two, "m1") else {
+        panic!("m2 reads m1's presence")
+    };
+    assert_eq!((seen.machine.as_str(), seen.seq), ("m1", 2));
+    // m2 retires m1: its marker goes where m1's presence was, one past m1's last sequence.
+    let marker = PresenceRecord::retirement(&s2, "m1", seen.seq + 1, "gone").unwrap();
+    two.publish(&marker).unwrap();
+    let Found::Record(after) = ask(&one, "m1") else {
+        panic!("m1 reads its own retirement")
+    };
+    assert_eq!(after.retired.unwrap().by, "m2");
 }
 
 #[test]

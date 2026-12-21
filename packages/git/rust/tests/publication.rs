@@ -329,8 +329,8 @@ fn hooks_symbolic_refs_and_replaced_authority_are_refused() {
 fn remote_mirrors_and_non_fast_forward_are_typed() {
     for format in ["sha1", "sha256"] {
         for backend in ["files", "reftable"] {
-            // The same namespace/transport proof owns claims too; no parallel proof of these guarantees.
-            for family in ["events/machine", "claims/plan/example"] {
+            // The same namespace/transport proof owns claims and presence too; no parallel proof of these guarantees.
+            for family in ["events/machine", "claims/plan/example", "presence/machine"] {
                 let reference = || RefName::parse(&format!("refs/fgos/{family}")).unwrap();
                 let t = Temp::new();
                 let root = t.0.join("repo");

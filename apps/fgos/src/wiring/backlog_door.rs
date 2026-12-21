@@ -1599,11 +1599,13 @@ impl<'a> GitClaims<'a> {
         }
     }
 
-    /// Fetch exactly this ref into its mirror, never into our own ref. Read the object advertised by the fetch.
-    fn remote_holder(
+    /// Fetch exactly this ref into its mirror, never into our own ref. Read the object advertised by the fetch: its
+    /// commit message is one JSON document. `None` when origin holds no such ref. The one reader of an origin ref
+    /// of ours (`refs/fgos/claims/`, `refs/fgos/presence/`).
+    pub(crate) fn read_doc(
         &self,
         reference: &fgos_git::RefName,
-    ) -> Result<Option<(ClaimHolder, fgos_git::Oid)>, Refusal> {
+    ) -> Result<Option<(Value, fgos_git::Oid)>, Refusal> {
         use fgos_git::Publication;
         let advertised = self
             .driver
@@ -1657,27 +1659,38 @@ impl<'a> GitClaims<'a> {
                 .position(|w| w == b"\n\n")
                 .and_then(|at| serde_json::from_slice(&bytes[at + 2..]).ok())
                 .ok_or_else(|| Refusal::new("claim-unreadable"))?;
-            let field = |key: &str| {
-                doc[key]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| Refusal::new("claim-unreadable"))
-            };
-            let host = field("host")?;
-            self.check_signature(&doc, &host)?;
-            Ok(Some((
-                ClaimHolder {
-                    holder: field("holder")?,
-                    host,
-                    handle: doc["handle"].as_str().unwrap_or_default().into(),
-                    epoch: doc["epoch"].as_u64().unwrap_or(0),
-                    base: doc["base"].as_str().unwrap_or_default().into(),
-                    claim_ref: reference.as_str().into(),
-                },
-                oid,
-            )))
+            Ok(Some((doc, oid)))
         })
+    }
+
+    /// The holder a claim ref names, its signature judged.
+    fn remote_holder(
+        &self,
+        reference: &fgos_git::RefName,
+    ) -> Result<Option<(ClaimHolder, fgos_git::Oid)>, Refusal> {
+        let Some((doc, oid)) = self.read_doc(reference)? else {
+            return Ok(None);
+        };
+        let field = |key: &str| {
+            doc[key]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .ok_or_else(|| Refusal::new("claim-unreadable"))
+        };
+        let host = field("host")?;
+        self.check_signature(&doc, &host)?;
+        Ok(Some((
+            ClaimHolder {
+                holder: field("holder")?,
+                host,
+                handle: doc["handle"].as_str().unwrap_or_default().into(),
+                epoch: doc["epoch"].as_u64().unwrap_or(0),
+                base: doc["base"].as_str().unwrap_or_default().into(),
+                claim_ref: reference.as_str().into(),
+            },
+            oid,
+        )))
     }
 
     /// A ref with a `sig` must hold for its canonical bytes and be made by the key of the machine it names as host;
@@ -1711,7 +1724,6 @@ impl<'a> GitClaims<'a> {
         epoch: u64,
         parent: Option<fgos_git::Oid>,
     ) -> Result<ClaimHolder, Refusal> {
-        use fgos_git::Publication;
         if holder.is_empty() {
             return Err(Refusal::new("claim-not-held"));
         }
@@ -1722,6 +1734,33 @@ impl<'a> GitClaims<'a> {
             fgos_identity::signing::sign(&self.state, &claim_bytes(&doc).map_err(sign_failed)?)
                 .map_err(|r| sign_failed(format!("{}: {}", r.reason, r.detail)))?;
         doc["sig"] = serde_json::to_value(signature).expect("Signature always serializes");
+        match self.publish_doc(reference, &doc, parent)? {
+            fgos_git::Remote::Acknowledged => Ok(ClaimHolder {
+                holder: holder.into(),
+                host: self.machine.clone(),
+                handle: self.handle.clone(),
+                epoch,
+                base: base.into(),
+                claim_ref: reference.as_str().into(),
+            }),
+            fgos_git::Remote::Rejected => Err(match self.remote_holder(reference)? {
+                Some((held, _)) => refuse_held(&held, &self.machine),
+                None => Refusal::new("claim-push-rejected"),
+            }),
+            _ => Err(Refusal::new("claim-outcome-unknown")),
+        }
+    }
+
+    /// Commits `doc` as the one JSON message of a commit on top of `parent`, moves the local `reference` to it
+    /// (compare-and-swap) and pushes it to origin without force: what origin answered. The one writer of an origin
+    /// ref of ours.
+    pub(crate) fn publish_doc(
+        &self,
+        reference: &fgos_git::RefName,
+        doc: &Value,
+        parent: Option<fgos_git::Oid>,
+    ) -> Result<fgos_git::Remote, Refusal> {
+        use fgos_git::Publication;
         self.on_ref(reference, |port| {
             let tree = port.write_tree(&self.repo, &[]).map_err(claim_git_error)?;
             let now = std::time::SystemTime::now()
@@ -1742,7 +1781,7 @@ impl<'a> GitClaims<'a> {
                         committer: identity(),
                         author_date: date.clone(),
                         committer_date: date,
-                        message: serde_json::to_vec(&doc).unwrap(),
+                        message: serde_json::to_vec(doc).unwrap(),
                     },
                 )
                 .map_err(claim_git_error)?;
@@ -1783,21 +1822,7 @@ impl<'a> GitClaims<'a> {
                 &self.operation(),
             )
             .map_err(claim_git_error)?;
-        match receipt.remote {
-            fgos_git::Remote::Acknowledged => Ok(ClaimHolder {
-                holder: holder.into(),
-                host: self.machine.clone(),
-                handle: self.handle.clone(),
-                epoch,
-                base: base.into(),
-                claim_ref: reference.as_str().into(),
-            }),
-            fgos_git::Remote::Rejected => Err(match self.remote_holder(reference)? {
-                Some((held, _)) => refuse_held(&held, &self.machine),
-                None => Refusal::new("claim-push-rejected"),
-            }),
-            _ => Err(Refusal::new("claim-outcome-unknown")),
-        }
+        Ok(receipt.remote)
     }
 }
 

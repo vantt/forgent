@@ -18,6 +18,15 @@ pub(crate) fn claim_ref(name: &str) -> bool {
                 .is_some_and(|id| !id.is_empty() && !id.contains('/'))
         })
 }
+/// A machine's presence ref: `refs/fgos/presence/<machine-id>`, one ref per machine.
+pub(crate) fn presence_ref(name: &str) -> bool {
+    name.strip_prefix("refs/fgos/presence/")
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+}
+/// Every own ref Remote may send, advertise or fetch: a claim or a presence. Only a claim may be deleted.
+pub(crate) fn transfer_ref(name: &str) -> bool {
+    claim_ref(name) || presence_ref(name)
+}
 /// An exact expected-tip lease on the one destination of a push.
 #[derive(Clone, Copy)]
 enum Lease<'a> {
@@ -146,7 +155,7 @@ impl GitDriver {
             || names.len() > 256
             || names
                 .iter()
-                .any(|n| n.as_str().starts_with("refs/fgos/") && !claim_ref(n.as_str()))
+                .any(|n| n.as_str().starts_with("refs/fgos/") && !transfer_ref(n.as_str()))
         {
             return Err(failure("invalid-explicit-remote-refs"));
         }
@@ -335,7 +344,7 @@ impl GitDriver {
         }
         let mut destinations = std::collections::BTreeSet::new();
         for m in mappings {
-            let claim = claim_ref(m.source.as_str())
+            let claim = transfer_ref(m.source.as_str())
                 && if push {
                     m.source == m.destination
                 } else {
@@ -354,7 +363,7 @@ impl GitDriver {
                     m.destination.as_str().starts_with("refs/remotes/")
                 };
             if (!claim && !ordinary)
-                || (deleting && (!push || !claim))
+                || (deleting && (!push || !claim_ref(m.source.as_str())))
                 || !destinations.insert(m.destination.as_str())
             {
                 return Err(failure("invalid-remote-mappings"));

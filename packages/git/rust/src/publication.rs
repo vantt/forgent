@@ -33,6 +33,7 @@ fn own_ref(name: &RefName) -> bool {
         "refs/fgos/branch-events/",
         "refs/fgos/mail-bodies/",
         "refs/fgos/claims/",
+        "refs/fgos/presence/",
     ]
     .iter()
     .any(|p| name.as_str().starts_with(p))
@@ -277,7 +278,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             // Claim objects/local CAS use Publication while their non-force send uses Remote. A completed
             // Remote push cannot constrain the next local CAS (the sent commit is immutable). Remote retains
             // its own terminal evidence; never try to borrow it under this ref's publication binding.
-            if crate::remote::claim_ref(self.authority.reference.as_str())
+            if crate::remote::transfer_ref(self.authority.reference.as_str())
                 && chain.outcome().is_some()
                 && matches!(chain.intent().kind, wal::OperationKind::RemotePush { .. })
             {
@@ -1583,6 +1584,9 @@ impl<F: FileSystem> PublicationPort<'_, F> {
         allowed.push(format!(
             "+refs/fgos/claims/*:refs/fgos/remotes/{remote}/claims/*"
         ));
+        allowed.push(format!(
+            "+refs/fgos/presence/*:refs/fgos/remotes/{remote}/presence/*"
+        ));
         if refspecs.iter().any(|r| !allowed.contains(r)) {
             return Err(failure("fetch-destination-not-granted"));
         }
@@ -1596,6 +1600,12 @@ impl<F: FileSystem> PublicationPort<'_, F> {
         let claims = refspecs.iter().any(|r| r.starts_with("+refs/fgos/claims/"));
         if claims {
             patterns.push("refs/fgos/claims/*".into());
+        }
+        let presence = refspecs
+            .iter()
+            .any(|r| r.starts_with("+refs/fgos/presence/"));
+        if presence {
+            patterns.push("refs/fgos/presence/*".into());
         }
         let mut ls_remote = vec![
             "ls-remote".to_string(),
@@ -1632,6 +1642,11 @@ impl<F: FileSystem> PublicationPort<'_, F> {
                 format!(
                     "refs/fgos/remotes/{remote}/claims/{}",
                     &source["refs/fgos/claims/".len()..]
+                )
+            } else if presence && crate::remote::presence_ref(source) {
+                format!(
+                    "refs/fgos/remotes/{remote}/presence/{}",
+                    &source["refs/fgos/presence/".len()..]
                 )
             } else if source == "refs/fgos/legacy"
                 && refspecs
@@ -1779,7 +1794,7 @@ impl<F: FileSystem> PublicationPort<'_, F> {
             || refs[0].1 != self.authority.reference
             || !(refs[0].0.as_str().starts_with("refs/fgos/events/")
                 || is_mail_body_ref(refs[0].0.as_str())
-                || crate::remote::claim_ref(refs[0].0.as_str())
+                || crate::remote::transfer_ref(refs[0].0.as_str())
                 || refs[0].0.as_str() == "refs/fgos/legacy")
         {
             return Err(failure("push-ref-not-granted"));

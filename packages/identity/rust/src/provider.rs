@@ -11,6 +11,7 @@ pub use crate::current::{MachineInfo, SessionInfo};
 use crate::directory;
 use crate::mint;
 use crate::pins;
+use crate::presence::{self, PresenceDoor, PresenceRecord};
 use crate::proc_tree::os_process_tree;
 use crate::project;
 pub use crate::refusal::Refusal;
@@ -36,7 +37,7 @@ pub const IDENTITY_WRITE_OPERATION_ID: &str = "identity.write";
 
 /// Subcommands after `identity`; bare `identity` is `writer`.
 pub const AVAILABLE_SUBCOMMANDS: &[&str] = &[
-    "writer", "machine", "session", "project", "resolve", "list", "mint", "pins",
+    "writer", "machine", "session", "project", "resolve", "list", "mint", "pins", "presence",
 ];
 
 pub const IDENTITY_DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
@@ -113,6 +114,10 @@ pub enum Verb {
     Mint { kind: String, release: Option<u64> },
     /// `pins [--forget <machine-id> | --confirm <machine-id> --fingerprint <fp>]`.
     Pins(PinsAction),
+    /// `presence`: each known machine's presence on origin, judged on this machine's clock.
+    Presence,
+    /// `machine retire <machine-id> --reason <text>`: replace that machine's presence with a signed retired marker.
+    Retire { machine_id: String, reason: String },
 }
 
 /// What `identity pins` does.
@@ -173,13 +178,15 @@ impl IdentityRequest {
             | Verb::Project(ProjectAction::Read)
             | Verb::Resolve { .. }
             | Verb::Pins(PinsAction::List)
+            | Verb::Presence
             | Verb::List { prune: false, .. } => IDENTITY_READ_OPERATION_ID,
             Verb::Machine { alias: Some(_) }
             | Verb::Session(SessionAction::Register { .. } | SessionAction::DropRole { .. })
             | Verb::Project(_)
             | Verb::List { prune: true, .. }
             | Verb::Pins(PinsAction::Forget { .. } | PinsAction::Confirm { .. })
-            | Verb::Mint { .. } => IDENTITY_WRITE_OPERATION_ID,
+            | Verb::Mint { .. }
+            | Verb::Retire { .. } => IDENTITY_WRITE_OPERATION_ID,
         }
     }
 }
@@ -227,6 +234,8 @@ pub struct IdentityProvider {
     log_door: Option<Arc<dyn LogDoor>>,
     /// Maps a terminal tab label to its tabs for `resolve`; without it a label resolves nothing.
     terminal: Option<Arc<dyn directory::TerminalPort>>,
+    /// The door to origin's presence refs; without it `presence` and `machine retire` refuse `presence-unavailable`.
+    presence: Option<Arc<dyn PresenceDoor>>,
 }
 
 impl IdentityProvider {
@@ -241,12 +250,19 @@ impl IdentityProvider {
             descriptor,
             log_door: None,
             terminal: None,
+            presence: None,
         }
     }
 
     /// The same provider publishing to and reading from the shared directory through `door`.
     pub fn with_log_door(mut self, door: Arc<dyn LogDoor>) -> Self {
         self.log_door = Some(door);
+        self
+    }
+
+    /// The same provider reading and writing machine presence through `door`.
+    pub fn with_presence_door(mut self, door: Arc<dyn PresenceDoor>) -> Self {
+        self.presence = Some(door);
         self
     }
 
@@ -446,13 +462,56 @@ fn remote_view(
     })
 }
 
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
+fn presence_door(door: Option<&dyn PresenceDoor>) -> Result<&dyn PresenceDoor, Refusal> {
+    door.ok_or_else(|| Refusal {
+        candidates: Vec::new(),
+        reason: "presence-unavailable",
+        detail: "this host has no door to origin's presence refs".into(),
+    })
+}
+
+/// `machine retire`: the retired marker goes where the machine's presence is, one past its last sequence.
+fn retire_answer(
+    root: &Path,
+    door: &dyn PresenceDoor,
+    machine_id: &str,
+    reason: &str,
+) -> Result<serde_json::Value, Refusal> {
+    let seq = match door.read(&[machine_id.to_owned()])?.into_iter().next() {
+        Some(presence::Found::Record(prior)) => prior.seq + 1,
+        _ => 1,
+    };
+    let marker = PresenceRecord::retirement(root, machine_id, seq, reason)?;
+    door.publish(&marker)?;
+    Ok(serde_json::json!({ "retired": machine_id, "by": marker.sig.machine_id, "seq": seq }))
+}
+
 fn answer(
     request: &IdentityRequest,
     door: Option<&dyn LogDoor>,
     terminal: &dyn directory::TerminalPort,
+    presence_port: Option<&dyn PresenceDoor>,
 ) -> Result<serde_json::Value, Refusal> {
     let root = state_root();
     match &request.verb {
+        Verb::Presence => {
+            let lines = presence::survey(
+                &root,
+                presence_door(presence_port)?,
+                now_secs(),
+                presence::DEFAULT_STALE_AFTER_SECS,
+            )?;
+            Ok(serde_json::json!({ "presence": lines }))
+        }
+        Verb::Retire { machine_id, reason } => {
+            retire_answer(&root, presence_door(presence_port)?, machine_id, reason)
+        }
         Verb::Writer => Ok(writer_answer(
             &resolve_identity(request),
             &root,
@@ -618,6 +677,7 @@ impl OperationProvider for IdentityProvider {
                 request,
                 self.log_door.as_deref(),
                 self.terminal.as_deref().unwrap_or(&directory::NoTerminal),
+                self.presence.as_deref(),
             ) {
                 Ok(value) => Box::new(JsonOutcome(value)),
                 Err(refusal) => Box::new(refusal),

@@ -1178,8 +1178,8 @@
     },
     {
       "name": "identity",
-      "invoke": "fgos identity [writer|machine|session|project|resolve|list|mint|pins]",
-      "description": "Read-only unless --alias, --init, --new, --register, --role, --drop-role, --forget, --confirm, `list --prune` or `mint`: who this process, this machine and this project are, through the native Identity component (docs/platform/identity/spec.md). Bare `fgos identity` is `writer`: which writer the calling process is, as {id, source}. Tries FGOS_SESSION_ID, CODEX_THREAD_ID, PI_SESSION_ID, CLAUDE_CODE_SESSION_ID in order (source env); otherwise the highest ancestor holding a controlling terminal, else the caller's session id (source pid); otherwise the caller pid (source unresolved). `machine` prints the machine id minted by `fgos doctor --fix`, its handle, its alias and the fingerprint of its signing key; `pins` lists the machine keys this machine pinned the first time it saw them, each `seen` or `confirmed`; `session` prints this session's full id and its stable handle (`claude-4f2a@fg-server`); `project` prints the project id every clone shares (the tracked file `.fgos/project.json`), also from a linked worktree; `session --register` puts this session in the local directory of this machine, `resolve <any identifier>` names exactly one live session of it by any identifier it holds and `list` shows them; `mint <kind>` gives a new id that travels between machines. Bare also carries optional `machine` and `session` parts, `null` when unknown; it never writes.",
+      "invoke": "fgos identity [writer|machine|session|project|resolve|list|mint|pins|presence]",
+      "description": "Read-only unless --alias, --init, --new, --register, --role, --drop-role, --forget, --confirm, `list --prune` or `mint`: who this process, this machine and this project are, through the native Identity component (docs/platform/identity/spec.md). Bare `fgos identity` is `writer`: which writer the calling process is, as {id, source}. Tries FGOS_SESSION_ID, CODEX_THREAD_ID, PI_SESSION_ID, CLAUDE_CODE_SESSION_ID in order (source env); otherwise the highest ancestor holding a controlling terminal, else the caller's session id (source pid); otherwise the caller pid (source unresolved). `machine` prints the machine id minted by `fgos doctor --fix`, its handle, its alias and the fingerprint of its signing key; `pins` lists the machine keys this machine pinned the first time it saw them, each `seen` or `confirmed`; `presence` lists each known machine's presence on origin (`unknown`, `fresh`, `stale` or `retired`) and `machine retire <id> --reason <text>` retires another machine; `session` prints this session's full id and its stable handle (`claude-4f2a@fg-server`); `project` prints the project id every clone shares (the tracked file `.fgos/project.json`), also from a linked worktree; `session --register` puts this session in the local directory of this machine, `resolve <any identifier>` names exactly one live session of it by any identifier it holds and `list` shows them; `mint <kind>` gives a new id that travels between machines. Bare also carries optional `machine` and `session` parts, `null` when unknown; it never writes.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1189,6 +1189,7 @@
             "enum": [
               "writer",
               "machine",
+              "presence",
               "session",
               "resolve",
               "list",
@@ -1239,13 +1240,29 @@
               "alias": {
                 "type": "string",
                 "description": "Set the machine alias (a lowercase handle of at most 40 characters). Changes the handle only, never the id."
+              },
+              "reason": {
+                "type": "string",
+                "description": "With `machine retire <machine-id>`: why the machine is retired. Replaces that machine's presence ref on origin with a retired marker signed by this machine, so its claims are takeable at once; this machine cannot retire itself."
               }
             },
             "required": []
           },
           "examples": [
             "fgos identity machine --json",
-            "fgos identity machine --alias fg-server"
+            "fgos identity machine --alias fg-server",
+            "fgos identity machine retire fg-server2-abc234 --reason \"disk burned\""
+          ]
+        },
+        "presence": {
+          "description": "Each machine this machine knows (itself and every machine whose key it pinned) with its presence on origin, as {presence: [{machine, state, ageSecs?, by?, reason?}]}: `unknown` when no presence ref was ever seen (never `stale`), `fresh` or `stale` by whether the published value changed within the takeover threshold (1800 seconds) counted on this machine's own clock from when it first saw the value, `retired` after another machine retired it with `machine retire`. Reads origin.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos identity presence --json"
           ]
         },
         "session": {

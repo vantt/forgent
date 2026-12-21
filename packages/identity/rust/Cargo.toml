@@ -73,6 +73,11 @@ required-features = ["directory"]
 
 # `required-features = ["directory"]`, which the crate's default feature set does not enable
 [[test]]
+name = "presence"
+required-features = ["directory"]
+
+# `required-features = ["directory"]`, which the crate's default feature set does not enable
+[[test]]
 name = "project"
 required-features = ["directory"]
 
