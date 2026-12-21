@@ -742,6 +742,10 @@ export async function runDifferentialCase(entryA, entryB, testCase, options = {}
 // suite runs many cases at once, so a loaded runner needs far more than a lone case's bound.
 const ISOLATED_STEP_TIMEOUT_MS = 90000;
 
+// Windows keeps a directory busy for a moment after the last process that used it ended (scanners, a just-ended child),
+// so a scratch removal there retries instead of failing the case on a cleanup race.
+const REMOVE_RETRY = { recursive: true, force: true, maxRetries: 40, retryDelay: 500 };
+
 async function runIsolatedWrite(entryA, entryB, testCase, callerOptions = {}) {
   const heldScratch = [];
   const options = { ...callerOptions, heldScratch };
@@ -847,11 +851,11 @@ async function runIsolatedWrite(entryA, entryB, testCase, callerOptions = {}) {
       resultB: initResB,
     };
   } finally {
-    fs.rmSync(scratchA, { recursive: true, force: true });
-    fs.rmSync(scratchB, { recursive: true, force: true });
-    fs.rmSync(homeA, { recursive: true, force: true });
-    fs.rmSync(homeB, { recursive: true, force: true });
-    for (const dir of heldScratch) fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(scratchA, REMOVE_RETRY);
+    fs.rmSync(scratchB, REMOVE_RETRY);
+    fs.rmSync(homeA, REMOVE_RETRY);
+    fs.rmSync(homeB, REMOVE_RETRY);
+    for (const dir of heldScratch) fs.rmSync(dir, REMOVE_RETRY);
   }
 }
 

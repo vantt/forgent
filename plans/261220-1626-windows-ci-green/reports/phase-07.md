@@ -158,3 +158,28 @@ Proof: Windows scratch runs 50683744750 (`cargo test -p fgos -p fgos-process`: a
 12 of 12 pass including all 7 invocation-fault-log cases) and 50686368748 (the final tip). Linux: `cargo fmt --check`,
 `cargo clippy --locked -p fgos -p fgos-process --all-targets -- -D warnings`, `cargo test -p fgos -p fgos-process` green,
 `test/observe/invocation-fault-log.test.mjs` 7 of 7, git-one-door scan 0 undeclared.
+
+## Addendum 2: the detached child on Windows must not keep the caller's pipes
+
+Symptom (lead): `test/rust-host/harness.test.mjs` R5 "host-against-host passes all coverage-floor cases" timed out at 15 s
+on Windows for `fgos questions --json` (exit code null, stdout complete).
+
+Cause: the first Windows detached driver used a plain `Command`, which starts the child with `bInheritHandles = TRUE`, so a
+child that outlives `fgos` inherited every inheritable handle of the caller, among them the caller's stdout and stderr pipe.
+A reader waiting for the end of the stream then waited for the sync child instead of for `fgos`.
+
+Fix: `fgos_process::detached::spawn_detached` goes through the existing Windows spawn port
+(`platform::windows_spawn::spawn`), which hands the child only the handles of its own three streams (an explicit handle
+list); one door instead of a second spawn path. Test `windows_spawn::a_detached_child_does_not_hold_a_handle_the_parent_owns`:
+an inheritable handle of the parent is not open in the detached child (the old driver fails it).
+`test/rust-host/harness.mjs` removes its scratch directories with retries: on Windows a just-ended process (or a scanner)
+keeps a directory busy for a moment, and one earlier run failed with EPERM there (no `fgos` process alive at that moment, the
+removal succeeded after about 20 s).
+
+Proof (Windows scratch run 50722620797, three parallel copies of the harness file): R5 passes in 2 of 3 and no copy shows the
+pipe hold or an EPERM; `cargo test -p fgos-process` green (new test included). Linux: clippy `-D warnings`, fmt,
+`cargo test -p fgos-process` green; `cargo check --target x86_64-pc-windows-gnu` of the crate with all targets clean.
+
+Not closed: the third copy failed `coverage-dir-flag-override` (A and B both `TIMEOUT`, stdout empty, 15 s), i.e. the
+process itself did not answer in the case's 15 s on a loaded runner (cold machine home, git floor probe). That is not the
+pipe hold (nothing was printed, nothing to hold) and is a separate cause: the case timeout against a cold start.
