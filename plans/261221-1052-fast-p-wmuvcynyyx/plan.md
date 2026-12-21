@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Live proof of head-grants criterion 6: npm smoke in a confined supervisor and secretary head, mailbox both ways, after table updated"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: 35be6299afc1c76dfd1039c871631b36d27627db
-host: fg-server-sqs7es
 source:
   - p-wmuvcynyyx
 footprint:

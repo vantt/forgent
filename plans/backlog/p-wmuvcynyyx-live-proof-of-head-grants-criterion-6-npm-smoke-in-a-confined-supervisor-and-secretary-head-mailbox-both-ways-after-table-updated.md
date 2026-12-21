@@ -2,7 +2,7 @@
 id: p-wmuvcynyyx
 title: "Live proof of head-grants criterion 6: npm smoke in a confined supervisor and secretary head, mailbox both ways, after table updated"
 status: proposed
-area: confinement
+area: agent-confinement
 workType: task
 created: 2026-12-21
 createdBy: agent:claude-wzg5@fg-server

@@ -2,7 +2,7 @@
 id: p-j5xazjxf7x
 title: fgos coding authority declare --approved-by discussion:<ds-id>#<D> resolves the discussion by one id form, so it no longer fails for both the short and the full id
 status: proposed
-area: coding
+area: coding-domain
 workType: task
 created: 2026-12-21
 createdBy: agent:claude-wzg5@fg-server

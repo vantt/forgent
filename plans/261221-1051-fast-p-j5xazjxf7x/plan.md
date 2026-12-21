@@ -2,14 +2,18 @@
 contract: plan-v1
 title: "fgos coding authority declare --approved-by discussion:<ds-id>#<D> resolves the discussion by one id form, so it no longer fails for both the short and the full id"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: bea83f099c571df4c0d9dab9ecdc7fad16adf528
+base: 83336a8d002b6258f48d219acc8d19cdd24fcb80
+lead: head:lead-forgent-261221-1051-fast-p-15aad
 host: fg-server-sqs7es
 source:
   - p-j5xazjxf7x
 footprint:
   - plans/261221-1051-fast-p-j5xazjxf7x/**
+  - domains/coding/rust/src/host.rs
+  - domains/coding/rust/tests/authority_verb.rs
+  - changelog.d/261221-1115-authority-declare-discussion-id-form.md
 created: 2026-12-21
 ---
 
@@ -39,7 +43,7 @@ Plan 261220-2314 phase 3: the path lookup needs the short id while the status lo
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-j5xazjxf7x](phase-01-fast-lane.md) | - | `plans/261221-1051-fast-p-j5xazjxf7x/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-j5xazjxf7x](phase-01-fast-lane.md) | - | `plans/261221-1051-fast-p-j5xazjxf7x/**`, `domains/coding/rust/src/host.rs`, `domains/coding/rust/tests/authority_verb.rs`, `changelog.d/261221-1115-authority-declare-discussion-id-form.md` | 1 | parked |
 
 ## Unattended run
 

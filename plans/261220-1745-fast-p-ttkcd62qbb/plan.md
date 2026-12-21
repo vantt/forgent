@@ -5,8 +5,6 @@ lane: fast
 status: done
 priority: P2
 blockedBy: []
-lead: head:lead-forgent-261220-1745-fast-p-11b62
-host: fg-server-sqs7es
 source:
   - p-ttkcd62qbb
 footprint:

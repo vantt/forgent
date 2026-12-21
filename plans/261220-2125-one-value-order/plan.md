@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "One value order: every reader of next work (ready, order, supervisor pull, backlog.md) reads one criteria vector folded incrementally in work-item, with a one-line reason per item; P1-P3 retired"
-status: ready
+status: draft
 priority: P1
 blockedBy: []
 base: 18810b0832e1b85ef6a17be23528ec1d886b0bbd
