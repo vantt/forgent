@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "23fd2ce156dea3650663285eae86038c6776f3aa20fed693b192b82819776244",
+  "payloadDigest": "0c238b3da1f9126c5b5e3280055b5c86eccb88f8dd3d92b3e607b16881efd7bd",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1248,12 +1248,13 @@
     "packages/observe/rust/src/record/types/mod.rs": "3b6f359d389f514f8a314ee7dfcf22749d647ba895ba73f732527588257d5db6",
     "packages/observe/rust/src/scorecard.rs": "4acb6b1faa95323977d63f845092853fb3057400b28f068e6f9bfd414ddbe55c",
     "packages/observe/rust/src/shard.rs": "35a5d131322ce3f2b20eae518ca8c1e1e02638ffa2a0da306ac087bdf5ca846c",
-    "packages/observe/rust/src/sources/claude_transcripts.rs": "f129db17a51d09fd9d4410e308d49996584f44e99bf7a180b326ed6533749ba4",
+    "packages/observe/rust/src/sources/claude_transcripts.rs": "1e7a3952b089af411e17ae494766c484480fa29dcb89b435981a38acc894f353",
+    "packages/observe/rust/src/sources/first_turn.rs": "caaf73441a4e7a8931610e7a380d0826f9cc732f1830ca9ada830c0cf574ad50",
     "packages/observe/rust/src/sources/invocation_faults.rs": "69571bae82fc4e1b5e7f3bf49de54420bf4293cb5b216e1415140543c5d044bf",
-    "packages/observe/rust/src/sources/mod.rs": "20298e349ebb7753419b878bab0f3cdc98d1820e98785888cdc4b794f5455084",
+    "packages/observe/rust/src/sources/mod.rs": "346f5ca32c64c0d37f5e7fe2ea2c59232eca567162100e10f12367122fe9e418",
     "packages/observe/rust/src/sources/repo.rs": "e38d69ef663b95a5e85bfa3a71ac67d9d10fc2cdca21d9559754596487569e4e",
     "packages/observe/rust/src/sources/transcript_citations.rs": "8af1cc59789d61553c4ac3dc4e65959227b4970b5d3e3fc6aad31aa2a916b022",
-    "packages/observe/rust/src/sources/transcript_records.rs": "a6691818fb2a21518a5e423bb6675e0761734e3e75187ba1caf332a23498fb88",
+    "packages/observe/rust/src/sources/transcript_records.rs": "1cfdf8d482e2547aa0742ccb29825b70cbcf69725a459b5c0f0d1211dbc9591c",
     "packages/observe/rust/src/store_lock.rs": "a09ed4da37f2490536d2ebdb8401b31e2999769ced01f8712d25eb9752045c61",
     "packages/observe/rust/src/time.rs": "c7e906fef871b1db23586531a2f8d16760d617422ca5a151ff70a86d236999bd",
     "packages/observe/rust/tests/all.rs": "df0f26325eec8ec0035f5362f892db1a6ea8d94c152edada5ead586b32892441",
@@ -1272,7 +1273,7 @@
     "packages/observe/rust/tests/store_door.rs": "2946ac013ec5eab425a72c8948a9d5fe0e904e2c3f2b7cfc77c8ba259304ffc3",
     "packages/observe/rust/tests/store_lock_multiprocess.rs": "aacde86f21de7486d3f79b255a2257b8a071270c21d2a25ef18b05f7747cef47",
     "packages/observe/rust/tests/transcript_citations.rs": "c7c808bc8a1a1a87fd909bc988a691a7a63e6d6a59af3bf20e90d29dc9773a47",
-    "packages/observe/rust/tests/transcript_records_test.rs": "ee488ae26e87fe127ec963a3b250fd79217d45a8cfae85f8dac6c1f727e36b41",
+    "packages/observe/rust/tests/transcript_records_test.rs": "dcc5daf19921c7bf9dccdd73bd0f347c718424c301de066b2487cc3419db541d",
     "packages/process/rust/src/containment/linux.rs": "5df3bf17e15e1ee1fbc23bd48c3bf821e0c266a829d4bbd0c46023cbe507b8e5",
     "packages/process/rust/src/containment/macos.rs": "dd4706d6e62d29f1982bab7f785e9003865c8585e51716c5503daca29ca1c35b",
     "packages/process/rust/src/containment/mod.rs": "e61fa14ab71ddf1536850f6062d819033a8ab063ecc8a313debaebc479630111",
@@ -4269,42 +4270,42 @@
     },
     {
       "path": "packages/observe/rust/src/sources/claude_transcripts.rs",
-      "line": 437,
+      "line": 658,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/observe/rust/src/sources/claude_transcripts.rs",
-      "line": 438,
+      "line": 659,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/observe/rust/src/sources/claude_transcripts.rs",
-      "line": 443,
+      "line": 664,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/observe/rust/src/sources/claude_transcripts.rs",
-      "line": 449,
+      "line": 670,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/observe/rust/src/sources/claude_transcripts.rs",
-      "line": 454,
+      "line": 675,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "packages/observe/rust/src/sources/claude_transcripts.rs",
-      "line": 461,
+      "line": 682,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
