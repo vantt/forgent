@@ -360,6 +360,42 @@ pub struct FactsSet {
     /// The value facts (mission, tier, effort, risk, Done-when facet) this event sets.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Box<ValueFacts>>,
+    /// The machine pin (hard) and preference (soft) of the row: `Some(None)` clears one.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub host: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "preferHost",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub prefer_host: Option<Option<String>>,
+    #[serde(flatten)]
+    pub envelope: Envelope,
+}
+
+/// The pin and the preference of a plan or discussion, set or cleared (`Some(None)`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ArtifactHostSet {
+    #[serde(rename = "ref")]
+    pub artifact: String,
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub host: Option<Option<String>>,
+    #[serde(
+        default,
+        rename = "preferHost",
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub prefer_host: Option<Option<String>>,
     #[serde(flatten)]
     pub envelope: Envelope,
 }
@@ -462,6 +498,8 @@ pub enum Event {
     ArtifactClaimSet(ArtifactClaimSet),
     #[serde(rename = "work-item.artifact-claim-released")]
     ArtifactClaimReleased(ArtifactClaimReleased),
+    #[serde(rename = "work-item.artifact-host-set")]
+    ArtifactHostSet(ArtifactHostSet),
 }
 
 impl Event {
@@ -480,6 +518,7 @@ impl Event {
             Event::ArtifactStatusSet(e) => &e.artifact,
             Event::ArtifactClaimSet(e) => &e.artifact,
             Event::ArtifactClaimReleased(e) => &e.artifact,
+            Event::ArtifactHostSet(e) => &e.artifact,
         }
     }
 
@@ -497,6 +536,7 @@ impl Event {
             Event::ArtifactStatusSet(e) => &e.envelope,
             Event::ArtifactClaimSet(e) => &e.envelope,
             Event::ArtifactClaimReleased(e) => &e.envelope,
+            Event::ArtifactHostSet(e) => &e.envelope,
         }
     }
 }

@@ -920,7 +920,9 @@ pub fn ready_plan_hold(
     let plan = &plans[i];
     let role = format!("head:lead-{}", head_name(&project.handle, &plan.dir));
     if let Some(reason) = admission_hold(plan, done, facts.machine, verdict) {
-        let judgement = reason != "held-blocked" && !reason.starts_with("held-other-machine:");
+        let judgement = reason != "held-blocked"
+            && !reason.starts_with("held-other-machine:")
+            && !reason.starts_with("held-preferred:");
         return Some((reason, judgement));
     }
     let load = lead_load(

@@ -54,6 +54,8 @@ fn verdict_of<'a>(all: &'a [Classified], field: &str) -> &'a Verdict {
 
 fn facts_set(title: &str, key: &str) -> Event {
     Event::FactsSet(FactsSet {
+        host: None,
+        prefer_host: None,
         id: "p-a".into(),
         title: Some(title.into()),
         domain: None,

@@ -91,6 +91,13 @@
       "schemaVersion": 1,
       "scope": "project",
       "sealOnWrite": true
+    },
+    {
+      "type": "work-item.artifact-host-set",
+      "domain": "work-item",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": true
     }
   ]
 }

@@ -21,9 +21,9 @@ use fgos_work_item::model::checks::{
 };
 use fgos_work_item::model::checks::{check_goal_target, check_is_goal, check_strategic_theme};
 use fgos_work_item::model::event::{
-    ArtifactClaimReleased, ArtifactClaimSet, ArtifactStatusSet, CeilingSet, Created, Deviation,
-    Envelope, Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange, Links, StageSet,
-    StatusSet, Writer,
+    ArtifactClaimReleased, ArtifactClaimSet, ArtifactHostSet, ArtifactStatusSet, CeilingSet,
+    Created, Deviation, Envelope, Event, FactsSet, GoalListSet, Imported, LayerCSet, LinkChange,
+    Links, StageSet, StatusSet, Writer,
 };
 use fgos_work_item::model::refusal::code;
 use fgos_work_item::model::stage::{check_ceiling, derive_stage, is_last_stage, StageInput};
@@ -35,6 +35,7 @@ use fgos_work_item::query::{Criterion, Filter, LensFacts, Signal, ValueProjectio
 use fgos_work_item::render::{
     blob_sha, classify, diff, event_value, item_of_text, render_item, Scope, Verdict,
 };
+use fgos_work_item::HostFacts;
 use fgos_work_item::{
     query, Caller, CallerInfo, ClaimHolder, ClaimRef, Clock, ItemLog, Refusal, Registry,
 };
@@ -101,6 +102,22 @@ pub struct SetItem {
     /// Mission, tier, effort, risk and the Done-when facet this call sets, already stamped with their evidence and
     /// source by the host.
     pub value: Option<ValueFacts>,
+    /// The machine pin and preference of the row.
+    pub hosts: HostFacts,
+}
+
+/// Refuses `host-invalid` for a machine id that is not a valid Identity machine id.
+fn check_hosts(hosts: &HostFacts) -> Result<(), Refusal> {
+    for named in [&hosts.host, &hosts.prefer_host]
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        if !fgos_identity::machine::valid_machine_id(named) {
+            return Err(Refusal::new("host-invalid").with("host", named.clone()));
+        }
+    }
+    Ok(())
 }
 
 /// What `query ready|order` read besides the view: the waiting signals and the flow facts, resolved by the host.
@@ -416,6 +433,8 @@ impl Door<'_> {
             let (id, work_type) = (id_s.clone(), work_type.clone());
             build.push(Box::new(move |envelope| {
                 Event::FactsSet(FactsSet {
+                    host: None,
+                    prefer_host: None,
                     id,
                     title: None,
                     domain: None,
@@ -536,6 +555,8 @@ impl Door<'_> {
                 );
                 build.push(Box::new(move |envelope| {
                     Event::FactsSet(FactsSet {
+                        host: None,
+                        prefer_host: None,
                         id,
                         title: None,
                         domain: None,
@@ -622,6 +643,8 @@ impl Door<'_> {
             let (id, facts) = (id_s.clone(), facts.clone());
             build.push(Box::new(move |envelope| {
                 Event::FactsSet(FactsSet {
+                    host: None,
+                    prefer_host: None,
                     id,
                     title: None,
                     domain: None,
@@ -636,10 +659,75 @@ impl Door<'_> {
                 })
             }));
         }
+        if !what.hosts.is_empty() {
+            check_hosts(&what.hosts)?;
+            let (id, hosts) = (id_s.clone(), what.hosts.clone());
+            build.push(Box::new(move |envelope| {
+                Event::FactsSet(FactsSet {
+                    host: hosts.host,
+                    prefer_host: hosts.prefer_host,
+                    id,
+                    title: None,
+                    domain: None,
+                    work_type: None,
+                    priority: None,
+                    area: None,
+                    park_reason: None,
+                    not_before: None,
+                    waiting_on: None,
+                    value: None,
+                    envelope,
+                })
+            }));
+        }
         if build.is_empty() {
             return Err(Refusal::new("nothing-to-set").with("id", id));
         }
         self.append_all(id, opts, build)
+    }
+
+    /// `set plan:<dir>|discussion:<id> --host|--no-host|--prefer-host|--no-prefer-host`: one artifact pin event. A
+    /// pin of a running plan held by another machine is not this machine's to change (`host-change-refused`).
+    pub fn set_artifact_hosts(
+        &self,
+        address: &str,
+        hosts: &HostFacts,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
+        {
+            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
+        }
+        check_hosts(hosts)?;
+        let who = self.writer()?;
+        let view = self.view()?;
+        if hosts.host.is_some() {
+            if let Some(artifact) = view.artifacts.get(address) {
+                let running = artifact.status.as_deref() == Some("running");
+                if let Some(claim) = artifact
+                    .claim
+                    .as_ref()
+                    .filter(|c| running && c.host != who.machine)
+                {
+                    return Err(Refusal::new("host-change-refused")
+                        .with("ref", address)
+                        .with("host", claim.host.clone()));
+                }
+            }
+        }
+        let (a, hosts) = (address.to_owned(), hosts.clone());
+        self.append_all(
+            address,
+            opts,
+            vec![Box::new(move |envelope| {
+                Event::ArtifactHostSet(ArtifactHostSet {
+                    artifact: a,
+                    host: hosts.host,
+                    prefer_host: hosts.prefer_host,
+                    envelope,
+                })
+            })],
+        )
     }
 
     /// `link <id>`: add, propose, accept or remove one relation.
@@ -752,7 +840,17 @@ impl Door<'_> {
         }
         let who = self.writer()?;
         check_claim_fact_path(address, holder, WritePath::Claim)?;
-        self.envelope(&self.view()?, &who, address, opts, 0)?;
+        let view = self.view()?;
+        self.envelope(&view, &who, address, opts, 0)?;
+        // The pin is hard: a claim from another machine than the pinned one is refused like a claim held there.
+        if let Some(pin) = view
+            .artifacts
+            .get(address)
+            .and_then(|a| a.host.as_deref())
+            .filter(|pin| *pin != who.machine)
+        {
+            return Err(Refusal::new("held-other-machine").with("host", pin));
+        }
         let held = match self
             .claims
             .create(address, holder, &who.machine, base.unwrap_or(""))

@@ -87,3 +87,50 @@ fn a_claim_is_lost_when_origin_names_another_machine_or_a_higher_epoch_than_the_
     assert_eq!(lost(origin("m2", 2)), "claim-lost");
     assert_eq!(lost(origin("m1", 3)), "claim-lost");
 }
+
+#[test]
+fn a_row_and_a_plan_take_set_and_cleared_pin_and_preference_from_their_events() {
+    use fgos_work_item::model::event::{ArtifactHostSet, FactsSet};
+    let facts = |host: Option<Option<&str>>, prefer: Option<Option<&str>>, key: &str| {
+        Event::FactsSet(FactsSet {
+            host: host.map(|h| h.map(str::to_owned)),
+            prefer_host: prefer.map(|h| h.map(str::to_owned)),
+            id: "p-aaaaaaaa".into(),
+            title: None,
+            domain: None,
+            work_type: None,
+            priority: None,
+            area: None,
+            park_reason: None,
+            not_before: None,
+            waiting_on: None,
+            value: None,
+            envelope: envelope("", key),
+        })
+    };
+    let plan_hosts = |host: Option<Option<&str>>, prefer: Option<Option<&str>>, key: &str| {
+        Event::ArtifactHostSet(ArtifactHostSet {
+            artifact: PLAN.into(),
+            host: host.map(|h| h.map(str::to_owned)),
+            prefer_host: prefer.map(|h| h.map(str::to_owned)),
+            envelope: envelope("", key),
+        })
+    };
+    let view = View::fold(sequenced(vec![
+        super::support::created("p-aaaaaaaa", "todo"),
+        facts(Some(Some("m2")), Some(Some("m3")), "f1"),
+        facts(None, Some(None), "f2"),
+        plan_hosts(Some(Some("m2")), Some(Some("m3")), "h1"),
+        plan_hosts(Some(None), None, "h2"),
+    ]));
+    let row = &view.items["p-aaaaaaaa"];
+    assert_eq!(
+        (row.host.as_deref(), row.prefer_host.as_deref()),
+        (Some("m2"), None)
+    );
+    let plan = &view.artifacts[PLAN];
+    assert_eq!(
+        (plan.host.as_deref(), plan.prefer_host.as_deref()),
+        (None, Some("m3"))
+    );
+}

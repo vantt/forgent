@@ -784,6 +784,7 @@ impl Portfolio for Fake {
                 source: vec!["p-a".into()],
                 lead: None,
                 host: None,
+                prefer_host: None,
                 lane: None,
                 phases: vec![],
             }],

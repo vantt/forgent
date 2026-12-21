@@ -151,6 +151,8 @@ fn touched(event: &Event, target: &str, scope: Scope) -> Vec<String> {
             list(&[holder, "host", "base"])
         }
         Event::ArtifactClaimSet(_) | Event::ArtifactClaimReleased(_) => Vec::new(),
+        // The pin and the preference are record facts: no rendered field carries them.
+        Event::ArtifactHostSet(_) => Vec::new(),
     }
 }
 

@@ -87,6 +87,20 @@
       "carries": ["ref", "holder"]
     },
     {
+      "code": "host-invalid",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A --host or --prefer-host value is not a valid Identity machine id.",
+      "carries": ["host"]
+    },
+    {
+      "code": "host-change-refused",
+      "category": "conflict",
+      "verbs": ["set"],
+      "when": "A plan that is running and claimed by another machine has its pin changed from this one: only the machine that runs it moves it.",
+      "carries": ["ref", "host"]
+    },
+    {
       "code": "claim-lost",
       "category": "conflict",
       "verbs": ["claim"],

@@ -1233,6 +1233,8 @@ fn a_proposed_edge_changes_nothing_until_accepted_and_goes_stale_when_a_title_mo
     scene
         .log
         .append(&Event::FactsSet(fgos_work_item::model::event::FactsSet {
+            host: None,
+            prefer_host: None,
             id: first.into(),
             title: Some("A different title".into()),
             domain: None,
@@ -2746,4 +2748,89 @@ fn a_claim_taken_over_on_origin_refuses_advance_and_release_as_claim_lost_and_a_
         "m2",
         "the new holder's claim is untouched"
     );
+}
+
+#[test]
+fn a_pin_and_a_preference_are_set_and_cleared_on_a_row_and_a_plan_and_a_pin_refuses_a_claim_elsewhere(
+) {
+    use fgos_work_item::HostFacts;
+    let scene = Scene::new("pin-hint");
+    let (on_m1, on_m2, claims, pending) = (
+        who("m1", true),
+        who("m2", true),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("c.json");
+    let door1 = scene.door(&on_m1, &claims, &cache, &pending);
+    let door2 = scene.door(&on_m2, &claims, &cache, &pending);
+    let hosts = |host: Option<Option<&str>>, prefer: Option<Option<&str>>| HostFacts {
+        host: host.map(|h| h.map(str::to_owned)),
+        prefer_host: prefer.map(|h| h.map(str::to_owned)),
+    };
+    let opts = WriteOpts::default();
+
+    // A row: set both, then clear the preference.
+    door1.add(&row("p-aaaaaaaaaa"), &opts).unwrap();
+    let set_row = |door: &Door, h: HostFacts| {
+        door.set(
+            "p-aaaaaaaaaa",
+            &SetItem {
+                hosts: h,
+                ..Default::default()
+            },
+            &WriteOpts::default(),
+        )
+    };
+    set_row(&door1, hosts(Some(Some("m1")), Some(Some("m2")))).unwrap();
+    let shown = door1.show("p-aaaaaaaaaa").unwrap();
+    assert_eq!(
+        (shown["host"].as_str(), shown["preferHost"].as_str()),
+        (Some("m1"), Some("m2"))
+    );
+    set_row(&door1, hosts(None, Some(None))).unwrap();
+    let shown = door1.show("p-aaaaaaaaaa").unwrap();
+    assert_eq!(
+        (shown["host"].as_str(), shown.get("preferHost")),
+        (Some("m1"), None)
+    );
+
+    // A machine id that is not one is refused, and nothing is written.
+    let invalid = door1
+        .set_artifact_hosts(PLAN, &hosts(Some(Some("Not A Machine")), None), &opts)
+        .unwrap_err();
+    assert_eq!(invalid.code, "host-invalid");
+
+    // A plan pinned to m1: m2 cannot claim it (the text of a claim held there), m1 can.
+    door1
+        .set_artifact_hosts(PLAN, &hosts(Some(Some("m1")), Some(Some("m2"))), &opts)
+        .unwrap();
+    let refused = door2.claim(PLAN, "lead", None, None, &opts).unwrap_err();
+    assert_eq!(
+        backlog_door::refusal_text(&refused),
+        "held-other-machine:m1"
+    );
+    door1.claim(PLAN, "lead", None, None, &opts).unwrap();
+    door1
+        .set_artifact(PLAN, "running", None, None, &opts)
+        .unwrap();
+
+    // Running and held on m1: m2 may not move the pin, but the hint is its own to change.
+    let moved = door2
+        .set_artifact_hosts(PLAN, &hosts(Some(Some("m2")), None), &opts)
+        .unwrap_err();
+    assert_eq!(moved.code, "host-change-refused");
+    door2
+        .set_artifact_hosts(PLAN, &hosts(None, Some(None)), &opts)
+        .unwrap();
+    let plan = door1.show(PLAN).unwrap();
+    assert_eq!(
+        (plan["host"].as_str(), plan.get("preferHost")),
+        (Some("m1"), None)
+    );
+    // The pin clears from the machine that runs it.
+    door1
+        .set_artifact_hosts(PLAN, &hosts(Some(None), None), &opts)
+        .unwrap();
+    assert!(door1.show(PLAN).unwrap().get("host").is_none());
 }

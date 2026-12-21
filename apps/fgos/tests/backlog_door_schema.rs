@@ -183,6 +183,8 @@ fn every_refusal_code_the_schema_names_is_registered() {
             "set" => paths.extend([
                 (HOST, "check_ready"),
                 (DOOR, "set_artifact"),
+                (DOOR, "set_artifact_hosts"),
+                (DOOR, "check_hosts"),
                 (ARTIFACT, "check_artifact_status"),
                 (CHECKS, "check_item_exists"),
                 (CHECKS, "check_classification"),

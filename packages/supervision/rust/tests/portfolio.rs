@@ -1211,3 +1211,92 @@ fn a_plans_head_name_is_the_one_in_its_recorded_lead_and_the_derived_name_only_w
         "forgent-261209-0854-land-and"
     );
 }
+
+// ---- pin (hard) and hint (soft): host-aware claims --------------------------------------------
+
+#[test]
+fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_beats_both() {
+    let text = "---\ntitle: t\nstatus: ready\npriority: P1\ncreated: 2026-12-01\nsource:\n  - p-aaaaaaaaaa\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | a | - | x/ | 1 | todo |\n";
+    let plan = read_plan("p", text).unwrap();
+    let ready = ArtifactFacts {
+        status: Some("ready".to_owned()),
+        ..ArtifactFacts::default()
+    };
+    let row = ArtifactFacts {
+        pin: Some("m2".to_owned()),
+        prefer: Some("m3".to_owned()),
+        ..ArtifactFacts::default()
+    };
+    let mut facts = BTreeMap::from([("plan:p".to_owned(), ready.clone())]);
+    assert_eq!(plan_on_record(plan.clone(), &facts).host, None);
+    // The row it cites pins and prefers: the plan inherits both.
+    facts.insert("p-aaaaaaaaaa".to_owned(), row);
+    let inherited = plan_on_record(plan.clone(), &facts);
+    assert_eq!(
+        (inherited.host.as_deref(), inherited.prefer_host.as_deref()),
+        (Some("m2"), Some("m3"))
+    );
+    // Its own pin wins over the row's.
+    facts.insert(
+        "plan:p".to_owned(),
+        ArtifactFacts {
+            pin: Some("m4".to_owned()),
+            ..ready.clone()
+        },
+    );
+    assert_eq!(
+        plan_on_record(plan.clone(), &facts).host.as_deref(),
+        Some("m4")
+    );
+    // Once claimed, the plan is where its claim is.
+    facts.insert(
+        "plan:p".to_owned(),
+        ArtifactFacts {
+            holder: Some("lead".to_owned()),
+            host: Some("m5".to_owned()),
+            pin: Some("m4".to_owned()),
+            ..ready
+        },
+    );
+    assert_eq!(plan_on_record(plan, &facts).host.as_deref(), Some("m5"));
+}
+
+#[test]
+fn a_preference_holds_admission_for_another_machine_only_while_it_is_fresh_and_not_busy() {
+    use fgos_supervision::portfolio::preference_holds;
+    let mut plans = vec![plan("a", "ready", "P1", "2026-11-01", &[], &["x/"])];
+    plans[0].prefer_host = Some("m2".to_owned());
+    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-preferred:m2"));
+    // The preferred machine is this one: nothing holds.
+    plans[0].prefer_host = Some("m1".to_owned());
+    assert_eq!(hold_of(&plans, 0), None);
+    // A pin still wins over a preference and refuses as before.
+    plans[0].host = Some("m3".to_owned());
+    plans[0].prefer_host = Some("m2".to_owned());
+    assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-other-machine:m3"));
+
+    let running = |host: &str, dir: &str| {
+        (
+            format!("plan:{dir}"),
+            ArtifactFacts {
+                status: Some("running".to_owned()),
+                holder: Some("lead".to_owned()),
+                host: Some(host.to_owned()),
+                ..ArtifactFacts::default()
+            },
+        )
+    };
+    let record = BTreeMap::from([running("m2", "x"), running("m2", "y"), running("m9", "z")]);
+    assert!(
+        preference_holds(&record, "m2", true, 3),
+        "fresh, room for one more"
+    );
+    assert!(
+        !preference_holds(&record, "m2", true, 2),
+        "busy: at the cap of its running plans"
+    );
+    assert!(
+        !preference_holds(&record, "m2", false, 3),
+        "not fresh: unknown or stale"
+    );
+}

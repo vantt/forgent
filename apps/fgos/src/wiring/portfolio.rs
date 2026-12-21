@@ -559,6 +559,8 @@ fn crate_item(
         created_by: created_by.map(str::to_owned),
         imported_blob: None,
         value: Default::default(),
+        host: None,
+        prefer_host: None,
     }
 }
 
@@ -2108,6 +2110,8 @@ pub struct DoorCall {
     pub active: Option<bool>,
     pub not_before: Option<String>,
     pub waiting_on: Option<String>,
+    /// `set --host|--no-host`: the machine pin; `--prefer-host|--no-prefer-host`: the preference. `Some(None)` clears.
+    pub hosts: fgos_work_item::HostFacts,
     /// `set --mission|--tier|--effort|--risk <v> --evidence <text> [--fact-source decide]` and `--done-when-facet`.
     pub value: Option<ValueFacts>,
     /// `query order --lens <codes>`: the criteria of the agent lens, comma-separated; the filters of `query ready|order`.
@@ -2321,6 +2325,21 @@ pub fn project_backlog_request(
             };
             call.not_before = value("not-before")?;
             call.waiting_on = value("waiting-on")?;
+            let named =
+                |flag: &str, clear: &str| -> Result<Option<Option<String>>, CategorisedRefusal> {
+                    match (value(flag)?, switch(clear)?) {
+                        (Some(_), true) => Err(refuse(format!(
+                            "bad-args: backlog set: --{flag} and --{clear} exclude each other"
+                        ))),
+                        (Some(id), false) => Ok(Some(Some(id))),
+                        (None, true) => Ok(Some(None)),
+                        (None, false) => Ok(None),
+                    }
+                };
+            call.hosts = fgos_work_item::HostFacts {
+                host: named("host", "no-host")?,
+                prefer_host: named("prefer-host", "no-prefer-host")?,
+            };
             call.evidence = value("evidence")?;
             let source = value("fact-source")?.unwrap_or_else(|| "set".to_owned());
             let fact = |name: &str| -> Result<Option<ValueFact>, CategorisedRefusal> {

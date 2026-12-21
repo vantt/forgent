@@ -837,17 +837,29 @@ fn serve_call(
         |door| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
-                    let status = call
-                        .status
-                        .as_deref()
-                        .ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))?;
-                    door.set_artifact(
-                        first,
-                        status,
-                        call.reason.as_deref(),
-                        call.lifts.as_deref(),
-                        &opts,
-                    )
+                    // The status write and the pin write are two events; each carries its own key.
+                    let mut answer = None;
+                    if let Some(status) = call.status.as_deref() {
+                        answer = Some(door.set_artifact(
+                            first,
+                            status,
+                            call.reason.as_deref(),
+                            call.lifts.as_deref(),
+                            &opts,
+                        )?);
+                    }
+                    if !call.hosts.is_empty() {
+                        let part = WriteOpts {
+                            base: if answer.is_none() {
+                                opts.base.clone()
+                            } else {
+                                None
+                            },
+                            key: opts.key.as_ref().map(|k| format!("{k}@host")),
+                        };
+                        answer = Some(door.set_artifact_hosts(first, &call.hosts, &part)?);
+                    }
+                    answer.ok_or_else(|| Refusal::new("nothing-to-set").with("id", first))
                 }
                 "set" => door.set(
                     first,
@@ -879,6 +891,7 @@ fn serve_call(
                         not_before: call.not_before.clone(),
                         waiting_on: call.waiting_on.clone(),
                         value: call.value.clone(),
+                        hosts: call.hosts.clone(),
                     },
                     &opts,
                 ),

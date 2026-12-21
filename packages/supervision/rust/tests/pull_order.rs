@@ -40,6 +40,8 @@ fn item(id: &str, created: &str) -> Item {
         created_by: None,
         imported_blob: None,
         value: Default::default(),
+        host: None,
+        prefer_host: None,
     }
 }
 
@@ -63,6 +65,7 @@ fn plan_answering(dir: &str, status: &str, item: &str) -> Plan {
         source: vec![item.into()],
         lead: None,
         host: None,
+        prefer_host: None,
         lane: None,
         phases: vec![],
     }

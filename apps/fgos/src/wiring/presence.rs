@@ -41,6 +41,21 @@ fn reference(machine: &str) -> Result<fgos_git::RefName, Refusal> {
         .map_err(|e| unavailable(e.to_string()))
 }
 
+/// Whether `machine` has a fresh presence record on origin, read as `root`'s clone does. A machine this one cannot
+/// judge (never seen, origin unreachable) is not fresh: a preference for it then holds nothing.
+pub fn is_fresh(root: &std::path::Path, state: &std::path::Path, machine: &str) -> bool {
+    use fgos_identity::presence::{survey, Verdict, DEFAULT_STALE_AFTER_SECS};
+    let door = OriginPresence::at(root.to_path_buf(), state.to_path_buf());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    survey(state, &door, now, DEFAULT_STALE_AFTER_SECS).is_ok_and(|lines| {
+        lines
+            .iter()
+            .any(|l| l.machine == machine && matches!(l.verdict, Verdict::Fresh { .. }))
+    })
+}
+
 impl OriginPresence {
     /// The project of the working directory, this machine's state root.
     pub fn here() -> Self {

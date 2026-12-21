@@ -328,7 +328,9 @@
         { "required": ["area"] },
         { "required": ["parkReason"] },
         { "required": ["notBefore"] },
-        { "required": ["waitingOn"] }
+        { "required": ["waitingOn"] },
+        { "required": ["host"] },
+        { "required": ["preferHost"] }
       ],
       "properties": {
         "kind": { "const": "work-item.facts-set" },
@@ -341,6 +343,8 @@
         "parkReason": { "type": ["string", "null"] },
         "notBefore": { "type": ["string", "null"] },
         "waitingOn": { "type": ["string", "null"] },
+        "host": { "type": ["string", "null"], "description": "The machine the row is pinned to; null clears the pin." },
+        "preferHost": { "type": ["string", "null"], "description": "The machine the row prefers; null clears the preference." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },
@@ -441,6 +445,23 @@
         "holder": { "$ref": "#/$defs/text" },
         "host": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,62}$" },
         "reason": { "$ref": "#/$defs/text" },
+        "writer": { "$ref": "#/$defs/writer" },
+        "baseVersion": { "$ref": "#/$defs/baseVersion" },
+        "idempotencyKey": { "$ref": "#/$defs/text" },
+        "at": { "$ref": "#/$defs/instant" }
+      }
+    },
+    {
+      "title": "work-item.artifact-host-set",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ref", "writer", "baseVersion", "idempotencyKey", "at"],
+      "anyOf": [{ "required": ["host"] }, { "required": ["preferHost"] }],
+      "properties": {
+        "kind": { "const": "work-item.artifact-host-set" },
+        "ref": { "$ref": "#/$defs/claimableRef" },
+        "host": { "type": ["string", "null"], "description": "The machine the artifact is pinned to; null clears the pin." },
+        "preferHost": { "type": ["string", "null"], "description": "The machine the artifact prefers; null clears the preference." },
         "writer": { "$ref": "#/$defs/writer" },
         "baseVersion": { "$ref": "#/$defs/baseVersion" },
         "idempotencyKey": { "$ref": "#/$defs/text" },

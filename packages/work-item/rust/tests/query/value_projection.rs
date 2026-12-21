@@ -87,6 +87,8 @@ fn facts_event(
     envelope: Envelope,
 ) -> Event {
     Event::FactsSet(FactsSet {
+        host: None,
+        prefer_host: None,
         id: id.into(),
         title: None,
         domain: None,

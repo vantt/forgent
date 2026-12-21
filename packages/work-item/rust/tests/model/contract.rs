@@ -27,11 +27,13 @@ fn contract_refusals() -> Vec<Value> {
 #[test]
 fn the_crate_codes_are_the_contract_codes_that_are_neither_passed_through_nor_the_doors() {
     // The door decides these from the claim ref on origin and from reverse load, outside the model.
-    const DOOR_OWNED: [&str; 4] = [
+    const DOOR_OWNED: [&str; 6] = [
         "both-sides-changed",
         "claim-lost",
         "held-claimed",
         "held-other-machine",
+        "host-change-refused",
+        "host-invalid",
     ];
     let mut contract: Vec<String> = contract_refusals()
         .iter()
@@ -167,6 +169,7 @@ fn every_event_kind_of_the_events_contract_has_a_variant_that_round_trips() {
         json!({"kind": "work-item.artifact-status-set", "ref": "plan:a", "status": "ready"}),
         json!({"kind": "work-item.artifact-claim-set", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
         json!({"kind": "work-item.artifact-claim-released", "ref": "plan:a", "holder": "lead", "host": "box-1"}),
+        json!({"kind": "work-item.artifact-host-set", "ref": "plan:a", "host": "box-1", "preferHost": null}),
     ];
     let contract: Value =
         serde_json::from_str(include_str!("../../../contracts/work-item-events.v1.json")).unwrap();

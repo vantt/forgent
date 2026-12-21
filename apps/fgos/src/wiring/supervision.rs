@@ -935,6 +935,7 @@ impl HostPortfolio {
             match portfolio::read_plan(dir, &text) {
                 Ok(plan) => {
                     let mut plan = portfolio::plan_on_record(plan, &record);
+                    self.judge_preference(&mut plan, &record);
                     // Admission overlap and every other reader of a plan's footprint see the effective one.
                     plan.footprint = portfolio::effective_footprint(
                         &plan.footprint,
@@ -953,6 +954,32 @@ impl HostPortfolio {
             }
         }
         Ok((plans, refused))
+    }
+
+    /// Keeps a ready plan's preference for another machine only while that machine is fresh and not busy; any
+    /// failure to judge drops it, so a hint never holds a plan it cannot justify.
+    fn judge_preference(
+        &self,
+        plan: &mut Plan,
+        record: &BTreeMap<String, portfolio::ArtifactFacts>,
+    ) {
+        let Some(preferred) = plan.prefer_host.clone() else {
+            return;
+        };
+        let (state, _) = fgos_holder_lock::state_root();
+        let holds = plan.status == "ready"
+            && machine_id().is_ok_and(|me| me != preferred)
+            && required_capacity(&self.root, "supervisor.maxLeads").is_ok_and(|max_leads| {
+                portfolio::preference_holds(
+                    record,
+                    &preferred,
+                    super::presence::is_fresh(&self.root, &state, &preferred),
+                    max_leads,
+                )
+            });
+        if !holds {
+            plan.prefer_host = None;
+        }
     }
 
     /// Reads each `parked` phase's file at the same trunk tip and records why and by whom it is lifted.
@@ -1263,6 +1290,32 @@ impl DoorRecord {
     }
 }
 
+/// The rows of the record that carry a pin or a preference, as facts under their ids: a plan inherits them through
+/// the rows it cites under `source` (`portfolio::plan_on_record`).
+fn pinned_rows(
+    root: &Path,
+    caller: &super::portfolio::AddCaller,
+) -> Vec<(String, portfolio::ArtifactFacts)> {
+    super::backlog_host::view(root, &caller.writer)
+        .map(|view| {
+            view.items
+                .into_iter()
+                .filter(|(_, item)| item.host.is_some() || item.prefer_host.is_some())
+                .map(|(id, item)| {
+                    (
+                        id,
+                        portfolio::ArtifactFacts {
+                            pin: item.host,
+                            prefer: item.prefer_host,
+                            ..Default::default()
+                        },
+                    )
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 impl portfolio::ArtifactRecord for DoorRecord {
     fn artifacts(&self) -> Result<BTreeMap<String, portfolio::ArtifactFacts>, String> {
         let all = super::backlog_host::read_artifacts(
@@ -1283,9 +1336,12 @@ impl portfolio::ArtifactRecord for DoorRecord {
                         status: artifact.status,
                         holder: claim.as_ref().map(|c| c.holder.clone()),
                         host: claim.as_ref().map(|c| c.host.clone()),
+                        pin: artifact.host,
+                        prefer: artifact.prefer_host,
                     },
                 )
             })
+            .chain(pinned_rows(&self.root, &self.caller))
             .collect())
     }
 
@@ -7056,6 +7112,7 @@ mod tests {
             source: source.iter().map(|s| s.to_string()).collect(),
             lead: None,
             host: None,
+            prefer_host: None,
             lane: None,
             phases: vec![],
         }
@@ -7926,6 +7983,7 @@ mod tests {
                 source: vec![],
                 lead: None,
                 host: None,
+                prefer_host: None,
                 lane: None,
                 phases: vec![],
             }

@@ -148,6 +148,16 @@ impl View {
                 self.artifact_mut(&e.artifact).claim = None;
                 true
             }
+            Event::ArtifactHostSet(e) => {
+                let a = self.artifact_mut(&e.artifact);
+                if let Some(v) = &e.host {
+                    a.host = v.clone();
+                }
+                if let Some(v) = &e.prefer_host {
+                    a.prefer_host = v.clone();
+                }
+                true
+            }
             Event::Imported(e) => self.import(e),
             other => self.edit_item(other),
         };
@@ -189,6 +199,8 @@ impl View {
                 lifts: None,
                 claim: None,
                 imported_blob: None,
+                host: None,
+                prefer_host: None,
             })
     }
 
@@ -227,6 +239,8 @@ impl View {
             created_by: e.created_by.clone(),
             imported_blob: None,
             value: Default::default(),
+            host: None,
+            prefer_host: None,
         };
         self.items.insert(e.id.clone(), item);
         true
@@ -454,6 +468,12 @@ impl View {
                 }
                 if let Some(v) = &e.value {
                     item.value.apply(v);
+                }
+                if let Some(v) = &e.host {
+                    item.host = v.clone();
+                }
+                if let Some(v) = &e.prefer_host {
+                    item.prefer_host = v.clone();
                 }
             }
             _ => return false,

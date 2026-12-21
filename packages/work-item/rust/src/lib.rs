@@ -102,6 +102,20 @@ pub fn claim_lost(
     })
 }
 
+/// A change of the pin (`host`, hard) and the preference (`preferHost`, soft) of a row, plan or discussion:
+/// `Some(None)` clears one, `None` leaves it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HostFacts {
+    pub host: Option<Option<String>>,
+    pub prefer_host: Option<Option<String>>,
+}
+
+impl HostFacts {
+    pub fn is_empty(&self) -> bool {
+        self.host.is_none() && self.prefer_host.is_none()
+    }
+}
+
 /// The one text of `held-claimed:<role>`.
 pub fn held_claimed_text(holder: &str) -> String {
     format!("held-claimed:{holder}")

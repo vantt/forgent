@@ -43,6 +43,16 @@ pub struct Item {
     /// Mission, tier, effort, risk and the Done-when facet, each written with its evidence.
     #[serde(default)]
     pub value: ValueRecord,
+    /// The machine the item is pinned to (hard: only that machine claims it, and a plan made from it inherits it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The machine the item prefers (soft: admission waits for it while it is fresh and not busy, never refuses).
+    #[serde(
+        default,
+        rename = "preferHost",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub prefer_host: Option<String>,
 }
 
 /// The priority an item holds (VO-D10): `P0` or none. P1-P3 are retired; an old event or file that names one folds to
@@ -90,6 +100,8 @@ impl Item {
             created_by: None,
             imported_blob: None,
             value: ValueRecord::default(),
+            host: None,
+            prefer_host: None,
         }
     }
 
@@ -122,4 +134,13 @@ pub struct Artifact {
     pub lifts: Option<String>,
     pub claim: Option<Claim>,
     pub imported_blob: Option<String>,
+    /// The pin and the hint of a plan or discussion, as of an item (see [`Item::host`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    #[serde(
+        default,
+        rename = "preferHost",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub prefer_host: Option<String>,
 }

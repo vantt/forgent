@@ -281,6 +281,9 @@ pub struct Plan {
     /// The Identity machine id that runs the plan (`host` frontmatter key); `None` when the plan
     /// names no machine.
     pub host: Option<String>,
+    /// The machine the plan prefers (the record's `preferHost`, from the plan or a row it cites), as far as it still
+    /// holds admission: the host wiring drops it when that machine is not fresh or is busy. Never a refusal.
+    pub prefer_host: Option<String>,
     /// The plan's `lane` (`fast` for a fast-lane plan); `None` for a normal plan.
     pub lane: Option<String>,
     pub phases: Vec<Phase>,
@@ -381,6 +384,7 @@ pub fn read_plan(dir: &str, text: &str) -> Result<Plan, PlanRefusal> {
         source,
         lead: Some(scalar("lead")).filter(|l| !l.is_empty()),
         host,
+        prefer_host: None,
         lane,
         phases,
     })
@@ -509,6 +513,9 @@ pub fn admission_hold(
     if let Some(host) = plan.host.as_deref().filter(|h| *h != machine) {
         return Some(fgos_work_item::held_other_machine_text(host));
     }
+    if let Some(host) = plan.prefer_host.as_deref().filter(|h| *h != machine) {
+        return Some(format!("held-preferred:{host}"));
+    }
     match verdict {
         Err(refusal) => return Some(format!("held-verdict-refused:{}", refusal.code)),
         Ok(answer) => {
@@ -573,6 +580,9 @@ pub struct ArtifactFacts {
     pub status: Option<String>,
     pub holder: Option<String>,
     pub host: Option<String>,
+    /// The record's pin (`host`, hard) and preference (`preferHost`, soft) of the plan, or of the row under that id.
+    pub pin: Option<String>,
+    pub prefer: Option<String>,
 }
 
 /// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
@@ -611,6 +621,19 @@ pub fn plan_on_record(
         None if plan.status == "ready" => plan.status = "draft".to_owned(),
         None => {}
     }
+    // The record's pin beats the file's `host`; the claim's host, once claimed, is where the plan runs. A plan made
+    // from a pinned or preferred row inherits it (the rows it cites under `source`).
+    let cited = |pick: fn(&ArtifactFacts) -> &Option<String>| {
+        facts.and_then(|f| pick(f).clone()).or_else(|| {
+            plan.source
+                .iter()
+                .find_map(|row| artifacts.get(row).and_then(|f| pick(f).clone()))
+        })
+    };
+    if let Some(pin) = cited(|f| &f.pin) {
+        plan.host = Some(pin);
+    }
+    plan.prefer_host = cited(|f| &f.prefer);
     if let Some(facts) = facts.filter(|f| f.holder.is_some()) {
         plan.lead = facts.holder.clone();
         plan.host = facts.host.clone();
@@ -624,6 +647,27 @@ pub fn plan_on_record(
         }
     }
     plan
+}
+
+/// Whether admission still waits for the machine a plan prefers: only while that machine's presence is fresh and it
+/// is not busy. Busy means the record holds at least `max_leads` (this machine's `supervisor.maxLeads`; another
+/// machine's config cannot be read) running plans claimed by `preferred`. A hint never refuses at any door.
+pub fn preference_holds(
+    artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
+    preferred: &str,
+    fresh: bool,
+    max_leads: usize,
+) -> bool {
+    let running_there = artifacts
+        .iter()
+        .filter(|(address, facts)| {
+            address.starts_with("plan:")
+                && !address.contains('#')
+                && facts.status.as_deref() == Some("running")
+                && facts.host.as_deref() == Some(preferred)
+        })
+        .count();
+    fresh && running_there < max_leads
 }
 
 /// What a planner start finds in the record's claim of the discussion or row.

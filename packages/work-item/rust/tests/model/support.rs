@@ -155,6 +155,8 @@ pub fn value_set(
     key: &str,
 ) -> Event {
     Event::FactsSet(fgos_work_item::model::event::FactsSet {
+        host: None,
+        prefer_host: None,
         id: id.into(),
         title: None,
         domain: None,

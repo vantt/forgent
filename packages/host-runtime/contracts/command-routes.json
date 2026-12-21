@@ -108,7 +108,11 @@
         "risk",
         "evidence",
         "fact-source",
-        "done-when-facet"
+        "done-when-facet",
+        "host",
+        "no-host",
+        "prefer-host",
+        "no-prefer-host"
       ],
       "show": [
         "dir",
