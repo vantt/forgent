@@ -60,3 +60,12 @@ Run unit-run-1797813780964-ca5d3a27 (2026-12-21; producer: pass, no blocker; rev
 | 24 | The hook would write a friction record although documented as writing none | rejected | The row's Done-when requires the friction row; best-effort and bounded |
 | 25 | The overall budget is unnamed; friction often dropped on timeout | accepted | Budget named: deadline about 2 s plus friction wait at most about 500 ms |
 | 26 | Cold read never warms the checkpoint; e2e may flake near the deadline | accepted as known limit | Same as 20; the e2e stream is small |
+
+## Sixth and seventh validate-plan (case wf-run-1797816584790-46888ae5)
+
+The sixth pass (unit-run-1797816620230-3c6ccc1b) had all seats pass but was refused `receipt-evidence-missing`: no seat scored the reality gate. The seventh (unit-run-1797816843382-c0d32b7d) asked for the realityGate shape and reached `plan-validated`; the red-team passed, the reviewer raised:
+
+| # | Finding | Disposition | Action |
+|---|---|---|---|
+| 27 | No impact-analysis posture recorded | accepted | Posture: degraded (GitNexus index stale). Blast radius cross-checked with rg: receipt_view and receipt_fold have one caller each (questions_hook.rs:239); read_stream only widens visibility inside identity_log.rs's module (callers at 116, 212, 241 unchanged) |
+| 28 | Acceptance 2 names no executable pre-land command | accepted | The pre-land verification of domains/coding/AGENTS.md is run by `fgos workflow gate` (capability verify) plus `fgos coding verify --base main` before `fgos land` |
