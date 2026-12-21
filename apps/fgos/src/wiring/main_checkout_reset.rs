@@ -681,19 +681,29 @@ mod tests {
         let holder = hold_main_checkout(&f.main).expect("free");
         let refusal = run(&call(&f.main, &f.first, true), &f.context).unwrap_err();
         assert_eq!(refusal.category, "lock-timeout");
-        // The holders of a lock are listable on Unix only; elsewhere the refusal names the lock without a pid.
-        let named = if cfg!(unix) {
-            format!(" (pid {})", std::process::id())
-        } else {
-            String::new()
-        };
         assert!(
-            refusal.message.contains(&format!(
-                "main checkout (reset) is held by another process{named}"
-            )),
+            refusal
+                .message
+                .contains("main checkout (reset) is held by another process"),
             "{}",
             refusal.message
         );
+        // The holders of a lock are listable on Unix only; elsewhere the refusal names the lock without a pid.
+        // A sibling test's child forked while the lock was held may carry the descriptor too, so the list
+        // must contain this process, not equal it.
+        if cfg!(unix) {
+            let listed = refusal
+                .message
+                .split_once("(pid ")
+                .and_then(|(_, rest)| rest.split_once(')'))
+                .map(|(pids, _)| pids.split(", ").map(str::to_string).collect::<Vec<_>>())
+                .expect("the refusal lists the holder pids");
+            assert!(
+                listed.contains(&std::process::id().to_string()),
+                "{}",
+                refusal.message
+            );
+        }
         assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), head);
         drop(holder);
         // The reset behind the freed lock needs the borrow helper (named gap: backlog row p-qsirjkysny).
