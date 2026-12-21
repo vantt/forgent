@@ -42,6 +42,7 @@
       "resource-check",
       "resync-worktree",
       "run",
+      "scheduler",
       "search-space",
       "session",
       "slots",
@@ -55,7 +56,7 @@
       "worktree"
     ]
   },
-  "compact_hash_input": "{\"packageVersion\":\"0.1.0\",\"gitCommit\":\"0123456\",\"verbs\":[\"agents\",\"backlog\",\"can-i\",\"choose\",\"coding\",\"config\",\"convention\",\"decision-index\",\"dispatch\",\"doc\",\"docs-index\",\"doctor\",\"events\",\"friction\",\"gate\",\"gate-bypass\",\"gateway\",\"git\",\"hook\",\"identity\",\"init\",\"knowledge\",\"land\",\"lock\",\"lock-status\",\"mailbox\",\"main-checkout-reset\",\"metrics\",\"migrate\",\"plan-branch-push\",\"plan-lint\",\"questions\",\"release\",\"request\",\"resource-check\",\"resync-worktree\",\"run\",\"search-space\",\"session\",\"slots\",\"supervisor\",\"topic\",\"uninstall\",\"version\",\"watcher\",\"wire-agents\",\"workflow\",\"worktree\"]}",
+  "compact_hash_input": "{\"packageVersion\":\"0.1.0\",\"gitCommit\":\"0123456\",\"verbs\":[\"agents\",\"backlog\",\"can-i\",\"choose\",\"coding\",\"config\",\"convention\",\"decision-index\",\"dispatch\",\"doc\",\"docs-index\",\"doctor\",\"events\",\"friction\",\"gate\",\"gate-bypass\",\"gateway\",\"git\",\"hook\",\"identity\",\"init\",\"knowledge\",\"land\",\"lock\",\"lock-status\",\"mailbox\",\"main-checkout-reset\",\"metrics\",\"migrate\",\"plan-branch-push\",\"plan-lint\",\"questions\",\"release\",\"request\",\"resource-check\",\"resync-worktree\",\"run\",\"scheduler\",\"search-space\",\"session\",\"slots\",\"supervisor\",\"topic\",\"uninstall\",\"version\",\"watcher\",\"wire-agents\",\"workflow\",\"worktree\"]}",
   "data_hash": "b677bb3201d88b1723e0c135160b806954f4eaf719569edbff09089d67c1b21c",
   "envelope": {
     "contract": "fgos.v1",
@@ -102,6 +103,7 @@
         "resource-check",
         "resync-worktree",
         "run",
+        "scheduler",
         "search-space",
         "session",
         "slots",

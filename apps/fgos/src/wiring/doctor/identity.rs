@@ -62,24 +62,23 @@ fn failed(host: &Path, verb: &str, refusal: &Refusal) -> RowOutcome {
     )
 }
 
-/// Read-only pointer: a machine that holds claims must publish its presence, which only the `mailbox-sync` and
-/// `watcher-tick` timers do. Without either, peers read it as never seen and never take its claims over.
+/// Read-only pointer: a machine that holds claims must publish its presence, which only the scheduler pulse's
+/// presence job does. Without the pulse, peers read it as never seen and never take its claims over.
 pub fn claims_presence_row(held: usize, timer_on: bool) -> RowOutcome {
     if held == 0 || timer_on {
         return row(
             true,
-            format!("{held} claim(s) held on this machine; its presence is published by a timer"),
+            format!("{held} claim(s) held on this machine; its presence is published by the scheduler pulse"),
         );
     }
     warn(format!(
-        "this machine holds {held} claim(s) and runs neither the mailbox-sync nor the watcher-tick timer, so it never publishes its presence and peers cannot tell it from a machine never seen; turn on `watcher.enabled` or `mailbox.crossMachine.enabled` (see fgos doctor's timer rows)"
+        "this machine holds {held} claim(s) and runs no scheduler pulse timer, so the presence job never publishes its presence and peers cannot tell it from a machine never seen; run `fgos doctor --fix` (see the scheduler-timer row)"
     ))
 }
 
-/// The claims of the record held by this machine, and whether a presence-publishing timer is configured for the
+/// The claims of the record held by this machine, and whether the scheduler pulse (which runs the presence job) is configured for the
 /// project; a record or config that cannot be read counts as no claims, since the pointer only warns.
 fn claims_presence(state_root: &Path, root: &Path) -> RowOutcome {
-    use fgos_distribution::timer::{read_project_config, Schedule};
     let Ok(me) = machine::read(state_root) else {
         return row(true, "no machine id yet, so no claims held here");
     };
@@ -91,10 +90,8 @@ fn claims_presence(state_root: &Path, root: &Path) -> RowOutcome {
                 .count()
         })
         .unwrap_or(0);
-    let config = read_project_config(root).ok().flatten();
-    let timer_on = [Schedule::MailboxSync, Schedule::WatcherTick]
-        .iter()
-        .any(|schedule| schedule.schedule_of(config.as_ref()).is_some());
+    // The presence job has no switch, so a table with any enabled job names it; the pulse unit is its clock.
+    let timer_on = crate::wiring::scheduler::jobs_enabled(root).unwrap_or(false);
     claims_presence_row(held, timer_on)
 }
 

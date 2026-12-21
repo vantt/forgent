@@ -113,7 +113,7 @@ fn valid_name(name: &str) -> bool {
 /// until it ends; the pulse only asks whether it is held.
 pub fn job_lock(root: &Path, name: &str) -> Resource {
     Resource::new(
-        &format!("scheduler-job:{name}"),
+        format!("scheduler-job:{name}"),
         root.join(".fgos")
             .join("locks")
             .join(format!("scheduler-job-{name}.lock")),
@@ -170,6 +170,19 @@ impl Jobs for ConfigJobs<'_> {
             })
             .collect()
     }
+}
+
+/// Whether any job of the project's table is enabled: the one fact the OS timer's pulse unit is installed
+/// for (`fgos doctor`'s `scheduler-timer` row). A table that cannot be read turns no pulse on.
+pub fn jobs_enabled(root: &Path) -> Result<bool, String> {
+    Ok(ConfigJobs { root }
+        .list()
+        .is_ok_and(|jobs| jobs.iter().any(|job| job.enabled)))
+}
+
+/// The real machine's timer environment, reading each project's job table through [`jobs_enabled`].
+pub fn timer_env() -> Option<fgos_distribution::timer::TimerEnv<'static>> {
+    fgos_distribution::timer::TimerEnv::system(&jobs_enabled)
 }
 
 /// Starts the job's argv detached with the host binary for `fgos`, output to the job's log.
@@ -435,5 +448,43 @@ impl OperationProvider for SchedulerProvider {
                 Err(refusal) => ProviderOutcome::completed(contract, Box::new(refusal)),
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project(config: Option<&str>) -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "fgos-pulse-on-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(root.join(".fgos")).unwrap();
+        if let Some(text) = config {
+            std::fs::write(root.join(".fgos").join("config.yaml"), text).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn the_pulse_is_on_while_a_job_of_the_table_is_enabled_and_off_when_the_table_cannot_be_read() {
+        // The built-in presence job has no switch, so the standard table alone turns the pulse on.
+        let bare = project(None);
+        assert_eq!(jobs_enabled(&bare), Ok(true));
+        let with_own = project(Some(
+            "scheduler:\n  jobs:\n    - name: nightly\n      argv: [fgos, x]\n      intervalSec: 3600\n",
+        ));
+        assert_eq!(jobs_enabled(&with_own), Ok(true));
+        // A project row that clashes with a built-in name is refused by the table, so nothing is turned on.
+        let clash = project(Some(
+            "scheduler:\n  jobs:\n    - name: presence\n      argv: [fgos, x]\n      intervalSec: 3600\n",
+        ));
+        assert_eq!(jobs_enabled(&clash), Ok(false));
+        for dir in [bare, with_own, clash] {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }

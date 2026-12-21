@@ -1,4 +1,4 @@
-//! The mailbox doctor rows and the two managed-timer rows and fixes beside them. `mailbox-hook` is a pointer row:
+//! The mailbox doctor rows and the managed-timer row and fixes beside them. `mailbox-hook` is a pointer row:
 //! it reads the project's opt-in through the packaging layer's one reader and, when the project opted in, the
 //! same record verdict `fgos mailbox status` answers (`mailbox_verbs::status_for_root`), in process. The timer
 //! rows and fixes call `fgos_distribution::timer`, which owns the unit bytes and the scheduler calls.
@@ -14,19 +14,8 @@ use fgos_distribution::timer::{
 use serde_json::Value;
 use std::path::Path;
 
-pub const ROWS: &[&str] = &[
-    "mailbox-hook",
-    "mailbox-sync-timer",
-    "account-probe-timer",
-    "watcher-timer",
-    "stranded-timer-units",
-];
-pub const FIXES: &[&str] = &[
-    "mailbox-sync-timer",
-    "account-probe-timer",
-    "watcher-timer",
-    "stranded-timer-units",
-];
+pub const ROWS: &[&str] = &["mailbox-hook", "scheduler-timer", "stranded-timer-units"];
+pub const FIXES: &[&str] = &["scheduler-timer", "stranded-timer-units"];
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
@@ -40,10 +29,8 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
         .map(|id| {
             timed(|| match *id {
                 "mailbox-hook" => mailbox_hook(root),
-                "mailbox-sync-timer" => timer_row(Schedule::MailboxSync, root),
-                "account-probe-timer" => timer_row(Schedule::AccountProbe, root),
-                "watcher-timer" => timer_row(Schedule::WatcherTick, root),
-                "stranded-timer-units" => match TimerEnv::system() {
+                "scheduler-timer" => timer_row(Schedule::SchedulerPulse, root),
+                "stranded-timer-units" => match crate::wiring::scheduler::timer_env() {
                     Some(env) => stranded_row(&env),
                     None => judged(
                         false,
@@ -60,10 +47,8 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
 fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
     ids.iter()
         .map(|id| match *id {
-            "mailbox-sync-timer" => timer_fix(id, Schedule::MailboxSync, root),
-            "account-probe-timer" => timer_fix(id, Schedule::AccountProbe, root),
-            "watcher-timer" => timer_fix(id, Schedule::WatcherTick, root),
-            "stranded-timer-units" => match TimerEnv::system() {
+            "scheduler-timer" => timer_fix(id, Schedule::SchedulerPulse, root),
+            "stranded-timer-units" => match crate::wiring::scheduler::timer_env() {
                 Some(env) => stranded_fix(id, &env),
                 None => FixResult::done(
                     id,
@@ -82,7 +67,7 @@ fn timer_row(schedule: Schedule, root: &Path) -> RowOutcome {
     if let Some(refusal) = project_root_refusal(root) {
         return judged(false, refusal.to_owned());
     }
-    let Some(env) = TimerEnv::system() else {
+    let Some(env) = crate::wiring::scheduler::timer_env() else {
         return judged(
             false,
             "no home directory is known, so the managed timers cannot be read".to_owned(),
@@ -100,7 +85,7 @@ fn timer_fix(id: &str, schedule: Schedule, root: &Path) -> FixResult {
     if let Some(refusal) = project_root_refusal(root) {
         return FixResult::done(id, false, refusal);
     }
-    let Some(env) = TimerEnv::system() else {
+    let Some(env) = crate::wiring::scheduler::timer_env() else {
         return FixResult::done(
             id,
             false,
@@ -139,7 +124,7 @@ fn stranded_row(env: &TimerEnv) -> RowOutcome {
 fn unit_names(units: &[StrandedUnit]) -> Vec<String> {
     units
         .iter()
-        .map(|u| format!("{} {} ({} is gone)", u.schedule.id(), u.stem, u.missing))
+        .map(|u| format!("{} {} ({} is gone)", u.id, u.stem, u.missing))
         .collect()
 }
 
@@ -166,7 +151,7 @@ fn stranded_fix(id: &str, env: &TimerEnv) -> FixResult {
         let each: Vec<String> = swept
             .failed
             .iter()
-            .map(|(u, why)| format!("{} {} ({why})", u.schedule.id(), u.stem))
+            .map(|(u, why)| format!("{} {} ({why})", u.id, u.stem))
             .collect();
         parts.push(format!(
             "could not remove {} stale managed timer unit(s): {}",
@@ -458,19 +443,16 @@ mod tests {
         };
         let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
         let bin = |_: &Path| Some(PathBuf::from("/opt/fgos/bin/fgos"));
-        let config = |_: &Path| Ok(None);
+        let jobs_enabled = |_: &Path| Ok(false);
         let env = TimerEnv {
             host,
-            config: &config,
+            jobs_enabled: &jobs_enabled,
             host_bin: &bin,
             run: &run,
         };
         let gone = PathBuf::from("/fgos-test-no-such-project/doctor");
-        let found = Some(Found {
-            interval_sec: 300,
-            remote: None,
-        });
-        assert!(fix_with(Schedule::WatcherTick, &gone, found, &env).fixed);
+        let found = Some(Found { interval_sec: 60 });
+        assert!(fix_with(Schedule::SchedulerPulse, &gone, found, &env).fixed);
 
         let RowOutcome::Judged(row) = stranded_row(&env) else {
             panic!("the stranded row is judged in process");
@@ -507,16 +489,8 @@ mod tests {
     fn the_group_names_exactly_the_rows_and_fixes_the_registry_gives_to_the_mailbox_and_its_timers()
     {
         let registry = crate::wiring::doctor::registry().unwrap();
-        let mine = |id: &str| {
-            [
-                "mailbox-hook",
-                "mailbox-sync-timer",
-                "account-probe-timer",
-                "watcher-timer",
-                "stranded-timer-units",
-            ]
-            .contains(&id)
-        };
+        let mine =
+            |id: &str| ["mailbox-hook", "scheduler-timer", "stranded-timer-units"].contains(&id);
         let mut rows: Vec<&str> = registry
             .rows
             .iter()

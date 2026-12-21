@@ -914,7 +914,7 @@ fn run(
     let home = fgos_config::machine::home_dir(|key| std::env::var(key).ok());
     super::broad_root::refuse_broad_root("uninstall", &request.root, home.as_deref())?;
     let (state_root, _) = fgos_holder_lock::state_root::state_root();
-    let timers = TimerEnv::system();
+    let timers = crate::wiring::scheduler::timer_env();
     let stamp: String =
         fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now())
             .chars()
@@ -1120,7 +1120,7 @@ mod tests {
         /// One run against this world with timers that touch only the world's own HOME.
         fn run(&self, apply: bool) -> Reversal {
             let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-            let config = |_: &Path| Ok(None);
+            let jobs_enabled = |_: &Path| Ok(false);
             let host_bin = |_: &Path| None;
             let env = TimerEnv {
                 host: Host {
@@ -1133,7 +1133,7 @@ mod tests {
                     scratch_roots: Vec::new(),
                     herdr_env: Vec::new(),
                 },
-                config: &config,
+                jobs_enabled: &jobs_enabled,
                 host_bin: &host_bin,
                 run: &run,
             };
@@ -1579,27 +1579,39 @@ mod tests {
     }
 
     #[test]
-    fn a_timer_fgos_wrote_is_removed_by_its_marker_and_a_missing_home_is_a_failed_step() {
+    fn a_pulse_timer_and_a_retired_one_fgos_wrote_are_removed_by_their_markers_and_a_missing_home_is_a_failed_step(
+    ) {
         let world = World::new("timer");
         let dir = world.home.join(".config/systemd/user");
-        let stem = unit_stem(&world.project, Schedule::MailboxSync);
-        for ext in ["service", "timer"] {
-            world.put(
-                &dir.join(format!("{stem}.{ext}")),
-                &format!("# {}\n[Unit]\n", Schedule::MailboxSync.marker()),
-            );
+        let pulse = unit_stem(&world.project, Schedule::SchedulerPulse);
+        // A project that never ran doctor after the upgrade still has the retired mailbox-sync unit.
+        let digest = pulse.trim_start_matches("fgos-scheduler-");
+        let retired = format!("fgos-mailbox-sync-{digest}");
+        for (stem, marker) in [
+            (&pulse, Schedule::SchedulerPulse.marker()),
+            (&retired, "fgos-managed: mailbox-sync-timer"),
+        ] {
+            for ext in ["service", "timer"] {
+                world.put(
+                    &dir.join(format!("{stem}.{ext}")),
+                    &format!("# {marker}\n[Unit]\n"),
+                );
+            }
         }
         world.put(&dir.join("other.timer"), "# mine\n");
         let data = world.run(true).data;
-        assert!(
-            !dir.join(format!("{stem}.timer")).exists()
-                && !dir.join(format!("{stem}.service")).exists()
-        );
+        for stem in [&pulse, &retired] {
+            assert!(
+                !dir.join(format!("{stem}.timer")).exists()
+                    && !dir.join(format!("{stem}.service")).exists(),
+                "{stem} stays"
+            );
+        }
         assert!(dir.join("other.timer").exists());
         assert!(
             strings(&data["changes"])
                 .iter()
-                .any(|c| c.starts_with("removed systemd timer fgos-mailbox-sync-")),
+                .any(|c| c.starts_with("removed systemd timer fgos-scheduler-")),
             "{data}"
         );
 
@@ -1611,10 +1623,7 @@ mod tests {
             .iter()
             .map(|f| f["id"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(
-            ids,
-            vec!["mailbox-sync-timer", "account-probe-timer", "watcher-timer"]
-        );
+        assert_eq!(ids, vec!["scheduler-timer"]);
     }
 
     // ----- the version rule and the Git rule of the skill guard -----

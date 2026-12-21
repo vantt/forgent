@@ -1,9 +1,9 @@
 //! The OS timers fgOS writes per project: a systemd user timer on Linux, a launchd agent on macOS.
 //!
 //! A schedule is data (what it runs, how often, how doctor words it); render, scheduler lookup, the owned-unit
-//! check and the fix are shared by every schedule. Three exist: `mailbox-sync` takes mail on a machine nobody is
-//! typing on, `account-probe` sweeps every provider account between runs, `watcher-tick` wakes the project
-//! supervisor's watcher. Every unit carries its schedule's
+//! check and the fix are shared by every schedule. One exists: the scheduler pulse, which starts each due job of
+//! the project's job table (mail sync, account probe, watcher, keeper, presence). Three older timers it replaced
+//! are retired: the fix removes this project's units that carry their markers. Every unit carries its schedule's
 //! marker line and only a unit with that marker is ever removed, so `fix` removes the timer of a project that
 //! turned its schedule off and never touches a unit it did not write.
 //!
@@ -11,9 +11,7 @@
 //! rendered and tested on any host; only the `systemctl` and `launchctl` calls are platform work, and they go
 //! through the one bounded runner of the process door.
 
-use fgos_config::machine::{home_dir, project_snapshot};
-use fgos_config::snapshot::SnapshotError;
-use serde_json::Value;
+use fgos_config::machine::home_dir;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,28 +19,16 @@ use std::time::Duration;
 /// A timer's scheduler calls are bounded: a hung service manager never holds a verb.
 const SCHEDULER_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// Config refusals that say the door failed, not that a config file is unusable.
-const DOOR_FAILURE_IDS: [&str; 4] = [
-    "config-request-invalid",
-    "config-io",
-    "config-trusted-root-unresolved",
-    "config-internal-error",
-];
-
-/// One schedule fgOS keeps a timer for.
+/// The one schedule fgOS keeps a timer for: the pulse of the project's scheduler.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Schedule {
-    MailboxSync,
-    AccountProbe,
-    WatcherTick,
+    SchedulerPulse,
 }
 
 /// What a project's config asks of a schedule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {
     pub interval_sec: u64,
-    /// The Event Store remote; only the mailbox sync names one.
-    pub remote: Option<String>,
 }
 
 /// A command word is written as is, or is a path or name the unit syntax may need to quote.
@@ -66,19 +52,36 @@ pub struct Fix {
     pub message: String,
 }
 
+/// A timer a release before the one pulse wrote: its marker and unit stem prefix. The fix of the pulse row
+/// removes this project's units that carry one of these markers, and the stranded sweep still lists them.
+struct Retired {
+    marker: &'static str,
+    stem_prefix: &'static str,
+}
+
+const RETIRED: [Retired; 3] = [
+    Retired {
+        marker: "fgos-managed: mailbox-sync-timer",
+        stem_prefix: "fgos-mailbox-sync",
+    },
+    Retired {
+        marker: "fgos-managed: account-probe-timer",
+        stem_prefix: "fgos-account-probe",
+    },
+    Retired {
+        marker: "fgos-managed: watcher-timer",
+        stem_prefix: "fgos-watcher",
+    },
+];
+
+/// The pulse's interval: the one clock every job of the table is judged against.
+const PULSE_SEC: u64 = 60;
+
 impl Schedule {
-    pub const ALL: [Schedule; 3] = [
-        Schedule::MailboxSync,
-        Schedule::AccountProbe,
-        Schedule::WatcherTick,
-    ];
+    pub const ALL: [Schedule; 1] = [Schedule::SchedulerPulse];
 
     pub fn name(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "mailbox-sync",
-            Self::AccountProbe => "account-probe",
-            Self::WatcherTick => "watcher-tick",
-        }
+        "scheduler-pulse"
     }
 
     /// The doctor row and fix id of this schedule's timer: the marker's name.
@@ -87,236 +90,96 @@ impl Schedule {
     }
 
     fn label(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "mailbox sync",
-            Self::AccountProbe => "account probe",
-            Self::WatcherTick => "watcher tick",
-        }
+        "scheduler pulse"
     }
 
     /// The marker line every unit of this schedule carries.
     pub fn marker(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "fgos-managed: mailbox-sync-timer",
-            Self::AccountProbe => "fgos-managed: account-probe-timer",
-            Self::WatcherTick => "fgos-managed: watcher-timer",
-        }
+        "fgos-managed: scheduler-timer"
     }
 
     fn stem_prefix(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "fgos-mailbox-sync",
-            Self::AccountProbe => "fgos-account-probe",
-            Self::WatcherTick => "fgos-watcher",
-        }
+        "fgos-scheduler"
+    }
+
+    /// The marker of the first of this schedule's markers (its own, then each retired one) that `text` carries.
+    fn marker_in(self, text: &str) -> Option<&'static str> {
+        std::iter::once(self.marker())
+            .chain(RETIRED.iter().map(|r| r.marker))
+            .find(|marker| text.contains(marker))
     }
 
     fn service_description(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "fgOS mailbox sync (takes mail from other machines)",
-            Self::AccountProbe => {
-                "fgOS account probe (calls each provider account directly and records what it found)"
-            }
-            Self::WatcherTick => {
-                "fgOS watcher tick (wakes the project supervisor's watcher, which decides nothing itself)"
-            }
-        }
+        "fgOS scheduler pulse (starts each due job of the project's job table)"
     }
 
     fn timer_description(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "fgOS mailbox sync timer",
-            Self::AccountProbe => "fgOS account probe timer",
-            Self::WatcherTick => "fgOS watcher tick timer",
-        }
+        "fgOS scheduler pulse timer"
     }
 
-    /// What the project's config asks of this schedule; `None` while it is off. `config` is the project's
-    /// effective config value (`None` when its file is unusable, which reads as off).
-    pub fn schedule_of(self, config: Option<&Value>) -> Option<Found> {
-        let config = config?;
-        match self {
-            Self::MailboxSync => {
-                if config.pointer("/mailbox/crossMachine/enabled") != Some(&Value::Bool(true)) {
-                    return None;
-                }
-                let interval_sec = integer(config.pointer("/eventStore/sync/intervalSec")?)?;
-                let remote = config.pointer("/eventStore/remote")?.as_str()?;
-                if remote.is_empty() {
-                    return None;
-                }
-                Some(Found {
-                    interval_sec,
-                    remote: Some(remote.to_string()),
-                })
-            }
-            Self::AccountProbe => Some(Found {
-                interval_sec: integer(config.pointer("/dispatch/probeAccount/intervalSec")?)?,
-                remote: None,
-            }),
-            // The tick skips its own work while idle, so the unit only ever uses the active interval.
-            Self::WatcherTick => {
-                if config.pointer("/watcher/enabled") != Some(&Value::Bool(true)) {
-                    return None;
-                }
-                Some(Found {
-                    interval_sec: integer(config.pointer("/watcher/activeIntervalSec")?)?,
-                    remote: None,
-                })
-            }
-        }
+    fn command(self, project_root: &Path) -> Vec<Word> {
+        vec![
+            Word::Plain("scheduler"),
+            Word::Plain("pulse"),
+            Word::Plain("--dir"),
+            Word::Named {
+                name: "projectRoot",
+                value: absolute(project_root),
+            },
+        ]
     }
 
-    fn command(self, found: &Found, project_root: &Path) -> Vec<Word> {
-        let dir = Word::Named {
-            name: "projectRoot",
-            value: absolute(project_root),
-        };
-        match self {
-            Self::MailboxSync => vec![
-                Word::Plain("hook"),
-                Word::Plain("mailbox-sync"),
-                Word::Plain("--dir"),
-                dir,
-                Word::Plain("--remote"),
-                Word::Named {
-                    name: "remote",
-                    value: found.remote.clone().unwrap_or_default(),
-                },
-            ],
-            // The direct leg only: a timer has no herdr session, so the harness leg would open no pane.
-            Self::AccountProbe => vec![
-                Word::Plain("dispatch"),
-                Word::Plain("probe-account"),
-                Word::Plain("--all"),
-                Word::Plain("--record"),
-                Word::Plain("--leg"),
-                Word::Plain("direct"),
-                Word::Plain("--dir"),
-                dir,
-            ],
-            Self::WatcherTick => vec![
-                Word::Plain("watcher"),
-                Word::Plain("tick"),
-                Word::Plain("--dir"),
-                dir,
-            ],
-        }
-    }
-
-    /// Whether processes the service starts must outlive its run. The watcher starts a supervisor head from
-    /// a oneshot unit; the scheduler's default would kill that head when the unit exits.
+    /// Whether processes the service starts must outlive its run. A job of the pulse may start a supervisor
+    /// head; the scheduler's default would kill that head when the oneshot unit exits.
     fn leaves_started_processes_running(self) -> bool {
-        matches!(self, Self::WatcherTick)
+        true
     }
 
-    /// The service's environment. The probe reads PATH to find the provider CLIs; nothing secret. The watcher
-    /// also starts a head, which needs account homes (HOME) and the runtime socket directory.
+    /// The service's environment. A job reads PATH to find the provider CLIs and the head tools, starts heads
+    /// that need account homes (HOME) and the runtime socket directory; nothing secret.
     fn service_vars(self, host: &Host) -> Vec<(String, String)> {
-        match self {
-            Self::MailboxSync => Vec::new(),
-            Self::AccountProbe => vec![("PATH".to_string(), host.probe_path())],
-            Self::WatcherTick => {
-                let mut vars = vec![
-                    ("PATH".to_string(), host.wake_path()),
-                    ("HOME".to_string(), host.home.to_string_lossy().into_owned()),
-                ];
-                vars.extend(host.herdr_env.iter().cloned());
-                if host.platform == "linux" {
-                    vars.push((
-                        "XDG_RUNTIME_DIR".to_string(),
-                        format!("/run/user/{}", host.uid),
-                    ));
-                }
-                vars
-            }
+        let mut vars = vec![
+            ("PATH".to_string(), host.wake_path()),
+            ("HOME".to_string(), host.home.to_string_lossy().into_owned()),
+        ];
+        vars.extend(host.herdr_env.iter().cloned());
+        if host.platform == "linux" {
+            vars.push((
+                "XDG_RUNTIME_DIR".to_string(),
+                format!("/run/user/{}", host.uid),
+            ));
         }
+        vars
     }
 
     fn off(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "cross-machine mail is not enabled here (or eventStore.sync.intervalSec is 0), so no timer is needed",
-            Self::AccountProbe => "the account probe is not scheduled here (dispatch.probeAccount.intervalSec is 0), so no timer is needed",
-            Self::WatcherTick => "the watcher is not enabled here (watcher.enabled is false), so no timer is needed",
-        }
+        "no job of the scheduler's table is enabled here, so no timer is needed"
     }
 
     fn no_scheduler(self) -> &'static str {
-        match self {
-            Self::MailboxSync => "mail is taken when a session runs a tool",
-            Self::AccountProbe => "run fgos dispatch probe-account --all --record by hand",
-            Self::WatcherTick => "supervision does not run on this platform (no timer scheduler)",
-        }
+        "the scheduler's jobs do not run on this platform (no timer scheduler); run fgos scheduler pulse by hand"
     }
 
     fn orphan(self, kind: &str, stem: &str) -> String {
-        match self {
-            Self::MailboxSync => {
-                format!("{kind} timer {stem} is still installed but cross-machine mail is off here")
-            }
-            Self::AccountProbe => format!(
-                "{kind} timer {stem} is still installed but dispatch.probeAccount.intervalSec is 0 here"
-            ),
-            Self::WatcherTick => {
-                format!("{kind} timer {stem} is still installed but watcher.enabled is false here")
-            }
-        }
+        format!("{kind} timer {stem} is still installed but no job of the scheduler's table is enabled here")
     }
 
     fn active(self, kind: &str, stem: &str, found: &Found) -> String {
-        match self {
-            Self::MailboxSync => format!(
-                "{kind} timer {stem} takes mail every {} s, even when no session is running a tool",
-                found.interval_sec
-            ),
-            Self::AccountProbe => format!(
-                "{kind} timer {stem} probes every account every {} s",
-                found.interval_sec
-            ),
-            Self::WatcherTick => format!(
-                "{kind} timer {stem} wakes the watcher every {} s",
-                found.interval_sec
-            ),
-        }
+        format!(
+            "{kind} timer {stem} pulses the scheduler every {} s",
+            found.interval_sec
+        )
     }
 
     fn broken(self, kind: &str, state: &str, stem: &str) -> String {
-        match self {
-            Self::MailboxSync => format!("no working {kind} timer ({state}) for {stem}: mail from another machine waits until a session there runs a tool"),
-            Self::AccountProbe => format!(
-                "no working {kind} timer ({state}) for {stem}: no account is probed between runs"
-            ),
-            Self::WatcherTick => format!(
-                "no working {kind} timer ({state}) for {stem}: nothing wakes the watcher, so supervision waits until a session wakes it"
-            ),
-        }
+        format!(
+            "no working {kind} timer ({state}) for {stem}: nothing pulses the scheduler, so no recurring job runs until a session runs it"
+        )
     }
 
     fn removed(self, kind: &str, stem: &str) -> String {
-        match self {
-            Self::MailboxSync => {
-                format!("removed {kind} timer {stem}: cross-machine mail is off here")
-            }
-            Self::AccountProbe => {
-                format!("removed {kind} timer {stem}: the account probe is off here")
-            }
-            Self::WatcherTick => {
-                format!("removed {kind} timer {stem}: the watcher is off here")
-            }
-        }
+        format!("removed {kind} timer {stem}: no job of the scheduler's table is enabled here")
     }
-}
-
-fn integer(value: &Value) -> Option<u64> {
-    value
-        .as_u64()
-        .or_else(|| {
-            value
-                .as_f64()
-                .filter(|n| n.fract() == 0.0 && *n >= 0.0)
-                .map(|n| n as u64)
-        })
-        .filter(|n| *n > 0)
 }
 
 /// `path` made absolute against the process directory and lexically normalised (Node's `path.resolve`). The
@@ -382,9 +245,13 @@ fn split_root(text: &str) -> (&str, &str, char) {
 
 /// One short stable name per project root, so two projects never share a unit.
 pub fn unit_stem(project_root: &Path, schedule: Schedule) -> String {
+    stem_of(project_root, schedule.stem_prefix())
+}
+
+fn stem_of(project_root: &Path, prefix: &str) -> String {
     let digest = Sha256::digest(absolute(project_root).as_bytes());
     let hex: String = digest.iter().take(4).map(|b| format!("{b:02x}")).collect();
-    format!("{}-{hex}", schedule.stem_prefix())
+    format!("{prefix}-{hex}")
 }
 
 /// A unit file is read by a scheduler that expands `%` (systemd specifiers) and `$` (systemd variables) and
@@ -865,7 +732,7 @@ impl Scheduler {
             }
             if self.kind == Kind::Systemd {
                 let timer = self.dir.join(format!("{stem}.timer"));
-                if std::fs::read_to_string(&timer).is_ok_and(|t| t.contains(schedule.marker())) {
+                if std::fs::read_to_string(&timer).is_ok_and(|t| schedule.marker_in(&t).is_some()) {
                     if let Err(e) = std::fs::remove_file(&timer) {
                         let reason = format!("{}: {e}", timer.display());
                         sweep.failed.push((unit, reason));
@@ -904,9 +771,9 @@ impl Scheduler {
             let Ok(text) = std::fs::read_to_string(self.dir.join(&name)) else {
                 continue;
             };
-            if !text.contains(schedule.marker()) {
+            let Some(marker) = schedule.marker_in(&text) else {
                 continue;
-            }
+            };
             let (bin, dir) = unit_targets(&text, self.kind);
             let gone = |p: &Option<String>| p.clone().filter(|p| !Path::new(p).exists());
             let missing = match (gone(&dir), gone(&bin)) {
@@ -915,7 +782,7 @@ impl Scheduler {
                 (None, None) => continue,
             };
             stale.push(StrandedUnit {
-                schedule,
+                id: marker.trim_start_matches("fgos-managed: "),
                 stem: stem.to_string(),
                 missing,
             });
@@ -923,8 +790,28 @@ impl Scheduler {
         stale
     }
 
+    /// This project's units of the retired timers: stem and unit file names, for each one still installed.
+    fn retired_units(&self, project_root: &Path) -> Vec<(String, Vec<String>)> {
+        RETIRED
+            .iter()
+            .filter_map(|r| {
+                let stem = stem_of(project_root, r.stem_prefix);
+                let names = self.owned_units(&stem, Schedule::SchedulerPulse, r.marker);
+                (!names.is_empty()).then_some((stem, names))
+            })
+            .collect()
+    }
+
+    /// Turns the unit `stem` off and deletes its files `names`. A unit not loaded still has its files removed.
+    fn remove_owned(&self, host: &Host, stem: &str, names: &[String], run: Run) {
+        let _ = self.disable(host, stem, run);
+        for name in names {
+            let _ = std::fs::remove_file(self.dir.join(name));
+        }
+    }
+
     /// The unit files of this project's timer that carry the schedule's marker, by name.
-    fn owned_units(&self, stem: &str, schedule: Schedule) -> Vec<String> {
+    fn owned_units(&self, stem: &str, schedule: Schedule, marker: &str) -> Vec<String> {
         let spec = UnitSpec {
             stem,
             bin: "x",
@@ -941,36 +828,23 @@ impl Scheduler {
             .map(|(name, _)| name)
             .filter(|name| {
                 std::fs::read_to_string(self.dir.join(name))
-                    .map(|text| text.contains(schedule.marker()))
+                    .map(|text| text.contains(marker))
                     .unwrap_or(false)
             })
             .collect()
     }
 }
 
-/// What a timer call needs from outside: the machine, the config read, the host binary lookup and the
+/// What a timer call needs from outside: the machine, the job-table reading, the host binary lookup and the
 /// scheduler call. [`TimerEnv::system`] is the real one; a test replaces any part.
 pub struct TimerEnv<'a> {
     pub host: Host,
-    /// The project's effective config value; `Ok(None)` when its file is unusable, `Err` when the door failed.
-    pub config: &'a dyn Fn(&Path) -> Result<Option<Value>, String>,
+    /// Whether any job of the project's scheduler table is enabled: the pulse is on exactly then. The table and
+    /// its switches are the scheduler's own, read by the caller (a use-case this layer never imports); a table
+    /// that cannot be read answers `Ok(false)`, a failure of the config door answers `Err`.
+    pub jobs_enabled: &'a dyn Fn(&Path) -> Result<bool, String>,
     pub host_bin: &'a dyn Fn(&Path) -> Option<PathBuf>,
     pub run: Run<'a>,
-}
-
-/// The project's effective config value through the config crate, with Node's reading of a failure: an
-/// unusable file reads as off, a failure of the door is an error.
-pub fn read_project_config(root: &Path) -> Result<Option<Value>, String> {
-    match project_snapshot(root, |key| std::env::var(key).ok()) {
-        Ok(snapshot) => Ok(Some(snapshot.value)),
-        Err(SnapshotError::Refused(refusals)) => {
-            match refusals.iter().find(|r| DOOR_FAILURE_IDS.contains(&r.code)) {
-                Some(failure) => Err(failure.to_string()),
-                None => Ok(None),
-            }
-        }
-        Err(SnapshotError::Io(e)) => Err(e.to_string()),
-    }
 }
 
 #[cfg(unix)]
@@ -992,12 +866,14 @@ fn is_executable_path(path: &Path) -> bool {
 }
 
 impl TimerEnv<'static> {
-    /// The real machine: the config crate, the activation record, the scheduler front ends. `None` when no
-    /// home directory is known.
-    pub fn system() -> Option<TimerEnv<'static>> {
+    /// The real machine: the activation record and the scheduler front ends, with the caller's reading of the
+    /// project's job table. `None` when no home directory is known.
+    pub fn system(
+        jobs_enabled: &'static dyn Fn(&Path) -> Result<bool, String>,
+    ) -> Option<TimerEnv<'static>> {
         Some(TimerEnv {
             host: Host::system(|key| std::env::var(key).ok())?,
-            config: &read_project_config,
+            jobs_enabled,
             host_bin: &crate::activated_host_bin,
             run: &run_scheduler_call,
         })
@@ -1102,7 +978,7 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
         let stem = unit_stem(project_root, schedule);
         let owned = chosen
             .as_ref()
-            .map(|c| c.owned_units(&stem, schedule))
+            .map(|c| c.owned_units(&stem, schedule, schedule.marker()))
             .unwrap_or_default();
         return match chosen {
             Some(chosen) if !owned.is_empty() => Plan::Orphan {
@@ -1145,11 +1021,8 @@ fn plan(schedule: Schedule, project_root: &Path, found: Option<Found>, env: &Tim
         );
     };
     let stem = unit_stem(project_root, schedule);
-    let words = schedule.command(&found, project_root);
-    let host = match schedule {
-        Schedule::WatcherTick => pin_installed_caller_env(&env.host, &chosen, &stem, schedule),
-        _ => env.host.clone(),
-    };
+    let words = schedule.command(project_root);
+    let host = pin_installed_caller_env(&env.host, &chosen, &stem, schedule);
     let vars = schedule.service_vars(&host);
     let spec = UnitSpec {
         stem: &stem,
@@ -1266,12 +1139,10 @@ fn pin_installed_caller_env(
     pinned
 }
 
-fn found_of(
-    schedule: Schedule,
-    project_root: &Path,
-    env: &TimerEnv,
-) -> Result<Option<Found>, String> {
-    Ok(schedule.schedule_of((env.config)(project_root)?.as_ref()))
+fn found_of(project_root: &Path, env: &TimerEnv) -> Result<Option<Found>, String> {
+    Ok((env.jobs_enabled)(project_root)?.then_some(Found {
+        interval_sec: PULSE_SEC,
+    }))
 }
 
 fn state_of(
@@ -1299,12 +1170,7 @@ pub fn check_managed_timer(
     project_root: &Path,
     env: &TimerEnv,
 ) -> Result<Check, String> {
-    check_with(
-        schedule,
-        project_root,
-        found_of(schedule, project_root, env)?,
-        env,
-    )
+    check_with(schedule, project_root, found_of(project_root, env)?, env)
 }
 
 /// [`check_managed_timer`] with the config reading replaced by `found`.
@@ -1338,7 +1204,17 @@ pub fn check_with(
             found,
         } => {
             let state = state_of(env, &chosen, &files, &stem);
-            if state == "ok" {
+            let retired = chosen.retired_units(project_root);
+            if state == "ok" && !retired.is_empty() {
+                let stems: Vec<&str> = retired.iter().map(|(s, _)| s.as_str()).collect();
+                Check {
+                    passed: false,
+                    message: format!(
+                        "retired timer unit(s) of this project are still installed: {} (fgos doctor --fix removes them; only files with a retired marker are touched)",
+                        stems.join(", ")
+                    ),
+                }
+            } else if state == "ok" {
                 Check {
                     passed: true,
                     message: schedule.active(chosen.kind.name(), &stem, &found),
@@ -1366,7 +1242,7 @@ pub fn fix_managed_timer(
     Ok(fix_with(
         schedule,
         project_root,
-        found_of(schedule, project_root, env)?,
+        found_of(project_root, env)?,
         env,
     ))
 }
@@ -1381,7 +1257,8 @@ pub fn remove_managed_timer(schedule: Schedule, project_root: &Path, env: &Timer
 /// turn it off.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StrandedUnit {
-    pub schedule: Schedule,
+    /// The marker's name (`scheduler-timer`, or a retired timer's), as a doctor row id.
+    pub id: &'static str,
     pub stem: String,
     /// What is gone, as `project <path>` or `binary <path>`.
     pub missing: String,
@@ -1468,7 +1345,23 @@ pub fn fix_with(
             )
         })
         .unwrap_or_default();
+    let removing = found.is_none();
     let mut fix = fix_planned(schedule, project_root, found, env);
+    // The retired timers go once the pulse is in place, or when this project's timer is removed on purpose.
+    if let Some(chosen) = env.host.scheduler().filter(|_| fix.fixed || removing) {
+        let retired = chosen.retired_units(project_root);
+        for (stem, names) in &retired {
+            chosen.remove_owned(&env.host, stem, names, env.run);
+        }
+        if !retired.is_empty() {
+            let stems: Vec<&str> = retired.iter().map(|(s, _)| s.as_str()).collect();
+            fix.message = format!(
+                "{}; removed retired timer unit(s): {}",
+                fix.message,
+                stems.join(", ")
+            );
+        }
+    }
     let swept = swept.describe(schedule.label());
     if !swept.is_empty() {
         fix.message = format!("{}; {swept}", fix.message);
@@ -1488,11 +1381,7 @@ fn fix_planned(
             stem,
             owned,
         } => {
-            // Not loaded: the files are still removed.
-            let _ = chosen.disable(&env.host, &stem, env.run);
-            for name in owned {
-                let _ = std::fs::remove_file(chosen.dir.join(name));
-            }
+            chosen.remove_owned(&env.host, &stem, &owned, env.run);
             Fix {
                 fixed: true,
                 message: schedule.removed(chosen.kind.name(), &stem),
@@ -1563,7 +1452,7 @@ fn fix_planned(
 mod tests {
     use super::*;
     use crate::test_scratch::{scratch, Scratch};
-    use serde_json::json;
+    use serde_json::Value;
     use std::cell::RefCell;
 
     fn host(platform: &str, home: &Path) -> Host {
@@ -1610,7 +1499,7 @@ mod tests {
             let host_bin_fn = move |_: &Path| host_bin.clone();
             let env = TimerEnv {
                 host: host("linux", &self.home),
-                config: &|_| Ok(None),
+                jobs_enabled: &|_| Ok(false),
                 host_bin: &host_bin_fn,
                 run: &run,
             };
@@ -1621,17 +1510,8 @@ mod tests {
         }
     }
 
-    fn on(schedule: Schedule) -> Option<Found> {
-        Some(match schedule {
-            Schedule::MailboxSync => Found {
-                interval_sec: 300,
-                remote: Some("origin".into()),
-            },
-            Schedule::AccountProbe | Schedule::WatcherTick => Found {
-                interval_sec: 300,
-                remote: None,
-            },
-        })
+    fn on(_: Schedule) -> Option<Found> {
+        Some(Found { interval_sec: 60 })
     }
 
     fn with_bin<T>(w: &World, body: impl FnOnce(&TimerEnv) -> T) -> T {
@@ -1650,17 +1530,16 @@ mod tests {
         let vectors: Vec<Value> =
             serde_json::from_str(include_str!("../tests/goldens/managed-timer-units.json"))
                 .unwrap();
-        assert_eq!(vectors.len(), 4);
+        assert_eq!(vectors.len(), 2);
         for v in vectors {
             let schedule = schedule_by_name(v["schedule"].as_str().unwrap());
             let root = PathBuf::from(v["projectRoot"].as_str().unwrap());
             let found = Found {
                 interval_sec: v["intervalSec"].as_u64().unwrap(),
-                remote: v["remote"].as_str().map(str::to_string),
             };
             let stem = unit_stem(&root, schedule);
             assert_eq!(stem, v["stem"].as_str().unwrap());
-            let words = schedule.command(&found, &root);
+            let words = schedule.command(&root);
             let vars =
                 schedule.service_vars(&host("linux", Path::new(v["home"].as_str().unwrap())));
             let spec = UnitSpec {
@@ -1685,7 +1564,7 @@ mod tests {
     }
 
     #[test]
-    fn the_doctor_row_lists_every_schedules_gone_project_units_and_its_fix_removes_them_while_a_live_project_keeps_its_unit(
+    fn the_doctor_row_lists_gone_project_units_of_the_pulse_and_of_a_retired_timer_and_its_fix_removes_them_while_a_live_project_keeps_its_unit(
     ) {
         let w = World::new();
         let live = scratch("live-project");
@@ -1693,41 +1572,108 @@ mod tests {
         // The sweep also judges the binary, so this one has to exist.
         let bin = w.home.join("fgos");
         std::fs::write(&bin, "").unwrap();
-        w.with(Some(bin), |env| {
-            for (root, schedule) in [
-                (&*live, Schedule::WatcherTick),
-                (&gone, Schedule::WatcherTick),
-                (&gone, Schedule::MailboxSync),
-            ] {
+        w.with(Some(bin.clone()), |env| {
+            let schedule = Schedule::SchedulerPulse;
+            for root in [&*live, &gone] {
                 assert!(fix_with(schedule, root, on(schedule), env).fixed);
             }
+            // A retired watcher unit of the gone project, as the release before the one pulse wrote it.
+            let retired = stem_of(&gone, "fgos-watcher");
+            std::fs::write(
+                w.units().join(format!("{retired}.service")),
+                format!(
+                    "# fgos-managed: watcher-timer\n[Service]\nExecStart={} watcher tick --dir {}\n",
+                    quote(&bin.to_string_lossy()),
+                    quote(&gone.to_string_lossy())
+                ),
+            )
+            .unwrap();
             let mut stranded: Vec<_> = stranded_units(env)
                 .into_iter()
-                .map(|u| (u.schedule, u.stem, u.missing))
+                .map(|u| (u.id, u.stem, u.missing))
                 .collect();
-            stranded.sort_by_key(|u| u.0.id());
+            stranded.sort();
             let missing = format!("project {}", gone.display());
             assert_eq!(
                 stranded,
                 vec![
-                    (
-                        Schedule::MailboxSync,
-                        unit_stem(&gone, Schedule::MailboxSync),
-                        missing.clone()
-                    ),
-                    (
-                        Schedule::WatcherTick,
-                        unit_stem(&gone, Schedule::WatcherTick),
-                        missing
-                    ),
+                    ("scheduler-timer", unit_stem(&gone, schedule), missing.clone()),
+                    ("watcher-timer", retired, missing),
                 ]
             );
             let swept = remove_stranded_units(env);
             assert_eq!(swept.removed.len(), 2);
             assert!(swept.failed.is_empty(), "{:?}", swept.failed);
             assert!(stranded_units(env).is_empty());
-            let stem = unit_stem(&live, Schedule::WatcherTick);
+            let stem = unit_stem(&live, schedule);
             assert!(w.units().join(format!("{stem}.service")).exists());
+        });
+    }
+
+    #[test]
+    fn the_fix_of_the_pulse_removes_this_projects_three_retired_units_and_doctor_fails_until_it_does(
+    ) {
+        let w = World::new();
+        let root = PathBuf::from("/p");
+        let other = PathBuf::from("/q");
+        let schedule = Schedule::SchedulerPulse;
+        let dir = w.units();
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |root: &Path, prefix: &str, marker: &str| {
+            let stem = stem_of(root, prefix);
+            for ext in ["service", "timer"] {
+                std::fs::write(
+                    dir.join(format!("{stem}.{ext}")),
+                    format!("# {marker}\n[Unit]\n"),
+                )
+                .unwrap();
+            }
+            stem
+        };
+        let old: Vec<String> = RETIRED
+            .iter()
+            .map(|r| put(&root, r.stem_prefix, r.marker))
+            .collect();
+        let others = put(&other, "fgos-watcher", "fgos-managed: watcher-timer");
+        // A unit under a retired name but without the marker is never touched.
+        let foreign = stem_of(&root, "fgos-mailbox-sync");
+        std::fs::write(dir.join(format!("{foreign}.path")), "# mine\n").unwrap();
+        with_bin(&w, |env| {
+            let fix = fix_with(schedule, &root, on(schedule), env);
+            assert!(fix.fixed, "{}", fix.message);
+            for stem in &old {
+                assert!(
+                    !dir.join(format!("{stem}.service")).exists()
+                        && !dir.join(format!("{stem}.timer")).exists(),
+                    "{stem} stays"
+                );
+                assert!(fix.message.contains(stem.as_str()), "{}", fix.message);
+            }
+            assert!(dir
+                .join(format!("{}.service", unit_stem(&root, schedule)))
+                .exists());
+            assert!(dir.join(format!("{others}.service")).exists());
+            assert!(dir.join(format!("{foreign}.path")).exists());
+        });
+        // Doctor on a project whose pulse is in place and whose old units remain says so.
+        let stray = put(
+            &root,
+            "fgos-account-probe",
+            "fgos-managed: account-probe-timer",
+        );
+        with_bin(&w, |env| {
+            let check = check_with(schedule, &root, on(schedule), env).unwrap();
+            assert!(
+                !check.passed && check.message.contains(&stray),
+                "{}",
+                check.message
+            );
+            assert!(fix_with(schedule, &root, on(schedule), env).fixed);
+            assert!(
+                check_with(schedule, &root, on(schedule), env)
+                    .unwrap()
+                    .passed
+            );
         });
     }
 
@@ -1767,7 +1713,7 @@ mod tests {
         };
         let env = |host: Host| TimerEnv {
             host,
-            config: &|_| Ok(None),
+            jobs_enabled: &|_| Ok(false),
             host_bin: &bin,
             run: &run,
         };
@@ -1780,7 +1726,7 @@ mod tests {
         ));
         let bare = env(caller(&[], &[]));
         let other = env(caller(&["/else/bin"], &[("HERDR_SESSION", "s2")]));
-        let schedule = Schedule::WatcherTick;
+        let schedule = Schedule::SchedulerPulse;
         let stem = unit_stem(&root, schedule);
         let (dir, service) = if platform == "linux" {
             (w.units(), format!("{stem}.service"))
@@ -1810,7 +1756,7 @@ mod tests {
     fn a_watcher_unit_whose_path_misses_a_wake_tool_reads_drifted_and_the_fix_rerenders_it_once() {
         let w = World::new();
         let root = PathBuf::from("/p");
-        let schedule = Schedule::WatcherTick;
+        let schedule = Schedule::SchedulerPulse;
         let tools = scratch("drift-tools");
         let node_dir = tools.join("nvm/bin");
         let cargo_dir = tools.join("cargo/bin");
@@ -1831,7 +1777,7 @@ mod tests {
                 .collect();
             TimerEnv {
                 host: h,
-                config: &|_| Ok(None),
+                jobs_enabled: &|_| Ok(false),
                 host_bin: &bin,
                 run: &run,
             }
@@ -1875,13 +1821,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_watcher_unit_carries_the_install_time_tool_dirs_and_herdr_variables_when_present() {
-        let schedule = Schedule::WatcherTick;
-        let found = Found {
-            interval_sec: 45,
-            remote: None,
-        };
+        let schedule = Schedule::SchedulerPulse;
         let root = PathBuf::from("/p");
-        let words = schedule.command(&found, &root);
+        let words = schedule.command(&root);
         let stem = unit_stem(&root, schedule);
         let bin = scratch("tools");
         let nvm = bin.join("nvm/bin");
@@ -1973,15 +1915,7 @@ mod tests {
 
     #[test]
     fn a_unit_is_never_written_with_percent_dollar_or_a_control_character() {
-        let words = |root: &str, remote: &str| {
-            Schedule::MailboxSync.command(
-                &Found {
-                    interval_sec: 60,
-                    remote: Some(remote.into()),
-                },
-                Path::new(root),
-            )
-        };
+        let words = |root: &str| Schedule::SchedulerPulse.command(Path::new(root));
         let spec = |bin: &'static str,
                     words: &'static [Word],
                     vars: &'static [(String, String)]| UnitSpec {
@@ -1990,9 +1924,9 @@ mod tests {
             words,
             vars,
             interval_sec: 60,
-            schedule: Schedule::MailboxSync,
+            schedule: Schedule::SchedulerPulse,
         };
-        let ok: &'static [Word] = Box::leak(words("/p", "origin").into_boxed_slice());
+        let ok: &'static [Word] = Box::leak(words("/p").into_boxed_slice());
         assert!(render_systemd(&spec("/b/fgos", ok, &[])).is_ok());
         for bad in [
             "/x%h",
@@ -2008,11 +1942,7 @@ mod tests {
                     "bin",
                     spec(Box::leak(bad.to_string().into_boxed_str()), ok, &[]),
                 ),
-                (
-                    "projectRoot",
-                    spec("/b/fgos", leaked(words(bad, "origin")), &[]),
-                ),
-                ("remote", spec("/b/fgos", leaked(words("/p", bad)), &[])),
+                ("projectRoot", spec("/b/fgos", leaked(words(bad)), &[])),
             ];
             for (field, unit) in cases {
                 for result in [render_systemd(&unit), render_launchd(&unit)] {
@@ -2032,23 +1962,15 @@ mod tests {
     }
 
     #[test]
-    fn the_watcher_unit_runs_the_tick_with_the_head_start_environment_and_keeps_a_started_head_alive(
+    fn the_pulse_unit_runs_scheduler_pulse_with_the_head_start_environment_and_keeps_a_started_head_alive(
     ) {
-        let schedule = Schedule::WatcherTick;
-        let config = json!({"watcher": {"enabled": true, "activeIntervalSec": 45}});
-        let found = schedule.schedule_of(Some(&config)).unwrap();
-        assert_eq!(found.interval_sec, 45);
-        for off in [
-            json!({"watcher": {"enabled": false, "activeIntervalSec": 45}}),
-            json!({"watcher": {"enabled": true, "activeIntervalSec": 0}}),
-            json!({"watcher": {"activeIntervalSec": 45}}),
-        ] {
-            assert_eq!(schedule.schedule_of(Some(&off)), None, "{off}");
-        }
+        let schedule = Schedule::SchedulerPulse;
+        let found = Found { interval_sec: 60 };
         let root = PathBuf::from("/p");
-        let words = schedule.command(&found, &root);
+        let words = schedule.command(&root);
         let stem = unit_stem(&root, schedule);
-        assert!(stem.starts_with("fgos-watcher-"));
+        assert!(stem.starts_with("fgos-scheduler-"));
+        assert!(schedule.leaves_started_processes_running());
         for (platform, home) in [("linux", "/home/u"), ("darwin", "/Users/u")] {
             let h = host(platform, Path::new(home));
             let vars = schedule.service_vars(&h);
@@ -2059,7 +1981,6 @@ mod tests {
                 &["PATH", "HOME"]
             };
             assert_eq!(names, want, "{platform}");
-            assert_eq!(vars[0].1, h.probe_path());
             assert_eq!(vars[0].1, h.wake_path());
             assert_eq!(vars[1].1, home);
             let spec = UnitSpec {
@@ -2080,10 +2001,10 @@ mod tests {
                 .map(|(_, t)| t.as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            assert!(text.contains("fgos-managed: watcher-timer"), "{text}");
+            assert!(text.contains("fgos-managed: scheduler-timer"), "{text}");
             if platform == "linux" {
                 assert!(
-                    text.contains(&format!("ExecStart=\"{BIN}\" watcher tick --dir \"/p\"")),
+                    text.contains(&format!("ExecStart=\"{BIN}\" scheduler pulse --dir \"/p\"")),
                     "{text}"
                 );
                 assert!(text.contains("KillMode=process"), "{text}");
@@ -2091,60 +2012,19 @@ mod tests {
                     text.contains("Environment=\"XDG_RUNTIME_DIR=/run/user/501\""),
                     "{text}"
                 );
-                assert!(text.contains("OnUnitActiveSec=45"), "{text}");
+                assert!(text.contains("OnUnitActiveSec=60"), "{text}");
                 assert!(text.contains("AccuracySec=1s"), "{text}");
             } else {
-                assert!(text.contains("<string>watcher</string>"), "{text}");
-                assert!(text.contains("<string>tick</string>"), "{text}");
+                assert!(text.contains("<string>scheduler</string>"), "{text}");
+                assert!(text.contains("<string>pulse</string>"), "{text}");
                 assert!(
                     text.contains("<key>AbandonProcessGroup</key><true/>"),
                     "{text}"
                 );
                 assert!(!text.contains("KillMode"), "{text}");
-                assert!(text.contains("<integer>45</integer>"), "{text}");
+                assert!(text.contains("<integer>60</integer>"), "{text}");
             }
         }
-        // The other two schedules keep the default scheduler behaviour.
-        for other in [Schedule::MailboxSync, Schedule::AccountProbe] {
-            assert!(!other.leaves_started_processes_running());
-        }
-    }
-
-    #[test]
-    fn config_turns_a_schedule_on_only_with_a_positive_integer_interval() {
-        let mail = |enabled: Value, interval: Value, remote: Value| json!({"mailbox": {"crossMachine": {"enabled": enabled}}, "eventStore": {"sync": {"intervalSec": interval}, "remote": remote}});
-        let schedule = Schedule::MailboxSync;
-        assert_eq!(
-            schedule.schedule_of(Some(&mail(json!(true), json!(120), json!("origin")))),
-            Some(Found {
-                interval_sec: 120,
-                remote: Some("origin".into())
-            })
-        );
-        for off in [
-            mail(json!(false), json!(120), json!("origin")),
-            mail(json!(true), json!(0), json!("origin")),
-            mail(json!(true), json!(1.5), json!("origin")),
-            mail(json!(true), json!(120), json!("")),
-            mail(json!(true), json!(120), json!(null)),
-            json!({}),
-        ] {
-            assert_eq!(schedule.schedule_of(Some(&off)), None, "{off}");
-        }
-        assert_eq!(schedule.schedule_of(None), None);
-        let probe = |n: Value| json!({"dispatch": {"probeAccount": {"intervalSec": n}}});
-        assert_eq!(
-            Schedule::AccountProbe.schedule_of(Some(&probe(json!(600)))),
-            Some(Found {
-                interval_sec: 600,
-                remote: None
-            })
-        );
-        assert_eq!(
-            Schedule::AccountProbe.schedule_of(Some(&probe(json!(0)))),
-            None
-        );
-        assert_eq!(Schedule::AccountProbe.schedule_of(Some(&json!({}))), None);
     }
 
     #[test]
@@ -2166,7 +2046,7 @@ mod tests {
             let bin = |_: &Path| Some(PathBuf::from(BIN));
             let env = TimerEnv {
                 host: host("win32", &none.home),
-                config: &|_| Ok(None),
+                jobs_enabled: &|_| Ok(false),
                 host_bin: &bin,
                 run: &run,
             };
@@ -2198,14 +2078,14 @@ mod tests {
                 assert!(fixed.fixed, "{}", fixed.message);
                 assert!(fixed
                     .message
-                    .starts_with(&format!("enabled systemd timer {stem} (every 300 s)")));
+                    .starts_with(&format!("enabled systemd timer {stem} (every 60 s)")));
                 assert!(
                     check_with(schedule, project_root, on(schedule), env)
                         .unwrap()
                         .passed
                 );
                 let mut other = on(schedule).unwrap();
-                other.interval_sec = 60;
+                other.interval_sec = 90;
                 let changed = check_with(schedule, project_root, Some(other), env).unwrap();
                 assert!(!changed.passed);
                 assert!(changed.message.contains("(stale)"));
@@ -2227,9 +2107,9 @@ mod tests {
         w.fail_enable = true;
         let fix = with_bin(&w, |env| {
             fix_with(
-                Schedule::MailboxSync,
+                Schedule::SchedulerPulse,
                 Path::new("/p"),
-                on(Schedule::MailboxSync),
+                on(Schedule::SchedulerPulse),
                 env,
             )
         });
@@ -2257,7 +2137,7 @@ mod tests {
             private.state_root = w.home.join("private-state");
             let env = TimerEnv {
                 host: private,
-                config: &|_| Ok(None),
+                jobs_enabled: &|_| Ok(false),
                 host_bin: &bin,
                 run: &run,
             };
@@ -2291,7 +2171,7 @@ mod tests {
                 host.scratch_roots = vec![PathBuf::from("/tmp"), PathBuf::from("/var/tmp")];
                 let env = &TimerEnv {
                     host,
-                    config: env.config,
+                    jobs_enabled: env.jobs_enabled,
                     host_bin: env.host_bin,
                     run: env.run,
                 };
@@ -2314,7 +2194,7 @@ mod tests {
     #[test]
     fn a_fix_removes_marked_units_whose_project_or_binary_is_gone_and_keeps_live_and_unmarked_ones()
     {
-        let schedule = Schedule::MailboxSync;
+        let schedule = Schedule::SchedulerPulse;
         let w = World::new();
         let live_bin = w.home.join("live-fgos");
         let live_dir = w.home.join("live-project");
@@ -2353,7 +2233,8 @@ mod tests {
         });
         assert!(fix.fixed, "{}", fix.message);
         assert!(
-            fix.message.contains("removed 2 stale mailbox sync unit(s)")
+            fix.message
+                .contains("removed 2 stale scheduler pulse unit(s)")
                 && fix
                     .message
                     .contains("fgos-mailbox-sync-aaaa0001, fgos-mailbox-sync-aaaa0002")
@@ -2402,7 +2283,7 @@ mod tests {
             interval_sec: 5,
             schedule,
         };
-        let systemd = render_systemd(&spec(Schedule::WatcherTick)).unwrap();
+        let systemd = render_systemd(&spec(Schedule::SchedulerPulse)).unwrap();
         assert_eq!(
             unit_targets(&systemd[0].1, Kind::Systemd),
             (
@@ -2410,7 +2291,7 @@ mod tests {
                 Some("/my \"p\"/x&y".to_string())
             )
         );
-        let launchd = render_launchd(&spec(Schedule::WatcherTick)).unwrap();
+        let launchd = render_launchd(&spec(Schedule::SchedulerPulse)).unwrap();
         assert_eq!(
             unit_targets(&launchd[0].1, Kind::Launchd),
             (
@@ -2423,7 +2304,7 @@ mod tests {
     #[test]
     fn a_timer_that_is_disabled_by_the_scheduler_reads_as_disabled() {
         let w = World::new();
-        let schedule = Schedule::AccountProbe;
+        let schedule = Schedule::SchedulerPulse;
         let project_root = Path::new("/p");
         with_bin(&w, |env| {
             assert!(fix_with(schedule, project_root, on(schedule), env).fixed);
@@ -2432,7 +2313,7 @@ mod tests {
         let bin = |_: &Path| Some(PathBuf::from(BIN));
         let env = TimerEnv {
             host: host("linux", &w.home),
-            config: &|_| Ok(None),
+            jobs_enabled: &|_| Ok(false),
             host_bin: &bin,
             run: &run,
         };
@@ -2492,9 +2373,9 @@ mod tests {
         }
         let fix = w.with(None, |env| {
             fix_with(
-                Schedule::MailboxSync,
+                Schedule::SchedulerPulse,
                 &project,
-                on(Schedule::MailboxSync),
+                on(Schedule::SchedulerPulse),
                 env,
             )
         });
@@ -2510,9 +2391,9 @@ mod tests {
         std::fs::write(project.join("bin").join("fgos.mjs"), "").unwrap();
         let check = w.with(None, |env| {
             check_with(
-                Schedule::MailboxSync,
+                Schedule::SchedulerPulse,
                 &project,
-                on(Schedule::MailboxSync),
+                on(Schedule::SchedulerPulse),
                 env,
             )
             .unwrap()
@@ -2581,36 +2462,17 @@ mod tests {
     }
 
     #[test]
-    fn one_schedule_never_removes_the_units_of_the_other_for_the_same_project() {
-        let w = World::new();
-        let project_root = Path::new("/p");
-        with_bin(&w, |env| {
-            assert!(
-                fix_with(
-                    Schedule::MailboxSync,
-                    project_root,
-                    on(Schedule::MailboxSync),
-                    env
-                )
-                .fixed
-            );
-            assert!(!fix_with(Schedule::AccountProbe, project_root, None, env).fixed);
-        });
-        assert_eq!(std::fs::read_dir(w.units()).unwrap().count(), 2);
-    }
-
-    #[test]
     fn an_unsafe_project_path_leaves_the_timer_unwritten_and_doctor_says_why_as_a_warning() {
         let w = World::new();
         let dir = w.home.join("proj%x");
-        let schedule = Schedule::MailboxSync;
+        let schedule = Schedule::SchedulerPulse;
         with_bin(&w, |env| {
             let check = check_with(schedule, &dir, on(schedule), env).unwrap();
             assert!(check.passed);
             assert!(
                 check
                     .message
-                    .starts_with("warning: no mailbox sync timer: "),
+                    .starts_with("warning: no scheduler pulse timer: "),
                 "{}",
                 check.message
             );
@@ -2634,16 +2496,16 @@ mod tests {
         let bin = |_: &Path| Some(PathBuf::from(BIN));
         let env = TimerEnv {
             host: host("darwin", &w.home),
-            config: &|_| Ok(None),
+            jobs_enabled: &|_| Ok(false),
             host_bin: &bin,
             run: &run,
         };
         let project_root = Path::new("/p");
-        let stem = unit_stem(project_root, Schedule::AccountProbe);
+        let stem = unit_stem(project_root, Schedule::SchedulerPulse);
         let fix = fix_with(
-            Schedule::AccountProbe,
+            Schedule::SchedulerPulse,
             project_root,
-            on(Schedule::AccountProbe),
+            on(Schedule::SchedulerPulse),
             &env,
         );
         assert!(fix.fixed, "{}", fix.message);
@@ -2662,28 +2524,6 @@ mod tests {
             calls[1],
             format!("launchctl bootstrap gui/501 {}", plist.display())
         );
-    }
-
-    #[test]
-    fn the_real_config_read_turns_a_probe_interval_on_and_reads_an_unusable_file_as_off() {
-        let project = scratch("config");
-        let fgos = project.join(".fgos");
-        std::fs::create_dir_all(&fgos).unwrap();
-        std::fs::write(
-            fgos.join("config.yaml"),
-            "dispatch:\n  probeAccount:\n    intervalSec: 300\n",
-        )
-        .unwrap();
-        let value = read_project_config(&project).unwrap();
-        assert_eq!(
-            Schedule::AccountProbe.schedule_of(value.as_ref()),
-            Some(Found {
-                interval_sec: 300,
-                remote: None
-            })
-        );
-        std::fs::write(fgos.join("config.yaml"), "dispatch: [unclosed\n").unwrap();
-        assert_eq!(read_project_config(&project), Ok(None));
     }
 
     #[test]
