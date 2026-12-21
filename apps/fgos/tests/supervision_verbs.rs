@@ -1005,6 +1005,15 @@ fn a_missing_or_invalid_machine_id_refuses_admission_without_a_lead_or_a_commit(
 /// returns the row's id. The claim reads the row's `Done when` heading from the checkout, and `add` parks that file for
 /// the next land instead of committing it.
 fn add_backlog_row(scene: &Scene, title: &str) -> String {
+    add_backlog_row_text(
+        scene,
+        title,
+        "A planner needs a proposed row to claim.",
+        "The planner claim is taken through the record.",
+    )
+}
+
+fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) -> String {
     let domain = scene.project().join("domains/coding");
     fs::create_dir_all(&domain).unwrap();
     fs::copy(
@@ -1014,8 +1023,8 @@ fn add_backlog_row(scene: &Scene, title: &str) -> String {
     .unwrap();
     let row = serde_json::json!({
         "title": title,
-        "why": "A planner needs a proposed row to claim.",
-        "doneWhen": "The planner claim is taken through the record.",
+        "why": why,
+        "doneWhen": done_when,
         "notes": "none",
         "area": "supervision",
     });
@@ -1130,6 +1139,73 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "{}",
         text(&again)
     );
+}
+
+// The rules are the supervision crate's and the coding pack's; this proves the wiring: intake refuses a row that
+// needs a live head, or whose named files the pack's smallness rule refuses, by name before any plan is written or
+// any lead is started (rows p-eo4ez32zuz, p-k3mcmjeobn).
+#[test]
+fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_plan_or_lead() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_plan_or_lead: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("fast-lane-intake", WATCHER_CONFIG);
+    release(&scene.root, STUB_CODING);
+    let _heads = scene.serve_heads();
+    let live = add_backlog_row_text(
+        &scene,
+        "Prove it live",
+        "Why.",
+        "It passes on the activated release.",
+    );
+    let big = add_backlog_row_text(
+        &scene,
+        "Edit a contract",
+        "Change src/g.rs.",
+        "src/g.rs holds.",
+    );
+    fs::create_dir_all(scene.project().join("src")).unwrap();
+    fs::write(scene.project().join("src/g.rs"), "fn g() {}\n").unwrap();
+    git(&scene.project(), &["push", "-q", "origin", "main"]);
+    let plans_before = git(
+        &scene.project(),
+        &["ls-tree", "-r", "--name-only", "main", "plans"],
+    );
+
+    let refused_live = scene.run(&["supervisor", "fast-lane", &live, "--json"]);
+    assert!(!refused_live.status.success());
+    assert!(
+        text(&refused_live).contains("row-needs-live-proof"),
+        "{}",
+        text(&refused_live)
+    );
+
+    let release_dir = scene.root.join("release");
+    let errors = serde_json::json!([{ "code": "fast-lane-not-small", "message": "src/g.rs matches a guarded path" }]);
+    let data = serde_json::json!({ "ok": false, "plans": [{ "dir": "x", "errors": errors }] });
+    fs::write(
+        release_dir.join("answer"),
+        serde_json::json!({ "data": data }).to_string(),
+    )
+    .unwrap();
+    fs::write(release_dir.join("code"), "1").unwrap();
+    let refused_big = scene.run(&["supervisor", "fast-lane", &big, "--json"]);
+    assert!(!refused_big.status.success());
+    let shown = text(&refused_big);
+    assert!(
+        shown.contains("fast-lane-not-small") && shown.contains("src/g.rs"),
+        "{shown}"
+    );
+
+    assert_eq!(
+        git(
+            &scene.project(),
+            &["ls-tree", "-r", "--name-only", "main", "plans"]
+        ),
+        plans_before
+    );
+    assert!(scene.head_starts().is_empty(), "no lead started");
 }
 
 // No other test proves the door's lock: two calls for one row must leave one plan (plan 261219-2354-fast-lane-hardening,

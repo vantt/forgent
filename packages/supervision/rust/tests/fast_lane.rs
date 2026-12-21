@@ -3,8 +3,8 @@
 //! (`test/scripts/fixtures/fast-lane-plan/`).
 
 use fgos_supervision::fast_lane::{
-    check, check_area, finish, render, resumable, AreaModel, Facts, FastLaneRefusal, Finish,
-    PostLand, Row, Waits, PHASE_FILE,
+    check, check_area, check_live_proof, finish, probe_plan_md, render, resumable, row_paths,
+    AreaModel, Facts, FastLaneRefusal, Finish, PostLand, Row, Waits, PHASE_FILE,
 };
 use fgos_supervision::portfolio::{read_plan, Plan};
 use std::path::PathBuf;
@@ -113,16 +113,18 @@ fn a_title_with_a_backslash_and_a_quote_reads_back_equal() {
 }
 
 #[test]
-fn a_retry_resumes_the_only_live_fast_plan_that_is_still_ready_and_no_other() {
+fn a_retry_resumes_the_only_live_fast_plan_that_is_ready_or_running_with_no_lead_and_no_other() {
     let fast = |status: &str| {
         let text = render(&row(), &fixture_facts())
             .plan_md
             .replace("status: ready", &format!("status: {status}"));
         read_plan("261213-1200-x", &text).unwrap()
     };
-    let dir_of = |plans: &[Plan]| resumable(&row(), plans).map(|p| p.dir.clone());
+    let dir_of = |plans: &[Plan]| resumable(&row(), plans, &|_| false).map(|p| p.dir.clone());
     assert_eq!(dir_of(&[fast("ready")]).as_deref(), Some("261213-1200-x"));
-    assert_eq!(dir_of(&[fast("running")]), None);
+    // A call that died between the claim and the lead start leaves `running` with no lead: resumed; a live lead is not.
+    assert_eq!(dir_of(&[fast("running")]).as_deref(), Some("261213-1200-x"));
+    assert!(resumable(&row(), &[fast("running")], &|_| true).is_none());
     assert_eq!(dir_of(&[fast("draft")]), None);
     // A normal plan, or a second live plan, is the refusal of `check`, never a resume.
     let normal = read_plan(
@@ -142,7 +144,7 @@ fn a_retry_resumes_the_only_live_fast_plan_that_is_still_ready_and_no_other() {
     assert_eq!(dir_of(&[fast("ready"), other]), None);
     let mut done = row();
     done.status = "done".into();
-    assert!(resumable(&done, &[fast("ready")]).is_none());
+    assert!(resumable(&done, &[fast("ready")], &|_| false).is_none());
 }
 
 /// Fake ports for the sequence after the land: a script per port and a log of what ran.
@@ -351,4 +353,34 @@ fn a_row_whose_area_is_not_a_row_of_the_authority_model_is_refused_with_the_near
     assert!(check_area(&row(), Some(&Model)).is_ok());
     // No readable model: the plan check stays the judge.
     assert!(check_area(&docs, None).is_ok());
+}
+
+#[test]
+fn a_done_when_that_needs_a_live_head_or_an_activated_release_is_refused_by_name_before_any_plan() {
+    assert!(check_live_proof(&row()).is_ok());
+    let mut live = row();
+    live.done_when =
+        "The npm smoke passes in a confined supervisor on the Activated Release.".into();
+    let why = check_live_proof(&live).unwrap_err();
+    assert_eq!(why.code(), "row-needs-live-proof");
+}
+
+#[test]
+fn the_files_a_row_names_are_read_from_its_text_and_probed_in_the_footprint_the_lead_would_widen_to(
+) {
+    let mut named = row();
+    named.why = "Edit `core/config-schema/a.schema.yaml` (see https://x.y/z/w.html and plans/p/q.md) and src/lib.rs.".into();
+    named.done_when = "src/lib.rs, a glob like tests/*.rs, and docs/how-to/x.md: hold.".into();
+    assert_eq!(
+        row_paths(&named),
+        [
+            "core/config-schema/a.schema.yaml",
+            "src/lib.rs",
+            "docs/how-to/x.md"
+        ]
+    );
+    let rendered = render(&named, &fixture_facts());
+    let probe = probe_plan_md(&rendered, &row_paths(&named));
+    let plan = read_plan(&rendered.dir, &probe).unwrap();
+    assert_eq!(plan.footprint.len(), 4, "{:?}", plan.footprint);
 }

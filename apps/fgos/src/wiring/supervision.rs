@@ -5638,22 +5638,67 @@ impl fgos_supervision::fast_lane::PostLand for FastLaneDoor<'_> {
     }
 
     fn undo_claim(&self) -> Result<(), String> {
-        let record = DoorRecord::resolved(&self.main)?;
-        let address = format!("plan:{}", self.plan.dir);
-        portfolio::ArtifactRecord::set_status(&record, &address, "ready")?;
-        let call = super::portfolio::DoorCall {
-            sub: "claim".to_owned(),
-            positional: vec![address],
-            holder: Some(self.role.clone()),
-            release: true,
-            reason: Some("fast-lane lead start failed".to_owned()),
-            ..Default::default()
-        };
-        record.call(&call).map(|_| ()).map_err(DoorRecord::text)
+        give_back_fast_lane_claim(&self.main, &self.plan.dir, &self.role)
     }
 
     fn pause(&self, ms: u64) {
         std::thread::sleep(std::time::Duration::from_millis(ms));
+    }
+}
+
+/// Writes the plan `ready` again and gives its claim back, so a retry or the wake admits it.
+fn give_back_fast_lane_claim(main: &Path, dir: &str, role: &str) -> Result<(), String> {
+    let record = DoorRecord::resolved(main)?;
+    let address = format!("plan:{dir}");
+    portfolio::ArtifactRecord::set_status(&record, &address, "ready")?;
+    let call = super::portfolio::DoorCall {
+        sub: "claim".to_owned(),
+        positional: vec![address],
+        holder: Some(role.to_owned()),
+        release: true,
+        reason: Some("fast-lane lead start failed".to_owned()),
+        ..Default::default()
+    };
+    record.call(&call).map(|_| ()).map_err(DoorRecord::text)
+}
+
+/// Refuses `fast-lane-not-small` before any plan is written when the files the row names (and that exist) already
+/// break the smallness rules of the plan check, the measure the lead's widen uses: more than `maxFiles`, or a guarded
+/// path. A pack that cannot answer judges nothing here; the lead's widen stays the last judge.
+fn check_row_size(
+    main: &Path,
+    row: &fgos_supervision::fast_lane::Row,
+    rendered: &fgos_supervision::fast_lane::Rendered,
+) -> Result<(), CategorisedRefusal> {
+    use fgos_supervision::fast_lane;
+    let paths: Vec<String> = fast_lane::row_paths(row)
+        .into_iter()
+        .filter(|p| main.join(p).is_file())
+        .collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    let text = fast_lane::probe_plan_md(rendered, &paths);
+    let dir = main.join("plans").join(&rendered.dir);
+    let args = [
+        &*dir.to_string_lossy(),
+        "--only",
+        "fast-lane",
+        "--input",
+        "-",
+    ];
+    let file = format!("plans/{}/plan.md", rendered.dir);
+    match super::backlog_host::plan_check(&file, &args, Some(text.as_bytes()), main) {
+        Ok(super::backlog_host::PlanCheck::Failed(errors)) => Err(refused(
+            "fast-lane-not-small",
+            format!(
+                "{}: the files its text names ({}) break the fast lane: {}; use the full plan path",
+                row.id,
+                paths.join(", "),
+                errors.join("; ")
+            ),
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -5709,9 +5754,19 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
     let host = HostPortfolio { root: main.clone() };
     let (mut plans, unreadable, _) =
         wake::Portfolio::read_all(&host).map_err(|e| refused("portfolio-unreadable", e))?;
-    let resumed = fast_lane::resumable(&row, &plans).map(|plan| plan.dir.clone());
+    let project = wake::Project::project(&HostProject { root: main.clone() })
+        .ok_or_else(|| refused("project-id-missing", "this project has no id"))?;
+    let lead_alive = |plan: &Plan| {
+        let role = format!(
+            "head:lead-{}",
+            portfolio::head_name(&project.handle, &plan.dir)
+        );
+        role_holder(&main, &role).ok().flatten().is_some()
+    };
+    let resumed = fast_lane::resumable(&row, &plans, &lead_alive).map(|plan| plan.dir.clone());
     if resumed.is_none() {
         fast_lane::check(&row, &plans).map_err(|why| refused(why.code(), why))?;
+        fast_lane::check_live_proof(&row).map_err(|why| refused(why.code(), why))?;
         let model = PackAreaModel::read(&main);
         fast_lane::check_area(&row, model.as_ref().map(|m| m as &dyn fast_lane::AreaModel))
             .map_err(|why| refused(why.code(), why))?;
@@ -5727,8 +5782,6 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         local_offset_seconds: local_offset_seconds(now),
     })
     .map_err(|e| refused("plan-name-invalid", e))?;
-    let project = wake::Project::project(&HostProject { root: main.clone() })
-        .ok_or_else(|| refused("project-id-missing", "this project has no id"))?;
     let identity = HostIdentity { root: main.clone() };
     let admission = HostAdmission { root: main.clone() };
     let machine = wake::Admission::machine(&admission).map_err(|e| refused(&e, &e))?;
@@ -5743,6 +5796,9 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         host: machine.clone(),
     };
     let rendered = fast_lane::render(&row, &facts);
+    if resumed.is_none() {
+        check_row_size(&main, &row, &rendered)?;
+    }
 
     // The plan this call admits: the one an earlier call landed, or the rendered one over the portfolio with it.
     let index = match &resumed {
@@ -5750,7 +5806,16 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
         None => None,
     };
     let (index, candidate) = match index {
-        Some(i) => (i, plans[i].clone()),
+        Some(i) => {
+            if plans[i].status == "running" {
+                // An earlier call died between the claim and the lead start: give the claim back, then admit as ready.
+                let lead = portfolio::head_name(&project.handle, &plans[i].dir);
+                give_back_fast_lane_claim(&main, &plans[i].dir, &format!("head:lead-{lead}"))
+                    .map_err(|e| refused("fast-lane-claim-not-released", e))?;
+                plans[i].status = "ready".to_owned();
+            }
+            (i, plans[i].clone())
+        }
         None => {
             let candidate = portfolio::read_plan(&rendered.dir, &rendered.plan_md)
                 .map_err(|why| refused(why.code(), why))?;

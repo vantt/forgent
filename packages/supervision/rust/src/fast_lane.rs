@@ -65,6 +65,8 @@ pub enum FastLaneRefusal {
     RowAreaMissing(String),
     #[error("row-area-unknown: {0}")]
     RowAreaUnknown(String),
+    #[error("row-needs-live-proof: {0}")]
+    RowNeedsLiveProof(String),
 }
 
 impl FastLaneRefusal {
@@ -75,6 +77,7 @@ impl FastLaneRefusal {
             FastLaneRefusal::RowAlreadyPlanned(_) => "row-already-planned",
             FastLaneRefusal::RowAreaMissing(_) => "row-area-missing",
             FastLaneRefusal::RowAreaUnknown(_) => "row-area-unknown",
+            FastLaneRefusal::RowNeedsLiveProof(_) => "row-needs-live-proof",
         }
     }
 }
@@ -137,16 +140,77 @@ pub fn check_area(row: &Row, model: Option<&dyn AreaModel>) -> Result<(), FastLa
     )))
 }
 
-/// The plan a retry of the door resumes: the row is `open` and its only live plan is a `lane: fast` plan still
-/// `ready` on the record (an earlier call landed it and stopped before the claim). Any other plan refuses by
-/// [`check`].
-pub fn resumable<'a>(row: &Row, plans: &'a [Plan]) -> Option<&'a Plan> {
+/// The plan a retry of the door resumes: the row is `open` and its only live plan is a `lane: fast` plan an earlier
+/// call landed and stopped before its lead ran: still `ready`, or `running` with no lead alive (`lead_alive`; the call
+/// died between the claim and the start). Any other plan refuses by [`check`].
+pub fn resumable<'a>(
+    row: &Row,
+    plans: &'a [Plan],
+    lead_alive: &dyn Fn(&Plan) -> bool,
+) -> Option<&'a Plan> {
     let mut live = plans
         .iter()
         .filter(|p| p.status != "withdrawn" && p.source.iter().any(|s| s == &row.id));
     let plan = live.next()?;
-    (row.status == "open" && live.next().is_none() && plan.is_fast() && plan.status == "ready")
-        .then_some(plan)
+    let orphan = plan.status == "ready" || (plan.status == "running" && !lead_alive(plan));
+    (row.status == "open" && live.next().is_none() && plan.is_fast() && orphan).then_some(plan)
+}
+
+/// What a Done when must not ask for in a fast lane: proof only a live head or an activated release can give (the
+/// lead may start no head and runs on the unactivated tree). Matched case-insensitively.
+const LIVE_PROOF_MARKERS: [&str; 7] = [
+    "activated release",
+    "live head",
+    "live-proof",
+    "live proof",
+    "confined supervisor",
+    "confined secretary",
+    "confined head",
+];
+
+/// Refuses `row-needs-live-proof` when the row's Done when needs a live head or an activated release, before any plan.
+pub fn check_live_proof(row: &Row) -> Result<(), FastLaneRefusal> {
+    let done = row.done_when.to_lowercase();
+    match LIVE_PROOF_MARKERS.iter().find(|m| done.contains(**m)) {
+        Some(marker) => Err(FastLaneRefusal::RowNeedsLiveProof(format!(
+            "{}: the Done when needs \"{marker}\", which a fast-lane lead cannot start or activate; use the full plan path",
+            row.id
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// The repo-relative file paths the row's Why and Done when name (a token with a directory and an extension, no glob,
+/// no URL, none under `plans/`), in first-seen order: the files the lead will have to widen to, as far as the text
+/// says. The caller keeps those that exist.
+pub fn row_paths(row: &Row) -> Vec<String> {
+    let mut paths: Vec<String> = Vec::new();
+    let text = format!("{}\n{}", row.why, row.done_when);
+    for token in text.split(|c: char| c.is_whitespace() || "`'\"(),;<>[]".contains(c)) {
+        let token = token.trim_end_matches(['.', ':']).trim_start_matches("./");
+        let last = token.rsplit('/').next().unwrap_or_default();
+        let named = token.contains('/')
+            && !token.contains("://")
+            && !token.contains('*')
+            && !token.starts_with(['/', '~'])
+            && !token.starts_with("plans/")
+            && last.len() > 1
+            && last.contains('.')
+            && !last.ends_with('.')
+            && !last.starts_with('.');
+        if named && !paths.iter().any(|p| p == token) {
+            paths.push(token.to_owned());
+        }
+    }
+    paths
+}
+
+/// The rendered plan's text with `paths` added to its footprint: what the lead's widen would make of it, to be judged
+/// by the smallness rules (`plan check --only fast-lane`) before the plan is written.
+pub fn probe_plan_md(rendered: &Rendered, paths: &[String]) -> String {
+    let own = format!("footprint:\n  - plans/{}/**\n", rendered.dir);
+    let extra: String = paths.iter().map(|p| format!("  - {p}\n")).collect();
+    rendered.plan_md.replacen(&own, &format!("{own}{extra}"), 1)
 }
 
 /// The ports of the sequence after the land. Every refusal is the text the door or the host gave.
