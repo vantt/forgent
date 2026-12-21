@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "e323fe759f3b3c2f31928150e4f72c51cda90bc0368b9fe132b8c950adbd31bc",
+  "payloadDigest": "6c275c2ddc9251057cf4cd8933917de9bfbe2324fb90219329afd78f5a5cc68f",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -61,7 +61,7 @@
     "apps/fgos/src/wiring/doctor/event_store.rs": "bb30aec3ae99c40c0dc2fc012e39c87a979031bee17426a09ab1b4ca285894cd",
     "apps/fgos/src/wiring/doctor/execution.rs": "e9f1fbf67621a1a173acc3d0595f2569266b749984fdd0cc1d348d9bab350912",
     "apps/fgos/src/wiring/doctor/git.rs": "c21e7dcd9dbb678c8a93ebfdc19f2cdd94fdb4c8e6010089d0d74cdebdc1e561",
-    "apps/fgos/src/wiring/doctor/holder_lock.rs": "c28373f3e0e18ea6190349282260f672afb1ba183b76d8ced3f6ebb7a81ee168",
+    "apps/fgos/src/wiring/doctor/holder_lock.rs": "e6a457f6ce720bff9b180a16d3bf196e930ac01ee8959dfb56837b2d0260d2ee",
     "apps/fgos/src/wiring/doctor/identity.rs": "33885e889cfc510ae4371a6d268b52de1af276360035a5716381b972a58f2fba",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "328e3009703fa440c8878b8e39240efef4b6a0403b1b447c27d2a8ddc1bacbe8",
     "apps/fgos/src/wiring/doctor/mod.rs": "4a72fcc3b3cd3a835e740f1212fc8794f9518ef44ba078856dd7bfe1c271d959",
@@ -1277,7 +1277,7 @@
     "packages/process/rust/src/containment/pgroup.rs": "b26c6de9da2f72dafd30f54d9b728898177421b3811d7901a438783ea2dd443f",
     "packages/process/rust/src/containment/windows.rs": "b4c7875d38574c3409709454500df11d96c1a10f075d66752c6be2d34fb89972",
     "packages/process/rust/src/control.rs": "64b419c598fa5b77c9a2777529097453eb54fb1a35effbdffcc0241666f51293",
-    "packages/process/rust/src/detached.rs": "7b8d7ef81423327da17f3c8757ef239907f4644ed154b27311631b9016fff5f1",
+    "packages/process/rust/src/detached.rs": "4e52787182cb91606db31d91ef992e77070ada378cee35e89d1c552316e205f9",
     "packages/process/rust/src/facts.rs": "0843ef70f9ff44a3c0cdbc325a5f6433221b1074ab736e48efcebb937d3c8d32",
     "packages/process/rust/src/interrupt.rs": "6f882b965171bb28e5fa060eb6432380720b81370b0756d833742b9b682461fe",
     "packages/process/rust/src/lib.rs": "a26d056e9f5b56eead9aca90135bac454660e05b19e413a58a1945006856df07",
@@ -1286,7 +1286,7 @@
     "packages/process/rust/src/platform/linux.rs": "22abeccb7ca55d7b446498e57b3a7fe9b94037bee9c24191b0b229d9dd43e0db",
     "packages/process/rust/src/platform/macos.rs": "c961515e1b676c6e4ef3f0f374357d6c1e11b6a14929a9248ba1d0fdac896e87",
     "packages/process/rust/src/platform/mod.rs": "5085680b085eb76c738395bed0953980847942daa887fc0fbfdfe39b8cbfbfd9",
-    "packages/process/rust/src/platform/windows.rs": "9d1c16d95dc32584c6cde2c9b731e684b98ac3c5dc94abcfd7ed955e5afbdefe",
+    "packages/process/rust/src/platform/windows.rs": "1492a52706e92c818fd8bd00b59327d9038b4c5c0c9c7e2ba31318efc0cf14be",
     "packages/process/rust/src/platform/windows_job.rs": "1c2308f411d4abdfe4347c07f43bfbf8ad91b55ac574898b8abc82a5c0284ae5",
     "packages/process/rust/src/platform/windows_spawn.rs": "4f17c5bcfc1d1691a70135ea13ec29a44979f600ae527f96bdaa1930afdd9fd2",
     "packages/process/rust/src/random.rs": "c0ebf0a4e2d146f11ca52342848c56c4475627cb38df44d6248702e07b356a5f",
@@ -1315,8 +1315,8 @@
     "packages/process/rust/tests/spawn_session_stdio.rs": "7a050700bd4c05a12531a9d546688fa953f5c9a261330b92f10f1196483a7ba6",
     "packages/process/rust/tests/sweep.rs": "26cfe94fce6340b3d502682e1b06f06097d3da31b45670c96369972406e30656",
     "packages/process/rust/tests/windows_job_domain.rs": "dd7ff80976311e01e4356e7dbb3869daa9b59f1faf87a74710fcc3b57d6f96fe",
-    "packages/process/rust/tests/windows_scan.rs": "fa2bf830ffe5563a6d62530332cfae9ff6615eff6d754e38e416847bdc466a51",
-    "packages/process/rust/tests/windows_spawn.rs": "ac45d3b618d92790e926c41e7910f95f46440aab35ce1100e7f16c7a6b73fa97",
+    "packages/process/rust/tests/windows_scan.rs": "2642f3ee331983bdce5adf636e7fa5d654450e97e82b82dacae80a6a67fe531e",
+    "packages/process/rust/tests/windows_spawn.rs": "8713e31a68d28e8f106cfe3512d6c9d9a3decab4d4b4a475a2714b2c4e321e70",
     "packages/questions/rust/src/caller.rs": "0cdc1762cb835bf01bff97ed0e458c4574aa7eda4c485c2f06f7bcd98cd7f247",
     "packages/questions/rust/src/facts.rs": "42d72c07e3fb25fb533e7229887cbd9fc55bbf3e8ab69ad8d9f4b115043fd0c3",
     "packages/questions/rust/src/free_text.rs": "5407c607b2b9a3ff57271e4d8d2d38a1f645b62d0f3cc5fa224c09127985e82b",
@@ -2377,7 +2377,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/doctor/holder_lock.rs",
-      "line": 207,
+      "line": 210,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
       "binary": "git",
       "class": "production-sandbox-probe",
@@ -4341,13 +4341,6 @@
       "resolvedAt": "packages/process/rust/src/containment/linux.rs:47"
     },
     {
-      "path": "packages/process/rust/src/detached.rs",
-      "line": 14,
-      "spawn": "Command::new <- packages/process/rust/src/detached.rs:34",
-      "binary": "(uncalled spawn_detached)",
-      "class": "uncalled-wrapper"
-    },
-    {
       "path": "packages/process/rust/src/mapped.rs",
       "line": 432,
       "spawn": "Command::new <- packages/process/rust/src/mapped.rs:432",
@@ -4420,7 +4413,7 @@
     },
     {
       "path": "packages/process/rust/src/platform/windows.rs",
-      "line": 758,
+      "line": 760,
       "spawn": "Command::new",
       "binary": "cmd",
       "class": "rust-test"
