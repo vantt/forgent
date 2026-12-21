@@ -183,3 +183,22 @@ pipe hold or an EPERM; `cargo test -p fgos-process` green (new test included). L
 Not closed: the third copy failed `coverage-dir-flag-override` (A and B both `TIMEOUT`, stdout empty, 15 s), i.e. the
 process itself did not answer in the case's 15 s on a loaded runner (cold machine home, git floor probe). That is not the
 pipe hold (nothing was printed, nothing to hold) and is a separate cause: the case timeout against a cold start.
+
+## Addendum 3: the R5 case timeout on Windows
+
+Symptom: `coverage-dir-flag-override` (A and B) ended `TIMEOUT` at 15 s with empty stdout in about one run of three.
+
+Measured (Windows runs 50727178136 and 50728697977, the harness file five times on five machines):
+- The host itself is not slow. A cold `questions --json` in a fresh machine home (the git floor probe, about fourteen
+  contained git runs) took 1.15 s alone, about 2.0 s with six cold homes at once; a warm call took 0.09 s. The floor
+  verdict is already recorded in the state root and reused (`git-floor-verdict.json` was written by the first call).
+- The suite starts both entries of six cases at once, twelve host processes, and every case is slow on a loaded runner even
+  when it passes: `read-version` 4 to 7.5 s, `unknown-verb` 6 to 10 s, `stderr-status` 8 to 12 s, and the slowest passing case
+  of one run, `distinct-caller-cwd`, took 14.98 s against a bound of 15 s. The failing machine's cases ran 42 to 65 s.
+- So the 15 s bound sat at the edge of the normal duration on every machine. No git probe or lock wait in production code was
+  found to be the cause (nothing printed, nothing recorded), so there is no production fix to make.
+
+Fix: the default case bound of the parity harness is 60 s on Windows (15 s elsewhere, a case's own `timeoutMs` still wins).
+
+Proof: Windows scratch run 50730931416, the harness file on five machines: 5 of 5 green (17 pass, 0 fail each), no TIMEOUT and
+no other failure. Linux behaviour is unchanged (the bound is the same there).

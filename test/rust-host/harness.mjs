@@ -295,13 +295,17 @@ export function isIsoTimestamp(val) {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.test(val) && !isNaN(Date.parse(val));
 }
 
+// The suite starts every case's two entries at once, six cases at a time; on Windows each start of the freshly copied
+// host executable is scanned first, and a loaded runner needs far longer than the Unix bound for one verb.
+const DEFAULT_CASE_TIMEOUT_MS = process.platform === "win32" ? 60000 : 15000;
+
 /**
  * Runs a single test case on a single entry and captures all observable effects.
  */
 export async function runCaseOnEntry(givenEntry, testCase, options = {}) {
   const entry = givenEntry;
   const repoRoot = options.repoRoot ?? REPO_ROOT;
-  const timeoutMs = testCase.timeoutMs ?? 15000;
+  const timeoutMs = testCase.timeoutMs ?? DEFAULT_CASE_TIMEOUT_MS;
   const scratchBase = path.join(os.tmpdir(), "fgos-parity-" + crypto.randomBytes(6).toString("hex"));
   fs.mkdirSync(scratchBase, { recursive: true });
 
