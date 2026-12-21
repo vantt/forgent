@@ -1,5 +1,5 @@
 //! The classification pass (VO-D9, VO-D12): for each open row that lacks a value fact, ask the decide component
-//! (`fgos-choice`, kinds `row-mission`, `row-tier`, `row-effort-risk`) and hand each sure answer to a fact sink with
+//! (`fgos-choice`, kinds `row-mission`, `row-tier`, `row-effort`, `row-risk`) and hand each sure answer to a fact sink with
 //! its evidence and `source: decide`. The sink is the phase 01 `backlog set` path; this file only judges. An answer
 //! the component marks unsure or no-decision writes nothing, so that fact stays absent and the order treats it as
 //! unknown. The row's title and text travel as `state` data to the model, never into a command.
@@ -15,7 +15,8 @@ use std::collections::BTreeMap;
 pub const JOB: &str = "value-classify";
 pub const KIND_MISSION: &str = "row-mission";
 pub const KIND_TIER: &str = "row-tier";
-pub const KIND_EFFORT_RISK: &str = "row-effort-risk";
+pub const KIND_EFFORT: &str = "row-effort";
+pub const KIND_RISK: &str = "row-risk";
 /// The source stamped on every fact this pass writes (`SOURCES` of `model/value.rs`).
 pub const SOURCE: &str = "decide";
 
@@ -104,15 +105,20 @@ fn danger(risk: &str) -> &'static str {
     }
 }
 
-/// One option per effort and risk pair, id `<effort>-<risk>` (`S-low`).
-fn effort_risk_options() -> BTreeMap<String, String> {
+/// One option per effort size, id the fact value (`S`, `M`, `L`): three options keep the model's probability
+/// concentrated; the nine-option pair of the first version never reached the threshold (p-zsfhrpi7y4).
+fn effort_options() -> BTreeMap<String, String> {
     EFFORTS
         .iter()
-        .flat_map(|e| {
-            RISKS
-                .iter()
-                .map(move |r| (format!("{e}-{r}"), format!("{}; {}.", size(e), danger(r))))
-        })
+        .map(|e| ((*e).to_owned(), format!("{}.", size(e))))
+        .collect()
+}
+
+/// One option per risk level, id the fact value (`low`, `medium`, `high`).
+fn risk_options() -> BTreeMap<String, String> {
+    RISKS
+        .iter()
+        .map(|r| ((*r).to_owned(), format!("{}.", danger(r))))
         .collect()
 }
 
@@ -120,7 +126,8 @@ fn name_of(kind: &str) -> &'static str {
     match kind {
         KIND_MISSION => "mission",
         KIND_TIER => "tier",
-        _ => "effort-risk",
+        KIND_EFFORT => "effort",
+        _ => "risk",
     }
 }
 
@@ -232,11 +239,14 @@ pub fn classify(
         if want(&have.tier) {
             questions.insert(KIND_TIER.to_owned(), question(KIND_TIER, tier_options()));
         }
-        if want(&have.effort) || want(&have.risk) {
+        if want(&have.effort) {
             questions.insert(
-                KIND_EFFORT_RISK.to_owned(),
-                question(KIND_EFFORT_RISK, effort_risk_options()),
+                KIND_EFFORT.to_owned(),
+                question(KIND_EFFORT, effort_options()),
             );
+        }
+        if want(&have.risk) {
+            questions.insert(KIND_RISK.to_owned(), question(KIND_RISK, risk_options()));
         }
         if questions.is_empty() {
             continue;
@@ -276,15 +286,8 @@ pub fn classify(
             match kind.as_str() {
                 KIND_MISSION => wrote(&mut facts.mission, "mission", choice),
                 KIND_TIER => wrote(&mut facts.tier, "tier", choice),
-                _ => {
-                    let (e, r) = choice.split_once('-').unwrap_or((choice, ""));
-                    if want(&have.effort) {
-                        wrote(&mut facts.effort, "effort", e);
-                    }
-                    if want(&have.risk) {
-                        wrote(&mut facts.risk, "risk", r);
-                    }
-                }
+                KIND_EFFORT => wrote(&mut facts.effort, "effort", choice),
+                _ => wrote(&mut facts.risk, "risk", choice),
             }
         }
         if !facts.is_empty() {

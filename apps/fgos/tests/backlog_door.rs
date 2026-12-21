@@ -2917,7 +2917,8 @@ fn the_classify_verb_writes_each_sure_fact_through_the_set_door_with_source_deci
     let model = FakeModel::new(Ok(std::collections::BTreeMap::from([
         ("row-mission".to_owned(), sure("k1", 3)),
         ("row-tier".to_owned(), raw("k1", &flat)),
-        ("row-effort-risk".to_owned(), sure("k1", 9)),
+        ("row-effort".to_owned(), sure("k1", 3)),
+        ("row-risk".to_owned(), sure("k1", 3)),
     ])));
     let kinds =
         fgos_choice::kinds::Kinds::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
