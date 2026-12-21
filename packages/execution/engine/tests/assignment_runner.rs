@@ -1731,7 +1731,9 @@ mod end_to_end {
             "do the thing",
             "the supervisor passed its descriptor check and ran the agent"
         );
-        // The controller closed its lent copies when the attempt closed: nothing holds the cwd lease any more.
+        // The controller closed its lent copies when the attempt closed: nothing holds the cwd lease any more. The
+        // supervisor holds its own copies until it exits, and the controller waits only for the settled answer, so
+        // the stub that stands for it (still polling for `result.json`) is given time to exit on a loaded machine.
         let envelope: Value =
             serde_json::from_str(&std::fs::read_to_string(run_dir.join("envelope.json")).unwrap())
                 .unwrap();
@@ -1739,10 +1741,14 @@ mod end_to_end {
             "dispatch-cwd",
             envelope["cwdLeaseFile"].as_str().unwrap(),
         );
-        assert_eq!(
-            fgos_holder_lock::probe(&lease).unwrap(),
-            fgos_holder_lock::Probe::Free
-        );
+        let free = (0..200).any(|_| {
+            let free = fgos_holder_lock::probe(&lease).unwrap() == fgos_holder_lock::Probe::Free;
+            if !free {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            free
+        });
+        assert!(free, "something still holds the cwd lease 10 s after the answer settled");
     }
 
     #[test]
