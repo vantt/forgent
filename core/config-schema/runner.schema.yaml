@@ -659,9 +659,9 @@ $defs:
         type: string
         pattern: "\\S"
       via:
-        description: "How the invocation runs; job makes a tool a player whose seat runs its command."
+        description: "How the invocation runs; job makes a tool a player whose seat runs its command; builtin names an adapter the fgos host carries itself, always present."
         type: string
-        enum: [cli, task, mcp, job]
+        enum: [cli, task, mcp, job, builtin]
       adapter:
         $ref: "#/$defs/adapterName"
       command:

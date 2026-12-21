@@ -96,7 +96,7 @@ fn index_is_stale(probe: &dyn ToolProbe, scan_target: &str) -> bool {
     }
 }
 
-/// The presence of one tool, per its first invocation: a `cli`/`binary` command, or a `job` argv's program, is found
+/// The presence of one tool, per its first invocation: a `builtin` is always present; a `cli`/`binary` command, or a `job` argv's program, is found
 /// on PATH; an `mcp`/`skill` tool is found by its `scanTarget` on disk, and is stale when its own index is behind
 /// `HEAD`.
 fn probe_status(executor: &Value, probe: &dyn ToolProbe) -> ToolStatus {
@@ -131,6 +131,8 @@ fn probe_status(executor: &Value, probe: &dyn ToolProbe) -> ToolStatus {
                 _ => ToolStatus::Missing,
             }
         }
+        // An adapter the host carries itself has nothing on the machine to probe.
+        Some("builtin") => ToolStatus::Present,
         Some("mcp") | Some("skill") => {
             let Some(scan_target) = executor
                 .get("scanTarget")
@@ -290,6 +292,17 @@ mod tests {
                 missing: 1,
                 unknown: 0
             }
+        );
+    }
+
+    #[test]
+    fn a_builtin_invocation_is_present_with_nothing_on_the_machine() {
+        let machine = Machine { on_path: &[] };
+        let builtin =
+            json!({ "kind": "tool", "for": ["p"], "invocations": [{ "via": "builtin" }] });
+        assert_eq!(
+            tool_posture(&json!({ "executors": { "a": builtin } }), &machine),
+            ToolPosture::Full { present: 1 }
         );
     }
 }

@@ -3078,7 +3078,11 @@ fn doctor_judges_the_execution_rows_in_the_host_without_node() {
             "runner-generated-paths",
             "runner.generatedPaths is valid (0 mapping(s))",
         ),
-        ("tool-registry-configured", "inactive"),
+        // The one tool a fresh project declares is the host's own choice adapter, a `builtin` that is always present.
+        (
+            "tool-registry-configured",
+            "full \u{2014} 1/1 tool(s) present",
+        ),
         (
             "executor-confinement",
             "every invocation declaring bypass also declares full confinement",

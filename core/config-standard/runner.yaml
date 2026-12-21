@@ -375,6 +375,9 @@ runner:
     clef:
       kind: tool
       providerModel: cloudflare
+      invocations:
+        - id: clef-builtin
+          via: builtin
       description: "Cloudflare Workers AI fast decision model (clef-flash): the fixed-option choice adapter of `fgos choose`; off until its two secrets resolve (FGOS_CLEF_ACCOUNT_ID, FGOS_CLEF_TOKEN)."
       for: [choice-model]
   # @fgos:doc The capability catalog: what each capability is called, which executors serve it and how it is held.

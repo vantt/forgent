@@ -133,7 +133,7 @@ Crate `fgos-choice-clef` (`packages/choice/clef`), the first `ChoiceModel`: Clou
 resolver's own order applies unchanged (environment, project file, global file) and a resolve for any other consumer is
 refused. No install level is assumed: the owner puts the values once in the global file or in a project file.
 
-**Selection.** Capability `choice-model` and executor `clef` (`kind: tool`, `for: [choice-model]`) ship in
+**Selection.** Capability `choice-model` and executor `clef` (`kind: tool`, `for: [choice-model]`, one `builtin` invocation, which the tool probe counts as always present) ship in
 `core/config-standard/runner.yaml`; `fgos dispatch decide --for choice-model` names `clef`. Tuning keys:
 `choice.clef.model` (`clef-flash`), `choice.clef.timeoutMs` (1500), `choice.clef.baseUrl`
 (`https://api.cloudflare.com/client/v4`; global-only, a local address is for tests). The host reads them and passes
