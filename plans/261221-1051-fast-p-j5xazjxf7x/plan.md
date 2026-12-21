@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "fgos coding authority declare --approved-by discussion:<ds-id>#<D> resolves the discussion by one id form, so it no longer fails for both the short and the full id"
 lane: fast
-status: running
+status: done
 blockedBy: []
 base: 83336a8d002b6258f48d219acc8d19cdd24fcb80
 lead: head:lead-forgent-261221-1051-fast-p-15aad

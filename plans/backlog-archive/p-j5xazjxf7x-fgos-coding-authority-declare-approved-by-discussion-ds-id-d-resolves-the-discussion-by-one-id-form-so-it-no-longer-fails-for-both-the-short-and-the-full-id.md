@@ -1,7 +1,8 @@
 ---
 id: p-j5xazjxf7x
 title: fgos coding authority declare --approved-by discussion:<ds-id>#<D> resolves the discussion by one id form, so it no longer fails for both the short and the full id
-status: proposed
+status: done
+statusC: done
 area: coding-domain
 workType: task
 created: 2026-12-21
