@@ -156,6 +156,7 @@ pub fn run(args: &[String], input: &str) -> (i32, Value) {
     let sink = ObserveSink {
         root: root.clone(),
         start: request.start_kind().map(|k| k.as_str()).unwrap_or(""),
+        launch: request.launch.clone(),
     };
     let outside = outside_adapters(&root, &rules);
     match compose_start(
@@ -336,6 +337,8 @@ fn context_json(request: &StartRequest, context: &StartContext) -> Value {
 struct ObserveSink {
     root: PathBuf,
     start: &'static str,
+    /// The request's launch: written as the record's `start` ref.
+    launch: Option<String>,
 }
 
 impl RecordSink for ObserveSink {
@@ -437,7 +440,14 @@ impl RecordSink for ObserveSink {
                 kind: "session".to_owned(),
                 id: fgos_identity::resolve::resolve_current().id.to_string(),
             },
-            refs: Vec::new(),
+            refs: self
+                .launch
+                .iter()
+                .map(|id| SubjectRef {
+                    kind: "start".to_owned(),
+                    id: id.clone(),
+                })
+                .collect(),
             attrs,
             measures: measures
                 .into_iter()

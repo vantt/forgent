@@ -70,6 +70,11 @@
       },
       "description": "Content owned by its producer; compose places it and never rewrites it."
     },
+    "launch": {
+      "type": "string",
+      "minLength": 1,
+      "description": "The assignment id of the launch this start is composed for (a head's key). Not a fact: it never reaches rule matching or the composed text; the per-start record carries it as ref start:<launch>."
+    },
     "delivery": {
       "enum": [
         "opening",

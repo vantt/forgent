@@ -410,3 +410,25 @@ fn a_standing_rule_with_no_when_is_placed_only_by_the_setup_projection_never_aga
         "the setup projection writes the standing rule"
     );
 }
+
+#[test]
+fn a_request_names_its_launch_only_as_a_non_empty_string_and_without_one_it_has_none() {
+    let raw = |launch: serde_json::Value| {
+        let mut request = serde_json::json!({
+            "facts": {"sessionType": "hand-opened", "project": "forgent", "agentCli": "claude"},
+            "payloads": [],
+            "delivery": "hook-context"
+        });
+        if !launch.is_null() {
+            request["launch"] = launch;
+        }
+        StartRequest::from_json(&request)
+    };
+    assert_eq!(raw(serde_json::Value::Null).unwrap().launch, None);
+    assert_eq!(
+        raw(serde_json::json!("head-lead-a-1")).unwrap().launch,
+        Some("head-lead-a-1".to_owned())
+    );
+    assert!(raw(serde_json::json!("")).is_err());
+    assert!(raw(serde_json::json!(7)).is_err());
+}

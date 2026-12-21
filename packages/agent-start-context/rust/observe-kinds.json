@@ -1,6 +1,6 @@
 {
   "contract": "observe-kinds.v1",
-  "subjectKinds": ["session"],
+  "subjectKinds": ["session", "start"],
   "attrs": {
     "fgos.start.context.delivery": { "type": "string", "values": ["opening", "prompt-arg", "agent-file", "hook-context"] },
     "fgos.start.context.start": { "type": "string", "values": ["head", "worker", "hand-opened", "agent-file", "setup"] },

@@ -233,6 +233,9 @@ pub struct StartRequest {
     pub list_facts: BTreeMap<String, Vec<String>>,
     pub payloads: Vec<Payload>,
     pub delivery: Delivery,
+    /// The assignment id of the launch this start is composed for. Not a fact: it never reaches rule matching or
+    /// the composed text, only the per-start record's `start` ref.
+    pub launch: Option<String>,
 }
 
 impl StartRequest {
@@ -247,7 +250,7 @@ impl StartRequest {
         })?;
         if let Some(extra) = object
             .keys()
-            .find(|key| !["facts", "payloads", "delivery"].contains(&key.as_str()))
+            .find(|key| !["facts", "payloads", "delivery", "launch"].contains(&key.as_str()))
         {
             return Err(Refusal::new(
                 RefusalCode::StartPayloadInvalid,
@@ -306,11 +309,22 @@ impl StartRequest {
                 ))
             }
         }
+        let launch = match object.get("launch") {
+            None => None,
+            Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
+            Some(_) => {
+                return Err(Refusal::new(
+                    RefusalCode::StartPayloadInvalid,
+                    "launch is not a non-empty string",
+                ))
+            }
+        };
         Ok(StartRequest {
             facts,
             list_facts,
             payloads,
             delivery,
+            launch,
         })
     }
 

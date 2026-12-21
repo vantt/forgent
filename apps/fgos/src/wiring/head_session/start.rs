@@ -109,10 +109,13 @@ pub fn discussion_worktree_of(root: &Path, dir: &str) -> PathBuf {
     parent.join(format!("{base}-worktrees")).join(dir)
 }
 
-/// The start request of a head (start-context contract `start-request.v1.json`).
+/// The start request of a head (start-context contract `start-request.v1.json`); `launch` is the head key, which
+/// is the run's assignment id.
+#[allow(clippy::too_many_arguments)]
 pub fn head_start_request(
     persona: &str,
     name: &str,
+    launch: &str,
     root: &Path,
     cli: &str,
     handoff: Option<&str>,
@@ -140,7 +143,7 @@ pub fn head_start_request(
     if let Some(id) = for_question {
         payloads.push(json!({ "kind": "for-question", "questionId": id }));
     }
-    json!({ "facts": facts, "payloads": payloads, "delivery": "opening" })
+    json!({ "facts": facts, "payloads": payloads, "delivery": "opening", "launch": launch })
 }
 
 /// The invocation a binding launches, under its executor in `runner`.
@@ -506,6 +509,7 @@ pub fn place_head(
     let start_request = head_start_request(
         persona,
         name,
+        &key,
         root,
         cli.as_deref().unwrap_or("claude"),
         handoff.as_deref(),
@@ -1300,6 +1304,7 @@ mod tests {
         let request = head_start_request(
             "shaper",
             "a",
+            "head-shaper-a-2",
             Path::new("/w/proj"),
             "claude",
             Some("/h.md"),
@@ -1317,6 +1322,7 @@ mod tests {
                     { "kind": "for-question", "questionId": "q1" },
                 ],
                 "delivery": "opening",
+                "launch": "head-shaper-a-2",
             })
         );
     }
@@ -1337,8 +1343,16 @@ mod tests {
         std::fs::write(lineage.join("rotation.json"), r#"{"gen":1}"#).unwrap();
         let ports = HostStart { root: &root };
         let lifecycle = |handoff: Option<&str>| {
-            head_start_request("planner", "a", &root, "claude", handoff, None, None)["facts"]
-                ["agentLifecycle"]
+            head_start_request(
+                "planner",
+                "a",
+                "head-planner-a-1",
+                &root,
+                "claude",
+                handoff,
+                None,
+                None,
+            )["facts"]["agentLifecycle"]
                 .clone()
         };
 

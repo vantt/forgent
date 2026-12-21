@@ -129,6 +129,29 @@ fn the_door_composes_a_worker_start_from_the_compiled_set_and_writes_one_start_c
         written[0]["attrs"]["fgos.start.context.matched"],
         "example-rule"
     );
+    assert!(
+        written[0]["refs"].as_array().map_or(true, Vec::is_empty),
+        "no launch, no ref"
+    );
+    let (code, answer) = compose(
+        &root,
+        &json!({
+            "facts": {"sessionType": "worker", "role": "producer", "project": "demo", "agentCli": "claude"},
+            "payloads": [{"kind": "assignment", "text": "Objective: fix the parser."}],
+            "delivery": "prompt-arg",
+            "launch": "head-lead-a-1"
+        }),
+    );
+    assert_eq!(code, 0, "{answer}");
+    let launched = records(&root)
+        .into_iter()
+        .find(|r| r["id"] == answer["result"]["record"])
+        .unwrap();
+    assert_eq!(
+        launched["refs"],
+        json!([{"kind": "start", "id": "head-lead-a-1"}]),
+        "a launch becomes the start ref"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 

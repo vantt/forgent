@@ -213,6 +213,8 @@ summary is declared as Observe attributes and measures in `packages/agent-start-
 tool: `inlineBytes`, `skillBytes`, `skippedBytes` (units not placed) and `unselectableBytes` (twins read from ancestor or
 global files), so outside text shows next to the fgOS rules in the same record.
 
+A head's start request carries `launch`, the head key (`head-<persona>-<name>-<gen>`), which is the run's assignment id. It is not a fact and never reaches rule matching or the composed text; the record carries it as ref `start:<launch>` (`start` is a subject kind declared in `observe-kinds.json`), so a transcript's first-turn measure matches its composed bytes exactly. Hand-opened and setup starts name no launch and write no ref.
+
 ### 8.1 The table op
 
 `fgos internal start-context table [--json]` answers what each start costs in outside text, without starting anything.
