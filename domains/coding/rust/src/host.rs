@@ -70,16 +70,51 @@ impl Approvals for HostApprovals<'_> {
     }
 
     fn decision(&self, discussion: &str, decision: &str) -> Result<DecisionState, String> {
-        match self.discussion_status(discussion)?.as_deref() {
+        let Some(found) = self.find_discussion(discussion)? else {
+            return Ok(DecisionState::Unknown);
+        };
+        // The record is keyed by the short id; some were written under the full directory name.
+        let status = match self.discussion_status(&found.short)? {
+            Some(status) => Some(status),
+            None => self.discussion_status(&found.dir_name)?,
+        };
+        match status.as_deref() {
             None => return Ok(DecisionState::Unknown),
             Some("settled") => {}
             Some(_) => return Ok(DecisionState::NotSettled),
         }
-        Ok(match self.discussion_text(discussion)? {
-            Some(text) if section_four_holds(&text, decision) => DecisionState::Settled,
-            _ => DecisionState::Unknown,
+        Ok(if section_four_holds(&found.text, decision) {
+            DecisionState::Settled
+        } else {
+            DecisionState::Unknown
         })
     }
+}
+
+/// The one discussion a given id (short `ds-<id>` or full directory name) names.
+struct FoundDiscussion {
+    /// The short id: the `id:` of its DISCUSSION.md, else the first two dash segments of the directory name.
+    short: String,
+    dir_name: String,
+    text: String,
+}
+
+/// The first two dash segments of `name`: `ds-<id>` of `ds-<id>-<slug>`.
+fn short_id(name: &str) -> String {
+    name.splitn(3, '-').take(2).collect::<Vec<_>>().join("-")
+}
+
+/// The `id:` of the frontmatter of a DISCUSSION.md.
+fn frontmatter_id(text: &str) -> Option<String> {
+    let mut lines = text.lines();
+    if lines.next()?.trim() != "---" {
+        return None;
+    }
+    lines
+        .take_while(|line| line.trim() != "---")
+        .find_map(|line| line.strip_prefix("id:"))
+        .map(|id| id.trim().trim_matches(|c| c == '"' || c == '\'').to_owned())
+        .filter(|id| !id.is_empty())
 }
 
 impl HostApprovals<'_> {
@@ -109,16 +144,18 @@ impl HostApprovals<'_> {
         Ok(envelope["data"]["status"].as_str().map(str::to_owned))
     }
 
-    /// The text of the one DISCUSSION.md of `discussion`, in the discussions directory the convention door names;
-    /// `None` when there is no such file or more than one.
-    fn discussion_text(&self, discussion: &str) -> Result<Option<String>, String> {
+    /// The one directory of the discussions directory (the one the convention door names) whose name is
+    /// `discussion` or starts with `<discussion>-`; `None` when there is no such directory with a DISCUSSION.md,
+    /// or more than one.
+    fn find_discussion(&self, discussion: &str) -> Result<Option<FoundDiscussion>, String> {
+        // The door is asked with the short id only, to learn the directory; a full name is refused as missing-id.
         let output = self.run(&[
             "convention",
             "path",
             "--kind",
             "discussion",
             "--type",
-            discussion,
+            &short_id(discussion),
             "--slug",
             "x",
             "--json",
@@ -137,15 +174,28 @@ impl HostApprovals<'_> {
         };
         let mut found = entries
             .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
-            .map(|entry| entry.path().join("DISCUSSION.md"))
-            .filter(|file| file.is_file());
-        match (found.next(), found.next()) {
-            (Some(file), None) => std::fs::read_to_string(&file)
-                .map(Some)
-                .map_err(|error| format!("{}: {error}", file.display())),
-            _ => Ok(None),
-        }
+            .filter(|entry| {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                name == discussion || name.starts_with(&prefix)
+            })
+            .map(|entry| {
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    entry.path().join("DISCUSSION.md"),
+                )
+            })
+            .filter(|(_, file)| file.is_file());
+        let (Some((dir_name, file)), None) = (found.next(), found.next()) else {
+            return Ok(None);
+        };
+        let text = std::fs::read_to_string(&file)
+            .map_err(|error| format!("{}: {error}", file.display()))?;
+        let short = frontmatter_id(&text).unwrap_or_else(|| short_id(&dir_name));
+        Ok(Some(FoundDiscussion {
+            short,
+            dir_name,
+            text,
+        }))
     }
 }
 

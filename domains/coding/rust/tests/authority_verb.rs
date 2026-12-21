@@ -504,6 +504,27 @@ if [ "$1" = questions ] && [ "$2" = show ] && [ -f "$dir/questions/$3.json" ]; t
   cat "$dir/questions/$3.json"
   exit 0
 fi
+if [ "$1" = backlog ] && [ "$2" = show ] && [ -f "$dir/items/$3.json" ]; then
+  cat "$dir/items/$3.json"
+  exit 0
+fi
+if [ "$1" = backlog ] && [ "$2" = show ]; then
+  echo "fgos: error: no item $3 [unknown-item]" >&2
+  exit 4
+fi
+if [ "$1" = convention ] && [ "$2" = path ]; then
+  prev=""
+  for a in "$@"; do
+    if [ "$prev" = --type ]; then
+      case "$a" in
+        ds-*-*-*) echo "fgos: error: a type needs an id [missing-id]" >&2; exit 2 ;;
+      esac
+    fi
+    prev="$a"
+  done
+  echo '{"contract":"fgos.v1","data":{"path":"plans/discussions/ds-x-x/DISCUSSION.md"}}'
+  exit 0
+fi
 echo "fgos: error: no question has the id $3 [question-unknown]" >&2
 exit 4
 "#;
@@ -751,5 +772,47 @@ exit 4
             "{}",
             String::from_utf8_lossy(&declared.stderr)
         );
+    }
+
+    /// A settled discussion `ds-abcdefghij-billing` with decision D1; the work-item record keys its status under
+    /// `key` (the short id or the full directory name). `declare` is approved by `discussion:<id>#<decision>`
+    /// whichever form of the id is given and however the record is keyed; an unknown decision is still refused.
+    #[test]
+    fn a_declare_approved_by_a_settled_discussion_accepts_the_short_id_and_the_full_directory_name_for_either_record_key(
+    ) {
+        for key in ["ds-abcdefghij", "ds-abcdefghij-billing"] {
+            let scene = Scene::new();
+            host(&scene.caller_host(), &[]);
+            let host_dir = scene.caller_host().parent().unwrap().to_path_buf();
+            fs::create_dir_all(host_dir.join("items")).unwrap();
+            fs::write(
+                host_dir.join(format!("items/discussion:{key}.json")),
+                r#"{"contract":"fgos.v1","data":{"status":"settled"}}"#,
+            )
+            .unwrap();
+            let dir = scene
+                .project()
+                .join("plans/discussions/ds-abcdefghij-billing");
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("DISCUSSION.md"),
+                "---\nid: ds-abcdefghij\n---\n# t\n\n## 4. Quyết định đã chốt\n\n| ID | Decision |\n|----|----|\n| D1 | yes |\n",
+            )
+            .unwrap();
+            for given in ["ds-abcdefghij", "ds-abcdefghij-billing"] {
+                let approved = format!("discussion:{given}#D1");
+                let out = scene.declare(ROW, Some(&approved));
+                assert!(
+                    out.status.success(),
+                    "{approved} with the record under {key}: {}",
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                let _ = fs::remove_dir_all(scene.project().join(".fgos/authority"));
+            }
+            refused_as_not_answered(
+                &scene.declare(ROW, Some("discussion:ds-abcdefghij-billing#D9")),
+                "a decision the discussion does not hold approves nothing",
+            );
+        }
     }
 }
