@@ -17,7 +17,7 @@ pub const DISCOVERY_CAP: usize = 20;
 const LOG_TITLE_MAX_CHARS: usize = 120;
 
 /// The line the worker reads about the channel, rendered with its claim instructions.
-pub const DISCOVERED_REPORT_INSTRUCTION: &str = "- Work you found that is outside this task may be named, one item per fenced block in your report or output: a line \"```fgos-discovered\", then a JSON object {\"title\": <one line>, \"description\": <optional text>, \"priority\": <optional P1|P2|P3>}, then a line \"```\"; the runner records each as a backlog row discovered from this work, at most 20 per run; never write the backlog yourself";
+pub const DISCOVERED_REPORT_INSTRUCTION: &str = "- Work you found that is outside this task may be named, one item per fenced block in your report or output: a line \"```fgos-discovered\", then a JSON object {\"title\": <one line>, \"description\": <optional text>}, then a line \"```\"; the runner records each as a backlog row discovered from this work, at most 20 per run; never write the backlog yourself";
 
 /// One block a worker reported.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,7 +25,6 @@ pub struct DiscoveredBlock {
     /// The trimmed title, as the worker wrote it.
     pub title: String,
     pub description: Option<String>,
-    pub priority: Option<String>,
 }
 
 /// Every well-formed block in `text`, in order. A block counts when its body is a JSON object whose `title` is a
@@ -69,7 +68,6 @@ fn block_of(body: &str) -> Option<DiscoveredBlock> {
     Some(DiscoveredBlock {
         title: title.to_string(),
         description: text("description"),
-        priority: text("priority"),
     })
 }
 

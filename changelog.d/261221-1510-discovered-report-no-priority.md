@@ -1,0 +1,1 @@
+- Changed: the report a worker is told to write for work it found outside its task no longer offers a `priority` field; the order reads value facts, so a priority nobody read is gone from the worker prompt and from the parsed block.

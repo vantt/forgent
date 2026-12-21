@@ -578,9 +578,9 @@ fn pre_existing_dirt_the_run_cannot_judge_is_refused_by_name_never_inconclusive(
 #[test]
 fn discovered_blocks_are_parsed_fail_safe() {
     use fgos_execution::run_result::discovered::{parse_discovered_blocks, DiscoveredBlock};
-    let text = "x\n```fgos-discovered extra\n{\"title\": \"  A  \", \"description\": \"d\", \"priority\": 7}\n```\n\
+    let text = "x\n```fgos-discovered extra\n{\"title\": \"  A  \", \"description\": \"d\"}\n```\n\
         ```fgos-discovered\nnot json\n```\n```fgos-discovered\n{\"title\": \"\"}\n```\n\
-        ```fgos-discovered\n[1]\n```\n```fgos-discovered\n{\"title\": \"B\", \"priority\": \"P1\"}\n```\n\
+        ```fgos-discovered\n[1]\n```\n```fgos-discovered\n{\"title\": \"B\"}\n```\n\
         ```fgos-discovered\n{\"title\": \"never closed\"}\n";
     assert_eq!(
         parse_discovered_blocks(text),
@@ -588,16 +588,23 @@ fn discovered_blocks_are_parsed_fail_safe() {
             DiscoveredBlock {
                 title: "A".into(),
                 description: Some("d".into()),
-                priority: None
             },
             DiscoveredBlock {
                 title: "B".into(),
                 description: None,
-                priority: Some("P1".into())
             },
         ]
     );
     assert!(parse_discovered_blocks("").is_empty());
+}
+
+/// The instruction a worker reads offers a title and a description and names no priority: the order reads value facts,
+/// not P1-P3, so a priority a worker wrote would set a field nothing reads.
+#[test]
+fn the_discovered_report_instruction_offers_no_priority() {
+    use fgos_execution::run_result::discovered::DISCOVERED_REPORT_INSTRUCTION as text;
+    assert!(text.contains("\"title\"") && text.contains("\"description\""));
+    assert!(!text.to_lowercase().contains("priority") && !text.contains("P1"));
 }
 
 /// One run acts on at most the cap, counting the rest; the same title (case and whitespace aside) across its texts is

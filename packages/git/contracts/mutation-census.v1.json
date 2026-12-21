@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "c57e120b5e91e4250848aa5ce79ccaf4e00061ff90f0ca57d6b65da0aaf28287",
+  "payloadDigest": "e37e30473df3fe76348c7e00edccadfc33ff3d120a63003ecc35af18755f0a2e",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -892,7 +892,7 @@
     "packages/execution/rust/src/run_request/slug_table.rs": "9519112a98acb682d8ef9696e25035766ac648e5a481c767e2672887584ef64c",
     "packages/execution/rust/src/run_result/attribution.rs": "15f86a608d56d64005cca953eec266c6c1409ff9edae25e81e667131a6e44543",
     "packages/execution/rust/src/run_result/claim.rs": "a70b42654b62e239b057c00dd407b2e29a9ed57bd69e4d70fc6edb0170cc7f74",
-    "packages/execution/rust/src/run_result/discovered.rs": "c65044026290473d4943643770d5c546944044b4e38fd9597e9866d6a92933ed",
+    "packages/execution/rust/src/run_result/discovered.rs": "442ae232a0e7cceff145f0fbb57299caf57cc120925bc75210acb01d1fb94611",
     "packages/execution/rust/src/run_result/evidence.rs": "b0d21536d91984ea6d50ea67718df734ce0be0a124d18a43e0aabed648777545",
     "packages/execution/rust/src/run_result/js.rs": "6f345a1a477a79da827228a5e08f76429296eca3def4678848814c7381690441",
     "packages/execution/rust/src/run_result/mod.rs": "a9c289cbefb40672f3aff5681e8f5326afec5f79416816e29f05f6bb39a73404",
@@ -931,7 +931,7 @@
     "packages/execution/rust/tests/golden_executor_model.rs": "d7a9c2f9fbdc6ca5fef9579e8861c8e0ae7661fe56d04b1807ef0c8c82418dc5",
     "packages/execution/rust/tests/plan_lint.rs": "e57ab69ebdbe6773f523f97e1ab9e75bf7c37d584601c31673f1938e4d4dba30",
     "packages/execution/rust/tests/record_facts.rs": "c0387ce12263856a7581c264649f93101f5f37e64da6711dcf83759ed2a91c35",
-    "packages/execution/rust/tests/run_result.rs": "73f30a4b08b0af785cb38566d244e7ffee777d27fca3121e976674624b734927",
+    "packages/execution/rust/tests/run_result.rs": "f1fdac3379a8caee7de15b9efc70839d7694b09a3f4bd4213ac2d65766b92b66",
     "packages/git/rust/src/delete_guard.rs": "c0c167260b503525c2b60c89c316aa2b1f542d11bda0cb3b588a04d8a8935de3",
     "packages/git/rust/src/driver.rs": "644ce918db5adf1e39373a9ae4f076c71f15ecccef7c2dbc81e8003b7184acdf",
     "packages/git/rust/src/driver/config_memo.rs": "4f596625d68bd8d55b4dd7c2952538a62f4899748856770bc9624d5014f8b2de",
