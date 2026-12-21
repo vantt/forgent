@@ -1527,3 +1527,28 @@
   spec: docs/platform/project-direction/spec.md
   status: live
   reason: "Docs and data component: its paths are outside the code coverage roots, so it is live through the strategic theme contract it provides. Declared by plans/261220-1727-goal-chain-themes-and-goals (p-e6l64hhbvn)."
+- id: choice
+  canonical: choice
+  aliases:
+    - choose
+    - choice-model
+    - lựa chọn
+    - system-one-choice
+  meaning: "One verb for fixed-option judgments: pick one option from a small closed set, through a model port, with every call logged."
+  summary: The choose use case, its ChoiceModel and DecisionLog ports, answer validation, p_top and margin, the per-kind threshold that gives Chose, Unsure or NoDecision, the kind declarations and per-kind option builders, and the Clef adapter on Workers AI.
+  hexagon: use-case
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/choice/
+    - core/choice/
+  exceptions: []
+  owns:
+    - fixed-option choice judgments and their decision records
+    - choice kind declarations and option builders
+  mustNotOwn:
+    - adapter selection (bind)
+    - secret storage and resolution
+    - judgments that need investigation or design
+  spec: docs/platform/choice/spec.md
+  status: live

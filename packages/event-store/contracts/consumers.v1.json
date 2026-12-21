@@ -10,6 +10,10 @@
       "contractFile": "packages/identity/contracts/identity-event-streams.v1.json"
     },
     {
+      "id": "choice",
+      "contractFile": "packages/choice/contracts/event-streams.v1.json"
+    },
+    {
       "id": "mailbox",
       "contractFile": "packages/mailbox/contracts/event-streams.v1.json"
     },

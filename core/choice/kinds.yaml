@@ -1,0 +1,17 @@
+# Shared choice kinds (ODC-D6: shared kinds live in core, a domain kind lives under `choiceKinds:` of that domain's
+# registry.yaml). One kind is one question the `choose` verb can ask: its instructions, the threshold on the top
+# option's probability that gives a sure answer, and a switch. A kind's options come from its builder in code
+# (`packages/choice/rust/src/kinds.rs`) or from the caller.
+kinds:
+  domain:
+    instructions: >-
+      Which fgOS domain does the submitted text belong to? Judge by what the text asks for, not by words it happens
+      to contain. Pick the domain whose description fits best.
+    threshold: 0.6
+    enabled: true
+  intent:
+    instructions: >-
+      Is it clear what the submitted text asks for, well enough to create a work item from it? A missing detail is
+      still clear; a goal that cannot be told from the text is unclear.
+    threshold: 0.6
+    enabled: true

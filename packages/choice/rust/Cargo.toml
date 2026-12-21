@@ -1,0 +1,34 @@
+[package]
+name = "fgos-choice"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Test targets are declared by hand below (one aggregate per crate plus the files that keep their own process);
+# `test/scripts/rust-test-targets.test.mjs` guards that no test file falls outside them.
+autotests = false
+
+[features]
+# The fake `ChoiceModel` and the in-memory `DecisionLog` that callers' tests use.
+testing = []
+
+[dependencies]
+# The decision log is the Event Store (infra adapter `event_log`); the kinds file is YAML read through the one parser.
+fgos-event-store = { path = "../../event-store/rust" }
+fgos-yaml-doc = { path = "../../yaml-doc/rust" }
+fgos-identity = { path = "../../identity/rust", default-features = false }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+fgos-choice = { path = ".", features = ["testing"] }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it).
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+# Sets the process environment (the Git driver's state root) and lays out a store, so it keeps its own process.
+[[test]]
+name = "event_log_real_store"
+path = "tests/event_log_real_store.rs"

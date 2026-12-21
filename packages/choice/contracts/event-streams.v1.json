@@ -1,0 +1,19 @@
+{
+  "v": 1,
+  "types": [
+    {
+      "type": "choice.answered",
+      "domain": "choice",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    },
+    {
+      "type": "choice.settled",
+      "domain": "choice",
+      "schemaVersion": 1,
+      "scope": "project",
+      "sealOnWrite": false
+    }
+  ]
+}

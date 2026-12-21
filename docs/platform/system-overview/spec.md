@@ -49,6 +49,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `agent-mailbox` | `agent-mailbox` | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` |
 | `agent-protocol` | `agent-protocol` | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` |
 | `agent-start-context` | `agent-start-context` | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. In agent-harness terms it is the context manager at start: it decides what goes into the prompt context of an agent; the context window inside one session stays with the agent CLI. | `docs/platform/agent-start-context/spec.md` |
+| `choice` | `choice` | One verb for fixed-option judgments: pick one option from a small closed set, through a model port, with every call logged. | `docs/platform/choice/spec.md` |
 | `component-authority` | `component-authority` | Defines the single structural model of layers, components, doors, contracts, and file-to-component mappings, and runs the architecture gate: its layering check can check and rate the foundation architecture against the layering rules at plan review, land and release. | `docs/platform/component-authority/spec.md` |
 | `config` | `config` | Configuration authority: project and global config and schema. | `docs/platform/config/spec.md` |
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
@@ -123,6 +124,8 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | per-delivery byte budget | `agent-start-context` | `docs/platform/agent-start-context/spec.md` |
 | the per-start record | `agent-start-context` | `docs/platform/agent-start-context/spec.md` |
 | RFC 8785 canonical JSON serialization | `canonical-json` | `docs/platform/component-boundary.md` |
+| fixed-option choice judgments and their decision records | `choice` | `docs/platform/choice/spec.md` |
+| choice kind declarations and option builders | `choice` | `docs/platform/choice/spec.md` |
 | coding domain policies, worktree isolation doctrine, merge/catchup, code verification doctrine | `coding-domain` | `docs/platform/component-boundary.md` |
 | the pre-land verification a code branch passes before `fgos land` (domains/coding/AGENTS.md) and the verify config namespace (core/config-standard/verify.yaml, core/config-schema/verify.schema.yaml) | `coding-domain` | `docs/platform/component-boundary.md` |
 | product/design, cook, bugfix, and small-change policies | `coding-domain` | `docs/platform/component-boundary.md` |

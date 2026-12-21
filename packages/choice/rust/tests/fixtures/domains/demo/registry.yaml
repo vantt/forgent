@@ -1,0 +1,6 @@
+# A fixture domain registry that declares one choice kind of its own.
+choiceKinds:
+  priority:
+    instructions: How urgent is the submitted text?
+    threshold: 0.7
+    enabled: true

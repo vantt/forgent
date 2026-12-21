@@ -37,6 +37,7 @@
     "packages/work-item/contracts/work-item-vocabulary.v2.json",
     "packages/work-state/contracts/event-streams.v1.json",
     "packages/identity/contracts/identity-event-streams.v1.json",
+    "packages/choice/contracts/event-streams.v1.json",
     "packages/mailbox/contracts/event-streams.v1.json",
     "packages/supervision/contracts",
     "packages/component-authority/contracts/event-streams.v1.json",

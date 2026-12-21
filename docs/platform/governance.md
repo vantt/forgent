@@ -553,6 +553,7 @@ strings do not get renamed in historical decisions. The generated
 | agent-protocol<br>per-cli-protocol-adapter<br>agent-cli-protocol | `docs/platform/agent-protocol/spec.md` | `docs/platform/agent-protocol/spec.md` |
 | agent-start-context<br>start-context<br>start-text composer<br>agent context manager | `docs/platform/agent-start-context/spec.md` | `docs/platform/agent-start-context/spec.md` |
 | canonical-json<br>rfc-8785-bytes<br>canonical-json-encoding | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
+| choice<br>choose<br>choice-model<br>system-one-choice | `docs/platform/choice/spec.md` | `docs/platform/choice/spec.md` |
 | coding-domain<br>Coding Domain Component<br>agent planning module | `docs/platform/component-boundary.md` | `docs/platform/component-boundary.md` |
 | coding-pack<br>fgos-coding<br>coding domain pack | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
 | component-authority<br>ownership-registry<br>authority-ledger<br>decision-kind:component-authority<br>architecture-map<br>architecture gate<br>layering check | `docs/platform/component-authority/spec.md` | `docs/platform/component-authority/spec.md` |
