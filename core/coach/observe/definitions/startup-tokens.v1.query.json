@@ -1,0 +1,23 @@
+{
+  "name": "startup-tokens.v1",
+  "requires": ["fgos.session.first_turn"],
+  "query": {
+    "kind": ["fgos.session.first_turn"],
+    "by": ["fgos.session.persona", "fgos.session.agent_cli", "fgos.session.first_turn.composed_match"],
+    "agg": [
+      "count",
+      "avg:fgos.session.first_turn.total_tokens",
+      "p50:fgos.session.first_turn.total_tokens",
+      "p90:fgos.session.first_turn.total_tokens",
+      "sum:gen_ai.usage.input_tokens",
+      "sum:gen_ai.usage.cache_read.input_tokens",
+      "sum:gen_ai.usage.cache_creation.input_tokens",
+      "avg:fgos.session.first_turn.composed_bytes"
+    ]
+  },
+  "row": {
+    "kind": "startup-tokens",
+    "reason": "input tokens each session held at its first model call, per persona, agent CLI and composed-bytes match kind",
+    "nextCommand": "fgos metrics query --def core/coach/observe/definitions/startup-tokens.v1.query.json"
+  }
+}

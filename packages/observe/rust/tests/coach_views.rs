@@ -35,7 +35,7 @@ const REUSED: [&str; 14] = [
 ];
 
 /// The declarations of the kinds the views and the reused definitions read, from the files that own them.
-const OWNED_KINDS: [(&str, &str); 5] = [
+const OWNED_KINDS: [(&str, &str); 6] = [
     ("friction.json", "packages/observe/rust/friction-kinds.json"),
     (
         "citations.json",
@@ -47,6 +47,7 @@ const OWNED_KINDS: [(&str, &str); 5] = [
     ),
     ("heads-and-plans.json", "apps/fgos/observe-kinds.json"),
     ("runs.json", "packages/run-result/rust/observe-kinds.json"),
+    ("transcripts.json", "packages/observe/rust/transcript-kinds.json"),
 ];
 
 fn repo() -> PathBuf {

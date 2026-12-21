@@ -310,5 +310,60 @@
         }
       }
     ]
+  },
+  "startup-tokens.v1": {
+    "columns": [
+      "fgos.session.agent_cli",
+      "fgos.session.first_turn.composed_match",
+      "fgos.session.persona",
+      "avg:fgos.session.first_turn.composed_bytes",
+      "avg:fgos.session.first_turn.total_tokens",
+      "count",
+      "p50:fgos.session.first_turn.total_tokens",
+      "p90:fgos.session.first_turn.total_tokens",
+      "sum:gen_ai.usage.cache_creation.input_tokens",
+      "sum:gen_ai.usage.cache_read.input_tokens",
+      "sum:gen_ai.usage.input_tokens"
+    ],
+    "rows": [
+      {
+        "group": {
+          "fgos.session.agent_cli": "claude-code",
+          "fgos.session.first_turn.composed_match": "ref",
+          "fgos.session.persona": "lead"
+        },
+        "count": 2,
+        "insufficient": false,
+        "aggs": {
+          "avg:fgos.session.first_turn.composed_bytes": 10000,
+          "avg:fgos.session.first_turn.total_tokens": 10020,
+          "count": 2,
+          "p50:fgos.session.first_turn.total_tokens": 10010,
+          "p90:fgos.session.first_turn.total_tokens": 10030,
+          "sum:gen_ai.usage.cache_creation.input_tokens": 10000,
+          "sum:gen_ai.usage.cache_read.input_tokens": 10000,
+          "sum:gen_ai.usage.input_tokens": 40
+        }
+      },
+      {
+        "group": {
+          "fgos.session.agent_cli": "claude-code",
+          "fgos.session.first_turn.composed_match": "none",
+          "fgos.session.persona": "worker"
+        },
+        "count": 1,
+        "insufficient": false,
+        "aggs": {
+          "avg:fgos.session.first_turn.composed_bytes": null,
+          "avg:fgos.session.first_turn.total_tokens": 8020,
+          "count": 1,
+          "p50:fgos.session.first_turn.total_tokens": 8020,
+          "p90:fgos.session.first_turn.total_tokens": 8020,
+          "sum:gen_ai.usage.cache_creation.input_tokens": 8000,
+          "sum:gen_ai.usage.cache_read.input_tokens": 0,
+          "sum:gen_ai.usage.input_tokens": 20
+        }
+      }
+    ]
   }
 }

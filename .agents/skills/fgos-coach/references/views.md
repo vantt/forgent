@@ -14,6 +14,7 @@ answers `unmeasured` names its missing producer: report it, never guess the numb
 | U5 | Catch a regression | `core/coach/observe/definitions/friction-returned.v1.query.json` | DoD |
 | U6 | Run health | `domains/coding/observe/definitions/failure-rate-by-{provider,model,account,executor}.query.json`, `plan-failure-rate.query.json`, `m7-first-pass.query.json` | DoD |
 | U7 | Waste | `core/coach/observe/definitions/token-waste.v1.query.json`, beside `domains/coding/observe/definitions/plan-tokens.query.json` and `run-tokens.query.json` | Ship Faster |
+| U7a | Startup tokens | `core/coach/observe/definitions/startup-tokens.v1.query.json`: input tokens each session held at its first model call, per persona and match kind; per match group, composed bytes ÷ 4 is the estimated fgOS part (*estimated*) and total − estimate is the unattributed remainder; `sum:` of a token part ÷ `count` is its average; `none` has no composed bytes (unknown, not zero) | Ship Faster |
 | U8 | Where time goes, what stalls | `domains/coding/observe/definitions/phase-time.query.json`, `plan-lead-time.query.json`, `core/attention/definitions/plan-no-progress.query.json` | Ship Faster |
 | U9 | The owner's load | `domains/coding/observe/definitions/m2-owner-wait.query.json`, `m3-interventions.query.json`, `plan-owner-wait.query.json` | Release con người |
 | U10 | A producer that went silent | `core/coach/observe/definitions/producer-silence.v1.query.json` | DoD |
