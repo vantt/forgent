@@ -1,19 +1,20 @@
 ---
 id: ds-czb3fvckeo
 title: "Host-aware claims and orchestration events: host id on every claim and coordination event, and pinning an item to a host"
-status: open
+status: settled
 source:
   - p-4eaehl47am
 created: 2026-12-21
 ---
 
-discussion: open
+discussion: settled
 
 ## Bàn giao cho planner
 
 - **Outcome.** Quyền sở hữu item và sự kiện điều phối biết máy, có chủ rõ, tự phục hồi khi máy giữ không còn, và
   không máy nào đã mất quyền làm thay đổi main hay trạng thái chung.
-- **Source.** `p-4eaehl47am`; discussion `ds-czb3fvckeo`; quyết định D1-D5 (§4) và quyết định ghim của owner (§3 V20).
+- **Source.** `p-4eaehl47am`; discussion `ds-czb3fvckeo`; quyết định D1-D5 (§4), quyết định ghim (§3 V20) và gợi ý
+  máy (§3 V21) của owner; lời mở của owner ở §5 (commit `5a23baf68c`).
 - **Constraints.** Origin là trọng tài duy nhất; không daemon, không timer mới (dùng timer OS sẵn có); không component
   mới; L10: đổi contract claim thì chuyển mọi caller và xoá đường cũ cùng đợt; không bao giờ tự xoá việc của máy mất
   quyền; không nhân đôi bus/connector của ds-64l3h22msc.
@@ -33,7 +34,9 @@ discussion: open
   8. `[core]` Ghim máy là ràng buộc cứng: đặt/gỡ ghim qua cửa work-item cho cả row lẫn plan, ghim đi theo item vào
      claim; chỉ máy được ghim nhận item; máy ghim chết thì không tự giành mà raise sự kiện cho owner; item không ghim
      theo D4.
-  9. `[core][live-proof: supervisor]` Thử thật trên hai máy (fg-server, fg-server2): rút mạng một máy, máy kia giành,
+  9. `[core]` Gợi ý máy là ưu tiên mềm: đặt/gỡ qua cửa work-item cho row và plan; admission và việc giao ưu tiên máy
+     được gợi ý khi máy đó sống; máy đó chết hoặc bận thì máy khác vẫn nhận; không chặn gì.
+  10. `[core][live-proof: supervisor]` Thử thật trên hai máy (fg-server, fg-server2): rút mạng một máy, máy kia giành,
      máy về bị `claim-lost`.
 
 - **Điểm mở chỉ chặn một phần.** Tín hiệu nhanh qua connector chờ fgosd (ds-64l3h22msc); không chặn T1-T5.
@@ -41,11 +44,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 10 (2026-12-21). Chưa land: (1) land bị từ chối `held-low-disk` (fg-server2 18-19 GiB < 20 GiB), đã raise
-supervisor; (2) phát hiện main đã có commit `5a23baf68c` (09:00:51) tạo sẵn file này với lời mở đề của owner qua
-Miu, còn nhánh discussion được tạo từ base cũ hơn, nên land sẽ xung đột add/add; worktree không tự rebase được
-(git dir chỉ đọc). Nội dung lời mở đã gộp vào §5. Lời mở có thêm use case "gợi ý máy trước khi claim" (V21) chưa có
-trong thiết kế; đang hỏi owner. Khối bàn giao ở đầu file vẫn giữ, chờ V21 rồi chốt lại.
+Vòng 11 (2026-12-21), **settled**. Owner chọn A cho V21: thêm "gợi ý máy" là ưu tiên mềm, tách khỏi ghim cứng (V20).
+Đã chốt D1-D5, cộng quyết định ghim (V20) và gợi ý (V21) của owner ghi ở §3. Khối bàn giao ở đầu file là bản cuối.
+Chờ land: `held-low-disk` trên fg-server2 và xung đột add/add với `5a23baf68c` cần supervisor rebase (sự kiện
+`1fc0fe2614d23e2f`, `812e2e11d17a7735`); trạng thái `settled` qua door chỉ đặt sau khi land.
 
 ## 2. Mục tiêu & đề bài
 
@@ -77,7 +79,7 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V18 | Chủ sở hữu theo authority model (`fgos coding authority locate`): claim ref → `work-item`; máy, khoá, presence → `identity`; hàng đợi sự kiện → `supervision`; chặn ở land → `land`. Không cần component mới | rõ | presence đặt ở `identity` là đề xuất của shaper |
 | V19 | Cửa nào chặn theo epoch: land và claim đi qua origin nên chặn cứng được; nhưng `backlog set/link` ghi event cục bộ, chạy được khi offline — chặn cứng thì máy offline không ghi được gì | owner chọn A (2026-12-21): land và claim chặn cứng trên origin (`claim-lost`); sự kiện item mang epoch, ghi được cả khi offline, khi gộp thì sự kiện epoch cũ không được tính mà hiện thành mục cho chủ mới xem; tạm, chờ vòng sau để mint | |
 | V20 | Ghim item vào máy (row nguồn p-4eaehl47am: "an item can be pinned to a host before or through its whole life"). Hôm nay: plan có fact `host` đọc từ frontmatter (`packages/supervision/rust/src/portfolio.rs:336`); có `host` khác máy mình thì admission giữ `held-other-machine` (`:509`), và chỉ máy đó trông/khởi lại lead (`placement`, `:528-575`). Nhưng không có cửa đặt/gỡ ghim (`backlog-door.v1.json` không có cờ host), row chưa thành plan thì không ghim được, và D4 (tự giành khi quá T) chưa nói gì về item đã ghim | owner chọn A (2026-12-21): ghim là ràng buộc cứng; đặt/gỡ qua cửa work-item cho row và plan, đi theo item vào claim; chỉ máy được ghim nhận; máy ghim chết thì raise sự kiện cho owner, không tự giành; item không ghim theo D4 | Owner duyệt chốt không hỏi lại |
-| V21 | Lời mở của owner (commit `5a23baf68c`) nêu hai use case: (1) **gợi ý** máy sẽ làm item trước khi claim/giao; (2) **ghim** cả vòng đời, chỉ khi máy đó nhả thì máy khác mới được lấy. V20 đã phủ (2). (1) là ưu tiên mềm, chưa có trong thiết kế; V20 đã loại phương án hai mức (C) khi chưa thấy lời mở | **đang hỏi owner** | |
+| V21 | Lời mở của owner (commit `5a23baf68c`) nêu hai use case: (1) **gợi ý** máy sẽ làm item trước khi claim/giao; (2) **ghim** cả vòng đời, chỉ khi máy đó nhả thì máy khác mới được lấy. V20 đã phủ (2). (1) là ưu tiên mềm, chưa có trong thiết kế; V20 đã loại phương án hai mức (C) khi chưa thấy lời mở | owner chọn A (2026-12-21): gợi ý là ưu tiên mềm, đặt qua cùng cửa work-item; admission và việc giao ưu tiên máy được gợi ý khi máy đó sống; máy đó chết/bận thì máy khác vẫn nhận; không chặn; ghim giữ nguyên như V20 | |
 
 ### Tình huống sự cố {#failure-scenarios}
 
@@ -185,6 +187,7 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
 - 2026-12-21 — Owner trả lời V20: "A". Shaper thêm ghim vào §6/§7/tiêu chí 8, chốt discussion, giao planner.
 - 2026-12-21 — Land bị `held-low-disk`; raise supervisor `1fc0fe2614d23e2f`. Owner hỏi "land xong chưa". Shaper phát
   hiện lời mở `5a23baf68c` trên main (xung đột add/add), gộp nó vào file, mở lại để hỏi V21.
+- 2026-12-21 — Owner trả lời V21: "A". Shaper thêm gợi ý vào §6/§7/tiêu chí 9, chốt lại.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -212,7 +215,8 @@ công trùng, không hỏng main, và việc trên máy mất mạng không bao 
    phân biệt sớm "mất peer" với "mất origin", không bao giờ một mình quyết giành.
 4. **Ghim và chuyển chủ** (`work-item`, `supervision`). Ghim máy (V20): fact `host` của item đặt/gỡ qua cửa
    work-item cho cả row và plan, đi theo item vào claim; item đã ghim chỉ máy đó nhận, và khi máy đó chết thì raise sự
-   kiện cho owner thay vì tự giành. Với item không ghim: `claim --handoff` (chủ động); giành tự động bởi supervisor máy còn sống
+   kiện cho owner thay vì tự giành. Gợi ý máy (V21): fact mềm, cùng cửa; admission và việc giao ưu tiên máy được gợi ý
+   khi máy đó sống, không chặn máy khác. Với item không ghim: `claim --handoff` (chủ động); giành tự động bởi supervisor máy còn sống
    khi presence của máy giữ cũ quá T (mặc định 30 phút, lớn hơn thời gian reboot), ghi lý do, báo owner một dòng (D4);
    `identity machine retire <id>` làm claim của máy đã cài lại giành được ngay.
 5. **Sự kiện điều phối có máy chủ** (`supervision`). Lúc raise gán `ownerMachine` (máy của phiên/plan mà sự kiện nói
@@ -257,9 +261,9 @@ Mục tiêu: §6 thành phần 3 (phần bền). D-ID: D2, D3. Chủ: `identity`
 Verify nháp: test staleness theo đồng hồ người quan sát; doctor row nếu thêm phụ thuộc runtime.
 
 ### T4 — Ghim và chuyển chủ {#task-takeover}
-Mục tiêu: §6 thành phần 4, gồm ghim máy (V20). D-ID: D3, D4. Chủ: `work-item`, `supervision`. Cần T1, T3. Khoá config T mới vào
+Mục tiêu: §6 thành phần 4, gồm ghim máy (V20) và gợi ý máy (V21). D-ID: D3, D4. Chủ: `work-item`, `supervision`. Cần T1, T3. Khoá config T mới vào
 `core/config-standard` + `core/config-schema`.
-Verify nháp: test giành sau T, handoff, retire; item ghim không bị tự giành, đặt/gỡ ghim trên row và plan.
+Verify nháp: test giành sau T, handoff, retire; item ghim không bị tự giành, đặt/gỡ ghim và gợi ý trên row và plan, gợi ý không chặn máy khác.
 
 ### T5 — Sự kiện điều phối có máy chủ {#task-event-owner}
 Mục tiêu: §6 thành phần 5. D-ID: D1, D3. Chủ: `supervision`, `questions`. Cần T1, T4.
