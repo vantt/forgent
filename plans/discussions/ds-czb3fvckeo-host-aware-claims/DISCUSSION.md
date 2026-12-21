@@ -15,7 +15,8 @@ có đường phục hồi khi máy giữ chết, kèm dọn lệch spec/code. C
 cách đồng thời, mỗi máy phát tín hiệu còn sống, hỏi có phải cơ chế của fgosd. Đã kiểm: fgosd là thiết kế của
 ds-64l3h22msc (đang mở/tạm dừng, chưa có code, spike bus/connector chưa chạy). Vòng 4: owner yêu cầu liệt
 kê rõ các tình huống sự cố trước khi chọn giải pháp (nêu ví dụ: máy mất mạng nhưng việc trên máy vẫn chạy). Danh mục ở
-§3 "Tình huống sự cố" (S1-S11). V15 hoãn tới khi owner duyệt danh mục.
+§3 "Tình huống sự cố" (S1-S11); owner "ok" (vòng 5) và hỏi cách xử lý. Phương án đề xuất ở §3 "Phương án xử lý"
+(P1-P6), chưa chốt. Câu đang mở: V17 — ngưỡng giành tự động hay supervisor quyết.
 
 ## 2. Mục tiêu & đề bài
 
@@ -43,6 +44,7 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V13 | Phạm vi chủ đề | owner chọn A (2026-12-21), chờ giữ ổn định qua vòng sau để mint D-ID | Một cơ chế sở hữu biết máy cho item + sự kiện điều phối, có phục hồi, dọn V6 |
 | V14 | (owner chọn hướng 2026-12-21: hai cách đồng thời — tín hiệu còn sống mỗi máy + giành lại qua ref; chờ vòng sau để mint) Phục hồi khi máy giữ chết: không thể chứng minh máy kia còn sống nếu không có tín hiệu định kỳ; nền hiện tại cố ý không heartbeat ("no daemon", publish "never on a timer", `docs/platform/identity/spec.md` §5; git spec bỏ TTL/heartbeat lock). Ứng viên: (a) takeover tường minh có lý do + fencing bằng tip ref; (b) lease gia hạn định kỳ trên ref; (c) beacon máy định kỳ qua event store | đã có hướng | Remote liveness hiện là `remote` (chưa chứng minh) |
 | V15 | Tín hiệu còn sống thuộc fgosd? ds-64l3h22msc D5: liveness là tín hiệu trên bus, "safe to lose", cái phải sống sót thì ghi Event Store trước; D10: connector nối fgosd các máy (Tailscale/LAN, tin bằng Identity pins); D13/D20/D21: việc một-lần-mỗi-project quyết bằng create-only ref trên origin, "no leader and no lease". Vậy tín hiệu = connector của fgosd (nhanh, có thể mất); quyết định giành lại = CAS trên ref origin (bền). fgosd chưa có code → cần sàn tạm (timer OS qua managed-unit door, D8) hoặc chờ | rõ phần đối chiếu; câu hỏi "im lặng thì tự giành hay báo supervisor" hoãn, chờ danh mục S1-S11 | Ràng buộc với ds-64l3h22msc: không nhân đôi bus/connector |
+| V17 | Ai bấm giành khi P3(b) cũ quá T: tự động (supervisor máy còn sống, ghi lý do, báo owner) hay supervisor nhận sự kiện rồi tự quyết | **đang hỏi owner** | Có P2 thì giành nhầm chỉ tốn công trùng |
 
 ### Tình huống sự cố {#failure-scenarios}
 
@@ -69,6 +71,46 @@ Nhận xét của shaper (chưa duyệt): điều quyết định "việc của 
 không, chứ không phải tín hiệu peer; tín hiệu peer im (S5, S6) không chứng minh A chết. Lỗ hổng nặng nhất hiện có là
 S4/S11: land không được chặn bởi quyền sở hữu, nên mọi giải pháp giành lại cần thêm chặn ở land (fencing).
 
+### Phương án xử lý (đề xuất vòng 5, chưa chốt) {#proposal}
+
+Nguyên tắc: origin là trọng tài duy nhất; một máy chỉ gây ảnh hưởng chung khi tới được origin, nên **chặn ở cửa ghi
+chung (fencing)** quan trọng hơn **đoán máy kia sống hay chết**. Có chặn thì giành nhầm chỉ tốn công trùng, không hỏng main.
+
+- **P1 — Bản ghi sở hữu có số thế hệ (epoch).** Ref claim hiện có (`refs/fgos/claims/<kind>/<id>`) thêm `epoch` (tăng
+  mỗi lần giành/chuyển), handle phiên, và chữ ký khoá máy (Identity §5a, đã có). Một ref cho mọi loại sở hữu (plan,
+  discussion, sự kiện dự án-một-lần), cùng mẫu D21 của ds-64l3h22msc.
+- **P2 — Chặn ở cửa (fencing).** Land, `claim --advance/--release`, và các cửa đổi trạng thái item kiểm, ngay trên
+  origin, rằng máy mình còn giữ đúng epoch. Mất thì từ chối `claim-lost`; nhánh và commit giữ nguyên, raise một sự
+  kiện cho chủ mới quyết gộp hay bỏ. Không bao giờ tự xoá việc. Đóng S4, S11.
+- **P3 — Hai tín hiệu sống.** (a) Nhanh, có thể mất: connector của fgosd (khi fgosd có). (b) Bền: mỗi máy cập nhật
+  `refs/fgos/presence/<machine-id>` trên origin, đi kèm timer OS đã có (`mailbox-sync`/`watcher-tick`,
+  `packages/distribution/rust/src/timer.rs:1-8`), không thêm timer mới, chi phí một push/máy/chu kỳ, không theo số claim.
+  "Cũ" đo bằng: giá trị ref không đổi suốt T kể từ lúc chính máy quan sát thấy (đồng hồ của người quan sát, không so
+  đồng hồ giữa máy, đóng S9). Đọc kết hợp: (a) im + (b) tươi = A sống, chỉ mất peer (S5, S6) → không giành; (b) cũ = A
+  không tới origin (S1-S4) → được giành, an toàn nhờ P2.
+- **P4 — Cửa chuyển chủ.** `claim --handoff` (chủ động, S10) và giành khi P3(b) cũ quá T (T > thời gian reboot, S2).
+  Máy bị cài lại: `identity machine retire <id>` làm mọi claim của id cũ giành được ngay (S8).
+- **P5 — Sự kiện điều phối có máy chủ.** Lúc raise gán `ownerMachine` (máy của phiên/plan mà sự kiện nói tới; sự kiện
+  dự án-một-lần thì theo máy giữ claim). Chỉ supervisor máy chủ xử lý; `supervisor done` chỉ chờ sự kiện của máy mình.
+  Máy chủ bị giành (P4) thì sự kiện chuyển theo. Đóng V8, V9; mỗi máy một supervisor là hợp lệ, spec sửa theo.
+- **P6 — Dọn lệch (V6).** Lead-start đọc ref thay frontmatter (V4); một nơi dựng chuỗi refusal; release khi
+  `done`/`withdrawn` như spec; bỏ `planner_claim` chết; sửa spec cũ.
+
+| Tình huống | Xử lý |
+|-----------|-------|
+| S1 chết hẳn | P3(b) cũ quá T → giành (P4); sự kiện chuyển theo (P5) |
+| S2 reboot | T lớn hơn reboot → không giành; về là chạy tiếp |
+| S3 mất mạng hẳn | như S1 nếu quá T; A về thì gặp `claim-lost` (P2), việc giữ trên nhánh |
+| S4 mất origin, còn API | A làm tiếp; quá T thì bị giành; A về không land được (P2), raise để chủ mới gộp/bỏ |
+| S5/S6 mất peer / fgosd chết | P3(b) tươi → không giành; báo "connector down" |
+| S7 head chết | như hôm nay, cục bộ |
+| S8 cài lại máy | `machine retire` (P4) |
+| S9 lệch đồng hồ | đo theo đồng hồ người quan sát (P3) |
+| S10 chuyển chủ động | `--handoff` (P4) |
+| S11 tách đôi | bên không tới origin không giành, không land được (P2) |
+
+Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không chờ.
+
 ## 4. Quyết định đã chốt
 
 | D-ID | Quyết định | Vòng | Nguồn |
@@ -88,6 +130,7 @@ S4/S11: land không được chặn bởi quyền sở hữu, nên mọi giải 
 - 2026-12-21 — Owner: "cần liệt kê rõ hơn các tình huống sự cố, khi đó mới quyết giải pháp được. nếu một máy bị mất
   mạng, nhưng những gì nó đang xử lý thì vẫn tiếp diễn trên máy đó". Shaper kiểm land (`land.rs:487-509`: không kiểm
   máy giữ claim) và viết danh mục S1-S11.
+- 2026-12-21 — Owner: "ok, vậy cách xử lý là sao". Shaper kiểm timer OS đã có (`timer.rs`) và đề xuất P1-P6; hỏi V17.
 
 ## 6. Thiết kế đã chốt {#design}
 
