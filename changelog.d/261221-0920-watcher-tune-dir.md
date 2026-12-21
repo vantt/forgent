@@ -1,0 +1,1 @@
+- Fixed: `fgos watcher tune` documents `--dir <project root>` for callers outside the project; inside a cage the cage fixes the project and `--dir` stays refused.

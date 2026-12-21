@@ -2153,7 +2153,8 @@
           },
           "examples": [
             "fgos watcher tune session-idle --arm",
-            "fgos watcher tune --set sessionIdleLimit=3 --set activeIntervalSec=30"
+            "fgos watcher tune --set sessionIdleLimit=3 --set activeIntervalSec=30",
+            "fgos watcher tune session-idle --arm --dir /path/to/project"
           ]
         }
       },

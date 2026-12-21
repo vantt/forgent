@@ -25,6 +25,8 @@ The id is derived from `kind|subject|ts`, so a re-run over an overlapping window
 
 `lead-turn-ended` is also raised by the watcher itself (in `tend_heads` in `apps/fgos/src/wiring/supervision.rs`, not by a definition file): for each live lead (`head:lead-` or `lead:`) of a `running` plan on this machine whose pane is `Idle`, with no running request ticket (`tickets_activity` is `None`), and at least one phase not `done`, `withdrawn` or `parked`, the tick raises one event per idle period, subject the lead role, `nextCommand` `fgos session read <role>`, and `id` derived from `lead-turn-ended|<role>|<instant>` where `<instant>` is the start of the head's current idle period (`.fgos/runtime/keeper/idle-since.json`). It takes the default action (`wake-supervisor`); set `watcher.actions.lead-turn-ended` to change it (`fgos watcher tune lead-turn-ended --disarm` sets `none`). Non-lead heads are never read here.
 
+Outside a cage, `fgos watcher tune` takes `--dir <project root>` like every other verb. Inside a cage the cage fixes the project and `--dir` is refused, so edit the worktree's `.fgos/config.yaml`.
+
 `lane-freed` answers one row per host (`origin.host`, newest attempt per run) with `max:end`: the end of the host's newest ended attempt.
 
 `supervisor-wake-failed` and `supervisor-stuck` count the failures since the last `started` wake: an anti-join `after` drops a failure that a later `started` follows. Their window is their own (`"window": "own"`, `since` `-30d`), so the watcher's `--since` never moves the run's first record and the event id holds.

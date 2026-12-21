@@ -2873,6 +2873,22 @@ fn a_tuned_watcher_setting_lands_in_the_project_config_inside_the_schema_bounds(
     assert!(config.contains("session-idle: wake-supervisor"), "{config}");
     assert!(config.contains("sessionIdleLimit: 3"), "{config}");
 
+    // From outside the project, `--dir` names the project the setting lands in.
+    let project = scene.project();
+    let mut outside = scene.command(&[
+        "watcher",
+        "tune",
+        "--dir",
+        project.to_str().unwrap(),
+        "--set",
+        "activeIntervalSec=45",
+        "--json",
+    ]);
+    let outside = outside.current_dir(&scene.root).output().unwrap();
+    assert!(outside.status.success(), "{}", text(&outside));
+    let config = fs::read_to_string(project.join(".fgos/config.yaml")).unwrap();
+    assert!(config.contains("activeIntervalSec: 45"), "{config}");
+
     let below_minimum = scene.run(&["watcher", "tune", "--set", "sessionIdleLimit=-1", "--json"]);
     assert_eq!(
         below_minimum.status.code(),

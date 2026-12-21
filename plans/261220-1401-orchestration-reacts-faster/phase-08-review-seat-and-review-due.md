@@ -24,8 +24,10 @@ Capability: `code:implement`. Phase 02 is on main; the owner answered A on q-47n
    example `Bash(fgos events:*)`, `Bash(fgos supervisor queue:*)`, `Bash(fgos supervisor plans:*)`,
    `Bash(fgos workflow records:*)`), no write verb. Run `fgos config check` (or the config validation the repo
    uses) after.
-3. Set `watcher.actions.review-due: start-review` in `.fgos/config.yaml` through `fgos watcher tune`, so the
-   `@fgos:why` line is written by the door, and commit the file.
+3. Set `watcher.actions.review-due: start-review` in `.fgos/config.yaml` through `fgos watcher tune` (from outside a
+   cage, `fgos watcher tune --dir <project root> review-due --arm`-style; inside a cage `--dir` is refused and the
+   cage fixes the project, so edit the worktree's `.fgos/config.yaml` and keep the `@fgos:why` line by hand), and
+   commit the file.
 4. Changelog fragment (`- Fixed:`).
 
 ## Land
