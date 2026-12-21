@@ -489,10 +489,13 @@ export const DEFAULT_FILE_TIMEOUT_MS = 10 * 60 * 1000;
 // fgctl-init-download-sources about 1050 s. closing-block keeps three tails on Windows (the workspace init, repair and
 // the same-release upgrade; its other three init cases are a named gap) and took 306 s and 405 s alone in two identical
 // jobs, over 600 s beside the other rust-host files of a shard.
+// fgctl-init-download runs two full tails (the FGCTL_VERSION and the pin-without-v cases, 230 to 260 s each beside the
+// doctor-heavy setup files of shard 5/6) and took 462 s and 519 s in two identical shard runs, 618 s in a release run.
 export const FILE_TIMEOUT_OVERRIDES_MS = {
   'test/rust-host/fgctl-upgrade.test.mjs': 2_400_000,
   'test/rust-host/fgctl-init.test.mjs': 1_800_000,
   'test/rust-host/fgctl-init-download-sources.test.mjs': 1_800_000,
+  'test/rust-host/fgctl-init-download.test.mjs': 1_200_000,
   'test/rust-host/closing-block.test.mjs': 1_200_000,
 };
 const WATCHDOG_PATH = fileURLToPath(new URL('./lib/test-file-watchdog.mjs', import.meta.url));
