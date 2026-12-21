@@ -1161,7 +1161,6 @@ fn block(title: &str) -> fgos_execution_engine::run_result::discovered::Discover
     fgos_execution_engine::run_result::discovered::DiscoveredBlock {
         title: title.to_owned(),
         description: Some("Found while doing other work.".to_owned()),
-        priority: Some("P0".to_owned()),
     }
 }
 
@@ -1177,7 +1176,7 @@ fn source(
 }
 
 /// A reported block becomes a row discovered from the run's item, in one `created` event that carries the link, the
-/// source's area and no priority (P1-P3 are retired and a P0 ask is not the worker's to make); the same title from the same source again,
+/// source's area and no priority (a block has no priority field); the same title from the same source again,
 /// case and spacing aside, is refused by the door; a run with no single source item records nothing.
 #[test]
 fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
