@@ -788,17 +788,16 @@ fn the_closed_corpus_is_the_archived_rows_and_the_done_plans_of_the_tree() {
     );
 }
 
-#[test]
-fn a_row_that_repeats_a_closed_row_gets_it_as_related_advice_and_is_never_refused() {
-    let mut scene = Scene::new("closed-advice");
+/// A scene whose search is the fake-embedder one, with a closed row archived whose file repeats `input` under
+/// `closed_area`.
+fn scene_with_archived_repeat(name: &str, input: &Value, closed_area: &str) -> Scene {
+    let mut scene = Scene::new(name);
     scene.env.near = portfolio::model_search(RowSearch {
         model_dir: scene.project.parent().unwrap().join("models"),
         embedder: EmbedderChoice::Fake,
     });
-    let input = row("Open a row without mail");
-    // The same row, closed and archived by an earlier checkpoint: its whole file is in the tree.
     let text = format!(
-        "---\nid: p-closedrowb\ntitle: \"{}\"\nstatus: done\npriority: P2\narea: supervision\ncreated: 2026-11-01\n---\n\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
+        "---\nid: p-closedrowb\ntitle: \"{}\"\nstatus: done\npriority: P2\narea: {closed_area}\ncreated: 2026-11-01\n---\n\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
         input["title"].as_str().unwrap(),
         input["why"].as_str().unwrap(),
         input["doneWhen"].as_str().unwrap(),
@@ -807,6 +806,13 @@ fn a_row_that_repeats_a_closed_row_gets_it_as_related_advice_and_is_never_refuse
     let archive = scene.project.join("plans/backlog-archive");
     fs::create_dir_all(&archive).unwrap();
     fs::write(archive.join("p-closedrowb-open-a-row.md"), text).unwrap();
+    scene
+}
+
+#[test]
+fn a_row_that_repeats_a_closed_row_gets_it_as_related_advice_and_is_never_refused() {
+    let input = row("Open a row without mail");
+    let scene = scene_with_archived_repeat("closed-advice", &input, "supervision");
     let answer = scene.add(&input, "shaper").unwrap();
     assert_eq!(answer["pending"], json!(true), "{answer}");
     let related = answer["related"].as_array().unwrap();
@@ -819,6 +825,21 @@ fn a_row_that_repeats_a_closed_row_gets_it_as_related_advice_and_is_never_refuse
             .starts_with("closed, meaning score "),
         "{answer}"
     );
+    assert!(
+        answer.get("suggestedArea").is_none(),
+        "the area already agrees: {answer}"
+    );
+}
+
+#[test]
+fn add_suggests_the_area_the_nearest_closed_row_carried_and_still_records_the_area_it_was_given() {
+    let mut input = row("Open a row without mail");
+    input["area"] = json!("unplaced");
+    let scene = scene_with_archived_repeat("suggested-area", &input, "supervision");
+    let answer = scene.add(&input, "shaper").unwrap();
+    assert_eq!(answer["suggestedArea"], "supervision", "{answer}");
+    let text = scene.pending_text(answer["path"].as_str().unwrap());
+    assert!(text.contains("area: unplaced"), "{text}");
 }
 
 #[test]

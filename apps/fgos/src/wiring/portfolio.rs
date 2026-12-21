@@ -1605,6 +1605,8 @@ pub struct RowSearch {
 pub struct ClosedRow {
     pub file: RowFile,
     pub title: String,
+    /// The area the closed row carried; a done plan has none.
+    pub area: Option<String>,
 }
 
 /// One closed row or done plan offered as advice ("already done, or the same cause"): its id (a row id or a plan
@@ -1613,6 +1615,7 @@ pub struct ClosedRow {
 pub struct AdvisedClosed {
     pub id: String,
     pub title: String,
+    pub area: Option<String>,
     pub score: f32,
 }
 
@@ -1914,6 +1917,7 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
                 text,
             },
             title: item.title,
+            area: Some(item.area),
         });
     }
     for dir in list(&root.join("plans"))? {
@@ -1942,6 +1946,7 @@ pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
                     text,
                 },
                 title: name,
+                area: None,
             });
         }
     }
@@ -2018,6 +2023,7 @@ fn near_closed(
                 .map(|row| AdvisedClosed {
                     id: hit.id.clone(),
                     title: row.title.clone(),
+                    area: row.area.clone(),
                     score: hit.score,
                 })
         })
@@ -2071,6 +2077,7 @@ fn add_row(
         ));
     }
     let (title, priority, area) = (row.title.clone(), row.priority.clone(), row.area.clone());
+    let row_area = area.clone();
     let created = render_new_item(
         root,
         &CreateItemRequest {
@@ -2154,6 +2161,9 @@ fn add_row(
     answer["warnings"] = json!(warnings);
     answer["related"] = json!(related);
     answer["relatedNote"] = json!(RELATED_NOTE);
+    if let Some(area) = suggested_area(&closed, &row_area) {
+        answer["suggestedArea"] = json!(area);
+    }
     if let Some(why) = search_unavailable {
         answer["searchUnavailable"] = json!(why);
     }
@@ -2162,6 +2172,22 @@ fn add_row(
 
 /// What `related` in the `add` answer means for the adding agent.
 const RELATED_NOTE: &str = "backlog add writes no edge: link the rows that matter with `fgos backlog link` (a blocking edge you are unsure of goes `--proposed --evidence <line>`)";
+
+/// The area the nearest closed rows agree on, when it is not the area the new row named: the most common area among
+/// the advised closed rows (a done plan has none), the best scored first on a tie. Advice only: the add records the
+/// area it was given.
+fn suggested_area(closed: &[AdvisedClosed], given: &str) -> Option<String> {
+    let mut votes: Vec<(&str, usize)> = Vec::new();
+    for area in closed.iter().filter_map(|row| row.area.as_deref()) {
+        match votes.iter_mut().find(|(seen, _)| *seen == area) {
+            Some((_, count)) => *count += 1,
+            None => votes.push((area, 1)),
+        }
+    }
+    let most = votes.iter().map(|(_, count)| *count).max()?;
+    let area = votes.iter().find(|(_, count)| *count == most)?.0;
+    (area != given).then(|| area.to_owned())
+}
 
 /// At most this many related rows are answered.
 const RELATED_MAX: usize = 3;
