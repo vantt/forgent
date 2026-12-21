@@ -1,7 +1,8 @@
 ---
 id: p-doniwoyqn7
 title: Clean the watcher/keeper boundary and detect resources that need cleaning (heads, branches, worktrees) without waiting for the disk floor
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task
