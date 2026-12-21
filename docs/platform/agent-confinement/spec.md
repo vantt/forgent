@@ -847,6 +847,8 @@ Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại
   giữ nguyên (`in-use`). `--reap` không còn xoá cả thư mục head: nó được giữ với lý do `head-target`, nên head kế
   tiếp của role đó gặp lại cây build ấm.
 
+**Addon đã stage (2026-12-21, p-na6mvie6vs):** `npm test` trong head cần addon + host đã stage tại `.fgos/runtime/git-addon/<checkout>/<digest>`, nơi lồng chỉ đọc. `scripts/run-tests.mjs` dùng lại bản stage còn tươi (cùng digest nguồn); nếu không có thì dừng với `git-addon-unavailable` nêu thư mục và lệnh `node scripts/git-addon.mjs` (chạy ngoài lồng). Không nới đường ghi nào của lồng; bản stage đổi digest sau mỗi lần land nên phải stage lại ngoài lồng trước khi head chạy test. Chưa kiểm sống trong head.
+
 ### 9.7 Chuỗi regenerate trong lồng — `runner.confinement.regenerateChain`
 
 Khi `runner.confinement.regenerateChain` là `true` (mặc định `true` từ 2026-12-15 theo quyết định owner; trước đó mặc định `false`, owner question `q-t4msjydzwk` chọn A), write

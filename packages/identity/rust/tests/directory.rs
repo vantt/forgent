@@ -10,23 +10,15 @@ use fgos_identity::directory::{
 use fgos_identity::refusal::{Candidate, Liveness};
 use fgos_identity::{ProcStat, ProcessTree};
 use fgos_process::facts::{Record, Verdict};
+use fgos_process::test_support::Scratch;
 use fgos_process::ProcId;
 use std::collections::HashMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::path::Path;
 use std::sync::{Arc, Barrier};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn state_root() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "fgos-identity-directory-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir
+fn state_root() -> Scratch {
+    Scratch::new("fgos-identity-directory-")
 }
 
 fn head(pid: u32) -> Record {
@@ -720,7 +712,7 @@ fn liveness_is_judged_by_the_terminal_head_never_the_fgos_child() {
     );
 }
 
-fn machine_root() -> PathBuf {
+fn machine_root() -> Scratch {
     let root = state_root();
     fs::write(root.join("machine-id"), "fg-abc234\n").unwrap();
     root
@@ -1812,7 +1804,7 @@ fn a_dead_holder_is_judged_and_replaced_only_under_the_directory_lock_so_a_rewri
         .unwrap();
     let (started, entered) = std::sync::mpsc::channel();
     let newcomer = {
-        let root = root.clone();
+        let root = root.to_path_buf();
         std::thread::spawn(move || {
             started.send(()).unwrap();
             directory::register(&root, session("new", 40, &[]), false, &judge(&[30]))

@@ -1,7 +1,8 @@
 ---
 id: p-4eaehl47am
 title: "Host-aware claims and orchestration events: every claim and every watcher/keeper/supervisor event carries the host id, and an item can be pinned to a host before or through its whole life"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: work-item
 workType: task

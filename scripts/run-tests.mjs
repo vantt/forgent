@@ -14,7 +14,7 @@
 // exact same invocation works unchanged on every OS's default shell.
 
 import fs from 'node:fs';
-import { REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, gitAddonDirectory } from './lib/git-addon-stage.mjs';
+import { REPO_ROOT, cargoToolchainEnv, ensureGitAddon, ensureHostBin, ensureStagedOrBuiltGitAddon, gitAddonDirectory } from './lib/git-addon-stage.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as spawnAsync, spawnSync, execFileSync } from 'node:child_process';
@@ -370,7 +370,7 @@ let stagedDoor = null;
 function stageDoorManifest(childEnv) {
   const manifest = path.join(gitAddonDirectory(REPO_ROOT), 'manifest.json');
   if (childEnv.FGOS_ACTIVE_MANIFEST_PATH !== manifest || !fs.existsSync(manifest)) {
-    stagedDoor ??= (() => { const staged = { ...childEnv }; ensureGitAddon(staged, REPO_ROOT); return staged; })();
+    stagedDoor ??= (() => { const staged = { ...childEnv }; ensureStagedOrBuiltGitAddon(staged, REPO_ROOT); return staged; })();
     Object.assign(childEnv, { FGOS_HOST_BIN: stagedDoor.FGOS_HOST_BIN, FGOS_ACTIVE_RELEASE_PATH: stagedDoor.FGOS_ACTIVE_RELEASE_PATH, FGOS_ACTIVE_MANIFEST_PATH: stagedDoor.FGOS_ACTIVE_MANIFEST_PATH });
   }
 }

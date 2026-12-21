@@ -55,6 +55,17 @@ fn unavailable(error: impl std::fmt::Debug) -> QueueError {
     }
 }
 
+/// Where the claims of plans and discussions are held, as the work-item record shows them: address to host machine.
+/// The host adapts it; the queue asks it whenever it decides whose an event is.
+pub trait Owners: Send + Sync {
+    fn claim_hosts(&self) -> BTreeMap<String, String>;
+}
+
+/// The machine whose claim covers `subject` (`plan:<dir>`, `plan:<dir>#<phase>`, `discussion:<id>`), if one does.
+fn claim_host<'a>(hosts: &'a BTreeMap<String, String>, subject: &str) -> Option<&'a String> {
+    hosts.get(subject.split('#').next().unwrap_or(subject))
+}
+
 /// One event a watcher raises. `id` is 16 hex characters the watcher derives from kind, subject
 /// and the row's state-change instant, so the same row raised twice carries the same id.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -226,6 +237,8 @@ impl CheckGreen {
 /// The folded stream: raised events (the first one wins its body) and the handled ids.
 struct Folded {
     raised: BTreeMap<String, RaisedEvent>,
+    /// The `ownerMachine` each raised event carried; an event raised before the field existed has none.
+    owner: BTreeMap<String, String>,
     handled: BTreeSet<String>,
     /// Green check records, oldest first.
     check_greens: Vec<CheckGreen>,
@@ -240,6 +253,7 @@ pub struct Queue {
     registry: Registry,
     machine: String,
     writer: String,
+    owners: Option<Box<dyn Owners>>,
 }
 
 impl Queue {
@@ -261,7 +275,35 @@ impl Queue {
             registry: Registry::shipped().map_err(unavailable)?,
             machine: machine.to_owned(),
             writer: writer.to_owned(),
+            owners: None,
         })
+    }
+
+    /// The same queue deciding whose an event is by the claims `owners` shows.
+    pub fn with_owners(mut self, owners: Box<dyn Owners>) -> Self {
+        self.owners = Some(owners);
+        self
+    }
+
+    fn claim_hosts(&self) -> BTreeMap<String, String> {
+        self.owners
+            .as_ref()
+            .map(|owners| owners.claim_hosts())
+            .unwrap_or_default()
+    }
+
+    /// Whether `event` is this machine's to handle: the machine holding the claim its ref names, else the machine
+    /// that raised it (`ownerMachine`). An event raised before the field existed names none and is owned by every
+    /// machine that reads it, as it was.
+    fn owned_here(
+        &self,
+        folded: &Folded,
+        hosts: &BTreeMap<String, String>,
+        event: &RaisedEvent,
+    ) -> bool {
+        claim_host(hosts, &event.subject)
+            .or_else(|| folded.owner.get(&event.id))
+            .is_none_or(|machine| *machine == self.machine)
     }
 
     /// Append every event of `events` whose id is not already raised on any machine, folding the
@@ -281,12 +323,17 @@ impl Queue {
             let mut seen = BTreeSet::new();
             let mut answers = Vec::with_capacity(events.len());
             let mut fresh = Vec::new();
+            let hosts = self.claim_hosts();
             for event in &events {
                 if folded.raised.contains_key(&event.id) || !seen.insert(event.id.clone()) {
                     answers.push(Raised::Duplicate);
                 } else {
                     answers.push(Raised::New);
-                    fresh.push((RAISED, event.payload()));
+                    // The owner of an event is the machine holding the claim its ref names, else the raising one.
+                    let owner = claim_host(&hosts, &event.subject).unwrap_or(&self.machine);
+                    let mut payload = event.payload();
+                    payload["ownerMachine"] = owner.as_str().into();
+                    fresh.push((RAISED, payload));
                 }
             }
             if !fresh.is_empty() {
@@ -335,10 +382,15 @@ impl Queue {
         Err(unavailable("own stream kept changing: retry"))
     }
 
-    /// Raised and not handled, ordered by `ts` then `id`.
+    /// Raised and not handled, and this machine's to handle (see `owned_here`), ordered by `ts` then `id`: each
+    /// machine's supervisor sees and waits for only its own.
     pub fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
         let (folded, _) = self.fold()?;
-        Ok(open_events(&folded))
+        let hosts = self.claim_hosts();
+        Ok(open_events(&folded)
+            .into_iter()
+            .filter(|event| self.owned_here(&folded, &hosts, event))
+            .collect())
     }
 
     pub fn unhandled_count(&self) -> Result<usize, QueueError> {
@@ -351,11 +403,19 @@ impl Queue {
         self.retrying(|| {
             let (folded, origin) = self.fold()?;
             let mut closing = BTreeSet::new();
+            let hosts = self.claim_hosts();
             for id in ids {
-                if !folded.raised.contains_key(id) {
+                let Some(event) = folded.raised.get(id) else {
                     return Err(QueueError {
                         code: "event-unknown",
                         detail: format!("no event raised with id {id}"),
+                    });
+                };
+                // Another machine's event is closed by that machine's supervisor, never from here.
+                if !self.owned_here(&folded, &hosts, event) {
+                    return Err(QueueError {
+                        code: "event-other-machine",
+                        detail: format!("event {id} belongs to another machine"),
                     });
                 }
                 if !folded.handled.contains(id) {
@@ -490,13 +550,24 @@ impl Queue {
             ));
         }
         let mut raised = BTreeMap::new();
+        let mut owner = BTreeMap::new();
         let mut handled = BTreeSet::new();
         let mut check_greens = Vec::new();
         for envelope in result.sequence.iter().filter(|e| e.stream == STREAM) {
             match envelope.event_type.as_str() {
                 RAISED => {
                     if let Some(event) = RaisedEvent::from_payload(&envelope.payload) {
-                        raised.entry(event.id.clone()).or_insert(event);
+                        if !raised.contains_key(&event.id) {
+                            if let Some(machine) = envelope
+                                .payload
+                                .get("ownerMachine")
+                                .and_then(Value::as_str)
+                                .filter(|m| !m.is_empty())
+                            {
+                                owner.insert(event.id.clone(), machine.to_owned());
+                            }
+                            raised.insert(event.id.clone(), event);
+                        }
                     }
                 }
                 HANDLED => {
@@ -516,6 +587,7 @@ impl Queue {
         Ok((
             Folded {
                 raised,
+                owner,
                 handled,
                 check_greens,
                 cover,

@@ -107,7 +107,7 @@ properties:
     maximum: 1000
     x-fgos-scope: both
   questionDefaultAfterMinutes:
-    description: Minutes after an open decision question was asked (unless it carries its own deadline) at which a full watcher tick applies its stated default through the questions door (questions.defaulted), except a question marked boundary; the asker goes on with the default and a later owner answer is still taken (owner question q-kz3r3azmcc, option A). 0 turns the step off, own deadlines included.
+    description: "Minutes after an open decision question was asked (unless it carries its own deadline) at which a full watcher tick applies its stated default through the questions door (questions.defaulted), except a question marked boundary; the asker goes on with the default and a later owner answer is still taken (owner question q-kz3r3azmcc, option A). 0 turns the step off, own deadlines included. Measured 2026-12-21 over 331 answered questions: median owner answer 80 min, 81.3% within 8 h, 42.9% after 120 min; the owner chose 8 h (q-yizygvtirm, option A)."
     type: integer
     minimum: 0
     x-fgos-scope: both

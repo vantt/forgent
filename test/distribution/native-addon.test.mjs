@@ -419,3 +419,24 @@ test('a test process whose env names the run\'s staged manifest for this checkou
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a stage the checkout lacks, asked for where its runtime directory is read-only, fails naming the cause and the restage command (reuse of a fresh stage is owned by the script-reuse test above)', {skip: process.platform === 'win32' || process.getuid?.() === 0}, () => {
+  // Inside a confined head `.fgos` is read-only (docs/platform/agent-confinement/spec.md section 9.6); it used to end as a bare EROFS on a .tmp path.
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-readonly-'));
+  let runtime;
+  try {
+    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    runtime = path.join(repo, '.fgos/runtime');
+    fs.mkdirSync(path.join(runtime, 'git-addon'), {recursive: true});
+    fs.chmodSync(path.join(runtime, 'git-addon'), 0o555);
+    assert.throws(() => buildAddon({...env}, repo), err => {
+      assert.match(err.message, /git-addon-unavailable: the staged addon for this checkout is missing or stale/);
+      assert.match(err.message, /node scripts\/git-addon\.mjs/);
+      assert.ok(err.message.includes(gitAddonDirectory(repo)), 'names the staged directory');
+      return true;
+    });
+  } finally {
+    if (runtime) fs.chmodSync(path.join(runtime, 'git-addon'), 0o755);
+    fs.rmSync(temp, {recursive: true, force: true});
+  }
+});

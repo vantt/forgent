@@ -5,6 +5,7 @@
 //! - R11: Process-spy tests (no verb starts a node child; the doctor bridge starts one).
 //! - The host verifies the active release before a verb reads its payload.
 
+use fgos_process::test_support::Scratch;
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -2865,41 +2866,30 @@ fn lock_fence_refuses_without_yes_then_ends_the_holder_and_starts_no_node() {
 // ---------------------------------------------------------------------------------------------------------
 
 /// A fresh, empty directory under the temp dir.
-fn fresh_dir(prefix: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "{prefix}_{}_{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+fn fresh_dir(prefix: &str) -> Scratch {
+    Scratch::new(&format!("{prefix}_"))
 }
 
 /// A fresh, empty directory with no project (`.fgos`) and no checkout (`.git`) above it: under the temp dir, or
 /// under `/tmp` when the temp dir itself lies inside one.
 #[cfg(unix)]
-fn fresh_dir_outside_projects(prefix: &str) -> PathBuf {
+fn fresh_dir_outside_projects(prefix: &str) -> Scratch {
     let inside = |dir: &Path| {
         dir.ancestors()
             .any(|up| up.join(".fgos").exists() || up.join(".git").exists())
     };
-    let dir = fresh_dir(prefix);
+    let prefix = format!("{prefix}_");
+    let dir = Scratch::new(&prefix);
     if !inside(&dir) {
         return dir;
     }
-    let _ = fs::remove_dir(&dir);
-    let name = dir.file_name().unwrap().to_owned();
-    let dir = Path::new("/tmp").join(name);
-    fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new_in(Path::new("/tmp"), &prefix);
     assert!(
         !inside(&dir),
         "no directory outside every project: {}",
         dir.display()
     );
-    dir.canonicalize().unwrap()
+    dir
 }
 
 /// `PATH` without any directory that holds a `node`, so the host finds no Node at all.
@@ -2942,18 +2932,16 @@ fn path_without_node() -> String {
 
 /// A directory whose `node` is a shell script with `body`; returns it and a `PATH` that finds it first.
 #[cfg(unix)]
-fn scripted_node(prefix: &str, body: &str) -> (PathBuf, String) {
+fn scripted_node(prefix: &str, body: &str) -> (Scratch, String) {
     let dir = fresh_dir(prefix);
     let script = dir.join("node");
     fgos_process::test_support::install_script(&script, format!("#!/bin/sh\n{body}\n").as_bytes());
-    (
-        dir.clone(),
-        format!(
-            "{}:{}",
-            dir.display(),
-            std::env::var("PATH").unwrap_or_default()
-        ),
-    )
+    let path = format!(
+        "{}:{}",
+        dir.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    (dir, path)
 }
 
 /// `fgos doctor <args>` in `cwd` with its own HOME and state root, against the checkout's dev release.
@@ -3421,7 +3409,7 @@ fn uninstall_from_a_linked_worktree_acts_on_the_main_checkout() {
 /// One world for `init`: a repository with a commit, its own HOME and state root.
 #[cfg(unix)]
 struct InitWorld {
-    base: PathBuf,
+    base: Scratch,
     project: PathBuf,
     home: PathBuf,
     state: PathBuf,
@@ -3502,7 +3490,7 @@ impl InitWorld {
 
 /// A Node that records what the host sends it on stdin, so a test can prove it was never started.
 #[cfg(unix)]
-fn recording_node(prefix: &str, request: &Path) -> (PathBuf, String) {
+fn recording_node(prefix: &str, request: &Path) -> (Scratch, String) {
     scripted_node(prefix, &format!("cat > '{}'", request.display()))
 }
 
@@ -3793,9 +3781,11 @@ fn init_without_a_home_is_a_missing_precondition_and_writes_nothing() {
 /// this checkout as the payload.
 #[cfg(unix)]
 struct ExecutionWorld {
-    project: PathBuf,
-    home: PathBuf,
-    state: PathBuf,
+    project: Scratch,
+    home: Scratch,
+    state: Scratch,
+    /// Keeps the scripted `node` directory until the world ends.
+    _node: Scratch,
     manifest: DevManifest,
     /// A `node` that records being started and fails, and the PATH that finds it first.
     node_log: PathBuf,
@@ -3829,7 +3819,7 @@ impl ExecutionWorld {
                 .success());
         }
         let node_log = state.join("node-started.log");
-        let (_, path) = scripted_node(
+        let (node, path) = scripted_node(
             &format!("{prefix}_node"),
             &format!("echo started >> '{}'\nexit 1", node_log.display()),
         );
@@ -3838,6 +3828,7 @@ impl ExecutionWorld {
             home,
             state,
             manifest: ensure_dev_manifest(),
+            _node: node,
             node_log,
             path,
             host: fgos_bin(),
@@ -5266,6 +5257,8 @@ fn the_execution_route_launch_session_op_refuses_an_incomplete_request_and_answe
 struct RunWorld {
     world: ExecutionWorld,
     worktree: PathBuf,
+    /// Keep the run's `node` directory and the worktree's parent until the world ends.
+    _scratch: (Scratch, Scratch),
 }
 
 #[cfg(unix)]
@@ -5298,10 +5291,8 @@ impl RunWorld {
         )
         .unwrap();
         world.project_config("runner:\n  defaults:\n    tier: standard\n  modelPolicies:\n    stub:\n      standard: stub-model\n  capabilities:\n    docs:write:\n      prefer:\n        - executor: stub\n      tier: standard\n");
-        let worktree = world.project.with_file_name(format!(
-            "{}_wt",
-            world.project.file_name().unwrap().to_string_lossy()
-        ));
+        let worktree_parent = fresh_dir(&format!("{prefix}_wt"));
+        let worktree = worktree_parent.join("wt");
         assert!(Command::new("git")
             .args(["worktree", "add", "-q", "-b", "wt"])
             .arg(&worktree)
@@ -5309,7 +5300,11 @@ impl RunWorld {
             .status()
             .unwrap()
             .success());
-        RunWorld { world, worktree }
+        RunWorld {
+            world,
+            worktree,
+            _scratch: (node_dir, worktree_parent),
+        }
     }
 
     fn run(&self, args: &[&str], env: &[(&str, &str)]) -> std::process::Output {

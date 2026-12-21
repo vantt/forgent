@@ -4,22 +4,17 @@
 
 use fgos_identity::mint::{random, Kind, RandomKind, SequenceKind, RANDOM_CHARS};
 use fgos_identity::{claim_counter, claim_sequence, release_sequence};
+use fgos_process::test_support::Scratch;
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
-
-fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "fgos-identity-mint-{label}-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    fs::create_dir_all(&dir).unwrap();
-    fgos_git::plain_path(&fs::canonicalize(dir).unwrap())
+/// The directory's guard (it removes the directory when dropped) and its path in plain form.
+fn scratch(label: &str) -> (Scratch, PathBuf) {
+    let guard = Scratch::new(&format!("fgos-identity-mint-{label}-"));
+    let path = fgos_git::plain_path(&guard);
+    (guard, path)
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
@@ -46,13 +41,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
 
 /// A bare origin and `clones` clones of it, all sharing one state root.
 struct World {
+    _scratch: Scratch,
     root: PathBuf,
     state: PathBuf,
     clones: Vec<PathBuf>,
 }
 
 fn world(clones: usize) -> World {
-    let root = scratch("world");
+    let (guard, root) = scratch("world");
     let origin = root.join("origin");
     fs::create_dir_all(&origin).unwrap();
     git(&origin, &["init", "--bare", "--initial-branch=main"]);
@@ -64,6 +60,7 @@ fn world(clones: usize) -> World {
         })
         .collect();
     World {
+        _scratch: guard,
         state: root.join("state"),
         root,
         clones: paths,
@@ -337,7 +334,7 @@ fn live_forge_two_machines_race_a_probe_counter() {
     let url = git(checkout, &["remote", "get-url", "origin"]);
     let kind = format!("probe-{}", std::process::id());
     let counter = format!("refs/fgos/seq/{kind}");
-    let root = scratch("live");
+    let (_scratch, root) = scratch("live");
     let state = root.join("state");
     let machines: Vec<PathBuf> = ["a", "b"]
         .iter()

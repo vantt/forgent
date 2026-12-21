@@ -4,12 +4,55 @@
 //! moment, and exec of it then fails with "text file busy" (ETXTBSY) until that child execs. Two doors:
 //! [`install_executable`] writes the executed copy in a process of its own, so no fork here ever holds it
 //! open and no retry is needed; [`retry_on_busy`] bounds a retry for a test that cannot write its own file
-//! (production code wrote it).
+//! (production code wrote it). A third, [`Scratch`], is the one door for a test's scratch directory.
 
 use std::io;
 #[cfg(unix)]
 use std::path::Path;
 use std::time::Duration;
+
+/// A scratch directory under the temp dir that a test owns: its name starts with `prefix`, its path is
+/// canonical, and the directory is removed when the value is dropped, so it also leaves when the test fails
+/// (a panic unwinds through the drop). A test that needs it past a call keeps the value alive.
+pub struct Scratch {
+    _dir: tempfile::TempDir,
+    path: std::path::PathBuf,
+}
+
+impl Scratch {
+    pub fn new(prefix: &str) -> Scratch {
+        Scratch::new_in(&std::env::temp_dir(), prefix)
+    }
+
+    /// Like [`Scratch::new`], under `parent` instead of the temp dir.
+    pub fn new_in(parent: &std::path::Path, prefix: &str) -> Scratch {
+        let dir = tempfile::Builder::new()
+            .prefix(prefix)
+            .tempdir_in(parent)
+            .unwrap();
+        let path = std::fs::canonicalize(dir.path()).unwrap();
+        Scratch { _dir: dir, path }
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = std::path::Path;
+    fn deref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl AsRef<std::path::Path> for Scratch {
+    fn as_ref(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+
+impl AsRef<std::ffi::OsStr> for Scratch {
+    fn as_ref(&self) -> &std::ffi::OsStr {
+        self.path.as_os_str()
+    }
+}
 
 const BUSY_TRIES: usize = 50;
 const BUSY_PAUSE: Duration = Duration::from_millis(20);
@@ -83,21 +126,26 @@ mod tests {
 
     #[test]
     fn an_installed_script_runs_and_leaves_no_staging_file() {
-        struct RemoveOnDrop(std::path::PathBuf);
-        impl Drop for RemoveOnDrop {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let guard = RemoveOnDrop(
-            std::env::temp_dir().join(format!("fgos-test-support-{}", std::process::id())),
-        );
-        let dir = &guard.0;
+        let dir = Scratch::new("fgos-test-support-");
         let script = dir.join("nested/probe");
         install_script(&script, b"#!/bin/sh\nprintf ok\n");
         let out = std::process::Command::new(&script).output().unwrap();
         assert_eq!(out.stdout, b"ok");
         assert!(!dir.join("nested/probe.src").exists());
+    }
+
+    #[test]
+    fn a_scratch_directory_is_removed_when_its_test_fails() {
+        let kept = std::sync::Mutex::new(None);
+        let failed = std::panic::catch_unwind(|| {
+            let dir = Scratch::new("fgos-scratch-proof-");
+            std::fs::write(dir.join("left"), b"x").unwrap();
+            *kept.lock().unwrap() = Some(dir.to_path_buf());
+            panic!("the test fails with the directory in use");
+        });
+        assert!(failed.is_err());
+        let path = kept.lock().unwrap().take().unwrap();
+        assert!(!path.exists(), "{} was leaked", path.display());
     }
 
     #[test]

@@ -723,8 +723,36 @@ impl Askers for Roles {
         (id == "q1").then(|| Asker {
             role: "head:fgos-placeholder-forgent-p12".into(),
             persona: "fgos-placeholder".into(),
+            machine: None,
         })
     }
+    fn here(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The asker of `q1` runs on machine `.0`, and this machine is m1.
+struct RolesOn(&'static str);
+impl Askers for RolesOn {
+    fn asker(&self, id: &str) -> Option<Asker> {
+        Roles.asker(id).map(|asker| Asker {
+            machine: Some(self.0.into()),
+            ..asker
+        })
+    }
+    fn here(&self) -> Option<String> {
+        Some("m1".into())
+    }
+}
+
+#[test]
+fn an_answered_question_of_another_machines_asker_has_no_successor_here() {
+    let answered = event("0000000000000001", "question-answered", "q1");
+    assert!(supervisor::successor(&RolesOn("m1"), &answered).is_some());
+    assert!(
+        supervisor::successor(&RolesOn("m2"), &answered).is_none(),
+        "that asker's own machine continues it"
+    );
 }
 
 #[test]

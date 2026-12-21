@@ -774,19 +774,10 @@ pub fn init_summary(root: &Path) -> Result<Option<Value>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use fgos_process::test_support::Scratch;
 
-    static N: AtomicUsize = AtomicUsize::new(0);
-
-    fn project() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "fgos-outside-text-unit-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::SeqCst)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
+    fn project() -> Scratch {
+        Scratch::new("fgos-outside-text-unit-")
     }
 
     const BLOCK: &str = "<!-- acme:start -->\n# Acme\n\nUse acme.\n<!-- acme:end -->\n";

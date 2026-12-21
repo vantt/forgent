@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "Test runs leak thousands of temp directories in /tmp until its inodes run out (1,048,252 of 1,048,576 used on 2026-12-21) and every session's tests then fail with No space left on device"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: d0845bada9e67dbbc0184fed49335f5b3ada6d65
+base: 5c853a0b55c3e0e1d298817b0a3c1b25a8bf1997
+lead: head:lead-forgent-261221-1324-fast-p-1f5e4
 host: fg-server-sqs7es
 source:
   - p-r43eqo5vk7

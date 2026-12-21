@@ -154,6 +154,7 @@ function cargoBuildAddon(cargoEnv, cwd, locked, captureStderr) {
 }
 
 const ORT_STATIC_STEP = 'ort-static';
+const UNWRITABLE_CODES = ['EROFS', 'EACCES'];
 
 /** Always builds and stages the addon and host for this checkout (never reuses). */
 export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true, { captureStderr = false } = {}) {
@@ -189,11 +190,20 @@ export function publishGitAddon(env, cwd, { addonFile, hostFile }) {
     Object.assign(env, devHostEnv({}, { fgosBin: published.hostBin, checkoutRoot: cwd, manifestPath: published.manifest }));
     return published;
   }
-  fs.mkdirSync(path.dirname(addonDir), { recursive: true });
   const privateDir = `${addonDir}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   const hostName = process.platform === 'win32' ? 'fgos.exe' : 'fgos';
   try {
-    fs.mkdirSync(privateDir);
+    // A cage mounts the checkout's .fgos read-only: a stage that is missing there can only be made outside it.
+    try {
+      fs.mkdirSync(path.dirname(addonDir), { recursive: true });
+      fs.mkdirSync(privateDir);
+    } catch (err) {
+      if (!UNWRITABLE_CODES.includes(err.code)) throw err;
+      throw new Error(
+        `git-addon-unavailable: the staged addon for this checkout is missing or stale: ${addonDir}, and ${path.dirname(addonDir)} is not writable here (${err.code}). Restage it from an unconfined session with node scripts/git-addon.mjs.`,
+        { cause: err }
+      );
+    }
     fs.writeFileSync(path.join(privateDir, 'fgos.node'), fs.readFileSync(addonFile));
     fs.writeFileSync(path.join(privateDir, hostName), fs.readFileSync(hostFile), { mode: 0o755 });
     // The domain packs built beside the host: the host runs them for `fgos <pack> ...`.
@@ -271,7 +281,6 @@ export function ensureStagedOrBuiltGitAddon(env = process.env, cwd = REPO_ROOT, 
   return ensureGitAddon(env, cwd, locked, options);
 }
 
-const UNWRITABLE_CODES = ['EROFS', 'EACCES'];
 const UNWRITABLE_TEXT = /os error (?:30|13)\b|\bEROFS\b|\bEACCES\b/;
 
 /**
