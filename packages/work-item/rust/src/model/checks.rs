@@ -70,6 +70,7 @@ pub fn check_is_goal(id: &str, work_type: &str) -> Result<(), Refusal> {
 }
 
 /// A strategic theme must be one of the ids on the project's list (read by the host; this check reads no file).
+/// The list is the one `docs/platform/project-direction/contracts/strategic-themes.v1.json` describes.
 pub fn check_strategic_theme(theme: &str, known_ids: &[String]) -> Result<(), Refusal> {
     if known_ids.iter().any(|k| k == theme) {
         Ok(())
