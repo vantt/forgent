@@ -43,3 +43,18 @@ The phase row's footprint in `plan.md`.
 ## Rollback
 
 Revert the phase commit; freed items were delivered work, recoverable from trunk.
+
+## Landing notes (2026-12-21)
+
+- Delivered: detection (`watcher::Definitions::cleanup_findings`, host side in `apps/fgos/src/wiring/supervision/cleanup.rs`, scan throttled to
+  15 min), keeper rules in `keep.rs` (`worktree-delivered`, `branch-merged` acted with no disk gate, own route so never a supervisor wake;
+  a door refusal keeps the event open), `keep::digest` and the new verb `fgos keeper digest` (the `cleanup-digest` scheduler job already named
+  it), `worktree targets --reap` as an always-on disk-sweep step, `sweep_worktrees` deleted. `Notifier` gained `send`; `list_branches` accepts
+  `refs/remotes/`. The plan row's footprint names `keeper.rs`; the rules live in `keep.rs` since phase 06, so that file and `queue.rs`,
+  `inspect.rs`, `command-routes.json` were touched too.
+- Digest recipient is `watcher.notifyTo` (the existing notify knob); null means nothing is sent and the findings stay open.
+- `timer-leftover` covers only `stranded_units` (project or binary gone, retired markers included); "another project with no commit within
+  ttlDays" is not delivered.
+- Step 4 (the `cleanup.ttlDays` doc rewrite) is not landed: `.fgos/config.yaml` copies the doc line and the commit hook checks it against the
+  installed standard, so the wording waits for a release (same cause as phase 06). Follow-up row opened.
+- Presence row p-yp2g5xvejt is outside this footprint; untouched.
