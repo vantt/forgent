@@ -10,7 +10,7 @@ createdBy: shaper:fgos-2gyg@fg-server
 
 # Why
 
-Decision D7 of ds-3in4yb5thk makes setting a row's ceiling the owner's promotion of that row, and supervisor admission runs a plan only when its row has a ceiling of execute or later. Today `fgos backlog set --ceiling` is allowed to every head persona (head-permissions.v1.json allows `backlog set` to head, inherited by lead, planner and shaper) and the backlog door has no owner-only check for the ceiling fact. So any agent can commit work on the owner's behalf, and the value order (ds-sknrxghtdg) cannot rely on the ceiling meaning commitment. Who may set the ceiling is open as point 11 of ds-paus4buons (goal chain); one suggestion from ds-sknrxghtdg: inside an owner-approved active goal the supervisor may set it for the top of the advice and report it, outside goals only the owner or the secretary on the owner's word.
+Discussion ds-3in4yb5thk settled that setting a row's ceiling is the owner's promotion of that row, and supervisor admission runs a plan only when its row has a ceiling of execute or later. Today `fgos backlog set --ceiling` is allowed to every head persona (head-permissions.v1.json allows `backlog set` to head, inherited by lead, planner and shaper) and the backlog door has no owner-only check for the ceiling fact. So any agent can commit work on the owner's behalf, and the value order (ds-sknrxghtdg) cannot rely on the ceiling meaning commitment. Who may set the ceiling is open as point 11 of ds-paus4buons (goal chain); one suggestion from ds-sknrxghtdg: inside an owner-approved active goal the supervisor may set it for the top of the advice and report it, outside goals only the owner or the secretary on the owner's word.
 
 # Done when
 
