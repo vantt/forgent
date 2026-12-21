@@ -11,7 +11,9 @@ use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use fgos_agent_context_engine::store::{nearest_rows, EmbedderChoice, RowFile, StoreHome};
+use fgos_agent_context_engine::store::{
+    nearest_done, nearest_rows, EmbedderChoice, RowFile, StoreHome,
+};
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
@@ -1597,6 +1599,23 @@ pub struct RowSearch {
     pub embedder: EmbedderChoice,
 }
 
+/// One closed row or done plan the closed-row search reads: its text (id, `done/` path, bytes) and the title the
+/// answer shows for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClosedRow {
+    pub file: RowFile,
+    pub title: String,
+}
+
+/// One closed row or done plan offered as advice ("already done, or the same cause"): its id (a row id or a plan
+/// directory), title and cosine score.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AdvisedClosed {
+    pub id: String,
+    pub title: String,
+    pub score: f32,
+}
+
 /// One open row offered as advice by the near-duplicate search: its id, repo-relative path, and cosine score.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AdvisedRow {
@@ -1611,6 +1630,10 @@ pub struct AdvisedRow {
 pub struct RowNear {
     pub duplicate: Option<(String, String)>,
     pub advice: Vec<AdvisedRow>,
+    /// Closed rows and done plans close in meaning, best first: advice only, never a refusal.
+    pub closed: Vec<AdvisedClosed>,
+    /// Why the closed-row search did not run, when it did not; the open-row answer stands without it.
+    pub closed_skipped: Option<String>,
 }
 
 /// The near-duplicate search over open rows, as the door asks it: `(repository root, new row id, new row path, new row
@@ -1860,6 +1883,71 @@ pub fn open_rows(root: &Path, except: &str) -> Result<Vec<RowFile>, String> {
     Ok(rows)
 }
 
+/// The corpus of the space `rows-closed`, read from the tree: every archived row (`plans/backlog-archive/`, where a
+/// closed row's whole file lives once a checkpoint renders it) under `done/<id>.md`, and every plan whose front
+/// matter says `status: done` (`plans/<dir>/plan.md`, whole) under `done/<dir>.md`. The Event Store keeps a closed
+/// row's title, not its prose, so the archive is the one place its text is read from. `Err` is the directory that
+/// could not be read.
+pub fn closed_rows(root: &Path) -> Result<Vec<ClosedRow>, String> {
+    let list = |dir: &Path| -> Result<Vec<PathBuf>, String> {
+        let mut paths: Vec<PathBuf> = match fs::read_dir(dir) {
+            Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("cannot list {}: {e}", dir.display())),
+        };
+        paths.sort();
+        Ok(paths)
+    };
+    let mut closed = Vec::new();
+    for path in list(&root.join("plans/backlog-archive"))? {
+        let Ok(rel) = path.strip_prefix(root) else {
+            continue;
+        };
+        let Ok(text) = fs::read(&path) else { continue };
+        let Ok(item) = read_backlog_item(rel, &String::from_utf8_lossy(&text)) else {
+            continue;
+        };
+        closed.push(ClosedRow {
+            file: RowFile {
+                path: format!("done/{}.md", item.id),
+                id: item.id,
+                text,
+            },
+            title: item.title,
+        });
+    }
+    for dir in list(&root.join("plans"))? {
+        let Some(name) = dir.file_name().map(|n| n.to_string_lossy().into_owned()) else {
+            continue;
+        };
+        let Ok(text) = fs::read(dir.join("plan.md")) else {
+            continue;
+        };
+        let done = fgos_work_item::render::artifact_fields_of_text(
+            fgos_work_item::render::Scope::Plan,
+            &String::from_utf8_lossy(&text),
+        )
+        .ok()
+        .and_then(|fields| {
+            fields
+                .get("status")
+                .and_then(|f| f.text().map(str::to_owned))
+        })
+        .is_some_and(|status| status == "done");
+        if done {
+            closed.push(ClosedRow {
+                file: RowFile {
+                    id: name.clone(),
+                    path: format!("done/{name}.md"),
+                    text,
+                },
+                title: name,
+            });
+        }
+    }
+    Ok(closed)
+}
+
 /// The open rows nearest in meaning to the row `rel_path` whose file text is `text` (not written anywhere): the row
 /// at or above the refusal threshold of the search space `rows` (if any), plus up to three non-refusing rows from
 /// the advice floor up, best first; `Err` with the reason when the search cannot run. Rows recorded but not yet
@@ -1897,7 +1985,43 @@ fn search_near_rows(
             })
         })
         .collect();
-    Ok(RowNear { duplicate, advice })
+    let (closed, closed_skipped) = match near_closed(root, &home, rel_path, text) {
+        Ok(closed) => (closed, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    Ok(RowNear {
+        duplicate,
+        advice,
+        closed,
+        closed_skipped,
+    })
+}
+
+/// The closed rows and done plans nearest in meaning to the row at `rel_path` with `text`, from the advice floor of
+/// the space `rows-closed` up, best first, at most three.
+fn near_closed(
+    root: &Path,
+    home: &StoreHome,
+    rel_path: &str,
+    text: &[u8],
+) -> Result<Vec<AdvisedClosed>, String> {
+    let closed = closed_rows(root)?;
+    let files: Vec<RowFile> = closed.iter().map(|row| row.file.clone()).collect();
+    let near = nearest_done(home, rel_path, text, &files).map_err(|e| e.0)?;
+    Ok(near
+        .advice()
+        .into_iter()
+        .filter_map(|hit| {
+            closed
+                .iter()
+                .find(|row| row.file.id == hit.id)
+                .map(|row| AdvisedClosed {
+                    id: hit.id.clone(),
+                    title: row.title.clone(),
+                    score: hit.score,
+                })
+        })
+        .collect())
 }
 
 /// Opens one backlog row end to end: check the text, resolve the caller, mint the id, render the file text, refuse a near
@@ -1975,6 +2099,7 @@ fn add_row(
     let _held = (env.hold)(root)?;
     let mut warnings = Vec::new();
     let mut advised: Vec<AdvisedRow> = Vec::new();
+    let mut closed: Vec<AdvisedClosed> = Vec::new();
     let mut search_unavailable = None;
     match (env.near)(root, &created.id, &path, created.content.as_bytes()) {
         Ok(RowNear {
@@ -1991,6 +2116,8 @@ fn add_row(
         Ok(RowNear {
             duplicate: None,
             advice,
+            closed: closed_advice,
+            closed_skipped,
         }) => {
             for row in &advice {
                 warnings.push(format!(
@@ -1999,13 +2126,17 @@ fn add_row(
                 ));
             }
             advised = advice;
+            closed = closed_advice;
+            if let Some(why) = closed_skipped {
+                warnings.push(format!("closed-check-skipped: {why}"));
+            }
         }
         Err(why) => {
             warnings.push(format!("dup-check-skipped: {why}"));
             search_unavailable = Some(why);
         }
     }
-    let related = related_rows(root, &created.id, &created.content, &advised);
+    let related = related_rows(root, &created.id, &created.content, &advised, &closed);
     // The row's file is never written into the tree: it waits as a pending file until the next `fgos backlog checkpoint` renders and lands it.
     let mut answer = (env.record)(
         root,
@@ -2035,13 +2166,15 @@ const RELATED_NOTE: &str = "backlog add writes no edge: link the rows that matte
 /// At most this many related rows are answered.
 const RELATED_MAX: usize = 3;
 
-/// The open rows a new row is related to, each with a one-line reason: the rows its text names (a directed phrase
-/// gives its words), then the near search's advice by rank. Deterministic reasons come first; a row listed once.
+/// The rows a new row is related to, each with a one-line reason: the open rows its text names (a directed phrase
+/// gives its words), then the near search's advice by rank (at most [`RELATED_MAX`]), then the closed rows and done
+/// plans the closed search advises. Deterministic reasons come first; a row listed once.
 fn related_rows(
     root: &Path,
     id: &str,
     text: &str,
     advised: &[AdvisedRow],
+    closed: &[AdvisedClosed],
 ) -> Vec<serde_json::Value> {
     let open = open_rows(root, id).unwrap_or_default();
     let title_of = |row: &RowFile| {
@@ -2064,6 +2197,13 @@ fn related_rows(
             picked.push((row_id, reason));
         }
     }
+    let closed = closed.iter().map(|row| {
+        json!({
+            "id": row.id,
+            "title": row.title,
+            "reason": format!("closed, meaning score {:.3}: already done, or the same cause", row.score),
+        })
+    });
     picked
         .into_iter()
         .map(|(row_id, reason)| {
@@ -2074,6 +2214,7 @@ fn related_rows(
                 .unwrap_or_default();
             json!({ "id": row_id, "title": title, "reason": reason })
         })
+        .chain(closed)
         .collect()
 }
 

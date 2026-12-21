@@ -446,6 +446,7 @@ fn a_row_that_restates_an_open_row_is_refused_naming_it_and_leaves_no_file() {
     let answer = RowNear {
         duplicate: Some((near_id.clone(), near_path.clone())),
         advice: Vec::new(),
+        ..RowNear::default()
     };
     let scene = scene.with_near(Arc::new(move |root, id, path, text| {
         assert!(
@@ -631,6 +632,7 @@ fn a_row_with_advised_near_rows_is_created_and_answers_their_warnings_in_order()
                     score: 0.915,
                 },
             ],
+            ..RowNear::default()
         })
     }));
     let answer = scene
@@ -667,6 +669,7 @@ fn add_answers_at_most_three_related_rows_with_reasons_and_writes_no_edge() {
         Ok(RowNear {
             duplicate: None,
             advice: advised.clone(),
+            ..RowNear::default()
         })
     });
     let mut input = row("A third row");
@@ -729,6 +732,93 @@ fn the_real_search_reaches_advice_for_an_open_row_in_the_advice_band() {
     assert!((0.91..0.956).contains(&score), "{warning}");
     assert_eq!(scene.events().len(), 2);
     assert_eq!(scene.pending().len(), 2);
+}
+
+/// A plan directory under `plans/` holding `plan.md` with `status` and `body`.
+fn write_plan(project: &Path, dir: &str, status: &str, body: &str) {
+    let plan_dir = project.join("plans").join(dir);
+    fs::create_dir_all(&plan_dir).unwrap();
+    fs::write(
+        plan_dir.join("plan.md"),
+        format!("---\ncontract: plan-v1\nstatus: {status}\n---\n{body}\n"),
+    )
+    .unwrap();
+}
+
+#[test]
+fn the_closed_corpus_is_the_archived_rows_and_the_done_plans_of_the_tree() {
+    let scene = Scene::new("closed-corpus");
+    let open = scene.add(&row("Stays open"), "shaper").unwrap();
+    let archive = scene.project.join("plans/backlog-archive");
+    fs::create_dir_all(&archive).unwrap();
+    fs::write(
+        archive.join("p-closedrowa-gets-closed.md"),
+        "---\nid: p-closedrowa\ntitle: \"Gets closed\"\nstatus: done\npriority: P2\narea: supervision\ncreated: 2026-11-01\n---\n\n# Why\n\nOld.\n\n# Done when\n\nOld.\n\n# Notes\n\nOld.\n",
+    )
+    .unwrap();
+    write_plan(
+        &scene.project,
+        "260101-0000-finished",
+        "done",
+        "Finished work.",
+    );
+    write_plan(
+        &scene.project,
+        "260101-0001-running",
+        "ready",
+        "Running work.",
+    );
+    let mut found: Vec<(String, String)> = portfolio::closed_rows(&scene.project)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.file.path, c.title))
+        .collect();
+    found.sort();
+    assert_eq!(
+        found,
+        vec![
+            (
+                "done/260101-0000-finished.md".to_owned(),
+                "260101-0000-finished".to_owned()
+            ),
+            ("done/p-closedrowa.md".to_owned(), "Gets closed".to_owned()),
+        ],
+        "open row {} and the running plan are not closed",
+        open["id"]
+    );
+}
+
+#[test]
+fn a_row_that_repeats_a_closed_row_gets_it_as_related_advice_and_is_never_refused() {
+    let mut scene = Scene::new("closed-advice");
+    scene.env.near = portfolio::model_search(RowSearch {
+        model_dir: scene.project.parent().unwrap().join("models"),
+        embedder: EmbedderChoice::Fake,
+    });
+    let input = row("Open a row without mail");
+    // The same row, closed and archived by an earlier checkpoint: its whole file is in the tree.
+    let text = format!(
+        "---\nid: p-closedrowb\ntitle: \"{}\"\nstatus: done\npriority: P2\narea: supervision\ncreated: 2026-11-01\n---\n\n# Why\n\n{}\n\n# Done when\n\n{}\n\n# Notes\n\n{}\n",
+        input["title"].as_str().unwrap(),
+        input["why"].as_str().unwrap(),
+        input["doneWhen"].as_str().unwrap(),
+        input["notes"].as_str().unwrap()
+    );
+    let archive = scene.project.join("plans/backlog-archive");
+    fs::create_dir_all(&archive).unwrap();
+    fs::write(archive.join("p-closedrowb-open-a-row.md"), text).unwrap();
+    let answer = scene.add(&input, "shaper").unwrap();
+    assert_eq!(answer["pending"], json!(true), "{answer}");
+    let related = answer["related"].as_array().unwrap();
+    assert_eq!(related.len(), 1, "{answer}");
+    assert_eq!(related[0]["id"], "p-closedrowb");
+    assert!(
+        related[0]["reason"]
+            .as_str()
+            .unwrap()
+            .starts_with("closed, meaning score "),
+        "{answer}"
+    );
 }
 
 #[test]

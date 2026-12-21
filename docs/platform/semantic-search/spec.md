@@ -110,8 +110,9 @@ one index. It was added because a labelled sample of 60 open rows had 19 rows wi
 cause among the top three, 6 of them already done outright, at a noise lower than the advice of `rows`
 (section 12). Its `threshold` is the floor from which the store offers a hit as advice (at most three, best first); it
 refuses nothing. The caller hands the files in under `done/` (closed rows as they read when they were last filed, plan
-files as they read today); where a running door gets the text of a closed row is that door's own question, because the
-event record keeps a closed row's title, not its prose.
+files as they read today). The backlog write door reads them from the tree: the archived rows
+(`plans/backlog-archive/`, where a checkpoint leaves a closed row's whole file) and the plans whose front matter says
+`status: done`; the event record keeps only a closed row's title, so it is never the source of text.
 
 **Space `authority`.** It was added on a positive recall measure (section 13). Three things set it apart:
 
@@ -376,6 +377,10 @@ Later directions:
   is advice only, a mirror of its own, read through the store of agent-context-engine. Source:
   [measure-candidates.md](../../../plans/261220-1731-backlog-meaning-graph/reports/measure-candidates.md) and
   [measure-wide-space.md](../../../plans/261220-1731-backlog-meaning-graph/reports/measure-wide-space.md).
+- **2026-12-21: the backlog write door reads `rows-closed` from the tree.** `fgos backlog add` offers up to three
+  closed rows or done plans from the floor up in its `related` answer, never a refusal. The text comes from
+  `plans/backlog-archive/` and the done `plan.md` files, not from the event record (title only) nor from git history
+  (the measure's source, slower and not needed: the archive holds the same files). Source: row p-avf5zciyua.
 
 ## 14. Related files
 
