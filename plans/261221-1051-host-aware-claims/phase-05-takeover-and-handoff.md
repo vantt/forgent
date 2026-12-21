@@ -23,15 +23,20 @@ The phase row's footprint in `plan.md`.
    allowed only when the holder machine's presence is stale past T or retired, and the item is not pinned; epoch+1;
    CAS on the ref tip read, so two takers race and one wins). Refusals: `holder-fresh`, `item-pinned`,
    `claim-not-held`.
-3. Watcher tick on every machine: publish this machine's presence (at most once per `max(tick, T/6)`), read all
-   presences, then for each claim held by a stale or retired machine: unpinned → take over through the door and
+3. Publish this machine's presence from both existing timers' verbs, the watcher tick and `mailbox sync`
+   (`apps/fgos/src/wiring/mailbox_sync.rs`), at most once per `max(interval, T/6)`; `watcher.enabled` defaults to
+   `false`, so the watcher alone would leave machines silent. A warn-only doctor row (registry
+   `packages/distribution/contracts/doctor-registry.v1.json`, judged in `apps/fgos/src/wiring/doctor/identity.rs`)
+   names a machine that holds claims and runs neither timer.
+4. In the watcher tick, read all presences, then for each claim held by a stale or retired machine: unpinned → take over through the door and
    raise one owner-facing coordination event `claim-taken-over` (one line: item, old host, new host, reason);
-   pinned → raise `pinned-host-silent` for the owner once per episode and take nothing.
-4. Assignment honours the hint: when this machine takes over or admits, a hinted item goes to its preferred machine
+   pinned → raise `pinned-host-silent` for the owner once per episode and take nothing. A holder whose presence
+   is `unknown` (never published) is never taken over; raise `holder-presence-unknown` for the owner once.
+5. Assignment honours the hint: when this machine takes over or admits, a hinted item goes to its preferred machine
    if that machine is fresh (the takeover is left to it).
-5. Register the new coordination kinds in `COORDINATION_KINDS` and the event-streams contract.
-6. Tests: takeover after T on the observer clock, none before T, none for a fresh holder, none for a pinned item
-   (event raised instead), handoff by the holder only, retire makes takeover immediate, race of two takers.
+6. Register the new coordination kinds in `COORDINATION_KINDS` and the event-streams contract.
+7. Tests: takeover after T on the observer clock, none before T, none for a fresh holder, none for a pinned item
+   (event raised instead), none for an `unknown` holder, handoff by the holder only, retire makes takeover immediate, race of two takers.
 
 ## Verify
 

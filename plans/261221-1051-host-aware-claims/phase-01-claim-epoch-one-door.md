@@ -25,7 +25,10 @@ The phase row's footprint in `plan.md`.
    `{holder, host, handle, epoch, base, at, nonce, sig}` where `sig` is `fgos_identity::signing::sign` over the
    canonical JSON without `sig`. `create` writes epoch 1; `advance` keeps the epoch (same machine); a missing
    epoch reads as 0 and a missing `sig` as unsigned legacy (read, advance and release still work). Reading a ref
-   whose `sig` does not verify against the pinned key of `host` refuses `claim-signature-invalid`.
+   whose `sig` does not verify (`fgos_identity::signing::verify`), or whose signature's `machine_id` is not the
+   ref's `host`, refuses `claim-signature-invalid`. Carry `epoch` in `ArtifactClaimSet` (`model/event.rs`, the
+   events contract) and in the folded claim of the view (`model/view.rs`), so land and the fold can read the epoch
+   this machine took.
 2. The handle is the calling session's Identity handle (`fgos identity session`), resolved by the door, never passed
    by the caller.
 3. One refusal builder: keep `refuse_held` + `refusal_text` in `backlog_door.rs` as the only place that formats

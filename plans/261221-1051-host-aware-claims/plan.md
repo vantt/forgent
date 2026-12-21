@@ -27,6 +27,11 @@ footprint:
   - packages/land/rust/tests/land.rs
   - apps/fgos/src/wiring/presence.rs
   - apps/fgos/src/wiring/mod.rs
+  - apps/fgos/src/wiring/mailbox_sync.rs
+  - packages/git/rust/src/publication.rs
+  - packages/git/rust/tests/**
+  - packages/distribution/contracts/doctor-registry.v1.json
+  - apps/fgos/src/wiring/doctor/identity.rs
   - apps/fgos/src/cli_projector.rs
   - packages/identity/rust/src/presence.rs
   - packages/identity/rust/src/machine.rs
@@ -93,6 +98,15 @@ Facts checked on main at `bea83f099c` before writing (each phase file repeats th
   `supervisor::successor` turns every `question-answered` into a successor whatever the asker's machine.
 - **OS timers** (`packages/distribution/rust/src/timer.rs`): `mailbox-sync`, `account-probe`, `watcher-tick`
   (`fgos watcher tick --dir <project>`). No presence ref exists.
+- **Presence cannot ride the watcher alone**: `watcher.enabled` defaults to `false`
+  (`core/config-standard/watcher.yaml:6`) and this project's committed `.fgos/config.yaml` does not turn it on, while
+  `mailbox.crossMachine.enabled` is `true` there. A machine with neither timer publishes nothing.
+- **The git publication port allows only listed ref namespaces**: `packages/git/rust/src/publication.rs` (own refs
+  `refs/fgos/events/`, `local-events/`, `branch-events/`, `mail-bodies/`, `claims/`; fetch refspecs for events,
+  claims and mail bodies only). `refs/fgos/presence/` must be added there.
+- **Writers carry their machine**: `Writer.machine` in `packages/work-item/rust/src/model/event.rs`, so the fold can
+  tell who wrote an old-epoch event. The question asker (`supervisor::Asker`) has no machine field; the store
+  adapter `StoreAskers` (`apps/fgos/src/wiring/supervision.rs`) must read it from the question's asker record.
 - **Identity signing exists**: `fgos_identity::signing::sign`/`verify` over the machine's ed25519 key; pins in
   `packages/identity/rust/src/pins.rs`.
 
@@ -129,12 +143,14 @@ machine's supervisor handles and waits only for its own.
    machine is not the current holder, the fact is not applied and the event is listed as a review entry in
    `fgos backlog show <id>`. Owning test: offline write, takeover, return and fold, in
    `packages/work-item/rust/tests/` (phase 03).
-4. [core] Every machine updates `refs/fgos/presence/<machine-id>` on origin from the existing `watcher-tick` timer
-   (no new timer); a presence is stale when its value has not changed for T measured on the observer's own clock
+4. [core] Every machine updates `refs/fgos/presence/<machine-id>` on origin from whichever existing timer it runs,
+   `mailbox-sync` or `watcher-tick` (no new timer); a machine whose presence ref never existed is `unknown`, never
+   `stale`; doctor warns on a machine that holds claims and runs neither timer; a presence is stale when its value has not changed for T measured on the observer's own clock
    since the observer first saw that value. Owning test with the two machines' clocks skewed by hours, in
    `packages/identity/rust/tests/` (phases 02, 05).
 5. [core] The supervisor of a live machine takes over an unpinned claim whose holder's presence is stale past T
-   (`supervisor.claimTakeoverAfterSec`, default 1800), bumping the epoch, recording the reason and raising one
+   (`supervisor.claimTakeoverAfterSec`, default 1800) — never one whose holder is `unknown`, which raises an owner
+   event instead — bumping the epoch, recording the reason and raising one
    owner-facing line; `fgos backlog claim <ref> --handoff --to <machine>` hands a claim over deliberately;
    `fgos identity machine retire <id>` makes the retired machine's claims takeable at once. Owning tests in
    `packages/supervision/rust/tests/watcher.rs` and `apps/fgos/tests/backlog_door.rs` (phase 05).
@@ -179,6 +195,8 @@ machine's supervisor handles and waits only for its own.
 | Land refuses `claim-lost` | land | inside the land wiring's running-plan read; reuses `ClaimRef::read_holder` |
 | Item events carry the claim epoch; old-epoch events held out of the fold as review entries | work-item/work-item-events.v1 | optional envelope field; no new event kind |
 | Presence ref per machine, staleness by observer clock | identity | new module `presence.rs` in the identity crate; ref publish through the git ports from `apps/fgos/src/wiring/presence.rs`, the `GitClaims` pattern |
+| Presence ref namespace on origin | git | `refs/fgos/presence/` added to the publication allow-list and fetch refspecs in `packages/git/rust/src/publication.rs` |
+| Doctor row: claims held with no presence timer | identity | one warn-only row in `packages/distribution/contracts/doctor-registry.v1.json`, judged by the identity doctor step |
 | `identity machine retire <id>` | identity/identity.write.v1 | one more write verb of the identity door |
 | Pin and hint facts, `--host`/`--prefer-host` on `backlog set` | work-item/backlog-door.v1 | survivor: plan `host` becomes a fact rendered into the frontmatter; retired: the hand-written frontmatter `host` as the source |
 | Takeover after T, `claim --handoff` | supervision | takeover decided in the watcher tick, written through the work-item claim door |
@@ -189,11 +207,11 @@ machine's supervisor handles and waits only for its own.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 01 | [Claim with epoch, one door](phase-01-claim-epoch-one-door.md) | - | packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model/artifact.rs, packages/work-item/rust/src/model/refusal.rs, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/contracts/work-item-refusals.v1.json, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/src/wiring/head_session/vectors.rs, apps/fgos/tests/head_session.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/standing_order_source.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/fast_lane.rs | 1 | draft |
-| 02 | [Machine presence and retire](phase-02-presence-and-retire.md) | - | packages/identity/rust/src/presence.rs, packages/identity/rust/src/machine.rs, packages/identity/rust/src/lib.rs, packages/identity/rust/src/provider.rs, packages/identity/rust/tests/presence.rs, packages/identity/contracts/identity.read.v1.json, packages/identity/contracts/identity.write.v1.json, apps/fgos/src/wiring/presence.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/cli_projector.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/rust/src/catalog.rs | 1 | draft |
+| 01 | [Claim with epoch, one door](phase-01-claim-epoch-one-door.md) | - | packages/work-item/rust/src/lib.rs, packages/work-item/rust/src/model/artifact.rs, packages/work-item/rust/src/model/event.rs, packages/work-item/rust/src/model/view.rs, packages/work-item/contracts/work-item-events.v1.json, packages/work-item/rust/tests/claim_epoch.rs, packages/work-item/rust/src/model/refusal.rs, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/contracts/work-item-refusals.v1.json, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/src/wiring/head_session/vectors.rs, apps/fgos/tests/head_session.rs, apps/fgos/src/wiring/supervision.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/standing_order_source.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/fast_lane.rs | 1 | draft |
+| 02 | [Machine presence and retire](phase-02-presence-and-retire.md) | - | packages/identity/rust/src/presence.rs, packages/identity/rust/src/machine.rs, packages/identity/rust/src/lib.rs, packages/identity/rust/src/provider.rs, packages/identity/rust/tests/presence.rs, packages/identity/contracts/identity.read.v1.json, packages/identity/contracts/identity.write.v1.json, apps/fgos/src/wiring/presence.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/cli_projector.rs, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/rust/src/catalog.rs, packages/git/rust/src/publication.rs, packages/git/rust/tests/publication.rs | 1 | draft |
 | 03 | [Two-level fencing](phase-03-fencing.md) | 01 | packages/work-item/rust/src/model/event.rs, packages/work-item/rust/src/model/view.rs, packages/work-item/rust/tests/fold_epoch.rs, packages/work-item/contracts/work-item-events.v1.json, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs | 2 | draft |
 | 04 | [Pin and hint through the work-item door](phase-04-pin-and-hint.md) | 03 | packages/work-item/rust/src/model/item.rs, packages/work-item/rust/src/model/artifact.rs, packages/work-item/rust/src/model/event.rs, packages/work-item/rust/src/model/view.rs, packages/work-item/rust/tests/pin_hint.rs, packages/work-item/contracts/backlog-door.v1.json, packages/work-item/contracts/work-item-events.v1.json, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/tests/backlog_door.rs, packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/wake.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/wake.rs | 3 | draft |
-| 05 | [Takeover, handoff and presence on the tick](phase-05-takeover-and-handoff.md) | 02, 04 | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs, packages/work-item/contracts/backlog-door.v1.json, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/presence.rs, packages/supervision/contracts/event-streams.v1.json, packages/supervision/rust/src/queue.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml | 4 | draft |
+| 05 | [Takeover, handoff and presence on the tick](phase-05-takeover-and-handoff.md) | 02, 04 | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_door.rs, packages/work-item/contracts/backlog-door.v1.json, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/presence.rs, packages/supervision/contracts/event-streams.v1.json, packages/supervision/rust/src/queue.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, apps/fgos/src/wiring/mailbox_sync.rs, packages/distribution/contracts/doctor-registry.v1.json, apps/fgos/src/wiring/doctor/identity.rs | 4 | draft |
 | 06 | [Owner machine on coordination events](phase-06-event-owner-machine.md) | 05 | packages/supervision/rust/src/queue.rs, packages/supervision/rust/src/supervisor.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/queue.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/contracts/event-streams.v1.json, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs | 5 | draft |
 | 07 | [Specs and changelog](phase-07-specs-and-changelog.md) | 06 | docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, docs/platform/identity/spec.md, docs/platform/questions/spec.md, docs/platform/land/spec.md, core/skills/_shared/plan-contract.md, .agents/skills/**, plugins/fgOS/skills/**, .claude/skills/**, changelog.d/** | 6 | draft |
 | 08 | [Integration and closing gate](phase-08-integration.md) | 07 | plans/261221-1051-host-aware-claims/reports/** | 7 | draft |
@@ -201,6 +219,26 @@ machine's supervisor handles and waits only for its own.
 Phases 01 and 02 run in parallel (disjoint footprints: work-item and its callers vs. identity). The rest is serial,
 because `apps/fgos/src/wiring/backlog_door.rs` and the work-item model are one hot file set that phases 01, 03, 04 and
 05 each change, and the discussion orders T2 and T4 after T1 and T5 after T4 (§7).
+
+## Validation
+
+2026-12-21, `fgos-coding-validating` in the planner session, first pass **NOT READY - RETURN TO PLANNING**, fixed in
+the same session; second pass below. Impact analysis: `fgos dispatch decide --for impact-analysis` answers
+`in-process`, not stale, so each phase runs `impact` on every symbol it edits before editing.
+
+| Assumption | Proof required | Evidence | Result |
+|---|---|---|---|
+| Phase 01 can put the epoch on the claim events | the claim event type is in its footprint | `ArtifactClaimSet` lives in `packages/work-item/rust/src/model/event.rs`; first pass lacked it | fixed: `event.rs`, `view.rs`, `work-item-events.v1.json` added to phase 01 |
+| A machine can push `refs/fgos/presence/*` | the git port allows the namespace | `packages/git/rust/src/publication.rs:31-35` lists only events, local-events, branch-events, mail-bodies, claims | fixed: phase 02 adds the namespace and its fetch refspec |
+| Every claim-holding machine publishes presence | a timer that every such machine runs | `core/config-standard/watcher.yaml:6` `enabled: false`; project config leaves it off; `mailbox.crossMachine.enabled: true` | fixed: publish from `mailbox-sync` or `watcher-tick`, never-seen is `unknown`, doctor warns (criterion 4) |
+| A signed claim cannot be forged for another host | signature bound to the claim's host | `fgos_identity::signing::Signature` carries its own `machine_id` and key, pinned on first sight (`signing.rs` `verify`) | fixed: phase 01 also requires `signature.machine_id == host` |
+| The fold can tell an old-epoch writer's machine | writer machine on every event | `Writer.machine` (`model/event.rs`) | pass |
+| Successor can filter by asker machine | asker machine readable | `supervisor::Asker` has only `role`, `persona` (`supervisor.rs:216`) | pass with step: phase 06 reads it in `StoreAskers` (`supervision.rs:1896`), in its footprint |
+| Lead runs the host steps | permission rows | `packages/session-host/contracts/head-permissions.v1.json:56,61` lead allows `land`, `release check` | pass |
+| Scope stays inside the decisions | no feature beyond D1-D5, V20, V21 | first pass added `supervisor queue --all-machines` | fixed: removed (RUL104); refusing to close another machine's event stays, it enforces P5 |
+
+Verdict after fixes: **READY**. No split children (one plan, phases only); this plan has no claimed work item, so
+the item gate (`fgos gate check`) does not apply.
 
 ## Unattended run
 
@@ -237,6 +275,8 @@ None.
 - **False takeover** (S2 reboot, S5 lost peer). T defaults to 30 minutes, longer than a reboot; presence is
   origin-based, so a lost peer link never looks stale (D2, D3). A false takeover costs duplicate work only, because
   land is fenced (criterion 2).
+- **A machine that runs no timer** would look stale and lose its claims. Presence is published from either existing
+  timer, a never-seen presence is `unknown` and is never taken over automatically, and doctor warns (criterion 4).
 - **Clock skew** (S9). Staleness is measured on the observer's clock only (criterion 4 test).
 - **Presence push cost.** One ref push per machine per watcher tick; if the tick interval is short, the phase 05
   wiring publishes at most once per `max(tick, T/6)`; measured in phase 08's report.

@@ -22,11 +22,11 @@ The phase row's footprint in `plan.md`.
    (`refs/fgos/events/<machine-id>`) carried it.
 2. Effective owner at read: when the event's ref has a claim, the claim's current host wins, so a takeover moves the
    event with it; otherwise `ownerMachine`.
-3. `supervisor queue` lists this machine's events by default (`--all-machines` shows every machine's, read only);
-   `supervisor done` counts only this machine's unhandled events; `handled` refuses closing another machine's event
+3. `supervisor queue` lists this machine's events; `supervisor done` counts only this machine's unhandled events; `handled` refuses closing another machine's event
    (`event-other-machine`).
-4. `successor()` and the `question-answered` handling return none for a question whose asker's machine is another
-   machine (questions spec lines on the asker filter).
+4. `supervisor::Asker` gains `machine`, filled by `StoreAskers` (`apps/fgos/src/wiring/supervision.rs`) from the
+   question's asker record; `successor()` and the `question-answered` handling return none for a question whose
+   asker's machine is another machine (questions spec lines on the asker filter).
 5. Tests: two machines' events in one queue, each supervisor sees and waits only for its own; a takeover moves a
    plan's events; an answered question of another machine's asker produces no successor here.
 
