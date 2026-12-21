@@ -2,7 +2,8 @@
 id: ds-czb3fvckeo
 title: "Host-aware claims"
 status: open
-source: []
+source:
+  - p-4eaehl47am
 created: 2026-12-21
 ---
 
@@ -10,10 +11,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-21). Owner chọn A cho V19 (chặn hai mức). Đã chốt D1-D4; V19 ghi tạm (một vòng). §6 đã dựng đầy đủ,
-§7 có 5 hạng mục T1-T5. Đang chờ owner duyệt §6/§7 và đánh dấu `[core]`/`[debt-ok]` cho tiêu chí nghiệm thu (đề xuất
-sẵn ở khối bàn giao dưới §6); duyệt xong thì chốt và giao planner. Ngoài phạm vi: tín hiệu nhanh qua connector chờ
-fgosd (ds-64l3h22msc).
+Vòng 8 (2026-12-21). Owner "ok đồng ý" §6/§7 và bộ dấu `[core]`/`[debt-ok]`; D5 chốt chặn hai mức. Khi mở row, shaper
+phát hiện row nguồn có sẵn `p-4eaehl47am` (secretary tạo 2026-12-21, lúc đó chỉ là row chờ, chưa có trong
+`plans/backlog.md`); đã link nó làm source và đóng row trùng `p-o2fecug62k`. Row nguồn có thêm một yêu cầu chưa có
+trong thiết kế: **ghim item vào một máy, trước hoặc suốt vòng đời** (V20). Chưa chốt discussion; đang hỏi V20.
 
 ## 2. Mục tiêu & đề bài
 
@@ -44,6 +45,7 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V17 | Ai bấm giành khi P3(b) cũ quá T: tự động (supervisor máy còn sống, ghi lý do, báo owner) hay supervisor nhận sự kiện rồi tự quyết | owner chọn A (2026-12-21): supervisor máy còn sống tự giành, ghi lý do, báo owner một dòng; T mặc định 30 phút, chỉnh trong config; chờ vòng sau để mint | Có P2 thì giành nhầm chỉ tốn công trùng |
 | V18 | Chủ sở hữu theo authority model (`fgos coding authority locate`): claim ref → `work-item`; máy, khoá, presence → `identity`; hàng đợi sự kiện → `supervision`; chặn ở land → `land`. Không cần component mới | rõ | presence đặt ở `identity` là đề xuất của shaper |
 | V19 | Cửa nào chặn theo epoch: land và claim đi qua origin nên chặn cứng được; nhưng `backlog set/link` ghi event cục bộ, chạy được khi offline — chặn cứng thì máy offline không ghi được gì | owner chọn A (2026-12-21): land và claim chặn cứng trên origin (`claim-lost`); sự kiện item mang epoch, ghi được cả khi offline, khi gộp thì sự kiện epoch cũ không được tính mà hiện thành mục cho chủ mới xem; tạm, chờ vòng sau để mint | |
+| V20 | Ghim item vào máy (row nguồn p-4eaehl47am: "an item can be pinned to a host before or through its whole life"). Hôm nay: plan có fact `host` đọc từ frontmatter (`packages/supervision/rust/src/portfolio.rs:336`); có `host` khác máy mình thì admission giữ `held-other-machine` (`:509`), và chỉ máy đó trông/khởi lại lead (`placement`, `:528-575`). Nhưng không có cửa đặt/gỡ ghim (`backlog-door.v1.json` không có cờ host), row chưa thành plan thì không ghim được, và D4 (tự giành khi quá T) chưa nói gì về item đã ghim | **đang hỏi owner** | Tương tác trực tiếp với D4 |
 
 ### Tình huống sự cố {#failure-scenarios}
 
@@ -118,6 +120,7 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
 | D2 | Hai cách đồng thời: mỗi máy phát tín hiệu còn sống (nhanh, có thể mất — connector của fgosd theo ds-64l3h22msc D5/D10), còn việc giành lại là thao tác bền trên ref ở origin; tín hiệu là bằng chứng, không phải quyết định | 3→6 | owner vòng 3, giữ qua vòng 4-6 |
 | D3 | Hình dạng P1-P6 (§3 "Phương án xử lý"): claim ref có epoch + handle + chữ ký máy; chặn ở cửa theo epoch; tín hiệu bền là ref presence mỗi máy trên origin đi kèm timer OS sẵn có, đo cũ theo đồng hồ máy quan sát; cửa handoff, giành khi cũ quá T, retire máy; sự kiện điều phối có máy chủ; dọn lệch V6 | 5→7 | shaper vòng 5, owner "ok" và không sửa qua vòng 6-7 |
 | D4 | Khi tín hiệu bền của máy giữ cũ quá T, supervisor của máy còn sống tự giành, ghi lý do, báo owner một dòng; T mặc định 30 phút, khoá config | 6→7 | owner "A" cho V17 |
+| D5 | Chặn hai mức: land và lệnh claim kiểm epoch cứng trên origin (`claim-lost`); sự kiện item mang epoch, ghi được kể cả offline, khi gộp sự kiện epoch cũ không được tính mà hiện thành mục cho chủ mới xem | 7→8 | owner "A" cho V19, "ok đồng ý" vòng 8 |
 
 ## 5. Q&A log
 
@@ -136,6 +139,9 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
 - 2026-12-21 — Owner: "ok, vậy cách xử lý là sao". Shaper kiểm timer OS đã có (`timer.rs`) và đề xuất P1-P6; hỏi V17.
 - 2026-12-21 — Owner trả lời V17: "A". Shaper chạy `fgos coding authority locate` (V18), mint D1, D2; hỏi V19.
 - 2026-12-21 — Owner trả lời V19: "A". Shaper mint D3, D4; dựng §6, khối bàn giao nháp, §7 T1-T5; chờ owner duyệt.
+- 2026-12-21 — Owner: "ok đồng ý" (§6, §7, bộ dấu tiêu chí). Shaper mint D5. Mở row thì gặp near-duplicate
+  `p-4eaehl47am` (row nguồn có sẵn); đóng row trùng `p-o2fecug62k` (wontfix, lý do trùng), link `p-4eaehl47am --source
+  discussion:ds-czb3fvckeo`. Row nguồn có yêu cầu ghim máy chưa được thiết kế; hỏi V20 trước khi chốt.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -153,7 +159,7 @@ công trùng, không hỏng main, và việc trên máy mất mạng không bao 
 1. **Claim có epoch** (`work-item`). Ref claim mang `{holder, host, handle, epoch, base, at, nonce}`, ký bằng khoá máy
    của Identity. Epoch tăng ở mỗi lần giành hoặc chuyển chủ. Một kiểu ref cho plan, discussion và việc một-lần-mỗi-
    project. Nhả khi item về `done`/`withdrawn`. Lead-start đọc ref thay frontmatter; một nơi dựng refusal.
-2. **Chặn hai mức** (`land`, `work-item`; V19 tạm). Mức cứng: land, `claim --advance/--release/--handoff` kiểm trên
+2. **Chặn hai mức** (`land`, `work-item`; D5). Mức cứng: land, `claim --advance/--release/--handoff` kiểm trên
    origin rằng máy mình giữ đúng epoch, không thì `claim-lost`; nhánh và commit giữ nguyên, một sự kiện được raise cho
    chủ mới quyết gộp hay bỏ. Mức mềm: sự kiện item (`backlog set/link`) mang epoch, ghi được kể cả khi offline; lúc
    gộp, sự kiện epoch cũ không được tính và hiện thành mục cần chủ mới xem.
@@ -221,7 +227,7 @@ Mục tiêu: §6 thành phần 1. D-ID: D1, D3. Chủ: `work-item`. Đi trước
 Verify nháp: `fgos coding test run --base <branch point>` trên crate work-item và wiring backlog_door/start.
 
 ### T2 — Chặn hai mức {#task-fencing}
-Mục tiêu: §6 thành phần 2. D-ID: D3 (V19 tạm). Chủ: `land`, `work-item`. Cần T1.
+Mục tiêu: §6 thành phần 2. D-ID: D3, D5. Chủ: `land`, `work-item`. Cần T1.
 Verify nháp: test land `claim-lost` (S4/S11) và test gộp sự kiện epoch cũ.
 
 ### T3 — Presence ref mỗi máy {#task-presence}
