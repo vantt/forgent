@@ -50,7 +50,7 @@ Ten small rows were fixed or settled on main on 2026-12-21 by agents, without a 
 
 | New thing | Model row | Note |
 |---|---|---|
-| none | none | records work already on main |
+| records of work already on main | `work-item` | modifies existing rows only, adds nothing |
 
 ## Phases
 
