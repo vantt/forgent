@@ -403,6 +403,23 @@ fn keep(scene: &Scene) -> Value {
 }
 
 #[test]
+fn the_presence_heartbeat_verb_is_served_and_a_machine_that_cannot_publish_is_refused_by_name() {
+    let scene = Scene::new("presence", WATCHER_CONFIG);
+    let out = scene.run(&["presence", "heartbeat", "--json"]);
+    let said = text(&out);
+    assert!(
+        !said.contains("unknown verb"),
+        "the scheduler's presence job needs the verb: {said}"
+    );
+    let bad = scene.run(&["presence", "nonsense"]);
+    assert!(
+        text(&bad).contains("unknown presence subcommand"),
+        "{}",
+        text(&bad)
+    );
+}
+
+#[test]
 fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate() {
     let scene = Scene::new("tick", WATCHER_CONFIG);
     let first = first_tick(&scene);

@@ -46,6 +46,8 @@ pub const SLOTS_OPERATION_ID: &str = "slots.read";
 pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
 /// The sub-commands `fgos keeper` serves.
 pub const KEEPER_SUBCOMMANDS: &[&str] = &["run", "digest"];
+/// The sub-commands `fgos presence` serves.
+pub const PRESENCE_SUBCOMMANDS: &[&str] = &["heartbeat"];
 /// The sub-commands `fgos supervisor` serves.
 pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "wake",
@@ -125,6 +127,8 @@ pub enum Verb {
     Keep,
     /// `keeper digest`: the daily mailbox message listing the report-only cleanup findings.
     Digest,
+    /// `presence heartbeat`: this machine's presence on origin, published when due (the scheduler's `presence` job).
+    Heartbeat,
     Wake,
     Plans,
     Queue,
@@ -198,7 +202,7 @@ impl SupervisionRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
-            Verb::Tick | Verb::Keep | Verb::Digest => TICK_OPERATION_ID,
+            Verb::Tick | Verb::Keep | Verb::Digest | Verb::Heartbeat => TICK_OPERATION_ID,
             Verb::Wake
             | Verb::Handled { .. }
             | Verb::Raise(_)
@@ -291,6 +295,16 @@ pub fn project_request(
                     "unknown keeper subcommand {}. Available: {}",
                     other.unwrap_or(""),
                     KEEPER_SUBCOMMANDS.join(", ")
+                )))
+            }
+        },
+        "presence" => match call.sub_word() {
+            Some("heartbeat") => Verb::Heartbeat,
+            other => {
+                return Err(validation(format!(
+                    "unknown presence subcommand {}. Available: {}",
+                    other.unwrap_or(""),
+                    PRESENCE_SUBCOMMANDS.join(", ")
                 )))
             }
         },
@@ -7140,6 +7154,18 @@ pub fn answer(
             Ok(done(
                 json!({ "sent": sent }),
                 format!("keeper digest: {sent} finding(s) sent"),
+            ))
+        }
+        Verb::Heartbeat => {
+            let published =
+                super::presence::heartbeat_if_due(root, &fgos_holder_lock::state_root().0, 0)
+                    .map_err(|r| refused(r.reason, r.detail))?;
+            Ok(done(
+                json!({ "published": published }),
+                format!(
+                    "presence heartbeat: {}",
+                    if published { "published" } else { "not due" }
+                ),
             ))
         }
         Verb::Keep => {

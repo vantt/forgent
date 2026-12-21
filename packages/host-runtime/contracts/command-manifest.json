@@ -2289,6 +2289,51 @@
       "deprecated": null
     },
     {
+      "name": "presence",
+      "invoke": "fgos presence <heartbeat>",
+      "description": "This machine's presence on origin (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. Native Rust host command.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Sub-verb (positional); its own flags are under subcommands.heartbeat.parameters.",
+            "enum": [
+              "heartbeat"
+            ]
+          }
+        },
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
+      },
+      "examples": [
+        "fgos presence heartbeat",
+        "fgos presence heartbeat --json"
+      ],
+      "subcommands": {
+        "heartbeat": {
+          "description": "Publish this machine's presence heartbeat when due and print whether it published.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos presence heartbeat",
+            "fgos presence heartbeat --json"
+          ]
+        }
+      },
+      "touchesState": true,
+      "externalEffect": true,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
       "name": "scheduler",
       "invoke": "fgos scheduler <pulse|jobs>",
       "description": "The project scheduler (docs/platform/scheduler): `pulse` reads the clock once, starts each due recurring job of the job table in its own detached process under the job's own lock, records a job whose previous run still holds its lock as skipped, and raises one `due` event for each one-off entry that fell due; it runs no job's work itself. `jobs` lists every job with its switch, interval, last run and next due instant and changes nothing. Native Rust host command.",

@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that knows what is due when: a job table pulsed by one clock, and one-off entries that raise an event when they fall due
 Design status: Accepted (settled discussion ds-5o4n4rmclt)
-Implementation: Live. The core crate, the verbs fgos `scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs, the one OS unit and the due sources landed with plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary. The `presence` job is the one row whose verb (fgos `presence heartbeat`) is not delivered yet (row p-yp2g5xvejt).
+Implementation: Live. The core crate, the verbs fgos `scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs, the one OS unit and the due sources landed with plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary. The `presence` job runs fgos `presence heartbeat` (row p-yp2g5xvejt), the one publisher of machine presence.
 Canonical: Yes
 Owner: Scheduler component
 Source: packages/scheduler/rust (crate fgos-scheduler)
@@ -88,8 +88,8 @@ built-in row is refused by name. No project row is shipped. A switch key that is
 key that reads 0 turns the job off.
 
 The `argv` of `detect` (`fgos watcher tick`), `keep` (fgos `keeper run`) and `cleanup-digest` (fgos `keeper digest`) name
-verbs that exist. `presence` names fgos `presence heartbeat`, which does not exist yet: until row p-yp2g5xvejt adds it the
-row's job fails to start, reported by the pulse, and presence is still published by `mailbox_sync.rs`. `keep` runs at the
+verbs that exist, and so does `presence` (fgos `presence heartbeat`, row p-yp2g5xvejt): it is the one publisher of
+machine presence, so a machine with no cross-machine mailbox still shows alive; `mailbox_sync.rs` no longer publishes it. `keep` runs at the
 `detect` cadence (`watcher.activeIntervalSec`, switch `watcher.enabled`), and `cleanup-digest` once a day.
 
 ### How a project adds a row

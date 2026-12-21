@@ -1761,6 +1761,24 @@
     "store": "open",
     "mutates_store": true
   },
+  "presence": {
+    "selector": "presence",
+    "operation_id": "watcher.tick",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "heartbeat": [
+        "dir",
+        "json",
+        "help"
+      ]
+    },
+    "store": "open",
+    "mutates_store": true
+  },
   "scheduler": {
     "selector": "scheduler",
     "operation_id": "scheduler.run",
