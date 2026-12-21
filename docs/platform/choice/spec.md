@@ -42,7 +42,7 @@ nothing about what the pick is used for.
 | Verbs, config keys, doctor row | section 8 |
 
 Out of scope: the `judge-ambiguity` pre-screen, a workflow-choice kind and a Jev adapter (later topics); a live
-session as an adapter behind the port (it stays on the caller's side, ODC-D3); judgments that need investigation or
+session as an adapter behind the port (it stays on the caller's side, settled in the shaping discussion: an unsure or failed call keeps the caller's behaviour); judgments that need investigation or
 design (R7); any change to the secrets resolver order or a secrets command.
 
 ## 2. Request, answer and the one rule of failure
@@ -64,7 +64,7 @@ Each question answers one of:
   `kind-disabled`, `kind-unknown`. `malformed` also covers a question whose options are missing or out of range.
 
 Every failure is a `NoDecision`, never an error: a caller keeps today's behaviour on `Unsure` and `NoDecision`
-(ODC-D3). The only error `choose` returns is a decision log that cannot be written (no answer without its record).
+(an unsure or failed call keeps the caller's behaviour). The only error `choose` returns is a decision log that cannot be written (no answer without its record).
 
 ## 3. Validation and the threshold
 
@@ -86,7 +86,7 @@ Clef adapter is `fgos-choice-clef`: the core crate depends on no infrastructure.
 
 ## 5. Kinds
 
-A kind is data (ODC-D6): `instructions`, `threshold` (default 0.6) and `enabled`. Shared kinds `domain` and `intent`
+A kind is data (kinds are data, option builders are code): `instructions`, `threshold` (default 0.6) and `enabled`. Shared kinds `domain` and `intent`
 live in `core/choice/kinds.yaml`; a domain's own kind goes under `choiceKinds:` in `domains/<domain>/registry.yaml`.
 A kind name is declared once: a domain kind named like another is refused and named. The caller passes the options
 (read fresh per call); a kind may also have one shared builder function in `packages/choice/rust/src/kinds.rs`, used when the question
@@ -161,7 +161,7 @@ the host):
 - The secretary persona holds `choose` and `choose settle` as allowed rows of
   `packages/session-host/contracts/head-permissions.v1.json`. Other personas have no row and are asked.
 - `session start` of a head whose item names no domain asks `domain` of the item's title and text, and sets the
-  domain fact only on a `chose` answer; any other answer leaves the item as it was (ODC-D3).
+  domain fact only on a `chose` answer; any other answer leaves the item as it was (an unsure or failed call keeps the caller's behaviour).
 
 **Config keys.** `choice.clef.model`, `choice.clef.timeoutMs`, `choice.clef.baseUrl` (section 7); no other.
 
@@ -172,15 +172,15 @@ the host):
 
 Settled in `plans/discussions/ds-hdz2aqwonh-one-decision-component/DISCUSSION.md` and recorded here:
 
-- **ODC-D1** One verb, `choose`, for fixed-option judgments; a new Rust component.
-- **ODC-D2** A hexagonal core with a `ChoiceModel` port; the adapter is selected by config through `bind()`; one
+- **One verb.** One verb, `choose`, for fixed-option judgments; a new Rust component.
+- **Hexagonal core.** A hexagonal core with a `ChoiceModel` port; the adapter is selected by config through `bind()`; one
   append-only record per call in the Event Store.
-- **ODC-D3** Every unsure or failed call keeps the caller's present behaviour; the live session is not an adapter.
-- **ODC-D4** The first adapter is Clef on Workers AI, `clef-flash`.
-- **ODC-D5** The first two callers are `fgos-clarifying` (`domain` and `intent`) and the head start for an item with
+- **Unsure keeps behaviour.** Every unsure or failed call keeps the caller's present behaviour; the live session is not an adapter.
+- **First adapter.** The first adapter is Clef on Workers AI, `clef-flash`.
+- **First callers.** The first two callers are `fgos-clarifying` (`domain` and `intent`) and the head start for an item with
   no domain.
-- **ODC-D6** Kinds are data: shared kinds in core, a domain's kinds in its registry.
-- **ODC-D7** The adapter reads its two values only through the secrets component, with one named consumer.
+- **Kinds are data.** Kinds are data: shared kinds in core, a domain's kinds in its registry.
+- **Secrets.** The adapter reads its two values only through the secrets component, with one named consumer.
 
 Planner decisions of the plan (log stream, secret install level, kinds location, config keys, doctor row) are in
 `plans/261220-2314-one-decision-component-choose/plan.md` Outcome table.
