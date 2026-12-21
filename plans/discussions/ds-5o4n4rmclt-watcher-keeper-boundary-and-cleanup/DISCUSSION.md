@@ -26,9 +26,8 @@ every step placed in the table of §6. Nothing is settled yet (no point has held
 
 Round 2 (2026-12-21): the owner answered **q-4vnchzgdew** in the head's chat with option A ("dùng cơ chế xoá an toàn
 Git đã có sẵn"): merged local branches are deleted by extending `fgos worktree remove` with the Git port's existing
-compare-and-swap ref delete. The store still shows the question open: `questions answer` refuses an agent caller
-(`answer-not-owner`), so the owner records it there with `fgos questions answer q-4vnchzgdew --option A`. Not yet a
-D-ID (one answer; held from round 3 on).
+compare-and-swap ref delete. The owner then recorded A in the store and the shaper acked it. Not yet a D-ID (one
+answer; held from round 3 on).
 
 Next round: owner reaction to the §6 placement table; then mint D-IDs for the points that hold.
 
