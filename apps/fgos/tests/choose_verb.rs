@@ -288,3 +288,17 @@ fn a_call_with_no_kind_is_a_validation_refusal() {
     let out = scene.run(&["choose", "--job", "j", "--text", "t"], false);
     assert_eq!(out.status.code(), Some(4), "{out:?}");
 }
+
+#[test]
+fn backlog_classify_is_served_by_the_host_and_a_dry_run_asks_no_model() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("classify", None);
+    let out = scene.run(&["backlog", "classify", "--dry-run", "--json"], false);
+    assert!(out.status.success(), "classify: {out:?}");
+    let answered = json_of(&out);
+    assert_eq!(answered["dryRun"], true, "{answered}");
+    assert_eq!(answered["pending"], 0, "{answered}");
+}

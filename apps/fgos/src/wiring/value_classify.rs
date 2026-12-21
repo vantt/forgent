@@ -166,6 +166,36 @@ pub fn coverage<'a>(
     out
 }
 
+/// The rows a pass asks about, read from the view: `pending` rows (at most `limit`), each with the title and the
+/// text (the row file's body) as plain data, and the facts it already holds. Nothing here reaches a command.
+pub fn rows<'a>(
+    items: impl Iterator<Item = &'a Item>,
+    texts: &BTreeMap<String, String>,
+    backfill: bool,
+    limit: Option<usize>,
+) -> Vec<(Row, ValueFacts)> {
+    pending(items, backfill)
+        .into_iter()
+        .take(limit.unwrap_or(usize::MAX))
+        .map(|item| {
+            let v = &item.value;
+            let row = Row {
+                id: item.id.clone(),
+                title: item.title.clone(),
+                text: texts.get(&item.id).cloned().unwrap_or_default(),
+            };
+            let have = ValueFacts {
+                mission: v.mission.clone(),
+                tier: v.tier.clone(),
+                effort: v.effort.clone(),
+                risk: v.risk.clone(),
+                done_when_facet: None,
+            };
+            (row, have)
+        })
+        .collect()
+}
+
 fn evidence(
     kind: &str,
     choice: &str,

@@ -20,7 +20,13 @@ below, the lead adapts steps 1-2 to it; the facts and the `backlog set` door of 
 ## Footprint
 
 `apps/fgos/src/wiring/value_classify.rs`, `apps/fgos/src/wiring/mod.rs`, `apps/fgos/tests/value_classify.rs`, `apps/fgos/tests/all.rs`, `apps/fgos/Cargo.toml` (the `testing` dev feature of `fgos-choice`), `core/choice/kinds.yaml`,
-`docs/platform/work-state/spec.md`, `plans/261220-2125-one-value-order/reports/classification-pass.md`. A kind
+`docs/platform/work-state/spec.md`, `plans/261220-2125-one-value-order/reports/classification-pass.md`.
+
+Widened by the owner's answer of 2026-12-21 (option B), the verb that runs the pass: `apps/fgos/src/wiring/backlog_classify.rs`,
+`apps/fgos/src/wiring/choose.rs`, `apps/fgos/src/wiring/portfolio.rs` (the `classify` subcommand and its three flags), `apps/fgos/src/wiring/backlog_host.rs`
+(`row_texts` public), `apps/fgos/src/main.rs`, `packages/host-runtime/contracts/command-routes.json`, `packages/host-runtime/contracts/command-manifest.json`,
+`packages/work-item/contracts/backlog-door.v1.json`, `packages/session-host/contracts/head-permissions.v1.json` (the secretary's `backlog classify` row, approved by the same answer;
+the lead and the supervisor stay denied), `apps/fgos/tests/backlog_door.rs`, `apps/fgos/tests/backlog_door_schema.rs`, `apps/fgos/tests/choose_verb.rs`, `changelog.d/261221-1300-backlog-classify-verb.md`. A kind
 declaration file that the decide component's contract requires goes through `fgos supervisor widen`.
 
 ## Steps
@@ -34,12 +40,16 @@ declaration file that the decide component's contract requires goes through `fgo
 3. Test with a fake decide adapter: every given row gets the three facts with source and evidence; a low-confidence
    answer the component marks as no-choice writes nothing.
 4. Work-state spec: who writes the facts and when; decision-history entry for VO-D12.
-5. After release: the secretary runs the pass on the real rows (host step), and this phase's report records the share
-   of open rows carrying each fact against the 80% threshold.
+5. The verb `fgos backlog classify [--backfill] [--limit N] [--dry-run] [--json]` runs the pass: rows are read from one fold of
+   the record, title and text go to the model as `state` data only, each sure fact is written by one `backlog set` call
+   per row with `source: decide`. Test through the verb with a fake model (`apps/fgos/tests/backlog_door.rs`) and one
+   wiring proof of the binary (`apps/fgos/tests/choose_verb.rs`).
+6. After release: the secretary runs the pass on the real rows (host step), and this phase's report records the share
+   of open rows carrying each fact against the 80% threshold (the verb's answer carries it as `coverage`).
 
 ## Verify
 
-`cargo test -p fgos --test all value_classify` (the file is a module of the crate's aggregate test binary, not its own target), then `fgos coding test run --base <branch point>`; closing gate of the
+`cargo test -p fgos --test all value_classify` (the file is a module of the crate's aggregate test binary, not its own target), `cargo test -p fgos --test backlog_door classify`, `cargo test -p fgos --test all choose_verb backlog_door_schema`, then `fgos coding test run --base <branch point>`; closing gate of the
 second land point. Pass: green.
 
 ## Rollback

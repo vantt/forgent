@@ -123,6 +123,14 @@
         "dir",
         "json",
         "help"
+      ],
+      "classify": [
+        "dir",
+        "json",
+        "help",
+        "backfill",
+        "limit",
+        "dry-run"
       ]
     },
     "store": "open",
@@ -132,7 +140,8 @@
       "link",
       "claim",
       "import",
-      "checkpoint"
+      "checkpoint",
+      "classify"
     ]
   },
   "can-i": {

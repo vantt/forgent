@@ -715,7 +715,10 @@ fn read_import_file(
 
 /// The text of every open row the record holds: its title and the body of its file under `plans/backlog` (the
 /// frontmatter is left out: its links are edges already). A row with no file reads as its title alone.
-fn row_texts(root: &Path, view: &fgos_work_item::model::view::View) -> BTreeMap<String, String> {
+pub fn row_texts(
+    root: &Path,
+    view: &fgos_work_item::model::view::View,
+) -> BTreeMap<String, String> {
     let mut texts: BTreeMap<String, String> = view
         .items
         .values()

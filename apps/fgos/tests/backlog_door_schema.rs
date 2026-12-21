@@ -135,6 +135,8 @@ fn every_refusal_code_the_schema_names_is_registered() {
     const LAYER: &str = "packages/work-item/rust/src/model/layer.rs";
     const ITEM: &str = "packages/work-item/rust/src/render/item.rs";
     const CHECKPOINT: &str = "apps/fgos/src/wiring/backlog_checkpoint.rs";
+    const CLASSIFY: &str = "apps/fgos/src/wiring/backlog_classify.rs";
+    const CHOOSE: &str = "apps/fgos/src/wiring/choose.rs";
     let schema = contract("backlog-door.v1.json");
     let registry = contract("work-item-refusals.v1.json");
     let model_codes: BTreeSet<&str> = registry["refusals"]
@@ -144,16 +146,19 @@ fn every_refusal_code_the_schema_names_is_registered() {
         .map(|r| r["code"].as_str().unwrap())
         .collect();
     let host_codes = constructors(&format!(
-        "{}\n{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}",
         source(DOOR),
         source(HOST),
         source(PORTFOLIO),
-        source(CHECKPOINT)
+        source(CHECKPOINT),
+        source(CLASSIFY),
+        source(CHOOSE)
     ));
     for verb in schema["verbs"].as_array().unwrap() {
         let name = verb["verb"].as_str().unwrap();
-        // The checkpoint is not a door call: its refusals sit on its own path in `backlog_checkpoint.rs`.
-        let mut paths = if name == "checkpoint" {
+        // The checkpoint and the classify pass are not door calls: their refusals sit on their own paths in
+        // `backlog_checkpoint.rs`, and in `choose.rs` with `backlog_classify.rs`.
+        let mut paths = if matches!(name, "checkpoint" | "classify") {
             Vec::new()
         } else {
             vec![(DOOR, name)]
@@ -243,6 +248,7 @@ fn every_refusal_code_the_schema_names_is_registered() {
                 ),
             ]),
             "show" => paths.push((DOOR, "show_over")),
+            "classify" => paths.extend([(CHOOSE, "classify"), (CLASSIFY, "run_with")]),
             "checkpoint" => paths.extend([
                 (CHECKPOINT, "under_slot"),
                 (CHECKPOINT, "render"),
