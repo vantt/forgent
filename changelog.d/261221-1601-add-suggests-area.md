@@ -1,1 +1,0 @@
-- Changed: `fgos backlog add` answers `suggestedArea` when the closed rows nearest in meaning carried a different area than the one given; the row is still recorded with the area it was given.

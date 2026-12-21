@@ -1,1 +1,0 @@
-- Added: `fgos backlog set <row> --mission|--tier|--effort|--risk <value> --evidence <text>` records a judged value fact with its evidence and source, a later set corrects it, and `--done-when-facet <label>` labels a row that serves a goal; `backlog show` prints them.

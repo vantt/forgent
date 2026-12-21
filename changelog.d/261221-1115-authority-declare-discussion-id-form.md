@@ -1,1 +1,0 @@
-- Fixed: `fgos coding authority declare --approved-by discussion:<id>#<D>` now accepts the discussion by its short id (`ds-<id>`) or its full directory name, and reads its status from the work-item record under either key.

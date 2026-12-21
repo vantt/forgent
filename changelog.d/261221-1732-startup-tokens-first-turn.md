@@ -1,1 +1,0 @@
-- Added: `fgos metrics query` can now report each Claude Code session's first-turn input tokens per persona (definition `startup-tokens.v1`, kind `fgos.session.first_turn`), split into uncached, cache-read and cache-write tokens, with the bytes fgOS composed for that start when one start record matches.

@@ -1,1 +1,0 @@
-- Added: `fgos worktree remove --branch <name> --delivered-to <ref>` deletes a local branch whose tip is already contained in the ref, and `--delete-branch` on a checkout removal deletes the branch it was on; both refuse a branch that is checked out, named by a local claim, not merged, or moved after the proof, and never touch a remote branch.

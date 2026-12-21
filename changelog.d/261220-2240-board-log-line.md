@@ -1,2 +1,0 @@
-- Added: `fgos session write <path> --line <text> --at top|bottom` adds one line to the top or bottom of a granted file from a confined head; the request carries the line only, so a file over the 64 KiB frame cap (the platform board log) takes it, and the host adds the line to the file as it stands after its catch-up.
-- Changed: a confined request over a size limit says the limit it hit and the size sent, with one code (`request-too-large`) for the frame cap of every confined call, and the `session write` stdin refusal names the insert form.

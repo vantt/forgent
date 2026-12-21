@@ -1,1 +1,0 @@
-- Fixed: `fgos session start planner` now claims a discussion settled under its short id (`discussion:ds-<id>`) as well as one recorded under its directory name, instead of refusing it with `discussion-not-settled`.

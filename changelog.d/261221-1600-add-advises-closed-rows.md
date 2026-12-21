@@ -1,1 +1,0 @@
-- Changed: `fgos backlog add` also answers, in `related`, up to three closed rows or done plans that say the same thing ("already done, or the same cause"), read from `plans/backlog-archive/` and the done plans; it is advice only and never refuses a row.

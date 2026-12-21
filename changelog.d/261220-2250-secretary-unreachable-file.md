@@ -1,1 +1,0 @@
-- Changed: when the owner names a file outside her sandbox (another session's scratchpad), the secretary says so in one line and asks the owner to put it under the project or paste it, never guessing its content; the confinement spec names the cause (every head has its own private `/tmp`).

@@ -1,1 +1,0 @@
-- Changed: the supervisor head may now `session write` one line (`--line`, `--at top|bottom`) of the program board log, `plans/261017-1313-fgos-platform-program-board/log.md`; the grant names that exact path and no other persona or path is widened.

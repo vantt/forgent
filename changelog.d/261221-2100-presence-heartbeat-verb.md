@@ -1,1 +1,0 @@
-- Added: `fgos presence heartbeat` publishes this machine's presence once per pulse and is the one publisher of it (the scheduler's `presence` job runs it); `fgos hook mailbox-sync` no longer publishes presence, so the `presence` job no longer fails every pulse with an unknown verb.

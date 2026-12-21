@@ -1,1 +1,0 @@
-- Fixed: The `coding` domain now has a descriptive meaning for the decision component, so `fgos choose` picks the coding domain for software work instead of `council` (live eval over 40 rows: 37 right, 1 wrong, 2 silent, up from 26, 11, 3).

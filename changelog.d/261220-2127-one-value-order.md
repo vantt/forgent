@@ -1,1 +1,0 @@
-- Changed: `fgos backlog query ready` and `query order` answer in one value order, the same the supervisor admits plans in, each row with its reasons on one line; `query order` takes `--lens <criteria>` and `--area`, `--component`, `--domain`, `--stage` and still writes nothing, and its answer lists every open row as `items` next to the `layers`.
