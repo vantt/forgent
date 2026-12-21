@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that knows what is due when: a job table pulsed by one clock, and one-off entries that raise an event when they fall due
 Design status: Accepted (settled discussion ds-5o4n4rmclt)
-Implementation: The core crate (phase 01) and the verbs `fgos scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs (phase 04 of plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary). The one OS unit lands in phase 05; no job calls the verbs yet.
+Implementation: Live. The core crate, the verbs fgos `scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs, the one OS unit and the due sources landed with plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary. The `presence` job is the one row whose verb (fgos `presence heartbeat`) is not delivered yet (row p-yp2g5xvejt).
 Canonical: Yes
 Owner: Scheduler component
 Source: packages/scheduler/rust (crate fgos-scheduler)
@@ -39,7 +39,7 @@ no job. Everything a job decides belongs to the job: the watcher detects, the ke
 
 ### Must not own
 - Any job's work. A job is a command the scheduler starts in a process of its own.
-- The OS timer unit. The unit runs the pulse verb (phase 04 names it); it belongs to the managed-timer door.
+- The OS timer unit. The unit runs fgos `scheduler pulse`; it belongs to the managed-timer door (one unit per project, `scheduler-timer`).
 - Lock semantics and process liveness (holder-lock and process own them; the adapter uses them).
 - What a due event means. The keeper reads it and acts.
 
@@ -74,8 +74,7 @@ host binary for `fgos`, detached, output to `.fgos/runtime/scheduler/<job>.log`.
 `wiring::scheduler::job_lock`, and holds it until it ends. `RunLog` keeps one machine-local file per job under
 `.fgos/runtime/scheduler/` (`last`: the last started run, `latest`: the last record, a skipped one included): a record
 per job per minute would flood a synced store, and what ran here is this machine's fact. `DueSink` raises a `due`
-event on the supervision queue, so the owner machine stays where host-aware claims put it; `DueSources` lists nothing
-until phase 08. A job name is lowercase letters, digits and dashes, because it names a lock and a file.
+event on the supervision queue, so the owner machine stays where host-aware claims put it; `DueSources` is `supervision::due_entries` (read-only; a source that fails is skipped, and the pulse fails only when all three do). A job name is lowercase letters, digits and dashes, because it names a lock and a file.
 
 `jobs(ports, now)` lists every job with its switch, interval, last run and next due instant (empty for a disabled job).
 
@@ -88,15 +87,34 @@ keys its job reads. A project adds rows under `scheduler.jobs` in `.fgos/config.
 built-in row is refused by name. No project row is shipped. A switch key that is unset counts as off; an interval
 key that reads 0 turns the job off.
 
-The `argv` of `detect`, `keep`, `cleanup-digest` and `presence` name verbs that phases 04, 06 and 09 of the plan give
-them; until each lands the row exists and its job fails to start, reported by the pulse.
+The `argv` of `detect` (`fgos watcher tick`), `keep` (fgos `keeper run`) and `cleanup-digest` (fgos `keeper digest`) name
+verbs that exist. `presence` names fgos `presence heartbeat`, which does not exist yet: until row p-yp2g5xvejt adds it the
+row's job fails to start, reported by the pulse, and presence is still published by `mailbox_sync.rs`. `keep` runs at the
+`detect` cadence (`watcher.activeIntervalSec`, switch `watcher.enabled`), and `cleanup-digest` once a day.
+
+### How a project adds a row
+
+Under `scheduler.jobs` in `.fgos/config.yaml`, one entry per job (the verb below is illustrative):
+
+```yaml
+scheduler:
+  jobs:
+    - name: nightly-report
+      argv: [fgos, run, --case, report]
+      intervalSec: 86400
+      switchKey: reports.enabled
+```
+
+The job needs no registration anywhere else; fgos `scheduler jobs` lists it with its last run and next due instant. The job's
+argv is a verb that takes its own lock (`wiring::scheduler::job_lock`) as its first act.
 
 ## 6. Due entries
 
 A one-off entry is a thing that falls due once: a lead's `wakeAt`, a question's default deadline, a scheduling
 record's `until`, a backlog row's `notBefore`. The scheduler raises one `due` event per entry at or after its
-instant; the keeper waits on that event, never on time. The sources are wired in phase 08.
+instant; the keeper waits on that event, never on time. The sources are wired (`wait-until`, `question-deadline`, `not-before`; the keeper's side is in [supervision/spec.md](../supervision/spec.md) section 1.2).
 
 ## 7. Decision history
 
 - 2026-12-21 (discussion ds-5o4n4rmclt): the scheduler is a component of its own (declared with `--approved-by` the settled discussion), not a part of supervision, because a scheduler that did a job's work would be a second keeper.
+- 2026-12-21 (plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary): the scheduler replaces three per-job OS timers; this decision supersedes the decision of ds-64l3h22msc to run one OS timer per job, while fgosd as a pulse source stays with ds-64l3h22msc (the `Pulse` port is where it would plug in). The `jobs` and `pulse` verbs are a thin wiring over the crate.
