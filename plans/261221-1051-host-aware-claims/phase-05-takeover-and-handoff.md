@@ -9,7 +9,8 @@ for pinned items. Criteria 4 (wiring), 5, 8 (pinned holder silent), 9 (hint at a
 - Phase 02's `apps/fgos/src/wiring/presence.rs` and the identity staleness judge; phase 01's epoch.
 - `packages/supervision/rust/src/watcher.rs` (`tick`), `apps/fgos/src/wiring/supervision.rs` (the tick's ports).
 - `core/config-standard/supervisor.yaml`, `core/config-schema/supervisor.schema.yaml`.
-- `packages/supervision/rust/src/queue.rs` (`COORDINATION_KINDS`), `packages/supervision/contracts/event-streams.v1.json`.
+- `packages/supervision/rust/src/queue.rs:149`: only `coordination-*` kinds are restricted, so the new kinds below
+  need no registration.
 
 ## Files it may write
 
@@ -34,8 +35,7 @@ The phase row's footprint in `plan.md`.
    is `unknown` (never published) is never taken over; raise `holder-presence-unknown` for the owner once.
 5. Assignment honours the hint: when this machine takes over or admits, a hinted item goes to its preferred machine
    if that machine is fresh (the takeover is left to it).
-6. Register the new coordination kinds in `COORDINATION_KINDS` and the event-streams contract.
-7. Tests: takeover after T on the observer clock, none before T, none for a fresh holder, none for a pinned item
+6. Tests: takeover after T on the observer clock, none before T, none for a fresh holder, none for a pinned item
    (event raised instead), none for an `unknown` holder, handoff by the holder only, retire makes takeover immediate, race of two takers.
 
 ## Verify

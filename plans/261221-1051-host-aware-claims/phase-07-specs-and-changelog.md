@@ -21,8 +21,8 @@ The phase row's footprint in `plan.md`.
 3. `docs/platform/identity/spec.md`: presence ref and observer-clock staleness, `machine retire`.
 4. `docs/platform/questions/spec.md`: successor filter by asker machine now implemented.
 5. `docs/platform/land/spec.md`: `claim-lost`.
-6. `core/skills/_shared/plan-contract.md`: `host` is a fact written through `backlog set --host`, `preferHost` the
-   hint; regenerate the renders with `npm run build:skills` (never hand-edit `.agents/skills/**`,
+6. `core/skills/_shared/plan-contract.md`: `host` is a fact written through `backlog set --host` and rendered into
+   the frontmatter; the hint `preferHost` is a record fact only, never a frontmatter key; regenerate the renders with `npm run build:skills` (never hand-edit `.agents/skills/**`,
    `plugins/fgOS/skills/**`, `.claude/skills/**`).
 7. Decision history: add the narrative of D1-D5, V20, V21 to the owning specs' "Lịch sử quyết định" sections per
    `docs/platform/governance.md#decision-scope-to-holder-table`.
