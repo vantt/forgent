@@ -2841,6 +2841,7 @@ fn a_pin_and_a_preference_are_set_and_cleared_on_a_row_and_a_plan_and_a_pin_refu
     assert!(door1.show(PLAN).unwrap().get("host").is_none());
 }
 
+#[test]
 fn the_classify_verb_writes_each_sure_fact_through_the_set_door_with_source_decide_and_leaves_an_unsure_one_absent(
 ) {
     use fgos_choice::testing::{raw, FakeModel, MemoryLog as ChoiceLog};
