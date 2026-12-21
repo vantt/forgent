@@ -2231,6 +2231,64 @@
       "deprecated": null
     },
     {
+      "name": "scheduler",
+      "invoke": "fgos scheduler <pulse|jobs>",
+      "description": "The project scheduler (docs/platform/scheduler): `pulse` reads the clock once, starts each due recurring job of the job table in its own detached process under the job's own lock, records a job whose previous run still holds its lock as skipped, and raises one `due` event for each one-off entry that fell due; it runs no job's work itself. `jobs` lists every job with its switch, interval, last run and next due instant and changes nothing. Native Rust host command.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "pulse",
+              "jobs"
+            ]
+          }
+        },
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
+      },
+      "examples": [
+        "fgos scheduler pulse",
+        "fgos scheduler jobs --json"
+      ],
+      "subcommands": {
+        "pulse": {
+          "description": "Run one pulse and print the jobs started, the jobs skipped, the due events raised, the duplicates and the failures.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos scheduler pulse",
+            "fgos scheduler pulse --json"
+          ]
+        },
+        "jobs": {
+          "description": "List each job with its switch, interval, last run and next due instant.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos scheduler jobs",
+            "fgos scheduler jobs --json"
+          ]
+        }
+      },
+      "touchesState": true,
+      "externalEffect": true,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
       "name": "supervisor",
       "invoke": "fgos supervisor <wake|plans|queue|handled|raise|done|widen|footprint|fast-lane|records>",
       "description": "The plan supervisor's verbs, served natively by the Rust host. `wake` starts the supervisor head when an event is unhandled and none is live (answers nothing-unhandled, starting or started); `plans` lists the ready plans of the trunk tip; `queue` lists the unhandled supervision events; `handled` marks events handled; `raise` puts a coordination event on the queue; `done` ends the supervisor's run and refuses while an event is unhandled; `widen` records a pending widen of a running or ready plan's footprint inside its approved acceptance criteria, which the next `fgos backlog checkpoint` writes into plan.md (it makes no commit of its own); `footprint` prints a plan's effective footprint (plan.md plus the pending widens); `fast-lane` renders a small open backlog row as a one-phase `lane: fast` plan in one paths land and admits it in the same call when a lead slot (the `supervisor.fastLaneLeads` reserve, else `supervisor.maxLeads`) is free; `records` lists the keeper's scheduling records with its latest decision on each. From inside a confined head `queue`, `plans`, `handled`, `raise` and `done` (and `fgos slots`) go through its request socket.",

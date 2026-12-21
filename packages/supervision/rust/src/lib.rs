@@ -1,5 +1,8 @@
 //! Supervision: the portfolio reader, event queue, watcher, wake door, supervisor verbs, discussion
 //! source and plan-file guards of the project supervisor (the land door is `fgos-land`). Each module is filled by its own phase.
+//!
+//! The watcher and keeper run as rows of the scheduler's job table (`packages/scheduler/contracts/job-table.v1.json`,
+//! `docs/platform/scheduler/spec.md`): the scheduler starts them, they decide and act.
 #![forbid(unsafe_code)]
 
 pub mod discussion_source;

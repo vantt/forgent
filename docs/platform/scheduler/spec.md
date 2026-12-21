@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that knows what is due when: a job table pulsed by one clock, and one-off entries that raise an event when they fall due
 Design status: Accepted (settled discussion ds-5o4n4rmclt)
-Implementation: Core crate only (plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary, phase 01). The verbs, the process, lock and event-store adapters and the one OS unit land in phases 04 and 05; nothing calls the crate yet.
+Implementation: The core crate (phase 01) and the verbs `fgos scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs (phase 04 of plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary). The one OS unit lands in phase 05; no job calls the verbs yet.
 Canonical: Yes
 Owner: Scheduler component
 Source: packages/scheduler/rust (crate fgos-scheduler)
@@ -67,6 +67,15 @@ then raises every one-off entry whose instant is at or before `now`; the sink's 
 The next due instant is the last started run's start plus the job's interval; a job that never ran is due at once.
 A skipped run does not move it, so a skipped job is tried again at the next pulse. Lag between a cause and its
 effect is up to one pulse; a "run now" trigger between jobs is not provided.
+
+The verbs (`apps/fgos/src/wiring/scheduler.rs`) give the ports their adapters. `Runner` starts the job's argv with the
+host binary for `fgos`, detached, output to `.fgos/runtime/scheduler/<job>.log`. `Locks` asks the job's repo lock
+`scheduler-job:<name>` (`.fgos/locks/scheduler-job-<name>.lock`): a job takes it exclusively as its first act, through
+`wiring::scheduler::job_lock`, and holds it until it ends. `RunLog` keeps one machine-local file per job under
+`.fgos/runtime/scheduler/` (`last`: the last started run, `latest`: the last record, a skipped one included): a record
+per job per minute would flood a synced store, and what ran here is this machine's fact. `DueSink` raises a `due`
+event on the supervision queue, so the owner machine stays where host-aware claims put it; `DueSources` lists nothing
+until phase 08. A job name is lowercase letters, digits and dashes, because it names a lock and a file.
 
 `jobs(ports, now)` lists every job with its switch, interval, last run and next due instant (empty for a disabled job).
 

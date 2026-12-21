@@ -555,6 +555,7 @@ dependencies = [
  "fgos-resource-referee",
  "fgos-run-result",
  "fgos-run-supervisor",
+ "fgos-scheduler",
  "fgos-seat-binding",
  "fgos-semantic-search",
  "fgos-session-host",

@@ -172,6 +172,7 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::git_incidents::COMPACT_DESCRIPTOR,
     wiring::lock_status::DESCRIPTOR,
     wiring::choose::DESCRIPTOR,
+    wiring::scheduler::DESCRIPTOR,
     wiring::head_relay::DESCRIPTOR,
     wiring::resource_check::DESCRIPTOR,
     wiring::lock_fence::DESCRIPTOR,
@@ -586,6 +587,7 @@ fn main() {
     )));
     service.register_provider(Arc::new(wiring::lock_status::LockStatusProvider::new()));
     service.register_provider(Arc::new(wiring::choose::ChooseProvider::new()));
+    service.register_provider(Arc::new(wiring::scheduler::SchedulerProvider::new()));
     service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
     service.register_provider(Arc::new(
         wiring::resource_check::ResourceCheckProvider::new(),

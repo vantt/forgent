@@ -41,6 +41,8 @@ fgos-durable-file = { path = "../../packages/durable-file/rust" }
 fgos-questions = { path = "../../packages/questions/rust" }
 # The paths land a head's `session write` is published through.
 fgos-supervision = { path = "../../packages/supervision/rust" }
+# The scheduler core: `fgos scheduler pulse|jobs` give it its ports.
+fgos-scheduler = { path = "../../packages/scheduler/rust" }
 # The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog checkpoint` and a head's `session write`.
 fgos-land = { path = "../../packages/land/rust" }
 # The planner door `fgos resource-check`: the path-collision rule, the graph facts and the judge over them.
@@ -135,6 +137,10 @@ name = "session_write_publish"
 # that binary, so this file keeps a binary of its own.
 [[test]]
 name = "sleeping_lead_worktree"
+
+# Its pulses start real detached children of the binary that outlive the pulse; the file keeps a process of its own.
+[[test]]
+name = "scheduler_verbs"
 
 # in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]

@@ -83,6 +83,7 @@ pub mod questions_hook;
 pub mod resource_check;
 pub mod run;
 pub mod run_dirs;
+pub mod scheduler;
 pub mod search_space;
 pub mod seat_binding;
 #[cfg(unix)]

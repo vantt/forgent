@@ -2961,7 +2961,7 @@ fn keep_silent_sessions(rows: Vec<watcher::Row>, now: i64, silent_sec: i64) -> V
         .collect()
 }
 
-fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
+pub(super) fn open_queue(root: &Path) -> Result<Queue, CategorisedRefusal> {
     let clone = fgos_event_store::clone::open(root)
         .map_err(|f| refused(f.reason, f.detail))?
         .ok_or_else(|| {

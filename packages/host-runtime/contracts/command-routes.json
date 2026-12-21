@@ -1738,6 +1738,28 @@
       "tune"
     ]
   },
+  "scheduler": {
+    "selector": "scheduler",
+    "operation_id": "scheduler.run",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "pulse": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "jobs": [
+        "dir",
+        "json",
+        "help"
+      ]
+    },
+    "store": "none"
+  },
   "wire-agents": {
     "selector": "wire-agents",
     "operation_id": "wire-agents.run",
