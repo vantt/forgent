@@ -1748,7 +1748,10 @@ mod end_to_end {
             }
             free
         });
-        assert!(free, "something still holds the cwd lease 10 s after the answer settled");
+        assert!(
+            free,
+            "something still holds the cwd lease 10 s after the answer settled"
+        );
     }
 
     #[test]
