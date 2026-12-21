@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "d1b74b52723ae8f355232ed80c6e720c135af5ea872b3ee0da253168306a68db",
+  "payloadDigest": "f79101e654b717329f2591fc7789d152377f33c7e76c4bf58b91c128944529ab",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -472,7 +472,7 @@
     "packages/config/rust/tests/golden_schema.rs": "8947cb4f53d31323c7b10edcc64c0bacbd97e147ff171df84c03e971f3518be5",
     "packages/config/rust/tests/golden_scope.rs": "8c2ca5193e217076b043e9b7752586d3adcf5e989fc2719f3202629bc615ab32",
     "packages/config/rust/tests/golden_snapshot.rs": "0b0a889473d5d926b84d0218ec31881c9b0b5d7a649957870398b3bf0805cd08",
-    "packages/config/rust/tests/golden_standard.rs": "24d6c806241f94855c8b7da9bf1d31a3f5bc2246a573378468eb173562cac3f6",
+    "packages/config/rust/tests/golden_standard.rs": "38d1d000d56d89f4ed91297b3c8e3f44a004281e59228928ecf15ecc847f2a84",
     "packages/config/rust/tests/golden_validate.rs": "04acf75367b2d089fedf9f47ea2795bb881e62034138a24d05750a41ddc4a0c0",
     "packages/config/rust/tests/inspect_verbs.rs": "6ae91091b17b4fd7f9e2e088f66fa6448bcc4fe63ced3852be4e371af83b3806",
     "packages/config/rust/tests/lock_rows.rs": "48c1d99e03858de79721e5b598ad3cbf05b36d385776f5a353128d421a7f3c57",
