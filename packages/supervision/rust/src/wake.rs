@@ -309,7 +309,7 @@ impl Raise for Queue {
 pub fn run_keeper(ports: &keeper::Ports, now: i64) -> Result<Vec<Decision>, String> {
     let (records, caps) = ports.snapshot.read()?;
     let past = ports.history.read()?;
-    let decisions = keeper::decide(&records, now, &past, &caps);
+    let decisions = keeper::decide(&records, &past, &caps);
     for d in &decisions {
         if matches!(d.action, Action::Raise { .. }) {
             ports.raise.raise(d, now)?;

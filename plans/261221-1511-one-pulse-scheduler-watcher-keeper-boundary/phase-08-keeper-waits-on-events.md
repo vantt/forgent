@@ -39,3 +39,19 @@ The phase row's footprint in `plan.md`.
 Revert the phase commit; `wait_due` returns.
 
 - Verify (added from phase 07): one owning test that an event raised by a watcher detection (`claim-holder-stale`) and one raised by a keeper rule (`claim-taken-over`) each carry `ownerMachine`: the claim host when a claim names the subject, else the raising machine (`Queue::raise`, `packages/supervision/rust/src/queue.rs`); the title says why no existing test proves it.
+
+## Landing notes (2026-12-21)
+
+- Delivered: steps 1-5. `wait_due` is gone; `decide`, `sleep_orders` and `collect_records` take the open `due` events
+  (`Caps.due`, queue ids) instead of a clock. Entry kinds: `wait-until` (reference `<item>:<step>`; covers a lead's `wakeAt`),
+  `question-deadline` (reference the question id), `not-before` (reference the row id). `DueSources` is
+  `supervision::due_entries` (read-only; a source that fails is skipped, and the pulse fails only when all three do).
+- The question rule gates `apply_due_defaults` on an open `question-deadline` event and closes those events. The eligibility
+  rules moved into one private `defaultable` in `packages/questions/rust/src/usecase.rs` (outside the phase footprint, one door):
+  `default_deadlines` lists, `apply_due_defaults` applies. `is_resolved` in `fgos-work-item` became `pub` (the "open row" test).
+- Not changed: admission still reads `notBefore` through the work-item `ready` query (`packages/work-item`, its own layer, outside
+  this footprint); the `not-before` event wakes the supervisor by the default action and the supervisor closes it.
+- The `due` event for a `wait-until` entry is closed by the supervisor like any event; an event whose entry is gone (the wait
+  cleared) is harmless and still open until then.
+- The ownerMachine test (`claim-holder-stale` and `claim-taken-over`) is in `packages/supervision/rust/tests/queue.rs`.
+- Presence job (row p-yp2g5xvejt) is not in this footprint; left as is.

@@ -162,6 +162,8 @@ pub struct Input {
 pub struct Caps {
     pub starts: usize,
     pub held: BTreeMap<Key, String>,
+    /// The queue ids of the open `due` events: a timed wait is released by its event, never by the clock.
+    pub due: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -199,19 +201,48 @@ impl Decision {
     }
 }
 
-/// A wait whose `until` has passed no longer holds its record: the record is actionable again.
-/// A wait with no `until` (a person, an event) never expires by time.
-pub fn wait_due(wait: &WaitingOn, now: i64) -> bool {
-    wait.until
-        .as_deref()
-        .and_then(instant)
-        .is_some_and(|deadline| i128::from(now) * 1000 >= deadline)
+/// The entry kind of a record wait with an `until`; the scheduler raises one `due` event for it at the instant.
+pub const WAIT_DUE_KIND: &str = "wait-until";
+
+/// The stable id of a `due` event: one entry (kind, reference, instant in seconds) is one event. The scheduler's
+/// `DueEntry::id` spells the same text; the host's scheduler test owns their agreement.
+pub fn due_stable_id(kind: &str, reference: &str, instant_sec: i64) -> String {
+    format!("due:{kind}:{reference}:{instant_sec}")
 }
 
-/// Decide for all sources together. This never changes or closes a domain record. A wait whose
-/// `until` has passed no longer holds its record, so a not-live actor gets `Start` like any
-/// actionable record; caps block starts, not delivery to an already-live actor.
-pub fn decide(records: &[Input], now: i64, past: &[Decision], caps: &Caps) -> Vec<Decision> {
+/// The queue id of the `due` event for a stable id.
+pub fn due_event_id(stable: &str) -> String {
+    crate::queue::event_id("due", stable, "")
+}
+
+/// The scheduler entry a record's wait stands for: its reference (`item:step`) and the second its `until` falls
+/// due. `None` for a record with no timed wait.
+pub fn wait_entry(record: &Record) -> Option<(String, i64)> {
+    let until = record.waiting_on.as_ref()?.until.as_deref()?;
+    let ms = instant(until)?;
+    Some((
+        format!("{}:{}", record.item, record.step),
+        i64::try_from(ms / 1000).ok()?,
+    ))
+}
+
+/// Whether the record's wait still holds it. A wait with no `until` (a person, an event) holds until its own
+/// door clears it; a wait with an `until` holds until the scheduler's `due` event for it is open in `due` (the
+/// queue ids of the open `due` events). The keeper reads no clock.
+pub fn wait_holds(record: &Record, due: &BTreeSet<String>) -> bool {
+    match (&record.waiting_on, wait_entry(record)) {
+        (None, _) => false,
+        (Some(_), None) => true,
+        (Some(_), Some((reference, at))) => {
+            !due.contains(&due_event_id(&due_stable_id(WAIT_DUE_KIND, &reference, at)))
+        }
+    }
+}
+
+/// Decide for all sources together. This never changes or closes a domain record. A wait whose `due` event is
+/// open (`caps.due`) no longer holds its record, so a not-live actor gets `Start` like any actionable record;
+/// caps block starts, not delivery to an already-live actor.
+pub fn decide(records: &[Input], past: &[Decision], caps: &Caps) -> Vec<Decision> {
     let mut decisions = Vec::new();
     let mut remaining = caps.starts;
     let mut seen = BTreeSet::new();
@@ -226,7 +257,7 @@ pub fn decide(records: &[Input], now: i64, past: &[Decision], caps: &Caps) -> Ve
         };
         let (action, reason) = if input.item_closed {
             (judgement("orphan-record"), "orphan-record".to_owned())
-        } else if r.waiting_on.as_ref().is_some_and(|w| !wait_due(w, now)) {
+        } else if wait_holds(r, &caps.due) {
             continue;
         } else if let Some(need) = &r.needs {
             let rounds = past
@@ -425,6 +456,7 @@ pub fn head_persona(role: &str) -> Option<&str> {
 /// earliest `until` among its records, or the conversation limit from now when none has one.
 pub fn sleep_orders(
     records: &[Input],
+    due: &BTreeSet<String>,
     now: i64,
     settings: &SleepSettings,
     sleepers: &dyn Sleepers,
@@ -443,12 +475,7 @@ pub fn sleep_orders(
     }
     let mut orders = Vec::new();
     for (role, inputs) in heads {
-        let all_wait = inputs.iter().all(|i| {
-            i.record
-                .waiting_on
-                .as_ref()
-                .is_some_and(|w| !wait_due(w, now))
-        });
+        let all_wait = inputs.iter().all(|i| wait_holds(&i.record, due));
         if !all_wait || sleepers.activity(role) != crate::wake::Activity::Idle {
             continue;
         }
@@ -587,11 +614,12 @@ pub fn refresh_logins(
 /// Execute `sleep_orders`; a failed stop leaves the head for the next run and never blocks another.
 pub fn run_sleeps(
     records: &[Input],
+    due: &BTreeSet<String>,
     now: i64,
     settings: &SleepSettings,
     sleepers: &dyn Sleepers,
 ) -> Vec<(SleepOrder, Result<(), String>)> {
-    sleep_orders(records, now, settings, sleepers)
+    sleep_orders(records, due, now, settings, sleepers)
         .into_iter()
         .map(|order| {
             let result = sleepers.sleep(&order);

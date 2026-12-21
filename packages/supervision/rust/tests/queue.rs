@@ -331,6 +331,52 @@ fn a_plan_event_follows_the_claims_host_so_a_takeover_moves_it_to_the_taker() {
     );
 }
 
+// No other test proves the owner of a claim event: `a_plan_event_follows_the_claims_host...` uses a made-up kind and
+// a phase subject, and the watcher and keeper tests fake the queue. The two kinds the claim take-over path raises (the
+// watcher's detection `claim-holder-stale`, the keeper's report `claim-taken-over`) both carry `ownerMachine`: the
+// claim's host when a claim names the subject, else the machine that raised them, so one machine acts and no other waits.
+#[test]
+fn a_watcher_detection_and_a_keeper_report_about_a_claim_are_owned_by_the_claim_host_else_the_raising_machine(
+) {
+    use fgos_supervision::{keep::CLAIM_TAKEN_OVER_KIND, queue::CLAIM_HOLDER_STALE_KIND};
+    let w = World::new();
+    let a = w.clone("a", "machine-aa");
+    let b = w.clone("b", "machine-bb");
+    let claims = Claims::default();
+    claims
+        .0
+        .lock()
+        .unwrap()
+        .insert("plan:held".into(), "machine-aa".into());
+    let queue = |c: &Clone| c.queue().with_owners(Box::new(claims.clone()));
+    let raised = |kind: &str, id: &str, subject: &str| RaisedEvent {
+        kind: kind.into(),
+        ..about(id, subject)
+    };
+    // Both raised on b: two about a claim a holds, two about a subject no claim names.
+    queue(&b)
+        .raise(vec![
+            raised(CLAIM_HOLDER_STALE_KIND, A, "plan:held"),
+            raised(CLAIM_TAKEN_OVER_KIND, B, "plan:held"),
+            raised(CLAIM_HOLDER_STALE_KIND, C, "plan:free"),
+            raised(CLAIM_TAKEN_OVER_KIND, "00000000000000dd", "plan:free"),
+        ])
+        .unwrap();
+    a.sync();
+    b.sync();
+    a.sync();
+    let ids = |c: &Clone| -> Vec<String> {
+        queue(c)
+            .unhandled()
+            .unwrap()
+            .into_iter()
+            .map(|e| e.id)
+            .collect()
+    };
+    assert_eq!(ids(&a), vec![A.to_owned(), B.to_owned()]);
+    assert_eq!(ids(&b), vec![C.to_owned(), "00000000000000dd".to_owned()]);
+}
+
 #[test]
 fn an_unreadable_store_is_store_unavailable_not_an_empty_list() {
     let w = World::new();

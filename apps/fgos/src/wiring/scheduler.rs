@@ -1,7 +1,7 @@
 //! `fgos scheduler pulse` and `fgos scheduler jobs`: the composition root of the Scheduler component. It reads the
 //! clock once, resolves the job table against the effective configuration, and gives the use case (`fgos-scheduler`)
-//! its ports: a detached process per job, the job's own repo lock, a machine-local run record, the due sources (none
-//! until phase 08) and the supervision queue as the sink of `due` events.
+//! its ports: a detached process per job, the job's own repo lock, a machine-local run record, the due sources and the
+//! supervision queue as the sink of `due` events.
 //!
 //! The pulse runs no job's work. A job takes its own lock, `job_lock(root, name)`, as its first act, so a job still
 //! running holds it and the next pulse records it skipped. Run records are machine-local files under
@@ -290,12 +290,15 @@ impl RunLog for RunFiles<'_> {
     }
 }
 
-/// The one-off entries: none until the sources of phase 08.
-struct NoDueSources;
+/// The one-off entries the project knows: timed waits, question deadlines, backlog `notBefore` instants (read by
+/// the supervision host, which owns the records).
+struct ProjectDueSources<'a> {
+    root: &'a Path,
+}
 
-impl DueSources for NoDueSources {
+impl DueSources for ProjectDueSources<'_> {
     fn list(&self) -> Result<Vec<DueEntry>, String> {
-        Ok(Vec::new())
+        super::supervision::due_entries(self.root)
     }
 }
 
@@ -343,7 +346,7 @@ fn answer(request: &SchedulerRequest) -> Result<Value, CategorisedRefusal> {
     let runner = DetachedRunner { root: &root };
     let locks = LockProbe { root: &root };
     let log = RunFiles { root: &root };
-    let sources = NoDueSources;
+    let sources = ProjectDueSources { root: &root };
     let failed = |m: String| CategorisedRefusal::new("precondition", m);
     match verb {
         Verb::Jobs => {
@@ -467,6 +470,21 @@ mod tests {
             std::fs::write(root.join(".fgos").join("config.yaml"), text).unwrap();
         }
         root
+    }
+
+    // The keeper spells a due entry's stable id itself (it cannot depend on the scheduler); this is the one place the
+    // two spellings are held equal, so a timed wait's event is the event the keeper looks for.
+    #[test]
+    fn the_keeper_and_the_scheduler_spell_a_due_entrys_stable_id_the_same() {
+        let entry = DueEntry {
+            kind: fgos_supervision::keeper::WAIT_DUE_KIND.to_owned(),
+            reference: "plan-x:lead".to_owned(),
+            instant: 1_767_225_600,
+        };
+        assert_eq!(
+            entry.id(),
+            fgos_supervision::keeper::due_stable_id(&entry.kind, &entry.reference, 1_767_225_600)
+        );
     }
 
     #[test]

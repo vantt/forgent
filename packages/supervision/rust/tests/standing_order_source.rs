@@ -206,7 +206,8 @@ fn an_idle_keeper_records_why_once_per_change_and_never_repeats_an_unchanged_rea
     let wake = |w: &World, past: &mut Vec<Decision>| {
         let src = w.source();
         let h = KeeperHarness::new(vec![], None);
-        let collected = collect_records(&[("standing-orders", Ok(&src))], &h, 2, 100).unwrap();
+        let collected =
+            collect_records(&[("standing-orders", Ok(&src))], &h, 2, Default::default()).unwrap();
         let edge = source_status_decisions(&names, &collected.states, past);
         past.extend(edge.clone());
         edge.into_iter().map(|d| d.reason).collect::<Vec<_>>()
@@ -305,7 +306,12 @@ impl Snapshot for KeeperHarness {
     fn read(&self) -> Result<(Vec<Input>, Caps), String> {
         let records = self.source_records.borrow().clone();
         let src = SingleSource(records);
-        let collected = collect_records(&[("standing-orders", Ok(&src))], self, 2, 100)?;
+        let collected = collect_records(
+            &[("standing-orders", Ok(&src))],
+            self,
+            2,
+            Default::default(),
+        )?;
         Ok((collected.inputs, collected.caps))
     }
 }

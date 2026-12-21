@@ -490,7 +490,9 @@ fn git_events(scene: &Scene, event_type: &str) -> usize {
 
 // No other test proves the tick applies due defaults: the step is new (plan 261213-0816-fast-lane-and-unblocking,
 // criterion 8). Which questions default (boundary, answered, cancelled, discovery) is owned by the questions crate's
-// `apply_due_defaults` tests; this proves a keeper run (never a supervisor wake) calls it once per run and that a key of 0 turns it off.
+// `apply_due_defaults` tests; this proves a keeper run (never a supervisor wake) acts on the scheduler's `due` event for the
+// deadline (a passed deadline with no event defaults nothing: the keeper reads no clock), applies it once, closes the
+// event, and that a key of 0 turns it off.
 #[test]
 fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     let off = Scene::new(
@@ -516,6 +518,18 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 
+    // The deadline has passed but the scheduler has not said so: the keeper waits on the event, not on time.
+    keep(&on);
+    assert_eq!(question_state(&on, &due), "open");
+    let pulse = on.data(&["scheduler", "pulse", "--json"]);
+    assert_eq!(
+        pulse["raised"].as_array().unwrap().len(),
+        1,
+        "one due event for the one deadline: {pulse}"
+    );
+    let again = on.data(&["scheduler", "pulse", "--json"]);
+    assert!(again["raised"].as_array().unwrap().is_empty(), "{again}");
+    assert_eq!(again["duplicates"].as_array().unwrap().len(), 1, "{again}");
     // The supervisor wake tends nothing: only a keeper run applies the default.
     on.data(&["supervisor", "wake", "--json"]);
     assert_eq!(question_state(&on, &due), "open");
@@ -526,6 +540,7 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     let defaulted = git_events(&on, "questions.defaulted");
     assert_eq!(defaulted, 1, "one defaulted record across two runs");
 
+    off.data(&["scheduler", "pulse", "--json"]);
     keep(&off);
     assert_eq!(question_state(&off, &quiet), "open");
 }

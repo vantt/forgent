@@ -1740,6 +1740,7 @@ fn admission_fact_errors_preserve_judgement_events_even_after_a_lead_started() {
                 Caps {
                     starts: 0,
                     held: Default::default(),
+                    due: Default::default(),
                 },
             ))
         }
@@ -2246,6 +2247,7 @@ fn a_keeper_mail_refused_for_a_full_share_is_a_recorded_hold_and_the_pass_goes_o
                 Caps {
                     starts: 0,
                     held: Default::default(),
+                    due: Default::default(),
                 },
             ))
         }

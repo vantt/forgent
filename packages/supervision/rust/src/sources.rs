@@ -191,18 +191,20 @@ pub struct Collected {
 }
 
 /// Each source fails independently. Question answers clear only their own person wait. A wait whose
-/// `until` has passed at `now` counts as no wait, so its start is checked against the holds too.
+/// `until` is released by its open `due` event (`due`, the queue ids of the open `due` events) counts as no wait,
+/// so its start is checked against the holds too.
 pub fn collect_records(
     sources: &[(&str, Result<&dyn Source, SourceError>)],
     resolver: &dyn Resolver,
     starts: usize,
-    now: i64,
+    due: BTreeSet<String>,
 ) -> Result<Collected, String> {
     let mut result = Collected {
         inputs: vec![],
         caps: Caps {
             starts,
             held: BTreeMap::new(),
+            due,
         },
         states: vec![],
     };
@@ -243,7 +245,7 @@ pub fn collect_records(
                     if !item_closed
                         && actor == ActorState::NotLive
                         && record.outcome.is_none()
-                        && record.waiting_on.as_ref().is_none_or(|w| wait_due(w, now))
+                        && !wait_holds(&record, &result.caps.due)
                         && record.needs.is_some()
                     {
                         match resolver.start_hold(&record) {

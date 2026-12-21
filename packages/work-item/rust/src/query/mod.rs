@@ -31,6 +31,6 @@ pub(crate) fn satisfies_dependents(status: &str) -> bool {
 }
 
 /// An item that needs no more work: it is out of the open set.
-pub(crate) fn is_resolved(status: &str) -> bool {
+pub fn is_resolved(status: &str) -> bool {
     matches!(status, "done" | "delivered" | "wontfix")
 }

@@ -231,7 +231,7 @@ fn one_unavailable_source_does_not_block_parallel_spawns_and_a_second_wake_waits
         ("plans", Err(SourceError("read-failed".into()))),
         ("workflow-cases", Ok(&cases)),
     ];
-    let rt = execute(collect_records(&sources, &facts, 2, 100).unwrap());
+    let rt = execute(collect_records(&sources, &facts, 2, Default::default()).unwrap());
     assert_eq!(rt.decisions.borrow()[0].reason, "source-unavailable");
     assert_eq!(
         *rt.commands.borrow(),
@@ -273,18 +273,32 @@ fn a_person_wait_becomes_actionable_only_after_the_questions_door_says_answered(
         until: None,
     });
     let facts = Facts::default();
-    assert!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
-            .commands
-            .borrow()
-            .is_empty()
-    );
+    assert!(execute(
+        collect_records(
+            &[("workflow-cases", Ok(&cases))],
+            &facts,
+            1,
+            Default::default()
+        )
+        .unwrap()
+    )
+    .commands
+    .borrow()
+    .is_empty());
     facts.answered.set(true);
     assert_eq!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
-            .commands
-            .borrow()
-            .len(),
+        execute(
+            collect_records(
+                &[("workflow-cases", Ok(&cases))],
+                &facts,
+                1,
+                Default::default()
+            )
+            .unwrap()
+        )
+        .commands
+        .borrow()
+        .len(),
         1
     );
 }
@@ -294,7 +308,15 @@ fn held_resources_keep_the_record_waiting_and_just_started_unknown_players_are_n
     cases.records.push(cases.records[0].clone());
     let facts = Facts::default();
     facts.held.set(true);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap());
+    let rt = execute(
+        collect_records(
+            &[("workflow-cases", Ok(&cases))],
+            &facts,
+            2,
+            Default::default(),
+        )
+        .unwrap(),
+    );
     assert!(rt.commands.borrow().is_empty());
     assert!(rt
         .decisions
@@ -305,12 +327,26 @@ fn held_resources_keep_the_record_waiting_and_just_started_unknown_players_are_n
     assert_eq!(facts.capacity_probes.get(), 2);
     facts.live.set(ActorState::Unknown);
     facts.held.set(false);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap());
+    let rt = execute(
+        collect_records(
+            &[("workflow-cases", Ok(&cases))],
+            &facts,
+            2,
+            Default::default(),
+        )
+        .unwrap(),
+    );
     assert!(rt.commands.borrow().is_empty());
     assert_eq!(facts.capacity_probes.get(), 2);
     cases.closed_items.push("case-one".into());
     facts.live.set(ActorState::NotLive);
-    let collected = collect_records(&[("workflow-cases", Ok(&cases))], &facts, 2, 100).unwrap();
+    let collected = collect_records(
+        &[("workflow-cases", Ok(&cases))],
+        &facts,
+        2,
+        Default::default(),
+    )
+    .unwrap();
     assert!(collected.inputs.iter().all(|input| input.item_closed));
     assert_eq!(
         facts.capacity_probes.get(),
@@ -334,7 +370,7 @@ fn a_failed_start_check_holds_only_its_record_and_the_plan_source_still_runs() {
         &[("workflow-cases", Ok(&cases)), ("plans", Ok(&plans))],
         &facts,
         3,
-        100,
+        Default::default(),
     )
     .unwrap();
     assert_eq!(collected.inputs.len(), 3);
@@ -481,15 +517,26 @@ fn unseen_owner_input_is_one_actionable_secretary_record_and_none_leaves_no_reco
         &[("questions", Ok(&source as &dyn Source))],
         &Facts::default(),
         1,
-        100,
+        Default::default(),
     )
     .unwrap();
     assert!(collected.inputs.is_empty());
     assert_eq!(collected.states[0].reason, "source-unavailable");
 }
 
+/// The queue id of the `due` event of the timed wait on `record`.
+fn due_of(record: &keeper::Record) -> std::collections::BTreeSet<String> {
+    let (reference, at) = keeper::wait_entry(record).expect("a timed wait");
+    [keeper::due_event_id(&keeper::due_stable_id(
+        keeper::WAIT_DUE_KIND,
+        &reference,
+        at,
+    ))]
+    .into()
+}
+
 #[test]
-fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_not() {
+fn a_wait_released_by_its_due_event_is_checked_for_start_holds_and_one_still_held_is_not() {
     let mut cases = case_source();
     cases.records.truncate(1);
     cases.records[0].waiting_on = Some(WaitingOn {
@@ -499,7 +546,15 @@ fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_n
     });
     let facts = Facts::default();
     facts.held.set(true);
-    let rt = execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap());
+    let rt = execute(
+        collect_records(
+            &[("workflow-cases", Ok(&cases))],
+            &facts,
+            1,
+            due_of(&cases.records[0]),
+        )
+        .unwrap(),
+    );
     assert!(rt.commands.borrow().is_empty());
     assert!(rt
         .decisions
@@ -507,20 +562,38 @@ fn a_wait_whose_until_has_passed_is_checked_for_start_holds_and_one_not_due_is_n
         .iter()
         .all(|d| d.action == Action::Hold && d.reason == "resource-held"));
     assert_eq!(facts.capacity_probes.get(), 1);
+    // No event for this instant: the wait still holds the record and claims nothing, whatever the clock says.
     cases.records[0].waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:41Z".into());
-    collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap();
+    collect_records(
+        &[("workflow-cases", Ok(&cases))],
+        &facts,
+        1,
+        due_of(&{
+            let mut earlier = cases.records[0].clone();
+            earlier.waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:39Z".into());
+            earlier
+        }),
+    )
+    .unwrap();
     assert_eq!(
         facts.capacity_probes.get(),
         1,
-        "a wait not yet due claims nothing"
+        "a wait with no event claims nothing"
     );
     facts.held.set(false);
-    cases.records[0].waiting_on.as_mut().unwrap().until = Some("1970-01-01T00:01:39Z".into());
     assert_eq!(
-        execute(collect_records(&[("workflow-cases", Ok(&cases))], &facts, 1, 100).unwrap())
-            .commands
-            .borrow()
-            .len(),
+        execute(
+            collect_records(
+                &[("workflow-cases", Ok(&cases))],
+                &facts,
+                1,
+                due_of(&cases.records[0])
+            )
+            .unwrap()
+        )
+        .commands
+        .borrow()
+        .len(),
         1
     );
 }
@@ -557,7 +630,7 @@ fn a_settled_discussion_and_an_admitted_plan_each_start_once_and_an_unadmitted_r
             ],
             &facts,
             4,
-            100,
+            Default::default(),
         )
         .unwrap(),
     );

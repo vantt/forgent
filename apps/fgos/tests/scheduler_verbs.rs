@@ -229,3 +229,74 @@ fn a_pulse_starts_each_due_job_once_skips_a_held_one_and_jobs_lists_the_runs() {
     );
     assert_eq!(names(&second["skipped"]), ["cc-held"], "{second}");
 }
+
+// No other test proves the scheduler lists a backlog row's `notBefore` as a due entry: the pulse rules are owned by
+// `packages/scheduler/rust/tests`, and the supervision test owns the question deadline. This proves the host reads
+// the work-item record, raises one `due` event for a row whose `notBefore` has passed, answers a repeat as a
+// duplicate, and raises nothing for a row whose instant is still ahead.
+#[test]
+fn a_backlog_row_whose_not_before_has_passed_raises_one_due_event_and_a_future_one_none() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("not-before");
+    // The coding domain's compiled registry in the project: the real binary run here has no active release payload.
+    let domain = scene.project().join("domains/coding");
+    fs::create_dir_all(&domain).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding/compiled.json"),
+        domain.join("compiled.json"),
+    )
+    .unwrap();
+    let add = |title: &str| -> String {
+        let input = scene.root.join(format!("{title}.json"));
+        fs::write(
+            &input,
+            format!(
+                r#"{{"title":"{title}","why":"a fixture row","doneWhen":"never","notes":"n","area":"platform"}}"#
+            ),
+        )
+        .unwrap();
+        let added = scene.data(&[
+            "backlog",
+            "add",
+            "--input",
+            input.to_str().unwrap(),
+            "--json",
+        ]);
+        added["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{added}"))
+            .to_owned()
+    };
+    let past = add("past");
+    let future = add("future");
+    scene.data(&[
+        "backlog",
+        "set",
+        &past,
+        "--not-before",
+        "2026-01-01T00:00:00Z",
+        "--json",
+    ]);
+    scene.data(&[
+        "backlog",
+        "set",
+        &future,
+        "--not-before",
+        "2999-01-01T00:00:00Z",
+        "--json",
+    ]);
+
+    let first = scene.data(&["scheduler", "pulse", "--json"]);
+    let raised = names(&first["raised"]);
+    assert_eq!(
+        raised,
+        [format!("due:not-before:{past}:1767225600")],
+        "{first}"
+    );
+    let second = scene.data(&["scheduler", "pulse", "--json"]);
+    assert!(names(&second["raised"]).is_empty(), "{second}");
+    assert_eq!(names(&second["duplicates"]), raised, "{second}");
+}

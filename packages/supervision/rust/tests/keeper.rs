@@ -15,7 +15,7 @@ use fgos_supervision::{
 use serde_json::{json, Value};
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
 };
 
 fn input(step: &str) -> Input {
@@ -33,10 +33,26 @@ fn caps(starts: usize) -> Caps {
     Caps {
         starts,
         held: BTreeMap::new(),
+        due: BTreeSet::new(),
     }
 }
 fn decide(records: &[Input], past: &[Decision]) -> Vec<Decision> {
-    keeper::decide(records, 100, past, &caps(10))
+    keeper::decide(records, past, &caps(10))
+}
+/// The queue id of the `due` event the scheduler raises for a record's timed wait.
+fn due_event(record: &Input) -> String {
+    let (reference, at) = keeper::wait_entry(&record.record).expect("a timed wait");
+    keeper::due_event_id(&keeper::due_stable_id(
+        keeper::WAIT_DUE_KIND,
+        &reference,
+        at,
+    ))
+}
+/// Decides with the `due` events of `released` open.
+fn decide_released(records: &[Input], released: &[&Input]) -> Vec<Decision> {
+    let mut caps = caps(10);
+    caps.due = released.iter().map(|r| due_event(r)).collect();
+    keeper::decide(records, &[], &caps)
 }
 fn wait(until: Option<&str>) -> Input {
     let mut value =
@@ -125,22 +141,33 @@ fn unchanged_holds_alarms_and_live_delivery_are_recorded_once_across_ticks() {
 }
 
 #[test]
-fn a_wait_holds_its_record_until_its_until_passes_then_the_record_starts_a_successor() {
-    // Waits without a deadline or before it start nobody, even when needs is present; a passed
-    // `until` makes the record actionable like any other (same caps, live wake, unknown hold).
-    // Source-specific question answers belong to sources.
+fn a_timed_wait_holds_its_record_until_the_scheduler_event_for_its_until_is_open() {
+    // The keeper reads no clock: a wait with an `until` holds its record whatever the instant, and is released
+    // only by the `due` event of its own entry (same caps, live wake, unknown hold once released). A wait with
+    // no `until` (a person, an event) is never released by an event. Source-specific question answers belong to
+    // sources.
     for until in [
         None,
-        Some("1970-01-01T00:01:40.001Z"),
+        Some("1970-01-01T00:00:00Z"),
         Some("1970-01-01T00:01:41Z"),
+        Some("2999-01-01T00:00:00Z"),
     ] {
         let mut record = wait(until);
         record.record.needs = input("a").record.needs;
-        assert!(decide(&[record], &[]).is_empty());
+        assert!(decide(std::slice::from_ref(&record), &[]).is_empty());
+        let other = {
+            let mut o = wait(Some("2998-01-01T00:00:00Z"));
+            o.record.needs = input("a").record.needs;
+            o
+        };
+        assert!(
+            decide_released(std::slice::from_ref(&record), &[&other]).is_empty(),
+            "another entry's event releases nothing"
+        );
     }
     let mut due = wait(Some("1970-01-01T00:01:40Z"));
     due.record.needs = input("a").record.needs;
-    let started = decide(std::slice::from_ref(&due), &[]);
+    let started = decide_released(std::slice::from_ref(&due), &[&due]);
     assert_eq!(started.len(), 1);
     assert_eq!(
         (&started[0].action, started[0].reason.as_str()),
@@ -148,17 +175,23 @@ fn a_wait_holds_its_record_until_its_until_passes_then_the_record_starts_a_succe
     );
     let mut live = due.clone();
     live.actor = ActorState::Live;
-    assert_eq!(decide(&[live], &[])[0].action, Action::Wake);
+    assert_eq!(decide_released(&[live], &[&due])[0].action, Action::Wake);
     let mut unknown = due.clone();
     unknown.actor = ActorState::Unknown;
-    assert_eq!(decide(&[unknown], &[])[0].reason, "identity-unknown");
+    assert_eq!(
+        decide_released(&[unknown], &[&due])[0].reason,
+        "identity-unknown"
+    );
     let mut over = due.clone();
     over.record.needs.as_mut().unwrap().max_rounds = Some(0);
-    assert_eq!(decide(&[over], &[])[0].reason, "round-cap");
-    // A due wait with no need still asks for judgement, never an invented player.
+    assert_eq!(decide_released(&[over], &[&due])[0].reason, "round-cap");
+    // A released wait with no need still asks for judgement, never an invented player.
     let mut bare = wait(Some("1970-01-01T00:01:40Z"));
     bare.record.needs = None;
-    assert_eq!(decide(&[bare], &[])[0].reason, "needs-missing");
+    assert_eq!(
+        decide_released(&[bare.clone()], &[&bare])[0].reason,
+        "needs-missing"
+    );
 }
 
 #[test]
@@ -267,7 +300,7 @@ fn an_idle_live_head_whose_records_all_wait_sleeps_until_the_earliest_wait_and_n
         waiting_head("head:secretary-miu", "owner", person.clone()),
         waiting_head("head:shaper-late", "owner", person),
     ];
-    let orders = keeper::sleep_orders(&records, 100, &settings, &heads);
+    let orders = keeper::sleep_orders(&records, &BTreeSet::new(), 100, &settings, &heads);
     assert_eq!(
         orders
             .iter()
@@ -280,11 +313,12 @@ fn an_idle_live_head_whose_records_all_wait_sleeps_until_the_earliest_wait_and_n
         ]
     );
     assert_eq!(orders[0].records.len(), 2);
-    // A passed `until` is actionable, not a wait: the head stays for the start path.
+    // A wait released by its `due` event is actionable, not a wait: the head stays for the start path.
     let due = [waiting_head(lead, "lead", time("1970-01-01T00:01:40Z"))];
-    assert!(keeper::sleep_orders(&due, 100, &settings, &heads).is_empty());
+    let released: BTreeSet<String> = [due_event(&due[0])].into();
+    assert!(keeper::sleep_orders(&due, &released, 100, &settings, &heads).is_empty());
     assert_eq!(
-        keeper::run_sleeps(&records, 100, &settings, &heads).len(),
+        keeper::run_sleeps(&records, &BTreeSet::new(), 100, &settings, &heads).len(),
         2
     );
     assert_eq!(heads.slept.borrow().len(), 2);
@@ -578,7 +612,7 @@ fn live_players_wake_without_a_start_slot_and_unknown_identity_never_means_free(
     let mut caps = caps(1);
     caps.held
         .insert(records[4].record.key(), "resource-held".into());
-    let decisions = keeper::decide(&records, 100, &[], &caps);
+    let decisions = keeper::decide(&records, &[], &caps);
     assert_eq!(
         decisions
             .iter()
@@ -652,7 +686,23 @@ impl Fake {
 impl Snapshot for Fake {
     fn read(&self) -> Result<(Vec<Input>, Caps), String> {
         self.call("snapshot")?;
-        Ok((self.records.clone(), caps(10)))
+        // The scheduler has raised the `due` event of every timed wait the fixture holds.
+        let mut caps = caps(10);
+        caps.due = self
+            .records
+            .iter()
+            .map(|i| &i.record)
+            .filter(|r| keeper::wait_entry(r).is_some())
+            .map(|r| {
+                let (reference, at) = keeper::wait_entry(r).unwrap();
+                keeper::due_event_id(&keeper::due_stable_id(
+                    keeper::WAIT_DUE_KIND,
+                    &reference,
+                    at,
+                ))
+            })
+            .collect();
+        Ok((self.records.clone(), caps))
     }
 }
 impl History for Fake {
@@ -1053,8 +1103,9 @@ fn the_keeper_never_starts_a_plan_running_elsewhere_and_raises_a_dead_unnamed_on
     let caps = Caps {
         starts: 5,
         held: BTreeMap::new(),
+        due: BTreeSet::new(),
     };
-    let decided: Vec<(String, String)> = keeper::decide(&inputs, 0, &[], &caps)
+    let decided: Vec<(String, String)> = keeper::decide(&inputs, &[], &caps)
         .into_iter()
         .map(|d| (d.item, d.reason))
         .collect();

@@ -2139,6 +2139,7 @@ impl keeper::Sleepers for KeeperSleepers {
 fn sleep_idle_heads(
     root: &Path,
     records: &[keeper::Input],
+    due: &BTreeSet<String>,
     sleepers: &KeeperSleepers,
 ) -> BTreeSet<String> {
     let Ok(limit) = required_capacity(root, "watcher.conversationSleepMaxSec") else {
@@ -2148,7 +2149,7 @@ fn sleep_idle_heads(
         conversation_max_sec: i64::try_from(limit).unwrap_or(i64::MAX),
         conversation_personas: config_strings(root, "watcher.conversationPersonas"),
     };
-    keeper::run_sleeps(records, now_secs(), &settings, sleepers)
+    keeper::run_sleeps(records, due, now_secs(), &settings, sleepers)
         .into_iter()
         .map(|(order, _)| order.role)
         .collect()
@@ -2711,37 +2712,193 @@ fn close_dead_runner_tickets(
     }
 }
 
-/// The question step of a full tick: applies the stated default of every due owner question asked on this machine
-/// through the questions door (`apply_due_defaults`, with `watcher.questionDefaultAfterMinutes`; 0 turns it off). The
-/// door owns the record and every skip rule (a `boundary` question, an answered or cancelled one); the tick records
-/// nothing else. A failure raises one keeper event with its code and never stops the tick.
-fn tend_question_defaults(root: &Path, raise: &dyn keeper::Raise) {
+/// The kind of the `due` entry a question's default deadline raises.
+const QUESTION_DEADLINE_KIND: &str = "question-deadline";
+/// The kind of the `due` entry a backlog row's `notBefore` raises.
+const NOT_BEFORE_KIND: &str = "not-before";
+
+/// The second a question deadline falls due: the door defaults at `deadline <= now`, so the first whole second
+/// at or after it.
+fn deadline_second(ms: i64) -> u64 {
+    (ms.max(0) as u64).div_ceil(1000)
+}
+
+/// The queue ids of the open `due` events: what releases a timed wait and what the question rule acts on.
+fn open_due_ids(queue: &Queue) -> Result<BTreeSet<String>, String> {
+    queue
+        .unhandled()
+        .map(|events| {
+            events
+                .into_iter()
+                .filter(|e| e.kind == "due")
+                .map(|e| e.id)
+                .collect()
+        })
+        .map_err(|e| format!("{}: {}", e.code, e.detail))
+}
+
+/// Opens this machine's questions and runs `f` over the log, the machine id and the default-after minutes; `None`
+/// when the switch is 0, the machine has no id or the project holds no question log.
+fn with_question_log<T>(
+    root: &Path,
+    f: impl FnOnce(&dyn fgos_questions::store::QuestionLog, &str, u64) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    use fgos_questions::store::LogOpener;
     let minutes = config_int(root, "watcher.questionDefaultAfterMinutes", 0);
     let Ok(minutes) = u64::try_from(minutes) else {
-        return;
+        return Ok(None);
     };
     if minutes == 0 {
-        return;
+        return Ok(None);
     }
-    let apply = || -> Result<(), String> {
-        use fgos_questions::store::LogOpener;
-        // No machine id: the wake already reports it, and no question can be matched to this machine.
-        let Ok(machine) = machine_id() else {
-            return Ok(());
+    // No machine id: no question can be matched to this machine.
+    let Ok(machine) = machine_id() else {
+        return Ok(None);
+    };
+    let Some(log) = super::questions::HostLogOpener::new(writer())
+        .open(root)
+        .map_err(|e| e.code)?
+    else {
+        return Ok(None);
+    };
+    f(log.as_ref(), &machine, minutes).map(Some)
+}
+
+/// What the scheduler raises `due` events for, read-only and each source on its own: a record's timed wait (a
+/// lead's `wakeAt` included), an open question's default deadline, an open backlog row's `notBefore`. The first
+/// failure is the answer only when no source could be read; a source that read contributes its entries.
+pub(super) fn due_entries(root: &Path) -> Result<Vec<fgos_scheduler::DueEntry>, String> {
+    use fgos_scheduler::DueEntry;
+    let mut entries = Vec::new();
+    let mut failures = Vec::new();
+    let mut read = 0;
+    let waits = || -> Result<Vec<DueEntry>, String> {
+        let history = KeeperHistory {
+            root: root.to_path_buf(),
         };
-        let Some(log) = super::questions::HostLogOpener::new(writer())
-            .open(root)
-            .map_err(|e| e.code)?
+        let started = RefCell::new(BTreeSet::new());
+        let snapshot = KeeperSnapshot {
+            root: root.to_path_buf(),
+            history: &history,
+            started: &started,
+            read: RefCell::new(Vec::new()),
+            plans: RefCell::new(Vec::new()),
+        };
+        let (collected, _, _) = snapshot.collect(false)?;
+        Ok(collected
+            .inputs
+            .iter()
+            .filter(|i| i.record.outcome.is_none() && !i.item_closed)
+            .filter_map(|i| keeper::wait_entry(&i.record))
+            .map(|(reference, instant)| DueEntry {
+                kind: keeper::WAIT_DUE_KIND.to_owned(),
+                reference,
+                instant: instant.max(0) as u64,
+            })
+            .collect())
+    };
+    let questions = || -> Result<Vec<DueEntry>, String> {
+        let found = with_question_log(root, |log, machine, minutes| {
+            fgos_questions::usecase::default_deadlines(log, machine, minutes).map_err(|e| e.code)
+        })?;
+        Ok(found
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, ms)| DueEntry {
+                kind: QUESTION_DEADLINE_KIND.to_owned(),
+                reference: id,
+                instant: deadline_second(ms),
+            })
+            .collect())
+    };
+    let rows = || -> Result<Vec<DueEntry>, String> {
+        let view = super::backlog_host::view(root, "scheduler-due").map_err(|e| e.code)?;
+        Ok(view
+            .items
+            .values()
+            .filter(|item| !fgos_work_item::query::is_resolved(&item.status))
+            .filter_map(|item| {
+                let text = item.not_before.as_deref()?;
+                // A bare date means the start of that day, as the ready query reads it.
+                let full = if text.len() == 10 {
+                    format!("{text}T00:00:00Z")
+                } else {
+                    text.to_owned()
+                };
+                Some(DueEntry {
+                    kind: NOT_BEFORE_KIND.to_owned(),
+                    reference: item.id.clone(),
+                    instant: fgos_identity::text::iso_utc_secs(&full)?,
+                })
+            })
+            .collect())
+    };
+    for (name, source) in [
+        (
+            "waits",
+            &waits as &dyn Fn() -> Result<Vec<DueEntry>, String>,
+        ),
+        ("questions", &questions),
+        ("backlog", &rows),
+    ] {
+        match source() {
+            Ok(found) => {
+                read += 1;
+                entries.extend(found);
+            }
+            Err(e) => failures.push(format!("{name}: {e}")),
+        }
+    }
+    if read == 0 {
+        return Err(failures.join("; "));
+    }
+    Ok(entries)
+}
+
+/// The question rule: when a `due` event for a question's default deadline is open, applies the stated default of
+/// every due owner question asked on this machine through the questions door (`apply_due_defaults`, with
+/// `watcher.questionDefaultAfterMinutes`; 0 turns it off), then closes those events. The keeper reads no clock to
+/// decide that a deadline passed: the scheduler's event says so. The door owns the record and every skip rule (a
+/// `boundary` question, an answered or cancelled one). A failure raises one keeper event with its code and leaves
+/// the events open for the next run.
+fn tend_question_defaults(root: &Path, queue: &Queue) {
+    let apply = || -> Result<(), String> {
+        let open = open_due_ids(queue)?;
+        let Some(events) = with_question_log(root, |log, machine, minutes| {
+            let ids: Vec<String> =
+                fgos_questions::usecase::default_deadlines(log, machine, minutes)
+                    .map_err(|e| e.code)?
+                    .into_iter()
+                    .map(|(id, ms)| {
+                        keeper::due_event_id(&keeper::due_stable_id(
+                            QUESTION_DEADLINE_KIND,
+                            &id,
+                            deadline_second(ms) as i64,
+                        ))
+                    })
+                    .filter(|event| open.contains(event))
+                    .collect();
+            if ids.is_empty() {
+                return Ok(ids);
+            }
+            let now = fgos_identity::text::iso_utc(u64::try_from(now_secs()).unwrap_or(0), 0);
+            fgos_questions::usecase::apply_due_defaults(log, machine, &now, minutes)
+                .map_err(|e| e.code)?;
+            Ok(ids)
+        })?
         else {
             return Ok(());
         };
-        let now = fgos_identity::text::iso_utc(u64::try_from(now_secs()).unwrap_or(0), 0);
-        fgos_questions::usecase::apply_due_defaults(log.as_ref(), &machine, &now, minutes)
+        if events.is_empty() {
+            return Ok(());
+        }
+        queue
+            .mark_handled(&events, "keeper-question-deadline")
             .map(|_| ())
-            .map_err(|e| e.code)
+            .map_err(|e| e.code.to_owned())
     };
     if let Err(code) = apply() {
-        raise_tending_failure_with_detail(raise, "question-defaults", "questions", &code, None);
+        raise_tending_failure_with_detail(queue, "question-defaults", "questions", &code, None);
     }
 }
 
@@ -4765,7 +4922,8 @@ impl KeeperSnapshot<'_> {
         let remaining = capacity
             .free_lanes
             .saturating_sub(self.started.borrow().len());
-        let result = sources::collect_records(&registered, &players, remaining, now_secs())?;
+        let due = open_due_ids(&open_queue(&self.root).map_err(|r| r.message)?)?;
+        let result = sources::collect_records(&registered, &players, remaining, due)?;
         Ok((result, names, past))
     }
 }
@@ -5396,7 +5554,8 @@ fn tend_on_keep(root: &Path, queue: &Queue) {
         let sleepers = KeeperSleepers {
             root: root.to_path_buf(),
         };
-        let slept = sleep_idle_heads(root, &records, &sleepers);
+        let due = open_due_ids(queue).unwrap_or_default();
+        let slept = sleep_idle_heads(root, &records, &due, &sleepers);
         let heads = running_heads(root, &records);
         rule_release_rotations(root, &heads, &slept, &sleepers, queue);
         rule_login_refresh(root, &heads, queue);
@@ -8494,11 +8653,11 @@ mod tests {
             .collect::<Vec<_>>();
         let decisions = keeper::decide(
             &inputs,
-            100,
             &[],
             &keeper::Caps {
                 starts: 2,
                 held: BTreeMap::new(),
+                due: BTreeSet::new(),
             },
         );
         let before = std::time::Instant::now();

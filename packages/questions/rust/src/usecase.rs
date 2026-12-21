@@ -691,29 +691,31 @@ impl Questions<'_> {
     }
 }
 
-/// Appends one `questions.defaulted` event for each open decision question asked on `machine`, with no
-/// `boundary` and a stated default, whose deadline (`asked.deadline`, else `askedAt + default_after_minutes`)
-/// is at or before `now`. Returns the ids defaulted in ask order. When `default_after_minutes` is 0, nothing
-/// is appended (own deadlines included). Idempotent: questions already defaulted, answered, acked or
-/// cancelled are skipped.
-pub fn apply_due_defaults(
+/// One open decision question that will be defaulted: asked on this machine, no `boundary`, a stated default.
+struct Defaultable {
+    id: String,
+    default_text: String,
+    deadline: String,
+    deadline_ms: i64,
+}
+
+/// The questions `apply_due_defaults` may default, each with its deadline (`asked.deadline`, else
+/// `askedAt + default_after_minutes`). The one place the eligibility rules live; `[]` when the switch is 0.
+fn defaultable(
     log: &dyn QuestionLog,
     machine: &str,
-    now: &str,
     default_after_minutes: u64,
-) -> Result<Vec<String>, Refusal> {
+) -> Result<Vec<Defaultable>, Refusal> {
     if default_after_minutes == 0 {
         return Ok(Vec::new());
     }
     platform(log)?;
-    let now_ms = parse_rfc3339_millis(now)
-        .ok_or_else(|| Refusal::unclear("now", "must be an RFC 3339 UTC instant"))?;
     let default_after_ms = i64::try_from(default_after_minutes)
         .ok()
         .and_then(|minutes| minutes.checked_mul(60_000))
         .ok_or_else(|| Refusal::unclear("default_after_minutes", "duration overflow"))?;
     let folded = fold(&log.read()?);
-    let mut applied = Vec::new();
+    let mut found = Vec::new();
     for question in folded.questions() {
         if question.state != State::Open || question.answer.is_some() {
             continue;
@@ -735,7 +737,7 @@ pub fn apply_due_defaults(
         else {
             continue;
         };
-        let (deadline_str, deadline_ms) = match &asked.deadline {
+        let (deadline, deadline_ms) = match &asked.deadline {
             Some(own) => {
                 let Some(ms) = parse_rfc3339_millis(own) else {
                     continue;
@@ -755,17 +757,56 @@ pub fn apply_due_defaults(
                 (formatted, ms)
             }
         };
-        if deadline_ms <= now_ms {
-            let payload = serde_json::to_value(Defaulted {
-                id: asked.id.clone(),
-                at: now.to_owned(),
-                default: default_text.to_owned(),
-                deadline: deadline_str,
-            })
-            .map_err(|e| io_refusal(format!("event payload: {e}")))?;
-            log.append(DEFAULTED, payload)?;
-            applied.push(asked.id.clone());
-        }
+        found.push(Defaultable {
+            id: asked.id.clone(),
+            default_text: default_text.to_owned(),
+            deadline,
+            deadline_ms,
+        });
+    }
+    Ok(found)
+}
+
+/// The deadline (milliseconds) of each open question that will be defaulted, in ask order: what the scheduler
+/// raises a `due` event for. The same questions `apply_due_defaults` applies, so an event and a default never
+/// disagree about which questions have a deadline.
+pub fn default_deadlines(
+    log: &dyn QuestionLog,
+    machine: &str,
+    default_after_minutes: u64,
+) -> Result<Vec<(String, i64)>, Refusal> {
+    Ok(defaultable(log, machine, default_after_minutes)?
+        .into_iter()
+        .map(|q| (q.id, q.deadline_ms))
+        .collect())
+}
+
+/// Appends one `questions.defaulted` event for each question `defaultable` names whose deadline is at or before
+/// `now`. Returns the ids defaulted in ask order. When `default_after_minutes` is 0, nothing is appended (own
+/// deadlines included). Idempotent: questions already defaulted, answered, acked or cancelled are skipped.
+pub fn apply_due_defaults(
+    log: &dyn QuestionLog,
+    machine: &str,
+    now: &str,
+    default_after_minutes: u64,
+) -> Result<Vec<String>, Refusal> {
+    let candidates = defaultable(log, machine, default_after_minutes)?;
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
+    let now_ms = parse_rfc3339_millis(now)
+        .ok_or_else(|| Refusal::unclear("now", "must be an RFC 3339 UTC instant"))?;
+    let mut applied = Vec::new();
+    for question in candidates.into_iter().filter(|q| q.deadline_ms <= now_ms) {
+        let payload = serde_json::to_value(Defaulted {
+            id: question.id.clone(),
+            at: now.to_owned(),
+            default: question.default_text,
+            deadline: question.deadline,
+        })
+        .map_err(|e| io_refusal(format!("event payload: {e}")))?;
+        log.append(DEFAULTED, payload)?;
+        applied.push(question.id);
     }
     Ok(applied)
 }
