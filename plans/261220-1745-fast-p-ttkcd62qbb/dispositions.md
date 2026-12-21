@@ -37,3 +37,13 @@ Run unit-run-1797783659330-8988b0f9 (2026-12-20; producer: no code-level blocker
 | 15 | A stale cached view can re-notify on prompt events | rejected | A notice repeats until ack today; unchanged behaviour |
 | 16 | Tool-use wait deferred | deferred | Same as 9 |
 | 17 | Worker panic, orphaned git children, friction dedupe unspecified | accepted | Panic or dropped sender falls back; children end with the process; dedupe window about 10 minutes |
+
+## Fourth validate-plan
+
+Run unit-run-1797813306893-15e0b6e2 (2026-12-21; producer: pass, no blocker; reviewer: two findings; red-team: one gap in round 1, pass in round 2). The owner granted validateApprove for the four writes.
+
+| # | Finding | Disposition | Action |
+|---|---|---|---|
+| 18 | The friction row's FrictionInput values are not named, and an invalid one is dropped unseen by the fail-safe write | accepted | Brief names published values (kind instability, layer state, disposition advisory, producer questions-hook, three error classes) |
+| 19 | No proof that a slow or timed-out read records friction | accepted | A pure function returns the FrictionInput; unit tests cover the three causes and the fast case and validate each input with validate_record_input |
+| 20 | A timed-out cold read never writes its checkpoint, so it can repeat | accepted as known limit | The questions-reader checkpoint is shared with fgos questions, value_signals and backlog checkpoint, which warm it; the timed-out friction row makes a repeat visible |
