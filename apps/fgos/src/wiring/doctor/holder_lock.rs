@@ -28,8 +28,11 @@ pub const GROUP: Rows = Rows {
     fix,
 };
 
-/// How long the borrow vectors may run before the row gives up on them (they take well under a second).
-const BORROW_VECTORS_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long the borrow vectors may run before the row gives up on them. This is a guard against a hung git, not
+/// a performance budget: the vectors start dozens of git children and write thousands of loose objects, which
+/// takes about a second on Linux but 18 to 30 s on a Windows runner (process creation and file scanning), so
+/// the bound sits well above the slowest measured honest run.
+const BORROW_VECTORS_TIMEOUT: Duration = Duration::from_secs(120);
 const MAX_LISTED: usize = 5;
 
 fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
