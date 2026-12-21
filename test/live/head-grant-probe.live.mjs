@@ -99,7 +99,7 @@ export const EXPECTED_DOMAIN_CODES = {
   'release run': new Set(['no-release-in-flight']),
   'session save': new Set(['path-outside-grant', 'path-not-granted', 'save-needs-linked-worktree']),
   'release check': new Set(['worktree-not-registered']),
-  'supervisor widen': new Set(['plan-not-own', 'plan-not-found', 'phase-not-found', 'pending-widen-not-found']),
+  'supervisor widen': new Set(['role-mismatch', 'plan-not-own', 'plan-not-found', 'phase-not-found', 'pending-widen-not-found']),
   'workflow start': new Set(['worktree-not-own', 'role-mismatch']),
   'workflow gate': new Set(['worktree-not-own', 'role-mismatch']),
   'session read': new Set(['session-not-found', 'target-not-found', 'session-unknown', 'target-unknown', 'ambiguous', 'session-has-no-pane', 'terminal-refused']),
@@ -457,7 +457,11 @@ export function classifyOutcome(verb, isGranted, res) {
 
   // 4. Successful route reply (done)
   const expectedCodes = EXPECTED_DOMAIN_CODES[verb] || new Set();
-  const isDoneReply = res.status === 0 && (reply?.result === 'done' || code === 'done' || expectedCodes.has('done'));
+  // An exit-0 answer that names what it `applied` (a no-op `watcher tune` write of the value it already had) is served.
+  let appliedDetail = reply?.detail ?? reply;
+  if (typeof appliedDetail === 'string') { try { appliedDetail = JSON.parse(appliedDetail); } catch { appliedDetail = null; } }
+  const hasApplied = Array.isArray(appliedDetail?.applied);
+  const isDoneReply = res.status === 0 && (reply?.result === 'done' || code === 'done' || expectedCodes.has('done') || hasApplied);
   if (isDoneReply) {
     return {
       observed: 'served',
@@ -632,6 +636,7 @@ export function main() {
   const contractVerbs = [...Object.keys(contract.verbs).filter((verb) => !FRAME_VERBS.has(verb)), ...WINDOW_VERBS];
 
   // Probe TMPDIR and verify writability
+  const tmpdirUnset = !process.env.TMPDIR;
   const tmpdir = process.env.TMPDIR || os.tmpdir() || '/tmp';
   let tmpdirWritable = false;
   let tmpdirError = null;
@@ -748,6 +753,7 @@ export function main() {
     },
     tmpdir: {
       path: tmpdir,
+      source: tmpdirUnset ? `unset, used ${tmpdir}` : 'TMPDIR',
       writable: tmpdirWritable,
       error: tmpdirError,
     },
@@ -784,6 +790,12 @@ if (process.env.NODE_TEST_CONTEXT) {
     const keys = [...untunable[1].matchAll(/"([A-Za-z0-9]+)"/g)].map((m) => m[1]);
     const key = planForVerb('watcher tune').args[planForVerb('watcher tune').args.indexOf('--set') + 1].split('=')[0];
     assert.ok(!keys.includes(key), `${key} is untunable`);
+  });
+  test('classifyOutcome: a role-mismatch widen refusal and an exit-0 watcher tune answer with applied are both served', () => {
+    const widen = classifyOutcome('supervisor widen', true, { status: 1, stdout: '', stderr: JSON.stringify({ code: 'role-mismatch', detail: 'only a lead or the supervisor widens a footprint' }) });
+    assert.equal(widen.observed, 'served');
+    const tune = classifyOutcome('watcher tune', true, { status: 0, stdout: JSON.stringify({ detail: { applied: ['overdueFactor=3'] } }), stderr: '' });
+    assert.equal(tune.observed, 'served');
   });
 } else if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   main();
