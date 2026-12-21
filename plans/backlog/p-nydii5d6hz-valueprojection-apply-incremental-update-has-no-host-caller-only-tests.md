@@ -10,7 +10,7 @@ createdBy: agent:claude-wzg5@fg-server
 
 # Why
 
-Plan 261220-2125 phase 02 shipped an incremental apply proven equal to fold, but the hosts build the projection with from_view each time. Code with no user is bigger without being better (RUL104).
+Plan 261220-2125 phase 02 shipped an incremental apply proven equal to fold, but the hosts build the projection with from_view each time. Code with no user is bigger without being better (RUL104 (better, not bigger: no new mechanism without a user)).
 
 # Done when
 
