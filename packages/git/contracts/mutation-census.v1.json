@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "f79101e654b717329f2591fc7789d152377f33c7e76c4bf58b91c128944529ab",
+  "payloadDigest": "6640c24198c23fab59fbdf094546f20029d072944d0e1b8146572c80267d6dd0",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -127,7 +127,7 @@
     "apps/fgos/src/wiring/owner_reaction_hook.rs": "269ef668defe13bea2345fff693fb26de062fbca265ef79310ba4c51e388ff72",
     "apps/fgos/src/wiring/plan_branch_push.rs": "d496a104e57f26fddd4919355a8b2a8ba95e1c1127f8bda169f9ecbc71a76a5f",
     "apps/fgos/src/wiring/plan_lint.rs": "c833e438940b1412e821047be14323071f271e6c9e29e0ab77f3940934d689f6",
-    "apps/fgos/src/wiring/portfolio.rs": "b7e043c7f771f01159dbb2c78bfa0793031085d8847a9e81f4770c51e1594bcb",
+    "apps/fgos/src/wiring/portfolio.rs": "2ddcd79cb2e6151beff664418163505a3b047eb1cb81ca5e7e3c1468193560d5",
     "apps/fgos/src/wiring/presence.rs": "3df07e4eefcc18bab98d69fba7150a1797bd45f02a365903728fe91db5f8e084",
     "apps/fgos/src/wiring/questions.rs": "146736e487c8fc3a5520a7dff1048c9f3f0d23f15411d16f509245e446f5903e",
     "apps/fgos/src/wiring/questions_hook.rs": "118bf682f0789455eed9706cdaacc505f7e9c3bf232dce76572ec985e312a276",
@@ -174,7 +174,7 @@
     "apps/fgos/src/wiring/worktree.rs": "834ef1792121068fc033b1c65b8ff4879dc05783962e18cadfdc8bc738b9a1f3",
     "apps/fgos/tests/all.rs": "22797fafbbc6853974b688b4ce7af27a2a752c9d852557aaccf38f25b23275c8",
     "apps/fgos/tests/attention_definitions.rs": "ac14105e92b532c645496252427e787afef8b788f6d90ba57b7d11b2a02e71e7",
-    "apps/fgos/tests/backlog_add.rs": "8ba8900117ce889ceb749b34e625b662d688ac19dc0fac84f82c9f92ce1bb376",
+    "apps/fgos/tests/backlog_add.rs": "4ea39984a058223812ff15bcab579e3c857d2d2e027b2e2d3297baa43afc925b",
     "apps/fgos/tests/backlog_checkpoint.rs": "eac8eb9a76000649ca75864b6d89307a7421e326934680a71c0f01b2aaff257c",
     "apps/fgos/tests/backlog_door.rs": "2562215fde18d75ae3a82951b0b04547ee090efdf1ef205d598b1b09c2f5b385",
     "apps/fgos/tests/backlog_door_schema.rs": "b9bbc1a60ed1bc4d80adab2d98f8b0fbc338c6ba499233f0996091a3e1d54250",
