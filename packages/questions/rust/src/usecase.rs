@@ -143,8 +143,8 @@ pub struct Questions<'a> {
     pub cache_dir: &'a Path,
 }
 
-fn platform() -> Result<(), Refusal> {
-    if fgos_event_store::lifecycle::platform_supported() {
+fn platform(log: &dyn QuestionLog) -> Result<(), Refusal> {
+    if log.platform_supported() {
         Ok(())
     } else {
         Err(Refusal::new(
@@ -306,7 +306,7 @@ impl Questions<'_> {
         input: &Value,
         notifier: &dyn Notifier,
     ) -> Result<Done<String>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let caller = self.caller.caller()?;
         let checked = shape::check(self.facts, input)?;
         let origin = refcheck::check(self.facts, self.checkout, &checked.reference)?;
@@ -413,7 +413,7 @@ impl Questions<'_> {
         source: Option<&str>,
         on_word_of: Option<&str>,
     ) -> Result<Done<()>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let caller = self.caller.caller()?;
         let on_word_of = on_word_of.map(str::trim).filter(|s| !s.is_empty());
         let mut agent_route = false;
@@ -505,7 +505,7 @@ impl Questions<'_> {
         selected: &str,
         session_id: &str,
     ) -> Result<Done<()>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
         if question.state != State::Open {
@@ -554,7 +554,7 @@ impl Questions<'_> {
         payload: &AnswerPayload,
         channel: &str,
     ) -> Result<Done<()>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
         if !(matches!(question.state, State::Open | State::Defaulted)
@@ -598,7 +598,7 @@ impl Questions<'_> {
 
     /// Appends `questions.acked`: the asker confirms it received the answer.
     pub fn ack(&self, id: &str) -> Result<Done<()>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let caller = self.caller.caller()?;
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?;
@@ -622,7 +622,7 @@ impl Questions<'_> {
     /// Appends `questions.cancelled` for a question that is open or answered. The record names the closer as `by`
     /// and keeps the reason; no answer is written.
     pub fn cancel(&self, id: &str, reason: &str) -> Result<Done<()>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let caller = self.caller.caller()?;
         if reason.trim().is_empty() {
             return Err(Refusal::incomplete(
@@ -655,7 +655,7 @@ impl Questions<'_> {
 
     /// The questions of `which`, with how many wait for the owner.
     pub fn list(&self, which: Which) -> Result<Done<Listing>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let fold = self.read()?;
         let needs_you = fold
             .questions()
@@ -681,7 +681,7 @@ impl Questions<'_> {
 
     /// One question with its conflicts.
     pub fn show(&self, id: &str) -> Result<Done<Question>, Refusal> {
-        platform()?;
+        platform(self.log)?;
         let fold = self.read()?;
         let question = fold.get(id).ok_or_else(|| unknown(id))?.clone();
         Ok(Done {
@@ -705,7 +705,7 @@ pub fn apply_due_defaults(
     if default_after_minutes == 0 {
         return Ok(Vec::new());
     }
-    platform()?;
+    platform(log)?;
     let now_ms = parse_rfc3339_millis(now)
         .ok_or_else(|| Refusal::unclear("now", "must be an RFC 3339 UTC instant"))?;
     let default_after_ms = i64::try_from(default_after_minutes)

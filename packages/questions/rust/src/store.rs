@@ -22,6 +22,10 @@ pub trait QuestionLog {
     fn append(&self, event_type: &str, payload: Value) -> Result<(), Refusal>;
     /// Every event of the stream the clone holds, in the store's order (never by timestamp).
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal>;
+    /// Whether the store behind the log runs on this platform; a host over the Event Store answers for it.
+    fn platform_supported(&self) -> bool {
+        true
+    }
 }
 
 /// Opens the log of the clone `dir` is in; `Ok(None)` outside a repository.

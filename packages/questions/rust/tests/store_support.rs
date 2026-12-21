@@ -31,6 +31,15 @@ impl QuestionLog for MemLog {
     fn read(&self) -> Result<Vec<LoggedEvent>, Refusal> {
         Ok(self.events.borrow().clone())
     }
+
+    /// Stands for the Event Store's own platform list, so the unsupported-platform proof stays reachable.
+    fn platform_supported(&self) -> bool {
+        cfg!(any(
+            target_os = "linux",
+            target_os = "macos",
+            target_os = "windows"
+        ))
+    }
 }
 
 pub struct Fixed(pub Result<Caller, Refusal>);

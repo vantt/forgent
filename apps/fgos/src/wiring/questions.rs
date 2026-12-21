@@ -182,6 +182,10 @@ impl QuestionLog for StreamLog {
             })
             .collect())
     }
+
+    fn platform_supported(&self) -> bool {
+        fgos_event_store::lifecycle::platform_supported()
+    }
 }
 
 /// Opens the owner-question stream of the clone a directory is in, written as `writer`.

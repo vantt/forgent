@@ -143,6 +143,10 @@ impl QuestionLog for StoreLog {
             })
             .collect())
     }
+
+    fn platform_supported(&self) -> bool {
+        fgos_event_store::lifecycle::platform_supported()
+    }
 }
 
 #[test]

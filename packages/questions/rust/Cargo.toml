@@ -5,9 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-# The platform switch only: the store is reached through the QuestionLog port, the one answer to "does the Event
-# Store run here" is the store's `lifecycle::platform_supported`.
-fgos-event-store = { path = "../../event-store/rust" }
 fgos-convention = { path = "../../convention/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }
 serde = { workspace = true }
@@ -18,5 +15,7 @@ unicode-normalization = "0.1"
 unicode-general-category = "1"
 
 [dev-dependencies]
+# The real-store proof only: the crate itself reaches the store through the QuestionLog port.
+fgos-event-store = { path = "../../event-store/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-git = { path = "../../git/rust" }
