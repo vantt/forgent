@@ -1,13 +1,13 @@
 ---
 id: ds-czb3fvckeo
-title: "Host-aware claims"
-status: settled
+title: "Host-aware claims and orchestration events: host id on every claim and coordination event, and pinning an item to a host"
+status: open
 source:
   - p-4eaehl47am
 created: 2026-12-21
 ---
 
-discussion: settled
+discussion: open
 
 ## Bàn giao cho planner
 
@@ -41,9 +41,11 @@ discussion: settled
 
 ## 1. Trạng thái hiện tại
 
-Vòng 9 (2026-12-21), **settled**. Owner chọn A cho V20: ghim máy là ràng buộc cứng. Đã chốt D1-D5, cộng quyết định
-ghim của owner (V20, mới một vòng nên ghi ở §3, không mint D-ID). §6, §7 và khối bàn giao ở đầu file là bản cuối;
-giao cho planner. Không còn câu hỏi treo.
+Vòng 10 (2026-12-21). Chưa land: (1) land bị từ chối `held-low-disk` (fg-server2 18-19 GiB < 20 GiB), đã raise
+supervisor; (2) phát hiện main đã có commit `5a23baf68c` (09:00:51) tạo sẵn file này với lời mở đề của owner qua
+Miu, còn nhánh discussion được tạo từ base cũ hơn, nên land sẽ xung đột add/add; worktree không tự rebase được
+(git dir chỉ đọc). Nội dung lời mở đã gộp vào §5. Lời mở có thêm use case "gợi ý máy trước khi claim" (V21) chưa có
+trong thiết kế; đang hỏi owner. Khối bàn giao ở đầu file vẫn giữ, chờ V21 rồi chốt lại.
 
 ## 2. Mục tiêu & đề bài
 
@@ -75,6 +77,7 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V18 | Chủ sở hữu theo authority model (`fgos coding authority locate`): claim ref → `work-item`; máy, khoá, presence → `identity`; hàng đợi sự kiện → `supervision`; chặn ở land → `land`. Không cần component mới | rõ | presence đặt ở `identity` là đề xuất của shaper |
 | V19 | Cửa nào chặn theo epoch: land và claim đi qua origin nên chặn cứng được; nhưng `backlog set/link` ghi event cục bộ, chạy được khi offline — chặn cứng thì máy offline không ghi được gì | owner chọn A (2026-12-21): land và claim chặn cứng trên origin (`claim-lost`); sự kiện item mang epoch, ghi được cả khi offline, khi gộp thì sự kiện epoch cũ không được tính mà hiện thành mục cho chủ mới xem; tạm, chờ vòng sau để mint | |
 | V20 | Ghim item vào máy (row nguồn p-4eaehl47am: "an item can be pinned to a host before or through its whole life"). Hôm nay: plan có fact `host` đọc từ frontmatter (`packages/supervision/rust/src/portfolio.rs:336`); có `host` khác máy mình thì admission giữ `held-other-machine` (`:509`), và chỉ máy đó trông/khởi lại lead (`placement`, `:528-575`). Nhưng không có cửa đặt/gỡ ghim (`backlog-door.v1.json` không có cờ host), row chưa thành plan thì không ghim được, và D4 (tự giành khi quá T) chưa nói gì về item đã ghim | owner chọn A (2026-12-21): ghim là ràng buộc cứng; đặt/gỡ qua cửa work-item cho row và plan, đi theo item vào claim; chỉ máy được ghim nhận; máy ghim chết thì raise sự kiện cho owner, không tự giành; item không ghim theo D4 | Owner duyệt chốt không hỏi lại |
+| V21 | Lời mở của owner (commit `5a23baf68c`) nêu hai use case: (1) **gợi ý** máy sẽ làm item trước khi claim/giao; (2) **ghim** cả vòng đời, chỉ khi máy đó nhả thì máy khác mới được lấy. V20 đã phủ (2). (1) là ưu tiên mềm, chưa có trong thiết kế; V20 đã loại phương án hai mức (C) khi chưa thấy lời mở | **đang hỏi owner** | |
 
 ### Tình huống sự cố {#failure-scenarios}
 
@@ -153,6 +156,14 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
 
 ## 5. Q&A log
 
+- 2026-12-21 09:00 — Lời mở (owner qua Miu, commit `5a23baf68c` trên main, shaper chỉ thấy ở vòng 10): "Upgrade the
+  claim mechanism, and make every watcher, keeper and supervisor coordination event carry the id of the host it came
+  from, so orchestration decides by machine and one machine never takes work another already holds." Use case:
+  owner gợi ý máy trước khi item được claim/giao; owner ghim cả vòng đời item vào một máy, chỉ sau khi máy đó nhả thì
+  máy khác mới lấy. Câu cần chốt: pin nằm ở đâu, owner ghi thế nào, máy ghim chết/mất thì sao, đọc điều phối lọc theo
+  máy thế nào. Bằng chứng: row và workflow case chỉ có trên fg-server chặn supervisor trên fg-server2
+  (checkpoint-row-invalid; q-fserjjgffs).
+
 - 2026-12-21 — Owner: "trước mắt cần quét code để đánh giá cơ chế claim hiện tại đang có những gì"; "cũng đồng thời
   tương tự cho các sự kiện điều phối". Shaper mở hai lượt quét song song (claim; sự kiện điều phối).
 - 2026-12-21 — Kết quả quét ghi vào §3 V1-V12; shaper đối chiếu lại source cho V1, V4, V6 (release), V7, V8 (identity
@@ -172,6 +183,8 @@ Phụ thuộc: P3(a) chờ fgosd (ds-64l3h22msc); P1, P2, P3(b), P4-P6 không ch
   `p-4eaehl47am` (row nguồn có sẵn); đóng row trùng `p-o2fecug62k` (wontfix, lý do trùng), link `p-4eaehl47am --source
   discussion:ds-czb3fvckeo`. Row nguồn có yêu cầu ghim máy chưa được thiết kế; hỏi V20 trước khi chốt.
 - 2026-12-21 — Owner trả lời V20: "A". Shaper thêm ghim vào §6/§7/tiêu chí 8, chốt discussion, giao planner.
+- 2026-12-21 — Land bị `held-low-disk`; raise supervisor `1fc0fe2614d23e2f`. Owner hỏi "land xong chưa". Shaper phát
+  hiện lời mở `5a23baf68c` trên main (xung đột add/add), gộp nó vào file, mở lại để hỏi V21.
 
 ## 6. Thiết kế đã chốt {#design}
 
