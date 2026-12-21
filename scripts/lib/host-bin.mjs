@@ -204,7 +204,7 @@ export function resolveActiveHostBin({ fgosDir, cwd = process.cwd(), ignoreEnv =
  * that directory names the worktree back (`gitdir`) and the common directory (`commondir`). The link counts only when
  * it points back to this very worktree, so a cloned `.git` file cannot name some other checkout.
  */
-function mainCheckoutOfLinkedWorktree(dir) {
+export function mainCheckoutOfLinkedWorktree(dir) {
   try {
     let top = path.resolve(dir);
     while (!fs.existsSync(path.join(top, '.git'))) {

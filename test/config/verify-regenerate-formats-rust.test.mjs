@@ -10,10 +10,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { readProjectConfig } from '../helpers/config-fixture.mjs';
+import { committedProjectRoot, readProjectConfig } from '../helpers/config-fixture.mjs';
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..');
-const config = readProjectConfig(REPO_ROOT);
+const config = readProjectConfig(committedProjectRoot(REPO_ROOT));
 const { regenerate } = config.verify;
 const FORMAT = 'cargo fmt --all';
 const RUST = ['apps/**/*.rs', 'packages/**/*.rs', 'test/**/*.rs'];

@@ -12,13 +12,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-import { resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
+import { mainCheckoutOfLinkedWorktree, resolveActiveHostBin } from '../../scripts/lib/host-bin.mjs';
 import { parseYaml } from '../../scripts/lib/yaml.mjs';
 
 const CONFIG_FILE = 'config.yaml';
 const CONFIG_HEADER = '# @fgos:v1';
 
 const configFilePath = (root) => path.join(root, '.fgos', CONFIG_FILE);
+
+/**
+ * The root whose committed `.fgos/` a test reads. A linked worktree leaves the tracked `.fgos/` files out of its
+ * working tree (skip-worktree), so the repository's committed config is read from the main checkout there; anywhere
+ * else the root is `dir` itself.
+ */
+export function committedProjectRoot(dir) {
+  return fs.existsSync(configFilePath(dir)) ? dir : (mainCheckoutOfLinkedWorktree(dir) ?? dir);
+}
 
 /** Path of the project config under `dir` (a repo or fixture root). */
 export function projectConfigPath(dir) {
