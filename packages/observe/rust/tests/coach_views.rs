@@ -47,7 +47,10 @@ const OWNED_KINDS: [(&str, &str); 6] = [
     ),
     ("heads-and-plans.json", "apps/fgos/observe-kinds.json"),
     ("runs.json", "packages/run-result/rust/observe-kinds.json"),
-    ("transcripts.json", "packages/observe/rust/transcript-kinds.json"),
+    (
+        "transcripts.json",
+        "packages/observe/rust/transcript-kinds.json",
+    ),
 ];
 
 fn repo() -> PathBuf {
