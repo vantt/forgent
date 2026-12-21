@@ -118,7 +118,17 @@ itself is genuinely unclear, not when a detail is merely unspecified.
      caller must ask the person directly in this same conversation before
      ever creating an item.
 
-3. **Classify domain.** Regardless of the intent verdict, read the
+3. **Classify domain.** Regardless of the intent verdict, first ask the
+   decision component once, on the same text:
+   `fgos choose --job clarifying --text "<the text>" --kind domain --kind intent`
+   (flags only, never a file). A `chose` answer for a kind is a strong prior
+   for that kind: confirm it against the text and use it. `unsure` and
+   `no-decision` (model off, timeout, unreachable) say nothing: judge as
+   below, as if the call had not been made. When you take a different value
+   than the model chose, or settle on one after `unsure`, record it with
+   `fgos choose settle <decisionId> --question <kind> --pick <option id> --by <your role>`.
+   The model's answer never replaces your judgment and never creates a
+   question for the person. Then read the
    registered domain vocabulary (the `domains/` directories of the fgOS
    payload) and judge which one the text fits. When nothing fits with confidence, return `domain: null`,
    `domainUnsure: true` and a one-line question naming the candidate

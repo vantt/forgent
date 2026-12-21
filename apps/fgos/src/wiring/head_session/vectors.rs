@@ -22,6 +22,8 @@ const VECTORS: &str =
 struct World {
     w: Value,
     ends: RefCell<Vec<Value>>,
+    /// The start requests the opening was asked for, in order.
+    opened: RefCell<Vec<Value>>,
 }
 
 impl World {
@@ -71,6 +73,9 @@ impl StartPorts for World {
             domain: None,
         }))
     }
+    fn choose_domain(&self, _: &Task) -> Option<String> {
+        self.text("chooseDomain").map(str::to_owned)
+    }
     fn claim_planner(&self, _: &Task, _: &str) -> Result<(), HeadRefusal> {
         self.refuse("claim")
     }
@@ -118,7 +123,8 @@ impl StartPorts for World {
     fn kept_transcript(&self, _: &str) -> Option<String> {
         None
     }
-    fn opening(&self, _: &Value) -> Result<String, HeadRefusal> {
+    fn opening(&self, request: &Value) -> Result<String, HeadRefusal> {
+        self.opened.borrow_mut().push(request.clone());
         Ok("hello".into())
     }
     fn launch(&self, _: &Value) -> Result<Value, SessionLaunchError> {
@@ -284,6 +290,7 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
         let world = World {
             w: v["world"].clone(),
             ends: RefCell::new(v["world"]["end"].as_array().cloned().unwrap_or_default()),
+            opened: RefCell::new(Vec::new()),
         };
         let a = &v["args"];
         let answered = match v["verb"].as_str().unwrap() {
@@ -396,4 +403,40 @@ fn an_argument_code_is_validation_a_rotation_conflict_and_any_other_refusal_prec
         HeadRefusal::new("held-other-machine:m2", "").category(),
         "precondition"
     );
+}
+
+/// What the start request carries as the domain fact when the model port answers `answer` for an item with no domain.
+fn domain_fact_for(answer: Option<&str>) -> Value {
+    let root = std::env::temp_dir().join(format!(
+        "head-session-domain-{}-{}",
+        std::process::id(),
+        answer.unwrap_or("none")
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut w = json!({ "task": { "kind": "plan", "dir": "p", "path": "plans/p/plan.md" } });
+    if let Some(domain) = answer {
+        w["chooseDomain"] = json!(domain);
+    }
+    let world = World {
+        w,
+        ends: RefCell::new(Vec::new()),
+        opened: RefCell::new(Vec::new()),
+    };
+    let args = StartArgs {
+        persona: "lead".into(),
+        name: "t-p".into(),
+        ..Default::default()
+    };
+    start::place_head(&root, &args, None, None, &world).unwrap();
+    let fact = world.opened.borrow()[0]["facts"]["domain"].clone();
+    let _ = std::fs::remove_dir_all(&root);
+    fact
+}
+
+#[test]
+fn an_item_with_no_domain_gets_the_domain_fact_only_from_a_sure_model_answer() {
+    // The port answers a domain for a sure answer, and nothing for an unsure one or no model (`off`).
+    assert_eq!(domain_fact_for(Some("coding")), json!("coding"));
+    assert_eq!(domain_fact_for(None), Value::Null);
 }

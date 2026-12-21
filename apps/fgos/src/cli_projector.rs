@@ -175,6 +175,10 @@ pub fn project_cli_invocation(
                 args,
             )),
         ),
+        crate::wiring::choose::OPERATION_ID => (
+            ContractRef::from_static("choose.run.request", "1.0.0"),
+            Box::new(crate::wiring::choose::project_choose_request(args)),
+        ),
         crate::wiring::resource_check::OPERATION_ID => (
             ContractRef::from_static("resource-check.run.request", "1.0.0"),
             Box::new(crate::wiring::resource_check::project_resource_check_request(args)),

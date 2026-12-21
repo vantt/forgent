@@ -13,6 +13,8 @@ mod portfolio;
 mod attention_definitions;
 #[path = "backlog_door_schema.rs"]
 mod backlog_door_schema;
+#[path = "choose_verb.rs"]
+mod choose_verb;
 #[path = "cli_tests.rs"]
 mod cli_tests;
 #[path = "context_engine.rs"]

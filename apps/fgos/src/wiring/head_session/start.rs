@@ -42,6 +42,9 @@ pub trait StartPorts {
     fn holder(&self, role: &str) -> Result<Option<Value>, HeadRefusal>;
     fn front(&self, key: &str) -> Result<(), String>;
     fn task(&self, persona: &str, name: &str) -> Result<Option<Task>, HeadRefusal>;
+    /// The domain a sure model answer names for the item `task` binds (its title and text, as data), `None` for
+    /// anything else: an unsure or failed answer, or no model configured.
+    fn choose_domain(&self, task: &Task) -> Option<String>;
     /// Lands the planner's claim of its discussion or backlog row on origin.
     fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal>;
     /// `plans/<dir>/plan.md` at origin's tip, `None` when the tip has none.
@@ -452,7 +455,7 @@ pub fn place_head(
     let generation = gen.unwrap_or_else(|| ports.next_gen(persona, name));
     let key = head_key(persona, name, generation);
     // The task and the cage are resolved before anything is launched or recorded; a lead writes only its plan.
-    let task = ports.task(persona, name).map_err(|r| {
+    let mut task = ports.task(persona, name).map_err(|r| {
         if persona == "lead" {
             HeadRefusal::new("grant-invalid", r.message)
         } else {
@@ -491,6 +494,10 @@ pub fn place_head(
     let runner = ports.runner_config()?;
     let binding = ports.bind(persona, &key, &runner)?;
     let cli = binding["cli"].as_str().map(str::to_owned);
+    // An item with no domain gets one only from a sure model answer; any other answer leaves it without.
+    if let Some(task) = task.as_mut().filter(|t| t.domain.is_none()) {
+        task.domain = ports.choose_domain(task);
+    }
     let start_request = head_start_request(
         persona,
         name,
@@ -790,6 +797,17 @@ impl StartPorts for HostStart<'_> {
     fn task(&self, persona: &str, name: &str) -> Result<Option<Task>, HeadRefusal> {
         crate::wiring::head_relay::task_of_head(self.root, persona, name)
             .map_err(|r| HeadRefusal::new(r.code, r.message))
+    }
+    fn choose_domain(&self, task: &Task) -> Option<String> {
+        use crate::wiring::head_relay::frontmatter_field;
+        let text = std::fs::read_to_string(self.root.join(&task.path)).ok()?;
+        let title = frontmatter_field(&text, "title");
+        let body = crate::wiring::portfolio::split_frontmatter(&text)
+            .map_or(text.as_str(), |(_, body)| body);
+        crate::wiring::choose::sure_domain(
+            self.root,
+            serde_json::json!({"title": title, "description": body}),
+        )
     }
     fn claim_planner(&self, task: &Task, planner: &str) -> Result<(), HeadRefusal> {
         let flag = if task.kind == "backlog" {

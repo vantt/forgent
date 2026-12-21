@@ -146,6 +146,26 @@
     "argv_tail": true,
     "store": "none"
   },
+  "choose": {
+    "selector": "choose",
+    "operation_id": "choose.run",
+    "owner_path": "packages/choice/rust",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "accepted_flags": [
+      "dir",
+      "json",
+      "help",
+      "job",
+      "text",
+      "kind",
+      "question",
+      "pick",
+      "by"
+    ],
+    "store": "none"
+  },
   "coding": {
     "selector": "coding",
     "pack": "coding",

@@ -337,7 +337,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-119 rows, in the order the doctor runs them.
+120 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -460,6 +460,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |
 | `semantic-search-model` | semantic-search: the embedding model every search space reads (fgos doc locate, the rules check, the backlog near-duplicate check) is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (a space still answers from text alone) and fgos doctor --fix fetches them from semanticSearch.modelSource | `fgos doctor --fix --only semantic-search-model-fetch` |
 | `semantic-search-index` | semantic-search: the state of the search index of every declared search space in this project; a pointer to fgos search-space status that warns with the number of spaces whose index exists and is not ready, and never fails | none registered |
+| `choice-model-configured` | choice: whether the model that answers fgos choose has its two secrets (FGOS_CLEF_ACCOUNT_ID and FGOS_CLEF_TOKEN) through the secrets seam; it warns naming the unresolved ones, and never fails, since the model is off by default | none registered |
 <!-- doctor-catalog:end -->
 
 ## 5. Before your first Workflow run

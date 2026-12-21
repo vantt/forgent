@@ -493,6 +493,17 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
+        operation_id: OperationId::from_static("choose.run"),
+        owning_component_id: Cow::Borrowed("choice"),
+        request_contract: ContractRef::from_static("choose.run.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("choose.run.outcome", "1.0.0"),
+        effect: OperationEffect::External,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("choice.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
         operation_id: OperationId::from_static("dispatch.decide"),
         owning_component_id: Cow::Borrowed("execution"),
         request_contract: ContractRef::from_static("dispatch.decide.request", "1.0.0"),
@@ -797,8 +808,8 @@ mod tests {
     #[test]
     fn catalog_contains_required_operations() {
         // Eleven operations, plus the gate door's read and write, the mailbox's send, inbox, inbox claim, list
-        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the plan-branch push, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the doc locate and index, the knowledge write, read and index, the workflow read, the backlog read and write, and the request result.
-        assert_eq!(CATALOG.len(), 69);
+        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the plan-branch push, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the doc locate and index, the knowledge write, read and index, the workflow read, the backlog read and write, the request result, and the choose run.
+        assert_eq!(CATALOG.len(), 70);
         let ids: Vec<&str> = CATALOG.iter().map(|op| op.operation_id.as_str()).collect();
         assert!(ids.contains(&"distribution.build.show"));
         assert!(ids.contains(&"gate.level.show"));
@@ -834,6 +845,7 @@ mod tests {
         assert!(ids.contains(&"worktree.resync"));
         assert!(ids.contains(&"resource-check.run"));
         assert!(ids.contains(&"holder-lock.status"));
+        assert!(ids.contains(&"choose.run"));
         assert!(ids.contains(&"run-supervisor.request-result"));
         assert!(ids.contains(&"holder-lock.fence"));
         assert!(ids.contains(&"doctor.run"));

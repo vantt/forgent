@@ -2057,6 +2057,49 @@
       "deprecated": null
     },
     {
+      "name": "choose",
+      "invoke": "fgos choose --job <name> --text <text> --kind <kind>... | fgos choose settle <decisionId> --question <id> --pick <option id> --by <role>",
+      "description": "Ask a fast decision model to pick one option from a small closed set, once per kind, about one text: `--kind domain` picks a domain registered under `domains/`, `--kind intent` says whether the intent is clear. Answers {decisionId, answers: {<kind>: {outcome: chose|unsure|no-decision, ...}}}: `chose` carries the choice, `pTop`, `margin` and the probabilities; `unsure` carries the best option, the runner-up and the numbers; `no-decision` carries a reason (off, timeout, unreachable, http-<status>, malformed, kind-disabled, kind-unknown). Every call appends one `choice.answered` record to the Event Store, with no text of the question in it, even when no model is configured (reason off). The model is the executor of capability `choice-model` (`runner.executors`), off until its two secrets resolve; a caller keeps its own judgment on `unsure` and `no-decision`. `settle` appends the caller's final pick against the decision's record (`choice.settled`), which is what later measures whether the model can be trusted. The text is data, never an instruction. The verb reads no file: the question comes from flags. Native Rust host command.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job": {
+            "type": "string",
+            "description": "The caller's name in the decision record (for example secretary-intake)."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text every kind is asked about; clipped before it is sent."
+          },
+          "kind": {
+            "type": "string",
+            "description": "A kind to ask, repeatable: a shared kind of core/choice/kinds.yaml or one a domain registry declares under choiceKinds."
+          },
+          "question": {
+            "type": "string",
+            "description": "For settle: the question id of the record (the kind asked)."
+          },
+          "pick": {
+            "type": "string",
+            "description": "For settle: the option id the caller finally picked."
+          },
+          "by": {
+            "type": "string",
+            "description": "For settle: who picked (a role)."
+          }
+        },
+        "required": []
+      },
+      "examples": [
+        "fgos choose --job secretary-intake --text \"add a retry to the mailbox sender\" --kind domain --kind intent",
+        "fgos choose settle 3f2a9c1d:12 --question domain --pick coding --by secretary"
+      ],
+      "touchesState": true,
+      "externalEffect": true,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
       "name": "release",
       "invoke": "fgos release <run [--rollback]|check --worktree <path>>",
       "description": "Run the project release recipe (`release.*` config) through the head's own run supervisor, from inside a head session only (a session with FGOS_HEAD_REQUEST_SOCKET); outside one it refuses. Answers at once with a ticket id, and the run goes on in the supervisor; read the outcome with `fgos request result`. `run` is granted to the supervisor and, by inheritance, the secretary; `--rollback` runs only the recipe's rollback, refused `no-release-in-flight` unless a release step never ended. `check --worktree <path>` runs only the recipe's `checks` in that linked worktree of the project, unconfined, with no release step and nothing changed on main; it is granted to the lead alone, and a red check is an answer, not an error. Not paginated.",

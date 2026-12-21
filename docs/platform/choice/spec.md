@@ -144,9 +144,29 @@ in a secrets source. It reads backlog rows whose `domain` fact is set through `f
 binary, `FGOS_CHOICE_EVAL_LIMIT` caps the rows, default 40), asks `domain` of each title at threshold 0.6 and prints
 right, wrong and silent counts. With either value found nowhere it panics naming the places searched and no value.
 
-## 8. Config keys and doctor row
+## 8. Verbs, config keys and doctor row
 
-Added by the host phase.
+**Verbs** (`apps/fgos/src/wiring/choose.rs`, the composition root; the use case and both adapters know nothing of
+the host):
+
+- `choose --job <name> --text <text> --kind <kind>... [--json]` asks each kind about the text (the question id
+  is the kind) and prints the answered record: `{decisionId, answers: {<kind>: outcome}}`. The text and the
+  state sent to the model are clipped; the log record holds no question text. With no model configured it still
+  appends one record, every kind `no-decision (off)`.
+- `choose settle <decisionId> --question <kind> --pick <option id> --by <role>` appends `choice.settled`.
+- Neither verb takes a file or stdin. A forwarded head argv carries no stdin, and a path a head names is the head's
+  own, so the host must not open it (the text would reach the model provider).
+- The adapter is the executor `fgos dispatch decide --for choice-model` names (`clef`); no executor, an unknown one,
+  or a missing secret gives `off`.
+- The secretary persona holds `choose` and `choose settle` as allowed rows of
+  `packages/session-host/contracts/head-permissions.v1.json`. Other personas have no row and are asked.
+- `session start` of a head whose item names no domain asks `domain` of the item's title and text, and sets the
+  domain fact only on a `chose` answer; any other answer leaves the item as it was (ODC-D3).
+
+**Config keys.** `choice.clef.model`, `choice.clef.timeoutMs`, `choice.clef.baseUrl` (section 7); no other.
+
+**Doctor row.** `choice-model-configured` (owner `rust:choice`, pointer): ok when both secrets resolve, a
+`warning:` naming the unresolved declared secrets otherwise; it never fails because the model is off by default.
 
 ## 9. Decision history
 

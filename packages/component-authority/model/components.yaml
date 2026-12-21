@@ -1542,7 +1542,13 @@
   paths:
     - packages/choice/
     - core/choice/
-  exceptions: []
+  exceptions:
+    - path: packages/choice/event-log/
+      hexagon: infra
+      reason: "the DecisionLog adapter: appends choice.answered and choice.settled to the Event Store under the caller's writer identity, so it is infra behind the use case's DecisionLog port; removed by p-j7sljsp5nb"
+    - path: packages/choice/clef/
+      hexagon: infra
+      reason: "the ChoiceModel adapter for Clef on Workers AI: one HTTPS call with the two secrets read through the secrets seam, so it is infra behind the use case's ChoiceModel port; removed by p-j7sljsp5nb"
   owns:
     - fixed-option choice judgments and their decision records
     - choice kind declarations and option builders

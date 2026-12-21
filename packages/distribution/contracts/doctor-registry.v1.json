@@ -661,6 +661,13 @@
       "owner": "rust:semantic-search",
       "scope": "machine",
       "pointer": true
+    },
+    {
+      "id": "choice-model-configured",
+      "description": "choice: whether the model that answers fgos choose has its two secrets (FGOS_CLEF_ACCOUNT_ID and FGOS_CLEF_TOKEN) through the secrets seam; it warns naming the unresolved ones, and never fails, since the model is off by default",
+      "owner": "rust:choice",
+      "scope": "machine",
+      "pointer": true
     }
   ],
   "fixes": [

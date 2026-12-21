@@ -651,7 +651,7 @@ fn blob_at(
 }
 
 /// The scalar a frontmatter names under `key` (quotes dropped), empty when it names none.
-fn frontmatter_field(text: &str, key: &str) -> String {
+pub(crate) fn frontmatter_field(text: &str, key: &str) -> String {
     let prefix = format!("{key}:");
     portfolio::split_frontmatter(text)
         .and_then(|(front, _)| {

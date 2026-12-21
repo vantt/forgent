@@ -1978,3 +1978,17 @@
   evidence:
     - docs/platform/project-direction/spec.md
   status: live
+- id: choice/ports.v1
+  canonical: choice/ports.v1
+  aliases: []
+  meaning: The ChoiceModel and DecisionLog ports of the choice use case, with the request and answer types they carry; the Clef model adapter and the Event Store log adapter implement them from outside the crate.
+  provider: choice
+  consumers:
+    - host-surface
+  port:
+    kind: driven
+    implementers:
+      - choice
+  path: packages/choice/rust/src/lib.rs
+  evidence: []
+  status: live

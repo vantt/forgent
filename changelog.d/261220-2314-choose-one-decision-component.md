@@ -1,0 +1,1 @@
+- Added: `fgos choose` asks a fast model to pick one option from a small closed set (a domain, or whether an intent is clear) and records every answer, and `fgos choose settle` records the final pick; the secretary's intake and the head start use it, and `fgos doctor` warns when its model is off.
