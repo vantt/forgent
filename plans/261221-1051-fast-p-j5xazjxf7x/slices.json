@@ -1,0 +1,16 @@
+{
+  "request": "fgos coding authority declare --approved-by discussion:<ds-id>#<D> accepts the discussion by either its short id (ds-xxxxxxxxxx) or its full directory name, and resolves both the status lookup and the DISCUSSION.md lookup from that one form (row p-j5xazjxf7x).",
+  "slices": [
+    {
+      "id": "discussion-id-form",
+      "objective": "Fix row p-j5xazjxf7x (plan plans/261221-1051-fast-p-j5xazjxf7x, phase 1). In domains/coding/rust/src/host.rs, HostApprovals::decision resolves the discussion ONCE from whatever form was given (the short id `ds-<10 chars>` or the full directory name `ds-<id>-<slug>`): find the single directory under the discussions directory (the one the convention door names) whose name equals the given id or starts with `<given>-`, take the short id from that directory (the `id:` frontmatter of its DISCUSSION.md, or the dir name's first two dash segments), and read the status fact from the work-item record by the short id `discussion:<short>`, falling back to `discussion:<full dir name>` only when the short address answers unknown-item (some records, e.g. ds-hdz2aqwonh, were written under the full name). Today the status lookup uses the given string verbatim and the file lookup uses `<given>-` as a prefix, so for ds-hdz2aqwonh neither form works. Keep the module's one door (`ask`/`run`), no new component, no new verb. Add ONE owning integration test in domains/coding/rust/tests/authority_verb.rs (mod with Scene and HOST_STUB): extend the stub host to answer `backlog show discussion:<addr> --json` and `convention path --kind discussion ... --json`, seed a settled discussion with a section 4 decision row, and prove a component declares approved by `discussion:<short>#<D>` and by `discussion:<full dir>#<D>`, both when the record is keyed by the short id and when it is keyed by the full name; an unknown decision is still refused approval-not-answered. Also write changelog.d/261221-1115-authority-declare-discussion-id-form.md with one `- Fixed:` bullet. Do not run git add/commit.",
+      "writes": [
+        "domains/coding/rust/src/host.rs",
+        "domains/coding/rust/tests/authority_verb.rs",
+        "changelog.d/261221-1115-authority-declare-discussion-id-form.md"
+      ],
+      "verify": "cargo test -p fgos-coding --test all authority_verb && cargo test -p fgos-coding --lib host",
+      "inputs": ["plans/261221-1051-fast-p-j5xazjxf7x/plan.md", "plans/261221-1051-fast-p-j5xazjxf7x/phase-01-fast-lane.md"]
+    }
+  ]
+}

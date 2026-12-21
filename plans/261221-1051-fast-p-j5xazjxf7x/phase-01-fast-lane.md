@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-j5xazjxf7x
 
+Parked 2026-12-21 on supervisor: seat-cannot-link-ort; the change is complete and green outside the seat but uncommitted in worktree /home/vantt/projects/forgent-worktrees/261221-1051-fast-p-j5xazjxf7x-plan (see reports/lead-261221-1136-fast-lane-parked-seat-cannot-link-ort.md).
+
 ## Inputs
 
 - `plans/261221-1051-fast-p-j5xazjxf7x/plan.md` (Outcome, Acceptance criteria, Non-goals).
