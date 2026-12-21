@@ -4,7 +4,7 @@
 Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that knows what is due when: a job table pulsed by one clock, and one-off entries that raise an event when they fall due
-Design status: Accepted (discussion ds-5o4n4rmclt, decisions D1, D2, D3, D5, D7)
+Design status: Accepted (settled discussion ds-5o4n4rmclt)
 Implementation: Core crate only (plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary, phase 01). The verbs, the process, lock and event-store adapters and the one OS unit land in phases 04 and 05; nothing calls the crate yet.
 Canonical: Yes
 Owner: Scheduler component
@@ -27,7 +27,7 @@ Related:
 
 A project has one clock. The scheduler is the only component that knows what is due when: it starts each due
 recurring job and raises one event for each one-off entry that falls due. It does no job's work itself and orders
-no job (D1, D2). Everything a job decides belongs to the job: the watcher detects, the keeper keeps.
+no job. Everything a job decides belongs to the job: the watcher detects, the keeper keeps.
 
 ## 2. Ownership boundary
 
@@ -49,7 +49,7 @@ The crate is pure use-case code; the composition root (`apps/fgos`) supplies the
 
 | Port | Job |
 |---|---|
-| `Pulse` | Hands the scheduler `now`. The OS unit's verb in production, a fake in a test; no test needs an OS timer (D7). |
+| `Pulse` | Hands the scheduler `now`. The OS unit's verb in production, a fake in a test; no test needs an OS timer. |
 | `Jobs` | The resolved job table. |
 | `Runner` | Starts one job detached, in its own process group, so a head the job starts outlives the pulse. |
 | `Locks` | Whether a job's own lock is held. Held means the previous run still runs. |
@@ -66,7 +66,7 @@ then raises every one-off entry whose instant is at or before `now`; the sink's 
 
 The next due instant is the last started run's start plus the job's interval; a job that never ran is due at once.
 A skipped run does not move it, so a skipped job is tried again at the next pulse. Lag between a cause and its
-effect is up to one pulse; a "run now" trigger between jobs is not provided (D2).
+effect is up to one pulse; a "run now" trigger between jobs is not provided.
 
 `jobs(ports, now)` lists every job with its switch, interval, last run and next due instant (empty for a disabled job).
 
@@ -76,7 +76,7 @@ effect is up to one pulse; a "run now" trigger between jobs is not provided (D2)
 leavesProcessesRunning?}`. Built-in rows are `scheduler.builtinJobs` in `core/config-standard/scheduler.yaml`
 (presence, mailbox-sync, account-probe, detect, keep, cleanup-digest), each naming the existing switch and interval
 keys its job reads. A project adds rows under `scheduler.jobs` in `.fgos/config.yaml`; a name that clashes with a
-built-in row is refused by name. No project row is shipped (D3). A switch key that is unset counts as off; an interval
+built-in row is refused by name. No project row is shipped. A switch key that is unset counts as off; an interval
 key that reads 0 turns the job off.
 
 The `argv` of `detect`, `keep`, `cleanup-digest` and `presence` name verbs that phases 04, 06 and 09 of the plan give
@@ -90,4 +90,4 @@ instant; the keeper waits on that event, never on time. The sources are wired in
 
 ## 7. Decision history
 
-- 2026-12-21, D5: the scheduler is a component of its own (declared with `--approved-by discussion:ds-5o4n4rmclt#D5`), not a part of supervision, because a scheduler that did a job's work would be a second keeper.
+- 2026-12-21 (discussion ds-5o4n4rmclt): the scheduler is a component of its own (declared with `--approved-by` the settled discussion), not a part of supervision, because a scheduler that did a job's work would be a second keeper.
