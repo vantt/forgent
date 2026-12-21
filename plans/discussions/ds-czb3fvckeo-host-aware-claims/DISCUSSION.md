@@ -10,9 +10,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-21). Đã quét xong hiện trạng (a) claim và (b) sự kiện điều phối; kết quả ở §3 (V1-V12),
-các điểm then chốt đã đối chiếu lại với source. Chưa chốt gì. Câu đang mở với owner: phạm vi chủ đề
-"host-aware" bao trùm cái nào — chỉ claim ref của plan/discussion, hay cả hàng đợi sự kiện điều phối (V7-V10).
+Vòng 2 (2026-12-21). Owner chọn phạm vi A (V13): một cơ chế sở hữu biết máy cho cả item lẫn sự kiện điều phối,
+có đường phục hồi khi máy giữ chết, kèm dọn lệch spec/code. Chưa mint D-ID (mới một vòng). Câu đang mở: mô hình
+phục hồi khi máy giữ không còn (V14) — fgOS hiện cố ý không có heartbeat/daemon.
 
 ## 2. Mục tiêu & đề bài
 
@@ -37,7 +37,8 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
 | V10 | Trễ xuyên máy: supervision event `sealOnWrite:false` → chờ seal 300s + sync 300s (~10 phút); questions thì seal ngay. Ngưỡng help-overdue 30 phút của secretary chỉ có trong config/skill, không code nào đọc | rõ | `core/config-standard/eventStore.yaml`, `secretary.yaml:12` |
 | V11 | Dedup ba kiểu: id ổn định sha256(kind|subject|ts) cho watcher; raise của caller luôn id mới (ts ms); "một lần mỗi refusal" của shaper là BTreeSet trong bộ nhớ một request server | rõ | `watcher.rs:495-499`, `head_request.rs:1663-1670` |
 | V12 | Questions: asker có `machine`, nhưng chỉ bước default lọc theo máy; `question-answered` và `successor()` bỏ qua máy (spec questions:94,255 nói phải lọc) | rõ | `supervisor.rs:235-252` |
-| V13 | Phạm vi chủ đề: chỉ claim plan/discussion, hay cả ownership của sự kiện điều phối (V7-V10), hay cả hợp nhất khoá máy (V5)? | **chưa rõ — đang hỏi owner** | |
+| V13 | Phạm vi chủ đề | owner chọn A (2026-12-21), chờ giữ ổn định qua vòng sau để mint D-ID | Một cơ chế sở hữu biết máy cho item + sự kiện điều phối, có phục hồi, dọn V6 |
+| V14 | Phục hồi khi máy giữ chết: không thể chứng minh máy kia còn sống nếu không có tín hiệu định kỳ; nền hiện tại cố ý không heartbeat ("no daemon", publish "never on a timer", `docs/platform/identity/spec.md` §5; git spec bỏ TTL/heartbeat lock). Ứng viên: (a) takeover tường minh có lý do + fencing bằng tip ref; (b) lease gia hạn định kỳ trên ref; (c) beacon máy định kỳ qua event store | **chưa rõ — đang hỏi owner** | Remote liveness hiện là `remote` (chưa chứng minh) |
 
 ## 4. Quyết định đã chốt
 
@@ -50,6 +51,8 @@ và của sự kiện điều phối) biết máy, có chủ rõ, và có đư�
   tương tự cho các sự kiện điều phối". Shaper mở hai lượt quét song song (claim; sự kiện điều phối).
 - 2026-12-21 — Kết quả quét ghi vào §3 V1-V12; shaper đối chiếu lại source cho V1, V4, V6 (release), V7, V8 (identity
   spec:133). Hỏi owner phạm vi (V13).
+- 2026-12-21 — Owner trả lời V13: "A" (gom một cơ chế sở hữu biết máy cho item + sự kiện điều phối, có phục hồi,
+  dọn lệch spec). Shaper quét tiếp identity spec §5 về liveness xuyên máy; hỏi V14.
 
 ## 6. Thiết kế đã chốt {#design}
 
