@@ -1,0 +1,1 @@
+- Added: `fgos backlog set <row-id|plan:<dir>> --host <machine-id>` pins an item to a machine (only that machine admits or claims it; nothing takes it over) and `--no-host` clears the pin; `--prefer-host <machine-id>` and `--no-prefer-host` record a soft preference that never refuses anything.

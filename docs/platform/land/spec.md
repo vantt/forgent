@@ -108,6 +108,7 @@ in its own worktree, re-verifies as its domain doctrine says and lands again (fo
 |---|---|
 | `land-base-overlap` | The trunk changed, since the branch's base, a path the branch changed to different bytes. Nothing was pushed. Not retryable as is: bring the branch up to the target, re-verify, land again. |
 | `land-conflict-aborted` | The branch does not merge cleanly onto the tip. For a `derived` path the detail names the repair: take the target's copy, regenerate, commit. |
+| `claim-lost` | The branch serves a running plan whose claim ref on origin now names another machine, or a higher epoch than this machine recorded: the claim was taken over (work-state spec, "Claim ref"). Nothing is merged; the branch, its commits and its worktree are untouched and a coordination event names the new holder. Not retryable here: the new holder decides what to do with the branch. |
 | `land-outside-footprint` | The branch changed a path outside the caller's footprint globs. |
 | `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or named by a paths land. |
 | `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
@@ -151,6 +152,8 @@ branch that serves no running plan, a claim without a base, or a file that canno
 no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
 
 ## 6. Lịch sử quyết định
+
+- 2026-12-21 — A land of a branch serving a running plan is fenced by the claim epoch (discussion `ds-czb3fvckeo`: two-level fencing; plan `261221-1051-host-aware-claims` phase 03; no new D-ADR, no locked law changes): `claim-lost` before anything is merged. **Rejected:** deleting the lost machine's branch.
 
 - 2026-12-16 — Land becomes a trunk transaction only (plan `261215-1220-land-trunk-transaction-only`, brainstorm
   `plans/reports/brainstorm-261215-1137-core-domain-responsibility-land.md`, owner 2026-12-15; no new D-ADR, no locked

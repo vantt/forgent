@@ -91,7 +91,7 @@ measurement (Observe); session identity or roles (Identity).
   A `work:` ref is checked on form only here; the human gate door, which asks with it, checks the item in the Work view
   first (`work-item-unknown`). It is checked in the
   caller's own checkout (the cwd worktree, or a head's worktree from its envelope) and recorded with its branch and commit.
-- The asker's `machine` is recorded so a watcher on machine A acts only on its own machine's askers.
+- The asker's `machine` is recorded so a watcher on machine A acts only on its own machine's askers: the supervisor's `successor()` for an answered question returns none when the asker runs on another machine (`supervisor::Asker.machine`, filled from this record), so only the asker's own machine continues it.
 - A question has two homes: the origin keeps the lasting text and receives the answer back; the store is the one source
   for the list and for the events. The store is a log, not state (L1).
 
@@ -263,6 +263,8 @@ what counts as a grant (the human gate door); the watcher and supervisor; mailbo
 sync between machines.
 
 ## 11. Lịch sử quyết định
+
+- 2026-12-21 — The asker-machine filter is implemented in the supervisor's successor (discussion `ds-czb3fvckeo`: coordination events have an owner machine; plan `261221-1051-host-aware-claims` phase 06; no new D-ADR, no locked law changes).
 
 Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md) section 4; planned in
 [plan.md](../../../plans/261118-1159-owner-question-store/plan.md).
