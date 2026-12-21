@@ -80,7 +80,13 @@ fn row(id: &str) -> (Row, ValueFacts) {
 
 /// The keys follow option-id order: mission project,self,workflow; tier dod,polish,release-humans,ship-faster;
 /// effort L,M,S; risk high,low,medium (sorted ids), so key `kN` is the Nth id.
-fn answers(mission: &str, tier: &str, effort: &str, risk: &str, p: f64) -> BTreeMap<String, RawAnswer> {
+fn answers(
+    mission: &str,
+    tier: &str,
+    effort: &str,
+    risk: &str,
+    p: f64,
+) -> BTreeMap<String, RawAnswer> {
     let spread = |n: usize, top: &str| {
         let rest = (1.0 - p) / (n as f64 - 1.0);
         let probs: Vec<(String, f64)> = (1..=n)
