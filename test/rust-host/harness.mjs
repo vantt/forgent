@@ -295,8 +295,8 @@ export function isIsoTimestamp(val) {
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})?$/.test(val) && !isNaN(Date.parse(val));
 }
 
-// The suite starts every case's two entries at once, six cases at a time; on Windows each start of the freshly copied
-// host executable is scanned first, and a loaded runner needs far longer than the Unix bound for one verb.
+// The suite starts every case's two entries at once, six cases at a time; on a loaded Windows runner one verb
+// measured 4 to 15 s, so the Unix bound sat at the edge of the normal duration.
 const DEFAULT_CASE_TIMEOUT_MS = process.platform === "win32" ? 60000 : 15000;
 
 /**
