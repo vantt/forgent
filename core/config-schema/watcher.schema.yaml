@@ -66,12 +66,12 @@ properties:
       minLength: 1
     x-fgos-scope: both
   defaultAction:
-    description: The action for a raised row kind that has no entry in actions.
+    description: The keeper's action for a raised row kind that has no entry in actions.
     type: string
     enum: [wake-supervisor, start-review, notify, none]
     x-fgos-scope: both
   actions:
-    description: The action per row kind.
+    description: The keeper's action per row kind.
     type: object
     additionalProperties:
       description: The action for this row kind.

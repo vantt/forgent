@@ -2154,7 +2154,7 @@
     {
       "name": "watcher",
       "invoke": "fgos watcher <tick|tune>",
-      "description": "The project watcher (docs/platform/supervision): `tick` runs one pass, served natively by the Rust host under the `watcher` repo lock. `tune` arms or disarms a definition and changes its thresholds or pace within the config bounds. It runs the configured watcher definitions, raises one supervision event per fired row (a duplicate of a still-open row is counted, not raised), sends the notify kinds through the mailbox and wakes the supervisor when a trigger is unhandled. An overrunning tick makes the next one `skipped-busy`, never concurrent.",
+      "description": "The project watcher (docs/platform/supervision): `tick` runs one detection pass, served natively by the Rust host under the `watcher` repo lock. `tune` arms or disarms a definition and changes its thresholds or pace within the config bounds. A tick runs the configured watcher definitions and raises one supervision event per fired row (a duplicate of a still-open row is counted, not raised); it acts on none of them, because the keeper does (`fgos keeper run`). An overrunning tick makes the next one `skipped-busy`, never concurrent.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2180,7 +2180,7 @@
       ],
       "subcommands": {
         "tick": {
-          "description": "Run one watcher pass and print what it raised, found as duplicates, notified and woke.",
+          "description": "Run one watcher detection pass and print what it raised and found as duplicates.",
           "parameters": {
             "type": "object",
             "properties": {},
@@ -2222,6 +2222,51 @@
             "fgos watcher tune session-idle --arm",
             "fgos watcher tune --set sessionIdleLimit=3 --set activeIntervalSec=30",
             "fgos watcher tune session-idle --arm --dir /path/to/project"
+          ]
+        }
+      },
+      "touchesState": true,
+      "externalEffect": true,
+      "paginated": false,
+      "deprecated": null
+    },
+    {
+      "name": "keeper",
+      "invoke": "fgos keeper <run>",
+      "description": "The project keeper (docs/platform/supervision): `run` tends the heads, tickets, disk and question defaults, then reads the open supervision events and applies one rule per event kind by the configured action map (`watcher.actions`, `watcher.defaultAction`): takes a stale claim over through the claim door, starts the independent review, notifies through the mailbox, stops a stuck supervisor and wakes the supervisor. A rule that fails raises one event and the next rule still runs. Runs under the `keeper` repo lock; an overrunning run makes the next one `skipped-busy`. Native Rust host command.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sub": {
+            "type": "string",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
+            "enum": [
+              "run"
+            ]
+          }
+        },
+        "positional": [
+          "sub"
+        ],
+        "required": [
+          "sub"
+        ]
+      },
+      "examples": [
+        "fgos keeper run",
+        "fgos keeper run --json"
+      ],
+      "subcommands": {
+        "run": {
+          "description": "Run one keeper pass and print what its rules did: woke, notified, reviews started, claims taken over, and the problems of failed rules.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos keeper run",
+            "fgos keeper run --json"
           ]
         }
       },

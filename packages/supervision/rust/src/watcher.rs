@@ -1,10 +1,8 @@
-//! The watcher tick: a no-LLM function run by an OS timer. One tick fetches the trunk, runs the
-//! detection definitions, records each raised event once and runs the configured action per row
-//! kind. The host wires the real ports, including the independent read-only review Unit.
-use crate::{
-    notify::{Notifier, NotifyOutcome},
-    queue::{Queue, QueueError, Raised, RaisedEvent},
-};
+//! The watcher tick: a no-LLM function the scheduler's `detect` job runs. One tick fetches the trunk, runs the
+//! detection definitions and records each raised event once, by stable id. It acts on none of them: waking the
+//! supervisor, starting a review, notifying, stopping a stuck head and taking a claim over are the keeper's rules
+//! (`crate::keep`), which read the events this tick raised.
+use crate::queue::{Queue, QueueError, Raised, RaisedEvent};
 use sha2::{Digest, Sha256};
 use std::{any::Any, collections::BTreeMap};
 
@@ -21,124 +19,11 @@ pub struct Row {
     pub unmeasured: bool,
 }
 
-/// What a raised event triggers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    WakeSupervisor,
-    StartReview,
-    Notify,
-    None,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WakeOutcome {
-    Woken,
-    Refused,
-}
-
-/// The independent review runs through Execution; only a settled successful Unit is recorded.
-pub trait Review {
-    /// Starts one review run; `started_at` (epoch seconds) names the run's own log.
-    fn start(&self, started_at: i64) -> Result<(), String>;
-    /// Asks the decide door whether any executor in the review's pool can bind. `Some(cause)` names
-    /// why none can; the watcher then starts no review and raises one event for that cause. A source
-    /// that cannot tell answers `None`, so a review is never withheld on a guess.
-    fn unbindable_cause(&self) -> Option<String> {
-        None
-    }
-    /// Reads only the run started at `started_at`. `expired` means the in-flight bound has
-    /// passed: a run with no answer by then is `Failed`, and its leftovers are removed.
-    fn settled(&self, started_at: i64, expired: bool) -> Result<ReviewSettlement, String>;
-    /// Records the review as done, then removes the run's log; a repeat is a success.
-    fn done(&self, started_at: i64, unit_run_id: &str) -> Result<(), String>;
-    /// Seconds a started review may stay in flight; never shorter than the run's own timeout.
-    fn in_flight_bound_sec(&self) -> i64;
-}
-
-/// What reading one started review found.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ReviewSettlement {
-    /// No answer yet and still inside the bound.
-    Running,
-    /// The run ended without a usable answer; start afresh.
-    Failed,
-    /// The run passed and its report is stored. Carries the unit run id and the findings its claim
-    /// listed; the watcher raises them before it records the review as done.
-    Settled {
-        unit_run_id: String,
-        findings: Vec<ReviewFinding>,
-    },
-}
-
-/// One finding a review unit listed in its claim. Both texts are untrusted data: they are carried
-/// into a queue event and never interpreted or run.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReviewFinding {
-    pub subject: String,
-    pub reason: String,
-}
-
-/// The most findings one review may raise; the rest are dropped and counted in the tick's problems.
-pub const MAX_REVIEW_FINDINGS: usize = 20;
-const FINDING_SUBJECT_CHARS: usize = 200;
-const FINDING_REASON_CHARS: usize = 2000;
-const FINDINGS_FENCE: &str = "```findings";
-
-/// The findings a review claim lists in its one fenced `findings` block: a JSON array of
-/// `{"subject","reason"}` objects. No block is no findings. A block that is not a well-formed array,
-/// or an entry without a subject or reason, is an `Err`: the unit claimed findings it did not
-/// deliver in the form the watcher can raise. Texts are cut to a fixed length; nothing is run.
-pub fn parse_review_findings(summary: &str) -> Result<Vec<ReviewFinding>, String> {
-    let Some(start) = summary.find(FINDINGS_FENCE) else {
-        return Ok(Vec::new());
-    };
-    let body = &summary[start + FINDINGS_FENCE.len()..];
-    let body = body.split_once('\n').map_or("", |(_, rest)| rest);
-    let end = body.find("```").ok_or("the findings block is not closed")?;
-    let entries: Vec<serde_json::Value> = serde_json::from_str(&body[..end])
-        .map_err(|e| format!("the findings block is not a JSON array: {e}"))?;
-    let text = |entry: &serde_json::Value, key: &str, cap: usize| {
-        entry
-            .get(key)
-            .and_then(serde_json::Value::as_str)
-            .map(|t| t.trim().chars().take(cap).collect::<String>())
-            .filter(|t| !t.is_empty())
-    };
-    entries
-        .iter()
-        .map(|entry| {
-            Some(ReviewFinding {
-                subject: text(entry, "subject", FINDING_SUBJECT_CHARS)?,
-                reason: text(entry, "reason", FINDING_REASON_CHARS)?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| "a finding lacks a subject or a reason".to_owned())
-}
-
-/// The row kind raised once per cause when no executor in the review pool can bind.
-pub const REVIEW_UNBINDABLE_KIND: &str = "review-unbindable";
-
-pub const REVIEW_BRIEF: &str = "core/watcher/briefs/periodic-review.md";
-
-/// The run door receives a fixed prompt, no plan binding and no write grant.
-pub fn review_run_args(brief: &str) -> Vec<String> {
-    // Execution represents no plan by absence, not by a literal `--plan none`.
-    ["run", brief, "--capability", "review", "--json"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Epoch seconds of the last tick and of the last full one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct State {
     pub last_tick: Option<i64>,
     pub last_full_tick: Option<i64>,
-    pub review_started: Option<i64>,
-    /// When a started review last settled `Failed`: a `review-due` row starts no new one until the
-    /// in-flight bound has passed since.
-    pub review_failed: Option<i64>,
 }
 
 /// Fetch the trunk's remote-tracking ref.
@@ -193,20 +78,6 @@ pub const USER_MANAGER_GONE_KIND: &str = "user-manager-gone";
 /// The row kind raised once per idle period when a live lead ends its turn with unfinished phases
 /// left and no running request ticket.
 pub const LEAD_TURN_ENDED_KIND: &str = "lead-turn-ended";
-/// What stopping a stuck supervisor did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StopOutcome {
-    Stopped,
-    /// Nothing stopped: no live supervisor, or it is busy or unknown.
-    Kept,
-    Refused,
-}
-pub trait Wake {
-    fn wake(&self, kind: &str, subject: &str) -> WakeOutcome;
-    /// Stop the project's supervisor only when it is live and idle.
-    fn stop_stuck(&self, subject: &str) -> StopOutcome;
-}
-
 /// The row kind that says a live supervisor's queue is not shrinking.
 pub const STUCK_KIND: &str = "supervisor-stuck";
 /// Ready and running plan counts, over the portfolio reader.
@@ -227,22 +98,13 @@ pub trait TickState {
 }
 /// The event queue as the tick sees it; `Queue` is the real one. `raise` takes the whole tick's
 /// rows in one call so the queue folds its stream once per tick, and answers one verdict per event
-/// in input order.
+/// in input order. It is the tick's only write besides its own state and the questions view.
 pub trait EventSink {
     fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError>;
-    fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError>;
-    fn review_handled(&self, id: &str) -> Result<(), QueueError>;
 }
 impl EventSink for Queue {
     fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
         Queue::raise(self, events)
-    }
-    fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
-        Queue::unhandled(self)
-    }
-    fn review_handled(&self, id: &str) -> Result<(), QueueError> {
-        self.mark_handled(&[id.to_owned()], "watcher-review")
-            .map(|_| ())
     }
 }
 
@@ -283,23 +145,20 @@ pub enum Standing {
     Unknown,
 }
 
-/// Machine presence and claim takeover as the tick sees them; the host adapts it over the claim door and
-/// the presence refs.
+/// Machine presence and claims as the tick reads them; the host adapts it over the claim record and the
+/// presence refs. Publishing presence is the presence job's and taking a claim over is the keeper's.
 pub trait ClaimWatch {
-    /// Publishes this machine's presence, at most once per `max(interval_sec, T/6)`.
-    fn heartbeat(&self, interval_sec: i64) -> Result<(), String>;
     /// This machine's id.
     fn machine(&self) -> Result<String, String>;
     /// Every claim of the record held by a machine.
     fn claims(&self) -> Result<Vec<HeldClaim>, String>;
     /// Every machine this one can judge, by id; a machine absent from the answer is `Unknown`.
     fn standings(&self) -> Result<BTreeMap<String, Standing>, String>;
-    /// Takes `claim` over through the claim door. `Ok(false)` when another taker won the race.
-    fn take_over(&self, claim: &HeldClaim, reason: &str) -> Result<bool, String>;
 }
 
-/// The row kinds the claim sweep raises for the owner.
-pub const CLAIM_TAKEN_OVER_KIND: &str = "claim-taken-over";
+/// The row kinds the claim sweep raises. `claim-holder-stale` is the keeper's cue to take the claim over; the
+/// other two are for the owner.
+pub const CLAIM_HOLDER_STALE_KIND: &str = "claim-holder-stale";
 pub const PINNED_HOST_SILENT_KIND: &str = "pinned-host-silent";
 pub const HOLDER_PRESENCE_UNKNOWN_KIND: &str = "holder-presence-unknown";
 
@@ -352,7 +211,7 @@ pub fn claim_moves(
 /// The ts of a row about a machine that never published: one fixed instant, so the row is one event per item.
 const NEVER_SEEN_TS: &str = "1970-01-01T00:00:00Z";
 
-/// Publishes this machine's presence and sweeps the claims: the rows the owner is told about.
+/// Sweeps the claims of the record: the rows the keeper acts on and the owner is told about.
 fn claim_sweep(ports: &Ports, r: &mut TickReport) -> Vec<Row> {
     let (me, claims, standings) = match (
         ports.claims.machine(),
@@ -373,27 +232,17 @@ fn claim_sweep(ports: &Ports, r: &mut TickReport) -> Vec<Row> {
     let mut rows = Vec::new();
     for mv in claim_moves(&me, &claims, &standings) {
         match mv {
-            ClaimMove::TakeOver { claim, since } => {
-                let reason = format!(
-                    "the presence of {} has not changed since {since}, past the takeover threshold",
-                    claim.host
-                );
-                match ports.claims.take_over(&claim, &reason) {
-                    Ok(true) => rows.push(Row {
-                        kind: CLAIM_TAKEN_OVER_KIND.to_owned(),
-                        reason: format!(
-                            "took over the claim of {} from {} (holder {}): {reason}",
-                            claim.address, claim.host, claim.holder
-                        ),
-                        next_command: format!("fgos backlog show {}", claim.address),
-                        subject: Some(claim.address),
-                        ts: Some(since),
-                        unmeasured: false,
-                    }),
-                    Ok(false) => {}
-                    Err(e) => fail(r, "claim-take-over", format!("{}: {e}", claim.address)),
-                }
-            }
+            ClaimMove::TakeOver { claim, since } => rows.push(Row {
+                kind: CLAIM_HOLDER_STALE_KIND.to_owned(),
+                reason: format!(
+                    "the presence of {} (holder {}) has not changed since {since}, past the takeover threshold, so the claim of {} can be taken over",
+                    claim.host, claim.holder, claim.address
+                ),
+                next_command: format!("fgos backlog show {}", claim.address),
+                subject: Some(claim.address),
+                ts: Some(since),
+                unmeasured: false,
+            }),
             ClaimMove::PinnedSilent { claim, since } => rows.push(Row {
                 kind: PINNED_HOST_SILENT_KIND.to_owned(),
                 reason: format!(
@@ -432,9 +281,6 @@ pub trait TickLock {
 pub struct Ports<'a> {
     pub fetch: &'a dyn Fetch,
     pub definitions: &'a dyn Definitions,
-    pub wake: &'a dyn Wake,
-    pub review: &'a dyn Review,
-    pub notifier: &'a dyn Notifier,
     pub portfolio: &'a dyn Portfolio,
     pub questions: &'a dyn QuestionsView,
     pub clock: &'a dyn Clock,
@@ -454,8 +300,6 @@ pub struct Settings {
     pub definitions: Vec<String>,
     /// The pace definition: any row means "active".
     pub pace_definition: String,
-    pub default_action: Action,
-    pub actions: BTreeMap<String, Action>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -475,8 +319,6 @@ impl Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
     Noop,
-    WokeSupervisor,
-    Notified,
     Error,
     SkippedBusy,
 }
@@ -484,8 +326,6 @@ impl Outcome {
     pub fn as_str(self) -> &'static str {
         match self {
             Outcome::Noop => "noop",
-            Outcome::WokeSupervisor => "woke-supervisor",
-            Outcome::Notified => "notified",
             Outcome::Error => "error",
             Outcome::SkippedBusy => "skipped-busy",
         }
@@ -499,8 +339,6 @@ pub struct TickReport {
     pub interval: i64,
     pub raised: u64,
     pub duplicate: u64,
-    pub wakes: u64,
-    pub notifies: u64,
     pub errors: u64,
     pub unmeasured: u64,
     /// Why rows were dropped or ports failed, named: a row missing its subject or instant says which.
@@ -667,55 +505,6 @@ pub fn event_id(kind: &str, subject: &str, ts: &str) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// Raises each finding of a settled review as one `coordination-help` event, at most
-/// `MAX_REVIEW_FINDINGS`. The id comes from the finding's own text and the unit run, so a retry or a
-/// repeated finding is a duplicate, never a second event.
-fn raise_findings(
-    ports: &Ports,
-    unit_run_id: &str,
-    findings: Vec<ReviewFinding>,
-    r: &mut TickReport,
-) -> Result<(), String> {
-    if findings.is_empty() {
-        return Ok(());
-    }
-    let ts = fgos_identity::text::iso_utc_now();
-    let mut events: Vec<RaisedEvent> = Vec::new();
-    for finding in findings {
-        let id = event_id(
-            "coordination-help",
-            &format!("{}\n{}", finding.subject, finding.reason),
-            unit_run_id,
-        );
-        if events.iter().any(|e| e.id == id) {
-            continue;
-        }
-        events.push(RaisedEvent {
-            id,
-            kind: "coordination-help".to_owned(),
-            subject: finding.subject,
-            ts: ts.clone(),
-            reason: finding.reason,
-            next_command: "fgos supervisor queue --json".to_owned(),
-        });
-    }
-    if events.len() > MAX_REVIEW_FINDINGS {
-        r.problems.push(format!(
-            "review-findings-capped: {} findings dropped",
-            events.len() - MAX_REVIEW_FINDINGS
-        ));
-        events.truncate(MAX_REVIEW_FINDINGS);
-    }
-    let answers = ports.queue.raise(events).map_err(|e| e.to_string())?;
-    for answer in answers {
-        match answer {
-            Raised::New => r.raised += 1,
-            Raised::Duplicate => r.duplicate += 1,
-        }
-    }
-    Ok(())
-}
-
 /// Counts one error and names it, `<source>: <detail>`: every error row carries its problem.
 fn fail(r: &mut TickReport, source: &str, detail: impl std::fmt::Display) {
     r.errors += 1;
@@ -730,8 +519,6 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         interval: settings.active_interval_sec,
         raised: 0,
         duplicate: 0,
-        wakes: 0,
-        notifies: 0,
         errors: 0,
         unmeasured: 0,
         problems: Vec::new(),
@@ -751,41 +538,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         }
     };
     let now = ports.clock.now();
-    // Presence rides the tick whether or not it turns out a full one: a quiet machine is still alive.
-    if let Err(e) = ports.claims.heartbeat(settings.active_interval_sec) {
-        fail(&mut r, "presence", e);
-    }
-    let mut state = ports.state.load().unwrap_or_default();
-    let mut settled_this_tick = false;
-    if let Some(started) = state.review_started {
-        let expired = now - started >= ports.review.in_flight_bound_sec();
-        match ports.review.settled(started, expired) {
-            Ok(ReviewSettlement::Settled {
-                unit_run_id,
-                findings,
-            }) => {
-                if let Err(e) = raise_findings(ports, &unit_run_id, findings, &mut r) {
-                    // An undeliverable finding settles the unit blocked without recording done so
-                    // the watcher records the problem and the next periodic review can start.
-                    fail(&mut r, "review-findings", e);
-                    state.review_started = None;
-                } else if let Err(e) = ports.review.done(started, &unit_run_id) {
-                    fail(&mut r, "review-done", e);
-                } else {
-                    settled_this_tick = true;
-                    state.review_started = None;
-                }
-            }
-            Ok(ReviewSettlement::Failed) => {
-                state.review_started = None;
-                // A review that sat a whole bound with no answer has already waited; one that failed
-                // early has not.
-                state.review_failed = (!expired).then_some(now);
-            }
-            Ok(ReviewSettlement::Running) => {}
-            Err(e) => fail(&mut r, "review-settle", e),
-        }
-    }
+    let state = ports.state.load().unwrap_or_default();
     if let Err(e) = ports.questions.refresh() {
         fail(&mut r, "questions", e);
     }
@@ -899,10 +652,8 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
 
     rows.extend(claim_sweep(ports, &mut r));
 
-    // A tick wakes at most once, with the oldest event that routed to a wake. Every row becomes an
-    // event first, so the queue sees the whole tick in one raise and folds its stream once.
-    let mut wake_with: Option<RaisedEvent> = None;
-    let mut stuck_subject: Option<String> = None;
+    // Every row becomes an event first, so the queue sees the whole tick in one raise and folds its
+    // stream once.
     let mut events = Vec::new();
     for row in rows {
         if row.unmeasured {
@@ -940,13 +691,9 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             ));
             continue;
         }
-        if event.kind == STUCK_KIND {
-            stuck_subject.get_or_insert_with(|| event.subject.clone());
-        }
         events.push(event);
     }
-    let answers = ports.queue.raise(events.clone());
-    match answers {
+    match ports.queue.raise(events.clone()) {
         // A batch answered with a different number of answers is as unusable as a refused one.
         Ok(answers) if answers.len() != events.len() => {
             r.errors += events.len() as u64;
@@ -957,88 +704,22 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             ));
         }
         Ok(answers) => {
-            for (event, answer) in events.iter().zip(answers) {
+            for answer in answers {
                 match answer {
-                    Raised::New => {
-                        r.raised += 1;
-                        if run_action(
-                            ports,
-                            settings,
-                            event,
-                            &mut r,
-                            &mut state,
-                            settled_this_tick,
-                            now,
-                        ) && wake_with.as_ref().is_none_or(|w| event.ts < w.ts)
-                        {
-                            wake_with = Some(event.clone());
-                        }
-                    }
-                    Raised::Duplicate => {
-                        r.duplicate += 1;
-                        // A failed review has no done record. Its level row must retry, unlike edge
-                        // actions, once any in-flight attempt has expired.
-                        if action(settings, &event.kind) == Action::StartReview {
-                            run_action(
-                                ports,
-                                settings,
-                                event,
-                                &mut r,
-                                &mut state,
-                                settled_this_tick,
-                                now,
-                            );
-                        }
-                    }
+                    Raised::New => r.raised += 1,
+                    Raised::Duplicate => r.duplicate += 1,
                 }
             }
         }
         // The whole batch was refused, so no row was recorded: one error per row, as the per-row
-        // raise counted them, and no action runs.
+        // raise counted them.
         Err(e) => {
             r.errors += events.len() as u64;
             r.problems.push(format!("raise: {e}"));
         }
     }
 
-    // The stuck row stays while the queue is not shrinking, so a busy head is asked again next tick.
-    let stopped = match stuck_subject {
-        Some(subject) => match ports.wake.stop_stuck(&subject) {
-            StopOutcome::Stopped => true,
-            StopOutcome::Kept => false,
-            StopOutcome::Refused => {
-                fail(&mut r, "stuck", "stop refused");
-                false
-            }
-        },
-        None => false,
-    };
-    // A stopped supervisor is replaced by the next tick's wake, not this one's.
-    if !stopped {
-        if let Some(event) = &wake_with {
-            wake(ports, &event.kind, &event.subject, &mut r);
-        } else {
-            match ports.queue.unhandled() {
-                Ok(open) => {
-                    // Only a kind whose action is `wake-supervisor` may wake here; a kind set to none,
-                    // notify or review has its own route, and a fallback wake would override it.
-                    if let Some(oldest) = open
-                        .iter()
-                        .find(|e| action(settings, &e.kind) == Action::WakeSupervisor)
-                    {
-                        wake(ports, &oldest.kind, &oldest.subject, &mut r);
-                    }
-                }
-                Err(e) => fail(&mut r, "queue", e),
-            }
-        }
-    }
-
-    r.outcome = if r.wakes > 0 {
-        Outcome::WokeSupervisor
-    } else if r.notifies > 0 {
-        Outcome::Notified
-    } else if r.errors > 0 {
+    r.outcome = if r.errors > 0 {
         Outcome::Error
     } else {
         Outcome::Noop
@@ -1049,91 +730,10 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         State {
             last_tick: Some(now),
             last_full_tick: Some(now),
-            review_started: state.review_started,
-            review_failed: state.review_failed,
         },
     );
     emit(ports, &r, counts);
     r
-}
-
-/// Runs the non-wake actions; returns true when the event routes to a wake.
-fn run_action(
-    ports: &Ports,
-    settings: &Settings,
-    event: &RaisedEvent,
-    r: &mut TickReport,
-    state: &mut State,
-    settled_this_tick: bool,
-    now: i64,
-) -> bool {
-    match action(settings, &event.kind) {
-        Action::WakeSupervisor => return true,
-        Action::StartReview => {
-            let in_flight = state
-                .review_started
-                .is_some_and(|start| now - start < ports.review.in_flight_bound_sec());
-            // A failed review waits one in-flight bound before the level row starts another.
-            let paced = state
-                .review_failed
-                .is_some_and(|failed| now - failed < ports.review.in_flight_bound_sec());
-            if settled_this_tick {
-                let _ = ports.queue.review_handled(&event.id);
-            } else if !in_flight && !paced {
-                if let Some(cause) = ports.review.unbindable_cause() {
-                    // One event per cause and review episode: the id is fixed by kind, cause and the
-                    // review-due row's own ts, so every later tick finds it a duplicate.
-                    let blocked = RaisedEvent {
-                        id: event_id(REVIEW_UNBINDABLE_KIND, &cause, &event.ts),
-                        kind: REVIEW_UNBINDABLE_KIND.to_owned(),
-                        subject: cause.clone(),
-                        ts: event.ts.clone(),
-                        reason: format!("no executor in the review pool can bind: {cause}"),
-                        next_command: "fgos dispatch decide --for review --json".to_owned(),
-                    };
-                    match ports.queue.raise(vec![blocked]) {
-                        Ok(answers) => {
-                            r.raised +=
-                                answers.iter().filter(|a| matches!(a, Raised::New)).count() as u64;
-                        }
-                        Err(e) => fail(r, "review-unbindable", e),
-                    }
-                    return false;
-                }
-                match ports.review.start(now) {
-                    Ok(()) => {
-                        state.review_started = Some(now);
-                        state.review_failed = None;
-                    }
-                    Err(error) => fail(r, "start-review", error),
-                }
-            }
-        }
-        Action::Notify => match ports.notifier.notify(event) {
-            NotifyOutcome::Sent => r.notifies += 1,
-            NotifyOutcome::Refused(why) => fail(r, "notify", format!("refused: {why}")),
-            NotifyOutcome::Unavailable => fail(r, "notify", "unavailable"),
-        },
-        Action::None => {}
-    }
-    false
-}
-
-pub fn action(settings: &Settings, kind: &str) -> Action {
-    settings
-        .actions
-        .get(kind)
-        .copied()
-        .unwrap_or(settings.default_action)
-}
-
-fn wake(ports: &Ports, kind: &str, subject: &str, r: &mut TickReport) {
-    // A refused wake woke nobody: it is an error row, never `woke-supervisor`.
-    if ports.wake.wake(kind, subject) == WakeOutcome::Refused {
-        fail(r, "wake", format!("refused ({kind} {subject})"));
-    } else {
-        r.wakes += 1;
-    }
 }
 
 fn save_state(ports: &Ports, r: &mut TickReport, state: State) {
@@ -1156,8 +756,6 @@ fn emit(ports: &Ports, r: &TickReport, (ready, running): (u64, u64)) {
             ("fgos.plans.running", running),
             ("fgos.watcher.raised", r.raised),
             ("fgos.watcher.duplicate", r.duplicate),
-            ("fgos.watcher.wakes", r.wakes),
-            ("fgos.watcher.notifies", r.notifies),
             ("fgos.watcher.errors", r.errors),
             ("fgos.watcher.unmeasured", r.unmeasured),
         ],

@@ -26,9 +26,9 @@ watcher:
     - core/attention/definitions/head-gone.query.json
     - core/attention/definitions/plan-no-progress.query.json
     - core/questions/definitions
-  # @fgos:doc The action for a raised row kind that has no entry in actions. Values: wake-supervisor | start-review | notify | none. Default: wake-supervisor.
+  # @fgos:doc The keeper's action for a raised row kind that has no entry in actions. Values: wake-supervisor | start-review | notify | none. Default: wake-supervisor.
   defaultAction: wake-supervisor
-  # @fgos:doc The action per row kind.
+  # @fgos:doc The keeper's action per row kind.
   actions:
     review-due: start-review
     supervisor-wake-failed: notify

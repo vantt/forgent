@@ -26,7 +26,7 @@ use fgos_supervision::notify::MailboxNotifier;
 use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
-use fgos_supervision::{keeper, sources, standing_order_source, supervisor, wake, watcher};
+use fgos_supervision::{keep, keeper, sources, standing_order_source, supervisor, wake, watcher};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -45,6 +45,8 @@ pub const SLOTS_OPERATION_ID: &str = "slots.read";
 
 /// The sub-commands `fgos watcher` serves.
 pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
+/// The sub-commands `fgos keeper` serves.
+pub const KEEPER_SUBCOMMANDS: &[&str] = &["run"];
 /// The sub-commands `fgos supervisor` serves.
 pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "wake",
@@ -120,6 +122,8 @@ pub struct SupervisionRequest {
 #[derive(Debug, Clone)]
 pub enum Verb {
     Tick,
+    /// `keeper run`: the keeper's tending steps and event rules over the open events.
+    Keep,
     Wake,
     Plans,
     Queue,
@@ -193,7 +197,7 @@ impl SupervisionRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
-            Verb::Tick => TICK_OPERATION_ID,
+            Verb::Tick | Verb::Keep => TICK_OPERATION_ID,
             Verb::Wake
             | Verb::Handled { .. }
             | Verb::Raise(_)
@@ -261,7 +265,7 @@ fn queue_refusal(error: QueueError) -> CategorisedRefusal {
 // ---------------------------------------------------------------------------------------------
 // Reading a call
 
-/// `fgos watcher tick`, `supervisor <sub> [ids]` and `slots`, read with the shared parser. A flag a verb does not take was refused before this runs.
+/// `fgos watcher tick`, `keeper run`, `supervisor <sub> [ids]` and `slots`, read with the shared parser. A flag a verb does not take was refused before this runs.
 pub fn project_request(
     operation: &str,
     args: &[std::ffi::OsString],
@@ -277,6 +281,16 @@ pub fn project_request(
         "watcher" => match call.sub_word() {
             Some("tune") => Verb::Tune(tune_command(&call)?),
             _ => Verb::Tick,
+        },
+        "keeper" => match call.sub_word() {
+            Some("run") => Verb::Keep,
+            other => {
+                return Err(validation(format!(
+                    "unknown keeper subcommand {}. Available: {}",
+                    other.unwrap_or(""),
+                    KEEPER_SUBCOMMANDS.join(", ")
+                )))
+            }
         },
         "session" => session_verb(&call)?,
         "supervisor" => match call.sub_word() {
@@ -800,17 +814,28 @@ fn config_strings(root: &Path, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn action_of(word: &str) -> Option<watcher::Action> {
+fn action_of(word: &str) -> Option<keep::Action> {
     match word {
-        "wake-supervisor" => Some(watcher::Action::WakeSupervisor),
-        "start-review" => Some(watcher::Action::StartReview),
-        "notify" => Some(watcher::Action::Notify),
-        "none" => Some(watcher::Action::None),
+        "wake-supervisor" => Some(keep::Action::WakeSupervisor),
+        "start-review" => Some(keep::Action::StartReview),
+        "notify" => Some(keep::Action::Notify),
+        "none" => Some(keep::Action::None),
         _ => None,
     }
 }
 
 pub fn watcher_settings(root: &Path) -> watcher::Settings {
+    watcher::Settings {
+        active_interval_sec: config_int(root, "watcher.activeIntervalSec", 60),
+        idle_interval_sec: config_int(root, "watcher.idleIntervalSec", 900),
+        lookback_sec: config_int(root, "watcher.lookbackSec", 86_400),
+        definitions: config_strings(root, "watcher.definitions"),
+        pace_definition: PACE_DEFINITION.to_owned(),
+    }
+}
+
+/// The action map the keeper's event rules read: `watcher.actions` per event kind, else `watcher.defaultAction`.
+pub fn keeper_settings(root: &Path) -> keep::Settings {
     let actions = config_value(root, "watcher.actions")
         .and_then(|v| v.as_object().cloned())
         .map(|map| {
@@ -819,15 +844,10 @@ pub fn watcher_settings(root: &Path) -> watcher::Settings {
                 .collect()
         })
         .unwrap_or_default();
-    watcher::Settings {
-        active_interval_sec: config_int(root, "watcher.activeIntervalSec", 60),
-        idle_interval_sec: config_int(root, "watcher.idleIntervalSec", 900),
-        lookback_sec: config_int(root, "watcher.lookbackSec", 86_400),
-        definitions: config_strings(root, "watcher.definitions"),
-        pace_definition: PACE_DEFINITION.to_owned(),
+    keep::Settings {
         default_action: config_value(root, "watcher.defaultAction")
             .and_then(|v| action_of(v.as_str()?))
-            .unwrap_or(watcher::Action::WakeSupervisor),
+            .unwrap_or(keep::Action::WakeSupervisor),
         actions,
     }
 }
@@ -3086,8 +3106,6 @@ impl watcher::TickState for TickFiles {
         Ok(watcher::State {
             last_tick: v["lastTick"].as_i64(),
             last_full_tick: v["lastFullTick"].as_i64(),
-            review_started: v["reviewStarted"].as_i64(),
-            review_failed: v["reviewFailed"].as_i64(),
         })
     }
 
@@ -3098,25 +3116,25 @@ impl watcher::TickState for TickFiles {
             &json!({
                 "lastTick": state.last_tick,
                 "lastFullTick": state.last_full_tick,
-                "reviewStarted": state.review_started,
-                "reviewFailed": state.review_failed,
             }),
         )
     }
 }
 
-/// The `watcher` repo lock; the guard releases it when dropped.
-struct WatcherLock {
+/// A repo lock under `.fgos/locks/<name>.lock` (`watcher` for the tick, `keeper` for the keeper run); the guard
+/// releases it when dropped.
+struct RepoLock {
     root: PathBuf,
+    name: &'static str,
 }
 
-impl watcher::TickLock for WatcherLock {
+impl watcher::TickLock for RepoLock {
     fn try_take(&self) -> Result<Option<Box<dyn std::any::Any>>, String> {
         use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
         let dir = self.root.join(".fgos").join("locks");
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         match acquire(
-            &Resource::new("watcher", dir.join("watcher.lock")),
+            &Resource::new(self.name, dir.join(format!("{}.lock", self.name))),
             Mode::Ex,
             Wait::Try,
             0,
@@ -3532,22 +3550,22 @@ struct WakeInProcess {
     payload_root: PayloadRoot,
 }
 
-impl watcher::Wake for WakeInProcess {
-    fn wake(&self, kind: &str, subject: &str) -> watcher::WakeOutcome {
+impl keep::Wake for WakeInProcess {
+    fn wake(&self, kind: &str, subject: &str) -> keep::WakeOutcome {
         match run_wake(&self.root, self.payload_root, kind, subject) {
             Ok(outcome) => match outcome {
                 wake::WakeOutcome::StartFailed(_)
                 | wake::WakeOutcome::IdentityUnknown
                 | wake::WakeOutcome::RoleHeldOtherProject
                 | wake::WakeOutcome::ProjectIdMissing
-                | wake::WakeOutcome::Backoff => watcher::WakeOutcome::Refused,
-                _ => watcher::WakeOutcome::Woken,
+                | wake::WakeOutcome::Backoff => keep::WakeOutcome::Refused,
+                _ => keep::WakeOutcome::Woken,
             },
-            Err(_) => watcher::WakeOutcome::Refused,
+            Err(_) => keep::WakeOutcome::Refused,
         }
     }
 
-    fn stop_stuck(&self, subject: &str) -> watcher::StopOutcome {
+    fn stop_stuck(&self, subject: &str) -> keep::StopOutcome {
         let outcome = with_wake_ports(&self.root, self.payload_root, |ports, _| {
             wake::stop_stuck(
                 ports,
@@ -3558,11 +3576,9 @@ impl watcher::Wake for WakeInProcess {
             )
         });
         match outcome {
-            Ok(wake::StuckOutcome::Stopped) => watcher::StopOutcome::Stopped,
-            Ok(wake::StuckOutcome::Kept | wake::StuckOutcome::NotLive) => {
-                watcher::StopOutcome::Kept
-            }
-            Ok(wake::StuckOutcome::Failed(_)) | Err(_) => watcher::StopOutcome::Refused,
+            Ok(wake::StuckOutcome::Stopped) => keep::StopOutcome::Stopped,
+            Ok(wake::StuckOutcome::Kept | wake::StuckOutcome::NotLive) => keep::StopOutcome::Kept,
+            Ok(wake::StuckOutcome::Failed(_)) | Err(_) => keep::StopOutcome::Refused,
         }
     }
 }
@@ -4998,7 +5014,7 @@ fn run_answer(log: &str) -> Option<Value> {
     last
 }
 
-impl watcher::Review for HostReview {
+impl keep::Review for HostReview {
     fn in_flight_bound_sec(&self) -> i64 {
         let idle = config_int(&self.root, "watcher.idleIntervalSec", 900);
         let run_timeout = config_int(&self.root, "runner.timeoutMs", 900_000) / 1000;
@@ -5018,17 +5034,14 @@ impl watcher::Review for HostReview {
             payload_root: self.payload_root,
         };
         let path = definitions
-            .resolve(watcher::REVIEW_BRIEF)
+            .resolve(keep::REVIEW_BRIEF)
             .ok_or("review-brief-missing")?;
         let brief = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-        self.start_run(
-            &watcher::review_run_args(&brief),
-            &self.log_path(started_at),
-        )
+        self.start_run(&keep::review_run_args(&brief), &self.log_path(started_at))
     }
 
-    fn settled(&self, started_at: i64, expired: bool) -> Result<watcher::ReviewSettlement, String> {
-        use watcher::ReviewSettlement::{Failed, Running, Settled};
+    fn settled(&self, started_at: i64, expired: bool) -> Result<keep::ReviewSettlement, String> {
+        use keep::ReviewSettlement::{Failed, Running, Settled};
         let log_path = self.log_path(started_at);
         let failed = || {
             let _ = std::fs::remove_file(&log_path);
@@ -5060,7 +5073,7 @@ impl watcher::Review for HostReview {
         else {
             return failed();
         };
-        let Ok(findings) = watcher::parse_review_findings(report) else {
+        let Ok(findings) = keep::parse_review_findings(report) else {
             return failed();
         };
         let slug = format!("periodic-review-{id}");
@@ -5137,16 +5150,6 @@ impl HostClaimWatch {
 }
 
 impl watcher::ClaimWatch for HostClaimWatch {
-    fn heartbeat(&self, interval_sec: i64) -> Result<(), String> {
-        super::presence::heartbeat_if_due(
-            &self.main(),
-            &Self::state(),
-            u64::try_from(interval_sec).unwrap_or(0),
-        )
-        .map(|_| ())
-        .map_err(|r| format!("{}: {}", r.reason, r.detail))
-    }
-
     fn machine(&self) -> Result<String, String> {
         fgos_identity::machine::read(&Self::state()).map_err(|e| format!("machine id: {e}"))
     }
@@ -5186,6 +5189,15 @@ impl watcher::ClaimWatch for HostClaimWatch {
             })
             .collect())
     }
+}
+
+impl keep::Claims for HostClaimWatch {
+    fn held(&self, address: &str) -> Result<Option<watcher::HeldClaim>, String> {
+        let me = watcher::ClaimWatch::machine(self)?;
+        Ok(watcher::ClaimWatch::claims(self)?
+            .into_iter()
+            .find(|claim| claim.address == address && claim.host != me))
+    }
 
     fn take_over(&self, claim: &watcher::HeldClaim, reason: &str) -> Result<bool, String> {
         let record = DoorRecord::resolved(&self.main())?;
@@ -5218,14 +5230,6 @@ fn run_tick(
         root: root.to_path_buf(),
         payload_root,
     };
-    let wake_adapter = WakeInProcess {
-        root: root.to_path_buf(),
-        payload_root,
-    };
-    let notifier = MailboxNotifier::new(
-        host_binary().to_string_lossy().into_owned(),
-        config_value(root, "watcher.notifyTo").and_then(|v| v.as_str().map(str::to_owned)),
-    );
     let portfolio = HostPortfolio {
         root: root.to_path_buf(),
     };
@@ -5239,19 +5243,13 @@ fn run_tick(
         root: root.to_path_buf(),
         payload_root,
     };
-    let lock = WatcherLock {
+    let lock = RepoLock {
         root: root.to_path_buf(),
-    };
-    let review = HostReview {
-        root: root.to_path_buf(),
-        payload_root,
+        name: "watcher",
     };
     let ports = watcher::Ports {
         fetch: &fetch,
         definitions: &definitions,
-        wake: &wake_adapter,
-        review: &review,
-        notifier: &notifier,
         portfolio: &portfolio,
         questions: &questions,
         clock: &Clock,
@@ -5263,24 +5261,101 @@ fn run_tick(
             root: root.to_path_buf(),
         },
     };
-    let report = watcher::tick(&ports, &watcher_settings(root));
-    if tick_needs_tending(&report) {
-        tend_on_tick(root, payload_root, &queue);
+    Ok(watcher::tick(&ports, &watcher_settings(root)))
+}
+
+/// What the keeper remembers between runs, in `.fgos/runtime/keeper/rules.json`.
+struct KeeperLedger {
+    root: PathBuf,
+}
+
+impl keep::Ledger for KeeperLedger {
+    fn load(&self) -> Result<keep::State, String> {
+        let v = read_json(&state_dir(&self.root, "keeper").join("rules.json"))
+            .ok_or_else(|| "no readable keeper state".to_owned())?;
+        Ok(keep::State {
+            review_started: v["reviewStarted"].as_i64(),
+            review_failed: v["reviewFailed"].as_i64(),
+            notified: v["notified"]
+                .as_array()
+                .map(|ids| {
+                    ids.iter()
+                        .filter_map(|id| id.as_str().map(str::to_owned))
+                        .collect()
+                })
+                .unwrap_or_default(),
+        })
     }
+
+    fn save(&self, state: &keep::State) -> Result<(), String> {
+        write_json(
+            &state_dir(&self.root, "keeper"),
+            "rules.json",
+            &json!({
+                "reviewStarted": state.review_started,
+                "reviewFailed": state.review_failed,
+                "notified": state.notified,
+            }),
+        )
+    }
+}
+
+/// One `fgos keeper run`: the tending steps the tick used to ride, then the event rules over the open events the
+/// watcher raised, under the `keeper` repo lock.
+fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, CategorisedRefusal> {
+    let queue = open_queue(root)?;
+    let lock = RepoLock {
+        root: root.to_path_buf(),
+        name: "keeper",
+    };
+    let held = match watcher::TickLock::try_take(&lock) {
+        Ok(Some(guard)) => guard,
+        Ok(None) => {
+            return Ok(keep::Report::skipped_busy());
+        }
+        Err(e) => return Err(refused("keeper-lock-unavailable", e)),
+    };
+    tend_on_keep(root, &queue);
+    let wake_adapter = WakeInProcess {
+        root: root.to_path_buf(),
+        payload_root,
+    };
+    let notifier = MailboxNotifier::new(
+        host_binary().to_string_lossy().into_owned(),
+        config_value(root, "watcher.notifyTo").and_then(|v| v.as_str().map(str::to_owned)),
+    );
+    let review = HostReview {
+        root: root.to_path_buf(),
+        payload_root,
+    };
+    let claims = HostClaimWatch {
+        root: root.to_path_buf(),
+    };
+    let ledger = KeeperLedger {
+        root: root.to_path_buf(),
+    };
+    let failed = |rule: &str, subject: &str, code: &str| {
+        raise_tending_failure(&queue, rule, subject, code);
+    };
+    let report = keep::run(
+        &keep::Ports {
+            events: &queue,
+            wake: &wake_adapter,
+            review: &review,
+            notifier: &notifier,
+            claims: &claims,
+            ledger: &ledger,
+            clock: &Clock,
+            failed: &failed,
+        },
+        &keeper_settings(root),
+    );
+    drop(held);
     Ok(report)
 }
 
-/// A full tick that did not wake tends the heads itself: a wake already tends them once, and a tick that
-/// was idle or lost the watcher lock did no full pass. Without this a quiet project never rotates a head
-/// onto the active release or refreshes a login, because nothing wakes the supervisor there.
-fn tick_needs_tending(report: &watcher::TickReport) -> bool {
-    report.mode == watcher::Mode::Active
-        && report.wakes == 0
-        && report.outcome != watcher::Outcome::SkippedBusy
-}
-
 /// Reads the keeper's records, then runs the tending rules over them. An unreadable snapshot tends nothing.
-fn tend_on_tick(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
+fn tend_on_keep(root: &Path, queue: &Queue) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
     };
@@ -5292,59 +5367,32 @@ fn tend_on_tick(root: &Path, payload_root: PayloadRoot, queue: &Queue) {
         read: RefCell::new(Vec::new()),
         plans: RefCell::new(Vec::new()),
     };
-    let raised = if keeper::Snapshot::read(&snapshot).is_ok() {
+    if keeper::Snapshot::read(&snapshot).is_ok() {
         tend_heads(
             root,
             &snapshot.read.borrow(),
             &snapshot.plans.borrow(),
             queue,
-        )
-    } else {
-        Vec::new()
-    };
+        );
+    }
     tend_tickets(root, queue);
     tend_disk(root, queue);
     tend_question_defaults(root, queue);
-    act_on_lead_turn_ended(root, payload_root, &raised);
-}
-
-/// Runs the configured action (`watcher.actions.lead-turn-ended`, else `watcher.defaultAction`) for newly
-/// raised `lead-turn-ended` events so a turn-ended lead wakes the supervisor on the same tick.
-fn act_on_lead_turn_ended(root: &Path, payload_root: PayloadRoot, raised: &[RaisedEvent]) {
-    if raised.is_empty() {
-        return;
-    }
-    let settings = watcher_settings(root);
-    match watcher::action(&settings, watcher::LEAD_TURN_ENDED_KIND) {
-        watcher::Action::WakeSupervisor => {
-            use watcher::Wake;
-            if let Some(first) = raised.first() {
-                let _ = WakeInProcess {
-                    root: root.to_path_buf(),
-                    payload_root,
-                }
-                .wake(&first.kind, &first.subject);
-            }
-        }
-        watcher::Action::Notify => {
-            use fgos_supervision::notify::Notifier;
-            let notifier = MailboxNotifier::new(
-                host_binary().to_string_lossy().into_owned(),
-                config_value(root, "watcher.notifyTo").and_then(|v| v.as_str().map(str::to_owned)),
-            );
-            for event in raised {
-                let _ = notifier.notify(event);
-            }
-        }
-        watcher::Action::StartReview | watcher::Action::None => {}
-    }
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
     json!({
         "mode": r.mode.as_str(), "outcome": r.outcome.as_str(), "interval": r.interval,
-        "raised": r.raised, "duplicate": r.duplicate, "wakes": r.wakes, "notifies": r.notifies,
+        "raised": r.raised, "duplicate": r.duplicate,
         "errors": r.errors, "unmeasured": r.unmeasured, "problems": r.problems,
+    })
+}
+
+fn keep_json(r: &keep::Report) -> Value {
+    json!({
+        "outcome": r.outcome.as_str(), "woke": r.woke, "notified": r.notified,
+        "reviewsStarted": r.reviews_started, "claimsTaken": r.claims_taken,
+        "errors": r.errors, "problems": r.problems,
     })
 }
 
@@ -6884,6 +6932,11 @@ pub fn answer(
             );
             Ok(done(tick_json(&report), text))
         }
+        Verb::Keep => {
+            let report = run_keep(root, payload_root)?;
+            let text = format!("keeper run: {}", report.outcome.as_str());
+            Ok(done(keep_json(&report), text))
+        }
         Verb::Wake => {
             let outcome = run_wake(root, payload_root, "manual", "")?;
             let text = format!("supervisor wake: {}", outcome.as_str());
@@ -7787,36 +7840,6 @@ mod tests {
         assert!(argv.windows(2).any(|w| w == ["--reason", "release"]));
     }
 
-    #[test]
-    fn a_full_tick_without_a_wake_tends_the_heads_and_no_other_tick_does() {
-        use watcher::{Mode, Outcome};
-        let report = |mode, outcome, wakes| watcher::TickReport {
-            mode,
-            outcome,
-            interval: 60,
-            raised: 0,
-            duplicate: 0,
-            wakes,
-            notifies: 0,
-            errors: 0,
-            unmeasured: 0,
-            problems: Vec::new(),
-        };
-        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Noop, 0)));
-        assert!(tick_needs_tending(&report(Mode::Active, Outcome::Error, 0)));
-        assert!(!tick_needs_tending(&report(
-            Mode::Active,
-            Outcome::WokeSupervisor,
-            1
-        )));
-        assert!(!tick_needs_tending(&report(Mode::Idle, Outcome::Noop, 0)));
-        assert!(!tick_needs_tending(&report(
-            Mode::Active,
-            Outcome::SkippedBusy,
-            0
-        )));
-    }
-
     fn scratch_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("fgos-stop-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -7992,18 +8015,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // The watcher owns retry semantics; this boundary proof owns the real run-door argv,
+    // The keeper's rules own retry semantics; this boundary proof owns the real run-door argv,
     // settlement parsing and the done record's persisted unit id.
     #[cfg(unix)]
     #[test]
     fn the_review_action_calls_an_independent_read_only_run_and_records_its_settled_unit_id() {
         use fgos_observe::RecordSource;
-        use watcher::Review;
+        use keep::Review;
         fn no_payload() -> Result<PathBuf, String> {
             Err("no payload".into())
         }
         let root = scratch_root("periodic-review");
-        let brief = root.join(watcher::REVIEW_BRIEF);
+        let brief = root.join(keep::REVIEW_BRIEF);
         std::fs::create_dir_all(brief.parent().unwrap()).unwrap();
         std::fs::write(&brief, "fixed independent review brief").unwrap();
         let review = HostReview {
@@ -8011,7 +8034,7 @@ mod tests {
             payload_root: no_payload,
         };
         assert_eq!(
-            watcher::review_run_args("fixed independent review brief"),
+            keep::review_run_args("fixed independent review brief"),
             [
                 "run",
                 "fixed independent review brief",
@@ -8020,12 +8043,9 @@ mod tests {
                 "--json"
             ]
         );
-        assert_eq!(
-            action_of("start-review"),
-            Some(watcher::Action::StartReview)
-        );
+        assert_eq!(action_of("start-review"), Some(keep::Action::StartReview));
         // Before settle, settled() is None
-        use watcher::ReviewSettlement::{Failed, Running, Settled};
+        use keep::ReviewSettlement::{Failed, Running, Settled};
         assert_eq!(review.settled(1000, false).unwrap(), Running);
         assert_eq!(
             review.settled(1000, true).unwrap(),

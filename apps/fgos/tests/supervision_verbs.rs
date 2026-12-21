@@ -396,6 +396,11 @@ fn first_tick(scene: &Scene) -> Value {
     scene.data(&["watcher", "tick", "--json"])
 }
 
+/// One `keeper run`: the tending steps and the rules over the events the ticks raised.
+fn keep(scene: &Scene) -> Value {
+    scene.data(&["keeper", "run", "--json"])
+}
+
 #[test]
 fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate() {
     let scene = Scene::new("tick", WATCHER_CONFIG);
@@ -487,7 +492,7 @@ fn git_events(scene: &Scene, event_type: &str) -> usize {
 // criterion 8). Which questions default (boundary, answered, cancelled, discovery) is owned by the questions crate's
 // `apply_due_defaults` tests; this proves the tick calls it once per full tick and that a key of 0 turns it off.
 #[test]
-fn a_full_tick_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
+fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     let off = Scene::new(
         "defaults-off",
         &WATCHER_CONFIG.replace(
@@ -511,15 +516,14 @@ fn a_full_tick_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
 
-    first_tick(&on);
+    keep(&on);
     assert_eq!(question_state(&on, &due), "defaulted");
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    on.data(&["watcher", "tick", "--json"]);
+    keep(&on);
     assert_eq!(question_state(&on, &due), "defaulted");
     let defaulted = git_events(&on, "questions.defaulted");
-    assert_eq!(defaulted, 1, "one defaulted record across two ticks");
+    assert_eq!(defaulted, 1, "one defaulted record across two runs");
 
-    first_tick(&off);
+    keep(&off);
     assert_eq!(question_state(&off, &quiet), "open");
 }
 
@@ -575,13 +579,14 @@ fn a_row_routed_to_notify_runs_the_mailbox_verb_and_is_counted_as_a_notify_or_an
         "  defaultAction: none\n  actions:\n    discussion-settled: notify\n  notifyTo: someone\n",
     );
     let scene = Scene::new("notify", &config);
-    let report = first_tick(&scene);
-    assert_eq!(report["raised"], 1, "{report}");
+    let tick = first_tick(&scene);
+    assert_eq!(tick["raised"], 1, "{tick}");
     // The row's own action is a notify, answered sent or refused by the real mailbox verb; a notify kind never
     // falls back to a supervisor wake.
-    let notified = report["notifies"].as_u64().unwrap();
+    let report = keep(&scene);
+    let notified = report["notified"].as_u64().unwrap();
     assert!(notified <= 1, "{report}");
-    assert_eq!(report["wakes"], 0, "{report}");
+    assert_eq!(report["woke"], 0, "{report}");
     if notified == 0 {
         assert!(report["errors"].as_u64().unwrap() >= 1, "{report}");
     }
@@ -638,9 +643,9 @@ fn age_worktree(project: &Path, path: &Path, name: &str) {
 }
 
 #[test]
-fn a_tick_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest() {
+fn a_keeper_run_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_tick_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest: running under the fgOS gate");
+        eprintln!("skip: a_keeper_run_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest: running under the fgOS gate");
         return;
     }
     let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n");
@@ -679,8 +684,7 @@ fn a_tick_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest
     .unwrap();
     fs::write(head_target.join("debug/deps/big.bin"), vec![0u8; 1 << 20]).unwrap();
 
-    let first = first_tick(&scene);
-    assert_eq!(first["mode"], "active", "{first}");
+    keep(&scene);
     let alive = |name: &str| worktrees.join(name).is_dir();
     let after_first = (
         alive("idle"),
@@ -697,12 +701,11 @@ fn a_tick_below_the_disk_floor_frees_idle_delivered_worktrees_and_keeps_the_rest
          the head target: {listing}"
     );
 
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    scene.data(&["watcher", "tick", "--json"]);
+    keep(&scene);
     assert_eq!(
         git(&project, &["worktree", "list", "--porcelain"]),
         listing,
-        "a second tick changes nothing"
+        "a second run changes nothing"
     );
     let queue = scene.data(&["supervisor", "queue", "--json"]);
     assert!(
@@ -775,8 +778,7 @@ fn a_clean_release_check_checkout_of_a_settled_ticket_is_removed_by_one_sweep_wh
         }),
     );
 
-    let tick = first_tick(&scene);
-    assert_eq!(tick["mode"], "active", "{tick}");
+    keep(&scene);
     let queue = scene.data(&["supervisor", "queue", "--json"]);
     runner.kill().unwrap();
     runner.wait().unwrap();
@@ -807,7 +809,7 @@ fn a_disk_sweep_reap_failure_names_the_checkout_and_the_refusal_in_its_reason() 
         .expect("the checkout has a tracked file");
     fs::write(&tracked, "uncommitted edit\n").unwrap();
 
-    first_tick(&scene);
+    keep(&scene);
     let queue = scene.data(&["supervisor", "queue", "--json"]).to_string();
     assert!(checkout.exists(), "the dirty checkout is kept");
     assert!(
@@ -858,9 +860,10 @@ fn wake_with_no_live_supervisor_and_an_unhandled_event_starts_one_through_sessio
         "admission publishes nothing to origin"
     );
 
-    // A tick that leaves a judgement event unhandled starts the supervisor, not another lead.
-    let report = first_tick(&scene);
-    assert_eq!(report["wakes"], 1, "{report}");
+    // A tick that leaves a judgement event unhandled has the keeper start the supervisor, not another lead.
+    first_tick(&scene);
+    let report = keep(&scene);
+    assert_eq!(report["woke"], 1, "{report}");
     let supervisor = |gen: u32| format!("head-supervisor-demo-{gen}");
     // The lead's fake head may not be live yet when this tick runs, and the keeper then starts that lead again in the
     // same tick; the proof here is that the supervisor is started exactly once and the first lead is not lost.
@@ -3645,7 +3648,7 @@ fn a_wake_with_a_freed_lane_and_a_settled_input_named_by_the_standing_order_star
 }
 
 #[test]
-fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended_event_across_two_ticks(
+fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended_event_across_two_keeper_runs(
 ) {
     let config = "# @fgos:v1\nwatcher:\n  idleIntervalSec: 1\n  definitions: []\n  defaultAction: none\nland:\n  gates:\n    - run: \"true\"\n";
     let scene = Scene::new("lead-turn-ended", config);
@@ -3678,7 +3681,7 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
         parsed["data"].clone()
     };
 
-    run_with_herdr(&["watcher", "tick", "--json"]);
+    run_with_herdr(&["keeper", "run", "--json"]);
     let first_queue = scene.data(&["supervisor", "queue", "--json"]);
     let events: Vec<&Value> = first_queue["events"]
         .as_array()
@@ -3691,8 +3694,7 @@ fn an_idle_live_lead_with_a_ready_phase_and_no_ticket_raises_one_lead_turn_ended
     assert_eq!(events[0]["nextCommand"], "fgos session read lead:S1");
     let first_id = events[0]["id"].as_str().unwrap().to_owned();
 
-    std::thread::sleep(std::time::Duration::from_millis(1200));
-    run_with_herdr(&["watcher", "tick", "--json"]);
+    run_with_herdr(&["keeper", "run", "--json"]);
     let second_queue = scene.data(&["supervisor", "queue", "--json"]);
     let second_events: Vec<&Value> = second_queue["events"]
         .as_array()

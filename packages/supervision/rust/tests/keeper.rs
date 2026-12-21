@@ -1158,3 +1158,699 @@ fn a_refused_door_call_keeps_its_stdout_code_when_stderr_is_blank() {
         "keeper-door-exit-3: plain text"
     );
 }
+
+/// The keeper's event rules over fake ports: what each open event leads to, one behaviour per test.
+mod event_rules {
+    use fgos_supervision::{
+        keep::{
+            self, action, parse_review_findings, Action, Claims, Ledger, Outcome, Report, Review,
+            ReviewFinding, ReviewSettlement, Settings, State, StopOutcome, Wake, WakeOutcome,
+        },
+        notify::{Notifier, NotifyOutcome},
+        queue::{QueueError, Raised, RaisedEvent},
+        wake::{Clock, Drain},
+        watcher::{event_id, HeldClaim},
+    };
+    use std::{cell::RefCell, collections::BTreeMap};
+
+    /// The review's in-flight bound the fake review port reports, in seconds.
+    const BOUND: i64 = 600;
+
+    #[derive(Default)]
+    struct World {
+        now: RefCell<i64>,
+        open: RefCell<BTreeMap<String, RaisedEvent>>,
+        handled: RefCell<Vec<String>>,
+        wakes: RefCell<Vec<String>>,
+        wake_refuses: RefCell<bool>,
+        /// `None` is no live supervisor; `Some(true)` idle, `Some(false)` busy.
+        supervisor_idle: RefCell<Option<bool>>,
+        stops: RefCell<u32>,
+        notified: RefCell<Vec<String>>,
+        notifier: RefCell<Option<NotifyOutcome>>,
+        starts: RefCell<Vec<i64>>,
+        start_fails: RefCell<bool>,
+        unbindable: RefCell<Option<String>>,
+        settled: RefCell<bool>,
+        ended_without_answer: RefCell<bool>,
+        findings: RefCell<Vec<ReviewFinding>>,
+        reviews_done: RefCell<Vec<String>>,
+        done_failures: RefCell<u32>,
+        raise_refused: RefCell<bool>,
+        claim: RefCell<Option<HeldClaim>>,
+        taken: RefCell<Vec<String>>,
+        lost_race: RefCell<bool>,
+        take_over_fails: RefCell<bool>,
+        state: RefCell<Option<State>>,
+        failures: RefCell<Vec<(String, String, String)>>,
+    }
+
+    impl Clock for World {
+        fn now(&self) -> i64 {
+            *self.now.borrow()
+        }
+    }
+    impl Ledger for World {
+        fn load(&self) -> Result<State, String> {
+            self.state.borrow().clone().ok_or_else(|| "missing".into())
+        }
+        fn save(&self, state: &State) -> Result<(), String> {
+            *self.state.borrow_mut() = Some(state.clone());
+            Ok(())
+        }
+    }
+    impl Drain for World {
+        fn unhandled(&self) -> Result<Vec<RaisedEvent>, QueueError> {
+            let handled = self.handled.borrow();
+            Ok(self
+                .open
+                .borrow()
+                .values()
+                .filter(|e| !handled.contains(&e.id))
+                .cloned()
+                .collect())
+        }
+        fn mark_handled(&self, ids: &[String], _by: &str) -> Result<usize, QueueError> {
+            self.handled.borrow_mut().extend(ids.iter().cloned());
+            Ok(ids.len())
+        }
+        fn raise(&self, events: Vec<RaisedEvent>) -> Result<Vec<Raised>, QueueError> {
+            if *self.raise_refused.borrow() && events.iter().any(|e| e.kind == "coordination-help")
+            {
+                return Err(QueueError {
+                    code: "store-unavailable",
+                    detail: "refused".into(),
+                });
+            }
+            let mut all = self.open.borrow_mut();
+            Ok(events
+                .into_iter()
+                .map(|event| {
+                    if all.contains_key(&event.id) {
+                        Raised::Duplicate
+                    } else {
+                        all.insert(event.id.clone(), event);
+                        Raised::New
+                    }
+                })
+                .collect())
+        }
+    }
+    impl Wake for World {
+        fn wake(&self, kind: &str, subject: &str) -> WakeOutcome {
+            self.wakes.borrow_mut().push(format!("{kind} {subject}"));
+            if *self.wake_refuses.borrow() {
+                WakeOutcome::Refused
+            } else {
+                WakeOutcome::Woken
+            }
+        }
+        fn stop_stuck(&self, _subject: &str) -> StopOutcome {
+            let idle = *self.supervisor_idle.borrow();
+            match idle {
+                Some(true) => {
+                    *self.stops.borrow_mut() += 1;
+                    *self.supervisor_idle.borrow_mut() = None;
+                    StopOutcome::Stopped
+                }
+                _ => StopOutcome::Kept,
+            }
+        }
+    }
+    impl Notifier for World {
+        fn notify(&self, event: &RaisedEvent) -> NotifyOutcome {
+            let answer = self
+                .notifier
+                .borrow()
+                .clone()
+                .unwrap_or(NotifyOutcome::Sent);
+            if answer == NotifyOutcome::Sent {
+                self.notified.borrow_mut().push(event.kind.clone());
+            }
+            answer
+        }
+    }
+    impl Review for World {
+        fn unbindable_cause(&self) -> Option<String> {
+            self.unbindable.borrow().clone()
+        }
+        fn start(&self, started_at: i64) -> Result<(), String> {
+            self.starts.borrow_mut().push(started_at);
+            if *self.start_fails.borrow() {
+                Err("failed Unit".into())
+            } else {
+                Ok(())
+            }
+        }
+        fn settled(&self, _started_at: i64, expired: bool) -> Result<ReviewSettlement, String> {
+            if *self.settled.borrow() {
+                Ok(ReviewSettlement::Settled {
+                    unit_run_id: "unit-review-1".into(),
+                    findings: self.findings.borrow().clone(),
+                })
+            } else if std::mem::take(&mut *self.ended_without_answer.borrow_mut()) || expired {
+                Ok(ReviewSettlement::Failed)
+            } else {
+                Ok(ReviewSettlement::Running)
+            }
+        }
+        fn done(&self, _started_at: i64, id: &str) -> Result<(), String> {
+            if *self.done_failures.borrow() > 0 {
+                *self.done_failures.borrow_mut() -= 1;
+                return Err("record write failed".into());
+            }
+            *self.settled.borrow_mut() = false;
+            self.reviews_done.borrow_mut().push(id.into());
+            Ok(())
+        }
+        fn in_flight_bound_sec(&self) -> i64 {
+            BOUND
+        }
+    }
+    impl Claims for World {
+        fn held(&self, _address: &str) -> Result<Option<HeldClaim>, String> {
+            Ok(self.claim.borrow().clone())
+        }
+        fn take_over(&self, claim: &HeldClaim, _reason: &str) -> Result<bool, String> {
+            if *self.take_over_fails.borrow() {
+                return Err("door refused".into());
+            }
+            if *self.lost_race.borrow() {
+                return Ok(false);
+            }
+            self.taken.borrow_mut().push(claim.address.clone());
+            Ok(true)
+        }
+    }
+
+    fn event(kind: &str, subject: &str, ts: &str) -> RaisedEvent {
+        RaisedEvent {
+            id: event_id(kind, subject, ts),
+            kind: kind.into(),
+            subject: subject.into(),
+            ts: ts.into(),
+            reason: "why".into(),
+            next_command: "do".into(),
+        }
+    }
+
+    fn open(w: &World, kind: &str, subject: &str, ts: &str) {
+        let e = event(kind, subject, ts);
+        w.open.borrow_mut().insert(e.id.clone(), e);
+    }
+
+    fn at(w: &World, now: i64) {
+        *w.now.borrow_mut() = now;
+    }
+
+    fn settings(default_action: Action) -> Settings {
+        Settings {
+            default_action,
+            actions: BTreeMap::new(),
+        }
+    }
+
+    fn run(w: &World, s: &Settings) -> Report {
+        let failed = |rule: &str, subject: &str, code: &str| {
+            w.failures
+                .borrow_mut()
+                .push((rule.into(), subject.into(), code.into()));
+        };
+        keep::run(
+            &keep::Ports {
+                events: w,
+                wake: w,
+                review: w,
+                notifier: w,
+                claims: w,
+                ledger: w,
+                clock: w,
+                failed: &failed,
+            },
+            s,
+        )
+    }
+
+    fn kinds(w: &World) -> Vec<String> {
+        w.open.borrow().values().map(|e| e.kind.clone()).collect()
+    }
+
+    #[test]
+    fn a_run_wakes_once_with_the_oldest_open_event_whose_action_is_wake() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "b", "2", "t2");
+        open(&w, "a", "1", "t1");
+        open(&w, "quiet", "3", "t0");
+        let mut s = settings(Action::WakeSupervisor);
+        s.actions.insert("quiet".into(), Action::None);
+        let report = run(&w, &s);
+        assert_eq!(*w.wakes.borrow(), vec!["a 1".to_owned()]);
+        assert_eq!((report.woke, report.outcome), (1, Outcome::Acted));
+        // Nothing handled it, so the next run is the recovery wake with the same oldest event.
+        at(&w, 1060);
+        run(&w, &s);
+        assert_eq!(w.wakes.borrow().len(), 2);
+        // A handled event stops waking.
+        let ids: Vec<String> = w.open.borrow().keys().cloned().collect();
+        w.handled.borrow_mut().extend(ids);
+        run(&w, &s);
+        assert_eq!(w.wakes.borrow().len(), 2);
+    }
+
+    #[test]
+    fn the_action_table_routes_by_kind_and_notifies_each_event_once() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "a", "1", "t");
+        open(&w, "b", "2", "t");
+        open(&w, "c", "3", "t");
+        let mut s = settings(Action::None);
+        s.actions.insert("a".into(), Action::WakeSupervisor);
+        s.actions.insert("b".into(), Action::Notify);
+        let first = run(&w, &s);
+        assert_eq!(*w.wakes.borrow(), vec!["a 1".to_owned()]);
+        assert_eq!(*w.notified.borrow(), vec!["b".to_owned()]);
+        assert_eq!((first.woke, first.notified, first.errors), (1, 1, 0));
+        at(&w, 1060);
+        run(&w, &s);
+        assert_eq!(
+            *w.notified.borrow(),
+            vec!["b".to_owned()],
+            "an event still open is not notified twice"
+        );
+    }
+
+    #[test]
+    fn a_notifier_with_no_recipient_counts_an_error_raises_nothing_and_tries_again_later() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "b", "2", "t");
+        *w.notifier.borrow_mut() = Some(NotifyOutcome::Unavailable);
+        let mut s = settings(Action::None);
+        s.actions.insert("b".into(), Action::Notify);
+        let report = run(&w, &s);
+        assert_eq!((report.notified, report.errors), (0, 1));
+        assert!(
+            w.failures.borrow().is_empty(),
+            "no recipient is no incident"
+        );
+        *w.notifier.borrow_mut() = None;
+        run(&w, &s);
+        assert_eq!(*w.notified.borrow(), vec!["b".to_owned()]);
+    }
+
+    #[test]
+    fn a_notifier_refusal_raises_one_event_and_the_other_events_still_run() {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "a", "1", "t");
+        open(&w, "b", "2", "t");
+        *w.notifier.borrow_mut() = Some(NotifyOutcome::Refused("no".into()));
+        let report = run(&w, &settings(Action::Notify));
+        assert_eq!(report.errors, 2);
+        assert_eq!(w.failures.borrow().len(), 2);
+        assert!(report.problems.iter().any(|p| p.contains("refused: no")));
+        at(&w, 1060);
+        run(&w, &settings(Action::Notify));
+        assert_eq!(w.failures.borrow().len(), 2, "a refusal is one attempt");
+    }
+
+    #[test]
+    fn a_refused_wake_is_an_error_and_not_acted() {
+        let w = World::default();
+        *w.wake_refuses.borrow_mut() = true;
+        at(&w, 1000);
+        open(&w, "plan-no-result", "x", "t");
+        let report = run(&w, &settings(Action::WakeSupervisor));
+        assert_eq!((report.woke, report.outcome), (0, Outcome::Error));
+        assert!(report
+            .problems
+            .iter()
+            .any(|p| p.starts_with("wake: x: refused")));
+    }
+
+    // The stuck event keeps a supervisor that does not drain from being asked once: it stops when idle.
+    fn stuck_world() -> (World, Settings) {
+        let w = World::default();
+        at(&w, 1000);
+        open(&w, "supervisor-stuck", "supervisor", "t1");
+        let mut s = settings(Action::WakeSupervisor);
+        s.actions.insert("supervisor-stuck".into(), Action::Notify);
+        (w, s)
+    }
+
+    #[test]
+    fn a_stuck_event_stops_an_idle_supervisor_and_leaves_the_wake_to_the_next_run() {
+        let (w, s) = stuck_world();
+        open(&w, "plan-ready", "p2", "t0");
+        *w.supervisor_idle.borrow_mut() = Some(true);
+        let first = run(&w, &s);
+        assert_eq!((*w.stops.borrow(), first.woke), (1, 0));
+        assert_eq!(*w.notified.borrow(), ["supervisor-stuck"]);
+        at(&w, 1060);
+        let next = run(&w, &s);
+        assert_eq!((next.woke, w.wakes.borrow().len()), (1, 1));
+    }
+
+    #[test]
+    fn a_stuck_event_leaves_a_busy_supervisor_running_and_asks_again_once_it_is_idle() {
+        let (w, s) = stuck_world();
+        *w.supervisor_idle.borrow_mut() = Some(false);
+        run(&w, &s);
+        assert_eq!(*w.stops.borrow(), 0);
+        at(&w, 1060);
+        *w.supervisor_idle.borrow_mut() = Some(true);
+        run(&w, &s);
+        assert_eq!(*w.stops.borrow(), 1);
+    }
+
+    fn review_world() -> (World, Settings) {
+        let w = World::default();
+        open(&w, "review-due", "periodic-review", "epoch");
+        let mut s = settings(Action::WakeSupervisor);
+        s.actions.insert("review-due".into(), Action::StartReview);
+        (w, s)
+    }
+
+    #[test]
+    fn a_review_starts_at_once_stays_single_while_in_flight_and_settles_once_with_done_recorded() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        let first = run(&w, &s);
+        assert_eq!((first.reviews_started, first.errors, first.woke), (1, 0, 0));
+        at(&w, 1060);
+        run(&w, &s);
+        assert_eq!(
+            *w.starts.borrow(),
+            [1000],
+            "an in-flight review starts nothing"
+        );
+        *w.settled.borrow_mut() = true;
+        at(&w, 1120);
+        let settled = run(&w, &s);
+        assert_eq!(settled.errors, 0);
+        assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
+        assert_eq!(
+            w.handled.borrow().len(),
+            1,
+            "the review-due event is handled"
+        );
+        at(&w, 1180);
+        run(&w, &s);
+        assert_eq!(
+            *w.starts.borrow(),
+            [1000],
+            "nothing starts once it is handled"
+        );
+    }
+
+    #[test]
+    fn a_stale_review_retries_after_the_in_flight_bound() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        at(&w, 1500);
+        run(&w, &s);
+        assert_eq!(w.starts.borrow().len(), 1);
+        at(&w, 1000 + BOUND + 1);
+        let retried = run(&w, &s);
+        assert_eq!(retried.errors, 0);
+        assert_eq!(w.starts.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_failed_review_start_raises_one_event_and_retries_next_run() {
+        let (w, s) = review_world();
+        *w.start_fails.borrow_mut() = true;
+        at(&w, 1000);
+        let failed = run(&w, &s);
+        assert_eq!(
+            (failed.reviews_started, failed.errors, failed.woke),
+            (0, 1, 0)
+        );
+        assert_eq!(w.failures.borrow().len(), 1);
+        *w.start_fails.borrow_mut() = false;
+        at(&w, 1060);
+        let ok = run(&w, &s);
+        assert_eq!((ok.reviews_started, ok.errors), (1, 0));
+    }
+
+    #[test]
+    fn a_review_with_no_bindable_executor_starts_none_and_raises_one_event_per_cause() {
+        let (w, s) = review_world();
+        *w.unbindable.borrow_mut() = Some("quarantined-account".into());
+        for t in [1000, 1060, 5000] {
+            at(&w, t);
+            run(&w, &s);
+        }
+        assert!(w.starts.borrow().is_empty());
+        let count = |w: &World| {
+            kinds(w)
+                .iter()
+                .filter(|k| *k == "review-unbindable")
+                .count()
+        };
+        assert_eq!(count(&w), 1, "one event for the cause, not one per run");
+        *w.unbindable.borrow_mut() = Some("invalid-model".into());
+        at(&w, 5060);
+        run(&w, &s);
+        assert_eq!(count(&w), 2);
+        *w.unbindable.borrow_mut() = None;
+        at(&w, 5120);
+        run(&w, &s);
+        assert_eq!(w.starts.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_review_that_ended_without_a_usable_answer_waits_one_bound_then_starts_afresh() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        *w.ended_without_answer.borrow_mut() = true;
+        for t in [1060, 1120, 1659] {
+            at(&w, t);
+            assert_eq!(run(&w, &s).errors, 0);
+            assert_eq!(*w.starts.borrow(), [1000], "run at {t}");
+        }
+        at(&w, 1660);
+        run(&w, &s);
+        assert_eq!(*w.starts.borrow(), [1000, 1660]);
+        assert!(w.reviews_done.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_failed_done_keeps_the_review_settled_and_is_retried_on_the_next_run() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        *w.settled.borrow_mut() = true;
+        *w.done_failures.borrow_mut() = 1;
+        at(&w, 1060);
+        let failed = run(&w, &s);
+        assert!(failed.problems.iter().any(|p| p.starts_with("review-done")));
+        assert!(w.reviews_done.borrow().is_empty());
+        assert!(w.handled.borrow().is_empty(), "the event stays open");
+        at(&w, 1120);
+        assert_eq!(run(&w, &s).errors, 0);
+        assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
+        assert_eq!(
+            w.starts.borrow().len(),
+            1,
+            "no second start while retrying done"
+        );
+    }
+
+    fn finding(subject: &str, reason: &str) -> ReviewFinding {
+        ReviewFinding {
+            subject: subject.into(),
+            reason: reason.into(),
+        }
+    }
+
+    fn help_events(w: &World) -> Vec<RaisedEvent> {
+        w.open
+            .borrow()
+            .values()
+            .filter(|e| e.kind == "coordination-help")
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn a_settled_review_raises_each_listed_finding_once_as_data_and_repeats_are_duplicates() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        let hostile = "$(rm -rf /); `fgos land`";
+        *w.findings.borrow_mut() = vec![
+            finding("plan-a", hostile),
+            finding("plan-b", "stale hold"),
+            finding("plan-a", hostile),
+        ];
+        *w.settled.borrow_mut() = true;
+        // The first `done` fails, so the same claim is read and raised again on the next run.
+        *w.done_failures.borrow_mut() = 1;
+        at(&w, 1060);
+        run(&w, &s);
+        at(&w, 1120);
+        assert_eq!(run(&w, &s).errors, 0);
+        let events = help_events(&w);
+        assert_eq!(events.len(), 2, "a repeat of one finding is one event");
+        assert!(events
+            .iter()
+            .any(|e| e.subject == "plan-a" && e.reason == hostile));
+    }
+
+    #[test]
+    fn a_review_listing_more_findings_than_the_cap_raises_only_the_cap_and_names_the_rest() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        *w.findings.borrow_mut() = (0..30)
+            .map(|n| finding(&format!("subject-{n}"), "reason"))
+            .collect();
+        *w.settled.borrow_mut() = true;
+        at(&w, 1060);
+        let settled = run(&w, &s);
+        assert_eq!(help_events(&w).len(), keep::MAX_REVIEW_FINDINGS);
+        assert!(settled
+            .problems
+            .iter()
+            .any(|p| p.starts_with("review-findings-capped")));
+        assert_eq!(*w.reviews_done.borrow(), ["unit-review-1"]);
+    }
+
+    #[test]
+    fn an_undeliverable_finding_settles_the_review_blocked_and_lets_the_next_review_start() {
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        *w.findings.borrow_mut() = vec![finding("plan-a", "reason")];
+        *w.settled.borrow_mut() = true;
+        *w.raise_refused.borrow_mut() = true;
+        at(&w, 1060);
+        let blocked = run(&w, &s);
+        assert!(blocked.errors > 0);
+        assert!(
+            w.reviews_done.borrow().is_empty(),
+            "no done record for a blocked unit"
+        );
+        *w.settled.borrow_mut() = false;
+        *w.raise_refused.borrow_mut() = false;
+        at(&w, 1120);
+        run(&w, &s);
+        assert_eq!(w.starts.borrow().len(), 2, "the next review starts");
+    }
+
+    #[test]
+    fn the_findings_block_of_a_claim_parses_to_findings_and_a_malformed_one_is_refused() {
+        let good = "report\n```findings\n[{\"subject\":\"a\",\"reason\":\"b\"}]\n```\n";
+        assert_eq!(
+            parse_review_findings(good).unwrap(),
+            vec![finding("a", "b")]
+        );
+        assert!(parse_review_findings("no block").unwrap().is_empty());
+        assert!(parse_review_findings("```findings\n[{\"subject\":\"a\"}]\n```").is_err());
+        assert!(parse_review_findings("```findings\nnot json\n```").is_err());
+    }
+
+    fn stale_claim_world() -> (World, Settings) {
+        let w = World::default();
+        at(&w, 1000);
+        *w.claim.borrow_mut() = Some(HeldClaim {
+            address: "plan:a".into(),
+            holder: "lead".into(),
+            host: "m2".into(),
+            pin: None,
+            prefer: None,
+        });
+        open(&w, "claim-holder-stale", "plan:a", "2026-12-21T01:00:00Z");
+        (w, settings(Action::WakeSupervisor))
+    }
+
+    #[test]
+    fn a_stale_holders_claim_is_taken_over_once_and_the_owner_is_told_once() {
+        let (w, s) = stale_claim_world();
+        let first = run(&w, &s);
+        assert_eq!(*w.taken.borrow(), ["plan:a"]);
+        assert_eq!((first.claims_taken, first.errors), (1, 0));
+        assert!(kinds(&w).contains(&"claim-taken-over".to_owned()));
+        assert!(w
+            .wakes
+            .borrow()
+            .iter()
+            .all(|x| !x.starts_with("claim-holder-stale")));
+        at(&w, 1060);
+        run(&w, &s);
+        assert_eq!(
+            w.taken.borrow().len(),
+            1,
+            "the handled event is not acted on again"
+        );
+        assert_eq!(
+            kinds(&w)
+                .iter()
+                .filter(|k| *k == "claim-taken-over")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_lost_race_and_a_claim_gone_since_the_detection_take_nothing_and_are_no_error() {
+        let (race, s) = stale_claim_world();
+        *race.lost_race.borrow_mut() = true;
+        let report = run(&race, &s);
+        assert!(race.taken.borrow().is_empty());
+        assert_eq!(
+            report.errors, 0,
+            "losing the race to another taker is not an error"
+        );
+        assert!(!kinds(&race).contains(&"claim-taken-over".to_owned()));
+        assert_eq!(race.handled.borrow().len(), 1);
+
+        let (gone, s) = stale_claim_world();
+        *gone.claim.borrow_mut() = None;
+        assert_eq!(run(&gone, &s).errors, 0);
+        assert!(gone.taken.borrow().is_empty());
+        assert_eq!(gone.handled.borrow().len(), 1);
+    }
+
+    #[test]
+    fn a_failed_rule_raises_one_event_and_the_next_rule_still_runs() {
+        let (w, mut s) = stale_claim_world();
+        *w.take_over_fails.borrow_mut() = true;
+        open(&w, "b", "2", "t9");
+        s.actions.insert("b".into(), Action::Notify);
+        open(&w, "plan-ready", "p1", "t8");
+        let report = run(&w, &s);
+        assert_eq!(report.errors, 1);
+        assert_eq!(
+            *w.failures.borrow(),
+            [(
+                "claim-take-over".to_owned(),
+                "plan:a".to_owned(),
+                "refused".to_owned()
+            )]
+        );
+        assert_eq!(
+            *w.notified.borrow(),
+            ["b"],
+            "the notify rule ran after the failure"
+        );
+        assert_eq!(*w.wakes.borrow(), ["plan-ready p1"], "so did the wake rule");
+        assert!(
+            w.handled.borrow().is_empty(),
+            "the failed claim stays open to retry"
+        );
+    }
+
+    #[test]
+    fn the_action_of_a_kind_is_its_entry_else_the_default() {
+        let mut s = settings(Action::WakeSupervisor);
+        s.actions.insert("x".into(), Action::None);
+        assert_eq!(action(&s, "x"), Action::None);
+        assert_eq!(action(&s, "y"), Action::WakeSupervisor);
+    }
+}
