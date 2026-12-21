@@ -372,8 +372,15 @@ runner:
           interactiveMode:
             exitCommand: "/quit"
             kind: pi
+    clef:
+      kind: tool
+      providerModel: cloudflare
+      description: "Cloudflare Workers AI fast decision model (clef-flash): the fixed-option choice adapter of `fgos choose`; off until its two secrets resolve (FGOS_CLEF_ACCOUNT_ID, FGOS_CLEF_TOKEN)."
+      for: [choice-model]
   # @fgos:doc The capability catalog: what each capability is called, which executors serve it and how it is held.
   capabilities:
+    choice-model:
+      description: "Fixed-option choice probabilities for a System One judgment"
     impact-analysis:
       description: "Code-graph blast radius"
       aliases: [impact_analysis, "Impact Analysis"]

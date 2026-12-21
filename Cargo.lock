@@ -628,6 +628,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-choice"
+version = "0.2.0"
+dependencies = [
+ "fgos-choice",
+ "fgos-yaml-doc",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "fgos-choice-clef"
+version = "0.2.0"
+dependencies = [
+ "fgos-choice",
+ "fgos-config",
+ "fgos-secrets",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "fgos-choice-event-log"
+version = "0.2.0"
+dependencies = [
+ "fgos-choice",
+ "fgos-event-store",
+ "fgos-holder-lock",
+ "fgos-identity",
+ "serde_json",
+]
+
+[[package]]
 name = "fgos-coding"
 version = "0.2.0"
 dependencies = [

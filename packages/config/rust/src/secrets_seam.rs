@@ -3,7 +3,10 @@
 #[cfg(unix)]
 use crate::machine::global_dir;
 use crate::machine::project_snapshot;
-use fgos_secrets::{redaction_for, Origin, RedactionSet, Registry, Resolver, SecretSource};
+use fgos_secrets::{
+    redaction_for, Origin, RedactionSet, Registry, ResolveError, Resolver, SecretSource,
+    SecretValue,
+};
 use std::collections::HashMap;
 #[cfg(unix)]
 use std::path::Component;
@@ -44,14 +47,49 @@ pub fn project_redaction(root: &Path) -> RedactionSet {
 
 /// [`project_redaction`] with the process environment given as a map.
 pub fn project_redaction_with(root: &Path, env: &HashMap<String, String>) -> RedactionSet {
+    with_resolver(root, env, |registry, resolver| {
+        redaction_for(registry, resolver)
+    })
+    .unwrap_or_else(RedactionSet::new)
+}
+
+/// The value of declared secret `name` for `consumer` alone, found by the resolver's order (environment, project
+/// file, global file) from the config files of the project at `root`. A name no config declares, a consumer the
+/// declaration does not list and a value found nowhere are each refused by name; no error text holds a value.
+/// The one door through which a component outside Secrets reads a secret value.
+pub fn resolve_for(root: &Path, name: &str, consumer: &str) -> Result<SecretValue, ResolveError> {
+    let env: HashMap<String, String> = std::env::vars().collect();
+    resolve_for_with(root, name, consumer, &env)
+}
+
+/// [`resolve_for`] with the process environment given as a map.
+pub fn resolve_for_with(
+    root: &Path,
+    name: &str,
+    consumer: &str,
+    env: &HashMap<String, String>,
+) -> Result<SecretValue, ResolveError> {
+    with_resolver(root, env, |_, resolver| {
+        resolver.resolve(name, consumer).map(|found| found.value)
+    })
+    .unwrap_or_else(|| {
+        Err(ResolveError::NotDeclared {
+            name: name.to_owned(),
+        })
+    })
+}
+
+/// Runs `use_it` over the registry and resolver the project's `secrets` config makes; `None` when the config cannot
+/// be read or declares nothing. The one place the seam builds them (redaction and resolve share it).
+fn with_resolver<T>(
+    root: &Path,
+    env: &HashMap<String, String>,
+    use_it: impl FnOnce(&Registry, &Resolver) -> T,
+) -> Option<T> {
     let lookup = |key: &str| env.get(key).cloned();
-    let Ok(snapshot) = project_snapshot(root, lookup) else {
-        return RedactionSet::new();
-    };
+    let snapshot = project_snapshot(root, lookup).ok()?;
     let section = snapshot.value.get("secrets");
-    let Some(declarations) = section.and_then(|s| s.get("declarations")) else {
-        return RedactionSet::new();
-    };
+    let declarations = section.and_then(|s| s.get("declarations"))?;
     let (registry, _skipped) = Registry::from_config_map(declarations);
     let sources = FileSources::of(root, section, env);
     let resolver = Resolver::new(
@@ -61,7 +99,7 @@ pub fn project_redaction_with(root: &Path, env: &HashMap<String, String>) -> Red
         sources.project(),
         sources.global(),
     );
-    redaction_for(&registry, &resolver)
+    Some(use_it(&registry, &resolver))
 }
 
 /// The project and global secrets files `secrets.projectFile`, `secrets.globalFile` and `secrets.sources` name.
@@ -137,8 +175,9 @@ fn contained_relative(path: &str) -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::project_redaction_with;
+    use super::{project_redaction_with, resolve_for_with};
     use fgos_secrets::Registry;
+    use fgos_secrets::ResolveError;
     use serde_json::json;
     use std::collections::HashMap;
     use std::fs;
@@ -237,6 +276,33 @@ mod tests {
             .mask("used fake-env-value-0004 here")
             .contains("fake-env-value"));
         assert_eq!(set.mask("plain text"), "plain text");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_declared_secret_resolves_for_its_consumer_only_and_no_error_holds_a_value() {
+        let m = Machine::new("resolve");
+        m.declare(&["EXAMPLE_KEY", "UNSET_KEY"]);
+        m.project_file("EXAMPLE_KEY=fake-file-value-0005");
+        let env = m.env();
+        let got = resolve_for_with(&m.root(), "EXAMPLE_KEY", "probe", &env).unwrap();
+        assert_eq!(got.expose(), "fake-file-value-0005");
+        let refused = resolve_for_with(&m.root(), "EXAMPLE_KEY", "other", &env).unwrap_err();
+        assert!(matches!(refused, ResolveError::ConsumerRefused { .. }));
+        let undeclared = resolve_for_with(&m.root(), "NOT_DECLARED", "probe", &env).unwrap_err();
+        assert!(matches!(undeclared, ResolveError::NotDeclared { .. }));
+        let unresolved = resolve_for_with(&m.root(), "UNSET_KEY", "probe", &env).unwrap_err();
+        assert!(matches!(unresolved, ResolveError::Unresolved { .. }));
+        for error in [refused, undeclared, unresolved] {
+            assert!(!error.to_string().contains("fake-file-value-0005"));
+        }
+    }
+
+    #[test]
+    fn a_project_with_no_declarations_refuses_a_resolve_as_not_declared() {
+        let m = Machine::new("resolve-none");
+        let error = resolve_for_with(&m.root(), "EXAMPLE_KEY", "probe", &m.env()).unwrap_err();
+        assert!(matches!(error, ResolveError::NotDeclared { .. }));
     }
 
     #[test]

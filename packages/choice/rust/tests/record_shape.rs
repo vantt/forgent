@@ -1,6 +1,5 @@
 //! Behaviour: every call appends exactly one decision record, whatever the outcome, and the record holds ids and
 //! numbers only (no state text, no option meaning).
-use fgos_choice::event_log::{answered_payload, settled_payload};
 use fgos_choice::testing::{raw, FakeModel, MemoryLog};
 use fgos_choice::{choose, ChooseRequest, ModelError};
 use std::collections::BTreeMap;
@@ -34,7 +33,7 @@ fn one_record_per_call_without_text_and_a_fixed_state_hash() {
     assert_eq!(answered.decision_id, "dc-1");
     assert_eq!(log.answered.borrow().len(), 1);
 
-    let payload = answered_payload(&log.answered.borrow()[0]);
+    let payload = serde_json::to_value(&log.answered.borrow()[0]).unwrap();
     let text = payload.to_string();
     for forbidden in ["SECRET-STATE-TEXT", "MEANING-ONE", "MEANING-TWO"] {
         assert!(!text.contains(forbidden), "{forbidden} reached the record");
@@ -66,13 +65,4 @@ fn a_failed_call_is_recorded_too() {
     assert_eq!(records[0].questions["q"].reason.as_deref(), Some("timeout"));
     assert_eq!(records[1].adapter, "none");
     assert_eq!(records[1].questions["q"].reason.as_deref(), Some("off"));
-}
-
-#[test]
-fn the_settled_payload_names_the_record_the_question_the_pick_and_who() {
-    let payload = settled_payload("o:7", "q", "clear", "secretary");
-    assert_eq!(
-        payload,
-        serde_json::json!({"decisionId": "o:7", "questionId": "q", "pick": "clear", "by": "secretary"})
-    );
 }

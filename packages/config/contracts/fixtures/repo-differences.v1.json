@@ -44,7 +44,8 @@
   "thehive"
  ],
  "scrub-allowed-strings": [
-  ".gemini/antigravity-cli/antigravity-oauth-token"
+  ".gemini/antigravity-cli/antigravity-oauth-token",
+  "FGOS_CLEF_TOKEN"
  ],
  "differences": [
   {
@@ -480,6 +481,9 @@
    "authority"
   ],
   [
+   "choice"
+  ],
+  [
    "cleanup",
    "landTargetBudgetGb"
   ],
@@ -546,6 +550,11 @@
   ],
   [
    "runner",
+   "executors",
+   "clef"
+  ],
+  [
+   "runner",
    "personas"
   ],
   [
@@ -557,6 +566,11 @@
    "runner",
    "confinement",
    "regenerateChain"
+  ],
+  [
+   "runner",
+   "capabilities",
+   "choice-model"
   ],
   [
    "runner",

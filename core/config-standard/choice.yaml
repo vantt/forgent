@@ -1,0 +1,12 @@
+# @fgos:v1
+# see: fgos config standard
+# @fgos:doc Tuning of the Clef adapter behind `fgos choose`; which adapter serves the capability choice-model is runner.executors, and a kind's threshold and switch live with the kind.
+choice:
+  # @fgos:doc The Clef adapter (Cloudflare Workers AI).
+  clef:
+    # @fgos:doc The Workers AI model of the adapter: clef-flash answers in well under a second, clef is the careful one. Default: clef-flash.
+    model: clef-flash
+    # @fgos:doc How long one call may take before it gives no decision and the caller goes on without it. In milliseconds. Minimum: 1. Maximum: 60000. Default: 1500.
+    timeoutMs: 1500
+    # @fgos:doc The Cloudflare API base the account path is appended to; a local address is for tests. Default: https://api.cloudflare.com/client/v4.
+    baseUrl: https://api.cloudflare.com/client/v4

@@ -1,0 +1,31 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$id: urn:fgos:config-schema:choice:v1
+$comment: "owner: choice"
+description: "Tuning of the Clef adapter behind `fgos choose`; which adapter serves the capability choice-model is runner.executors, and a kind's threshold and switch live with the kind."
+type: object
+properties:
+  clef:
+    description: "The Clef adapter (Cloudflare Workers AI)."
+    type: object
+    x-fgos-scope: both
+    x-fgos-file: config
+    properties:
+      model:
+        description: "The Workers AI model of the adapter: clef-flash answers in well under a second, clef is the careful one."
+        type: string
+        pattern: "^[a-z0-9][a-z0-9._-]{0,63}$"
+        x-fgos-scope: both
+        x-fgos-file: config
+      timeoutMs:
+        description: "How long one call may take before it gives no decision and the caller goes on without it. In milliseconds."
+        type: integer
+        minimum: 1
+        maximum: 60000
+        x-fgos-scope: both
+        x-fgos-file: config
+      baseUrl:
+        description: "The Cloudflare API base the account path is appended to; a local address is for tests."
+        type: string
+        pattern: "^https?://\\S+$"
+        x-fgos-scope: global-only
+        x-fgos-file: config

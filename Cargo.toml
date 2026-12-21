@@ -28,6 +28,8 @@ members = [
     "packages/durable-file/rust",
     "packages/secrets/rust",
     "packages/choice/rust",
+    "packages/choice/clef",
+    "packages/choice/event-log",
     "packages/mailbox/rust/core",
     "packages/mailbox/rust/store",
     "packages/seat-binding/rust",

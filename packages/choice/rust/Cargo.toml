@@ -12,10 +12,8 @@ autotests = false
 testing = []
 
 [dependencies]
-# The decision log is the Event Store (infra adapter `event_log`); the kinds file is YAML read through the one parser.
-fgos-event-store = { path = "../../event-store/rust" }
+# The kinds file is YAML read through the one parser; the Event Store adapter of the log is its own crate.
 fgos-yaml-doc = { path = "../../yaml-doc/rust" }
-fgos-identity = { path = "../../identity/rust", default-features = false }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -27,8 +25,3 @@ fgos-choice = { path = ".", features = ["testing"] }
 [[test]]
 name = "all"
 path = "tests/all.rs"
-
-# Sets the process environment (the Git driver's state root) and lays out a store, so it keeps its own process.
-[[test]]
-name = "event_log_real_store"
-path = "tests/event_log_real_store.rs"

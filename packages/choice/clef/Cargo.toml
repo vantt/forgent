@@ -1,0 +1,36 @@
+[package]
+name = "fgos-choice-clef"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# Test targets are declared by hand below (one aggregate per crate plus the files that keep their own process);
+# `test/scripts/rust-test-targets.test.mjs` guards that no test file falls outside them.
+autotests = false
+
+[dependencies]
+fgos-choice = { path = "../rust" }
+# The one seam where Config feeds Secrets: the adapter reads its two values only through `resolve_for`.
+fgos-config = { path = "../../config/rust" }
+fgos-secrets = { path = "../../secrets/rust" }
+# Already in the lock through `ort`: TLS by rustls, no gzip and no JSON feature (bodies go through serde_json).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+fgos-choice = { path = "../rust", features = ["testing"] }
+
+# One integration-test binary per crate (tests/all.rs, loaded from the files next to it).
+[[test]]
+name = "all"
+path = "tests/all.rs"
+
+# Sets HOME and the two secret names in the process environment, so it keeps its own process.
+[[test]]
+name = "from_project"
+path = "tests/from_project.rs"
+
+# Opt-in live eval against the real service: every test in it is `#[ignore]`, run by the owner with
+# `cargo test -p fgos-choice-clef --test live_eval -- --ignored`.
+[[test]]
+name = "live_eval"
+path = "tests/live_eval.rs"

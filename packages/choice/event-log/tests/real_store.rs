@@ -1,9 +1,9 @@
 //! Behaviour: the decision log is the real Event Store. An answered record and a settle against it are read back
 //! from the `project` stream of a temp repository; a settle against an unknown decision is refused.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
-use fgos_choice::event_log::EventLog;
 use fgos_choice::testing::{raw, FakeModel};
 use fgos_choice::{choose, ChooseRequest, DecisionLog};
+use fgos_choice_event_log::EventLog;
 use fgos_event_store::layout::StreamId;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

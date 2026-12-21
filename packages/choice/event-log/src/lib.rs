@@ -2,8 +2,7 @@
 //! clone a verb runs in. Event types `choice.answered` and `choice.settled` are registered by the consumer
 //! `choice` (`packages/choice/contracts/event-streams.v1.json`); the store's own append (which masks declared
 //! secrets) is the only writer.
-use crate::ports::{DecisionLog, LogError};
-use crate::types::AnsweredRecord;
+use fgos_choice::{AnsweredRecord, DecisionLog, LogError};
 use fgos_event_store::append::EventInput;
 use fgos_event_store::clone::{open, EventStoreClone};
 use fgos_event_store::errors::ErrorCode;

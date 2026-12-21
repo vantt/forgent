@@ -199,8 +199,9 @@ fn standard_files_plus_the_recorded_differences_read_back_as_the_tuned_config() 
     assert_eq!(effective, expected);
 }
 
-/// Tool executors are a project's choice: this repository's differences resolve `impact-analysis` to the gitnexus
-/// tool executor, and a project with no differences has no tool executor and no pool for it.
+/// Third-party tool executors are a project's choice: this repository's differences resolve `impact-analysis` to the
+/// gitnexus tool executor, and a project with no differences has no tool executor and no pool for it, except fgOS's
+/// own adapters for the capabilities fgOS itself consumes (`clef`, the `choice-model` adapter of `fgos choose`).
 #[test]
 fn impact_analysis_resolves_to_gitnexus_here_and_to_no_provider_in_a_fresh_project() {
     let fixture = fixture();
@@ -223,9 +224,10 @@ fn impact_analysis_resolves_to_gitnexus_here_and_to_no_provider_in_a_fresh_proje
         .filter(|(_, e)| e["kind"] == "tool")
         .map(|(id, _)| id)
         .collect();
-    assert!(
-        tools.is_empty(),
-        "the standard declares tool executors: {tools:?}"
+    assert_eq!(
+        tools,
+        ["clef"],
+        "the standard declares tool executors beyond fgOS's own adapters"
     );
     assert!(fresh["runner"]["capabilities"]["impact-analysis"]
         .get("prefer")

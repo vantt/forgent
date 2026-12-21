@@ -80,8 +80,8 @@ right 92 to 99% of the time).
   `ModelError` (`Off`, `Timeout`, `Unreachable`, `Http(status)`, `Malformed`). One call asks every question at once.
 - `DecisionLog`: `answered(record) -> decision id` and `settled(decision id, question id, pick, by)`.
 
-The use case is `choose(request, kinds, model: Option<&dyn ChoiceModel>, log)`. The Event Store adapter of the log
-is the only infrastructure in the crate (`packages/choice/rust/src/event_log.rs`). A model is selected by config through the existing
+The use case is `choose(request, kinds, model: Option<&dyn ChoiceModel>, log)`. The Event Store adapter of the log is its own crate, `fgos-choice-event-log` (`packages/choice/event-log`), as the
+Clef adapter is `fgos-choice-clef`: the core crate depends on no infrastructure. A model is selected by config through the existing
 `bind()` door as the tool executor of capability `choice-model` (section 8); this component never selects one.
 
 ## 5. Kinds
@@ -111,7 +111,38 @@ store.
 
 ## 7. The Clef adapter
 
-Added by the adapter phase; the adapter crate is not built yet.
+Crate `fgos-choice-clef` (`packages/choice/clef`), the first `ChoiceModel`: Cloudflare Workers AI, model `clef-flash`
+(`clef` is the careful one, a config value), in the wire shape of the owner's multica patch 0007.
+
+**Wire.** `POST {baseUrl}/accounts/{account}/ai/run/@cf/cloudflare/{model}` with `Authorization: Bearer <token>` and body
+`{model, state, questions: {id: {type: "choice", instructions, criteria: {key: meaning}}}}`. The answer is
+`{success, result: {answers: {id: {type, choice, probabilities}}}}`; the use case validates it (section 3).
+
+**Safety rules.**
+
+- Off unless both values resolve and the account id is 32 hex digits (lower-cased for the URL) and the token is not empty.
+- No redirect is followed: a 3xx is `http-3xx` and the token is never replayed elsewhere.
+- A status other than 200 is `http-<status>` and the body is never read (an error body can echo the request).
+- The call ends at `choice.clef.timeoutMs` (`timeout`); any other transport failure is `unreachable`; an answer that
+  is not the wire shape, or has `success: false`, is `malformed`.
+- Neither value reaches a log, an error or `Debug`.
+
+**Secrets.** The two values are declared in `core/config-standard/secrets.yaml` as `FGOS_CLEF_ACCOUNT_ID` and
+`FGOS_CLEF_TOKEN`, `source: file`, `consumers: [clef]`, `redact: true`. The adapter reads them only through
+`fgos_config::secrets_seam::resolve_for(root, name, "clef")`, the one seam where Config feeds Secrets, so the
+resolver's own order applies unchanged (environment, project file, global file) and a resolve for any other consumer is
+refused. No install level is assumed: the owner puts the values once in the global file or in a project file.
+
+**Selection.** Capability `choice-model` and executor `clef` (`kind: tool`, `for: [choice-model]`) ship in
+`core/config-standard/runner.yaml`; `fgos dispatch decide --for choice-model` names `clef`. Tuning keys:
+`choice.clef.model` (`clef-flash`), `choice.clef.timeoutMs` (1500), `choice.clef.baseUrl`
+(`https://api.cloudflare.com/client/v4`; global-only, a local address is for tests). The host reads them and passes
+them in; the adapter reads no config.
+
+**Live eval.** `cargo test -p fgos-choice-clef --test live_eval -- --ignored --nocapture`, run where the two values are
+in a secrets source. It reads backlog rows whose `domain` fact is set through `fgos backlog` (`FGOS_BIN` names the
+binary, `FGOS_CHOICE_EVAL_LIMIT` caps the rows, default 40), asks `domain` of each title at threshold 0.6 and prints
+right, wrong and silent counts. With either value found nowhere it panics naming the places searched and no value.
 
 ## 8. Config keys and doctor row
 
