@@ -34,3 +34,8 @@ properties:
     type: integer
     minimum: 0
     x-fgos-scope: both
+  claimTakeoverAfterSec:
+    description: "Seconds a machine's presence value may stand unchanged, measured on the observing machine's own clock since it first saw that value, before the machine counts as stale: a stale holder's unpinned claim is then taken over by a live machine's supervisor, a stale pinned holder raises one owner event and nothing else. Longer than a reboot; a machine whose presence was never seen is unknown, never stale. Set it very high to stop automatic takeovers. In seconds."
+    type: integer
+    minimum: 300
+    x-fgos-scope: both

@@ -19,6 +19,7 @@ pub const ROW_IDS: &[&str] = &[
     "identity-ssh-keygen",
     "identity-project-id",
     "identity-shared-directory",
+    "identity-claims-presence",
 ];
 
 pub const FIX_IDS: &[&str] = &["identity-machine-id", "identity-machine-key"];
@@ -59,6 +60,42 @@ fn failed(host: &Path, verb: &str, refusal: &Refusal) -> RowOutcome {
             host.display()
         ),
     )
+}
+
+/// Read-only pointer: a machine that holds claims must publish its presence, which only the `mailbox-sync` and
+/// `watcher-tick` timers do. Without either, peers read it as never seen and never take its claims over.
+pub fn claims_presence_row(held: usize, timer_on: bool) -> RowOutcome {
+    if held == 0 || timer_on {
+        return row(
+            true,
+            format!("{held} claim(s) held on this machine; its presence is published by a timer"),
+        );
+    }
+    warn(format!(
+        "this machine holds {held} claim(s) and runs neither the mailbox-sync nor the watcher-tick timer, so it never publishes its presence and peers cannot tell it from a machine never seen; turn on `watcher.enabled` or `mailbox.crossMachine.enabled` (see fgos doctor's timer rows)"
+    ))
+}
+
+/// The claims of the record held by this machine, and whether a presence-publishing timer is configured for the
+/// project; a record or config that cannot be read counts as no claims, since the pointer only warns.
+fn claims_presence(state_root: &Path, root: &Path) -> RowOutcome {
+    use fgos_distribution::timer::{read_project_config, Schedule};
+    let Ok(me) = machine::read(state_root) else {
+        return row(true, "no machine id yet, so no claims held here");
+    };
+    let held = crate::wiring::backlog_host::view(root, "doctor-presence")
+        .map(|view| {
+            view.artifacts
+                .values()
+                .filter(|a| a.claim.as_ref().is_some_and(|c| c.host == me))
+                .count()
+        })
+        .unwrap_or(0);
+    let config = read_project_config(root).ok().flatten();
+    let timer_on = [Schedule::MailboxSync, Schedule::WatcherTick]
+        .iter()
+        .any(|schedule| schedule.schedule_of(config.as_ref()).is_some());
+    claims_presence_row(held, timer_on)
 }
 
 /// pass when the machine id is minted and valid, warn when it is absent, fail when it is unreadable.
@@ -341,6 +378,7 @@ pub fn judge_rows(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 "identity-ssh-keygen" => ssh_keygen_row(&signing::probe_openssh()),
                 "identity-project-id" => project_id_row(&state_root, root, &host),
                 "identity-shared-directory" => shared_directory_row(&state_root, root),
+                "identity-claims-presence" => claims_presence(&state_root, root),
                 other => RowOutcome::Unavailable {
                     message: format!("no identity row {other}"),
                     next: "run fgos doctor again".to_owned(),
@@ -430,6 +468,19 @@ mod tests {
     fn message(outcome: RowOutcome) -> (bool, String) {
         let result = judged(outcome);
         (result.passed, result.message.unwrap())
+    }
+
+    #[test]
+    fn the_claims_presence_pointer_warns_only_for_a_machine_with_claims_and_no_presence_timer() {
+        let (passed, text) = message(claims_presence_row(2, false));
+        assert!(
+            passed && text.starts_with("warning: this machine holds 2 claim(s)"),
+            "{text}"
+        );
+        for (held, timer) in [(0, false), (2, true), (0, true)] {
+            let (passed, text) = message(claims_presence_row(held, timer));
+            assert!(passed && !text.starts_with("warning:"), "{text}");
+        }
     }
 
     #[test]

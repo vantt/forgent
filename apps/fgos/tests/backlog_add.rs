@@ -23,6 +23,9 @@ mod identity_log;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
+#[allow(dead_code)]
+#[path = "../src/wiring/presence.rs"]
+mod presence;
 
 #[path = "../src/wiring/strategic_themes.rs"]
 mod strategic_themes;

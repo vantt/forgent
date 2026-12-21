@@ -134,4 +134,36 @@ pub trait ClaimRef {
     fn advance(&self, artifact: &str, holder: &str, base: &str) -> Result<ClaimHolder, Refusal>;
     fn read_holder(&self, artifact: &str) -> Result<Option<ClaimHolder>, Refusal>;
     fn delete(&self, artifact: &str, holder: &str) -> Result<(), Refusal>;
+    /// The holder's deliberate transfer: the claim of `artifact` (held by this machine as `holder`) moves to machine
+    /// `to` one epoch higher. Only the git adapter implements it.
+    fn handoff(&self, _artifact: &str, _holder: &str, _to: &str) -> Result<ClaimHolder, Refusal> {
+        Err(Refusal::new("claims-unavailable"))
+    }
+    /// A taker's move: the claim `from`, as the caller just read and judged it, becomes this machine's as `holder`
+    /// one epoch higher. Two takers race on the ref's tip; the one origin rejects is told who won.
+    fn take_over(
+        &self,
+        _artifact: &str,
+        _holder: &str,
+        _from: &ClaimHolder,
+    ) -> Result<ClaimHolder, Refusal> {
+        Err(Refusal::new("claims-unavailable"))
+    }
+}
+
+/// How a machine's presence stands, as the machine that observes it judges it (`fgos_identity::presence`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Fresh,
+    Stale,
+    Retired,
+    /// Never seen: nothing proves the machine alive or gone, so nothing takes its claims.
+    Unknown,
+}
+
+impl Standing {
+    /// Whether a claim of a machine standing so may be taken over.
+    pub fn takeable(self) -> bool {
+        matches!(self, Self::Stale | Self::Retired)
+    }
 }

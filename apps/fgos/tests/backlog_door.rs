@@ -2982,3 +2982,343 @@ fn the_classify_verb_writes_each_sure_fact_through_the_set_door_with_source_deci
         serde_json::json!({"held": 2, "of": 2})
     );
 }
+
+/// Three machines over one origin and one record: a clone and a claim door per machine.
+struct Fleet<'a> {
+    scene: &'a Scene,
+    roots: Vec<(String, PathBuf)>,
+}
+
+impl<'a> Fleet<'a> {
+    fn new(scene: &'a Scene, machines: &[&str]) -> Self {
+        let roots = machines
+            .iter()
+            .map(|m| {
+                let dir = scene.base.join(format!("clone-{m}"));
+                git(
+                    &scene.base,
+                    &[
+                        "clone",
+                        "-q",
+                        scene.remote.to_str().unwrap(),
+                        dir.to_str().unwrap(),
+                    ],
+                );
+                fixture_fence(&dir);
+                (m.to_string(), dir)
+            })
+            .collect();
+        Self { scene, roots }
+    }
+
+    fn claims(&self, machine: &str) -> GitClaims<'static> {
+        let root = &self.roots.iter().find(|(m, _)| m == machine).unwrap().1;
+        GitClaims::open(
+            root,
+            &machine_state(&self.scene.base, machine),
+            machine,
+            machine,
+        )
+        .unwrap()
+        .with_handle(machine)
+    }
+
+    fn run<T>(&self, machine: &str, serve: impl FnOnce(&Door) -> T) -> T {
+        let (me, claims) = (who(machine, true), self.claims(machine));
+        let pending = PendingFileStore::under(&self.scene.project);
+        serve(&Door {
+            log: &self.scene.log,
+            caller: &me,
+            registry: &self.scene.registry,
+            clock: &SystemClock,
+            claims: &claims,
+            pending: &pending,
+        })
+    }
+}
+
+fn standing(
+    of: fgos_work_item::Standing,
+) -> impl Fn(&str) -> Result<fgos_work_item::Standing, Refusal> {
+    move |_| Ok(of)
+}
+
+#[test]
+fn a_stale_or_retired_holders_unpinned_claim_is_taken_over_one_epoch_higher_and_the_old_holder_is_fenced(
+) {
+    use fgos_work_item::Standing::{Fresh, Retired, Stale, Unknown};
+    for gone in [Stale, Retired] {
+        let scene = Scene::new("takeover");
+        let fleet = Fleet::new(&scene, &["m1", "m2"]);
+        let opts = WriteOpts::default();
+        fleet
+            .run("m1", |d| d.claim(PLAN, "lead", Some("b"), None, &opts))
+            .unwrap();
+        // A fresh or never-seen holder keeps its claim.
+        for held in [Fresh, Unknown] {
+            let refused = fleet
+                .run("m2", |d| {
+                    d.take_over(PLAN, "lead", Some("r"), &standing(held), &opts)
+                })
+                .unwrap_err();
+            assert_eq!(refused.code, "holder-fresh");
+        }
+        let answer = fleet
+            .run("m2", |d| {
+                d.take_over(PLAN, "lead", Some("silent"), &standing(gone), &opts)
+            })
+            .unwrap();
+        assert_eq!(answer["tookOver"]["from"], "m1");
+        assert_eq!(answer["tookOver"]["epoch"], 2);
+        let origin = fleet.claims("m1").read_holder(PLAN).unwrap().unwrap();
+        assert_eq!((origin.host.as_str(), origin.epoch), ("m2", 2));
+        let claim = fleet.run("m2", |d| d.view()).unwrap().artifacts[PLAN]
+            .claim
+            .clone()
+            .unwrap();
+        assert_eq!((claim.host.as_str(), claim.epoch), ("m2", 2));
+        // The machine that lost the claim is refused `claim-lost` on every claim verb and the new holder is named.
+        let lost = fleet
+            .run("m1", |d| d.advance(PLAN, "lead", "b2", &opts))
+            .unwrap_err();
+        assert_eq!(lost.code, "claim-lost");
+        assert_eq!(lost.carries["host"], "m2");
+        assert_eq!(
+            fleet
+                .run("m1", |d| d.release(PLAN, "lead", None, &opts))
+                .unwrap_err()
+                .code,
+            "claim-lost"
+        );
+        // A holder never takes over its own claim.
+        assert_eq!(
+            fleet
+                .run("m2", |d| d.take_over(
+                    PLAN,
+                    "lead",
+                    None,
+                    &standing(gone),
+                    &opts
+                ))
+                .unwrap_err()
+                .code,
+            "held-claimed"
+        );
+    }
+}
+
+#[test]
+fn a_pinned_item_is_never_taken_over_even_from_a_silent_holder() {
+    let scene = Scene::new("takeover-pinned");
+    let fleet = Fleet::new(&scene, &["m1", "m2"]);
+    let opts = WriteOpts::default();
+    fleet
+        .run("m1", |d| d.claim(PLAN, "lead", None, None, &opts))
+        .unwrap();
+    let pin = fgos_work_item::HostFacts {
+        host: Some(Some("m1".into())),
+        prefer_host: None,
+    };
+    fleet
+        .run("m1", |d| d.set_artifact_hosts(PLAN, &pin, &opts))
+        .unwrap();
+    let refused = fleet
+        .run("m2", |d| {
+            d.take_over(
+                PLAN,
+                "lead",
+                None,
+                &standing(fgos_work_item::Standing::Stale),
+                &opts,
+            )
+        })
+        .unwrap_err();
+    assert_eq!(
+        (refused.code.as_str(), refused.carries["host"].as_str()),
+        ("item-pinned", Some("m1"))
+    );
+    assert_eq!(
+        fleet.claims("m2").read_holder(PLAN).unwrap().unwrap().host,
+        "m1"
+    );
+}
+
+#[test]
+fn a_handoff_gives_the_claim_to_the_named_machine_one_epoch_higher_and_only_the_holder_may_make_it()
+{
+    let scene = Scene::new("handoff");
+    let fleet = Fleet::new(&scene, &["m1", "m2", "m3"]);
+    let opts = WriteOpts::default();
+    fleet
+        .run("m1", |d| d.claim(PLAN, "lead", Some("b"), None, &opts))
+        .unwrap();
+    // Not the holder: refused, and the claim stays where it was.
+    assert!(fleet
+        .run("m3", |d| d.handoff(PLAN, "lead", "m2", None, &opts))
+        .is_err());
+    // Not a machine id, or the machine itself.
+    for bad in ["Not A Machine", "m1"] {
+        assert_eq!(
+            fleet
+                .run("m1", |d| d.handoff(PLAN, "lead", bad, None, &opts))
+                .unwrap_err()
+                .code,
+            "host-invalid"
+        );
+    }
+    assert_eq!(
+        fleet.claims("m3").read_holder(PLAN).unwrap().unwrap().host,
+        "m1"
+    );
+
+    let answer = fleet
+        .run("m1", |d| {
+            d.handoff(PLAN, "lead", "m2", Some("moving"), &opts)
+        })
+        .unwrap();
+    assert_eq!(answer["handedOff"]["epoch"], 2);
+    // The receiver reads a ref signed by the giver, naming it as `from`, and holds the claim at the new epoch.
+    let origin = fleet.claims("m2").read_holder(PLAN).unwrap().unwrap();
+    assert_eq!(
+        (origin.host.as_str(), origin.epoch, origin.base.as_str()),
+        ("m2", 2, "b")
+    );
+    let claim = fleet.run("m2", |d| d.view()).unwrap().artifacts[PLAN]
+        .claim
+        .clone()
+        .unwrap();
+    assert_eq!((claim.host.as_str(), claim.epoch), ("m2", 2));
+    fleet
+        .run("m2", |d| d.advance(PLAN, "successor", "b2", &opts))
+        .expect("the receiver goes on with the claim");
+    assert_eq!(
+        fleet
+            .run("m1", |d| d.release(PLAN, "successor", None, &opts))
+            .unwrap_err()
+            .code,
+        "claim-lost",
+        "the giver no longer holds it"
+    );
+}
+
+#[test]
+fn a_handoff_of_a_pinned_item_goes_only_to_its_pin() {
+    let scene = Scene::new("handoff-pinned");
+    let fleet = Fleet::new(&scene, &["m1", "m2", "m3"]);
+    let opts = WriteOpts::default();
+    fleet
+        .run("m1", |d| d.claim(PLAN, "lead", None, None, &opts))
+        .unwrap();
+    let pin = fgos_work_item::HostFacts {
+        host: Some(Some("m2".into())),
+        prefer_host: None,
+    };
+    // The pin names another machine than the holder; the claim was taken before it, as a pin set later may be.
+    fleet
+        .run("m1", |d| d.set_artifact_hosts(PLAN, &pin, &opts))
+        .unwrap();
+    assert_eq!(
+        fleet
+            .run("m1", |d| d.handoff(PLAN, "lead", "m3", None, &opts))
+            .unwrap_err()
+            .code,
+        "item-pinned"
+    );
+    fleet
+        .run("m1", |d| d.handoff(PLAN, "lead", "m2", None, &opts))
+        .expect("to the pinned machine");
+}
+
+#[test]
+fn two_machines_taking_over_one_stale_claim_end_with_one_holder() {
+    let scene = Scene::new("takeover-race");
+    let fleet = Fleet::new(&scene, &["m1", "m2", "m3"]);
+    let opts = WriteOpts::default();
+    fleet
+        .run("m1", |d| d.claim(PLAN, "lead", None, None, &opts))
+        .unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    let results: Vec<Result<Value, Refusal>> = std::thread::scope(|s| {
+        let handles: Vec<_> = ["m2", "m3"]
+            .into_iter()
+            .map(|machine| {
+                let (fleet, barrier, opts) = (&fleet, &barrier, &opts);
+                s.spawn(move || {
+                    barrier.wait();
+                    fleet.run(machine, |d| {
+                        d.take_over(
+                            PLAN,
+                            "lead",
+                            None,
+                            &standing(fgos_work_item::Standing::Stale),
+                            opts,
+                        )
+                    })
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert_eq!(
+        results.iter().filter(|r| r.is_ok()).count(),
+        1,
+        "{results:?}"
+    );
+    let refused = results.iter().find_map(|r| r.as_ref().err()).unwrap();
+    assert_eq!(refused.code, "held-other-machine");
+    let origin = fleet.claims("m1").read_holder(PLAN).unwrap().unwrap();
+    assert_eq!(origin.epoch, 2, "one takeover, one epoch step");
+    assert_eq!(refused.carries["host"], origin.host);
+}
+
+#[test]
+fn the_staleness_threshold_is_the_config_key_and_a_retired_machine_judges_retired_at_once() {
+    use fgos_identity::presence::{PresenceDoor, PresenceRecord, Verdict};
+    let scene = Scene::new("threshold");
+    let fleet = Fleet::new(&scene, &["m1", "m2"]);
+    let root = |m: &str| fleet.roots.iter().find(|(n, _)| n == m).unwrap().1.clone();
+    let (s1, s2) = (
+        machine_state(&scene.base, "m1"),
+        machine_state(&scene.base, "m2"),
+    );
+    let (one, two) = (
+        presence::OriginPresence::at(root("m1"), s1.clone()),
+        presence::OriginPresence::at(root("m2"), s2.clone()),
+    );
+    // The default lives in the config standard; the project's own value replaces it.
+    assert_eq!(one.stale_after_secs().unwrap(), 1800);
+    fs::create_dir_all(root("m1").join(".fgos")).unwrap();
+    fs::write(
+        root("m1").join(".fgos/config.yaml"),
+        "supervisor:\n  claimTakeoverAfterSec: 600\n",
+    )
+    .unwrap();
+    assert_eq!(one.stale_after_secs().unwrap(), 600);
+
+    // m2 knows m1 (it read a claim of it), m1 beats; m2 judges it fresh, then retires it: judged retired at once,
+    // with no waiting for T, even though the heartbeat is the newest thing m2 has seen.
+    fleet
+        .run("m1", |d| {
+            d.claim(PLAN, "lead", None, None, &WriteOpts::default())
+        })
+        .unwrap();
+    fleet.claims("m2").read_holder(PLAN).unwrap();
+    one.heartbeat("one").unwrap();
+    let verdict = |state: &Path, root: &Path| {
+        presence::standings(root, state)
+            .unwrap()
+            .into_iter()
+            .find(|l| l.machine == "m1")
+            .map(|l| l.verdict)
+            .unwrap()
+    };
+    assert!(matches!(verdict(&s2, &root("m2")), Verdict::Fresh { .. }));
+    let Some(fgos_identity::presence::Found::Record(seen)) =
+        two.read(&["m1".into()]).unwrap().pop()
+    else {
+        panic!("m1 published")
+    };
+    two.publish(&PresenceRecord::retirement(&s2, "m1", seen.seq + 1, "gone").unwrap())
+        .unwrap();
+    assert!(matches!(verdict(&s2, &root("m2")), Verdict::Retired { .. }));
+}

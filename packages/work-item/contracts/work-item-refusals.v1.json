@@ -87,10 +87,31 @@
       "carries": ["ref", "holder"]
     },
     {
+      "code": "holder-fresh",
+      "category": "conflict",
+      "verbs": ["claim"],
+      "when": "A take-over names a claim whose holder machine's presence is fresh on this machine's clock, or was never seen: only a stale or retired holder's claim may be taken.",
+      "carries": ["host", "standing"]
+    },
+    {
+      "code": "item-pinned",
+      "category": "conflict",
+      "verbs": ["claim"],
+      "when": "A take-over, or a handoff to another machine, of an item pinned to a machine: a pin is a hard constraint and nothing moves the claim off it.",
+      "carries": ["host"]
+    },
+    {
+      "code": "presence-unavailable",
+      "category": "precondition",
+      "verbs": ["claim"],
+      "when": "A take-over could not judge the holder: origin's presence refs or the threshold's config could not be read.",
+      "carries": ["detail"]
+    },
+    {
       "code": "host-invalid",
       "category": "validation",
-      "verbs": ["set"],
-      "when": "A --host or --prefer-host value is not a valid Identity machine id.",
+      "verbs": ["set", "claim"],
+      "when": "A --host or --prefer-host value, or the --to of a handoff, is not a valid Identity machine id, or names this machine itself.",
       "carries": ["host"]
     },
     {

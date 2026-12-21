@@ -143,6 +143,9 @@ impl PresenceDoor for Door {
     fn publish(&self, _: &PresenceRecord) -> Result<(), Refusal> {
         unreachable!("a survey publishes nothing")
     }
+    fn stale_after_secs(&self) -> Result<u64, Refusal> {
+        Ok(T)
+    }
 }
 
 #[test]

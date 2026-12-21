@@ -983,6 +983,94 @@ impl Door<'_> {
         )
     }
 
+    /// `claim --handoff --to <machine>`: the holder gives its claim to another machine, one epoch higher; the claim
+    /// fact records it, so the receiving machine's record already holds the new epoch when it reads the stream.
+    /// A pinned item moves only to its pin.
+    pub fn handoff(
+        &self,
+        address: &str,
+        holder: &str,
+        to: &str,
+        reason: Option<&str>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
+        {
+            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
+        }
+        let who = self.writer()?;
+        check_claim_fact_path(address, holder, WritePath::Claim)?;
+        if !fgos_identity::machine::valid_machine_id(to) || to == who.machine {
+            return Err(Refusal::new("host-invalid").with("host", to));
+        }
+        let view = self.view()?;
+        view.check_claim_release(address, holder)?;
+        self.envelope(&view, &who, address, opts, 0)?;
+        self.check_claim_kept(&view, address, &who.machine)?;
+        if let Some(pin) = view
+            .artifacts
+            .get(address)
+            .and_then(|a| a.host.as_deref())
+            .filter(|pin| *pin != to)
+        {
+            return Err(Refusal::new("item-pinned").with("host", pin));
+        }
+        let held = self.claims.handoff(address, holder, to)?;
+        let mut answer = self.record_claim(address, held.clone(), None, opts)?;
+        answer["handedOff"] = json!({"to": to, "epoch": held.epoch, "reason": reason});
+        Ok(answer)
+    }
+
+    /// `claim --take-over`: this machine takes the claim of a holder whose presence is stale past T or retired,
+    /// one epoch higher. Refuses `item-pinned` for a pinned item, `holder-fresh` while the holder's presence is
+    /// fresh or was never seen, and tells a taker that lost the race on origin who won. `standing_of` judges a
+    /// machine on this machine's clock.
+    pub fn take_over(
+        &self,
+        address: &str,
+        holder: &str,
+        reason: Option<&str>,
+        standing_of: &dyn Fn(&str) -> Result<fgos_work_item::Standing, Refusal>,
+        opts: &WriteOpts,
+    ) -> Result<Value, Refusal> {
+        if !matches!(kind_of(address), Some(k) if k != fgos_work_item::model::artifact::ArtifactKind::Phase)
+        {
+            return Err(Refusal::new(code::UNKNOWN_ITEM).with("id", address));
+        }
+        let who = self.writer()?;
+        check_claim_fact_path(address, holder, WritePath::Claim)?;
+        let view = self.view()?;
+        self.envelope(&view, &who, address, opts, 0)?;
+        let origin = self
+            .claims
+            .read_holder(address)?
+            .ok_or_else(|| Refusal::new(code::CLAIM_NOT_HELD).with("ref", address))?;
+        if origin.host == who.machine {
+            return Err(refuse_held(&origin, &who.machine));
+        }
+        if let Some(pin) = view.artifacts.get(address).and_then(|a| a.host.as_deref()) {
+            return Err(Refusal::new("item-pinned").with("host", pin));
+        }
+        let standing = standing_of(&origin.host)?;
+        if !standing.takeable() {
+            return Err(Refusal::new("holder-fresh")
+                .with("host", origin.host.clone())
+                .with(
+                    "standing",
+                    if standing == fgos_work_item::Standing::Fresh {
+                        "fresh"
+                    } else {
+                        "unknown"
+                    },
+                ));
+        }
+        let held = self.claims.take_over(address, holder, &origin)?;
+        let mut answer = self.record_claim(address, held.clone(), None, opts)?;
+        answer["tookOver"] = json!({"from": origin.host, "fromEpoch": origin.epoch,
+            "epoch": held.epoch, "reason": reason});
+        Ok(answer)
+    }
+
     /// `claim --release`: only the holder, only after the claim ref is deleted.
     pub fn release(
         &self,
@@ -1601,6 +1689,16 @@ pub struct GitClaims<'a> {
 /// The signature domain of a claim ref: a claim signature is never a valid signature of anything else.
 const CLAIM_DOMAIN: &str = "fgos-claim/1\n";
 
+/// The next value of a claim ref: who holds it (role and machine), from which epoch, and, for a handoff, the machine
+/// that gives it away and signs it.
+struct Next<'a> {
+    holder: &'a str,
+    host: &'a str,
+    handed_by: Option<&'a str>,
+    base: &'a str,
+    epoch: u64,
+}
+
 /// The bytes a claim ref's signature covers: its canonical JSON without `sig`, under [`CLAIM_DOMAIN`].
 fn claim_bytes(unsigned: &Value) -> Result<Vec<u8>, String> {
     let canonical = fgos_canonical_json::canonical_json(unsigned).map_err(|e| e.to_string())?;
@@ -1847,7 +1945,10 @@ impl<'a> GitClaims<'a> {
         };
         let signature: fgos_identity::signing::Signature =
             serde_json::from_value(sig).map_err(|e| invalid(e.to_string()))?;
-        if signature.machine_id != host {
+        // A handoff names the machine that gave the claim away (`from`) and is signed by it; every other ref is
+        // signed by its own host.
+        let handed_by = unsigned["from"].as_str().filter(|from| !from.is_empty());
+        if signature.machine_id != host && handed_by != Some(signature.machine_id.as_str()) {
             return Err(invalid(format!(
                 "signed by {}, not by the host {host}",
                 signature.machine_id
@@ -1862,16 +1963,17 @@ impl<'a> GitClaims<'a> {
     fn publish(
         &self,
         reference: &fgos_git::RefName,
-        holder: &str,
-        base: &str,
-        epoch: u64,
+        next: Next<'_>,
         parent: Option<fgos_git::Oid>,
     ) -> Result<ClaimHolder, Refusal> {
-        if holder.is_empty() {
+        if next.holder.is_empty() {
             return Err(Refusal::new("claim-not-held"));
         }
-        let mut doc = json!({"holder": holder, "host": self.machine, "handle": self.handle, "epoch": epoch,
-                   "base": base, "at": SystemClock.now(), "nonce": self.operation()});
+        let mut doc = json!({"holder": next.holder, "host": next.host, "handle": self.handle, "epoch": next.epoch,
+                   "base": next.base, "at": SystemClock.now(), "nonce": self.operation()});
+        if let Some(from) = next.handed_by {
+            doc["from"] = from.into();
+        }
         let sign_failed = |detail: String| Refusal::new("claim-sign-failed").with("detail", detail);
         let signature =
             fgos_identity::signing::sign(&self.state, &claim_bytes(&doc).map_err(sign_failed)?)
@@ -1879,11 +1981,11 @@ impl<'a> GitClaims<'a> {
         doc["sig"] = serde_json::to_value(signature).expect("Signature always serializes");
         match self.publish_doc(reference, &doc, parent)? {
             fgos_git::Remote::Acknowledged => Ok(ClaimHolder {
-                holder: holder.into(),
-                host: self.machine.clone(),
+                holder: next.holder.into(),
+                host: next.host.into(),
                 handle: self.handle.clone(),
-                epoch,
-                base: base.into(),
+                epoch: next.epoch,
+                base: next.base.into(),
                 claim_ref: reference.as_str().into(),
             }),
             fgos_git::Remote::Rejected => Err(match self.remote_holder(reference)? {
@@ -1980,7 +2082,17 @@ impl ClaimRef for GitClaims<'_> {
         if host != self.machine {
             return Err(Refusal::new("claim-machine-mismatch"));
         }
-        self.publish(&Self::reference(artifact)?, holder, base, 1, None)
+        self.publish(
+            &Self::reference(artifact)?,
+            Next {
+                holder,
+                host,
+                handed_by: None,
+                base,
+                epoch: 1,
+            },
+            None,
+        )
     }
     fn advance(&self, artifact: &str, holder: &str, base: &str) -> Result<ClaimHolder, Refusal> {
         let reference = Self::reference(artifact)?;
@@ -1990,7 +2102,54 @@ impl ClaimRef for GitClaims<'_> {
         if held.host != self.machine {
             return Err(refuse_held(&held, &self.machine));
         }
-        self.publish(&reference, holder, base, held.epoch, Some(parent))
+        let next = Next {
+            holder,
+            host: &self.machine,
+            handed_by: None,
+            base,
+            epoch: held.epoch,
+        };
+        self.publish(&reference, next, Some(parent))
+    }
+    fn handoff(&self, artifact: &str, holder: &str, to: &str) -> Result<ClaimHolder, Refusal> {
+        let reference = Self::reference(artifact)?;
+        let (held, parent) = self
+            .remote_holder(&reference)?
+            .ok_or_else(|| Refusal::new("claim-not-held"))?;
+        if held.host != self.machine || held.holder != holder {
+            return Err(refuse_held(&held, &self.machine));
+        }
+        let next = Next {
+            holder,
+            host: to,
+            handed_by: Some(&self.machine),
+            base: &held.base,
+            epoch: held.epoch + 1,
+        };
+        self.publish(&reference, next, Some(parent))
+    }
+    fn take_over(
+        &self,
+        artifact: &str,
+        holder: &str,
+        from: &ClaimHolder,
+    ) -> Result<ClaimHolder, Refusal> {
+        let reference = Self::reference(artifact)?;
+        let (held, parent) = self
+            .remote_holder(&reference)?
+            .ok_or_else(|| Refusal::new("claim-not-held"))?;
+        // The tip the caller judged must still be the tip: a claim that moved since was taken by someone else.
+        if held.host != from.host || held.epoch != from.epoch || held.holder != from.holder {
+            return Err(refuse_held(&held, &self.machine));
+        }
+        let next = Next {
+            holder,
+            host: &self.machine,
+            handed_by: None,
+            base: &held.base,
+            epoch: held.epoch + 1,
+        };
+        self.publish(&reference, next, Some(parent))
     }
     fn read_holder(&self, artifact: &str) -> Result<Option<ClaimHolder>, Refusal> {
         Ok(self

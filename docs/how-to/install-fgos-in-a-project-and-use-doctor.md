@@ -337,7 +337,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-120 rows, in the order the doctor runs them.
+121 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -447,6 +447,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `identity-ssh-keygen` | ssh-keygen from OpenSSH 8.1 or later is installed: the Identity component signs and verifies through it (no crypto library of its own); no fix, install OpenSSH | none registered |
 | `identity-project-id` | this repository carries one project id in the tracked file .fgos/project.json, the same in every clone; absent only warns, and there is no fix: run `fgos identity project --init` once on one machine, commit, pull elsewhere | none registered |
 | `identity-shared-directory` | the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides | none registered |
+| `identity-claims-presence` | read-only pointer: this machine holds claims of plans or discussions but runs neither the mailbox-sync nor the watcher-tick timer, the two that publish its presence, so peers read it as never seen; warns, never fails, no fix (turn on watcher.enabled or mailbox.crossMachine.enabled) | none registered |
 | `models-served-by-cli` | read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure) | none registered |
 | `event-store-open-root` | Event Store open-root | none registered |
 | `event-store-machine-id` | Event Store machine-id | none registered |

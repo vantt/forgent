@@ -224,6 +224,9 @@ fn every_refusal_code_the_schema_names_is_registered() {
             "claim" => paths.extend([
                 (HOST, "serve_call"),
                 (DOOR, "advance"),
+                (DOOR, "handoff"),
+                (DOOR, "take_over"),
+                (HOST, "standing_of"),
                 (DOOR, "release"),
                 (DOOR, "record_claim"),
                 (DOOR, "claim_deviation"),

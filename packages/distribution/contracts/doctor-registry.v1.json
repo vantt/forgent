@@ -580,6 +580,13 @@
       "scope": "machine"
     },
     {
+      "id": "identity-claims-presence",
+      "description": "read-only pointer: this machine holds claims of plans or discussions but runs neither the mailbox-sync nor the watcher-tick timer, the two that publish its presence, so peers read it as never seen; warns, never fails, no fix (turn on watcher.enabled or mailbox.crossMachine.enabled)",
+      "owner": "rust:identity",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
       "id": "models-served-by-cli",
       "description": "read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure)",
       "owner": "rust:execution",

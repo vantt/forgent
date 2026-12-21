@@ -41,15 +41,31 @@ fn reference(machine: &str) -> Result<fgos_git::RefName, Refusal> {
         .map_err(|e| unavailable(e.to_string()))
 }
 
+/// The standing of one machine's presence, as this machine's clock judges it.
+pub use fgos_identity::presence::Line as Standing;
+
+/// Every machine this one can ask about, judged on its own clock `now` against T (`supervisor.claimTakeoverAfterSec`),
+/// read as `root`'s clone does. The one reader of presence for the callers that judge a holder (the claim door's
+/// takeover, the watcher's sweep, a preference's freshness).
+pub fn standings(
+    root: &std::path::Path,
+    state: &std::path::Path,
+) -> Result<Vec<Standing>, Refusal> {
+    let door = OriginPresence::at(root.to_path_buf(), state.to_path_buf());
+    fgos_identity::presence::survey(state, &door, now_secs(), door.stale_after_secs()?)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 /// Whether `machine` has a fresh presence record on origin, read as `root`'s clone does. A machine this one cannot
 /// judge (never seen, origin unreachable) is not fresh: a preference for it then holds nothing.
 pub fn is_fresh(root: &std::path::Path, state: &std::path::Path, machine: &str) -> bool {
-    use fgos_identity::presence::{survey, Verdict, DEFAULT_STALE_AFTER_SECS};
-    let door = OriginPresence::at(root.to_path_buf(), state.to_path_buf());
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
-    survey(state, &door, now, DEFAULT_STALE_AFTER_SECS).is_ok_and(|lines| {
+    use fgos_identity::presence::Verdict;
+    standings(root, state).is_ok_and(|lines| {
         lines
             .iter()
             .any(|l| l.machine == machine && matches!(l.verdict, Verdict::Fresh { .. }))
@@ -63,24 +79,28 @@ impl OriginPresence {
     }
 
     /// The clone `root` as the machine whose state root is `state`.
-    #[allow(dead_code)]
     pub fn at(root: PathBuf, state: PathBuf) -> Self {
         Self {
             at: Some((root, state)),
         }
     }
 
-    fn open(&self) -> Result<(GitClaims<'static>, PathBuf), Refusal> {
-        let (main, state) = match &self.at {
-            Some((root, state)) => (root.clone(), state.clone()),
+    /// The main checkout and the machine state root this door reads for.
+    fn locate(&self) -> Result<(PathBuf, PathBuf), Refusal> {
+        match &self.at {
+            Some((root, state)) => Ok((root.clone(), state.clone())),
             None => {
                 let cwd = std::env::current_dir().map_err(|e| unavailable(e.to_string()))?;
                 let main = fgos_git::main_checkout_root(&cwd)
                     .map_err(|e| unavailable(e.cause))?
                     .ok_or_else(|| unavailable("not inside a repository"))?;
-                (main, fgos_holder_lock::state_root().0)
+                Ok((main, fgos_holder_lock::state_root().0))
             }
-        };
+        }
+    }
+
+    fn open(&self) -> Result<(GitClaims<'static>, PathBuf), Refusal> {
+        let (main, state) = self.locate()?;
         let machine = fgos_identity::machine::read(&state)
             .map_err(|e| unavailable(format!("machine id: {e}")))?;
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
@@ -90,7 +110,6 @@ impl OriginPresence {
 
     /// Publishes this machine's heartbeat: one past the sequence origin holds. A push origin rejected (another
     /// writer of the same ref moved it) is read again and retried once.
-    #[allow(dead_code)]
     pub fn heartbeat(&self, handle: &str) -> Result<(), Refusal> {
         let (_, state) = self.open()?;
         let me = fgos_identity::machine::read(&state)
@@ -111,7 +130,47 @@ impl OriginPresence {
     }
 }
 
+/// What a timer's verb runs: publishes this machine's heartbeat at most once per `max(interval_secs, T/6)`, so a
+/// short timer interval never pushes at its own pace. The last publish is remembered in the machine state root.
+/// Answers whether it published. Any failure is the caller's to ignore: presence is a side channel of a timer.
+pub fn heartbeat_if_due(
+    main: &std::path::Path,
+    state: &std::path::Path,
+    interval_secs: u64,
+) -> Result<bool, Refusal> {
+    let door = OriginPresence::at(main.to_path_buf(), state.to_path_buf());
+    let state = state.to_path_buf();
+    let gap = interval_secs.max(door.stale_after_secs()? / 6);
+    let dir = state.join("identity");
+    let last: u64 = std::fs::read_to_string(dir.join("presence-published"))
+        .ok()
+        .and_then(|text| text.trim().parse().ok())
+        .unwrap_or(0);
+    let now = now_secs();
+    if now.saturating_sub(last) < gap {
+        return Ok(false);
+    }
+    door.heartbeat(&fgos_identity::current::machine_info(&state)?.handle)?;
+    std::fs::create_dir_all(&dir).map_err(|e| unavailable(e.to_string()))?;
+    fgos_durable_file::replace_durably_with_mode(
+        &dir,
+        "presence-published",
+        format!("{now}\n").as_bytes(),
+        0o600,
+    )
+    .map_err(|e| unavailable(e.to_string()))?;
+    Ok(true)
+}
+
 impl PresenceDoor for OriginPresence {
+    fn stale_after_secs(&self) -> Result<u64, Refusal> {
+        let (main, _) = self.locate()?;
+        fgos_config::provider::effective_value(&main, "supervisor.claimTakeoverAfterSec")
+            .map_err(|r| unavailable(format!("config: {r:?}")))?
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| unavailable("config-invalid:supervisor.claimTakeoverAfterSec"))
+    }
+
     fn read(&self, machines: &[String]) -> Result<Vec<Found>, Refusal> {
         let (claims, state) = self.open()?;
         machines

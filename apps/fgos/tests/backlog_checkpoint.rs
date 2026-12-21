@@ -31,6 +31,9 @@ mod identity_log;
 #[allow(dead_code)]
 #[path = "../src/wiring/portfolio.rs"]
 mod portfolio;
+#[allow(dead_code)]
+#[path = "../src/wiring/presence.rs"]
+mod presence;
 
 #[allow(dead_code)]
 #[path = "../src/wiring/session_write_publish.rs"]

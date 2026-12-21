@@ -3,9 +3,10 @@ use fgos_supervision::{
     notify::{MailboxNotifier, Notifier, NotifyOutcome},
     queue::{QueueError, Raised, RaisedEvent},
     watcher::{
-        event_id, tick, Action, Clock, DeadHeadSocket, Definitions, EventSink, Fetch, Mode,
-        Outcome, Portfolio, Ports, QuestionsView, ReviewFinding, ReviewSettlement, Row, Settings,
-        Span, State, StopOutcome, Telemetry, TickLock, TickState, Wake, WakeOutcome,
+        event_id, tick, Action, ClaimWatch, Clock, DeadHeadSocket, Definitions, EventSink, Fetch,
+        HeldClaim, Mode, Outcome, Portfolio, Ports, QuestionsView, ReviewFinding, ReviewSettlement,
+        Row, Settings, Span, Standing, State, StopOutcome, Telemetry, TickLock, TickState, Wake,
+        WakeOutcome,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};
@@ -65,6 +66,14 @@ struct World {
     head_alive: RefCell<bool>,
     /// The episode instant while the fake user manager is gone; `None` while it answers.
     manager_gone: RefCell<Option<String>>,
+    /// The claim sweep's world: this machine, the claims of the record, how each machine's presence stands, the
+    /// take-overs made, and what origin answers a taker (`false`: another taker won).
+    me: RefCell<String>,
+    held: RefCell<Vec<HeldClaim>>,
+    standings: RefCell<BTreeMap<String, Standing>>,
+    taken: RefCell<Vec<String>>,
+    lost_race: RefCell<bool>,
+    heartbeats: RefCell<Vec<i64>>,
 }
 
 /// The in-flight bound the fake review port reports, in seconds.
@@ -110,6 +119,28 @@ impl fgos_supervision::watcher::Review for World {
     }
 }
 
+impl ClaimWatch for World {
+    fn heartbeat(&self, interval_sec: i64) -> Result<(), String> {
+        self.heartbeats.borrow_mut().push(interval_sec);
+        Ok(())
+    }
+    fn machine(&self) -> Result<String, String> {
+        Ok(self.me.borrow().clone())
+    }
+    fn claims(&self) -> Result<Vec<HeldClaim>, String> {
+        Ok(self.held.borrow().clone())
+    }
+    fn standings(&self) -> Result<BTreeMap<String, Standing>, String> {
+        Ok(self.standings.borrow().clone())
+    }
+    fn take_over(&self, claim: &HeldClaim, _reason: &str) -> Result<bool, String> {
+        if *self.lost_race.borrow() {
+            return Ok(false);
+        }
+        self.taken.borrow_mut().push(claim.address.clone());
+        Ok(true)
+    }
+}
 impl Clock for World {
     fn now(&self) -> i64 {
         *self.now.borrow()
@@ -299,6 +330,7 @@ fn run(
         telemetry: w,
         lock: w,
         queue: w,
+        claims: w,
     };
     tick(&ports, s)
 }
@@ -1503,4 +1535,138 @@ fn a_refused_wake_is_an_error_with_its_problem_and_not_woke_supervisor() {
         .problems
         .iter()
         .any(|p| p.starts_with("wake: refused")));
+}
+
+/// A claim sweep scene: this machine is m1, plan:a is held by m2 (with the given pin and preference).
+fn claim_scene(pin: Option<&str>, prefer: Option<&str>, m2: Standing) -> World {
+    let w = World::default();
+    at(&w, 1000);
+    *w.me.borrow_mut() = "m1".into();
+    w.held.borrow_mut().push(HeldClaim {
+        address: "plan:a".into(),
+        holder: "lead".into(),
+        host: "m2".into(),
+        pin: pin.map(Into::into),
+        prefer: prefer.map(Into::into),
+    });
+    w.standings.borrow_mut().insert("m2".into(), m2);
+    w
+}
+
+fn kinds(w: &World) -> Vec<String> {
+    w.raised.borrow().values().map(|e| e.kind.clone()).collect()
+}
+
+#[test]
+fn a_stale_or_retired_holders_unpinned_claim_is_taken_over_and_the_owner_is_told_once() {
+    for gone in [
+        Standing::Stale {
+            since: "2026-12-21T01:00:00Z".into(),
+        },
+        Standing::Retired {
+            since: "2026-12-21T01:00:00Z".into(),
+        },
+    ] {
+        let w = claim_scene(None, None, gone);
+        let s = settings(Action::None);
+        run(&w, None, &s);
+        assert_eq!(*w.taken.borrow(), ["plan:a"]);
+        assert_eq!(kinds(&w), ["claim-taken-over"]);
+        // The claim is now this machine's in the record; and even if it were read again, the event id of the
+        // episode is the same, so the owner hears of it once.
+        at(&w, 5000);
+        run(&w, None, &s);
+        assert_eq!(kinds(&w), ["claim-taken-over"]);
+    }
+}
+
+#[test]
+fn a_fresh_holder_a_claim_of_this_machine_and_a_lost_race_take_nothing_and_raise_nothing() {
+    let fresh = claim_scene(None, None, Standing::Fresh);
+    run(&fresh, None, &settings(Action::None));
+    assert!(fresh.taken.borrow().is_empty() && kinds(&fresh).is_empty());
+
+    let own = claim_scene(None, None, Standing::Stale { since: "x".into() });
+    own.held.borrow_mut()[0].host = "m1".into();
+    run(&own, None, &settings(Action::None));
+    assert!(own.taken.borrow().is_empty() && kinds(&own).is_empty());
+
+    let race = claim_scene(None, None, Standing::Stale { since: "x".into() });
+    *race.lost_race.borrow_mut() = true;
+    let report = run(&race, None, &settings(Action::None));
+    assert!(race.taken.borrow().is_empty() && kinds(&race).is_empty());
+    assert_eq!(
+        report.errors, 0,
+        "losing the race to another taker is not an error"
+    );
+}
+
+#[test]
+fn a_pinned_claim_of_a_silent_machine_is_never_taken_and_raises_one_owner_event_per_episode() {
+    let w = claim_scene(
+        Some("m2"),
+        None,
+        Standing::Stale {
+            since: "2026-12-21T01:00:00Z".into(),
+        },
+    );
+    let s = settings(Action::None);
+    run(&w, None, &s);
+    at(&w, 5000);
+    let second = run(&w, None, &s);
+    assert!(w.taken.borrow().is_empty());
+    assert_eq!(kinds(&w), ["pinned-host-silent"]);
+    assert_eq!(second.duplicate, 1);
+}
+
+#[test]
+fn a_holder_that_never_published_a_presence_is_never_taken_over_and_the_owner_hears_of_it_once() {
+    let w = claim_scene(None, None, Standing::Unknown);
+    w.standings.borrow_mut().clear();
+    let s = settings(Action::None);
+    run(&w, None, &s);
+    at(&w, 5000);
+    run(&w, None, &s);
+    assert!(w.taken.borrow().is_empty());
+    assert_eq!(kinds(&w), ["holder-presence-unknown"]);
+}
+
+#[test]
+fn a_claim_hinted_to_a_fresh_other_machine_is_left_to_it_and_taken_when_that_machine_is_not_fresh()
+{
+    let gone = || Standing::Stale {
+        since: "2026-12-21T01:00:00Z".into(),
+    };
+    let left = claim_scene(None, Some("m3"), gone());
+    left.standings
+        .borrow_mut()
+        .insert("m3".into(), Standing::Fresh);
+    run(&left, None, &settings(Action::None));
+    assert!(
+        left.taken.borrow().is_empty(),
+        "m3 is fresh and takes it on its own tick"
+    );
+
+    let stale_pref = claim_scene(None, Some("m3"), gone());
+    stale_pref
+        .standings
+        .borrow_mut()
+        .insert("m3".into(), gone());
+    run(&stale_pref, None, &settings(Action::None));
+    assert_eq!(*stale_pref.taken.borrow(), ["plan:a"]);
+
+    let me_pref = claim_scene(None, Some("m1"), gone());
+    run(&me_pref, None, &settings(Action::None));
+    assert_eq!(*me_pref.taken.borrow(), ["plan:a"]);
+}
+
+#[test]
+fn every_tick_publishes_presence_even_one_that_does_nothing_else() {
+    let w = World::default();
+    at(&w, 1000);
+    run(&w, None, &settings(Action::None));
+    // An idle tick returns early, but the heartbeat is asked for first.
+    at(&w, 1010);
+    run(&w, None, &settings(Action::None));
+    assert_eq!(w.heartbeats.borrow().len(), 2);
 }

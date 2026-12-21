@@ -158,10 +158,6 @@ fn machine_id(state_root: &Path) -> Result<String, Refusal> {
     machine::read(state_root).map_err(|e| refuse("machine-id-missing", e.to_string()))
 }
 
-/// The default of `supervisor.claimTakeoverAfterSec` (`core/config-standard/supervisor.yaml`): how long a value may
-/// stand unchanged before the presence is stale. A later step reads the config where this default stands.
-pub const DEFAULT_STALE_AFTER_SECS: u64 = 1800;
-
 /// What the observer has seen of one machine's presence: the value, and when (on the observer's clock) it first
 /// saw that value.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -260,6 +256,9 @@ pub trait PresenceDoor: std::fmt::Debug + Send + Sync {
     fn read(&self, machines: &[String]) -> Result<Vec<Found>, Refusal>;
     /// Publishes `record` as the new value of `refs/fgos/presence/<record.machine>`, without force.
     fn publish(&self, record: &PresenceRecord) -> Result<(), Refusal>;
+    /// The threshold T: how long a value may stand unchanged before the presence is stale. The host reads it from
+    /// `supervisor.claimTakeoverAfterSec`, where its default lives; this crate holds no copy.
+    fn stale_after_secs(&self) -> Result<u64, Refusal>;
 }
 
 /// One machine's line of `identity presence`.
@@ -271,6 +270,10 @@ pub struct Line {
     pub verdict: Verdict,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The `at` of the record the verdict judged: it names one episode of silence, since it changes only when the
+    /// machine publishes again. Read by callers in process; not part of `identity presence`'s answer.
+    #[serde(skip)]
+    pub at: Option<String>,
 }
 
 /// The machines this machine can ask about: itself and every machine whose key it pinned.
@@ -296,18 +299,23 @@ pub fn survey(
     let found = door.read(&machines)?;
     let mut lines = Vec::new();
     for (machine, found) in machines.into_iter().zip(found) {
-        let (verdict, detail) = match &found {
-            Found::Absent => (Verdict::Unknown, None),
-            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone())),
+        let (verdict, detail, at) = match &found {
+            Found::Absent => (Verdict::Unknown, None, None),
+            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone()), None),
             Found::Record(record) => {
                 let seen = observe(state_root, record, now)?;
-                (judge(Some(record), Some(&seen), now, stale_after), None)
+                (
+                    judge(Some(record), Some(&seen), now, stale_after),
+                    None,
+                    Some(record.at.clone()),
+                )
             }
         };
         lines.push(Line {
             machine,
             verdict,
             detail,
+            at,
         });
     }
     Ok(lines)

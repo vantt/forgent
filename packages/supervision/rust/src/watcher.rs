@@ -256,6 +256,174 @@ pub struct Span {
 pub trait Telemetry {
     fn emit(&self, span: &Span);
 }
+/// A claim of a plan or discussion as the sweep reads it from the work-item record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldClaim {
+    pub address: String,
+    pub holder: String,
+    pub host: String,
+    /// The hard constraint: only this machine may hold the item.
+    pub pin: Option<String>,
+    /// The soft preference: this machine is left the item while it is fresh.
+    pub prefer: Option<String>,
+}
+
+/// How one machine's presence stands, on this machine's own clock. `since` is the `at` of the presence record
+/// judged: it names the episode of silence, and changes only when the machine publishes again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Standing {
+    Fresh,
+    Stale {
+        since: String,
+    },
+    Retired {
+        since: String,
+    },
+    /// No presence was ever seen: nothing proves the machine gone.
+    Unknown,
+}
+
+/// Machine presence and claim takeover as the tick sees them; the host adapts it over the claim door and
+/// the presence refs.
+pub trait ClaimWatch {
+    /// Publishes this machine's presence, at most once per `max(interval_sec, T/6)`.
+    fn heartbeat(&self, interval_sec: i64) -> Result<(), String>;
+    /// This machine's id.
+    fn machine(&self) -> Result<String, String>;
+    /// Every claim of the record held by a machine.
+    fn claims(&self) -> Result<Vec<HeldClaim>, String>;
+    /// Every machine this one can judge, by id; a machine absent from the answer is `Unknown`.
+    fn standings(&self) -> Result<BTreeMap<String, Standing>, String>;
+    /// Takes `claim` over through the claim door. `Ok(false)` when another taker won the race.
+    fn take_over(&self, claim: &HeldClaim, reason: &str) -> Result<bool, String>;
+}
+
+/// The row kinds the claim sweep raises for the owner.
+pub const CLAIM_TAKEN_OVER_KIND: &str = "claim-taken-over";
+pub const PINNED_HOST_SILENT_KIND: &str = "pinned-host-silent";
+pub const HOLDER_PRESENCE_UNKNOWN_KIND: &str = "holder-presence-unknown";
+
+/// What the sweep does about one claim of another machine.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ClaimMove {
+    /// Unpinned, and the holder is stale or retired: take it over.
+    TakeOver { claim: HeldClaim, since: String },
+    /// Pinned to a holder that went silent: nothing takes it; the owner is told once per episode.
+    PinnedSilent { claim: HeldClaim, since: String },
+    /// The holder never published a presence: it is never taken over; the owner is told once.
+    PresenceUnknown { claim: HeldClaim },
+}
+
+/// The pure judgement of the sweep over the claims of the record: a claim of this machine, of a fresh holder, or
+/// one left to a fresh preferred machine moves nothing.
+pub fn claim_moves(
+    me: &str,
+    claims: &[HeldClaim],
+    standings: &BTreeMap<String, Standing>,
+) -> Vec<ClaimMove> {
+    let standing = |machine: &str| standings.get(machine).unwrap_or(&Standing::Unknown);
+    claims
+        .iter()
+        .filter(|claim| claim.host != me)
+        .filter_map(|claim| {
+            let (Standing::Stale { since } | Standing::Retired { since }) = standing(&claim.host)
+            else {
+                return matches!(standing(&claim.host), Standing::Unknown).then(|| {
+                    ClaimMove::PresenceUnknown {
+                        claim: claim.clone(),
+                    }
+                });
+            };
+            let claim = claim.clone();
+            let since = since.clone();
+            if claim.pin.is_some() {
+                return Some(ClaimMove::PinnedSilent { claim, since });
+            }
+            // A preferred machine that is fresh takes it itself, on its own tick.
+            let left_to_preferred = claim
+                .prefer
+                .as_deref()
+                .is_some_and(|p| p != me && *standing(p) == Standing::Fresh);
+            (!left_to_preferred).then_some(ClaimMove::TakeOver { claim, since })
+        })
+        .collect()
+}
+
+/// The ts of a row about a machine that never published: one fixed instant, so the row is one event per item.
+const NEVER_SEEN_TS: &str = "1970-01-01T00:00:00Z";
+
+/// Publishes this machine's presence and sweeps the claims: the rows the owner is told about.
+fn claim_sweep(ports: &Ports, r: &mut TickReport) -> Vec<Row> {
+    let (me, claims, standings) = match (
+        ports.claims.machine(),
+        ports.claims.claims(),
+        ports.claims.standings(),
+    ) {
+        (Ok(me), Ok(claims), Ok(standings)) => (me, claims, standings),
+        (me, claims, standings) => {
+            for e in [me.err(), claims.err(), standings.err()]
+                .into_iter()
+                .flatten()
+            {
+                fail(r, "claims", e);
+            }
+            return Vec::new();
+        }
+    };
+    let mut rows = Vec::new();
+    for mv in claim_moves(&me, &claims, &standings) {
+        match mv {
+            ClaimMove::TakeOver { claim, since } => {
+                let reason = format!(
+                    "the presence of {} has not changed since {since}, past the takeover threshold",
+                    claim.host
+                );
+                match ports.claims.take_over(&claim, &reason) {
+                    Ok(true) => rows.push(Row {
+                        kind: CLAIM_TAKEN_OVER_KIND.to_owned(),
+                        reason: format!(
+                            "took over the claim of {} from {} (holder {}): {reason}",
+                            claim.address, claim.host, claim.holder
+                        ),
+                        next_command: format!("fgos backlog show {}", claim.address),
+                        subject: Some(claim.address),
+                        ts: Some(since),
+                        unmeasured: false,
+                    }),
+                    Ok(false) => {}
+                    Err(e) => fail(r, "claim-take-over", format!("{}: {e}", claim.address)),
+                }
+            }
+            ClaimMove::PinnedSilent { claim, since } => rows.push(Row {
+                kind: PINNED_HOST_SILENT_KIND.to_owned(),
+                reason: format!(
+                    "{} is pinned to {}, whose presence has not changed since {since}; nothing takes a pinned claim over",
+                    claim.address, claim.host
+                ),
+                next_command: format!(
+                    "fgos backlog set {} --no-host (or bring {} back)",
+                    claim.address, claim.host
+                ),
+                subject: Some(claim.address),
+                ts: Some(since),
+                unmeasured: false,
+            }),
+            ClaimMove::PresenceUnknown { claim } => rows.push(Row {
+                kind: HOLDER_PRESENCE_UNKNOWN_KIND.to_owned(),
+                reason: format!(
+                    "{} holds the claim of {} but never published a presence, so it is not known to be gone; run the presence timers on it or take the claim over by hand",
+                    claim.host, claim.address
+                ),
+                next_command: "fgos identity presence".to_owned(),
+                subject: Some(claim.address),
+                ts: Some(NEVER_SEEN_TS.to_owned()),
+                unmeasured: false,
+            }),
+        }
+    }
+    rows
+}
+
 /// The `watcher` repo lock. `Ok(None)` is busy; the guard releases the lock when dropped.
 pub trait TickLock {
     fn try_take(&self) -> Result<Option<Box<dyn Any>>, String>;
@@ -274,6 +442,7 @@ pub struct Ports<'a> {
     pub telemetry: &'a dyn Telemetry,
     pub lock: &'a dyn TickLock,
     pub queue: &'a dyn EventSink,
+    pub claims: &'a dyn ClaimWatch,
 }
 
 #[derive(Debug, Clone)]
@@ -582,6 +751,10 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         }
     };
     let now = ports.clock.now();
+    // Presence rides the tick whether or not it turns out a full one: a quiet machine is still alive.
+    if let Err(e) = ports.claims.heartbeat(settings.active_interval_sec) {
+        fail(&mut r, "presence", e);
+    }
     let mut state = ports.state.load().unwrap_or_default();
     let mut settled_this_tick = false;
     if let Some(started) = state.review_started {
@@ -723,6 +896,8 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         Ok(false) => {}
         Err(e) => fail(&mut r, "head-alive", e),
     }
+
+    rows.extend(claim_sweep(ports, &mut r));
 
     // A tick wakes at most once, with the oldest event that routed to a wake. Every row becomes an
     // event first, so the queue sees the whole tick in one raise and folds its stream once.

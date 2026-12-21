@@ -5080,6 +5080,94 @@ impl watcher::Review for HostReview {
     }
 }
 
+/// Presence and claim takeover for the watcher tick, over the presence refs and the work-item door's claim verbs.
+struct HostClaimWatch {
+    root: PathBuf,
+}
+
+impl HostClaimWatch {
+    fn main(&self) -> PathBuf {
+        fgos_git::main_checkout_root(&self.root)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| self.root.clone())
+    }
+
+    fn state() -> PathBuf {
+        fgos_holder_lock::state_root().0
+    }
+}
+
+impl watcher::ClaimWatch for HostClaimWatch {
+    fn heartbeat(&self, interval_sec: i64) -> Result<(), String> {
+        super::presence::heartbeat_if_due(
+            &self.main(),
+            &Self::state(),
+            u64::try_from(interval_sec).unwrap_or(0),
+        )
+        .map(|_| ())
+        .map_err(|r| format!("{}: {}", r.reason, r.detail))
+    }
+
+    fn machine(&self) -> Result<String, String> {
+        fgos_identity::machine::read(&Self::state()).map_err(|e| format!("machine id: {e}"))
+    }
+
+    fn claims(&self) -> Result<Vec<watcher::HeldClaim>, String> {
+        Ok(
+            portfolio::ArtifactRecord::artifacts(&DoorRecord::reader(&self.root))?
+                .into_iter()
+                .filter_map(|(address, facts)| {
+                    Some(watcher::HeldClaim {
+                        address,
+                        holder: facts.holder?,
+                        host: facts.host?,
+                        pin: facts.pin,
+                        prefer: facts.prefer,
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    fn standings(&self) -> Result<BTreeMap<String, watcher::Standing>, String> {
+        use fgos_identity::presence::Verdict;
+        let lines = super::presence::standings(&self.main(), &Self::state())
+            .map_err(|r| format!("{}: {}", r.reason, r.detail))?;
+        Ok(lines
+            .into_iter()
+            .map(|line| {
+                let since = line.at.clone().unwrap_or_default();
+                let standing = match line.verdict {
+                    Verdict::Fresh { .. } => watcher::Standing::Fresh,
+                    Verdict::Stale { .. } => watcher::Standing::Stale { since },
+                    Verdict::Retired { .. } => watcher::Standing::Retired { since },
+                    Verdict::Unknown => watcher::Standing::Unknown,
+                };
+                (line.machine, standing)
+            })
+            .collect())
+    }
+
+    fn take_over(&self, claim: &watcher::HeldClaim, reason: &str) -> Result<bool, String> {
+        let record = DoorRecord::resolved(&self.main())?;
+        let call = super::portfolio::DoorCall {
+            sub: "claim".to_owned(),
+            positional: vec![claim.address.clone()],
+            holder: Some(claim.holder.clone()),
+            take_over: true,
+            reason: Some(reason.to_owned()),
+            ..Default::default()
+        };
+        match record.call(&call) {
+            Ok(_) => Ok(true),
+            // Another taker won, the holder came back, or the claim moved since the sweep read it.
+            Err(r) if r.code.starts_with("held-") || r.code == "holder-fresh" => Ok(false),
+            Err(r) => Err(DoorRecord::text(r)),
+        }
+    }
+}
+
 fn run_tick(
     root: &Path,
     payload_root: PayloadRoot,
@@ -5133,6 +5221,9 @@ fn run_tick(
         telemetry: &telemetry,
         lock: &lock,
         queue: &queue,
+        claims: &HostClaimWatch {
+            root: root.to_path_buf(),
+        },
     };
     let report = watcher::tick(&ports, &watcher_settings(root));
     if tick_needs_tending(&report) {

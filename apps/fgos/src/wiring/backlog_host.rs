@@ -812,6 +812,27 @@ fn may_end_claim(root: &Path, caller: &AddCaller, call: &DoorCall, first: &str) 
             .is_ok_and(|v| v.artifacts.get(first).is_some_and(|a| a.claim.is_some()))
 }
 
+/// How `machine`'s presence stands on this machine's clock: what a takeover is judged by.
+fn standing_of(
+    root: &Path,
+    state: &Path,
+    machine: &str,
+) -> Result<fgos_work_item::Standing, Refusal> {
+    use fgos_identity::presence::Verdict;
+    use fgos_work_item::Standing;
+    let lines = super::presence::standings(&main_root(root), state)
+        .map_err(|r| Refusal::new("presence-unavailable").with("detail", r.detail))?;
+    Ok(lines.iter().find(|line| line.machine == machine).map_or(
+        Standing::Unknown,
+        |line| match line.verdict {
+            Verdict::Fresh { .. } => Standing::Fresh,
+            Verdict::Stale { .. } => Standing::Stale,
+            Verdict::Retired { .. } => Standing::Retired,
+            Verdict::Unknown => Standing::Unknown,
+        },
+    ))
+}
+
 fn serve_call(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
@@ -918,6 +939,12 @@ fn serve_call(
                         .ok_or_else(|| Refusal::new("claim-holder-required"))?;
                     if call.release {
                         door.release(first, holder, call.reason.as_deref(), &opts)
+                    } else if call.handoff {
+                        let to = call.to.as_deref().unwrap_or_default();
+                        door.handoff(first, holder, to, call.reason.as_deref(), &opts)
+                    } else if call.take_over {
+                        let standing_of = |machine: &str| standing_of(root, state, machine);
+                        door.take_over(first, holder, call.reason.as_deref(), &standing_of, &opts)
                     } else if call.advance {
                         door.advance(
                             first,

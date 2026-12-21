@@ -501,12 +501,8 @@ fn answer(
     let root = state_root();
     match &request.verb {
         Verb::Presence => {
-            let lines = presence::survey(
-                &root,
-                presence_door(presence_port)?,
-                now_secs(),
-                presence::DEFAULT_STALE_AFTER_SECS,
-            )?;
+            let door = presence_door(presence_port)?;
+            let lines = presence::survey(&root, door, now_secs(), door.stale_after_secs()?)?;
             Ok(serde_json::json!({ "presence": lines }))
         }
         Verb::Retire { machine_id, reason } => {

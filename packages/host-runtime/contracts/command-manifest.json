@@ -3066,7 +3066,7 @@
           ]
         },
         "claim": {
-          "description": "Acquire a plan or discussion claim on origin by a non-force push to refs/fgos/claims/<kind>/<id>, then append its claim fact. An existing claim refuses held-other-machine:<host> or held-claimed:<role>. --advance fast-forwards a claim on this machine to its successor; --release deletes only this machine and holder's claim ref before recording release. No work branch is committed or pushed. --advance and --release are mutually exclusive.",
+          "description": "Acquire a plan or discussion claim on origin by a non-force push to refs/fgos/claims/<kind>/<id>, then append its claim fact. An existing claim refuses held-other-machine:<host> or held-claimed:<role>. --advance fast-forwards a claim on this machine to its successor; --release deletes only this machine and holder's claim ref before recording release; --handoff --to <machine-id> gives the claim this machine holds to that machine one epoch higher (the holder only); --take-over takes the claim of a holder whose presence is stale past supervisor.claimTakeoverAfterSec or retired, one epoch higher, never a pinned item's and never a fresh or never-seen holder's. No work branch is committed or pushed. --advance, --release, --handoff and --take-over are mutually exclusive.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -3090,9 +3090,21 @@
                 "type": "boolean",
                 "description": "Delete the origin claim ref held by this machine and --holder."
               },
+              "handoff": {
+                "type": "boolean",
+                "description": "Give this machine's claim held by --holder to the machine named by --to."
+              },
+              "to": {
+                "type": "string",
+                "description": "The machine id that receives the claim of --handoff."
+              },
+              "take-over": {
+                "type": "boolean",
+                "description": "Take the claim of a holder machine whose presence is stale or retired, as --holder."
+              },
               "reason": {
                 "type": "string",
-                "description": "Why the claim is released."
+                "description": "Why the claim is released, handed off or taken over."
               },
               "base": {
                 "type": "string",

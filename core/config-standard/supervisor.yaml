@@ -14,3 +14,5 @@ supervisor:
   memoryFreeFloorMb: 1024
   # @fgos:doc Free-disk floor in GiB on the filesystem holding the project: below it the wake door holds a lead admission until the next wake and a worker seat start is refused with capacity-held, each naming the measured value and this floor. It is a start gate, apart from cleanup.diskFreeFloorGb (the threshold at which cleanup trims build targets); the default is low so a small disk (a CI runner, a tmpfs) is not held. 0 sets no floor; a filesystem that cannot be read is never held. Minimum: 0. Default: 2.
   diskFreeFloorGb: 2
+  # @fgos:doc Seconds a machine's presence value may stand unchanged, measured on the observing machine's own clock since it first saw that value, before the machine counts as stale: a stale holder's unpinned claim is then taken over by a live machine's supervisor, a stale pinned holder raises one owner event and nothing else. Longer than a reboot; a machine whose presence was never seen is unknown, never stale. Set it very high to stop automatic takeovers. In seconds. Minimum: 300. Default: 1800.
+  claimTakeoverAfterSec: 1800

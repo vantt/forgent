@@ -68,6 +68,10 @@ fn run(args: &[OsString]) {
         }
     };
     stamp(&fgos_dir, &remote);
+    // The machine's presence rides this timer too: a machine whose watcher is off still shows it is alive. The
+    // timer's own interval already paces it, so only the T/6 floor applies. A side channel: it never speaks on
+    // this child's stderr, and a machine that cannot publish shows so in `identity presence` and in doctor.
+    let _ = super::presence::heartbeat_if_due(&dir, &fgos_holder_lock::state_root().0, 0);
     if let Err(why) = publish_heads(&dir, &fgos_dir, &loaded.limits) {
         eprintln!("mailbox-sync: {why}");
     }

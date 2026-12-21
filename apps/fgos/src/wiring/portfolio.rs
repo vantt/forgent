@@ -2140,6 +2140,12 @@ pub struct DoorCall {
     pub backfill: bool,
     pub limit: Option<u64>,
     pub dry_run: bool,
+
+    /// `claim --handoff --to <machine>`: give the held claim to another machine. `claim --take-over`: take the claim
+    /// of a holder whose presence is stale or retired.
+    pub handoff: bool,
+    pub to: Option<String>,
+    pub take_over: bool,
 }
 
 /// The relation flags of `link` and the relation each names.
@@ -2291,11 +2297,26 @@ pub fn project_backlog_request(
             call.claim_base = value("claim-base")?;
             call.release = switch("release")?;
             call.advance = switch("advance")?;
+            call.handoff = switch("handoff")?;
+            call.to = value("to")?;
+            call.take_over = switch("take-over")?;
             call.reason = value("reason")?;
             call.why = value("why")?;
-            if call.release && call.advance {
+            if [call.release, call.advance, call.handoff, call.take_over]
+                .into_iter()
+                .filter(|on| *on)
+                .count()
+                > 1
+            {
                 return Err(refuse(
-                    "bad-args: backlog claim: --release and --advance exclude each other".into(),
+                    "bad-args: backlog claim: --release, --advance, --handoff and --take-over exclude each other"
+                        .into(),
+                ));
+            }
+            if call.handoff != call.to.is_some() {
+                return Err(refuse(
+                    "bad-args: backlog claim: --handoff needs --to <machine-id>, and --to is only for --handoff"
+                        .into(),
                 ));
             }
         }
