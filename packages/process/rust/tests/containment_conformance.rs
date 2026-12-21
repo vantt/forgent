@@ -177,6 +177,39 @@ fn tree_ends(driver: &dyn ContainmentDriver, props: &Props) {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+    // The double fork is complete only once the escapee has been handed to
+    // launchd: until then its intermediate parent still links it to the tree
+    // and a tree walk can legitimately end it.
+    #[cfg(target_os = "macos")]
+    {
+        let start = Instant::now();
+        loop {
+            let out = std::process::Command::new("pgrep")
+                .args(["-f", &escape])
+                .output()
+                .expect("pgrep");
+            let pids: Vec<String> = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(str::to_string)
+                .collect();
+            let orphaned = !pids.is_empty()
+                && pids.iter().all(|pid| {
+                    let ppid = std::process::Command::new("ps")
+                        .args(["-o", "ppid=", "-p", pid])
+                        .output()
+                        .expect("ps");
+                    String::from_utf8_lossy(&ppid.stdout).trim() == "1"
+                });
+            if orphaned {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(20),
+                "escapee never reached launchd"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     #[cfg(windows)]
     let pids: Vec<u32> = ["child", "detached", "nest", "grandchild"]
         .iter()
