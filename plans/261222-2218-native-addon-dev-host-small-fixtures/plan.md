@@ -40,9 +40,16 @@ copies both through a stub cargo, the publish step and, in the dev host file, th
   --json through the fgos:dev door is the whole manifest".
 - The host's check of a dev manifest is not proved by the dev host file today. Its call, `config show`, exits 0 even with
   `FGOS_ACTIVE_MANIFEST_PATH` naming a missing file (tried on 2026-12-22). The check runs for pack verbs, and
-  `test/architecture.test.mjs` runs one (`coding authority model`) on the staged host.
+  `test/architecture.test.mjs` runs one (`coding authority model`) on the host and manifest that
+  `scripts/run-tests.mjs` staged. It starts that host directly, not through the launcher.
 - What the dev host file owns is the launcher: working directory, exit code, stderr, cargo output location, symlink
   refusal and run directory clean-up. A stub host shows each of these.
+- The concurrent case compares digests of the run directory's host with the host cargo produced. The launcher copies and
+  hashes those bytes and never reads their meaning, so a stub proves the same copy, isolation and clean-up.
+- The host's own hook behaviour is owned by Rust tests: `apps/fgos/tests/cli_tests.rs` runs `hook dispatch-decide`, and
+  `apps/fgos/tests/mailbox_routes.rs` and `apps/fgos/src/routing.rs` prove the refusal of an unknown hook kind.
+- `ensureGitAddon()` in the fixture copies nothing: `scripts/git-addon.mjs` exports the reuse-or-build door under that
+  name, and `scripts/run-tests.mjs` stages the checkout before any test file starts, so the call reuses that stage.
 
 ### Measured on scratch copies (2026-12-22, fg-server)
 
@@ -124,4 +131,5 @@ None.
   bound this; if a case still times out, record the IO pressure and report it, never raise the limit.
 - Rollback: revert the one commit. Only test files change.
 
-impact-analysis: GitNexus is present; no product symbol changes, so no blast radius query is needed.
+impact-analysis: full (`fgos dispatch decide --for impact-analysis --json` answers `in-process`, 2026-12-22). The scope
+holds two test files that no other file imports and changes no product symbol, so there is no symbol to query.

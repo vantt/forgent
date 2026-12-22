@@ -140,6 +140,9 @@ None. `q-jabsih4acf`, the one-time cleanup on fg-server2, closed on its default;
   oldest first, and the cost is a rebuild.
 - **A build that starts right after the in-use check** can still lose an old file. The gap is as long as the trim itself,
   as it is today for the caches that already carry the tag.
-- **A cargo run without the variable**, taking the cache from `.cargo/config.toml`, is seen while it builds and while a
-  test binary runs, but not in the short gap between two test binaries.
+- **A cargo run without the variable** is also seen when the `.cargo/config.toml` above its working directory names the
+  cache by absolute path, as fgOS writes it in every unit worktree. One that names it another way (`--target-dir`, a
+  relative path in the file) is seen while it builds and while a test binary runs, but not between two test binaries.
+- **On Windows no cache can be proven idle**, today as after this plan: every cache is kept whole. It is still marked, and
+  one that stays over its budget below the disk floor is named by the event.
 - **Rollback**: revert the plan's land commit. A tag already written is harmless and no stored data changes shape.
