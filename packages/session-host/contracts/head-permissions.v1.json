@@ -101,9 +101,7 @@
         { "prefix": "friction resolve", "decision": "allow" },
         { "prefix": "config explain", "decision": "allow", "read": true },
         { "prefix": "land", "decision": "allow", "policy": "node", "refuseFlags": ["--branch", "--squash", "--target", "--footprint"] },
-        { "prefix": "backlog add", "decision": "deny" },
         { "prefix": "backlog set", "decision": "deny" },
-        { "prefix": "backlog link", "decision": "deny" },
         { "prefix": "backlog import", "decision": "deny" },
         { "prefix": "backlog claim", "decision": "deny" }
       ]

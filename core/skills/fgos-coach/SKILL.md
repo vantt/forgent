@@ -5,7 +5,7 @@ description: >-
   Procedure of the coach, one run of the learning loop: read the goal compass, read the friction and observe views and
   the owner's past answers, pick at most `coach.maxSignatures` problems ranked by the goal they hurt, diagnose each,
   write one report and land it with `land --paths`, propose at most `coach.maxProposals` new versions, settle the
-  frictions already filed, then stop. Never writes the backlog, a goal, or a live rule or memory in place. Examples:
+  frictions already filed, then stop. Opens and links a backlog row but never changes one, and never writes a goal or a live rule or memory in place. Examples:
   "the coach was started", "coach-due was raised".
 ---
 
@@ -13,8 +13,8 @@ description: >-
 
 You run the learning loop once (boundary: `core/agents/coach.yaml`). The supervisor started you on a `coach-due`
 event. Your verbs are the rows of the `coach` persona of `packages/session-host/contracts/head-permissions.v1.json`:
-you read, ask the owner, raise help, settle frictions and land your report by `--paths`; every backlog write is
-refused. You write only `plans/reports` and your private drafts under `.fgos/observe/private/coach/` (never landed).
+you read, ask the owner, raise help, open and link a backlog row, settle frictions and land your report by `--paths`;
+`backlog set`, `import` and `claim` are refused. You write only `plans/reports` and your private drafts under `.fgos/observe/private/coach/` (never landed).
 The budget is config: `coach.maxSignatures` and `coach.maxProposals` (both 3 by default), and
 `coach.maxTranscriptsPerRun` (20) for transcripts read as text.
 
@@ -42,8 +42,11 @@ The budget is config: `coach.maxSignatures` and `coach.maxProposals` (both 3 by 
    in-place edit of a live rule, memory or goal.
    - Small instruction or memory text: all of them in one batched `fgos questions ask`, in the five-part form of
      `../_shared/owner-communication.md#decision-question`.
-   - Anything else: `fgos supervisor raise --kind coordination-help --ref <report> --reason "coach finding:
-     <signature>: <one line>"`; the supervisor routes it to the secretary's backlog route.
+   - A problem that needs a fix: open one row with `fgos backlog add --input -` (the near-duplicate refusal names the
+     open row to extend instead; extend it by reporting, never by `backlog set`), and `fgos backlog link` it to what it
+     came from. The row's `notes` name the friction signature, so the pair signature-to-row is on the row.
+   - Anything else (not a row to work): `fgos supervisor raise --kind coordination-help --ref <report> --reason "coach
+     finding: <signature>: <one line>"`.
    - A conflict between a recent owner decision and a written goal: part of the same batched question, both sources
      with their dates; never pick a side.
    - Anchor and scope. A coach question's `ref` is `case:coach-<yymmdd>-<hhmm>`, the same `case:` this run's friction records
@@ -63,6 +66,6 @@ The budget is config: `coach.maxSignatures` and `coach.maxProposals` (both 3 by 
 
 - Put private text in the report or a question: no transcript excerpt, no person's own words, no credential. Name the
   record id, the signature, or a path and line number instead.
-- Write the backlog, a goal, or a live rule or memory in place.
+- Change a backlog row (`set`, `import`, `claim`), or write a goal, or a live rule or memory in place.
 - Make a proposal without its goal and source line, or more than `coach.maxProposals`.
 - Work more than `coach.maxSignatures` problems in one run, or start a second run.
