@@ -4,7 +4,7 @@ Capability: code:implement
 
 ## Inputs
 
-- `plan.md`, Decisions 1, 6 and 7.
+- `plan.md`, decisions 1, 3 and 8.
 - `packages/workflow/rust/src/records.rs`: `records_of_item` and its doc comment.
 - `packages/workflow/rust/tests/projection.rs`: `a_case_run_workflow_holds_and_several_routes_...`.
 - `packages/workflow/rust/src/definition/validate.rs`: `normalize_runner` already accepts `maxRounds` for a case runner.
@@ -17,8 +17,8 @@ Capability: code:implement
 
 ## Steps
 
-1. In `discover.yaml` set `runner: { kind: case, ref: "coding:discover", maxRounds: 2 }`. Replace the two
-   `set-at-approval` values of `frameDefaults`: `dispatches: 4` (the judge plus up to three research consults) and
+1. In `discover.yaml` set `runner: { kind: case, ref: "coding:discover", maxRounds: 3 }`. Replace the two
+   `set-at-approval` values of `frameDefaults`: `dispatches: 12` (three starts of one judge and up to three research consults) and
    `rigorFloor: low`. Nobody approves this frame, so the guide must state it. `mutatingDispatches` stays 0.
 2. In `records_of_item`, a `case` runner that states `maxRounds` yields
    `needs: { kind: "capability", ref: <runner ref>, maxRounds }`. A `case` runner without it keeps the present hold. Use the

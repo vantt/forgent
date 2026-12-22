@@ -17,7 +17,7 @@ Capability: code:test
 3. Run `npm run fgos:dev -- workflow records` from the branch: every `coding/discover` record has a need and none has the
    hold `case-runner:coding/discover`. Put the counts in the closing report. This only reads; start no discovery here.
 4. Check `date -u`. Land the plan branch only at or after 2026-12-23T03:25Z.
-5. Write `reports/closing.md`: the evidence for criteria 1 to 7, and criterion 8 as one named follow-up owned by the
+5. Write `reports/closing.md`: the evidence for criteria 1 to 9, and criterion 10 as one named follow-up owned by the
    supervisor, due 24 hours after the release that carries the plan is activated. Ask the secretary to open its row.
 
 ## Verify
