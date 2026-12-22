@@ -1,0 +1,1 @@
+{"kind": "plan", "ref": "work:p-7ow6cecyge#validateApprove", "facts": {"writes": ["packages/workflow/rust/src/records.rs", "packages/workflow/rust/tests/projection.rs", "docs/platform/workflow/spec.md", "docs/platform/supervision/spec.md", "changelog.d/261222-1351-keeper-holds-driven-and-failed-cases.md"]}}

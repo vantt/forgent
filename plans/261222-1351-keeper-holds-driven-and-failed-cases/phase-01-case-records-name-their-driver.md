@@ -1,5 +1,7 @@
 # Phase 01: Case records name their driver
 
+Parked: the owner's frame approval and validateApprove grant. Lifts: q-gk5z62jbdz
+
 Capability: `code:implement`.
 
 ## Inputs
@@ -46,7 +48,10 @@ Capability: `code:implement`.
    the supervision spec for what the keeper no longer raises. State that a failed run raises no event.
    Add the changelog fragment, one `- Fixed:` bullet in words a user of fgOS understands.
 6. Run criterion 5 against the main checkout's ledgers, read-only, and write the counts to `reports/closing.md`.
-7. Open the row in `reports/discovery-start-row.json` with `fgos backlog add` unless it exists already. If it cannot be
+   Case ledgers are local to one machine. The plan's counts, the failed Playbook runs and the case
+   `wf-run-1792602194116-9d30a980` are on fg-server; fg-server2, where the lead runs, has 44 `wf-run-*` records and no
+   `needs` among them (2026-12-22). Criterion 5 is proven only with a run on fg-server's ledgers as well.
+7. Done 2026-12-22: the row is p-6iycmpub6m. Original step: open the row in `reports/discovery-start-row.json` with `fgos backlog add` unless it exists already. If it cannot be
    opened, list p-5qreqhts4k in the plan's `keepOpen` before the plan is set `done`.
 8. Check the clock before landing: the land waits until 2026-12-23T03:25Z.
 
