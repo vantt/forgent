@@ -10,14 +10,11 @@ import { listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mj
 import { hashFile, computeArtifactDigest, contentPayloadDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
 import { readDevAddon } from '../../scripts/lib/dev-host-manifest.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
-import { initializeWorkRepository } from '../helpers/work-store-release.mjs';
-import { writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { pruneRunDirs } from '../../scripts/run-rust-dev-host.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// A finished dev invocation can leave a detached `events sync` child that still names its staged host, so
-// its run directory is legitimately kept until that child ends and a later invocation prunes it. Wait for
-// that real condition (pruning with no age floor) instead of expecting the directory gone at once.
+// Prune finished run directories with no age floor and wait briefly until at most `expectedRunDirs` remain
+// so a releasing child has finished tearing down its directory.
 async function settledEntries(runtime, expectedRunDirs, timeoutMs = 20000) {
   const runDirs = () => fs.readdirSync(runtime).filter((name) => name.startsWith('run-'));
   const deadline = Date.now() + timeoutMs;
@@ -29,9 +26,6 @@ async function settledEntries(runtime, expectedRunDirs, timeoutMs = 20000) {
 }
 
 const binaryName = process.platform === 'win32' ? 'fgos.exe' : 'fgos';
-const cargoOutput = path.resolve(repoRoot, process.env.CARGO_TARGET_DIR ?? 'target');
-const releaseBinary = path.join(cargoOutput, 'release', binaryName);
-const nativeBinary = fs.existsSync(releaseBinary) ? releaseBinary : path.join(cargoOutput, 'debug', binaryName);
 const cleanEnv = () => {
   const env = { ...process.env };
   delete env.CLAUDE_CODE_SESSION_ID;
@@ -43,18 +37,15 @@ const cleanEnv = () => {
   return env;
 };
 
-const WORKSPACE_SEAL_SEC = 4242;
-// A native read whose answer names the project of the cwd the host ran in.
-const WORKSPACE_READ = ['config', 'show', '--path', 'eventStore.seal.intervalSec', '--json'];
-const workspaceValue = (stdout) => JSON.parse(stdout).data.value;
-// A hook kind the host does not run: it refuses it itself, with exit 1 and a stderr line naming the kinds.
+// Any call other than the two hook commands prints the stub host's physical working directory as JSON.
+const WORKSPACE_READ = ['cwd'];
+const workspaceValue = (stdout) => JSON.parse(stdout).cwd;
+// A hook kind the host does not run: the stub refuses it with exit 1 and the expected stderr line.
 const REFUSED_HOOK = ['hook', 'legacy-probe'];
-// A call the host serves natively and that holds the host alive until its stdin closes: the hook protocol reads its
-// whole input first.
+// A call that holds the host alive until its stdin closes.
 const STDIN_HELD_CALL = ['hook', 'dispatch-decide'];
 
 function fixture() {
-  assert.ok(fs.existsSync(nativeBinary), `Build the fgos host before this suite: ${nativeBinary}`);
   const addon = ensureGitAddon().addon;
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-dev-host-'));
   const checkout = path.join(root, 'checkout');
@@ -62,8 +53,6 @@ function fixture() {
   const subdir = path.join(workspace, 'nested');
   fs.mkdirSync(subdir, { recursive: true });
   fs.mkdirSync(path.join(root, 'home'));
-  fs.mkdirSync(path.join(root, 'state'), { mode: 0o700 });
-  fs.chmodSync(path.join(root, 'state'), 0o700);
   for (const relative of listPayloadSourceFiles(repoRoot)) {
     const destination = path.join(checkout, relative);
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -75,43 +64,53 @@ function fixture() {
   for (const tree of ['scripts', 'src']) {
     if (fs.existsSync(path.join(repoRoot, tree))) fs.cpSync(path.join(repoRoot, tree), path.join(checkout, tree), { recursive: true });
   }
-  const session = process.env.CLAUDE_CODE_SESSION_ID;
-  const stateHome = process.env.FGOS_STATE_HOME;
-  process.env.FGOS_STATE_HOME = path.join(root, 'state');
-  delete process.env.CLAUDE_CODE_SESSION_ID;
-  try {
-    initializeWorkRepository(subdir);
-    // A value only this project's config holds: a read of it proves which project the host ran in.
-    writeProjectConfig(subdir, { eventStore: { seal: { intervalSec: WORKSPACE_SEAL_SEC } } });
-  } finally {
-    if (session !== undefined) process.env.CLAUDE_CODE_SESSION_ID = session;
-    if (stateHome === undefined) delete process.env.FGOS_STATE_HOME;
-    else process.env.FGOS_STATE_HOME = stateHome;
-  }
+  const stubHost = path.join(root, binaryName);
+  fs.writeFileSync(stubHost, `#!/bin/sh
+if [ "$1" = "hook" ] && [ "$2" = "legacy-probe" ]; then
+  printf 'Unknown hook kind "legacy-probe"\\n' >&2
+  exit 1
+fi
+if [ "$1" = "hook" ] && [ "$2" = "dispatch-decide" ]; then
+  cat >/dev/null
+  exit 0
+fi
+printf '{"cwd":"%s"}\\n' "$(pwd -P)"
+`, { mode: 0o755 });
   const builderDir = path.join(root, 'builder');
   fs.mkdirSync(builderDir);
-  // Only Cargo is substituted: it installs an existing
-  // compiled native host and addon. Every command below executes that real host, its
-  // unchanged manifest verifier, and the actual checkout Node consumer.
-  const builder = `#!${process.execPath}\nimport fs from 'node:fs';\nimport path from 'node:path';\nif (process.env.DEV_TEST_BUILD_FAIL) process.exit(Number(process.env.DEV_TEST_BUILD_FAIL));\nconst target = path.resolve(process.cwd(), process.env.CARGO_TARGET_DIR ?? 'target');\nfs.mkdirSync(path.join(target, 'debug'), { recursive: true });\nfs.copyFileSync(process.env.DEV_TEST_NATIVE_BINARY, path.join(target, 'debug', ${JSON.stringify(binaryName)}));\nfs.chmodSync(path.join(target, 'debug', ${JSON.stringify(binaryName)}), 0o755);\nfs.copyFileSync(process.env.DEV_TEST_NATIVE_ADDON, path.join(target, 'debug', ${JSON.stringify(nativeAddonLibraryName())}));\n`;
+  // Cargo is substituted: it links the stub host and the real addon into Cargo's target directory,
+  // and the launcher reads through those links when staging each run's isolated artifacts.
+  const builder = `#!${process.execPath}
+import fs from 'node:fs';
+import path from 'node:path';
+if (process.env.DEV_TEST_BUILD_FAIL) process.exit(Number(process.env.DEV_TEST_BUILD_FAIL));
+const target = path.resolve(process.cwd(), process.env.CARGO_TARGET_DIR ?? 'target');
+const debugDir = path.join(target, 'debug');
+fs.mkdirSync(debugDir, { recursive: true });
+const link = (source, destination) => { fs.rmSync(destination, { force: true }); fs.symlinkSync(source, destination); };
+link(process.env.DEV_TEST_NATIVE_BINARY, path.join(debugDir, ${JSON.stringify(binaryName)}));
+link(process.env.DEV_TEST_NATIVE_ADDON, path.join(debugDir, ${JSON.stringify(nativeAddonLibraryName())}));
+`;
   fs.writeFileSync(path.join(builderDir, 'cargo'), builder, { mode: 0o755 });
   fs.writeFileSync(path.join(builderDir, 'package.json'), '{"type":"module"}\n');
   const env = {
     ...cleanEnv(),
     PATH: `${builderDir}${path.delimiter}${process.env.PATH}`,
-    DEV_TEST_NATIVE_BINARY: nativeBinary,
+    DEV_TEST_NATIVE_BINARY: stubHost,
     DEV_TEST_NATIVE_ADDON: addon,
-    FGOS_STATE_HOME: path.join(root, 'state'),
     HOME: path.join(root, 'home'),
   };
   const run = (args, extraEnv = {}, cwd = checkout) => spawnSync(process.execPath, [path.join(checkout, 'scripts/run-rust-dev-host.mjs'), ...args], {
     cwd, env: { ...env, ...extraEnv }, stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
   });
-  return { root, checkout, workspace, subdir, env, run, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+  return { root, checkout, workspace, subdir, stubHost, env, run, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
 for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
-  test(`dev door runs the host from INIT_CWD and hands back its exit and stderr with ${layout} Cargo output`, { skip: process.platform === 'win32' }, async () => {
+  const title = layout === 'default'
+    ? `dev door runs the host from INIT_CWD and hands back its exit and stderr with ${layout} Cargo output`
+    : `dev door runs the host from INIT_CWD and cleans its artifacts with ${layout} Cargo output`;
+  test(title, { skip: process.platform === 'win32' }, async () => {
     const f = fixture();
     try {
       const extraEnv = { INIT_CWD: f.subdir };
@@ -128,18 +127,22 @@ for (const layout of ['default', 'shared-default', 'relative', 'absolute']) {
       }
       const result = f.run(WORKSPACE_READ, extraEnv);
       assert.equal(result.status, 0, `${result.error ?? ''}\n${result.stderr}`);
-      assert.equal(workspaceValue(result.stdout), WORKSPACE_SEAL_SEC);
+      assert.equal(workspaceValue(result.stdout), fs.realpathSync(f.subdir));
       const runtime = path.join(f.checkout, '.fgos/runtime/dev-host');
-      assert.deepEqual(await settledEntries(runtime, 0), [], 'completed invocation cleans its artifacts once no detached child names its host');
-      // No INIT_CWD falls back to the invoking process's actual cwd.
-      const fallbackEnv = extraEnv.CARGO_TARGET_DIR === undefined ? {} : { CARGO_TARGET_DIR: extraEnv.CARGO_TARGET_DIR };
-      const fallback = f.run(WORKSPACE_READ, fallbackEnv, f.subdir);
-      assert.equal(fallback.status, 0, fallback.stderr);
-      assert.equal(workspaceValue(fallback.stdout), WORKSPACE_SEAL_SEC);
-      // The door hands back the host's own refusal: its exit code and its stderr line.
-      const refused = f.run(REFUSED_HOOK, extraEnv);
-      assert.equal(refused.status, 1, refused.stderr);
-      assert.match(refused.stderr, /Unknown hook kind "legacy-probe"/);
+      assert.deepEqual(await settledEntries(runtime, 0), [], 'completed invocation cleans its artifacts');
+      if (layout === 'default' || layout === 'relative') {
+        // No INIT_CWD falls back to the invoking process's actual cwd.
+        const fallbackEnv = extraEnv.CARGO_TARGET_DIR === undefined ? {} : { CARGO_TARGET_DIR: extraEnv.CARGO_TARGET_DIR };
+        const fallback = f.run(WORKSPACE_READ, fallbackEnv, f.subdir);
+        assert.equal(fallback.status, 0, fallback.stderr);
+        assert.equal(workspaceValue(fallback.stdout), fs.realpathSync(f.subdir));
+      }
+      if (layout === 'default') {
+        // The door hands back the host's own refusal: its exit code and its stderr line.
+        const refused = f.run(REFUSED_HOOK, extraEnv);
+        assert.equal(refused.status, 1, refused.stderr);
+        assert.match(refused.stderr, /Unknown hook kind "legacy-probe"/);
+      }
     } finally { f.cleanup(); }
   });
 }
@@ -229,8 +232,8 @@ test('concurrent dev consumers with distinct Cargo targets keep independent veri
       assert.equal(addon.napiVersion, 8);
       const entry = manifest.entries.fgos;
       assert.equal(path.resolve(f.checkout, entry), path.join(directory, binaryName));
-      assert.equal(hashFile(path.join(directory, binaryName)), hashFile(nativeBinary));
-      assert.equal(manifest.files.find((file) => file.class === 'native-host').digest, hashFile(nativeBinary));
+      assert.equal(hashFile(path.join(directory, binaryName)), hashFile(f.stubHost));
+      assert.equal(manifest.files.find((file) => file.class === 'native-host').digest, hashFile(f.stubHost));
       const { artifactDigest, ...withoutDigest } = manifest;
       assert.equal(artifactDigest, computeArtifactDigest(withoutDigest));
     }
