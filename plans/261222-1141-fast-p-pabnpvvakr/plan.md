@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "Backlog checkpoint refuses every render when a row still pending on this machine was already archived by another machine's checkpoint"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 79f1c5f52b14d354d0bcd21acd14b7b397da48a7
+base: 10d53a4c9586c9571d957ee39968f83ddb1ee4f1
+lead: head:lead-forgent-261222-1141-fast-p-d7622
 host: fg-server2-jdp2bv
 source:
   - p-pabnpvvakr
@@ -39,7 +40,7 @@ On fg-server2 on 2026-12-22 (main level with origin) `fgos backlog checkpoint` r
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-pabnpvvakr](phase-01-fast-lane.md) | - | `plans/261222-1141-fast-p-pabnpvvakr/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-pabnpvvakr](phase-01-fast-lane.md) | - | `plans/261222-1141-fast-p-pabnpvvakr/**` | 1 | parked |
 
 ## Unattended run
 

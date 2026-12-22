@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Live checks of the one-pulse release and the startup-token baseline"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-st7nyijuwp

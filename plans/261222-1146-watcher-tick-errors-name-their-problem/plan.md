@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A watcher tick that errs names its problem in its log line"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 source:

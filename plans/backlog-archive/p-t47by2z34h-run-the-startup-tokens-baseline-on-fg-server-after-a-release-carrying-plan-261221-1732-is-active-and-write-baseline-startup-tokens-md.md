@@ -1,7 +1,8 @@
 ---
 id: p-t47by2z34h
 title: Run the startup-tokens baseline on fg-server after a release carrying plan 261221-1732 is active, and write baseline-startup-tokens.md
-status: proposed
+status: done
+statusC: done
 area: observe
 workType: task
 created: 2026-12-21

@@ -47,6 +47,9 @@ footprint:
 source:
   - p-zsfhrpi7y4
 created: 2026-12-22
+lead: planner
+host: fg-server-sqs7es
+base: 4a4dad25889903b501f1c80d93f19312d27dcf02
 ---
 
 # Value facts at the stage that knows them

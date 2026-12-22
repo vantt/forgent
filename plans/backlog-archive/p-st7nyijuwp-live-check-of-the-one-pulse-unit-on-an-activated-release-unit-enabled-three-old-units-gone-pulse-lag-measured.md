@@ -1,7 +1,8 @@
 ---
 id: p-st7nyijuwp
 title: "Live check of the one pulse unit on an activated release: unit enabled, three old units gone, pulse lag measured"
-status: proposed
+status: done
+statusC: done
 area: scheduler
 workType: task
 created: 2026-12-21
