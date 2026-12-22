@@ -1967,6 +1967,7 @@ fn search_near_rows(
     let open = open_rows(root, id).map_err(|why| format!("cannot list the open rows: {why}"))?;
     let home = StoreHome {
         project_root: root.to_path_buf(),
+        outside_root: None,
         model_dir: search.model_dir.clone(),
         embedder: search.embedder,
     };

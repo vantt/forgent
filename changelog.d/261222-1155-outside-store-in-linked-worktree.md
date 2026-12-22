@@ -1,0 +1,1 @@
+- Fixed: the context-engine compile and check in a linked worktree that the worktree door stripped read the held outside store of the main checkout, so `npm run build:skills` and `fgos coding authority render` there no longer drop the `Outside tools` section from `AGENTS.md`.

@@ -236,6 +236,8 @@ from the owner's own command, stdin from an agent being `agent`, never from the 
 named rule is not in force) and `outside-label-standing-needs-owner`. The four `outside-label-*` codes join
 `refusals.v1.json` and `RefusalCode::ALL`.
 
+**Where the store is read.** From the project root's own `.fgos/instructions/outside/`; a linked worktree that holds no `held.json` (the worktree door strips the tracked `.fgos/`) reads the one of its main checkout, so a compile there carries the same outside rules and `AGENTS.md` keeps its `Outside tools` section. Writing a unit still goes to the root the command runs in.
+
 **Compile.** Each held unit becomes one rule of the effective set beside the fgOS rules: id `outside:<toolDir>/<unit>`,
 owner `outside`, kind `preference`, `body` the held text, `sources` the held path, `when:` the label's (empty while
 pending), and an `origin` object (`tool`, `version`, `digest`, `load`, `job`, `heldPath`, plus `kind`, `clashesWith`
