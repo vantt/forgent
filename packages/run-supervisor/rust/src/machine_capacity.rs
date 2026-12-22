@@ -7,6 +7,7 @@
 //! one file per test run of one project, **untrusted**: a confined worker may write anything there.
 //!
 //! The machine-wide files are rewritten whole, so their writers hold the machine's `lane-door` lock.
+//! A `capacity` or `inbox` directory that is a link or not a directory is refused.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _};
@@ -34,8 +35,11 @@ const KEPT_RUNS: usize = 2000;
 /// Two days of one sample a minute.
 const KEPT_SAMPLES: usize = 2880;
 
-fn capacity_dir(state_root: &Path) -> PathBuf {
-    state_root.join("capacity")
+/// `<stateRoot>/capacity`, the one way to it for every read and write; refused when linked or not a directory.
+fn capacity_dir(state_root: &Path) -> io::Result<PathBuf> {
+    let dir = state_root.join("capacity");
+    real_dir(&dir)?;
+    Ok(dir)
 }
 
 /// The inbox of the project whose main checkout is `main_root`.
@@ -70,7 +74,7 @@ pub enum Mode {
 /// The stored level and the mode at `now`; `None` ("no level", never level 0) when the file is missing or
 /// unreadable.
 pub fn read_level(state_root: &Path, now: u64) -> Option<(LevelRecord, Mode)> {
-    let path = capacity_dir(state_root).join("level.json");
+    let path = capacity_dir(state_root).ok()?.join("level.json");
     let bytes = fgos_durable_file::read_capped(&path, FILE_CAP).ok()?;
     let record: LevelRecord = serde_json::from_slice(&bytes).ok()?;
     if record.level == 0 {
@@ -85,7 +89,7 @@ pub fn read_level(state_root: &Path, now: u64) -> Option<(LevelRecord, Mode)> {
 
 pub fn write_level(state_root: &Path, record: &LevelRecord) -> io::Result<()> {
     replace(
-        &capacity_dir(state_root),
+        &capacity_dir(state_root)?,
         "level.json",
         &serde_json::to_vec(record)?,
     )
@@ -163,7 +167,7 @@ pub struct Sample {
 
 pub fn append_sample(state_root: &Path, sample: &Sample) -> io::Result<()> {
     append_lines(
-        &capacity_dir(state_root),
+        &capacity_dir(state_root)?,
         "samples.jsonl",
         vec![serde_json::to_string(sample)?],
         KEPT_SAMPLES,
@@ -172,7 +176,7 @@ pub fn append_sample(state_root: &Path, sample: &Sample) -> io::Result<()> {
 
 /// The newest sample, `None` when there is none.
 pub fn last_sample(state_root: &Path) -> io::Result<Option<Sample>> {
-    let lines = read_lines(&capacity_dir(state_root).join("samples.jsonl"))?;
+    let lines = read_lines(&capacity_dir(state_root)?.join("samples.jsonl"))?;
     Ok(lines
         .iter()
         .rev()
@@ -181,7 +185,7 @@ pub fn last_sample(state_root: &Path) -> io::Result<Option<Sample>> {
 
 /// Writes `hardware.json` when it is missing or says something else; `true` when written.
 pub fn record_hardware(state_root: &Path, hardware: &Hardware) -> io::Result<bool> {
-    let dir = capacity_dir(state_root);
+    let dir = capacity_dir(state_root)?;
     let bytes = serde_json::to_vec(&serde_json::json!({
         "cores": hardware.cores,
         "cpuModel": hardware.cpu_model,
@@ -251,7 +255,7 @@ fn parse_run(bytes: &[u8]) -> Option<RunRecord> {
 
 /// The recorded runs, oldest first; a line that is not a valid record is left out.
 pub fn read_runs(state_root: &Path) -> io::Result<Vec<RunRecord>> {
-    let lines = read_lines(&capacity_dir(state_root).join("runs.jsonl"))?;
+    let lines = read_lines(&capacity_dir(state_root)?.join("runs.jsonl"))?;
     Ok(lines
         .iter()
         .filter_map(|line| parse_run(line.as_bytes()))
@@ -298,6 +302,8 @@ impl CollectReport {
 /// most [`FILE_CAP`] bytes, each opened without following a link or blocking and typed on the open handle. The
 /// caller holds the machine's `lane-door` lock, since `runs.jsonl` is rewritten. `now` is epoch seconds.
 pub fn collect_runs(state_root: &Path, main_root: &Path, now: u64) -> io::Result<CollectReport> {
+    // Before any inbox file is read: a refused destination keeps them all.
+    let capacity = capacity_dir(state_root)?;
     let mut report = CollectReport::default();
     let inbox = inbox_dir(main_root);
     if !real_inbox(&inbox)? {
@@ -335,7 +341,7 @@ pub fn collect_runs(state_root: &Path, main_root: &Path, now: u64) -> io::Result
     }
     report.collected = lines.len();
     if !lines.is_empty() {
-        append_lines(&capacity_dir(state_root), "runs.jsonl", lines, KEPT_RUNS)?;
+        append_lines(&capacity, "runs.jsonl", lines, KEPT_RUNS)?;
     }
     for path in read {
         if fs::remove_file(path).is_err() {
@@ -348,20 +354,20 @@ pub fn collect_runs(state_root: &Path, main_root: &Path, now: u64) -> io::Result
 /// Whether the inbox exists; an error when it or its parent is a link or not a directory.
 fn real_inbox(inbox: &Path) -> io::Result<bool> {
     let parent = inbox.parent().unwrap_or(inbox);
-    for dir in [parent, inbox] {
-        match fs::symlink_metadata(dir) {
-            Ok(meta) if meta.is_dir() => {}
-            Ok(_) => {
-                return Err(io::Error::other(format!(
-                    "refused: {} is not a real directory",
-                    dir.display()
-                )))
-            }
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(err) => return Err(err),
-        }
+    Ok(real_dir(parent)? && real_dir(inbox)?)
+}
+
+/// Whether `dir` exists; an error when it is a link or not a directory.
+fn real_dir(dir: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) if meta.is_dir() => Ok(true),
+        Ok(_) => Err(io::Error::other(format!(
+            "refused: {} is not a real directory",
+            dir.display()
+        ))),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
     }
-    Ok(true)
 }
 
 fn open_regular(path: &Path) -> io::Result<(File, fs::Metadata)> {

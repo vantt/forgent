@@ -135,37 +135,39 @@ pub struct StandardRun {
 
 /// This machine's own thresholds from its runs, or `configured` while the runs cannot tell.
 ///
-/// The standard job is the largest group of standard runs of about the same CPU seconds. `high` is the lowest
+/// The standard job is the largest group of standard runs of about the same CPU seconds, chosen whether their
+/// pressure is known or not; only its runs with a known pressure are read further. `high` is the lowest
 /// multiple of 5 from 20 to 80 where the [`POINT_RUNS`] runs nearest above it have a median slower than
 /// [`SLOW_FACTOR`] times the idle median, so a slow tail far above a point cannot pull it down.
 pub fn learn_thresholds(runs: &[StandardRun], configured: Thresholds) -> Thresholds {
-    let mut usable: Vec<(f64, f64, f64)> = runs
+    let mut usable: Vec<&StandardRun> = runs
         .iter()
         .filter(|r| r.standard && r.seconds > 0.0 && r.cpu_seconds > 0.0)
-        .filter_map(|r| Some((r.cpu_seconds, r.disk_pressure?, r.seconds)))
-        .filter(|(cpu, pressure, seconds)| {
-            cpu.is_finite() && pressure.is_finite() && seconds.is_finite()
-        })
+        .filter(|r| r.seconds.is_finite() && r.cpu_seconds.is_finite())
         .collect();
-    usable.sort_by(|a, b| a.0.total_cmp(&b.0));
+    usable.sort_by(|a, b| a.cpu_seconds.total_cmp(&b.cpu_seconds));
     let (mut from, mut best) = (0, 0..0);
     for to in 0..usable.len() {
-        while usable[to].0 > usable[from].0 * SAME_JOB_CPU_FACTOR {
+        while usable[to].cpu_seconds > usable[from].cpu_seconds * SAME_JOB_CPU_FACTOR {
             from += 1;
         }
         if to + 1 - from > best.len() {
             best = from..to + 1;
         }
     }
-    let job = &mut usable[best];
+    // (disk pressure, seconds) of the standard job's runs whose pressure is known.
+    let mut job: Vec<(f64, f64)> = usable[best]
+        .iter()
+        .filter_map(|r| Some((r.disk_pressure.filter(|p| p.is_finite())?, r.seconds)))
+        .collect();
     if job.len() < LEARN_MIN_RUNS {
         return configured;
     }
-    job.sort_by(|a, b| a.1.total_cmp(&b.1));
+    job.sort_by(|a, b| a.0.total_cmp(&b.0));
     let idle: Vec<f64> = job
         .iter()
-        .take_while(|run| run.1 < IDLE_PRESSURE)
-        .map(|run| run.2)
+        .take_while(|run| run.0 < IDLE_PRESSURE)
+        .map(|run| run.1)
         .collect();
     if idle.len() < POINT_RUNS {
         return configured;
@@ -175,9 +177,9 @@ pub fn learn_thresholds(runs: &[StandardRun], configured: Thresholds) -> Thresho
         let point = f64::from(point);
         let nearest: Vec<f64> = job
             .iter()
-            .filter(|run| run.1 >= point)
+            .filter(|run| run.0 >= point)
             .take(POINT_RUNS)
-            .map(|run| run.2)
+            .map(|run| run.1)
             .collect();
         if nearest.len() == POINT_RUNS && median(nearest) > limit {
             return Thresholds {

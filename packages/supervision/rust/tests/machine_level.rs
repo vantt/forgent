@@ -158,6 +158,19 @@ fn too_few_runs_or_idle_runs_keep_the_configured_thresholds() {
     let busy: Vec<StandardRun> = table_runs().into_iter().skip(7).collect();
     assert_eq!(busy.len(), 32);
     assert_eq!(learn_thresholds(&busy, OTHER), OTHER);
+    // The largest job has no known pressure: a smaller one is not learned from in its place.
+    let mut unknown: Vec<StandardRun> = table_runs()
+        .into_iter()
+        .map(|run| StandardRun {
+            cpu_seconds: 200.0,
+            ..run
+        })
+        .collect();
+    unknown.extend((0..40).map(|_| StandardRun {
+        disk_pressure: None,
+        ..run(714.0, 0.0)
+    }));
+    assert_eq!(learn_thresholds(&unknown, OTHER), OTHER);
 }
 
 #[test]

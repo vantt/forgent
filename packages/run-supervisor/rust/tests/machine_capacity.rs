@@ -5,10 +5,11 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fgos_holder_lock::{acquire, Acquire, Mode as LockMode, Resource, Wait};
+use fgos_process::facts::Hardware;
 use fgos_run_supervisor::machine_capacity::{
-    collect_runs, drop_run, inbox_dir, read_level, read_runs, seats_held, write_level,
-    CollectReport, LevelRecord, Mode, RunAgents, RunPressure, RunRecord, SeatsHeld, HEAD_POOL,
-    WORKER_POOL,
+    append_sample, collect_runs, drop_run, inbox_dir, last_sample, read_level, read_runs,
+    record_hardware, seats_held, write_level, CollectReport, LevelRecord, Mode, RunAgents,
+    RunPressure, RunRecord, Sample, SeatsHeld, HEAD_POOL, WORKER_POOL,
 };
 
 /// A state root and a project with an inbox, removed on drop.
@@ -176,6 +177,61 @@ fn a_linked_inbox_is_refused() {
     assert!(drop_run(&roots.main, &run(1.0)).is_err());
     assert!(collect_runs(&roots.state, &roots.main, now()).is_err());
     assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+}
+
+// The linked-inbox proof covers the project side only; this is the machine's own directory.
+#[cfg(unix)]
+#[test]
+fn a_linked_capacity_directory_is_refused_for_every_read_and_write() {
+    let roots = Roots::new("linked-capacity");
+    let elsewhere = roots.base.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    let level = r#"{"level":6,"changedAt":1,"measuredAt":1,"unreadableSince":null}"#;
+    fs::write(elsewhere.join("level.json"), level).unwrap();
+    fs::create_dir(&roots.state).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, roots.state.join("capacity")).unwrap();
+    drop_run(&roots.main, &run(1.0)).unwrap();
+    fs::write(roots.inbox.join("bad"), "x").unwrap();
+
+    assert_eq!(read_level(&roots.state, 1000), None);
+    assert!(read_runs(&roots.state).is_err());
+    assert!(last_sample(&roots.state).is_err());
+    let record = LevelRecord {
+        level: 7,
+        changed_at: 2,
+        measured_at: 2,
+        unreadable_since: None,
+    };
+    assert!(write_level(&roots.state, &record).is_err());
+    let sample = Sample {
+        at: 1,
+        project: "p".into(),
+        disk: None,
+        memory: None,
+        cpu: None,
+        memory_available_bytes: None,
+        disk_free_bytes: None,
+        seats: SeatsHeld {
+            lane: None,
+            head_seat: None,
+        },
+    };
+    assert!(append_sample(&roots.state, &sample).is_err());
+    let hardware = Hardware {
+        cores: None,
+        cpu_model: None,
+        memory_total_bytes: None,
+        disk_model: None,
+        disk_size_bytes: None,
+    };
+    assert!(record_hardware(&roots.state, &hardware).is_err());
+    assert!(collect_runs(&roots.state, &roots.main, now()).is_err());
+    assert_eq!(roots.left(), 2);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_to_string(elsewhere.join("level.json")).unwrap(),
+        level
+    );
 }
 
 #[test]
