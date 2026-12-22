@@ -346,6 +346,25 @@ pub struct TickReport {
     pub problems: Vec<String>,
 }
 
+/// The longest problem text a log line carries.
+const LOG_PROBLEM_CAP: usize = 300;
+
+impl TickReport {
+    /// The tick's problems as one log-line tail: credential patterns masked, whitespace folded to a single line,
+    /// cut at [`LOG_PROBLEM_CAP`] characters. `None` when the tick named no problem.
+    pub fn problem_line(&self) -> Option<String> {
+        if self.problems.is_empty() {
+            return None;
+        }
+        let masked = fgos_observe::friction::redact_credentials(&self.problems.join("; "));
+        let line = masked.split_whitespace().collect::<Vec<_>>().join(" ");
+        Some(match line.char_indices().nth(LOG_PROBLEM_CAP) {
+            Some((end, _)) => format!("{}…", &line[..end]),
+            None => line,
+        })
+    }
+}
+
 /// Review declarations are embedded beside their producer; review snapshots are projected, never stored.
 /// The done record is non-prunable because it is the scheduling watermark, not a diagnostic sample.
 pub const REVIEW_DECLARATION: fgos_observe::record::registry::EmbeddedDeclaration =

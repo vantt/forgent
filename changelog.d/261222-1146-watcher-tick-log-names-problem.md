@@ -1,0 +1,1 @@
+- Changed: `fgos watcher tick` prints the problem of an error tick on its log line (`watcher tick: error (active): <problem>`), one line, credential patterns masked, capped at 300 characters; the scheduler's `detect.log` now says why a tick failed.

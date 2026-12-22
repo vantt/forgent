@@ -460,6 +460,34 @@ fn every_tick_holding_the_lock_refreshes_questions_once_and_a_busy_one_does_not(
 }
 
 #[test]
+fn an_error_tick_names_its_problem_as_one_masked_capped_log_line() {
+    let w = World::default();
+    at(&w, 2000);
+    let quiet = run(&w, &settings());
+    assert_eq!(
+        quiet.problem_line(),
+        None,
+        "a clean tick has no problem tail"
+    );
+    // The log line is the one place a tick's problem was invisible; the tick record's attribute already held it.
+    let mut failed = quiet.clone();
+    failed.problems = vec![
+        "claims: lock-busy:\n  fetch https://user:pw@host/x?token=abc123 failed".into(),
+        "x".repeat(400),
+    ];
+    let line = failed.problem_line().unwrap();
+    assert!(
+        line.starts_with("claims: lock-busy: fetch https://"),
+        "{line}"
+    );
+    assert!(!line.contains("pw@") && !line.contains("abc123"), "{line}");
+    assert!(
+        !line.contains('\n') && line.chars().count() <= 301,
+        "{line}"
+    );
+}
+
+#[test]
 fn a_runner_failure_leaves_last_tick_unchanged_and_the_next_tick_raises_the_event() {
     let w = World::default();
     let before = State {
