@@ -341,6 +341,7 @@ mod load {
                         path: PATH.into(),
                         prose: row_file(),
                         discovered_from: None,
+                        value: None,
                     },
                     &WriteOpts::default(),
                 )
@@ -1906,6 +1907,7 @@ mod load {
                         path: path.clone(),
                         prose: format!("---\nid: {id}\ntitle: Row {i}\n---\n\n# Why\n\nbecause\n"),
                         discovered_from: None,
+                        value: None,
                     },
                     &WriteOpts::default(),
                 )
@@ -2235,6 +2237,7 @@ mod verb {
                 path: path.clone(),
                 prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
                 discovered_from: None,
+                value: None,
             };
             backlog_host::record_row(&self.project, Self::shipped, &row, &self.caller()).unwrap();
             path
