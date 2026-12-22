@@ -280,14 +280,16 @@ fn a_head_target_is_listed_and_trimmed_to_its_own_budget_unless_a_process_uses_i
     );
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].kind, TargetKind::Head);
+    // The shared trim completes the fixture's empty marker before it measures.
+    let marked = 301 + fgos_git::CACHEDIR_TAG_SIGNATURE.len() as u64;
     let in_use = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| true);
-    assert_eq!(in_use, vec![Trim::InUse { bytes: 301 }]);
+    assert_eq!(in_use, vec![Trim::InUse { bytes: marked }]);
     let idle = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| false);
     assert_eq!(
         idle,
         vec![Trim::Trimmed {
-            before: 301,
-            after: 201,
+            before: marked,
+            after: marked - 100,
             removed: 1
         }]
     );
@@ -384,6 +386,8 @@ fn a_symlinked_output_directory_is_never_followed_by_a_trim() {
 fn two_idle_targets_together_free_only_the_floor_shortfall() {
     let (_first_root, first) = filled_land_target();
     let (_second_root, second) = filled_land_target();
+    // The shared trim completes each fixture's empty marker before it measures.
+    let marked = 301 + fgos_git::CACHEDIR_TAG_SIGNATURE.len() as u64;
     // Free disk is 150 bytes short of the floor: the first target frees 200 (two outputs), which covers it, so the
     // second keeps its outputs instead of trimming the same shortfall again.
     let done = trim_shared_to_budget_and_floor(
@@ -396,11 +400,11 @@ fn two_idle_targets_together_free_only_the_floor_shortfall() {
         done,
         vec![
             Trim::Trimmed {
-                before: 301,
-                after: 101,
+                before: marked,
+                after: marked - 200,
                 removed: 2
             },
-            Trim::WithinBudget { bytes: 301 }
+            Trim::WithinBudget { bytes: marked }
         ]
     );
     assert!(second.join("debug/deps/oldest").exists());
