@@ -822,8 +822,12 @@ fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once
     // Sparse: over the budget by length, without filling the disk.
     fs::File::create(&big).unwrap().set_len(2 << 30).unwrap();
     let _lock = fs::File::create(cache.join("debug/.cargo-lock")).unwrap();
+    let utc_day = || fgos_identity::text::iso_utc_now()[..10].to_owned();
+    let day_before = utc_day();
     keep(&scene);
     keep(&scene);
+    // The event is named once per UTC day, so runs that straddle midnight may rightly raise a second one.
+    let most = if utc_day() == day_before { 1 } else { 2 };
     assert!(big.exists(), "a cache in use is kept whole");
     let queue = scene.data(&["supervisor", "queue", "--json"]);
     let named: Vec<&Value> = queue["events"]
@@ -832,9 +836,11 @@ fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once
         .iter()
         .filter(|e| e.to_string().contains("over-budget-kept"))
         .collect();
-    assert_eq!(named.len(), 1, "{queue}");
+    assert!((1..=most).contains(&named.len()), "{queue}");
     assert!(
-        named[0].to_string().contains("over-budget-kept-release-"),
+        named
+            .iter()
+            .all(|e| e.to_string().contains("over-budget-kept-release-")),
         "{queue}"
     );
 }

@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3d63a0fe7929aa2a882633f45a812536aee5f380845dc99f15e2971e054e6d76",
+  "payloadDigest": "ec8e493656f5b917e8bccef009a0f3578e01f32d435fd893333f7063f5954bac",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -210,7 +210,7 @@
     "apps/fgos/tests/session_write_publish.rs": "95841daa13bf8f29ebe165baa71d1215a8983744d01294329ac7c05497cf2280",
     "apps/fgos/tests/sleeping_lead_worktree.rs": "293b2e7e53b6abd2418096089384789338195c07832d2279914ab94f404f342b",
     "apps/fgos/tests/start_context.rs": "4322e4e7ece09ac63359f7adf7356cbf5ad79c6400c0d2502308ef722975ce79",
-    "apps/fgos/tests/supervision_verbs.rs": "0f9a3785f83dbd542d5fb2451babf1de8beb0af028fc6cbbc4171338fa6971bb",
+    "apps/fgos/tests/supervision_verbs.rs": "69809a79ba6d511e310cc3803dd56ca41ddbcdc88848dc2486edb4ba42387062",
     "apps/fgos/tests/value_classify.rs": "3acc4ec5af7b877cc164b545091e7201512bfa6fe001545d6d1f331b44524fb1",
     "apps/fgos/tests/windows_borrow.rs": "deeb68f3b777b64c076bfd317baac95b11cff6c0bceede7eb3774a3d6d25f7bf",
     "apps/fgos/tests/windows_cwd_lease_owner.rs": "d4d9b74ffaccea926743611d7868eaaef789f28bb9be729ee7fbd047afe2d09b",
@@ -2998,14 +2998,14 @@
     },
     {
       "path": "apps/fgos/tests/supervision_verbs.rs",
-      "line": 3312,
+      "line": 3318,
       "spawn": "Command::new",
       "binary": "? None, }",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/tests/supervision_verbs.rs",
-      "line": 3312,
+      "line": 3318,
       "spawn": "Command::new",
       "binary": "? Terminal { profile }",
       "class": "rust-test"
