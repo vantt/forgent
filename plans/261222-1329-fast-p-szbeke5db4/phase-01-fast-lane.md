@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-szbeke5db4
 
+Parked 2026-12-22 on q-udi7prtqbc: the owner approves the case frame (12 runs, 3 writing, rigor high) and the validateApprove grant (`reports/validate-approve-subject.json`), because `fgos workflow propose` answers host-output-unreadable for a slice under apps/fgos (rows p-huxlfxjbmv, p-xwdn7jbma3). No code is written. The slice brief is `slices.json`; worktree /home/vantt/projects/forgent-worktrees/261222-1329-fast-p-szbeke5db4-plan, branch 261222-1329-fast-p-szbeke5db4/plan; measurements in `reports/lead-261222-1333-git-timeout-baseline.md`.
+
 ## Inputs
 
 - `plans/261222-1329-fast-p-szbeke5db4/plan.md` (Outcome, Acceptance criteria, Non-goals).

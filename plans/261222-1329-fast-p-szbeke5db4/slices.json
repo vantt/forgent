@@ -1,0 +1,19 @@
+{
+  "request": "A git-timeout refusal of fgos land and fgos worktree create says what state it left, so a caller knows whether main, a candidate, a branch or a checkout changed (row p-szbeke5db4, Done when item 3).",
+  "slices": [
+    {
+      "id": "timeout-names-state",
+      "objective": "Phase 1 of plans/261222-1329-fast-p-szbeke5db4 (row p-szbeke5db4, Done when item 3). LAND, packages/land/rust/src/land.rs: every LandRefusal with code git-timeout, from a branch land or a paths land, in any step or outside every step, ends its detail with one plain sentence stating (a) whether main (the local target branch) moved, stayed, or could not be read, (b) whether a candidate or a local commit was made and whether it was released, undone or is still there, (c) whether an operation chain is still pending, and then names `fgos git recover`. Derive each fact from what this land did and settled (the prepared session, abandon, unsettled, undo_commit, settle_unproven_commit, the publish step) or from one bounded read of the real state; never state 'nothing changed' when it was not proven: say 'unknown' and name `fgos git status`. The remote is stated the same way when the push step was reached. Note that the sync fetch updates only the tracking ref, and the sync fast-forward can move main before it times out. Do it in one place that every land refusal passes (land_with, land_paths_held, sync_held and catch_up share it), not at each refusing site, reusing the existing at / in_step / name_recovery helpers; keep code, step, at, timed_out, retryable and cleanup_note unchanged, keep the existing detail text as the prefix, and add no new error code, contract, config key or public type unless a caller needs it. WORKTREE, packages/execution/checkout/src/work_create.rs and apps/fgos/src/wiring/worktree.rs: `register` drops the path when the Git port's create_worktree times out during or after `git worktree add`, so refusal_of prints 'no checkout state changed' although the checkout and its branch may exist. Make register name the path when the checkout is on disk after such a failure, and make refusal_of, for a git-timeout that carries no path, say that the state is unproven and name `fgos git status` instead of claiming no change; a create refused before any effect with another code keeps its message. The message for a failure that names a path must stay true when registration, not provisioning, ran out of time. TESTS: extend, do not duplicate. In packages/land/rust/tests/land.rs extend a_git_call_out_of_time_in_the_sync_refuses_at_step_sync_naming_the_command_and_its_times to assert the state sentence, and add at most one case for a timeout after a candidate exists, using the existing git shim. Beside a_coded_refusal_after_the_checkout_exists_says_the_checkout_was_left_in_place in apps/fgos/src/wiring/worktree.rs add the case of a timeout after the create that carries no path. If register's path rule can be proven without a new seam, prove it in packages/execution/checkout/tests/checkout.rs; add no test-only branch, env switch or flag. CHANGELOG: add changelog.d/261222-1340-git-timeout-says-what-changed.md, one '- Fixed:' bullet in plain words. Do not touch packages/git/rust or any contract file by hand.",
+      "writes": [
+        "packages/land/rust/src/land.rs",
+        "packages/land/rust/tests/land.rs",
+        "apps/fgos/src/wiring/worktree.rs",
+        "packages/execution/checkout/src/work_create.rs",
+        "packages/execution/checkout/tests/checkout.rs",
+        "changelog.d/261222-1340-git-timeout-says-what-changed.md"
+      ],
+      "verify": "cargo test -p fgos-land --test land out_of_time && cargo test -p fgos-checkout && cargo test -p fgos --bin fgos wiring::worktree",
+      "inputs": ["plans/261222-1329-fast-p-szbeke5db4/phase-01-fast-lane.md"]
+    }
+  ]
+}
