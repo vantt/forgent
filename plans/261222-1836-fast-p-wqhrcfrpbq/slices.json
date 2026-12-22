@@ -1,0 +1,17 @@
+{
+  "request": "cargo test -p fgos-git --lib finishes in a few minutes while two other copies run on the same disk, and the no-record-directories property and the ledger size bound stay proven on Linux (row p-wqhrcfrpbq).",
+  "slices": [
+    {
+      "id": "bounded-wal-scale-test",
+      "objective": "Phase 1 of plans/261222-1836-fast-p-wqhrcfrpbq (row p-wqhrcfrpbq). In packages/git/rust/src/wal.rs change only the test wal::tests::ten_thousand_terminal_operations_have_no_record_directories. It runs 10000 begin/append/compact cycles on Linux, each with several fsyncs, and took about 50 minutes when three copies shared one disk (about 195 operations a minute each). The property is per operation: after each compaction no operation directory is left, and each ledger entry is at most 512 bytes. No code threshold lies between 500 and 10000 entries (MAX_RECORDS 16, LEDGER_WARN_ENTRIES 100000, 64 MiB ledger warning, WAL_SCAN_BOUND 1000000), so a smaller count proves the same thing. Use one count of 500 on every platform, delete both cfg lines, and rename the test so its name states the behaviour and not a count, for example compacted_terminal_operations_leave_no_record_directories. Keep every existing assertion: zero entries in the WAL root, scan complete, zero unresolved, ledger_bytes <= OPERATIONS * 512, and entries.len() == OPERATIONS. Rewrite the comment to say in plain words why 500 is enough and what it costs (several fsyncs per operation). Before editing, confirm the threshold claim yourself; if a count-dependent branch between 500 and 10000 exists, stop and report it. No production code change, no env switch, no flag, no ignored test, no new dependency, no changelog (nothing a user sees). MEASURE and report: build the lib test binary once (cargo test -p fgos-git --lib --no-run), then start three copies of the whole lib test binary at the same time, each with its own TMPDIR on the disk (not tmpfs; name the filesystem), and give the wall time and pass or fail count of each. Give also the wall time of the renamed test alone. Do not start more than three copies. Compile loop: cargo check -p fgos-git --all-targets, one clippy, then the verify; no --workspace command and no release build. Regenerate the mutation census only through the verify.regenerate.run command of .fgos/config.yaml, never by hand; if your sandbox cannot run it, say so. The census holds the sha256 of wal.rs, so it changes with the edit and is in the write scope. PASS LINE: each of the three concurrent copies of the whole lib binary passes and ends within 5 minutes. Before the edit, on ext4 with three copies, this test ran at about 215 operations a minute per copy and the other 138 tests took 35 seconds; if your measurement misses the pass line, stop and report it, do not lower the count on your own.",
+      "writes": [
+        "packages/git/rust/src/wal.rs",
+        "packages/git/contracts/mutation-census.v1.json"
+      ],
+      "verify": "cargo test -p fgos-git --lib wal::tests",
+      "inputs": [
+        "plans/261222-1836-fast-p-wqhrcfrpbq/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}
