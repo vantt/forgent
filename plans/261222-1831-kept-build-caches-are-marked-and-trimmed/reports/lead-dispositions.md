@@ -35,3 +35,17 @@ Callers, by `rg` on the current code:
   lane or head target from being reaped while cargo runs its tests. That is the wanted direction.
 
 Every caller is inside the plan's footprint.
+
+## Validation pass 2 (unit-run-1797955458266-de217986, settled `findings`; producer pass, reviewer and red team findings)
+
+Each finding was checked against the code before it was decided.
+
+| Finding | Disposition |
+|---|---|
+| A relative `CARGO_TARGET_DIR` is compared without the cargo process's own working directory | accepted. `ProcView.cwd` exists for it. Phase 1 steps 4 and 6; a needed but unreadable `cwd` counts as in use |
+| A cargo started by hand in a unit worktree uses the seat cache through `.cargo/config.toml`, without the variable, and is unseen between test binaries and in the doc-test step | accepted. `point_cargo_at_seat_target` writes that file. Phase 1 steps 4 and 6 now cover it, and the risk in plan.md is restated |
+| A symlinked cache over budget is measured as the link, so no event names it | accepted. Phase 1 step 3 measures the directory it points to |
+| The phase 1 slice check does not compile `apps/fgos` | accepted. `cargo check -p fgos --all-targets` added to the phase and to `slices.json` |
+| No cache is trimmed on a non-Unix host, so criterion 1 does not hold there | rejected as a change to make. `in_use_by_process` answers in use there on purpose, because nothing can be judged idle; criterion 1 speaks of an idle cache. The outcome's third part covers it: the cache is marked, kept and named. plan.md now states the limit |
+
+The owner's grant covers the write paths, which are unchanged; `fgos gate require` still answers `granted`.

@@ -10,7 +10,7 @@
         "apps/fgos/src/wiring/worktree.rs",
         "docs/platform/packaging-distribution/spec.md"
       ],
-      "verify": "cargo test -p fgos-distribution --test all targets::",
+      "verify": "cargo test -p fgos-distribution targets:: && cargo check -p fgos --all-targets",
       "inputs": [
         "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/plan.md",
         "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/phase-01-mark-judge-and-trim.md"
