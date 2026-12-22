@@ -43,6 +43,10 @@ struct Limits {
     default_rule: String,
     discovery_stages: Vec<String>,
     boundaries: Vec<String>,
+    /// The words of the command rule: an ask word followed by a program word asks the owner for a command.
+    ask_words: Vec<String>,
+    program_words: Vec<String>,
+    machine_rule: String,
 }
 
 fn limits() -> &'static Limits {
@@ -66,6 +70,15 @@ fn limits() -> &'static Limits {
             .iter()
             .filter_map(|v| v.as_str().map(str::to_owned))
             .collect();
+        let command = &options["items"]["x-command-names-machine"];
+        let words = |key: &str| {
+            command[key]
+                .as_array()
+                .expect("the words of the command rule")
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_lowercase))
+                .collect()
+        };
         Limits {
             stage_max: max(&props["stage"]),
             headline_max: max(&props["headline"]),
@@ -86,6 +99,12 @@ fn limits() -> &'static Limits {
                 .to_owned(),
             discovery_stages,
             boundaries,
+            ask_words: words("askWords"),
+            program_words: words("programWords"),
+            machine_rule: command["rule"]
+                .as_str()
+                .expect("the text of the command rule")
+                .to_owned(),
         }
     })
 }
@@ -201,6 +220,72 @@ fn option_of(value: &Value, index: usize, limits: &Limits) -> Result<QuestionOpt
         cost: own(cost),
         recommended,
     })
+}
+
+/// The byte offsets where `word` stands as a whole word in `text`: letters, digits, `-` and `_` belong to a
+/// word, so a name inside a longer one does not count.
+fn whole_words<'a>(text: &'a str, word: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let inside = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    text.match_indices(word)
+        .map(|(at, _)| at)
+        .filter(move |&at| {
+            !text[..at].chars().next_back().is_some_and(inside)
+                && !text[at + word.len()..].chars().next().is_some_and(inside)
+        })
+}
+
+/// Whether what follows a program word is an argument of it, not the end of the field or of the clause.
+fn has_argument(rest: &str) -> bool {
+    rest.starts_with(char::is_whitespace)
+        && rest
+            .trim_start()
+            .chars()
+            .next()
+            .is_some_and(|c| !"\0,;:!?()]}\u{2013}\u{2014}".contains(c))
+}
+
+/// An option that asks for a command names a known machine. The option's texts are read as one, separated so
+/// that a program word ending one field takes no argument from the next.
+fn names_its_machine(
+    facts: &dyn Facts,
+    option: &QuestionOption,
+    index: usize,
+    limits: &Limits,
+) -> Result<(), Refusal> {
+    let text = [
+        &option.label,
+        &option.does,
+        &option.gain,
+        &option.harm,
+        &option.cost,
+    ]
+    .map(|field| field.to_lowercase())
+    .join("\0");
+    let Some(asked) = limits
+        .ask_words
+        .iter()
+        .filter_map(|word| whole_words(&text, word).next())
+        .min()
+    else {
+        return Ok(());
+    };
+    let commands = limits.program_words.iter().any(|word| {
+        whole_words(&text, word).any(|at| at > asked && has_argument(&text[at + word.len()..]))
+    });
+    if !commands {
+        return Ok(());
+    }
+    let names = facts.machine_names();
+    let named = names
+        .iter()
+        .any(|name| !name.is_empty() && whole_words(&text, &name.to_lowercase()).next().is_some());
+    if named {
+        return Ok(());
+    }
+    Err(Refusal::unclear(
+        format!("parts.options[{index}]"),
+        format!("{} {}", limits.machine_rule, names.join(", ")),
+    ))
 }
 
 /// Checks `input` against `questions-input.v1.json`. `parts-incomplete` for an absent required part or a
@@ -334,7 +419,11 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
             ));
         }
         for (index, item) in list.iter().enumerate() {
-            options.push(option_of(item, index, limits)?);
+            let option = option_of(item, index, limits)?;
+            if !migrated {
+                names_its_machine(facts, &option, index, limits)?;
+            }
+            options.push(option);
         }
     }
     if !exempt {
