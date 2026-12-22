@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { listPayloadSourceFiles } from '../../scripts/build-rust-distribution.mjs';
 import { hashFile, computeArtifactDigest, contentPayloadDigest, nativeAddonLibraryName } from '../../scripts/lib/release-artifact.mjs';
-import { readDevAddon } from '../../scripts/lib/dev-host-manifest.mjs';
+import { DEV_ADDON_FILE, readDevAddon } from '../../scripts/lib/dev-host-manifest.mjs';
 import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { pruneRunDirs } from '../../scripts/run-rust-dev-host.mjs';
 
@@ -212,8 +212,11 @@ test('concurrent dev consumers with distinct Cargo targets keep independent veri
       child.stdin.on('error', () => {});
       runs.push(Object.assign(run, { release: () => { if (!child.stdin.writableEnded) child.stdin.end('{}'); }, done }));
     }
+    // `writeDevHostRelease` writes `manifest.json` before `DEV_ADDON_FILE`, so wait for both to land.
     const liveRuns = () => fs.readdirSync(runtime)
-      .filter((name) => name.startsWith('run-') && fs.existsSync(path.join(runtime, name, 'manifest.json')));
+      .filter((name) => name.startsWith('run-')
+        && fs.existsSync(path.join(runtime, name, 'manifest.json'))
+        && fs.existsSync(path.join(runtime, name, DEV_ADDON_FILE)));
     const deadline = Date.now() + 20000;
     while (liveRuns().length < 2) {
       for (const run of runs) assert.equal(run.ended, null, `a host ended before its stdin closed: ${JSON.stringify(run.ended)}`);
