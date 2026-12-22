@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 6 (2026-12-22). Ràng buộc của owner: một máy cài một fgOS, quản **nhiều project**; vì vậy mức song song là của cả máy (Q10), và cần luật chia chỗ giữa các project (Q11, chờ owner). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
+Vòng 7 (2026-12-22). Owner chọn A cho Q11 (chia đều giữa các project). Đã có đề xuất cho Q8: ngưỡng, mức khởi đầu, phép thử (§3 "Công thức trên Linux"), chờ owner xem; đồng ý thì chốt thảo luận. Ràng buộc của owner: một máy cài một fgOS, quản **nhiều project**; vì vậy mức song song là của cả máy (Q10), và cần luật chia chỗ giữa các project (Q11). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
 máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
 đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo". Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
 D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Vòng 4 thêm khác biệt giữa ba hệ điều hành (§3 "Đo trên ba hệ điều hành", Q9). Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
@@ -157,6 +157,38 @@ một chỗ. Hai project cùng thấy còn 1 chỗ thì chỉ một bên lấy �
 bố ở bản ghi báo sống là số còn lại của máy, nên project nào trên máy đó cũng công bố cùng một số. Lỗi ở row `p-vetmecol6r` vì vậy
 không còn là chuyện xa: máy hai project sẽ gặp.
 
+### Công thức trên Linux (vòng 7, đề xuất)
+
+"Lúc máy rảnh" lấy là **trung vị của các lượt chạy khi áp lực đĩa dưới 20%** (714 giây), không lấy lượt nhanh nhất (519 giây): lấy
+lượt nhanh nhất thì 25/39 lượt đã bị coi là chậm quá 1,5 lần. Với mốc trung vị, trần 1,5 lần là 1.072 giây:
+
+| Áp lực đĩa của lượt | Số lượt | Chậm quá 1,5 lần |
+|---|---|---|
+| dưới 45% | 31 | 0 |
+| từ 45% | 8 | 6 |
+
+Ngưỡng chọn và kiểm trên cùng 39 lượt, một máy, bốn ngày: đủ để khởi đầu, chưa đủ để coi là hằng số. 22% số cửa sổ 10 phút từ 19 tới 22/12
+ở mức từ 45%, nên vùng đỏ là chuyện thường gặp.
+
+| Vùng (trung bình 5 phút của áp lực đĩa) | Mức L |
+|---|---|
+| Xanh: dưới 30% | L + 1 nếu đang dùng hết L và có việc chờ |
+| Vàng: 30-45% | giữ nguyên |
+| Đỏ: từ 45% | L = 3/4 số agent đang chạy, làm tròn xuống, tối thiểu 1; không dừng agent nào |
+
+- Đổi L nhiều nhất một lần mỗi 10 phút: agent mới mở một lúc sau mới chạy test, tăng dồn sẽ vượt quá rồi mới thấy.
+- RAM có vùng riêng, ngưỡng chưa có dữ liệu; tới lúc đó sàn RAM hiện có giữ. CPU chỉ ghi, không dùng để quyết.
+- L đếm **mọi agent** trên máy: lead, planner, shaper, worker. Khởi đầu 4 (bằng số chỗ worker mặc định), sau đó nhớ mức cuối.
+- Số còn lại = L - số chỗ đang bị giữ; bằng 0 khi dưới sàn RAM hay đĩa.
+- `maxLeads` vẫn là trần của project, nên lúc mới bật, cơ chế này chỉ có thể **giữ bớt**, không thể mở nhiều hơn hôm nay. Muốn mở nhiều
+  hơn thì owner nâng `maxLeads` sau khi có số liệu.
+- Ngưỡng tự học: khi máy có từ 30 lượt việc chuẩn, tính lại điểm mà độ chậm vượt 1,5 lần. Chưa đủ thì dùng 30/45 trên Linux.
+
+Phép thử, thay cho 1, 2, 4, 6, 8 agent thật: số agent không thấy liên hệ với tốc độ, còn việc nặng thì có, mà chạy agent thật tốn hạn mức
+LLM. Vì vậy (1) chạy 1, 2, 3, 4 lượt test chuẩn **cùng lúc**, không có LLM, mỗi mức hai lần, để tìm mức cho tổng việc mỗi giờ cao nhất;
+kiểm con số cố định 3 lượt build cùng lúc đang ghi trong `domains/coding/rust/src/test/run.rs` (`CARGO_SLOTS`). (2) Số agent để vòng điều
+khiển tự dò khi chạy thật. Shaper không chạy test; việc này là một phase của plan.
+
 ### Câu hỏi
 
 | # | Câu hỏi | Trạng thái | Đề xuất và lý do |
@@ -168,10 +200,10 @@ không còn là chuyện xa: máy hai project sẽ gặp.
 | Q5 | Máy nhận có tự kiểm lại không | rõ, đã có sẵn | Có: F1 chạy tươi trước khi claim. Số công bố chỉ là gợi ý; không cần thêm gì |
 | Q6 | Số cũ tới ~5 phút (F5) có sao không | đề xuất, tạm | Giữ nhịp 5 phút. Xấu nhất: plan chờ thêm khoảng 5 phút, hoặc máy khác lấy plan mà B vừa rảnh; không mất gì. Đổi lại khi thấy chờ vì số cũ lặp lại trong vận hành |
 | Q7 | Tối ưu cái gì khi gần nghẽn | **owner chọn A** (2026-12-22) | Tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
-| Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | mở | cần thử có kiểm soát ở 1, 2, 4, 6, 8 agent; chưa làm |
+| Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | đề xuất | xem "Công thức trên Linux" |
 | Q9 | macOS và Windows: quyền, đơn vị, giá trị của các bộ đếm | mở | kiểm bằng chạy thử trên máy thật hoặc CI trước khi làm bộ đọc của hệ đó; không chặn phần Linux |
 | Q10 | Mức song song tính theo project hay theo máy | đề xuất | Theo máy, khoá chung như lane; `maxLeads` là trần riêng của project |
-| Q11 | Máy còn một chỗ mà nhiều project cùng chờ thì ai được | **chờ owner** | Project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn |
+| Q11 | Máy còn một chỗ mà nhiều project cùng chờ thì ai được | **owner chọn A** (2026-12-22) | Project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
 ref presence nằm ở origin của từng project (`p-vetmecol6r`).
@@ -182,6 +214,7 @@ ref presence nằm ở origin của từng project (`p-vetmecol6r`).
 |---|---|---|---|
 | D1 | Khi gần nghẽn, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh | 2→5 | owner chọn A (vòng 3), giữ qua vòng 4-5 |
 | D2 | Đo năng lực máy là một job của scheduler. Không đặt ở watcher (chỉ phát hiện) và không đặt trong fgosd, kể cả khi fgosd đã có | 3→5 | shaper đề xuất vòng 3, owner đồng ý vòng 5 |
+| D3 | Mức song song là của cả máy, mọi project dùng chung một bộ chỗ; `maxLeads` là trần riêng của project | 6→7 | ràng buộc của owner vòng 6; owner chọn luật chia chỗ trên nền này vòng 7 |
 
 Chuyển sang thảo luận khác: owner mô tả fgosd là tiến trình **điều khiển** event bus, gateway, watcher, scheduler; `ds-64l3h22msc`
 D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Ghi ở row `p-kseqejvrjg`; không chặn thảo luận này.
@@ -212,6 +245,9 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
 - 2026-12-22 (vòng 6) — Owner hỏi cách giữ tiến trình mới (fgosd tự giữ) tốt hơn hay tệ hơn cách cũ (OS giữ). Shaper: tệ hơn cho mục
   tiêu sống dai, khuyên giữ D17 của `ds-64l3h22msc`; quyết định thuộc thảo luận đó (`p-kseqejvrjg`). Owner: "đúng, fgos chắc chắn sẽ cài
   trên một máy và quản lý nhiều projects đó là hiển nhiên rồi." → ràng buộc ở §2, thêm Q10, Q11.
+
+- 2026-12-22 (vòng 7) — Owner: "A" cho Q11, chia đều: project chạy ít agent nhất được trước, bằng nhau thì project chờ lâu hơn. Shaper chốt
+  D3, đề xuất công thức trên Linux và phép thử.
 
 ## 6. Thiết kế đã chốt {#design}
 
