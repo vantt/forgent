@@ -4,6 +4,7 @@ title: A reboot that renumbers the root disk locks the event store and the git j
 status: proposed
 area: platform
 workType: task
+ceiling: execute
 created: 2026-12-22
 createdBy: agent:claude-ybfe@fg-server2
 ---
