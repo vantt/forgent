@@ -13,6 +13,7 @@ import path from 'node:path';
 import { checkAgentDefinition, AgentDefinitionError, findAgentYamlFiles, projectAll } from '../../scripts/project-agents.mjs';
 import { readFrontmatter } from '../../scripts/lib/yaml.mjs';
 import { writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { startContextProject } from '../helpers/start-context-project.mjs';
 
 function mkTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'project-agents-test-'));
@@ -162,12 +163,12 @@ test('an existing target without the generated stamp is refused by name and the 
 });
 
 test('the real personas project through the start-context door as their golden agent files, and a second run over its own output is accepted', () => {
-  const root = path.resolve(import.meta.dirname, '..', '..');
+  const root = startContextProject();
   const targetDir = path.join(mkTempDir(), 'out');
   try {
     const files = findAgentYamlFiles(root);
     projectAll(files, { repoRoot: root, targetDir });
-    const goldens = path.join(root, 'packages', 'agent-start-context', 'goldens', 'agent-file');
+    const goldens = path.join(import.meta.dirname, '..', '..', 'packages', 'agent-start-context', 'goldens', 'agent-file');
     for (const name of fs.readdirSync(goldens)) {
       assert.equal(fs.readFileSync(path.join(targetDir, name), 'utf8'), fs.readFileSync(path.join(goldens, name), 'utf8'), name);
     }
@@ -181,7 +182,8 @@ test('every committed .claude/agents file the generator owns equals its output, 
   const root = path.resolve(import.meta.dirname, '..', '..');
   const targetDir = path.join(mkTempDir(), 'out');
   try {
-    projectAll(findAgentYamlFiles(root), { repoRoot: root, targetDir });
+    const project = startContextProject();
+    projectAll(findAgentYamlFiles(project), { repoRoot: project, targetDir });
     const tracked = execFileSync('git', ['-C', root, 'ls-files', '--', '.claude/agents'], { encoding: 'utf8' })
       .split('\n').filter((file) => file.endsWith('.md'));
     let owned = 0;

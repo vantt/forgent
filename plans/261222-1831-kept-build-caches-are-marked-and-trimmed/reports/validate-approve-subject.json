@@ -1,0 +1,18 @@
+{
+ "kind": "plan",
+ "ref": "work:p-orrtgr5733#validateApprove",
+ "facts": {
+  "writes": [
+   "packages/distribution/rust/src/targets.rs",
+   "packages/distribution/rust/tests/targets.rs",
+   "apps/fgos/src/wiring/worktree.rs",
+   "apps/fgos/src/wiring/supervision.rs",
+   "apps/fgos/tests/supervision_verbs.rs",
+   "packages/git/contracts/mutation-census.v1.json",
+   "docs/platform/packaging-distribution/spec.md",
+   "docs/platform/supervision/spec.md",
+   "changelog.d/261222-1831-kept-build-caches-are-marked-and-trimmed.md",
+   "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/**"
+  ]
+ }
+}
