@@ -20,3 +20,5 @@ The three checks are green on trunk and fgos release run answers released.
 # Notes
 
 No release is started until this row is handled (help event c5a853b1529e12ee).
+
+Evidence of 2026-12-23: release ticket c-3218477-1797960657106 on fg-server2 answered `released` at 9b97e7c38b, so this row no longer blocks a release. The door-row and mutation-census checks passed in that run. The addon-builder check does not appear in its log, and test/distribution/native-addon.test.mjs was deferred to the full run, so that check is not yet proven green.

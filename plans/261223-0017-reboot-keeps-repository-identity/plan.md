@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A reboot that renumbers block devices no longer locks the event store and the git journal"
-status: ready
+status: running
 priority: P0
 blockedBy: []
 footprint:
@@ -22,7 +22,9 @@ footprint:
 source:
   - p-nbczrxpzlt
 created: 2026-12-23
-base: 933236f649775ba00ca20a51aeab5559cc0a099a
+lead: head:lead-forgent-261223-0017-reboot-7e845
+host: fg-server2-jdp2bv
+base: 4f24b1115763488688c34d077bf426068898c373
 ---
 
 # A reboot that renumbers block devices no longer locks the event store and the git journal
@@ -110,7 +112,7 @@ The other uses found (`restore.rs`, `driver.rs`, `inspect.rs`, `mailbox`, `run-s
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | draft |
+| 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | parked |
 | 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | draft |
 | 3 | [The event store uses the same identity](phase-03-event-store-identity.md) | 1 | packages/event-store/rust/**, docs/platform/event-store/spec.md | 2 | draft |
 | 4 | [Doctor reports and repairs an identity mismatch](phase-04-doctor-identity-row.md) | 1, 2, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, test/setup/doctor-registry.test.mjs, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |

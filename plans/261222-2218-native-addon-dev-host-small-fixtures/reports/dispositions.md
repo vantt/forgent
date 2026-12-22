@@ -32,3 +32,33 @@ Every accepted finding is fixed and every rejection holds. It raised three point
 | Step 6 drops the call without `INIT_CWD` in the `relative` layout, the only proof that a relative target resolves against the checkout | accepted | Step 6 keeps that call in `default` and `relative`. The code review of the phase rechecks it on the diff. |
 | The rejection about `fixture()` named the wrong mechanism | accepted | `plan.md` and the row above now name the reuse door. |
 | The `settledEntries` comment will not describe the stub | accepted | Added to step 5. |
+
+## implement-item (`unit-run-1797959222227-e473afcd`, commit `3d8f85af6b`)
+
+The unit settled `execution-failure`: producer round 2 changed no file and was stopped at its 35-minute seat limit while it
+repeated the verification under heavy IO. Round 1's change is the commit. The run is not used as acceptance.
+
+| Finding | Disposition | Reason or change |
+|---|---|---|
+| The worker committed against "do not commit" (reviewer) | rejected | The producer's `evidence.json` shows the same HEAD before and after its run, with the two files dirty; the commit is dated 8 seconds after that run settled. The runner commits a passing round, as the run door says. |
+| `test/rust-host/help-routes.test.mjs` did not pass (reviewer, red team) | accepted | Round 1 had no release binary. Round 2 built it and the file still exited 1, with no cause recorded. The next run must find the cause. |
+| The raw logs of the three concurrent rounds cannot be read (reviewer, red team) | accepted | The rounds are run again with the logs kept in the run's outbox. |
+
+## Code review of `3d8f85af6b` (read-only reviewer, 2026-12-23)
+
+No blocking finding on Linux; steps 1 to 7 are met and no assertion became vacuous. The reviewer ran no test.
+
+| Finding | Disposition | Reason or change |
+|---|---|---|
+| M1: with a `sh` stub only the `FGOS_HOST_BIN` variable marks a live run directory as in use, and macOS may hide it for a system binary, so the concurrent case may prune a live run there | accepted | The mechanism is confirmed in `processesInside` and `releaseRunDir`; the macOS behaviour is untested. Fix: the stub changes to its own directory before it reads stdin. |
+| M2: the commit message does not name the owner of the exit code and stderr behaviour for the narrowed titles | accepted | The behaviour is still asserted in the `default` case; the next commit's message names it. |
+| M3: the `settledEntries` comment credits a releasing child with the clean-up the launcher does | accepted | Corrected with M1. |
+
+## Verification of steps 1 to 7 (`unit-run-1797962841386-894d264b`, tree `5ba5c880ba`)
+
+The unit settled `verdict-inconclusive`. The lead read the raw logs in its outbox; they, not the worker's claim, are the
+evidence: three concurrent rounds with 12 of 12 and 9 of 9 passing (native 11 to 25 s and at most 796352 blocks; dev host 47 to
+57 s and at most 3130680 blocks; IO pressure `some avg10` 35 to 46 %), `architecture.test.mjs` 82 of 82,
+`help-routes.test.mjs` 8 of 8 once the release binaries exist, affected tests 191 of 191. The cause of the earlier
+`help-routes` exit 1 in round 2 was not recorded, and the failure did not come back. Step 8 changes the tree, so the dev host file and the affected
+tests run again after it.
