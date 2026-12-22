@@ -1,6 +1,6 @@
 # Phase 1: Execute fast-lane row p-pabnpvvakr
 
-Parked 2026-12-22 on q-ldsbvej2cn: the owner approves the case frame and the validateApprove grant, because `fgos workflow propose` answers host-output-unreadable through the lead socket (rows p-huxlfxjbmv, p-xwdn7jbma3). No code is written. The slice brief is `slices.json`; worktree /home/vantt/projects/forgent-worktrees/261222-1141-fast-p-pabnpvvakr-p01, branch fast-p-pabnpvvakr/p01.
+Landed 2026-12-22 as `f1377ffb2c`; evidence and deviations: `reports/lead-261222-1418-stale-pending-row-closing.md`. The owner approved the case frame and the validateApprove grant in q-ldsbvej2cn.
 
 ## Inputs
 
