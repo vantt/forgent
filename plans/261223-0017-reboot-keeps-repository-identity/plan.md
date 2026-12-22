@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A reboot that renumbers block devices no longer locks the event store and the git journal"
-status: ready
+status: running
 priority: P0
 blockedBy: []
 footprint:
@@ -22,7 +22,9 @@ footprint:
 source:
   - p-nbczrxpzlt
 created: 2026-12-23
-base: 933236f649775ba00ca20a51aeab5559cc0a099a
+lead: head:lead-forgent-261223-0017-reboot-7e845
+host: fg-server2-jdp2bv
+base: 4f24b1115763488688c34d077bf426068898c373
 ---
 
 # A reboot that renumbers block devices no longer locks the event store and the git journal
