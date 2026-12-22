@@ -837,6 +837,19 @@ fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
                 added.join(", ")
             ));
         }
+        for wide in proposal["expansions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["wide"] == Value::Bool(true))
+        {
+            notes.push(format!(
+                "Mảnh {} đổi code mà {} file test gọi tới: quá {} file nên em không ghi chúng vào phạm vi; các test đó được chạy, không được sửa.",
+                str_of(wide, "slice").unwrap_or_default(),
+                n(wide, "count"),
+                validate::TEST_ADD_MAX
+            ));
+        }
         if let Some(from) = proposal["inherit"].get("fromCase").and_then(Value::as_str) {
             notes.push(format!("Case này nối tiếp {from} (cùng kế hoạch, cùng commit gốc): bỏ lượt khoá quyết định và validate, vì case đó đã làm."));
         }

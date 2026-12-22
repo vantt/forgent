@@ -30,7 +30,11 @@ A slice's kind, capability, pattern and rigor come from its write paths
 (`domains/coding/slice-kinds.yaml`): the highest rigor among its paths wins. A
 contract, locked law, Rust crate, lock file, identity or write door is never below
 `high`. `propose` also adds, visibly, the test files that exercise the code a slice
-changes (`expansions`); do not add them by hand.
+changes (`expansions`); do not add them by hand. Each expansion is `{slice, add,
+coveredElsewhere, terms}`. When there are more than 30 tests to add, it is instead
+`{slice, wide: true, count, trees: [{path, count}], terms}`: none of them joins the
+write scope, the overlap check or the commands. Those tests are run, not written; a
+slice that must change one names it in `writes`.
 
 ## A request with no plan
 
@@ -75,7 +79,7 @@ everything is the owner's own decision, not a proposal.
 | `unresolved-scope`, `write-path-invalid`, `slice-write-invalid`, `write-path-forbidden`, `write-path-missing`, `write-scope-empty` | A write path cannot be judged or is not allowed (outside the repository, a symlink, `.git`, `node_modules`, run state, the whole repository, a new file whose directory is absent, a glob naming nothing). Name real files or directories. |
 | `plan-contract-broken` | The plan named by `--plan` fails the plan check of the pack that covers it (for a coding plan, `fgos coding plan check`), or that check could not judge it. The detail names each broken rule as the check reported it: fix the plan, check it again, then propose again. A plan no shipped pack covers is not checked. |
 | `write-overlap` | Two slices write the same path, including a test added to both. Merge them or make their paths disjoint. |
-| `test-scan-too-wide` | The slice changes code worth more than 40 search terms (many files), so its tests cannot be searched. Split it. A slice whose code has many tests is not refused: every test found becomes its verify scope through `expansions`. |
+| `test-scan-too-wide` | The slice changes code worth more than 40 search terms (many files), so its tests cannot be searched. Split it. A slice whose code has many tests is not refused: past 30, `expansions` reports them as a `wide` count and its trees. |
 | `capability-tool-unserved` | A slice names a tool ability (a capability a `kind: tool` executor lists in `for`) whose tool is not present. Install the tool, or pick another capability from `../../_shared/capability-catalog.md`. |
 | `rigor-below-floor`, `slice-rigor-below-table`, `slice-raise-invalid`, `slice-raise-needs-reason` | A rigor may only be raised, with a reason, to a value of `low`, `standard`, `high`, `critical`. |
 | `gate-command-missing` | Declare `capabilities.code:implement.verify` in the runner config; the final gate runs only that command. |

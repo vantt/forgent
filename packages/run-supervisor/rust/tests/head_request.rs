@@ -3681,6 +3681,18 @@ fn a_forwarded_verb_that_fails_with_several_lines_answers_its_error_line() {
 }
 
 #[test]
+fn a_forwarded_output_longer_than_the_relay_reads_is_refused_reply_too_large_with_its_size() {
+    // One whole JSON document of 300,012 bytes: cut where the relay stops reading, it would not parse.
+    let body =
+        r#"cat > /dev/null; printf '{"data":"'; head -c 300000 /dev/zero | tr '\0' a; echo '"}'"#;
+    let served = serve("long-output", body, Ok(true), &[], Duration::from_secs(5));
+    let reply = ask_argv(&served.socket, &["session", "read", "s1"]);
+    assert_eq!(reply["code"], "reply-too-large", "{reply}");
+    let detail = reply["detail"].as_str().unwrap();
+    assert!(detail.contains("300012"), "{detail}");
+}
+
+#[test]
 fn a_forwarded_refusal_longer_than_the_bound_is_cut_to_1024_characters_without_dots() {
     let body = r#"cat > /dev/null; echo 'fgos: commit refused: plan contract:' >&2; i=0; while [ $i -lt 60 ]; do echo "ERROR plan.md: footprint overlap line $i padding padding padding" >&2; i=$((i+1)); done; exit 1"#;
     let served = serve("long-refusal", body, Ok(true), &[], Duration::from_secs(5));

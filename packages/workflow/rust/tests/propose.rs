@@ -495,25 +495,50 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
 }
 
 #[test]
-fn a_slice_whose_code_has_more_than_thirty_tests_proposes_and_gives_them_all_as_its_verify_scope() {
+fn a_scan_of_more_than_thirty_tests_is_a_count_and_its_trees_and_joins_no_write_scope() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     put(root, "src/wide/hub.mjs", "");
-    for n in 0..35 {
+    for n in 0..30 {
         put(
             root,
             &format!("src/wide/hub-{n:02}.test.mjs"),
             "import './hub.mjs';\n",
         );
     }
-    let repo = FsRepo::new(root);
     let served = |_: &str| false;
-    let verdict =
-        validate_proposal(&[writing("w", &["src/wide/hub.mjs"])], None, &repo, &served).unwrap();
-    assert!(verdict["refusals"].as_array().unwrap().is_empty());
+    let narrow = validate_proposal(
+        &[writing("w", &["src/wide/hub.mjs"])],
+        None,
+        &FsRepo::new(root),
+        &served,
+    )
+    .unwrap();
+    assert_eq!(narrow["expansions"][0]["add"].as_array().unwrap().len(), 30);
+    assert!(narrow["expansions"][0].get("wide").is_none(), "{narrow}");
+
+    put(
+        root,
+        "crates/x/tests/deep/hub.test.mjs",
+        "import '../../../../src/wide/hub.mjs';\n",
+    );
+    // The second slice writes a new test beside the first one's: a wide scan adds nothing, so only declared writes
+    // can meet.
+    let slices = [
+        writing("w", &["src/wide/hub.mjs"]),
+        writing("o", &["src/wide/new.test.mjs"]),
+    ];
+    let wide = validate_proposal(&slices, None, &FsRepo::new(root), &served).unwrap();
+    assert!(wide["refusals"].as_array().unwrap().is_empty(), "{wide}");
     assert_eq!(
-        verdict["expansions"][0]["add"].as_array().unwrap().len(),
-        35
+        wide["expansions"],
+        json!([{
+            "slice": "w",
+            "wide": true,
+            "count": 31,
+            "trees": [{ "path": "crates/x/tests", "count": 1 }, { "path": "src/wide", "count": 30 }],
+            "terms": ["src/wide/hub.mjs"],
+        }])
     );
 }
 
