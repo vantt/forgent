@@ -351,7 +351,7 @@
     "head-restart-required": "answered by the host to the retired route name `internal head-request`, which a head started on an older release still calls: the detail names the head's release and the active one; the head must be restarted (session rotate), never served",
     "verb-failed": "the route child failed; detail is the entry's own code (for example head-key-used, bad-persona, start-refused) or the exit",
     "verb-timeout": "the verb ran longer than verbTimeoutMs",
-    "reply-too-large": "the verb answered, but its data does not fit one reply frame (maxReplyBytes); the detail names the size. A route child that sees a host answer over its own bound refuses with this code too"
+    "reply-too-large": "the verb answered, but its data does not fit one reply frame (maxReplyBytes), or it printed more than the relay reads, so its output was not parsed; the detail names the size. A route child that sees a host answer over its own bound refuses with this code too"
   },
   "envelope": {
     "refusal": "envelope-invalid (the supervisor refuses the attempt before the pane is launched)",

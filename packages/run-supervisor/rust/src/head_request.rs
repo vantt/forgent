@@ -2314,13 +2314,33 @@ fn forward_exec(
             }
         }
     };
-    let text = |bytes: &[u8]| {
-        String::from_utf8_lossy(&bytes[..bytes.len().min(4 * STDOUT_LIMIT as usize)]).into_owned()
+    // A cut answer is never parsed: cut JSON reads as no answer at all. An output longer than the relay reads is
+    // refused whatever the exit; a failed verb that names its refusal on stderr keeps that code.
+    let bound = 4 * STDOUT_LIMIT as usize;
+    let size = output.stdout.len();
+    let too_long = size > bound;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    let stderr = text(&output.stderr);
+    let named = !output.status.success()
+        && fgos_session_host::forwarder::read_refusal(&stderr)
+            .is_some_and(|refusal| refusal.bracketed.is_some());
+    if too_long && !named {
+        return Outcome::RouteRefused {
+            code: "reply-too-large".into(),
+            message: Some(format!(
+                "the host verb printed {size} bytes, over the {bound} the relay reads"
+            )),
+        };
+    }
+    let stdout = if too_long {
+        String::new()
+    } else {
+        text(&output.stdout)
     };
     match fgos_session_host::forwarder::read_answer(
         output.status.success(),
-        &text(&output.stdout),
-        &text(&output.stderr),
+        &stdout,
+        &stderr,
         output.status.code(),
     ) {
         Ok(data) => Outcome::Done(data),
