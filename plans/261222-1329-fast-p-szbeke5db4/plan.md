@@ -2,14 +2,22 @@
 contract: plan-v1
 title: "fgos git layer times out (git-timeout) on land sync and worktree create while plain git is fast"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 2a8f016e9f7ebcb7752c90b89fc5d25546f1efde
+base: 7d6ad803f0f5f1bde620203d9b8ce00d9d73563a
+lead: head:lead-forgent-261222-1329-fast-p-0157c
 host: fg-server-sqs7es
 source:
   - p-szbeke5db4
 footprint:
   - plans/261222-1329-fast-p-szbeke5db4/**
+  - packages/land/rust/src/land.rs
+  - packages/land/rust/tests/land.rs
+  - apps/fgos/src/wiring/worktree.rs
+  - packages/execution/checkout/tests/checkout.rs
+  - packages/execution/checkout/src/work_create.rs
+  - changelog.d/261222-1340-git-timeout-says-what-changed.md
+  - packages/git/contracts/mutation-census.v1.json
 created: 2026-12-22
 ---
 
@@ -39,7 +47,7 @@ fgos land and fgos worktree create answer git-timeout repeatedly (9 friction rec
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-szbeke5db4](phase-01-fast-lane.md) | - | `plans/261222-1329-fast-p-szbeke5db4/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-szbeke5db4](phase-01-fast-lane.md) | - | `plans/261222-1329-fast-p-szbeke5db4/**`, `packages/land/rust/src/land.rs`, `packages/land/rust/tests/land.rs`, `apps/fgos/src/wiring/worktree.rs`, `packages/execution/checkout/tests/checkout.rs`, `packages/execution/checkout/src/work_create.rs`, `changelog.d/261222-1340-git-timeout-says-what-changed.md`, `packages/git/contracts/mutation-census.v1.json` | 1 | ready |
 
 ## Unattended run
 
