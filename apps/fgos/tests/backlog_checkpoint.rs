@@ -2530,6 +2530,82 @@ mod verb {
         );
     }
 
+    // The archive proofs move rows this checkpoint renders; none starts from a row already archived on the trunk while
+    // this machine still holds it pending at its open path, which the real index refused as one id used twice. A stale
+    // file names its row in its frontmatter or, when it is prose only, in its file name.
+    #[test]
+    fn a_pending_row_the_checkout_already_archived_is_dropped_and_cleared() {
+        run_in_child(
+            "verb::a_pending_row_the_checkout_already_archived_is_dropped_and_cleared",
+            || {
+                let scene = RepoScene::new("stale-pending");
+                let rows = [("p-aaaaaaaaaa", "Closed"), ("p-cccccccccc", "Prose")];
+                let archived = rows.map(|(id, _)| format!("plans/backlog-archive/{id}-closed.md"));
+                let stale = rows.map(|(id, _)| format!("plans/backlog/{id}-closed.md"));
+                for ((id, title), path) in rows.iter().zip(&archived) {
+                    fs::write(
+                        scene.project.join(path),
+                        item_text(id, title).replace("status: proposed", "status: done"),
+                    )
+                    .unwrap();
+                    git(&scene.project, &["add", path]);
+                }
+                git(&scene.project, &["commit", "-qm", "archived rows"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                let fresh = scene.add_row("p-bcdefghijk", "Fresh row", "fresh-row");
+                let record = |path: &str, bytes: Vec<u8>| {
+                    PendingFileStore::under(&scene.project)
+                        .record(&PendingFile {
+                            path: path.into(),
+                            bytes,
+                        })
+                        .unwrap();
+                };
+                let left = || {
+                    let left = PendingFileStore::under(&scene.project).list().unwrap();
+                    left.into_iter().map(|f| f.path).collect::<Vec<String>>()
+                };
+                let tree = |sha: &str| {
+                    git(
+                        &scene.project,
+                        &["ls-tree", "-r", "--name-only", sha, "plans"],
+                    )
+                };
+                let full_row = item_text("p-aaaaaaaaaa", "Closed").into_bytes();
+                record(&stale[0], full_row.clone());
+                record(&stale[1], b"# Why\n\nstale raw bytes\n".to_vec());
+
+                let out = scene.checkpoint().expect("the checkpoint lands");
+                let files = tree(&out.main_sha);
+                assert!(files.lines().any(|l| l == fresh), "{files}");
+                let index = git(
+                    &scene.project,
+                    &["show", &format!("{}:plans/backlog.md", out.main_sha)],
+                );
+                assert!(index.contains("p-bcdefghijk"), "{index}");
+                for (archived, stale) in archived.iter().zip(&stale) {
+                    assert!(files.lines().any(|l| l == archived), "{files}");
+                    assert!(!files.lines().any(|l| l == stale), "{files}");
+                    assert!(!scene.project.join(stale).exists());
+                    let link = archived.trim_start_matches("plans/");
+                    assert!(index.contains(&format!("({link})")), "{index}");
+                    let name = link.trim_start_matches("backlog-archive/");
+                    assert_eq!(index.matches(name).count(), 1, "{index}");
+                }
+                assert!(left().is_empty(), "{:?}", left());
+
+                // Only a stale file is pending now: nothing is left to publish.
+                record(&stale[0], full_row);
+                let again = scene.checkpoint().expect("the second checkpoint succeeds");
+                let files = tree(&again.main_sha);
+                assert!(!files.lines().any(|l| l == stale[0]), "{files}");
+                assert!(!scene.project.join(&stale[0]).exists());
+                assert!(left().is_empty(), "{:?}", left());
+                assert_eq!(again.main_sha, out.main_sha, "{again:?}");
+            },
+        );
+    }
+
     #[test]
     fn a_plan_citing_an_archived_item_turns_done_without_refusal_for_store_known_and_unknown() {
         run_in_child(
