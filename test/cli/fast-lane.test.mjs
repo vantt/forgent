@@ -12,7 +12,7 @@ import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { seedFileLocalBwrapRegistry } from '../runner/confinement-registry-fixture.helper.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
 import { activateGitFixture } from '../helpers/git-fixture.mjs';
-import { capabilityServedBy, tasteServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
+import { capabilityServedBy, projectConfigPath, tasteServedBy, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
 import { windowsGap } from './helpers/windows-gaps.mjs';
 
@@ -54,7 +54,7 @@ function project() {
   git(tmp, 'config', 'user.name', 'CLI Test');
   git(tmp, 'config', 'user.email', 'cli@test.local');
   activateGitFixture(tmp);
-  fs.writeFileSync(path.join(tmp, '.gitignore'), '.fgos/*\n!.fgos/config.yaml\n');
+  fs.writeFileSync(path.join(tmp, '.gitignore'), '.fgos/*\n');
   fs.writeFileSync(path.join(tmp, 'echo-worker.mjs'), WORKER);
   fs.writeFileSync(path.join(tmp, 'check.mjs'), CHECK);
   fs.mkdirSync(path.join(tmp, '.fgos'), { recursive: true });
@@ -85,6 +85,8 @@ function project() {
     },
   });
   git(tmp, 'add', '-A');
+  // The project's config is the one `.fgos` file a checkout of it must carry.
+  git(tmp, 'add', '-f', projectConfigPath(tmp));
   git(tmp, 'commit', '-qm', 'seed');
   git(tmp, 'remote', 'add', 'origin', remote);
   git(tmp, 'push', '-q', '-u', 'origin', 'main');

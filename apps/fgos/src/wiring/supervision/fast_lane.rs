@@ -7,6 +7,7 @@
 use super::{refused, trunk_tip, DoorRecord, HostAdmission, HostPortfolio, LandCommand};
 use fgos_git::{DiffEntry, DiffScope, DiffSides, GitDriver, Inspect, Oid, RepoHandle};
 use fgos_host_runtime::{CategorisedRefusal, VerbAnswer};
+use fgos_process::spawn::{run_bounded_command_with_grace, Outcome};
 use fgos_supervision::fast_lane::{self, Chain, CheckLine, Record, RunAnswer, Stop};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_supervision::portfolio::vocabulary;
@@ -14,7 +15,7 @@ use fgos_supervision::wake;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// The statuses of a backlog row the fast lane takes: open, not started.
@@ -320,7 +321,8 @@ struct Ran {
     output: String,
 }
 
-/// Runs `argv` with no shell in `dir`, its output into `log`, stopped with its process group at `deadline`.
+/// Runs `argv` with no shell in `dir`, stopped with its process group at `deadline`; its output goes into `log`,
+/// stderr first so that a `--json` answer on stdout stays last.
 fn run_child(
     argv: &[String],
     dir: &Path,
@@ -328,53 +330,31 @@ fn run_child(
     log: &Path,
     deadline: Instant,
 ) -> Result<Ran, String> {
-    let file = std::fs::File::create(log).map_err(|e| format!("{}: {e}", log.display()))?;
-    let errors = file.try_clone().map_err(|e| e.to_string())?;
     let (program, args) = argv.split_first().ok_or("an empty command")?;
     let mut command = Command::new(program);
     command
         .args(args)
         .current_dir(dir)
-        .envs(env.iter().copied())
-        .stdin(Stdio::null())
-        .stdout(file)
-        .stderr(errors);
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command.spawn().map_err(|e| format!("{program}: {e}"))?;
-    let exit = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status.code();
-        }
-        if Instant::now() >= deadline {
-            // A polite signal first: a run's controller cancels the attempts it started.
-            signal_group(&mut child, false);
-            std::thread::sleep(Duration::from_secs(10));
-            signal_group(&mut child, true);
-            let _ = child.wait();
-            break None;
-        }
-        std::thread::sleep(Duration::from_millis(100));
+        .envs(env.iter().copied());
+    // The grace is for a run's controller, which cancels the attempts it started.
+    let ran = run_bounded_command_with_grace(
+        command,
+        None,
+        deadline.saturating_duration_since(Instant::now()),
+        Duration::from_secs(10),
+        |_| (),
+    )
+    .map_err(|e| format!("{program}: {e}"))?;
+    let (exit, mut bytes, stdout) = match ran {
+        Outcome::Exited(out) => (out.status.code(), out.stderr, out.stdout),
+        Outcome::TimedOut { stdout, stderr } => (None, stderr, stdout),
     };
-    let bytes = std::fs::read(log).map_err(|e| format!("{}: {e}", log.display()))?;
+    bytes.extend(stdout);
+    std::fs::write(log, &bytes).map_err(|e| format!("{}: {e}", log.display()))?;
     Ok(Ran {
         exit,
         output: String::from_utf8_lossy(&bytes).into_owned(),
     })
-}
-
-#[cfg(unix)]
-fn signal_group(child: &mut std::process::Child, kill: bool) {
-    let signal = if kill { libc::SIGKILL } else { libc::SIGTERM };
-    // SAFETY: a signal to the process group this child leads.
-    unsafe {
-        libc::kill(-(child.id() as libc::pid_t), signal);
-    }
-}
-
-#[cfg(not(unix))]
-fn signal_group(child: &mut std::process::Child, _kill: bool) {
-    let _ = child.kill();
 }
 
 /// The data of the last `fgos.v1` answer in a `--json` call's output.

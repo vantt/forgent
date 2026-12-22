@@ -76,6 +76,15 @@ struct Group {
 }
 
 impl Group {
+    /// Asks every process of the group to end.
+    fn ask(&self) {
+        #[cfg(unix)]
+        // SAFETY: the child is not reaped yet, so its pid still names its own group and no other.
+        unsafe {
+            libc::killpg(self.pid, libc::SIGTERM);
+        }
+    }
+
     /// Ends every process of the group.
     fn kill(&self) {
         #[cfg(unix)]
@@ -158,9 +167,21 @@ where
 /// already running and a panic would leave it unreaped), and a command whose own `pre_exec` leaves the group
 /// (`setsid`) takes the child out of what the group kill reaches.
 pub fn run_bounded_command<G>(
+    command: Command,
+    input: Option<&[u8]>,
+    timeout: Duration,
+    on_spawn: impl FnOnce(u32) -> G,
+) -> io::Result<Outcome> {
+    run_bounded_command_with_grace(command, input, timeout, Duration::ZERO, on_spawn)
+}
+
+/// [`run_bounded_command`] that asks before it kills: a child out of time gets `SIGTERM` for its whole group and up
+/// to `grace` to end by itself, so it can cancel the work it started. Windows has no such request and ends at once.
+pub fn run_bounded_command_with_grace<G>(
     mut command: Command,
     input: Option<&[u8]>,
     timeout: Duration,
+    grace: Duration,
     on_spawn: impl FnOnce(u32) -> G,
 ) -> io::Result<Outcome> {
     command
@@ -225,6 +246,13 @@ pub fn run_bounded_command<G>(
             }
         }
     };
+    if timed_out && !grace.is_zero() {
+        group.ask();
+        let until = Instant::now() + grace;
+        while Instant::now() < until && matches!(exit_observed(&mut child), Ok(false)) {
+            thread::sleep(POLL);
+        }
+    }
     // The child has ended or is out of time; its descendants must not outlive the call either.
     group.kill();
     // The hook's guard goes before the child is reaped: until then its pid cannot be reused.
@@ -589,6 +617,24 @@ mod tests {
         let outcome = sh("echo before; sleep 30", &[], Duration::from_millis(300)).unwrap();
         assert!(matches!(outcome, Outcome::TimedOut { .. }));
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_child_given_grace_is_asked_to_end_before_it_is_killed() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "trap 'echo asked; exit 0' TERM; sleep 30 & wait"]);
+        let outcome = run_bounded_command_with_grace(
+            command,
+            None,
+            Duration::from_millis(500),
+            Duration::from_secs(5),
+            |_| (),
+        )
+        .unwrap();
+        let Outcome::TimedOut { stdout, .. } = outcome else {
+            panic!("the child ran out of time")
+        };
+        assert_eq!(stdout, b"asked\n");
     }
 
     #[test]

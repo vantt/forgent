@@ -29,7 +29,7 @@
         { "prefix": "questions cancel", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "deny", "policy": "node" },
         { "prefix": "land --catch-up", "decision": "deny" },
-        { "prefix": "supervisor fast-lane", "decision": "deny" },
+        { "prefix": "supervisor fast-lane", "decision": "deny", "policy": "node" },
         { "prefix": "backlog add", "decision": "allow" },
         { "prefix": "backlog set", "decision": "allow" },
         { "prefix": "backlog link", "decision": "allow" },
