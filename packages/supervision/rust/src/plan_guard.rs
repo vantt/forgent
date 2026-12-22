@@ -13,6 +13,9 @@
 //!   commit (trunk status `ready`) may write it.
 //! - `marker` (every land): a plan whose trunk frontmatter carries its model's `contract:` id keeps it
 //!   (`plan-contract-marker-removed`). A covered file with no id or another id is still held to the other rules.
+//! - `lane` (every land): a plan file the trunk has keeps its `lane` line, whatever its status: not added, not
+//!   dropped, not changed (`lane-change-refused`). A fast plan's lane carries its approved case frame, so a head must
+//!   not lift its own ceiling; a file the trunk lacks (the fast-lane door's first land) is free.
 //! - `claim` (a branch land): the plan's claim lines (`lead`, `planner`, `host`, `base`) are the work-item record's,
 //!   written only through its claim path and its render, so a branch keeps them as the trunk has them, and a plan
 //!   file the branch adds carries none (`claim-not-held`).
@@ -32,6 +35,8 @@ pub struct PlanRules {
     pub marker: bool,
     /// The plan's claim lines stay as the trunk has them.
     pub claim: bool,
+    /// A plan the trunk has keeps its `lane`.
+    pub lane: bool,
 }
 
 /// One declared plan model: the files that are plans (`files`, a repository-relative path glob) and the `contract:` id
@@ -101,6 +106,15 @@ pub fn plan_file_change(
     let (Some(trunk), Some(new)) = (trunk, new) else {
         return Ok(());
     };
+    if rules.lane {
+        let lane = |bytes: &[u8]| string_key_in(file, bytes, "lane");
+        if lane(new) != lane(trunk) {
+            return Err(refuse(
+                "lane-change-refused",
+                format!("{file} changes the lane of its plan"),
+            ));
+        }
+    }
     if rules.host && status_in(file, trunk).as_deref() == Some("running") {
         let host = |bytes: &[u8]| string_key_in(file, bytes, "host");
         if host(new) != host(trunk) {

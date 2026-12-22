@@ -2287,6 +2287,23 @@ lead: lead:S6A\n\
     git(&project, &["push", "-q", "origin", "main"]);
     let closed = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
     assert_eq!(closed["footprint"], footprint["footprint"], "{closed}");
+
+    // A normal plan answers no frame ceiling; a fast one answers the lane's, under the key the head relay reads.
+    assert!(footprint.get("frameCeiling").is_none(), "{footprint}");
+    fs::write(
+        &plan_path,
+        content.replace("status: running", "status: running\nlane: fast"),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "plan fast"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let fast = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        fast["frameCeiling"],
+        serde_json::json!({ "dispatches": 12, "mutatingDispatches": 3 }),
+        "{fast}"
+    );
 }
 
 #[test]

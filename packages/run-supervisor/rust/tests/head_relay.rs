@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+    relay, Caller, CallerPlan, Ceilings, FrameCeiling, PlanFileLand, Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_ticket;
 use serde_json::{json, Value};
@@ -31,6 +31,12 @@ impl RelayPorts for Fake {
         match &self.fixture["plan"] {
             Value::Null => Err(Refusal::new("plan-not-found", "no plan")),
             plan => Ok(CallerPlan {
+                frame_ceiling: plan["frameCeiling"]
+                    .as_object()
+                    .map(|c| FrameCeiling {
+                        dispatches: c["dispatches"].as_u64().unwrap(),
+                        mutating_dispatches: c["mutatingDispatches"].as_u64().unwrap(),
+                    }),
                 dir: plan["dir"].as_str().unwrap().into(),
                 footprint: serde_json::from_value(plan["footprint"].clone()).unwrap(),
             }),
@@ -254,6 +260,7 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
         "plan-contract-marker-removed",
         "lead-run-outside-case",
         "worktree-not-own",
+        "frame-over-fast-lane",
     ] {
         assert!(codes.contains(code), "no vector produces {code}");
     }

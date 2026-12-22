@@ -22,7 +22,7 @@ use std::time::Duration;
 use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
 use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+    relay, Caller, CallerPlan, Ceilings, FrameCeiling, PlanFileLand, Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
@@ -118,6 +118,18 @@ impl HostPorts<'_> {
     }
 }
 
+/// The `frameCeiling` of a `supervisor footprint` answer: absent for a plan with none, `None` when it is there but
+/// cannot be read.
+pub(super) fn frame_ceiling(value: &serde_json::Value) -> Option<Option<FrameCeiling>> {
+    if value.is_null() {
+        return Some(None);
+    }
+    Some(Some(FrameCeiling {
+        dispatches: value["dispatches"].as_u64()?,
+        mutating_dispatches: value["mutatingDispatches"].as_u64()?,
+    }))
+}
+
 impl RelayPorts for HostPorts<'_> {
     fn plan_of_caller(&self) -> Result<CallerPlan, Refusal> {
         let dir = plan_of_head(self.root(), &self.envelope.persona, &self.envelope.name)?;
@@ -136,7 +148,16 @@ impl RelayPorts for HostPorts<'_> {
                 .collect()
         });
         match footprint {
-            Some(footprint) => Ok(CallerPlan { dir, footprint }),
+            Some(footprint) => Ok(CallerPlan {
+                frame_ceiling: frame_ceiling(&answer["frameCeiling"]).ok_or_else(|| {
+                    refusal(
+                        "host-output-unreadable",
+                        format!("the host answered an unreadable frame ceiling for plan {dir}"),
+                    )
+                })?,
+                dir,
+                footprint,
+            }),
             None => Err(refusal(
                 "host-output-unreadable",
                 format!("the host answered no footprint for plan {dir}"),
@@ -324,6 +345,7 @@ pub(super) fn plan_file_change_at(
                 host: true,
                 marker: true,
                 claim: false,
+                lane: true,
             };
             for file in changed_plan_files(driver, repo, models, paths)? {
                 let new = match std::fs::read(main.join(&file)) {
@@ -343,6 +365,7 @@ pub(super) fn plan_file_change_at(
             // claim since the branch was cut.
             let claim = PlanRules {
                 claim: true,
+                lane: true,
                 ..PlanRules::default()
             };
             let head = tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {

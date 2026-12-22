@@ -113,6 +113,9 @@ work-item record (the backlog row of that id) before `ask`, `grant --subject` an
 (`work-item-unknown`); the row's facts are the gate's Work facts, and a row carries no size or footprint, so a
 context or plan gate on it asks a person.
 
+A fast-lane plan (`lane: fast`) takes no `validateApprove` grant: its admission approved the case frame
+([supervision spec](../supervision/spec.md), Fast lane; owner answer q-wwwuhluzns, option A). `check` itself is unchanged.
+
 **Node budget: none.** No Node module calls `fgos gate`; the Node adapter `src/native/human-gate-door.mjs` (deleted in 4b667b497c) went with
 `approve` and `sync-root` (harden-next-round phase 5f).
 

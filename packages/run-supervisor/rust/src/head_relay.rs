@@ -53,6 +53,15 @@ pub struct Caller<'a> {
 pub struct CallerPlan {
     pub dir: String,
     pub footprint: Vec<String>,
+    /// The most a case of this plan may be opened with; `None` for a plan with no approved frame (a normal plan).
+    pub frame_ceiling: Option<FrameCeiling>,
+}
+
+/// The two frame counts a `lane: fast` plan's admission approved, as `supervisor footprint` answers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameCeiling {
+    pub dispatches: u64,
+    pub mutating_dispatches: u64,
 }
 
 /// The ceilings of a secretary or supervisor run (`secretary.run.*`).
@@ -759,7 +768,7 @@ fn own_plan_worktree<'a>(
     args: &'a Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
-) -> Result<&'a str, Refusal> {
+) -> Result<(&'a str, CallerPlan), Refusal> {
     if caller.persona != "lead" {
         return Err(Refusal::new(
             "role-mismatch",
@@ -788,7 +797,7 @@ fn own_plan_worktree<'a>(
             ),
         ));
     }
-    Ok(worktree)
+    Ok((worktree, plan))
 }
 
 /// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <w>`: opens a conductor case in the
@@ -806,8 +815,11 @@ fn workflow_start(
         }
         no_dash(key, args.get(key))?;
     }
-    let worktree = own_plan_worktree(args, caller, ports)?;
+    let (worktree, plan) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    if let Some(ceiling) = plan.frame_ceiling {
+        within_ceiling(&text("frame"), ceiling)?;
+    }
     let mut argv: Vec<String> = vec![
         "workflow".into(),
         "start".into(),
@@ -822,6 +834,51 @@ fn workflow_start(
     }
     argv.extend(["--worktree".into(), worktree.into(), "--json".into()]);
     ports.host_call(&argv, None)
+}
+
+/// The frame of a fast-lane case, read strictly: each of the two counts exactly once, a plain integer not above the
+/// ceiling. The workflow parser trims its keys and lets the last duplicate win, so a text with any other character, a
+/// repeated key or a form this cannot read is refused with the same code as a count over the ceiling.
+fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
+    let refused = |why: String| {
+        Refusal::new(
+            "frame-over-fast-lane",
+            format!(
+                "a fast-lane plan opens its case with dispatches={} or less and mutatingDispatches={} or less, \
+                 each named once: {why}",
+                ceiling.dispatches, ceiling.mutating_dispatches
+            ),
+        )
+    };
+    if !frame
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "=,_-".contains(c))
+    {
+        return Err(refused("the frame holds a space or another character".into()));
+    }
+    for (key, most) in [
+        ("dispatches", ceiling.dispatches),
+        ("mutatingDispatches", ceiling.mutating_dispatches),
+    ] {
+        let values: Vec<&str> = frame
+            .split(',')
+            .filter_map(|pair| pair.split_once('='))
+            .filter(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+            .collect();
+        let [value] = values.as_slice() else {
+            return Err(refused(format!("{key} is named {} times", values.len())));
+        };
+        let count = value
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| value.parse::<u64>().ok())
+            .flatten();
+        if !count.is_some_and(|count| count <= most) {
+            return Err(refused(format!("{key}={value}")));
+        }
+    }
+    Ok(())
 }
 
 /// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
@@ -852,7 +909,7 @@ fn workflow_gate(
             quoted(bad)
         )));
     }
-    let worktree = own_plan_worktree(args, caller, ports)?;
+    let (worktree, _) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
     let argv: Vec<String> = vec![
         "workflow".into(),
