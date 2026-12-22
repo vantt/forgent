@@ -204,6 +204,7 @@ fn serve_config(
         lock_root: dir.join("gate-state/locks"),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
+        machine_name: "fg-server2".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
         verb_timeout: timeout,
         busy_wait: BusyWait::real(),
@@ -1040,6 +1041,10 @@ fn an_irreversible_recipe_asks_apply_or_not_and_applies_nothing() {
     assert_eq!(settled["result"]["outcome"], "asked", "{settled}");
     let questions = fs::read_to_string(served.dir.join("questions")).unwrap();
     assert!(questions.contains("\"label\":\"Apply\""), "{questions}");
+    assert!(
+        questions.contains("The owner has `touch applied` run on fg-server2;"),
+        "{questions}"
+    );
     assert!(
         questions.contains("\"label\":\"Do not apply\""),
         "{questions}"
@@ -3642,6 +3647,11 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     let ran = fs::read_to_string(served.dir.join("argv")).unwrap();
     assert!(!ran.contains("deploy"), "{ran}");
     assert!(ran.contains("internal head-questions"), "{ran}");
+    let filed = fs::read_to_string(served.dir.join("stdin.json")).unwrap();
+    assert!(
+        filed.contains("The owner runs `fgos deploy production` on fg-server2,"),
+        "{filed}"
+    );
     // deny: activation is refused to every persona, and a cwd flag is refused before the table is asked.
     let denied = ask_argv(&served.socket, &["release", "activate"]);
     assert_eq!(denied["code"], "argv-not-allowed", "{denied}");
@@ -5042,6 +5052,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         lock_root: dir.join("locks"),
         persona: "planner".to_string(),
         role: role.to_string(),
+        machine_name: "fg-server2".to_string(),
         writes: Vec::new(),
         verb_timeout: Duration::from_secs(5),
         busy_wait: BusyWait::real(),

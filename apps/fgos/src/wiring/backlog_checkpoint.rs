@@ -1662,6 +1662,10 @@ pub struct OwnerQuestion {
     pub cause: String,
     pub store_value: String,
     pub file_value: String,
+    /// The short name of the machine the checkpoint ran on. Empty when its id could not be read, and in a question a
+    /// pending file kept without it.
+    #[serde(default)]
+    pub machine_name: String,
 }
 
 /// What the checkpoint reads and writes: the door over the record, the main checkout (the ledger's home) and the way
@@ -2280,6 +2284,9 @@ pub fn checkpoint_load(
     let mut notes: Vec<String> = Vec::new();
     let mut applies: Vec<(String, Scope, String, String, String, Vec<Classified>)> = Vec::new();
     let mut questions = Vec::new();
+    let machine_name = fgos_identity::machine_info(&fgos_holder_lock::state_root().0)
+        .map(|info| info.handle)
+        .unwrap_or_default();
     for (path, text) in candidates {
         let Some((target, scope)) = target_of(&path, &text) else {
             continue;
@@ -2564,6 +2571,7 @@ pub fn checkpoint_load(
                     cause: "Both sides changed the same rendered field after the last checkpoint, so neither can be taken without losing the other.".to_owned(),
                     store_value: stored_value(&view, &target, scope, &c.change.field),
                     file_value: c.change.now.as_ref().map(Field::display).unwrap_or_default(),
+                    machine_name: machine_name.clone(),
                     }))
                 }
                 Verdict::BothSides | Verdict::Import => {}
@@ -3396,6 +3404,10 @@ pub fn checkpoint_close_items(
 pub fn owner_question_input(q: &OwnerQuestion) -> Value {
     let keep = format!("keep {}", q.store_value);
     let take = format!("take {}", q.file_value);
+    let machine = match q.machine_name.as_str() {
+        "" => "the machine this question was asked on",
+        name => name,
+    };
     let clip = |text: &str, max: usize| text.chars().take(max).collect::<String>();
     serde_json::json!({
         "stage": "land",
@@ -3416,7 +3428,7 @@ pub fn owner_question_input(q: &OwnerQuestion) -> Value {
                 },
                 {
                     "label": clip(&take, 60),
-                    "does": "Sets the store to the file's value with `fgos backlog set`.",
+                    "does": format!("Sets the store to the file's value: run `fgos backlog set` on {machine}."),
                     "gain": "The hand edit stands.",
                     "harm": "The store's change is replaced.",
                     "cost": "One command from the owner's side."

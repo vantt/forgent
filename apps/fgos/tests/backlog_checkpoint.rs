@@ -677,6 +677,12 @@ mod load {
         let input = owner_question_input(&scene.asked.borrow()[0]);
         assert_eq!(input["parts"]["options"].as_array().unwrap().len(), 2);
         assert!(input["parts"]["default"].is_string());
+        let mut named = scene.asked.borrow()[0].clone();
+        named.machine_name = "fg-server2".into();
+        assert_eq!(
+            owner_question_input(&named)["parts"]["options"][1]["does"],
+            "Sets the store to the file's value: run `fgos backlog set` on fg-server2."
+        );
 
         // Discussion ordinals count per discussion, never across all questions on this machine.
         let set_waiting = |text: &str, val: &str| {
