@@ -605,8 +605,8 @@ fn normalised(output: &str, checkout: &Path) -> String {
     output.replace(&*checkout.to_string_lossy(), "<checkout>")
 }
 
-/// Every failing test a check's output names, and every crate that did not compile: a suite that did not build ran
-/// none of its tests.
+/// Every failing test a check's output names, every crate that did not compile, and every test binary that died
+/// without reporting: a suite that did not build or did not finish left tests that never ran.
 fn failing_names(output: &str) -> Vec<String> {
     let mut names = fgos_session_host::release::all_failing_tests(output.as_bytes());
     names.extend(
@@ -615,6 +615,17 @@ fn failing_names(output: &str) -> Vec<String> {
             .filter(|l| l.starts_with("error: could not compile"))
             .map(str::to_owned),
     );
+    // cargo adds "process didn't exit successfully" under a failed test run only when the binary died (abort,
+    // signal, odd exit), so no `FAILED` line names what was lost. The path holds a build hash: keep the reason.
+    let mut run = "";
+    for line in output.lines().map(str::trim) {
+        if line.starts_with("error: test failed, to rerun pass") {
+            run = line;
+        } else if let Some(rest) = line.strip_prefix("process didn't exit successfully: ") {
+            let reason = rest.rsplit_once("` ").map_or(rest, |(_, reason)| reason);
+            names.push(format!("{run} died {reason}"));
+        }
+    }
     names
 }
 
@@ -936,5 +947,22 @@ mod tests {
         let locate = br#"{"contract":"fgos.v1","data":{"matches":[{"kind":"component","id":"documentation"},{"kind":"contract","id":"CTR001"}]}}"#;
         assert_eq!(super::nearest_row_ids(locate), ["documentation"]);
         assert!(super::model_row_ids(b"not json").is_none());
+    }
+
+    #[test]
+    fn a_test_binary_that_dies_is_named_beside_the_failures_the_trunk_already_has() {
+        let trunk = "test a::red ... FAILED\nerror: test failed, to rerun pass `-p x --lib`\n";
+        let branch = format!(
+            "{trunk}\nCaused by:\n  process didn't exit successfully: `/w/x-1f` (signal: 6, SIGABRT)\n"
+        );
+        let known = super::failing_names(trunk);
+        let new: Vec<_> = super::failing_names(&branch)
+            .into_iter()
+            .filter(|name| !known.contains(name))
+            .collect();
+        assert_eq!(
+            new,
+            ["error: test failed, to rerun pass `-p x --lib` died (signal: 6, SIGABRT)"]
+        );
     }
 }
