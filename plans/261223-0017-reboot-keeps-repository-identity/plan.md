@@ -88,7 +88,8 @@ in `land.rs`, `refs.rs`, `remote.rs`, `publication.rs` and `repository_config.rs
 
 **What is accepted.** A recorded value is accepted when it is the present identity, the present `<device>:<inode>`, or an
 alias of a valid record. The first writer after the upgrade creates the record, and only if every existing chain
-carries the present name. If a reboot comes before that, nothing is adopted silently: the doctor fix repairs it.
+carries the present name; a journal whose chains are all compacted cannot show its name and gets no record. If a reboot
+comes before that, nothing is adopted silently: the doctor fix repairs it.
 
 **Alternatives rejected.** Rewriting journal records (excluded by criterion 3, and each record's digest covers it).
 Upgrading `store.json` in place (a release still running from before the change would then refuse the store). A second
@@ -151,7 +152,8 @@ None. The owner approved the outline on 2026-12-23.
   only when someone asks for it and names both identities in its message.
 - **Going back to an older release.** An existing journal and store keep their old text, so an older release reads them
   until the next renumbering. A journal or store created by the new release carries the `fsid:` form, and an older release
-  refuses it.
+  refuses it. A worktree move or remove that the new release left unfinished carries the `fsid:` form too, so finish or
+  recover those before going back.
 - Rollback: `git revert` of the land. `identity.json` is then unused and may stay.
 
 ## Facts
