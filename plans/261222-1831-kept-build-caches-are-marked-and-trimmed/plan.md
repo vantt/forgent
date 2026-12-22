@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Every kept build cache is marked, trimmed to its budget, and named when it cannot be"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - packages/distribution/rust/src/targets.rs
@@ -17,7 +17,6 @@ footprint:
 source:
   - p-orrtgr5733
 created: 2026-12-22
-base: 466c0d85c23487fea21be3503a9925c66b16516e
 ---
 
 # Every kept build cache is marked, trimmed to its budget, and named when it cannot be
@@ -77,8 +76,8 @@ Rejected:
    ends within its budget. The seat, release and land caches go through the same function. A symlinked cache directory gets
    no tag and is not trimmed. Test: `packages/distribution/rust/tests/targets.rs`.
 2. [core] A cache is judged in use while a `cargo` process has it as `CARGO_TARGET_DIR`, and while a program inside it
-   runs. A process that only has the variable set, such as an idle agent's shell, does not count. Test:
-   `packages/distribution/rust/tests/targets.rs`.
+   runs. A process that only has the variable set, such as an idle agent's shell, does not count. Tests:
+   `packages/distribution/rust/tests/targets.rs`, and one unit test in `packages/distribution/rust/src/targets.rs`.
 3. [core] Below the disk floor, each cache still over its configured budget after the trim raises one event naming the
    cache, its size, its budget and why it was kept. A second sweep the same day adds none; the next day, or another
    machine, raises its own. A cache within its budget raises none. Tests: the unit tests in

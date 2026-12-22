@@ -1,7 +1,8 @@
 ---
 id: p-qs6jwxxcqi
 title: Nothing opens the coding/discover run of a committed item, so its preparation stops at a silent hold
-status: proposed
+status: wontfix
+statusC: dropped
 area: supervision
 workType: task
 created: 2026-12-22

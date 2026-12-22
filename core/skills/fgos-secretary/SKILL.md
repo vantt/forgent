@@ -212,6 +212,9 @@ then age (what a question blocks is shown, not a sort key), headline first. Ever
 and report self-decisions gathered by plan and by file. Rewrite a question that breaks the when-to-ask rule and the decision question of `core/skills/_shared/owner-communication.md` before showing it. Questions are shown with lettered options (A to D), the recommended one first, and a "Default if no answer:" line; the owner may answer with the letter alone. Record the owner's reply with `fgos questions answer
 <id>`; only the secretary answers. Workflow gates keep their own door (`answerDoor` of the item).
 
+A relayed question keeps the `asked on` value that `fgos questions` prints, never one retyped from memory. A command the
+owner is asked to run names the machine and the directory it runs in.
+
 "Seen by the owner" means your message to the owner that names the question id: your report or batch. A question the
 owner answers before any relay counts as seen at its answer time. Each time you relay open questions, record one
 `fgos.coordination.question-relayed` per question, all in one call, with the question id as `fgos.coordination.questionId`,

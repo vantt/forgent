@@ -391,12 +391,12 @@ components:
                     required: [needsYou, questions]
                     properties:
                       needsYou: { type: integer, description: "Count of everything waiting: store questions and gates." }
-                      questions: { type: array, items: { type: object }, description: "Open store questions: id, state, headline, blocks, stage, ref, askedAt, age, asker, recommended." }
+                      questions: { type: array, items: { type: object }, description: "Open store questions: id, state, headline, blocks, stage, ref, askedAt, age, asker, recommended. `asker` is `{handle, roles, machine, machineHandle}`: the Identity machine id the question was asked on and its short name; an older gateway binary sends neither of the two." }
                       work:
                         type: object
                         description: "The open Workflow gates, or `{unavailable}` when they could not be read."
                         properties:
-                          gates: { type: array, items: { type: object, description: "ref, question, answerDoor" } }
+                          gates: { type: array, items: { type: object, description: "ref, question, answerDoor, machine, machineHandle. `machine` and `machineHandle` name the machine the gate is open on, the only one `answerDoor` works on; both are absent when that machine has no readable id." } }
                           unavailable: { type: string }
     QuestionOk:
       description: OK

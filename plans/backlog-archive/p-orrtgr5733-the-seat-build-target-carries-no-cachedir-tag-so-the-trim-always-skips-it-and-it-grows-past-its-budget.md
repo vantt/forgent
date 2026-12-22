@@ -1,7 +1,8 @@
 ---
 id: p-orrtgr5733
 title: The seat build target carries no CACHEDIR.TAG, so the trim always skips it and it grows past its budget
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: execution-core
 workType: task
