@@ -11,41 +11,71 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Opened 2026-12-22 by the owner's order, from row `p-ylxxt3ehx3`. Plan `261221-1051-host-aware-claims` (done) shipped a claim hint that checks only that the preferred machine's presence is fresh; the owner answered A on 2026-12-21: keep freshness-only, record the free-slot half as named debt. A delivery agent found on 2026-12-22 that the row cannot be done without a decision on a persisted format (below).
+Vòng 1 (2026-12-22). Đã đọc code và đo; bốn câu hỏi mở đầu đều có đề xuất kèm bằng chứng (§3), chưa có D-ID nào.
+Hướng đề xuất: máy tự chạy **chính luật nhận việc nó đang dùng** rồi công bố kết quả thành số chỗ trống; không dựng
+phép đo "một lead tốn bao nhiêu RAM/CPU". Chờ owner ở một câu: Q1 (§3), id ở cuối mục này.
+
+Câu hỏi đang mở: Q1 = `q-fuszrk5get`.
 
 ## 2. Mục tiêu & đề bài
 
-A claim hinted to a machine should stay there only while that machine is fresh and can really take one more lead; otherwise another machine takes it. Decide what "can take one more" means and how it is published.
+Một plan được **gợi ý** cho máy B (ưu tiên mềm, không phải ghim cứng) chỉ nên chờ B khi B còn sống **và** thật sự nhận
+thêm được một lead (phiên dẫn một plan); nếu không, máy khác lấy ngay. Hôm nay máy khác chỉ biết B còn sống. Thảo luận
+này chốt "nhận thêm được" nghĩa là gì, và B công bố điều đó thế nào để máy khác tin được. Nguồn: row `p-ylxxt3ehx3`;
+nối tiếp `ds-czb3fvckeo` (gợi ý máy, V21) và plan `261221-1051-host-aware-claims` (tiêu chí 9, nửa "còn chỗ" là nợ).
 
 ## 3. Vấn đề rõ / chưa rõ
 
-Facts read from the code (to verify, not settled):
+### Sự thật đã kiểm
 
-- Today a lead slot is the static config `supervisor.maxLeads` compared with the running leads (`lead_load`, `apps/fgos/src/wiring/supervision.rs`). It measures no resource; two machines configured differently publish nothing about it.
-- `preference_holds` in `packages/supervision/rust/src/portfolio.rs` approximates "busy" by counting the running plans claimed by the preferred machine against THIS machine's `maxLeads`; it cannot see the other machine's config, fast-lane slots or planner slots.
-- Resource floors exist elsewhere (available memory and disk read by the process crate, used by the run-supervisor launch gate and the wake door), so a machine can already answer "may I start one more process now". How they compute, and whether that is enough, is not read yet.
-- The machine presence record is signed (`packages/identity/rust/src/presence.rs`; `check()` verifies the signature over the serialised record). A new field `freeLeadSlots` is dropped by a reader on the old struct, so the signature fails on an old machine: a record version bump or a new signature domain (for example `fgos-presence/2`) is needed so an old reader refuses cleanly.
-- A published count is a snapshot, at best 60 seconds old (presence is published once per pulse). The machine that takes the claim must check its own floors again.
+| # | Sự thật | Bằng chứng |
+|---|---|---|
+| F1 | Mỗi máy đã có sẵn một luật nhận plan, chạy tươi trước từng plan: còn chỗ lead (`maxLeads`, cộng chỗ dành riêng cho plan nhỏ `fastLaneLeads`) → còn chỗ worker (lane) → RAM và đĩa trên sàn | `ready_plan_hold` trong `packages/supervision/rust/src/wake.rs`; `capacity_hold` trong `packages/process/rust/src/facts.rs` |
+| F2 | Sàn tài nguyên chỉ trả lời "bây giờ bắt đầu thêm một cái được không" (mặc định 1024 MiB RAM; đĩa 20 GiB ở repo này). Nó không đếm được "còn mấy cái" | `core/config-standard/supervisor.yaml`, `.fgos/config.yaml` |
+| F3 | Có **hai** nơi đọc gợi ý, không phải một: lúc nhận plan `ready` (`preference_holds`) và lúc giành claim của máy đã chết (`claim_moves` trong `watcher.rs`). Nơi thứ hai chỉ xét "còn sống" | `packages/supervision/rust/src/portfolio.rs`, `watcher.rs` |
+| F4 | `preference_holds` đang đoán máy kia bận bằng cách đếm plan đang chạy ở đó so với `maxLeads` **của máy này**; nó không thấy plan nhỏ, planner, lane, RAM hay đĩa của máy kia | `portfolio.rs` |
+| F5 | Presence ra origin khoảng **5 phút** một lần, không phải 60 giây như ghi lúc mở: job pulse 60 giây nhưng cửa chỉ cho publish mỗi T/6 = 300 giây | `heartbeat_if_due` trong `apps/fgos/src/wiring/presence.rs`; 12 commit gần nhất của ref cách nhau 5-9 phút |
+| F6 | Máy đọc bản cũ gặp bản ghi có thêm trường nằm trong phần ký: chữ ký sai → `Invalid` → `unknown`. Hệ quả ở máy cũ: bỏ gợi ý, **không** giành claim, và báo owner một dòng cho mỗi claim | `check()`, `survey()` trong `packages/identity/rust/src/presence.rs`; `ClaimMove::PresenceUnknown` |
+| F7 | Đổi domain chữ ký sang `fgos-presence/2` không giúp gì máy cũ: nó vẫn từ chối, vẫn ra `unknown` như F6 | suy ra từ code F6, chưa chạy thử |
+| F8 | Job presence **không có công tắc**, còn job nhận việc (`keep`) theo `watcher.enabled` (mặc định `false`). Một máy tắt watcher vẫn "sống" mà không tự nhận plan nào: gợi ý cho nó sẽ giữ plan vô hạn, và claim chết gợi ý cho nó cũng không ai giành | `core/config-standard/scheduler.yaml` |
 
-Questions to settle:
+### Số đo (2026-12-22, fg-server: 24 nhân, 31,4 GiB RAM)
 
-1. What is one slot: how much memory, CPU and disk does a lead of each kind (lead, fast-lane, planner) take, from real running heads, not a guess?
-2. Which signal is published: A the config headroom (`maxLeads` minus running), B the smaller of config headroom and measured headroom with a validity time, or C one bit busy or free?
-3. Version rule for the signed presence record, and what an old machine does with a new record.
-4. Does the receiving machine re-check its own floors before taking the claim (the owner's lean: yes, and the count is only a hint)?
+- Tiến trình Claude của một head (chính phiên shaper này): đỉnh 254 MiB. **Mới đo một head, là shaper, trong vài phút
+  đầu**; từ trong sandbox không thấy tiến trình của lead khác nên chưa đo được lead, plan nhỏ và planner.
+- Thứ nặng là việc lead **chạy sau đó**: một lượt test JS đạt đỉnh 5977 MiB ở 6 luồng
+  (`plans/261213-0816-narrow-test-evidence/reports/phase-03-release-memory.md`). Tức hơn 20 lần tiến trình head.
+- RAM còn dùng được lúc đo: 22,5-23 GiB. Chia cho cỡ một head ra khoảng 85 chỗ, trong khi `maxLeads` ở repo này là 3: con số
+  "đo được" sẽ không bao giờ là cái chặn, trừ khi RAM đã xuống dưới sàn, mà sàn (F2) đã bắt được.
+
+### Câu hỏi
+
+| # | Câu hỏi | Trạng thái | Đề xuất và lý do |
+|---|---|---|---|
+| Q1 | "Nhận thêm được" đo bằng gì, công bố tín hiệu nào | **chờ owner** (`q-fuszrk5get`) | A: kết quả của luật F1 dưới dạng số. Lý do: máy khác nhận đúng câu trả lời mà B sẽ tự đưa ra; chi phí một lead không biết được lúc nhận (số đo trên) |
+| Q2 | Cách tính số | đề xuất, theo Q1=A | `0` khi watcher tắt (F8) hoặc RAM/đĩa dưới sàn; còn lại là số nhỏ hơn giữa chỗ lead trống và lane trống. Hai số: cho plan thường và cho plan nhỏ (có chỗ dành riêng). Lỗi khi tính thì bỏ trường, không đoán |
+| Q3 | Bản ghi có chữ ký đổi phiên bản thế nào | đề xuất | Thêm trường vào phần được ký, **không** đổi domain (F7). Bên đọc mới kiểm chữ ký trên đúng nội dung nhận được thay vì trên struct đã dựng lại, nên lần thêm trường sau không hỏng nữa. Chấp nhận khoảng lệch bản của F6 tới khi cả hai máy chạy bản mới |
+| Q4 | Đọc bản ghi thiếu số (máy còn bản cũ) | đề xuất | Coi như không chứng minh được còn chỗ: gợi ý không giữ plan. Đúng luật đang có "gợi ý không giữ thứ nó không chứng minh được" (`judge_preference`). Xoá phép đoán F4 trong cùng đợt |
+| Q5 | Máy nhận có tự kiểm lại không | rõ, đã có sẵn | Có: F1 chạy tươi trước khi claim. Số công bố chỉ là gợi ý; không cần thêm gì |
+| Q6 | Số cũ tới ~5 phút (F5) có sao không | đề xuất, tạm | Giữ nhịp 5 phút. Xấu nhất: plan chờ thêm khoảng 5 phút, hoặc máy khác lấy plan mà B vừa rảnh; không mất gì. Đổi lại khi thấy chờ vì số cũ lặp lại trong vận hành |
+
+Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
+ref presence nằm ở origin của từng project (`p-vetmecol6r`).
 
 ## 4. Quyết định đã chốt
 
-None yet.
+Chưa có D-ID. Theo luật, một điểm chỉ thành D-ID sau khi đứng vững qua hơn một vòng.
 
 ## 5. Q&A log
 
-None yet.
+- 2026-12-22 12:32 — Vòng 1, shaper khảo sát code và đo. Sửa hai điểm ghi lúc mở: nhịp presence là ~5 phút, không phải 60 giây
+  (F5); đổi domain chữ ký không làm máy cũ từ chối "sạch" hơn (F7). Phát hiện thêm: nơi đọc gợi ý thứ hai (F3) và máy tắt
+  watcher vẫn hiện là sống (F8). Hỏi owner Q1 (`q-fuszrk5get`).
 
 ## 6. Thiết kế đã chốt {#design}
 
-None yet.
+Chưa chốt; viết sau khi Q1 có câu trả lời.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-None yet.
+Chưa có.
