@@ -29,7 +29,10 @@ The phase 1 row of the phase table in `plan.md`.
    behaves as today. Add the vectors: over, absent, equal, and a normal plan.
 4. `deliver.yaml`, milestone `plan-validated`: the evidence is the validate-plan verdict, plus the `validateApprove` grant
    except on a `lane: fast` plan, whose admission approved the frame. Say the same in the Gates section of
-   `validate-plan.md`. Rebuild `domains/coding/compiled.json` with `node scripts/build-domain-registry.mjs`.
+   `validate-plan.md`, and in one sentence of the `gate-auto-approve-mechanics.md` reference of `fgos-coding-validating`
+   (added to the footprint by a widen; its renders come from step 5). The `acceptedBy` of the milestone states the same
+   exception. `workflows/plan.yaml` stays: the fast lane renders its plan and never runs that guide. Rebuild `domains/coding/compiled.json` with `node scripts/build-domain-registry.mjs`.
+   The ceiling holds per `workflow start` and covers the two counts only; "never a second case" is text.
 5. `fgos-lead` SKILL, Fast lane: the frame is approved at admission; open one case; never ask for the frame or
    `validateApprove`. A spent frame is `fast-lane-escalated`, never a second case. Per wave step 2 points there for a
    fast plan. Run `npm run build:skills`.

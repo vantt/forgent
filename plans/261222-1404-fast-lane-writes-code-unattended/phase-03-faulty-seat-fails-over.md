@@ -9,7 +9,8 @@ Capability: code:implement
   `provider_limit.rs` (`answer_provider_limit`).
 - `packages/execution/engine/src/settlement/evidence.rs` (`read_worker_artifacts`) and
   `packages/execution/rust/src/run_result/writer.rs` (the constant summary).
-- `packages/execution/engine/src/assignment_runner/lease.rs` (`refreshAhead` on the selection; read only).
+- `packages/execution/engine/src/assignment_runner/lease.rs` (`refreshAhead` on the selection; read only) and `execute.rs` (the
+  caller of `renew_leased_login`; added to the footprint by a widen).
 - Reports: `plans/261218-2326-fast-p-zbv4rdykvd/reports/lead-261219-1608-xai-reviewer-seat-park.md` and problem 2 of
   `plans/reports/coach-261220-2303-mailbox-idle-head-seat-faults-and-owner-reaction.md`.
 
@@ -23,12 +24,20 @@ The phase 3 row of the phase table in `plan.md`.
    `a_started_seat_that_timed_out_or_left_no_report_is_followed_by_the_next_member`, reusing its two-member host: a
    read-only seat with an invalid claim, and a seat that exits non-zero with no claim after `refreshAhead` recorded `failed`.
 2. Treat `invalid-agent-result-claim` as an ending that walks to the next candidate, through the existing walk. The guard
-   for a seat that changed the worktree stays, so a writing seat with partial work is still not run again.
-3. When the attempt's `provider-capacity-selection.json` records a failed refresh and the seat left no claim, the
-   attempt's failure cause is `credential`, whatever words the CLI printed. The walk then skips that account.
+   for a seat that changed the worktree stays, so a writing seat with partial work is still not run again. A
+   writing seat with a clean tree walks, as it already does after a timeout.
+3. The refresh outcome lives only in memory today: `provider-capacity-selection.json` is written at lease time, before
+   `renew_leased_login` runs, and `seat.rs` rewrites it from the evidence it was given. In `execute.rs` write the
+   `refreshAhead` outcomes (cli, status, reason; no secret) into that file and into the evidence handed to the seat.
+   When it records `failed` for the CLI the attempt launched and the seat exited with no claim, the attempt's failure
+   cause is `credential`, whatever words the CLI printed, and the walk goes to the next candidate as for a seat that
+   ended without its report: no account rotation, no pool fault, no quarantine. `skipped` does not count. If the next
+   candidate would lease the same account, exclude that account for this dispatch through the walk's existing exclusion;
+   if there is none, say so in the report and add no mechanism.
 4. Confirm that the seats of one dispatch charge the case one dispatch, and that the seat-launch ceiling still stops the
    walk. Change no counter.
-5. Keep the schema errors from `read_worker_artifacts` and put them, bounded, in the run result's `runnerNote.summary`
+5. The validator returns the first broken rule only; that is enough, and an unreadable or oversized claim says so.
+   Keep the schema errors from `read_worker_artifacts` and put them, bounded, in the run result's `runnerNote.summary`
    in place of the constant line. Prove the rejected file is still in the run directory after the settle; if a step
    removes it, stop removing it. Treat the claim's text as untrusted: bound its length and never run it.
 6. Add the findings case to the evidence test in `packages/workflow/rust/tests/admission.rs`. If it is red, stop and
@@ -37,7 +46,7 @@ The phase 3 row of the phase table in `plan.md`.
 
 ## Verify
 
-`cargo test -p fgos-execution-engine unit_run`, `cargo test -p fgos-execution-engine settlement`,
+`cargo test -p fgos-execution-engine --test unit_run`, `cargo test -p fgos-execution-engine --test settlement`,
 `cargo test -p fgos-execution run_result`, `cargo test -p fgos-workflow admission`, then
 `fgos coding test run --base fast-lane-writes-code-unattended/plan`. Pass: all green, and both new walk tests fail on
 the branch point.

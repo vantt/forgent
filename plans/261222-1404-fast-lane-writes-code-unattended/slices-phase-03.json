@@ -19,7 +19,7 @@
         "docs/platform/runner/spec.md",
         "changelog.d/261222-1406-faulty-reviewer-seat-fails-over.md"
       ],
-      "verify": "cargo test -p fgos-execution-engine unit_run && cargo test -p fgos-execution-engine settlement && cargo test -p fgos-execution run_result && cargo test -p fgos-workflow admission",
+      "verify": "cargo test -p fgos-execution-engine --test unit_run && cargo test -p fgos-execution-engine --test settlement && cargo test -p fgos-execution run_result && cargo test -p fgos-workflow admission",
       "inputs": [
         "plans/261222-1404-fast-lane-writes-code-unattended/plan.md",
         "plans/261222-1404-fast-lane-writes-code-unattended/phase-03-faulty-seat-fails-over.md"
