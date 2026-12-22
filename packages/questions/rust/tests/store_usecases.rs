@@ -1446,3 +1446,135 @@ fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundar
         State::Cancelled
     );
 }
+
+/// A valid question whose second option's `does` is `text`.
+fn with_does(text: &str) -> Value {
+    let mut value = input("plan:p");
+    value["parts"]["options"][1]["does"] = json!(text);
+    value
+}
+
+/// `TestFacts` for a place that knows only the machine `fg-server`.
+struct KnowsOneMachine;
+
+impl fgos_questions::facts::Facts for KnowsOneMachine {
+    fn now(&self) -> String {
+        FACTS.now()
+    }
+    fn mint_question_id(&self) -> Result<String, String> {
+        FACTS.mint_question_id()
+    }
+    fn role_problem(&self, role: &str) -> Option<&'static str> {
+        FACTS.role_problem(role)
+    }
+    fn machine_names(&self) -> Vec<String> {
+        vec!["fg-server".into()]
+    }
+    fn checkout_head(&self, root: &std::path::Path) -> Result<(String, String), String> {
+        FACTS.checkout_head(root)
+    }
+    fn replace_file(&self, dir: &std::path::Path, file: &str, bytes: &[u8]) -> Result<(), String> {
+        FACTS.replace_file(dir, file, bytes)
+    }
+}
+
+#[test]
+fn an_option_that_asks_for_a_command_is_refused_until_it_names_a_known_machine() {
+    let (log, checkout) = (MemLog::default(), checkout());
+    let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
+    let q = wired(&log, &who, &checkout);
+    let refused_at_machine =
+        |value: Value| {
+            let r = refused(q.ask(&value));
+            assert_eq!(
+                (r.code.as_str(), r.field.as_deref()),
+                ("question-unclear", Some("parts.options[1]")),
+                "{value}"
+            );
+            assert!(
+                r.rule.as_deref().is_some_and(|rule| rule
+                    .ends_with("fg-server-sqs7es, fg-server, fg-server2-jdp2bv, fg-server2")),
+                "{r:?}"
+            );
+        };
+
+    for does in [
+        "You run `fgos gate grant --subject plans/p/reports/subject.json` in your terminal, at the repo root.",
+        "In your terminal, at the repo root: fgos workflow propose --input frame.json.",
+        "Paste this into a shell: cd repo && git status",
+        "Bạn CHẠY lệnh cargo test ở gốc repo.",
+        "On fg-server2x run: git status",
+        "On some-other-box run: git status",
+    ] {
+        refused_at_machine(with_does(does));
+    }
+    // The ask word and the command may sit in different fields.
+    let mut split = with_does("The command is fgos doctor.");
+    split["parts"]["options"][1]["label"] = json!("Run it by hand");
+    refused_at_machine(split);
+
+    // The `does` texts of four questions as they were asked. They are data.
+    // q-ldsbvej2cn
+    let unnamed = "Anh chọn A, rồi chạy trong terminal của anh, tại thư mục gốc repo: fgos gate grant --subject plans/261222-1141-fast-p-pabnpvvakr/reports/validate-approve-subject.json. Em mở case, chạy worker, review, kiểm tra trước land rồi land.";
+    for does in [
+        unnamed,
+        // q-r2q6omyomd
+        "Anh chọn A, rồi chạy trong terminal của anh, tại thư mục gốc repo: fgos gate grant --subject plans/261222-1138-value-facts-intake-discover/reports/validate-approve-subject.json. Em chạy lần lượt các phase tới done.",
+        // q-udi7prtqbc
+        "Anh chọn A, rồi chạy trong terminal của anh, tại thư mục gốc repo: fgos gate grant --subject plans/261222-1329-fast-p-szbeke5db4/reports/validate-approve-subject.json. Em mở case, chạy worker, review, kiểm tra rồi land.",
+    ] {
+        refused_at_machine(with_does(does));
+    }
+    for does in [
+        format!("{unnamed} trên máy fg-server2"),
+        // q-d27ivr34tp
+        "In a terminal on fg-server2 run: git -C /home/vantt/projects/forgent restore -- .fgos/config.yaml && fgos land --catch-up".to_owned(),
+    ] {
+        q.ask(&with_does(&does))
+            .unwrap_or_else(|e| panic!("{does}: {e:?}"));
+    }
+
+    for does in [
+        "In a terminal on fg-server2 run: fgos gate grant --subject plans/p/reports/subject.json",
+        "In a terminal on FG-Server2-jdp2bv, run: fgos doctor",
+        // No ask word.
+        "Sets the store to the file's value with `fgos backlog set`.",
+        // A program word with no argument, and an ask word only inside another word.
+        "The owner may run it; the tool is git.",
+        "A rerun of fgos doctor follows.",
+        // The command comes before the ask word, so nothing asks the owner for it.
+        "`fgos doctor` passes, git status is clean, nothing to run",
+    ] {
+        q.ask(&with_does(does))
+            .unwrap_or_else(|e| panic!("{does}: {e:?}"));
+    }
+
+    // A program word that ends its field takes no argument from the next one.
+    let mut ends_field = with_does("You run git");
+    ends_field["parts"]["options"][1]["gain"] = json!("speed");
+    q.ask(&ends_field)
+        .unwrap_or_else(|e| panic!("{ends_field}: {e:?}"));
+
+    // A known name inside a longer one does not count.
+    let narrow = fgos_questions::usecase::Questions {
+        facts: &KnowsOneMachine,
+        ..wired(&log, &who, &checkout)
+    };
+    assert_eq!(
+        refused(narrow.ask(&with_does("On fg-server2 run: git status")))
+            .field
+            .as_deref(),
+        Some("parts.options[1]")
+    );
+    narrow
+        .ask(&with_does("On fg-server run: git status"))
+        .unwrap();
+
+    // A discovery question that does offer options is checked; a migrated one is not.
+    let mut discovery = with_does("run git status");
+    discovery["stage"] = json!("discovery");
+    refused_at_machine(discovery);
+    let mut migrated = with_does("run git status");
+    migrated["migrated"] = json!(true);
+    q.ask(&migrated).unwrap();
+}

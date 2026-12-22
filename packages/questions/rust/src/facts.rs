@@ -1,5 +1,6 @@
 //! The outside facts the verbs need, behind one port the host fills: the clock, the id mint, the role-name
-//! rule Identity owns, and the branch and commit of a checkout. The crate itself reaches no infrastructure.
+//! rule Identity owns, the names of the known machines, and the branch and commit of a checkout. The crate
+//! itself reaches no infrastructure.
 
 use std::path::Path;
 
@@ -12,6 +13,9 @@ pub trait Facts {
 
     /// Why `role` is not a valid role identifier, `None` when it is one.
     fn role_problem(&self, role: &str) -> Option<&'static str>;
+
+    /// The ids and short names of the machines Identity knows here, this one included.
+    fn machine_names(&self) -> Vec<String>;
 
     /// The branch (`HEAD` when detached) and commit of the checkout `root`, or the worded reason it cannot be
     /// read (not a repository, no commit yet, unreadable).
