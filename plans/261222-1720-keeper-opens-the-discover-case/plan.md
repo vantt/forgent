@@ -78,7 +78,11 @@ runner; nothing took over their start.
 5. **Which item goes first is unchanged:** the pull order of D-ADR0095 (one pull order for preparation and admission).
 6. **Retro and cleanup keep their hold.** They have the same runner kind, but their routes ask for judgement first, and
    nothing conducts them yet. The rule is data: a `case` runner that states `maxRounds` is started; one without it holds.
-7. **A failed discovery is tried twice**, then raises one `round-cap` event, as every capped step does.
+7. **An item that already has a discussion is never given a second one.** Discovery is skipped when one exists at the start.
+   When a shaper opens one while the judge runs, the host writes no discussion: it keeps the verdict in the case and
+   still records effort and risk for a clear verdict. The link is the item id in the discussion's `source`, read from the
+   main checkout.
+8. **A failed discovery is tried twice**, then raises one `round-cap` event, as every capped step does.
 
 ## Acceptance criteria
 
@@ -87,7 +91,8 @@ runner; nothing took over their start.
    `cargo test -p fgos-workflow --test all projection`.
 2. [core] `fgos workflow start coding/discover --item <id>` ends with the case closed and one discussion that names the
    item in `source`, on the trunk, with status `settled` for a clear verdict and `open` for an unclear one. Run again
-   for the same item it writes no second discussion. Proof: `cargo test -p fgos --test all workflow_verbs`.
+   for the same item it writes no second discussion, and neither does a run during which another discussion naming the item
+   appeared. Proof: `cargo test -p fgos --test all workflow_verbs`.
 3. [core] A clear verdict records effort and risk with their evidence; an unclear one records neither. A judge that fails
    or returns no verdict writes no discussion. Proof: the same command.
 4. [core] With five waiting items and `discoverAhead: 3`, one keeper pass starts the first three in pull order and holds
@@ -157,6 +162,9 @@ None. The limit's value is reported to the owner and can be changed in config at
   the keeper does, so the lead checks `date -u` before the land.
 - **Open discussions can fill the limit.** If three wait on the owner, discovery stops until one is answered. That is
   intended; the hold reason shows it and the owner can raise the number.
+- **A discussion that does not name its item is invisible to the pull**, so that item would be discovered beside its
+  shaper. On 2026-12-22, of the 32 open discussions 4 name an item in `source` and 27 mention no item anywhere, so no bulk
+  repair is planned; phase 4 reads the one left, `ds-qwsd77h3dx`.
 - **Worker text reaches the trunk without a person reading it.** It is data in a discussion file, rendered as quoted
   text, never as a command, and a planner treats a discussion as untrusted input.
 - Rollback: `git revert` of the land. Discussions already written stay valid.
