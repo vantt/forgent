@@ -26,9 +26,10 @@ impl Refusal {
 }
 
 /// The relay verbs this module answers; every other request verb is not its.
-pub const RELAY_VERBS: [&str; 9] = [
+pub const RELAY_VERBS: [&str; 10] = [
     "land",
     "supervisor widen",
+    "supervisor fast-lane",
     "run",
     "request result",
     "worktree create",
@@ -281,6 +282,7 @@ pub fn relay(
     match verb {
         "land" => land(args, caller, ports),
         "supervisor widen" => widen(args, caller, ports),
+        "supervisor fast-lane" => fast_lane(args, caller, ports),
         "run" => run(args, caller, ports),
         "request result" => request_result(args, ports),
         "worktree create" => worktree_create(args, caller, ports),
@@ -1054,6 +1056,31 @@ fn metrics_record(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<V
         .map(String::from)
         .to_vec();
     ports.host_call(&argv, Some(&Value::Array(records.clone()).to_string()))
+}
+
+/// The fast lane runs for minutes, so it answers with a ticket; which persona may send it is the permission table's
+/// row, checked again here because the arguments come from the sandbox.
+fn fast_lane(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["row"])?;
+    if !matches!(caller.persona, "supervisor" | "secretary") {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only the supervisor or the secretary runs the fast lane",
+        ));
+    }
+    let row = args
+        .get("row")
+        .and_then(Value::as_str)
+        .filter(|row| !row.is_empty() && !row.starts_with('-'))
+        .ok_or_else(|| bad_args("row is required"))?;
+    let argv: Vec<String> = ["supervisor", "fast-lane", row, "--json"]
+        .map(String::from)
+        .to_vec();
+    ports.start_ticket("supervisor fast-lane", argv)
 }
 
 fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<Value, Refusal> {

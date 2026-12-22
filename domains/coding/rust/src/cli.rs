@@ -261,9 +261,13 @@ fn test_verb(
             .ok_or_else(|| Failure::Usage(format!("--defer-over takes seconds, got \"{raw}\"")))?,
     };
     let weights = crate::settings::weights(main, &settings).map_err(settings_refusal)?;
+    let changed_tip = std::env::var(plan::CHANGED_TIP_ENV)
+        .ok()
+        .filter(|t| !t.is_empty());
     let outcome = plan::plan(&plan::PlanInput {
         root,
         base: &base,
+        changed_tip: changed_tip.as_deref(),
         defer_over,
         all_tests,
         weights: &weights,

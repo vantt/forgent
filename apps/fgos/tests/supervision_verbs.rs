@@ -1160,92 +1160,17 @@ fn add_backlog_row_text(scene: &Scene, title: &str, why: &str, done_when: &str) 
     id
 }
 
-// No other test proves the fast-lane verb's wiring: it is new (plan 261213-0816-fast-lane-and-unblocking,
-// criterion 2). The renderer, the refusals and the slot rule are owned by the supervision crate's tests.
-#[test]
-fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the_plan_ready: running under the fgOS gate");
-        return;
-    }
-    let config = WATCHER_CONFIG.replace(
-        "supervisor:\n",
-        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
-    );
-    let scene = Scene::new("fast-lane", &config);
-    let _heads = scene.serve_heads();
-    // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
-    scene.data(&[
-        "backlog",
-        "set",
-        &format!("plan:{PLAN}"),
-        "--status",
-        "running",
-    ]);
-    let first = add_backlog_row(&scene, "Fix one hunk");
-    let second = add_backlog_row(&scene, "Fix another hunk");
-    git(&scene.project(), &["push", "-q", "origin", "main"]);
-    let remote = scene.root.join("remote.git");
-    let before = git(&remote, &["rev-parse", "main"]);
-
-    let admitted = scene.data(&["supervisor", "fast-lane", &first, "--json"]);
-    assert_eq!(admitted["admitted"], true, "{admitted}");
-    let dir = admitted["plan"].as_str().unwrap().to_owned();
-    assert!(dir.ends_with(&format!("-fast-{first}")), "{dir}");
-    let tip = git(&remote, &["rev-parse", "main"]);
-    assert_eq!(git(&remote, &["rev-parse", "main~1"]), before, "one commit");
-    // One paths land carries the rendered plan record; land itself renders nothing.
-    let files = git(&remote, &["show", "--name-only", "--format=", &tip]);
-    for file in [
-        format!("plans/{dir}/phase-01-fast-lane.md"),
-        format!("plans/{dir}/plan.md"),
-    ] {
-        assert!(files.lines().any(|l| l == file), "{file}: {files}");
-    }
-    let plan = git(&remote, &["show", &format!("{tip}:plans/{dir}/plan.md")]);
-    // The landed file is always `ready` and names no lead: `running` and the lead come from the claim.
-    assert!(plan.contains("lane: fast\nstatus: ready\n"), "{plan}");
-    assert!(!plan.contains("lead:"), "{plan}");
-    assert!(plan.contains(&format!("source:\n  - {first}\n")), "{plan}");
-    let lead = admitted["lead"].as_str().unwrap();
-    let name = lead.strip_prefix("head:lead-").unwrap();
-    assert_eq!(scene.head_starts(), vec![format!("head-lead-{name}-1")]);
-    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
-    assert_eq!(record["status"], "running", "{record}");
-
-    // Both the maxLeads slot and the reserve are taken: the next row is written ready and nothing starts.
-    let held = scene.data(&["supervisor", "fast-lane", &second, "--json"]);
-    assert_eq!(held["admitted"], false, "{held}");
-    assert_eq!(held["hold"], "held-max-leads", "{held}");
-    let dir = held["plan"].as_str().unwrap();
-    let plan = git(&remote, &["show", &format!("main:plans/{dir}/plan.md")]);
-    assert!(plan.contains("lane: fast\nstatus: ready\n"), "{plan}");
-    assert_eq!(scene.head_starts().len(), 1, "no second lead");
-    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
-    assert_eq!(record["status"], "ready", "{record}");
-
-    // A row already in a live plan's source is refused by name.
-    let again = scene.run(&["supervisor", "fast-lane", &first, "--json"]);
-    assert!(!again.status.success());
-    assert!(
-        text(&again).contains("row-already-planned"),
-        "{}",
-        text(&again)
-    );
-}
-
 // The rules are the supervision crate's and the coding pack's; this proves the wiring: intake refuses a row that
 // needs a live head, or whose named files the pack's smallness rule refuses, by name before any plan is written or
-// any lead is started (rows p-eo4ez32zuz, p-k3mcmjeobn).
+// any lead is started.
 #[test]
-fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_plan_or_lead() {
+fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_run() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_plan_or_lead: running under the fgOS gate");
+        eprintln!("skip: fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_run: running under the fgOS gate");
         return;
     }
     let scene = Scene::new("fast-lane-intake", WATCHER_CONFIG);
     release(&scene.root, STUB_CODING);
-    let _heads = scene.serve_heads();
     let live = add_backlog_row_text(
         &scene,
         "Prove it live",
@@ -1298,53 +1223,39 @@ fn fast_lane_refuses_a_live_proof_row_and_a_too_big_or_guarded_row_before_any_pl
         ),
         plans_before
     );
-    assert!(scene.head_starts().is_empty(), "no lead started");
+    assert_eq!(
+        git(&scene.project(), &["worktree", "list"]).lines().count(),
+        1,
+        "no checkout was made"
+    );
 }
 
-// No other test proves the door's lock: two calls for one row must leave one plan (plan 261219-2354-fast-lane-hardening,
-// criterion 1).
+// No other test proves the fast lane's one-run-per-row lock: the chain and its stops are the supervision crate's, and
+// the landing wiring is `test/cli/fast-lane.test.mjs`'s.
 #[test]
-fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_second_by_name() {
+fn a_second_fast_lane_call_for_a_row_already_running_is_refused_by_name() {
     if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_second_by_name: running under the fgOS gate");
+        eprintln!("skip: a_second_fast_lane_call_for_a_row_already_running_is_refused_by_name: running under the fgOS gate");
         return;
     }
-    let config = WATCHER_CONFIG.replace(
-        "supervisor:\n",
-        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
-    );
-    let scene = Scene::new("fast-lane-twice", &config);
-    let _heads = scene.serve_heads();
+    let scene = Scene::new("fast-lane-twice", WATCHER_CONFIG);
     let row = add_backlog_row(&scene, "Fix one hunk");
-    git(&scene.project(), &["push", "-q", "origin", "main"]);
-    let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
-    let spawn = || {
-        let mut command = scene.command(&args);
-        command.stdout(std::process::Stdio::piped());
-        command.stderr(std::process::Stdio::piped());
-        command.spawn().unwrap()
-    };
-    let (first, second) = (spawn(), spawn());
-    let (a, b) = (
-        first.wait_with_output().unwrap(),
-        second.wait_with_output().unwrap(),
+    let locks = scene.project().join(".fgos/locks");
+    fs::create_dir_all(&locks).unwrap();
+    let held = fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new("fast-lane", locks.join(format!("fast-lane-{row}.lock"))),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Ms(0),
+        0,
     );
-    let wins = [&a, &b].iter().filter(|o| o.status.success()).count();
-    assert_eq!(wins, 1, "one call wins: {} / {}", text(&a), text(&b));
-    let loser = if a.status.success() { &b } else { &a };
+    assert!(matches!(held, fgos_holder_lock::Acquire::Acquired(_)));
+    let second = scene.run(&["supervisor", "fast-lane", &row, "--json"]);
+    assert!(!second.status.success());
     assert!(
-        text(loser).contains("row-already-planned"),
+        text(&second).contains("fast-lane-lock-busy"),
         "{}",
-        text(loser)
+        text(&second)
     );
-    let remote = scene.root.join("remote.git");
-    let plans = git(&remote, &["ls-tree", "--name-only", "main:plans/"]);
-    let planned = plans
-        .lines()
-        .filter(|l| l.ends_with(&format!("-fast-{row}")))
-        .count();
-    assert_eq!(planned, 1, "{plans}");
-    assert_eq!(scene.head_starts().len(), 1, "one lead");
 }
 
 /// What `fgos internal claim-planner --row <id>` answered: its exit success and its one JSON line.
@@ -3913,36 +3824,4 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
 
     let one = scene.data(&["supervisor", "records", "--item", PLAN, "--json"]);
     assert_eq!(keys(&one), expected[..1], "{one}");
-}
-
-// The real-door proof of the refused lead start (phase 1 reported it missing; the fake-port case in the supervision
-// crate's fast_lane tests owns the sequence): with no head to start, the claim is given back and the plan stays `ready`.
-#[test]
-fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_lead() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_lead: running under the fgOS gate");
-        return;
-    }
-    let config = WATCHER_CONFIG.replace(
-        "supervisor:\n",
-        "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
-    );
-    let scene = Scene::new("fast-lane-refused", &config);
-    // No `serve_heads`: the lead persona is not there, so the start is refused after the claim.
-    let row = add_backlog_row(&scene, "Fix one hunk");
-    git(&scene.project(), &["push", "-q", "origin", "main"]);
-    let held = scene.data(&["supervisor", "fast-lane", &row, "--json"]);
-    assert_eq!(held["admitted"], false, "{held}");
-    assert!(
-        held["hold"].as_str().unwrap().starts_with("start-failed:"),
-        "{held}"
-    );
-    let dir = held["plan"].as_str().unwrap();
-    let record = scene.data(&["backlog", "show", &format!("plan:{dir}"), "--json"]);
-    assert_eq!(record["status"], "ready", "{record}");
-    // The claim is a ref on origin: it was released, so none is left for this plan.
-    let remote = scene.root.join("remote.git");
-    let claims = git(&remote, &["for-each-ref", "refs/fgos/claims"]);
-    assert!(!claims.contains(dir), "{claims}");
-    assert!(scene.head_starts().is_empty());
 }

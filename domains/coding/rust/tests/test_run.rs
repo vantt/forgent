@@ -117,10 +117,15 @@ fn no_graph(_: &Path) -> Result<Vec<fgos_coding::test::cargo::Crate>, String> {
 }
 
 fn plan_of(root: &Path, base: &str) -> PlanOutcome {
+    plan_with_tip(root, base, None)
+}
+
+fn plan_with_tip(root: &Path, base: &str, changed_tip: Option<&str>) -> PlanOutcome {
     let weights = BTreeMap::new();
     plan(&PlanInput {
         root,
         base,
+        changed_tip,
         defer_over: 20.0,
         all_tests: strings(&["test/a.test.mjs", "test/c.test.mjs"]),
         weights: &weights,
@@ -128,6 +133,21 @@ fn plan_of(root: &Path, base: &str) -> PlanOutcome {
         graph: &no_graph,
         toolchains: &both(),
     })
+}
+
+// No other test plans a checkout that does not hold the change: the fast lane's run at the trunk commit.
+#[test]
+fn a_plan_at_the_trunk_commit_given_the_branch_tip_selects_what_the_branch_selects() {
+    let root = project(true);
+    write(&root, "scripts/lib/a.mjs", "export const a = 2;\n");
+    git(&root, &["commit", "-q", "-am", "change"]);
+    let tip = git(&root, &["rev-parse", "HEAD"]);
+    git(&root, &["checkout", "-q", "main"]);
+    assert!(plan_of(&root, "main").full);
+    let selected = plan_with_tip(&root, "main", Some(&tip));
+    assert!(!selected.full, "{selected:?}");
+    assert_eq!(selected.selected, ["test/a.test.mjs"]);
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]

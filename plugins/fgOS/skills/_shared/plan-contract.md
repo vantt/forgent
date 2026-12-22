@@ -35,7 +35,7 @@ any UI layer reads them through its own adapter.
 |---|---|---|
 | `contract` | `plan-v1` | marks the plan as under this contract; both modes warn on plans without it (legacy) and fail only a legacy or missing status |
 | `title` | string | one line |
-| `lane` | `fast` (optional) | omitted on normal plans; `fast` marks a one-phase fast-lane plan rendered by `fgos supervisor fast-lane`, never hand-written |
+| `lane` | `fast` (optional) | omitted on normal plans; `fast` marks a one-phase fast-lane record written by `fgos supervisor fast-lane`, never hand-written |
 | `status` | `draft` \| `ready` \| `running` \| `done` \| `withdrawn` | one vocabulary, below |
 | `priority` | `P0` (optional) | omitted on normal plans; a plan that still has a `P1`..`P3` line passes and the line is ignored (P1-P3 are retired); order comes from the value order, never from this line |
 | `blockedBy` | list of plan dir names | each must exist under `plans/`; `[]` when none |

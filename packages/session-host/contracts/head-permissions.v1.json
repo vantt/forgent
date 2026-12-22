@@ -129,7 +129,7 @@
         { "prefix": "supervisor widen", "decision": "allow", "policy": "node" },
         { "prefix": "supervisor raise", "decision": "allow", "args": { "--kind": ["coordination-help", "coordination-handoff", "coordination-chore"] } },
         { "prefix": "supervisor wake", "decision": "allow" },
-        { "prefix": "supervisor fast-lane", "decision": "allow" },
+        { "prefix": "supervisor fast-lane", "decision": "allow", "policy": "node" },
         { "prefix": "session read", "decision": "allow", "read": true, "targetAt": 2, "limits": { "--lines": 1000 } },
         { "prefix": "session type", "decision": "allow", "targetAt": 2 },
         { "prefix": "watcher tune", "decision": "allow" },

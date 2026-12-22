@@ -10,6 +10,9 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// Set by the fast lane on a run at the trunk commit: the branch tip it judges (see [`PlanInput::changed_tip`]).
+pub const CHANGED_TIP_ENV: &str = "FGOS_CODING_CHANGED_TIP";
+
 /// The crate graph reader: `cargo metadata` in production.
 pub type Graph<'a> = &'a dyn Fn(&Path) -> Result<Vec<Crate>, String>;
 
@@ -18,6 +21,9 @@ pub struct PlanInput<'a> {
     /// The checkout the change is in.
     pub root: &'a Path,
     pub base: &'a str,
+    /// A commit whose change since `base` selects the tests too: a run on the trunk commit itself, judging a branch,
+    /// runs what the branch runs.
+    pub changed_tip: Option<&'a str>,
     pub defer_over: f64,
     /// Every test file of the checkout (the adapters' discovery).
     pub all_tests: Vec<String>,
@@ -150,10 +156,16 @@ pub fn select_for(
 /// The plan of the change in `input.root` against `input.base`.
 pub fn plan(input: &PlanInput<'_>) -> PlanOutcome {
     let all_tests = input.all_tests.clone();
-    let collected = match collect_changed(input.root, input.base) {
+    let mut collected = match collect_changed(input.root, input.base) {
         Ok(collected) => collected,
         Err(why) => return PlanOutcome::full(why, all_tests),
     };
+    if let Some(tip) = input.changed_tip {
+        match collect_range(input.root, &collected.merge_base, tip) {
+            Ok(changes) => collected.changes.extend(changes),
+            Err(why) => return PlanOutcome::full(why, all_tests),
+        }
+    }
     if collected.changes.is_empty() {
         return PlanOutcome::full(
             format!(

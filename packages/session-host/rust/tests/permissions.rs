@@ -671,12 +671,13 @@ fn every_command_sensitive_config_key_is_a_protected_config_path() {
     );
 }
 
-// No other test proves the fast-lane grant: the verb is new (plan 261213-0816-fast-lane-and-unblocking, criterion 2).
+// No other test proves the fast-lane grant: who may call it, and that it runs as a ticketed host route (it takes
+// minutes, past a forwarded verb's time limit).
 #[test]
 fn the_supervisor_and_the_secretary_send_a_row_to_the_fast_lane_and_no_other_head_may() {
     let verdict = decide("supervisor", &argv("supervisor fast-lane p-abcdef2345")).unwrap();
     assert_eq!(verdict.decision, Decision::Allow);
-    assert_eq!(verdict.rule.unwrap().policy, Policy::Forward);
+    assert_eq!(verdict.rule.unwrap().policy, Policy::Node);
     assert_eq!(
         decision("secretary", "supervisor fast-lane p-abcdef2345"),
         Decision::Allow

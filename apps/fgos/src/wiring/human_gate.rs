@@ -801,6 +801,17 @@ pub(crate) fn land_subject(
     subject
 }
 
+/// The reasons a merge writing `writes` and deleting `deletes` would ask a person, under the project's policy;
+/// none when it runs alone. Reads only: nothing is asked and no grant is recorded.
+pub(crate) fn merge_would_ask(root: &Path, writes: &[String], deletes: &[String]) -> Vec<String> {
+    let subject = land_subject("fast-lane", writes, deletes, 0, "", None);
+    let decision = project_policy(root).decide(&subject);
+    match decision.decision {
+        Verdict::Auto => Vec::new(),
+        _ => decision.reasons,
+    }
+}
+
 /// The trunk boundary of a land, asked in process as the calling process: the door's consent to the merge of the
 /// paths `subject` writes and deletes (`Door::merge_consent`). A policy answer the store cannot record still stands,
 /// as it does for a skill gate.

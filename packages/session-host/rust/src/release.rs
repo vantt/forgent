@@ -898,6 +898,13 @@ const MAX_TEST_NAME_CHARS: usize = 200;
 /// `not ok` line the runner marks `# TODO` or `# SKIP` is not a failure. Read line by line; an unreadable line
 /// ends the read.
 pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
+    let mut names = all_failing_tests(output);
+    names.truncate(MAX_FAILING_TESTS);
+    names
+}
+
+/// Every name [`failing_tests`] reports, without its cap: a comparison of two runs must see them all.
+pub fn all_failing_tests(output: impl std::io::BufRead) -> Vec<String> {
     let mut names: Vec<String> = Vec::new();
     for line in output.split(b'\n') {
         let Ok(line) = line else { break };
@@ -924,9 +931,6 @@ pub fn failing_tests(output: impl std::io::BufRead) -> Vec<String> {
         let name: String = name.chars().take(MAX_TEST_NAME_CHARS).collect();
         if !names.contains(&name) {
             names.push(name);
-            if names.len() == MAX_FAILING_TESTS {
-                break;
-            }
         }
     }
     names

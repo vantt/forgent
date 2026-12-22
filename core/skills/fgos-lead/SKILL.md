@@ -150,7 +150,8 @@ never SIGKILL a test run.
 
 ## Fast lane (`lane: fast`)
 
-A plan whose frontmatter says `lane: fast` was rendered from one backlog row by `fgos supervisor fast-lane <row>`: one
+`fgos supervisor fast-lane <row>` now runs a small row itself, with no lead, and its closing record is already `done`.
+This section is only for a `ready` or `running` `lane: fast` plan made before that, rendered from one backlog row: one
 phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`) and the generated phase file, then:
 
 1. Widen once: `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path

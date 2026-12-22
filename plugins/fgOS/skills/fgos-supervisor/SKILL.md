@@ -287,7 +287,10 @@ table says `ask` for the verb the help needs, or the need is a product decision,
 `fgos questions ask` in the five-part form carrying the exact argv and `parts.default` (what you do, and when, if no answer comes), and mark the event handled. An event left unhandled
 past `secretary.help.staleMinutes` makes the secretary take the work over.
 
-Help reason `fast-lane-escalated <row>: <rule>; worktree <path>`: a fast plan outgrew the fast lane and its lead set it
+A `fgos supervisor fast-lane <row>` call of yours that stops answers one line `code: why`: the row is as it was, so route
+it to the full path with that line, naming the kept worktree when it names one.
+
+Help reason `fast-lane-escalated <row>: <rule>; worktree <path>`: a lead-run fast plan outgrew its limit and its lead set it
 `withdrawn`. Route the row to the full path (planner input, as the secretary routes a clear row) and name the kept
 worktree in that input so the planner can reuse its work; do not remove the worktree. Mark the event handled.
 

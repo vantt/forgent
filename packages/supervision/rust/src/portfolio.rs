@@ -67,6 +67,9 @@ pub struct Vocabulary {
     pub lanes: Vec<String>,
     /// The case frame admission to the fast lane approves.
     pub fast_lane_frame: FrameCeiling,
+    /// The most files a fast-lane row may write, and the minutes its run may take.
+    pub fast_lane_max_files: u64,
+    pub fast_lane_minutes: u64,
 }
 
 /// The most a case of a `lane: fast` plan may be opened with: the two frame counts the lane's admission approves.
@@ -113,6 +116,12 @@ pub fn vocabulary() -> &'static Vocabulary {
             head_name_project_prefix: number("projectPrefix"),
             head_name_hash_chars: number("hashChars"),
             lanes: list("lanes"),
+            fast_lane_max_files: json["fastLane"]["maxFiles"]
+                .as_u64()
+                .expect("fastLane.maxFiles is a number"),
+            fast_lane_minutes: json["fastLane"]["minutes"]
+                .as_u64()
+                .expect("fastLane.minutes is a number"),
             fast_lane_frame: FrameCeiling {
                 dispatches: frame("dispatches"),
                 mutating_dispatches: frame("mutatingDispatches"),

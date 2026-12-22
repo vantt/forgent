@@ -660,6 +660,7 @@ const BUILT_FRAMES: &[&str] = &[
     "release check",
     "supervisor done",
     "supervisor widen",
+    "supervisor fast-lane",
     "metrics record",
 ];
 
@@ -1153,6 +1154,14 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 if call.switch("withdraw")? {
                     args.insert("withdraw".to_owned(), json!(true));
                 }
+            }
+            "supervisor fast-lane" => {
+                let [row] = words.as_slice() else {
+                    return Err(
+                        "bad-args: supervisor fast-lane takes one backlog row id".to_owned()
+                    );
+                };
+                args.insert("row".to_owned(), json!(row));
             }
             // The records themselves are read from stdin by the socket sender, which holds the stream.
             "metrics record" if !words.is_empty() => {
@@ -1859,6 +1868,7 @@ mod confined_tests {
             "backlog add" => &["--input", "-"],
             "release check" => &["--worktree", "../w"],
             "supervisor widen" => &["plan", "--phase", "1", "--path", "a.md", "--criterion", "1"],
+            "supervisor fast-lane" => &["p-abcdef2345"],
             _ => &[],
         };
         argv.extend(extra.iter().map(|w| (*w).to_owned()));

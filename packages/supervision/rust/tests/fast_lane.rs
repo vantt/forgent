@@ -1,20 +1,11 @@
-//! The fast-lane renderer and its refusals (plan 261213-0816-fast-lane-and-unblocking, criterion 2). No other test
-//! proves them: the module is new. The rendered text is the golden fixture the plan check also proves
-//! (`test/scripts/fixtures/fast-lane-plan/`).
+//! The fast lane's refusals and its chain: which step runs after which, where a run stops, and the closing record it
+//! writes. The host's ports over the real doors are proven by `test/cli/fast-lane.test.mjs`.
 
 use fgos_supervision::fast_lane::{
-    check, check_area, check_live_proof, finish, probe_plan_md, render, resumable, row_paths,
-    AreaModel, Facts, FastLaneRefusal, Finish, PostLand, Row, Waits, PHASE_FILE,
+    check, check_area, check_live_proof, drive, plan_md, row_paths, AreaModel, Chain, CheckLine,
+    Facts, FastLaneRefusal, Record, Row, RunAnswer, Stop,
 };
 use fgos_supervision::portfolio::{read_plan, Plan};
-use std::path::PathBuf;
-
-fn fixture(name: &str) -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../test/scripts/fixtures/fast-lane-plan")
-        .join(name);
-    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
-}
 
 fn row() -> Row {
     Row {
@@ -22,37 +13,18 @@ fn row() -> Row {
         title: "Fix one-hunk supervision edge case".into(),
         status: "open".into(),
         area: Some("supervision".into()),
-        why: "The supervision edge case described in `p-abcdef2345` behaves as specified without waiting on a full planning cycle.".into(),
-        done_when: "The behaviour described in `p-abcdef2345`'s Done when holds and is covered by its owning test.".into(),
+        why: "The supervision edge case behaves as specified.".into(),
+        done_when: "The edge case holds and is covered by its owning test.".into(),
     }
 }
 
-/// The fixture's own values of the fields a real render varies: directory, dates, base and host.
-fn fixture_facts() -> Facts {
+fn facts() -> Facts {
     Facts {
-        dir: "fast-lane-plan".into(),
+        dir: "261213-1200-fast-p-abcdef2345".into(),
         created: "2026-12-13".into(),
         base: "05af4367a8036875ea7eb8ef16d790ac19cb1f52".into(),
         host: "fg-server-sqs7es".into(),
     }
-}
-
-#[test]
-fn a_row_renders_the_golden_fast_lane_plan_and_phase_file_ready_and_without_a_lead_byte_for_byte() {
-    let rendered = render(&row(), &fixture_facts());
-    assert_eq!(rendered.plan_md, fixture("plan.md"));
-    assert_eq!(rendered.phase_md, fixture(PHASE_FILE));
-    assert_eq!(
-        rendered.paths(),
-        [
-            "plans/fast-lane-plan/plan.md".to_owned(),
-            format!("plans/fast-lane-plan/{PHASE_FILE}")
-        ]
-    );
-    let plan = read_plan(&rendered.dir, &rendered.plan_md).unwrap();
-    assert!(plan.is_fast());
-    assert_eq!((plan.status.as_str(), plan.lead), ("ready", None));
-    assert_eq!(plan.source, ["p-abcdef2345"]);
 }
 
 fn plan_citing(dir: &str, status: &str, source: &str) -> Plan {
@@ -69,6 +41,13 @@ fn a_row_not_open_or_already_in_a_live_plans_source_is_refused_by_name_and_any_a
     let mut done = row();
     done.status = "done".into();
     assert_eq!(check(&done, &[]).unwrap_err().code(), "row-not-open");
+
+    let mut vague = row();
+    vague.done_when = " ".into();
+    assert_eq!(
+        check(&vague, &[]).unwrap_err().code(),
+        "row-done-when-missing"
+    );
 
     let cited = [plan_citing("261213-1200-x", "draft", "p-abcdef2345")];
     assert!(matches!(
@@ -101,230 +80,6 @@ fn a_rows_why_and_done_when_are_read_from_its_markdown_up_to_the_next_heading() 
     );
     assert_eq!(row_section(row, "Done when").as_deref(), Some("It works."));
     assert_eq!(row_section(row, "Missing"), None);
-}
-
-#[test]
-fn a_title_with_a_backslash_and_a_quote_reads_back_equal() {
-    let mut with_specials = row();
-    with_specials.title = r#"Fix \path\ "quoted" edge case"#.into();
-    let rendered = render(&with_specials, &fixture_facts());
-    let plan = read_plan(&rendered.dir, &rendered.plan_md).unwrap();
-    assert_eq!(plan.title, with_specials.title);
-}
-
-#[test]
-fn a_retry_resumes_the_only_live_fast_plan_that_is_ready_or_running_with_no_lead_and_no_other() {
-    let fast = |status: &str| {
-        let text = render(&row(), &fixture_facts())
-            .plan_md
-            .replace("status: ready", &format!("status: {status}"));
-        read_plan("261213-1200-x", &text).unwrap()
-    };
-    let dir_of = |plans: &[Plan]| resumable(&row(), plans, &|_| false).map(|p| p.dir.clone());
-    assert_eq!(dir_of(&[fast("ready")]).as_deref(), Some("261213-1200-x"));
-    // A call that died between the claim and the lead start leaves `running` with no lead: resumed; a live lead is not.
-    assert_eq!(dir_of(&[fast("running")]).as_deref(), Some("261213-1200-x"));
-    assert!(resumable(&row(), &[fast("running")], &|_| true).is_none());
-    assert_eq!(dir_of(&[fast("draft")]), None);
-    // A normal plan, or a second live plan, is the refusal of `check`, never a resume.
-    let normal = read_plan(
-        "261213-1200-x",
-        &render(&row(), &fixture_facts())
-            .plan_md
-            .replace("lane: fast\n", ""),
-    )
-    .unwrap();
-    assert_eq!(dir_of(&[normal]), None);
-    assert_eq!(
-        dir_of(&[fast("ready"), fast("withdrawn")]).as_deref(),
-        Some("261213-1200-x")
-    );
-    let mut other = fast("ready");
-    other.dir = "261213-1300-y".into();
-    assert_eq!(dir_of(&[fast("ready"), other]), None);
-    let mut done = row();
-    done.status = "done".into();
-    assert!(resumable(&done, &[fast("ready")], &|_| false).is_none());
-}
-
-/// Fake ports for the sequence after the land: a script per port and a log of what ran.
-#[derive(Default)]
-struct Door {
-    ready: Option<&'static str>,
-    origin: std::cell::RefCell<Vec<Result<bool, String>>>,
-    claim: std::cell::RefCell<Vec<Result<(), String>>>,
-    start: Option<&'static str>,
-    undo: Option<&'static str>,
-    log: std::cell::RefCell<Vec<String>>,
-}
-
-impl Door {
-    fn note(&self, what: &str) {
-        self.log.borrow_mut().push(what.to_owned());
-    }
-    fn next<T: Clone>(queue: &std::cell::RefCell<Vec<T>>) -> T {
-        let mut queue = queue.borrow_mut();
-        if queue.len() > 1 {
-            queue.remove(0)
-        } else {
-            queue[0].clone()
-        }
-    }
-    fn ran(&self) -> Vec<String> {
-        self.log.borrow().clone()
-    }
-}
-
-impl PostLand for Door {
-    fn set_ready(&self) -> Result<(), String> {
-        self.note("ready");
-        self.ready.map_or(Ok(()), |e| Err(e.to_owned()))
-    }
-    fn origin_holds(&self) -> Result<bool, String> {
-        self.note("origin");
-        Self::next(&self.origin)
-    }
-    fn claim(&self) -> Result<(), String> {
-        self.note("claim");
-        Self::next(&self.claim)
-    }
-    fn start(&self) -> Result<(), String> {
-        self.note("start");
-        self.start.map_or(Ok(()), |e| Err(e.to_owned()))
-    }
-    fn undo_claim(&self) -> Result<(), String> {
-        self.note("undo");
-        self.undo.map_or(Ok(()), |e| Err(e.to_owned()))
-    }
-    fn pause(&self, _ms: u64) {
-        self.note("pause");
-    }
-}
-
-const WAITS: Waits = Waits {
-    origin_ms: 3,
-    busy_ms: 2,
-    step_ms: 1,
-};
-
-fn door() -> Door {
-    Door {
-        origin: vec![Ok(true)].into(),
-        claim: vec![Ok(())].into(),
-        ..Door::default()
-    }
-}
-
-#[test]
-fn after_the_land_the_plan_is_recorded_ready_then_origin_is_checked_then_claimed_then_started() {
-    let door = door();
-    assert_eq!(finish(&door, None, &WAITS), Finish::Admitted);
-    assert_eq!(door.ran(), ["ready", "origin", "claim", "start"]);
-}
-
-#[test]
-fn a_hold_or_a_refused_record_stops_after_ready_with_no_claim_and_no_start() {
-    let held = door();
-    assert_eq!(
-        finish(&held, Some("held-max-leads".into()), &WAITS),
-        Finish::Held("held-max-leads".into())
-    );
-    assert_eq!(held.ran(), ["ready"]);
-
-    let refused = Door {
-        ready: Some("record-down"),
-        ..door()
-    };
-    assert_eq!(
-        finish(&refused, None, &WAITS),
-        Finish::Held("plan-record-refused: record-down".into())
-    );
-    assert_eq!(refused.ran(), ["ready"]);
-}
-
-#[test]
-fn a_push_seen_late_is_waited_for_within_the_bound_then_named_and_never_claimed_early() {
-    let late = Door {
-        origin: vec![Ok(false), Ok(false), Ok(true)].into(),
-        ..door()
-    };
-    assert_eq!(finish(&late, None, &WAITS), Finish::Admitted);
-    assert_eq!(
-        late.ran(),
-        ["ready", "origin", "pause", "origin", "pause", "origin", "claim", "start"]
-    );
-
-    let never = Door {
-        origin: vec![Ok(false)].into(),
-        ..door()
-    };
-    assert_eq!(
-        finish(&never, None, &WAITS),
-        Finish::Held("held-origin-not-updated".into())
-    );
-    assert!(!never.ran().iter().any(|s| s == "claim" || s == "start"));
-
-    let broken = Door {
-        origin: vec![Err("fetch-failed".to_owned())].into(),
-        ..door()
-    };
-    assert_eq!(
-        finish(&broken, None, &WAITS),
-        Finish::Held("origin-unreadable: fetch-failed".into())
-    );
-}
-
-#[test]
-fn a_busy_claim_is_waited_out_then_named_and_any_other_refusal_is_named_at_once() {
-    let busy = "lock-busy".to_owned();
-    let waits_out = Door {
-        claim: vec![Err(busy.clone()), Ok(())].into(),
-        ..door()
-    };
-    assert_eq!(finish(&waits_out, None, &WAITS), Finish::Admitted);
-
-    let stuck = Door {
-        claim: vec![Err(busy)].into(),
-        ..door()
-    };
-    assert_eq!(
-        finish(&stuck, None, &WAITS),
-        Finish::Held("admission-claim-refused:lock-busy".into())
-    );
-    assert!(!stuck.ran().contains(&"start".to_owned()));
-
-    let other = Door {
-        claim: vec![Err("held-claimed:head:lead-x".to_owned())].into(),
-        ..door()
-    };
-    assert_eq!(
-        finish(&other, None, &WAITS),
-        Finish::Held("admission-claim-refused:held-claimed:head:lead-x".into())
-    );
-    assert!(!other.ran().contains(&"pause".to_owned()));
-}
-
-#[test]
-fn a_refused_lead_start_gives_the_claim_back_so_the_plan_is_ready_again() {
-    let failed = Door {
-        start: Some("session-start-unavailable"),
-        ..door()
-    };
-    assert_eq!(
-        finish(&failed, None, &WAITS),
-        Finish::Held("start-failed:session-start-unavailable".into())
-    );
-    assert_eq!(failed.ran().last().map(String::as_str), Some("undo"));
-
-    let stuck = Door {
-        start: Some("x"),
-        undo: Some("record-down"),
-        ..door()
-    };
-    assert_eq!(
-        finish(&stuck, None, &WAITS),
-        Finish::Held("start-failed:x; claim-not-released:record-down".into())
-    );
 }
 
 struct Model;
@@ -366,8 +121,7 @@ fn a_done_when_that_needs_a_live_head_or_an_activated_release_is_refused_by_name
 }
 
 #[test]
-fn the_files_a_row_names_are_read_from_its_text_and_probed_in_the_footprint_the_lead_would_widen_to(
-) {
+fn the_files_a_row_names_are_read_from_its_text() {
     let mut named = row();
     named.why = "Edit `core/config-schema/a.schema.yaml` (see https://x.y/z/w.html and plans/p/q.md) and src/lib.rs.".into();
     named.done_when = "src/lib.rs, a glob like tests/*.rs, and docs/how-to/x.md: hold.".into();
@@ -379,8 +133,181 @@ fn the_files_a_row_names_are_read_from_its_text_and_probed_in_the_footprint_the_
             "docs/how-to/x.md"
         ]
     );
-    let rendered = render(&named, &fixture_facts());
-    let probe = probe_plan_md(&rendered, &row_paths(&named));
-    let plan = read_plan(&rendered.dir, &probe).unwrap();
-    assert_eq!(plan.footprint.len(), 4, "{:?}", plan.footprint);
+}
+
+#[test]
+fn the_closing_record_is_a_done_fast_plan_citing_the_row_with_the_written_files_in_its_footprint() {
+    let mut special = row();
+    special.title = r#"Fix \path\ "quoted" edge case"#.into();
+    let text = plan_md(&special, &facts(), &["src/a.rs".into()]);
+    let plan = read_plan(&facts().dir, &text).unwrap();
+    assert!(plan.is_fast());
+    assert_eq!(plan.status, "done");
+    assert_eq!(plan.title, special.title);
+    assert_eq!(plan.source, ["p-abcdef2345"]);
+    assert_eq!(plan.footprint.len(), 2, "{:?}", plan.footprint);
+}
+
+/// Ports that answer what the test scripts and log what the chain asked.
+struct Host {
+    validation: RunAnswer,
+    work: RunAnswer,
+    too_big: bool,
+    checks: Vec<CheckLine>,
+    minutes: u64,
+    log: Vec<String>,
+    record: Option<Record>,
+}
+
+fn answer(unit_run: &str) -> RunAnswer {
+    RunAnswer {
+        unit_run: unit_run.into(),
+        outcome: "pass".into(),
+        summary: "ok".into(),
+        launches: 1,
+        rounds: 1,
+        ..RunAnswer::default()
+    }
+}
+
+fn host() -> Host {
+    Host {
+        validation: RunAnswer {
+            needs_writes: vec!["src/a.rs".into()],
+            ..answer("unit-run-check")
+        },
+        work: answer("unit-run-work"),
+        too_big: false,
+        checks: vec![CheckLine {
+            name: "tests".into(),
+            exit: 1,
+            origin: "inherited".into(),
+            failing: vec!["old".into()],
+        }],
+        minutes: 20,
+        log: Vec::new(),
+        record: None,
+    }
+}
+
+impl Chain for Host {
+    fn minutes_left(&self) -> u64 {
+        self.minutes
+    }
+    fn prepare(&mut self) -> Result<(), Stop> {
+        self.log.push("prepare".into());
+        Ok(())
+    }
+    fn validate(&mut self, _: &str, minutes: u64) -> Result<RunAnswer, Stop> {
+        self.log.push(format!("validate {minutes}m"));
+        Ok(self.validation.clone())
+    }
+    fn judge_writes(&mut self, writes: &[String]) -> Result<(), Stop> {
+        self.log.push(format!("judge {}", writes.join(",")));
+        match self.too_big {
+            true => Err(Stop::new("fast-lane-not-small", "too many")),
+            false => Ok(()),
+        }
+    }
+    fn implement(&mut self, _: &str, _: &[String], rounds: u64, _: u64) -> Result<RunAnswer, Stop> {
+        self.log.push(format!("implement rounds={rounds}"));
+        Ok(self.work.clone())
+    }
+    fn verify(&mut self, _: u64) -> Result<Vec<CheckLine>, Stop> {
+        self.log.push("verify".into());
+        Ok(self.checks.clone())
+    }
+    fn land(&mut self) -> Result<String, Stop> {
+        self.log.push("land".into());
+        Ok("abc123".into())
+    }
+    fn close(&mut self, record: &Record) -> Result<(), Stop> {
+        self.log.push("close".into());
+        self.record = Some(record.clone());
+        Ok(())
+    }
+}
+
+#[test]
+fn a_run_validates_before_any_code_then_works_verifies_lands_and_reports_from_its_runs() {
+    let mut host = host();
+    let outcome = drive(&row(), &facts(), &mut host);
+    assert_eq!(outcome.stop, None);
+    assert_eq!(outcome.landed.as_deref(), Some("abc123"));
+    assert_eq!(
+        host.log,
+        [
+            "prepare",
+            "validate 5m",
+            "judge src/a.rs",
+            "implement rounds=2",
+            "verify",
+            "land",
+            "close"
+        ]
+    );
+    let report = host.record.unwrap().report_md;
+    for said in [
+        "Landed as `abc123`",
+        "unit-run-check",
+        "unit-run-work",
+        "| tests | 1 | inherited | old |",
+    ] {
+        assert!(report.contains(said), "{said}: {report}");
+    }
+}
+
+#[test]
+fn a_run_stops_with_one_line_before_the_land_and_closes_nothing() {
+    type Break = fn(&mut Host);
+    let cases: [(&str, Break, &str); 6] = [
+        (
+            "validation-failed",
+            |h| {
+                h.validation.outcome = "blocked".into();
+                h.validation.blocker = "the function\nis gone".into();
+            },
+            "validate",
+        ),
+        (
+            "validation-named-no-file",
+            |h| h.validation.needs_writes.clear(),
+            "validate",
+        ),
+        ("fast-lane-not-small", |h| h.too_big = true, "judge"),
+        (
+            "work-not-passed",
+            |h| h.work.outcome = "findings".into(),
+            "implement",
+        ),
+        (
+            "verify-new-red",
+            |h| h.checks[0].origin = "introduced".into(),
+            "verify",
+        ),
+        ("time-budget-spent", |h| h.minutes = 0, "prepare"),
+    ];
+    for (code, break_it, last) in cases {
+        let mut host = host();
+        break_it(&mut host);
+        let outcome = drive(&row(), &facts(), &mut host);
+        let stop = outcome.stop.expect(code);
+        assert_eq!(stop.code, code);
+        assert!(!stop.why.contains('\n'), "{}", stop.why);
+        assert_eq!(outcome.landed, None, "{code}");
+        assert!(host.log.last().unwrap().starts_with(last), "{:?}", host.log);
+    }
+}
+
+#[test]
+fn the_run_ceiling_is_a_counter_that_shortens_the_fix_round_and_then_refuses_the_work() {
+    let mut one_round = host();
+    one_round.validation.launches = 7;
+    drive(&row(), &facts(), &mut one_round);
+    assert!(one_round.log.contains(&"implement rounds=1".to_owned()));
+
+    let mut none = host();
+    none.validation.launches = 10;
+    let outcome = drive(&row(), &facts(), &mut none);
+    assert_eq!(outcome.stop.unwrap().code, "frame-exhausted");
 }
