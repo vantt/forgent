@@ -22,4 +22,4 @@ A head that has landed its branch can end its own session and retire its own pan
 # Notes
 
 Grant change: trust boundary (ready-plan rule, beyond the rule). Related: supervisor raise 51cc82eb8d; session-host spec, session stop row; land result worktree-live-cwd-preserved. Check how other shapers closed (supervisor stop, owner approval, or cwd outside the worktree) before designing.
-Owner order, 2026-12-22: one plan for this row, p-oz6lade6na and p-unpyojnzjr, all three under source. p-oz6lade6na has no file yet: read it with git cat-file -p . Ask the owner before setting the plan ready.
+Owner order, 2026-12-22: one plan for this row, p-oz6lade6na and p-unpyojnzjr, all three under source. p-oz6lade6na (file not rendered yet) asks: a planner or shaper asks the owner before marking ready or settled; after approval it moves the state, cleans up, prints one recognisable finished-with-nothing-outstanding line, and the system reads it and closes the pane with no further question; one owning test each for no end state without approval and close only after the signal. Ask the owner before setting this plan ready.
