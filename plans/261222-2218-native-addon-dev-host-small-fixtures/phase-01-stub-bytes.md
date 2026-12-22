@@ -1,9 +1,8 @@
 # Phase 1: stage stub bytes in both test files
 
-Parked: waits for the owner's `validateApprove` grant (`reports/validate-approve-subject.json`). Lifts: q-rnlstlkbs6.
-
-Run frame approved by the owner in q-ldv7r454ff (7 dispatches, 2 writing; `slices-phase-01.json`).
-After the grant the next step is the one writing run, in case `wf-run-1797954795772-0f2cb31e`.
+Run frame approved by the owner in q-ldv7r454ff (7 dispatches, 2 writing; `slices-phase-01.json`), and the owner recorded the
+`validateApprove` grant on 2026-12-23 (q-rnlstlkbs6). Case `wf-run-1797954795772-0f2cb31e` spent both writes on steps 1 to 7
+and their proof. Step 8 runs in a second case of the same size, approved in q-cp2srjipdm (`slices-phase-01-step-8.json`).
 
 ## Inputs
 
@@ -42,6 +41,12 @@ After the grant the next step is the one writing run, in case `wf-run-1797954795
    asserts: only the `default` title keeps "hands back its exit and stderr"; the other three name the working directory
    and the clean-up. State in the result summary that the `default` case owns the exit code and stderr behaviour.
 7. Compare the test titles with those at the plan's `base`. Change no time limit.
+8. Added after the code review (`reports/dispositions.md`, M1 to M3; owner answer q-cp2srjipdm). In the stub host's
+   `hook dispatch-decide` branch, change to the script's own directory before reading stdin
+   (`cd "${0%/*}" && cat >/dev/null`; written `\${0%/*}` inside the JavaScript template literal), and say why in a short comment: the launcher sees a run directory as in use by a
+   process's executable, working directory or `FGOS_HOST_BIN`, and macOS may hide the environment of a system binary such
+   as `sh`. Correct the `settledEntries` comment: the launcher removes its own run directory, and the loop prunes one
+   that was left. The commit message names the `default` layout case as the owner of the exit code and stderr behaviour.
 
 ## Verify
 
