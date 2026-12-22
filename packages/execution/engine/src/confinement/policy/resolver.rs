@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use fgos_run_supervisor::machine_capacity::inbox_dir;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -583,14 +584,15 @@ fn seat_test_inbox_resource(
     {
         return None;
     }
-    // `fgos_run_supervisor::machine_capacity::inbox_dir`, spelled relative to `.fgos`.
-    let inbox = ensure_real_dir(
-        &real_fgos,
-        "runtime/capacity/inbox",
-        0o755,
-        "seat-test-inbox",
-    )
-    .ok()?;
+    // The writer's own path, taken relative to `.fgos`.
+    let rel = inbox_dir(Path::new(""))
+        .strip_prefix(".fgos")
+        .ok()?
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let inbox = ensure_real_dir(&real_fgos, &rel, 0o755, "seat-test-inbox").ok()?;
     Some(mount(
         "seat-test-inbox",
         "seat-test-inbox".to_string(),

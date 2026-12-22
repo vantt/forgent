@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fgos_execution_engine::confinement::policy::*;
+use fgos_run_supervisor::machine_capacity::inbox_dir;
 use serde_json::{json, Value};
 
 // ------------------------------------------------------------------ vectors and helpers
@@ -1405,7 +1406,10 @@ fn every_assignment_seat_binds_the_test_run_inbox_read_write_and_a_head_or_a_lin
             .map(|r| (r.host_target.clone().unwrap(), r.delivery, r.access.clone()))
             .collect()
     };
-    let inbox = format!("{root}/main/.fgos/runtime/capacity/inbox");
+    // Where the writer of test-run facts looks, so writer and mount cannot drift apart.
+    let inbox = inbox_dir(Path::new(&format!("{root}/main")))
+        .to_string_lossy()
+        .into_owned();
     let wanted = vec![(inbox.clone(), "mount", "read-write".to_string())];
 
     assert_eq!(
