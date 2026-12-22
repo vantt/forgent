@@ -322,6 +322,10 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   sổ** trước, không so đồng hồ các máy; máy bận tự xin muộn hơn. Quyền cấp có số thứ tự và được nhả; ghi tiếp lên origin, sổ hỏng thì giành thẳng
   trên origin. Ai giữ sổ của project nào: để `p-visehu5hoy` và `ds-64l3h22msc`.
 
+- 2026-12-22 (vòng 12) — Owner: "vậy phải có leader eleciton à". Shaper: cần một máy giữ sổ, không cần thuật toán bầu (Raft, đa số phiếu). "Giữ sổ của
+  project X" là một claim trên origin như mọi claim khác, có epoch và luật giành lại khi máy giữ im quá lâu (đã có). Lúc trống hoặc lỡ có hai máy cùng
+  giữ thì origin vẫn quyết, chỉ chậm hoặc mất vài giây. Đề xuất cho `p-visehu5hoy` và `ds-64l3h22msc`, chưa chốt.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
