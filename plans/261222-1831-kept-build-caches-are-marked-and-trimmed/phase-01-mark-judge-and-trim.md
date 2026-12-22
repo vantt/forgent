@@ -1,7 +1,5 @@
 # Mark, judge and trim
 
-Parked: waiting for the owner to approve the run frame and grant validateApprove (q-enb4imwo32); lifts: q-enb4imwo32. The worktree and `slices.json` are ready; after the answer, open one case for both phases.
-
 ## Inputs
 
 - `packages/distribution/rust/src/targets.rs`: `mark_head_dir`, `trim_to_budget`, `trim_to_budget_and_floor`,
@@ -24,7 +22,9 @@ Parked: waiting for the owner to approve the run frame and grant validateApprove
 1. In `targets.rs`, take the part of `mark_head_dir` that checks for a real directory and writes the tag into one private
    function. `mark_head_dir` keeps its name checks and calls it.
 2. Call that function for each directory in `trim_shared_to_budget_and_floor`, before its trim. An absent directory stays
-   absent. If the tag cannot be written, go on: the trim then answers `Unmarked`. `trim_to_budget` keeps its tag check.
+   absent. If the tag cannot be written, go on: the trim then answers `Unmarked`. A directory that is itself a symlink is
+   never trimmed, even when its target carries the tag: `trim_to_budget` and `trim_to_budget_and_floor` answer `Unmarked`
+   for it (today, below the disk floor, `size_of` measures the link, the budget becomes 0 and entries go through the link). `trim_to_budget` keeps its tag check.
    Say in the doc comment that callers pass only fgOS's own cargo caches, because the function marks them.
 3. Give `Trim::Unmarked` a `bytes` field with the measured size, so a cache that could not be marked can be compared with
    its budget. A size that cannot be read answers `Trim::Failed`, as the other paths do.
@@ -42,7 +42,8 @@ Parked: waiting for the owner to approve the run frame and grant validateApprove
 6. Tests in `tests/targets.rs`. Extend the existing proofs where one already owns the behaviour:
    - an unmarked, filled cache over its budget is marked with `CACHEDIR_TAG_SIGNATURE` and trimmed to its budget by the
      shared trim; an empty unmarked one is marked and otherwise unchanged;
-   - an absent cache is not created, and a symlinked one gets no tag and loses nothing;
+   - an absent cache is not created, and a symlinked one gets no tag and loses nothing, also when its target already
+     carries the tag and free disk is below the floor;
    - `trim_to_budget` called directly still leaves an unmarked directory alone, and now reports its size;
    - a live process named `cargo` with `CARGO_TARGET_DIR` set to the cache makes it in use; the same program under another
      name, with the same variable, does not; a program running from inside the cache does. Copy a small system program
