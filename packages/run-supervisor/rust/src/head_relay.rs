@@ -854,7 +854,9 @@ fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "=,_-".contains(c))
     {
-        return Err(refused("the frame holds a space or another character".into()));
+        return Err(refused(
+            "the frame holds a space or another character".into(),
+        ));
     }
     for (key, most) in [
         ("dispatches", ceiling.dispatches),

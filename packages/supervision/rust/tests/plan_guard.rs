@@ -326,13 +326,15 @@ fn the_frontmatter_readers_the_checkpoint_reuses_read_the_plan_shape() {
 
 // The fast lane's approved frame hangs on the `lane` line; no other rule reads it.
 #[test]
-fn a_land_that_adds_drops_or_changes_the_lane_of_a_plan_the_trunk_has_refuses_whatever_its_status() {
+fn a_land_that_adds_drops_or_changes_the_lane_of_a_plan_the_trunk_has_refuses_whatever_its_status()
+{
     let lane = PlanRules {
         lane: true,
         ..PlanRules::default()
     };
     for status in ["ready", "running", "done"] {
-        let normal = plan_text(&["src/**"]).replace("status: running", &format!("status: {status}"));
+        let normal =
+            plan_text(&["src/**"]).replace("status: running", &format!("status: {status}"));
         let fast = normal.replace("priority: P2", "priority: P2\nlane: fast");
         let other = normal.replace("priority: P2", "priority: P2\nlane: slow");
         for (before, after) in [(&normal, &fast), (&fast, &normal), (&fast, &other)] {
@@ -341,6 +343,11 @@ fn a_land_that_adds_drops_or_changes_the_lane_of_a_plan_the_trunk_has_refuses_wh
         }
         // The fast-lane door's first land adds the file, and an edit that keeps the lane lands.
         judge(None, Some(&fast), lane).unwrap();
-        judge(Some(&fast), Some(&fast.replace("| pending |", "| done |")), lane).unwrap();
+        judge(
+            Some(&fast),
+            Some(&fast.replace("| pending |", "| done |")),
+            lane,
+        )
+        .unwrap();
     }
 }

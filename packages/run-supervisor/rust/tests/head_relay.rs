@@ -31,12 +31,10 @@ impl RelayPorts for Fake {
         match &self.fixture["plan"] {
             Value::Null => Err(Refusal::new("plan-not-found", "no plan")),
             plan => Ok(CallerPlan {
-                frame_ceiling: plan["frameCeiling"]
-                    .as_object()
-                    .map(|c| FrameCeiling {
-                        dispatches: c["dispatches"].as_u64().unwrap(),
-                        mutating_dispatches: c["mutatingDispatches"].as_u64().unwrap(),
-                    }),
+                frame_ceiling: plan["frameCeiling"].as_object().map(|c| FrameCeiling {
+                    dispatches: c["dispatches"].as_u64().unwrap(),
+                    mutating_dispatches: c["mutatingDispatches"].as_u64().unwrap(),
+                }),
                 dir: plan["dir"].as_str().unwrap().into(),
                 footprint: serde_json::from_value(plan["footprint"].clone()).unwrap(),
             }),
