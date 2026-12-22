@@ -1,0 +1,23 @@
+{
+  "request": "Deliver phase 3 of the free agent slots plan: the presence record carries a free lead number and each project keeps its own last-publish mark (rows p-ylxxt3ehx3 and p-vetmecol6r).",
+  "slices": [
+    {
+      "id": "presence-free-number",
+      "objective": "Phase 3 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decision D5, answers Q3, Q4, Q6): follow phase-03-presence-record.md steps 1 to 6 and write its tests. Do not touch apps/fgos/src/wiring/supervision.rs. Run upstream impact on every symbol before editing it. Prove it with the phase file's Verify section.",
+      "writes": [
+        "packages/identity/rust/src/presence.rs",
+        "packages/identity/rust/src/provider.rs",
+        "packages/identity/rust/tests/presence.rs",
+        "apps/fgos/src/wiring/presence.rs",
+        "apps/fgos/tests/backlog_door.rs",
+        "docs/platform/identity/spec.md"
+      ],
+      "verify": "cargo test -p fgos-identity --test presence && cargo test -p fgos --test backlog_door",
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-03-presence-record.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

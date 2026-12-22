@@ -1,0 +1,42 @@
+{
+  "request": "Deliver phase 1 of the free agent slots plan: leads, planners and workers of every project take a seat of one machine pool in a fixed order (row p-ylxxt3ehx3).",
+  "slices": [
+    {
+      "id": "seat-pool",
+      "objective": "Phase 1 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decisions D3, D4, D6 as amended in plan.md): follow phase-01-seat-pool.md steps 1 to 7 and write its tests. Leave the gate pool and its tests unchanged. Run upstream impact on every symbol before editing it.",
+      "writes": [
+        "packages/run-supervisor/rust/src/lanes.rs",
+        "packages/run-supervisor/rust/src/supervise.rs",
+        "packages/run-supervisor/rust/src/adopt.rs",
+        "packages/run-supervisor/rust/src/controller/launch.rs",
+        "packages/run-supervisor/rust/tests/lanes.rs",
+        "packages/run-supervisor/rust/tests/controller_launch.rs",
+        "packages/run-supervisor/rust/tests/adopt_matrix.rs",
+        "packages/run-supervisor/contracts/envelope.v3.json",
+        "packages/run-supervisor/contracts/controller/launch.v1.json",
+        "packages/execution/engine/src/assignment_runner/seat.rs",
+        "packages/execution/engine/src/transport_round/session_attempt.rs",
+        "packages/execution/engine/tests/assignment_runner.rs",
+        "packages/execution/contracts/assignment-runner/lanes.v1.json",
+        "apps/fgos/src/wiring/unit_run_host/session_attempt.rs",
+        "apps/fgos/src/wiring/unit_run_host/tests/terminal.rs",
+        "packages/holder-lock/contracts/lock-registry.v1.json",
+        "docs/platform/holder-lock/spec.md",
+        "docs/platform/run-supervisor/spec.md",
+        "apps/fgos/src/wiring/head_session/start.rs",
+        "apps/fgos/src/wiring/head_session/rotate.rs",
+        "apps/fgos/src/wiring/head_session/vectors.rs",
+        "packages/session-host/contracts/head-session-refusals.v1.json",
+        "packages/execution/engine/src/assignment_runner/execute.rs",
+        "packages/execution/engine/tests/transport_round.rs",
+        "packages/execution/contracts/execution-routes/execution-routes.v1.json"
+      ],
+      "verify": "cargo test -p fgos-run-supervisor lanes && cargo test -p fgos-run-supervisor controller_launch && cargo test -p fgos head_session",
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-01-seat-pool.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

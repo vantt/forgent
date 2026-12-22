@@ -45,7 +45,7 @@ last-publish mark. First half of criterion 6, and criterion 11 (row `p-vetmecol6
 cargo test -p fgos-identity --test presence
 cargo test -p fgos --test backlog_door
 fgos coding test run --base <branch point>
-rg 'join\("presence-published"\)' apps packages
+rg '"presence-published"' apps packages
 ```
 
 Pass: tests green, and the last command finds nothing.
