@@ -1,9 +1,11 @@
 ---
 contract: plan-v1
 title: "Owner questions name the machine they come from, and requested commands name the machine they must run on"
-status: draft
+status: running
 blockedBy: []
-base: 63c863ab11cc2a26c2dee50bae02bfb0f77967d0
+lead: head:lead-forgent-261222-1713-owner-792b7
+host: fg-server2-jdp2bv
+base: 1f08a52a0ad256cf764043a361773978295d423d
 source:
   - p-hecwym7yp7
 footprint:
