@@ -19,3 +19,19 @@ defaultAction is none (or the kinds known to be deterministic are listed as none
 # Notes
 
 Do NOT change it before the measure-wakes window (2026-12-22T03:25Z to 2026-12-23T03:25Z, row p-br2dm27rgg) is measured and reported, because a change inside the window would skew it. Code: packages/supervision/rust/src/keep.rs (action, the wake rule near line 369); config: core/config-standard/watcher.yaml, project config watcher.actions. Owner decision 2026-12-22: open the row, do it after the measurement.
+
+# Where data ends and code begins (owner asked to record this, 2026-12-22)
+
+Read from core/watcher/README.md, core/config-standard/watcher.yaml, core/config-standard/scheduler.yaml, packages/scheduler/contracts/job-table.v1.json and packages/supervision/rust/src/keep.rs. Not tried by adding a row.
+
+Data, no code needed:
+- Detection: each file in core/watcher/definitions/ is a named Observe query; every answer row becomes one event (kind, reason, subject from the file's template). A new detection is a new file listed in `watcher.definitions`.
+- Action per row kind: `watcher.actions` maps a kind to wake-supervisor, start-review, notify or none; `watcher.defaultAction` covers the rest.
+- Schedule: `scheduler.builtinJobs` (name, argv, intervalSec or intervalKey, switchKey, leavesProcessesRunning) and the project's own rows under `scheduler.jobs`, shaped by job-table.v1.json. A new recurring job is one row when its command already exists.
+
+Code, still needed:
+- The keeper's rules (take over a stale claim, start the review, mail on a due event, cleanup, stop a stuck supervisor) are in keep.rs. Data only picks which rule meets which kind; a new action is a new rule.
+- The four actions are a closed set in code.
+- The job table is interval-only: no fixed clock time and no condition. A pulse that lands early skips a job whose interval equals the pulse period (p-fatpnnyg6h) is scheduler code, not data.
+
+Option to weigh in this row: a fifth action `close` (or `ack`) for kinds known to need nobody, such as discussion-settled, closing the event at once. Against defaultAction none: with none the event stays open in the queue and can pile up; with close it is closed and counted. Decide it together with the default, from the measure-wakes list of false wakes.
