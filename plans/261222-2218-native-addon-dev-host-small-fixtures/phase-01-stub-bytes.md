@@ -1,5 +1,7 @@
 # Phase 1: stage stub bytes in both test files
 
+Parked: waits for the owner's approval of the run frame (7 dispatches, 2 writing; `slices-phase-01.json`). Lifts: q-ldv7r454ff.
+
 ## Inputs
 
 - `plan.md` in this directory: the table "Which bytes must be real" and the acceptance criteria.
