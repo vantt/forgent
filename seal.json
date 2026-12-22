@@ -1,1 +1,1 @@
-{"count":3,"firstSeq":2750,"kind":"seal","lastSeq":2752,"machineId":"fg-server-sqs7es","origin":"b4be6b4b536d5b71195ab878c6ec43e0","scope":"project","sha256":"8a7d7edeb26895daf2403eb6ba4e1c29db4d2c2e8a46ff1e002bf192b98ae55c","stream":"project","v":1}
+{"count":1,"firstSeq":344,"kind":"seal","lastSeq":344,"machineId":"fg-server-sqs7es","origin":"b4be6b4b536d5b71195ab878c6ec43e0","scope":"project","sha256":"4099a458f0d30401abf966acf27fd131be6c11ca822ebd26929271940594c2ba","stream":"project:questions","v":1}
