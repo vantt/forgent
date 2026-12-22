@@ -119,6 +119,13 @@
       "class": "configured-binary",
       "reason": "the executable that plays the holder-lock helper roles (HelperExe::current: the process's own executable or the host named once per process), which the lock semantics probe starts with its probe-holder role; it is the fgos host, never git",
       "retireWhen": "the scanner follows a helper executable handed through HelperExe to the spawn that starts it"
+    },
+    {
+      "path": "apps/fgos/src/wiring/supervision/fast_lane.rs",
+      "siteId": "run_child:628336543107c76cbbac87e6f5cd226e47585e2a8d02bcc1d4d872bfb634f84f",
+      "class": "configured-binary",
+      "reason": "the fast lane's one bounded child: the host's own executable (current_exe, for worktree, run and backlog verbs) or a check of verify.checks from the main checkout's config, run as its declared argv with no shell; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     }
   ]
 }

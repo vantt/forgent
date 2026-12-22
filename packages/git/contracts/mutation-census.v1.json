@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "ea5e8c266e5e7915fa07ae42f362fed30c24d8e1df861a0272ef09e72b2770bd",
+  "payloadDigest": "ad4e0a882dccfb258841380584e1d11a6e0105efdbf3ae8985e25dd91e3b4bb5",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1818,18 +1818,9 @@
     "scripts/test-timing.mjs": "9b9dd13f78f4aaeaf60d43909e3224c465a4e34270032bf9845c23529bc243c1",
     "scripts/write-test-marker.mjs": "1445d9ed19f0fb35ddf6e94ecfc936423e97ac8f1cfe2a81da714535cf05867b",
     "scripts/write-wrapper-script.mjs": "e9e76f2b72329bb4dee9ec980db7a5df7515da3ff339e232466049de259d5c50",
-    "scripts/lib/git-one-door-declarations.v1.json": "b880a022f8963271a57dbfed46d9293bece9ba7effb5fbdea8c1a845391fa10d"
+    "scripts/lib/git-one-door-declarations.v1.json": "df013a455a2b15c3238ee0a3c87e96d8c6517a1dff5f75f87c7396e9620db5f1"
   },
-  "sites": [
-    {
-      "path": "apps/fgos/src/wiring/supervision/fast_lane.rs",
-      "line": 334,
-      "spawn": "Command::new",
-      "binary": "? program",
-      "siteId": "run_child:628336543107c76cbbac87e6f5cd226e47585e2a8d02bcc1d4d872bfb634f84f",
-      "family": "unresolved-binary"
-    }
-  ],
+  "sites": [],
   "classes": [
     {
       "path": ".githooks/pre-commit",
@@ -2522,6 +2513,17 @@
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
+    },
+    {
+      "path": "apps/fgos/src/wiring/supervision/fast_lane.rs",
+      "line": 334,
+      "spawn": "Command::new",
+      "binary": "? program",
+      "siteId": "run_child:628336543107c76cbbac87e6f5cd226e47585e2a8d02bcc1d4d872bfb634f84f",
+      "family": "unresolved-binary",
+      "class": "configured-binary",
+      "reason": "the fast lane's one bounded child: the host's own executable (current_exe, for worktree, run and backlog verbs) or a check of verify.checks from the main checkout's config, run as its declared argv with no shell; it is never git",
+      "retireWhen": "the scanner's Rust path resolves a binary read from configuration data"
     },
     {
       "path": "apps/fgos/src/wiring/terminal_tabs.rs",
