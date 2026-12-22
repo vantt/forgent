@@ -11,11 +11,13 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-22). Đã đọc code và đo; bốn câu hỏi mở đầu đều có đề xuất kèm bằng chứng (§3), chưa có D-ID nào.
-Hướng đề xuất: máy tự chạy **chính luật nhận việc nó đang dùng** rồi công bố kết quả thành số chỗ trống; không dựng
-phép đo "một lead tốn bao nhiêu RAM/CPU". Chờ owner ở một câu: Q1 (§3), id ở cuối mục này.
+Vòng 2 (2026-12-22). Owner chỉnh hướng: con số phải **tính từ năng lực thật của máy theo thời gian thực**, và nên đo thông
+lượng ứng với phần cứng và số agent cùng chạy. Phương án A của vòng 1 (công bố lại luật nhận việc với trần đặt tay) trả lời
+sai câu hỏi; `q-fuszrk5get` đã huỷ. Ý này owner đã chốt từ 2026-11-26 (`ds-ipvis4jkpc` D13: không dùng số cố định); row
+`p-kvqp2ih4mf` đóng `done` nhưng plan 261205-1653 chỉ thêm sàn RAM và đĩa, trần cố định vẫn còn. Shaper bỏ sót điều này ở
+vòng 1. Đề xuất hiện tại: vòng điều khiển ở §3 "Hướng vòng 2".
 
-Câu hỏi đang mở: Q1 = `q-fuszrk5get`.
+Đang mở (hỏi trong hội thoại, chưa vào kho câu hỏi): Q7 — tối ưu tổng việc xong mỗi giờ hay thời gian xong của từng việc.
 
 ## 2. Mục tiêu & đề bài
 
@@ -48,16 +50,50 @@ nối tiếp `ds-czb3fvckeo` (gợi ý máy, V21) và plan `261221-1051-host-awa
 - RAM còn dùng được lúc đo: 22,5-23 GiB. Chia cho cỡ một head ra khoảng 85 chỗ, trong khi `maxLeads` ở repo này là 3: con số
   "đo được" sẽ không bao giờ là cái chặn, trừ khi RAM đã xuống dưới sàn, mà sàn (F2) đã bắt được.
 
+### Hướng vòng 2: máy tự tìm mức song song (đề xuất)
+
+Đo trên fg-server, 19-22/12: 39 lượt test cargo gần như cùng khối lượng (1.600-2.300 giây CPU), ghép với `sar` cửa sổ 10
+phút (507 cửa sổ). Đã bỏ một lượt 2.648 giây vì lệch hẳn. Tương quan hạng (Spearman) với thời gian chạy:
+
+| Yếu tố | Tương quan | Đọc là |
+|---|---|---|
+| Áp lực đĩa (PSI io: % thời gian có tiến trình phải chờ đĩa) | 0,84 | mạnh nhất |
+| Áp lực RAM (PSI memory) | 0,59 | có |
+| Áp lực CPU (PSI cpu) | -0,22 | không phải cái chặn |
+| Số agent cùng chạy | -0,03 | không thấy liên hệ |
+
+| Áp lực đĩa | Số lượt | Thời gian trung vị |
+|---|---|---|
+| dưới 20% | 11 | 714 giây |
+| 20-30% | 10 | 793 giây |
+| 30-45% | 10 | 890 giây |
+| trên 45% | 8 | 1.221 giây (chậm hơn 1,7 lần) |
+
+Giới hạn của số đo: tương quan, chưa phải nhân quả (chính lượt test cũng tạo áp lực đĩa); số agent bị đếm thiếu (chỉ thấy
+phiên đã đóng còn giữ hồ sơ) và chỉ tới khoảng 5; chưa đo fg-server2. Vì vậy **chưa biết điểm nghẽn theo số agent**.
+
+| Phần | Đề xuất |
+|---|---|
+| Ai đo | Chính máy đó, bằng code, không dùng LLM: job của scheduler (nhịp 60 giây) đọc áp lực đĩa, RAM, CPU mà nhân Linux tính sẵn (`/proc/pressure`), qua cửa `/proc` duy nhất là crate `process`. macOS và Windows không có PSI: cần nguồn khác, chưa khảo sát |
+| Tính số còn lại | Mỗi máy giữ một mức song song tự chỉnh L; còn lại = L - số đang chạy. Áp lực thấp **và** đang có việc chờ: L + 1. Áp lực vượt ngưỡng: giảm L theo tỉ lệ (cách TCP chống nghẽn). Chỉ ngừng mở thêm, không dừng agent đang chạy. Sàn RAM và đĩa giữ nguyên làm phanh cứng |
+| Học thông lượng | Ghi mỗi lượt việc chuẩn: số agent, áp lực, thời gian, thông số máy. Độ chậm = thời gian thật / thời gian tốt nhất của cùng việc trên cùng máy. Đường cong này chỉnh ngưỡng và mức L khởi đầu riêng từng máy |
+| Hai mức, không phải một | Agent đang nghĩ gần như không tốn máy; test và build mới gây nghẽn. Mức L cho agent, và hàng đợi việc nặng đang có cho test/build |
+| `maxLeads` | Từ con số quyết định thành trần an toàn |
+| Trần ngoài máy | Hạn mức tài khoản LLM cũng giới hạn số agent; lấy số nhỏ hơn |
+| Công bố | Số còn lại đi vào bản ghi báo sống; Q3-Q6 bên dưới vẫn dùng được. Watcher tắt thì công bố 0 (F8) |
+
 ### Câu hỏi
 
 | # | Câu hỏi | Trạng thái | Đề xuất và lý do |
 |---|---|---|---|
-| Q1 | "Nhận thêm được" đo bằng gì, công bố tín hiệu nào | **chờ owner** (`q-fuszrk5get`) | A: kết quả của luật F1 dưới dạng số. Lý do: máy khác nhận đúng câu trả lời mà B sẽ tự đưa ra; chi phí một lead không biết được lúc nhận (số đo trên) |
-| Q2 | Cách tính số | đề xuất, theo Q1=A | `0` khi watcher tắt (F8) hoặc RAM/đĩa dưới sàn; còn lại là số nhỏ hơn giữa chỗ lead trống và lane trống. Hai số: cho plan thường và cho plan nhỏ (có chỗ dành riêng). Lỗi khi tính thì bỏ trường, không đoán |
+| Q1 | "Nhận thêm được" đo bằng gì | owner định hướng vòng 2 | Năng lực đo được, xem "Hướng vòng 2". Phương án A vòng 1 bỏ |
+| Q2 | Cách tính số | đề xuất, chờ Q7 | L - số đang chạy, theo "Hướng vòng 2"; ngưỡng áp lực chưa chốt |
 | Q3 | Bản ghi có chữ ký đổi phiên bản thế nào | đề xuất | Thêm trường vào phần được ký, **không** đổi domain (F7). Bên đọc mới kiểm chữ ký trên đúng nội dung nhận được thay vì trên struct đã dựng lại, nên lần thêm trường sau không hỏng nữa. Chấp nhận khoảng lệch bản của F6 tới khi cả hai máy chạy bản mới |
 | Q4 | Đọc bản ghi thiếu số (máy còn bản cũ) | đề xuất | Coi như không chứng minh được còn chỗ: gợi ý không giữ plan. Đúng luật đang có "gợi ý không giữ thứ nó không chứng minh được" (`judge_preference`). Xoá phép đoán F4 trong cùng đợt |
 | Q5 | Máy nhận có tự kiểm lại không | rõ, đã có sẵn | Có: F1 chạy tươi trước khi claim. Số công bố chỉ là gợi ý; không cần thêm gì |
 | Q6 | Số cũ tới ~5 phút (F5) có sao không | đề xuất, tạm | Giữ nhịp 5 phút. Xấu nhất: plan chờ thêm khoảng 5 phút, hoặc máy khác lấy plan mà B vừa rảnh; không mất gì. Đổi lại khi thấy chờ vì số cũ lặp lại trong vận hành |
+| Q7 | Tối ưu cái gì khi gần nghẽn | **chờ owner** | Tổng việc xong mỗi giờ, nhưng không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
+| Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | mở | cần thử có kiểm soát ở 1, 2, 4, 6, 8 agent; chưa làm |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
 ref presence nằm ở origin của từng project (`p-vetmecol6r`).
@@ -72,9 +108,14 @@ Chưa có D-ID. Theo luật, một điểm chỉ thành D-ID sau khi đứng v�
   (F5); đổi domain chữ ký không làm máy cũ từ chối "sạch" hơn (F7). Phát hiện thêm: nơi đọc gợi ý thứ hai (F3) và máy tắt
   watcher vẫn hiện là sống (F8). Hỏi owner Q1 (`q-fuszrk5get`).
 
+- 2026-12-22 (vòng 2) — Owner: "ai sẽ là người do resources, do cái gì, làm sao realtime tính ra con số process (agents) còn
+  lại có thể dùng mà không làm nghẽn vì mở song song có thể gây nghẽn, thậm chí nên cân nhắc việc đo lường và so sánh tốc độ
+  througput của hệ thống ứng với cấu hình vật lý và ứng với số agent cùng hoạt động". Shaper huỷ `q-fuszrk5get`, tìm ra D13 của
+  `ds-ipvis4jkpc`, đo 39 lượt test, đề xuất vòng điều khiển, hỏi Q7 trong hội thoại.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa chốt; viết sau khi Q1 có câu trả lời.
+Chưa chốt; viết sau khi Q7 có câu trả lời.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
