@@ -40,9 +40,12 @@ copies both through a stub cargo, the publish step and, in the dev host file, th
   --json through the fgos:dev door is the whole manifest".
 - The host's check of a dev manifest is not proved by the dev host file today. Its call, `config show`, exits 0 even with
   `FGOS_ACTIVE_MANIFEST_PATH` naming a missing file (tried on 2026-12-22). The check runs for pack verbs, and
-  `test/architecture.test.mjs` runs one (`coding authority model`) on the staged host.
+  `test/architecture.test.mjs` runs one (`coding authority model`) on the host and manifest that
+  `scripts/run-tests.mjs` staged. It starts that host directly, not through the launcher.
 - What the dev host file owns is the launcher: working directory, exit code, stderr, cargo output location, symlink
   refusal and run directory clean-up. A stub host shows each of these.
+- The concurrent case compares digests of the run directory's host with the host cargo produced. The launcher copies and
+  hashes those bytes and never reads their meaning, so a stub proves the same copy, isolation and clean-up.
 
 ### Measured on scratch copies (2026-12-22, fg-server)
 

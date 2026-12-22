@@ -1,6 +1,6 @@
 # Phase 1: stage stub bytes in both test files
 
-Parked: waits for the owner's approval of the run frame (7 dispatches, 2 writing; `slices-phase-01.json`). Lifts: q-ldv7r454ff.
+Run frame approved by the owner in q-ldv7r454ff (7 dispatches, 2 writing; `slices-phase-01.json`).
 
 ## Inputs
 
@@ -17,7 +17,7 @@ Parked: waits for the owner's approval of the run frame (7 dispatches, 2 writing
 
 1. In the native addon file, make one small stub addon and one small stub host (mode 755) in a temporary directory at
    the top of the file. Keep `built = ensureGitAddon()` for the descriptor test and for the cases in step 3.
-2. Use the stub host everywhere `built.hostBin` is used. Use the stub addon in the cargo environment test, the
+2. Use the stub host everywhere `built.hostBin` is used, the comparison with `result.hostBin` included. Use the stub addon in the cargo environment test, the
    unpublished-host component test, `stubCheckout` by default, and the "unified-features" bytes of the launcher part of
    the immutability test.
 3. Keep the real addon for the three places that load it: the script-reuse test, the "prints one build line" test
@@ -33,16 +33,34 @@ Parked: waits for the owner's approval of the run frame (7 dispatches, 2 writing
    `cargoOutput`, `releaseBinary`, the seal value and the project config or store set-up that only the real host read).
    Correct the comment that says every command runs the real host.
 6. In the four Cargo output layouts, keep the `INIT_CWD` call and the clean-up check in each. Run the two calls that do
-   not depend on the layout (no `INIT_CWD`, and the host's refusal) only in `default`.
+   not depend on the layout (no `INIT_CWD`, and the host's refusal) only in `default`. A title claims only what its case
+   asserts: only the `default` title keeps "hands back its exit and stderr"; the other three name the working directory
+   and the clean-up. State in the result summary that the `default` case owns the exit code and stderr behaviour.
 7. Compare the test titles with those at the plan's `base`. Change no time limit.
 
 ## Verify
 
-Run the two files at the same time, three times, in the phase worktree:
+Run the two files at the same time, three times, in the phase worktree. The checkout must be staged first
+(`node scripts/git-addon.mjs`), so that no round measures a build. `%O` counts 512-byte blocks.
 
 ```bash
-node scripts/run-tests.mjs test/distribution/native-addon.test.mjs
-node scripts/run-tests.mjs test/rust-host/dev-host.test.mjs
+out="$(mktemp -d)"
+fail=0
+for round in 1 2 3; do
+  cat /proc/pressure/io > "$out/io-$round-before"
+  /usr/bin/time -o "$out/native-$round.time" -f '%e s %O blocks' \
+    node scripts/run-tests.mjs test/distribution/native-addon.test.mjs > "$out/native-$round.log" 2>&1 &
+  native=$!
+  /usr/bin/time -o "$out/dev-$round.time" -f '%e s %O blocks' \
+    node scripts/run-tests.mjs test/rust-host/dev-host.test.mjs > "$out/dev-$round.log" 2>&1 &
+  dev=$!
+  wait "$native" || fail=1
+  wait "$dev" || fail=1
+  cat /proc/pressure/io > "$out/io-$round-after"
+done
+tail -n 3 "$out"/*.time
+echo "fail=$fail logs=$out"
+test "$fail" -eq 0
 ```
 
 Then run the files that own the real-host proofs, and the affected tests:
