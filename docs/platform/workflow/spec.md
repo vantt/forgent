@@ -556,7 +556,7 @@ hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 
 | Workflow | input (artifact:status @ stage) | runner | output |
 |---|---|---|---|
-| `coding/discover` | `item:init` @ discover | case `coding:discover` | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
+| `coding/discover` | `item:init` @ discover | case `coding:discover`, 3 vòng | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
 | `coding/shape` | `discussion:open` @ exploring | role `shaper`, 1 vòng | `discussion:settled` |
 | `coding/plan` | `discussion:settled` @ plan | role `planner`, 1 vòng | `plan:ready` |
 | `coding/deliver` | `plan:ready` @ execute | role `lead` | `plan:done` (conductor guide: milestones tới `merged`, các `must` cũ của feature) |
@@ -573,8 +573,10 @@ hoặc một workflow của chính domain. Kernel đọc bảng qua `definition:
 
 **Seam** (DB4, `records::records_of_item`): với một item (workType, artifact:status, ceiling), seam chọn workflow kế:
 không dòng route nhưng cặp đó là output của một chặng thì ra bản ghi phán xét `next-workflow`; một route duy nhất có
-runner `role` ra bản ghi cần role đó (kèm `maxRounds`); runner `case` hoặc nhiều route / có `mayInstead` ra bản ghi
-phán xét. Route nào có `input.stage` vượt `ceiling` của item bị bỏ; còn lại không route nào thì item dừng ở ceiling
+runner `role` ra bản ghi cần role đó (kèm `maxRounds`); một route duy nhất có runner `case` khai `maxRounds` ra bản
+ghi cần capability (`ref` của runner, kèm `maxRounds`), khởi bằng `fgos workflow start <workflow> --item <item>`; runner
+`case` không khai `maxRounds` thì giữ (`hold: case-runner:<workflow>`); nhiều route / có `mayInstead` ra bản ghi phán
+xét. Route nào có `input.stage` vượt `ceiling` của item bị bỏ; còn lại không route nào thì item dừng ở ceiling
 (`stoppedAtCeiling` trong `fgos workflow records`; không bản ghi, không lỗi, không câu hỏi). Item `discoveredFrom`
 không bao giờ được nối tiếp. Seam chỉ được nạp hai lượt bàn giao của cut 1 (DB6): plan `ready` và discussion `settled`
 chưa plan nào gọi tên.
@@ -865,6 +867,13 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - Lệch có chủ ý so với plan: runner `case` ra bản ghi phán xét (chưa có case để `fgos run --case`); seam chỉ được nạp
   hai lượt bàn giao của cut 1; "dừng ở ceiling" hiện trên câu trả lời của seam, không trên hiển thị work-item.
 - Cut 1 (DB6) ghi ở [supervision spec](../supervision/spec.md); DB8 và cuts 2-3 ở [work-state spec](../work-state/spec.md).
+
+### Seam khởi discovery (plan `261222-1720-keeper-opens-the-discover-case`, 2026-12-22)
+
+- **Vì sao:** 298 bản ghi `coding/discover` bị giữ (`case-runner:coding/discover`) vì không cửa nào mở case cho một item.
+- **Quyết:** runner `case` có `maxRounds` là chặng keeper được khởi; luật này là dữ liệu, nên `retro` và `cleanup` (không
+  khai `maxRounds`) vẫn giữ. Khung của `coding/discover` nêu số cụ thể (`dispatches: 12`, `rigorFloor: low`) vì không ai
+  duyệt nó.
 
 ### Players plan: takeover check, proposal intent, one harness for leads (plan `261125-1125-orchestration-skeleton-players`, 2026-12-18)
 

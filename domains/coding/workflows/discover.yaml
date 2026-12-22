@@ -10,7 +10,7 @@ output:
   - { artifact: discussion, status: settled }
   - { artifact: discussion, status: open }
   - { items: discoveredFrom }
-runner: { kind: case, ref: "coding:discover" }
+runner: { kind: case, ref: "coding:discover", maxRounds: 3 }
 
 steps:
   - id: discovery
@@ -42,5 +42,5 @@ decisions:
     should: judge-ambiguity
     reason: one machine pass is cheaper than a person and it judges clear or unclear
     mayInstead: [resolve-question]
-frameDefaults: { dispatches: set-at-approval, mutatingDispatches: 0, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+frameDefaults: { dispatches: 12, mutatingDispatches: 0, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: low }
 closure: [decisions-locked]
