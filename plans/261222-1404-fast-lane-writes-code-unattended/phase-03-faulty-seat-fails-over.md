@@ -1,0 +1,47 @@
+# Phase 3: A faulty reviewer seat fails over
+
+Capability: code:implement
+
+## Inputs
+
+- `plan.md` (Current state, criteria 6 to 8).
+- `packages/execution/engine/src/unit_run/run.rs` (`after_attempt`, `ended_without_report`, `launch_failed`) and
+  `provider_limit.rs` (`answer_provider_limit`).
+- `packages/execution/engine/src/settlement/evidence.rs` (`read_worker_artifacts`) and
+  `packages/execution/rust/src/run_result/writer.rs` (the constant summary).
+- `packages/execution/engine/src/assignment_runner/lease.rs` (`refreshAhead` on the selection; read only).
+- Reports: `plans/261218-2326-fast-p-zbv4rdykvd/reports/lead-261219-1608-xai-reviewer-seat-park.md` and problem 2 of
+  `plans/reports/coach-261220-2303-mailbox-idle-head-seat-faults-and-owner-reaction.md`.
+
+## Files this phase may write
+
+The phase 3 row of the phase table in `plan.md`.
+
+## Steps
+
+1. Write the failing walk tests beside
+   `a_started_seat_that_timed_out_or_left_no_report_is_followed_by_the_next_member`, reusing its two-member host: a
+   read-only seat with an invalid claim, and a seat that exits non-zero with no claim after `refreshAhead` recorded `failed`.
+2. Treat `invalid-agent-result-claim` as an ending that walks to the next candidate, through the existing walk. The guard
+   for a seat that changed the worktree stays, so a writing seat with partial work is still not run again.
+3. When the attempt's `provider-capacity-selection.json` records a failed refresh and the seat left no claim, the
+   attempt's failure cause is `credential`, whatever words the CLI printed. The walk then skips that account.
+4. Confirm that the seats of one dispatch charge the case one dispatch, and that the seat-launch ceiling still stops the
+   walk. Change no counter.
+5. Keep the schema errors from `read_worker_artifacts` and put them, bounded, in the run result's `runnerNote.summary`
+   in place of the constant line. Prove the rejected file is still in the run directory after the settle; if a step
+   removes it, stop removing it. Treat the claim's text as untrusted: bound its length and never run it.
+6. Add the findings case to the evidence test in `packages/workflow/rust/tests/admission.rs`. If it is red, stop and
+   report: the fix is in `packages/workflow/rust/src/admission/port.rs`, which needs a widen.
+7. Update the seat-walk passage of the runner spec, the changed vectors and the changelog.
+
+## Verify
+
+`cargo test -p fgos-execution-engine unit_run`, `cargo test -p fgos-execution-engine settlement`,
+`cargo test -p fgos-execution run_result`, `cargo test -p fgos-workflow admission`, then
+`fgos coding test run --base fast-lane-writes-code-unattended/plan`. Pass: all green, and both new walk tests fail on
+the branch point.
+
+## Rollback
+
+Revert the phase commit.
