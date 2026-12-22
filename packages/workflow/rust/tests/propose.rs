@@ -522,6 +522,7 @@ fn a_scan_of_more_than_thirty_tests_is_a_count_and_its_trees_and_joins_no_write_
         "crates/x/tests/deep/hub.test.mjs",
         "import '../../../../src/wide/hub.mjs';\n",
     );
+    put(root, "crates/x/Cargo.toml", "[package]\nname = \"x\"\n");
     // The second slice writes a new test beside the first one's: a wide scan adds nothing, so only declared writes
     // can meet.
     let slices = [
@@ -536,9 +537,70 @@ fn a_scan_of_more_than_thirty_tests_is_a_count_and_its_trees_and_joins_no_write_
             "slice": "w",
             "wide": true,
             "count": 31,
-            "trees": [{ "path": "crates/x/tests", "count": 1 }, { "path": "src/wide", "count": 30 }],
+            "trees": [{ "path": "crates/x", "count": 1 }, { "path": "src/wide", "count": 30 }],
             "terms": ["src/wide/hub.mjs"],
         }])
+    );
+}
+
+/// The reads of a single-run request over a real checkout.
+struct OnDisk(FsRepo);
+
+impl ProposePorts for OnDisk {
+    fn repo(&self) -> &dyn RepoReads {
+        &self.0
+    }
+    fn head_commit(&self) -> Option<String> {
+        None
+    }
+    fn find_inherit(&self, _: &Value, _: &str, _: Option<&str>) -> Option<Value> {
+        None
+    }
+    fn slice_table(&self, _: &str) -> Result<SliceTable, Refused> {
+        unreachable!("a request is given its table")
+    }
+    fn unserved(&self, _: &str) -> bool {
+        false
+    }
+    fn plan_contract(&self, _: &str) -> PlanContract {
+        PlanContract::Unchecked
+    }
+}
+
+/// The single-run size question is built apart from the frame question, so it needs its own statement of a wide scan.
+#[test]
+fn a_single_run_request_with_a_wide_scan_states_the_count_and_writes_only_what_was_declared() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    put(root, "src/wide/hub.mjs", "");
+    for n in 0..31 {
+        put(
+            root,
+            &format!("src/wide/hub-{n:02}.test.mjs"),
+            "import './hub.mjs';\n",
+        );
+    }
+    let table = SliceTable::parse(
+        &std::fs::read_to_string(repo_root().join("domains/coding/slice-kinds.yaml")).unwrap(),
+        "slice-kinds.yaml",
+    )
+    .unwrap();
+    let proposal = propose_from_request(
+        "change the hub",
+        &["src/wide/hub.mjs".to_string()],
+        Some("true"),
+        None,
+        &table,
+        &OnDisk(FsRepo::new(root)),
+    )
+    .unwrap();
+    assert_eq!(proposal["kind"], "single-run", "{proposal}");
+    let shown = proposal["questions"].to_string();
+    assert!(shown.contains("31 file test"), "{shown}");
+    assert!(shown.contains("được chạy, không được sửa"), "{shown}");
+    assert_eq!(
+        proposal["slices"][0]["finalWrites"],
+        json!(["src/wide/hub.mjs"])
     );
 }
 

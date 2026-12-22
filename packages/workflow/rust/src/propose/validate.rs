@@ -446,7 +446,7 @@ pub fn validate_proposal(
             }
         }
         if add.len() > TEST_ADD_MAX {
-            expansions.push(json!({ "slice": id, "wide": true, "count": add.len(), "trees": trees_of(&add), "terms": terms }));
+            expansions.push(json!({ "slice": id, "wide": true, "count": add.len(), "trees": trees_of(repo, &add), "terms": terms }));
         } else if !add.is_empty() || !elsewhere.is_empty() {
             expansions.push(
                 json!({ "slice": id, "add": add, "coveredElsewhere": elsewhere, "terms": terms }),
@@ -507,21 +507,25 @@ pub fn validate_proposal(
     )
 }
 
-/// How many of `tests` each tree holds, sorted by path. A test's tree is its path up to the first `test` or `tests`
-/// directory, or the directory it is in.
-fn trees_of(tests: &[String]) -> Vec<Value> {
+/// How many of `tests` each tree holds, sorted by path. A test's tree is the nearest directory above it that holds a
+/// crate or package manifest, the repository root apart; else its first two path segments, directories only.
+fn trees_of(repo: &dyn RepoReads, tests: &[String]) -> Vec<Value> {
     let mut trees: BTreeMap<String, usize> = BTreeMap::new();
     for test in tests {
         let mut dirs = segments_of(test);
         dirs.pop();
-        if let Some(at) = dirs.iter().position(|d| d == "test" || d == "tests") {
-            dirs.truncate(at + 1);
-        }
-        let tree = if dirs.is_empty() {
-            ".".to_string()
-        } else {
-            dirs.join("/")
-        };
+        let owner = (1..=dirs.len())
+            .rev()
+            .map(|n| dirs[..n].join("/"))
+            .find(|d| {
+                ["Cargo.toml", "package.json"]
+                    .iter()
+                    .any(|manifest| repo.stat(&format!("{d}/{manifest}")).is_some())
+            });
+        let tree = owner.unwrap_or_else(|| match dirs.len() {
+            0 => ".".to_string(),
+            n => dirs[..n.min(2)].join("/"),
+        });
         *trees.entry(tree).or_default() += 1;
     }
     trees

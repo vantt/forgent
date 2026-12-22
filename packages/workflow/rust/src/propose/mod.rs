@@ -693,6 +693,29 @@ fn question(
     json!({ "id": id, "what": what, "cause": cause, "options": options, "recommendation": recommendation, "scope": scope })
 }
 
+/// The slice and the test count of each expansion that is a wide scan.
+fn wide_scans(expansions: &Value) -> impl Iterator<Item = (&str, i64)> {
+    expansions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["wide"] == Value::Bool(true))
+        .map(|e| {
+            (
+                str_of(e, "slice").unwrap_or_default(),
+                e["count"].as_i64().unwrap_or_default(),
+            )
+        })
+}
+
+/// What the owner is told about the tests of a wide scan.
+fn wide_note(count: i64) -> String {
+    format!(
+        "{count} file test gọi tới: quá {} file nên em không ghi chúng vào phạm vi; các test đó được chạy, không được sửa",
+        validate::TEST_ADD_MAX
+    )
+}
+
 fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
     let mut questions = Vec::new();
     let plan = proposal["plan"]
@@ -837,18 +860,8 @@ fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
                 added.join(", ")
             ));
         }
-        for wide in proposal["expansions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|e| e["wide"] == Value::Bool(true))
-        {
-            notes.push(format!(
-                "Mảnh {} đổi code mà {} file test gọi tới: quá {} file nên em không ghi chúng vào phạm vi; các test đó được chạy, không được sửa.",
-                str_of(wide, "slice").unwrap_or_default(),
-                n(wide, "count"),
-                validate::TEST_ADD_MAX
-            ));
+        for (slice, count) in wide_scans(&proposal["expansions"]) {
+            notes.push(format!("Mảnh {slice} đổi code mà {}.", wide_note(count)));
         }
         if let Some(from) = proposal["inherit"].get("fromCase").and_then(Value::as_str) {
             notes.push(format!("Case này nối tiếp {from} (cùng kế hoạch, cùng commit gốc): bỏ lượt khoá quyết định và validate, vì case đó đã làm."));
@@ -1921,11 +1934,14 @@ pub fn propose_from_request(
         "summary".into(),
         json!("Việc nhỏ: một lượt `fgos run` là đủ."),
     );
-    let added_note = if added.is_empty() {
+    let mut added_note = if added.is_empty() {
         String::new()
     } else {
         format!("em thêm {} file test gọi tới code đổi; ", added.len())
     };
+    for (_, count) in wide_scans(&verdict["expansions"]) {
+        added_note.push_str(&format!("code đổi mà {}; ", wide_note(count)));
+    }
     let q = question(
         "size",
         format!("Yêu cầu nêu {} đường ({kind}, rigor {rigor}), nhỏ đủ để chạy bằng một lượt `fgos run` mà không cần mở case.", writes.len()),
