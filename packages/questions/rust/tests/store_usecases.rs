@@ -1542,10 +1542,18 @@ fn an_option_that_asks_for_a_command_is_refused_until_it_names_a_known_machine()
         // A program word with no argument, and an ask word only inside another word.
         "The owner may run it; the tool is git.",
         "A rerun of fgos doctor follows.",
+        // The command comes before the ask word, so nothing asks the owner for it.
+        "`fgos doctor` passes, git status is clean, nothing to run",
     ] {
         q.ask(&with_does(does))
             .unwrap_or_else(|e| panic!("{does}: {e:?}"));
     }
+
+    // A program word that ends its field takes no argument from the next one.
+    let mut ends_field = with_does("You run git");
+    ends_field["parts"]["options"][1]["gain"] = json!("speed");
+    q.ask(&ends_field)
+        .unwrap_or_else(|e| panic!("{ends_field}: {e:?}"));
 
     // A known name inside a longer one does not count.
     let narrow = fgos_questions::usecase::Questions {

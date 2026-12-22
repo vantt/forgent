@@ -298,6 +298,24 @@ fn a_question_keeps_the_machine_it_was_asked_on_and_a_gate_names_the_reading_mac
     let gate = &doc["data"]["work"]["gates"][0];
     assert_eq!(gate["machine"], "reader-box-bbbbbb");
     assert_eq!(gate["machineHandle"], "reader-box");
+
+    // A pinned machine is a known one. Once its pin cannot be read, this machine's own names still count.
+    let state = scene.root.join("state");
+    let pinned = "pinned-box-cccccc";
+    let pin = fgos_identity::Pin::new(pinned, "key", "fingerprint", "2026-01-01T00:00:00Z");
+    fgos_identity::pins::record(&state, &pin).unwrap();
+    let on = |machine: &str| {
+        command.replace("run fgos doctor", &format!("on {machine} run fgos doctor"))
+    };
+    let asked = ask(&on("pinned-box"));
+    assert!(asked.status.success(), "ask: {asked:?}");
+
+    let pin_file = fgos_identity::pins::directory(&state).join(pinned);
+    fs::write(pin_file, "not a pin\n").unwrap();
+    let refused = ask(&on("pinned-box"));
+    assert_eq!(refused.status.code(), Some(4), "ask: {refused:?}");
+    let asked = ask(&on("reader-box"));
+    assert!(asked.status.success(), "ask: {asked:?}");
 }
 
 #[test]
