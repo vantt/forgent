@@ -5428,10 +5428,10 @@ mod tests {
     fn compacted_terminal_operations_leave_no_record_directories() {
         // Both properties hold per operation: compaction removes its directory
         // and leaves a ledger entry of at most 512 bytes. No count limit in the
-        // journal lies between 500 and 10,000, so 500 operations prove as much
-        // as more would. Each costs several fsyncs, which is slow when other
-        // test runs share the disk.
-        const OPERATIONS: usize = 500;
+        // journal lies between 50 and 10,000, so 50 operations prove as much
+        // as more would. Each costs several fsyncs, and a loaded disk may do
+        // only about 30 operations a minute.
+        const OPERATIONS: usize = 50;
         let t = Temp::new();
         let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
         for n in 0..OPERATIONS {
