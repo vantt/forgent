@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "4954fc992d919365514e13777ac4d397f178cfcfeeec5ed9742e6f1cc5d8dd76",
+  "payloadDigest": "7df4bb64a5b0a80498d3a6e3e00c5d0ee488866fdeb0a1e37c4de507c9ccbc61",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -138,7 +138,7 @@
     "apps/fgos/src/wiring/scheduler.rs": "b4622da7e5c35906ad729444095415c19dfadc0f0a1126c77251b2c3f3a775e4",
     "apps/fgos/src/wiring/search_space.rs": "c9d05202c2f4e84d7823f0293c384deb1001387accbf41e9f6328dacb4703d7d",
     "apps/fgos/src/wiring/seat_binding.rs": "3bcef4bd678b63a621b3bd842004d919ae417d997c36a8e8bc6dcf77e57dc164",
-    "apps/fgos/src/wiring/session_rotation_hook.rs": "15506c2aefd0e9f5b550e49b735b5f95cd7b4105b9182de8035e95cf05110afc",
+    "apps/fgos/src/wiring/session_rotation_hook.rs": "4f88689cb774f2258ea23571597c528f8b7578b849bcfd65656878170fbe854b",
     "apps/fgos/src/wiring/session_rotation_hook_unsupported.rs": "a02dbd8ee5af50c05f69b4aabbd5c4c4cbe36e0fe261e463997abd04176e4c4a",
     "apps/fgos/src/wiring/session_write_publish.rs": "af52399e9d4ac75e109e8d3f8e505f2dcde62bceccdb4cde469e73accc09ee3b",
     "apps/fgos/src/wiring/start_context.rs": "7825ce1417cad77adb42679b79bf0abb84a06a959b790946e8094aba78916645",
@@ -249,7 +249,7 @@
     "core/skills/fgos-advise/references/request-kinds-and-routes.md": "491d85468b902764399a211b67a2c9f3ccfabd1593b136c2cf07dc842aa79447",
     "core/skills/fgos-architecture-panel/SKILL.md": "ec6d7a157827fc1780d4269e9a409570b0eed76bcf56d023bd78c80729baa803",
     "core/skills/fgos-clarifying/SKILL.md": "707187cd0033bb36a08a5468417132c656e2068cd60fd2b46958344fa36c9c34",
-    "core/skills/fgos-coach/SKILL.md": "e1e75abf8f47f8f19a001474d1e9d9c7746c0d0fab2cd356d9e2f3228d417a04",
+    "core/skills/fgos-coach/SKILL.md": "a0c3186aaf5984a35f7b4cf12f764a1f959c181b4a7bf8ef08956e027ed08c49",
     "core/skills/fgos-coach/references/curation.md": "c3249acce3a1dadb7e4eace5c8c7ea1836937eb314e92e20212c2a87152afa88",
     "core/skills/fgos-coach/references/goal-compass.md": "15d20ac46a2bb8903277611b81cc2f6595872e7f9400a8482df232bf69eb802c",
     "core/skills/fgos-coach/references/views.md": "fffa7d9202c66e3816a0fdbe71e90f321b2d79bf5306b3fed12350869c569845",
@@ -1075,10 +1075,10 @@
     "packages/human-gate/rust/tests/all.rs": "94de8bdac7a1531338aa2fb77b2b7968dc0b484ca5ff0e7254dad034e6769031",
     "packages/human-gate/rust/tests/cross_store.rs": "0b0bcd97c00ea5adb1d3ea7a1a0a67cabfad11a0e5e5af5f9de360a99ce59978",
     "packages/human-gate/rust/tests/decide.rs": "21724a0793a0d8c69beddb44ec1c8231976512c985d13bb4b7f7ba43da35027e",
-    "packages/human-gate/rust/tests/facts.rs": "21dc9ae69f21e476dcef82ed9bdd82a0cfb58049912311049462431db18013de",
+    "packages/human-gate/rust/tests/facts.rs": "46231757f3cff768f68eebfc77782787315c4653475b052541e48f38cffadcdb",
     "packages/human-gate/rust/tests/frame.rs": "9dbb13d6abe39b0d14603e7e8f1c840f5e8a703827cd7a244169402a2e37d45c",
     "packages/human-gate/rust/tests/require.rs": "51f94e756bfb044ad761affa90f88c05a18df16d41702696cd824dcd4bf96605",
-    "packages/human-gate/rust/tests/risk.rs": "3e3ac9f7b9dd077df2672d1f8ecb1a06e3c5a0610c9a86db3b9957fa5badbc31",
+    "packages/human-gate/rust/tests/risk.rs": "11e542846ff59f85c01cea9830218d6183448ab0d5e339d393706eb790a437c0",
     "packages/identity/rust/src/attempt.rs": "3e336905780b0528eb5a8deffdaf54fe2c4cf5220f47f1254daeedfcd50a49c9",
     "packages/identity/rust/src/cli_dirs.rs": "9d3d07c7d6c30693358afe4eeea716a1df52d9fd2b619149b47e64cb1a2d64cb",
     "packages/identity/rust/src/current.rs": "27511387a8fa04af7bd8187852396c4c7750517eeb626488761dd2990edb2759",
@@ -1519,7 +1519,7 @@
     "packages/session-host/rust/tests/all.rs": "4e46aa235c5e5f8ca6746877e744d95f05e11c54fffd26d84d88a04daf0f67d3",
     "packages/session-host/rust/tests/forwarder.rs": "1f05ab1d66bb66ad2d82c4169d7b025d60b1c8aa467c00ec7ab149e75620225f",
     "packages/session-host/rust/tests/host.rs": "cb88dacad840bde304e2dcf593b959a76cb1d65411b3adfa1002d8be70350a85",
-    "packages/session-host/rust/tests/permissions.rs": "cc5d79c2a64b29a6d7f427807f6084a367079c537a4a944e9a1c32cbd325abc5",
+    "packages/session-host/rust/tests/permissions.rs": "1ad2dfe2cd10c1168fe630b8d2fb228903349726575b96c170b315efac6ed989",
     "packages/session-host/rust/tests/permissions_packs.rs": "5c6f501ccdf10c02c47c2ca1c08842f023b933f2be5af5c9a04aef994278ad26",
     "packages/session-host/rust/tests/release.rs": "741ce6df2a50495d45fe94dc70ecf9adb3653cb6709d4041bbc0a8f23bdf474f",
     "packages/session-host/rust/tests/typed_wake.rs": "e841d938afea9983bdb716232641ddd965459433142fb7b9e118bbf0879c92c4",
@@ -4159,6 +4159,13 @@
     {
       "path": "packages/human-gate/rust/tests/cross_store.rs",
       "line": 34,
+      "spawn": "Command::new",
+      "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/human-gate/rust/tests/risk.rs",
+      "line": 104,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
