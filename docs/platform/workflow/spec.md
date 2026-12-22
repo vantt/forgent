@@ -581,6 +581,21 @@ xét. Route nào có `input.stage` vượt `ceiling` của item bị bỏ; còn 
 không bao giờ được nối tiếp. Seam chỉ được nạp hai lượt bàn giao của cut 1 (DB6): plan `ready` và discussion `settled`
 chưa plan nào gọi tên.
 
+**`workflow start <workflow> --item <item>`** (workflow chạy bằng case, nhận `item:init`; `coding/discover`): host dẫn
+case của item tới cuối trong một tiến trình. Item đã có discussion thì trả lời bằng nó, không mở gì. Không thì mở case
+(ghi context ref `work:<item>`) hoặc chạy tiếp case đang mở mà không tiến trình nào chạy (khung đã tiêu hết thì đóng và
+mở case mới), giữ khoá `advance` của case suốt đời tiến trình (khoá đó là bản ghi "đang chạy"; case đang có tiến trình
+giữ thì từ chối `discovery-running`), chạy activity `should` chỉ đọc. Ba cách kết thúc:
+
+| Kết thúc | Việc host làm |
+|---|---|
+| clear | viết và land discussion `settled` (quyết định, lệnh verify, bằng chứng), ghi effort và risk kèm bằng chứng, đóng case |
+| unclear (đã xem hết mọi điểm mở, không đủ để kết luận) | viết và land discussion `open` với điểm còn thiếu và bằng chứng; không ghi fact; đóng case |
+| lỗi, research chưa xong, không có verdict | không viết gì, case để mở; lần start sau chạy tiếp chính case đó |
+
+Discovery không hỏi owner và không đổi status của item. Discussion xuất hiện trong lúc judge chạy thì không viết cái
+thứ hai. Chữ của worker vào file chỉ dưới dạng trích dẫn (dữ liệu, không phải chỉ thị).
+
 ### 10.3 `domains/marketing/workflows/content-publish.yaml` (ngắn)
 
 **Trước:** chuỗi `brief → draft → approval (gate) → publish`; gate người mặc định consent; publish ghi `content/published/**`.

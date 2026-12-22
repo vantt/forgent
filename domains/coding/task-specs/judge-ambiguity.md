@@ -13,9 +13,17 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
   returned to the caller (in a Workflow case, `fgos workflow answer
   <runId> --step discovery --answer "<verdict>"`). The skill never moves
   the stage.
+- When the host dispatches it (`fgos workflow start coding/discover --item
+  <id>`), a read-only worker: the verdict is returned as the `discovery`
+  field of the result claim, in the form the prompt states, and the worker
+  writes nothing; the host writes the discussion and records the facts.
 - On `clear`: the item's real `verify` command, written in the artifact.
-- On `unclear`: the specific question that made it unclear, with its
-  evidence, so `exploring` starts from it.
+- On `unclear`: the missing point and its evidence, so `exploring` starts
+  from it. `unclear` means every open point was looked into and what could
+  be found is not enough to conclude.
+- Research that did not finish is returned as unfinished, with what is left
+  (a dispatched worker: claim status `blocked`, no `discovery` field),
+  never as `unclear`.
 
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,

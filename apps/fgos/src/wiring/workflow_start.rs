@@ -4,7 +4,8 @@
 //! the run, opens its case under the run's `advance` and advances it: in this process with `--foreground`, else by a
 //! detached `fgos workflow resume <id> --foreground` of this host. A conductor case (a guide with its own activities)
 //! is opened and answered with no process at all. A resume reopens a step that failed on infrastructure and advances
-//! the case the same way; it keeps the run's seats, timeout and account.
+//! the case the same way; it keeps the run's seats, timeout and account. A start with `--item` is conducted to its end
+//! by [`super::item_discovery`].
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -50,6 +51,8 @@ pub struct StartAsk {
     pub timeout: Option<String>,
     pub account: Option<String>,
     pub request: Option<String>,
+    /// `--item`: the backlog item a case-run Workflow is conducted for.
+    pub item: Option<String>,
     /// `--plan` and `--phase` as given (text, or `true` for a bare flag).
     pub plan_flags: Map<String, Value>,
     pub stance_options: Option<Vec<String>>,
@@ -101,17 +104,17 @@ fn commit_at(dir: &Path, name: &str) -> Option<String> {
 }
 
 /// What a start has resolved before anything is written.
-struct Resolved {
-    main_root: PathBuf,
+pub(super) struct Resolved {
+    pub(super) main_root: PathBuf,
     worktree: PathBuf,
-    workflow: Value,
-    workflow_id: String,
+    pub(super) workflow: Value,
+    pub(super) workflow_id: String,
     context_refs: Vec<String>,
     seats: Option<Value>,
-    effort: Option<String>,
-    timeout_ms: Option<u64>,
-    account: Option<String>,
-    runner: Value,
+    pub(super) effort: Option<String>,
+    pub(super) timeout_ms: Option<u64>,
+    pub(super) account: Option<String>,
+    pub(super) runner: Value,
 }
 
 impl Resolved {
@@ -167,7 +170,7 @@ fn seats_echo(seats: &Value) -> Value {
 }
 
 /// Resolve everything a start needs without touching the store; a refused request creates no run.
-fn resolve_start(ask: &StartAsk) -> Result<Resolved, CategorisedRefusal> {
+pub(super) fn resolve_start(ask: &StartAsk) -> Result<Resolved, CategorisedRefusal> {
     let cwd = ask.cwd.to_string_lossy().into_owned();
     let roots = machine::git_roots(&ask.cwd, true).map_err(validation)?;
     let main_root = ask.dir.as_deref().map_or_else(
@@ -436,7 +439,7 @@ fn preflight_seats(resolved: &Resolved) -> Result<Vec<String>, CategorisedRefusa
 }
 
 /// A new run's id: `wf-run-<epoch ms>-<8 hex>`.
-fn new_run_id() -> Result<String, CategorisedRefusal> {
+pub(super) fn new_run_id() -> Result<String, CategorisedRefusal> {
     let random = fgos_identity::text::random_bytes::<4>().map_err(|e| {
         CategorisedRefusal::unexpected(format!("no random bytes for a run id: {e}"))
     })?;
@@ -468,7 +471,7 @@ fn check_account(account: &str, runner: &Value) -> Result<(), CategorisedRefusal
 }
 
 /// A start refusal of the case machinery: a code the CLI knows keeps its category, any other is the caller's to fix.
-fn start_refused(e: LedgerError) -> CategorisedRefusal {
+pub(super) fn start_refused(e: LedgerError) -> CategorisedRefusal {
     let refusal = refused_by(e.clone());
     if refusal.category == "unexpected" {
         return validation(format!("{} [{}]", e.message, e.code));
@@ -478,6 +481,9 @@ fn start_refused(e: LedgerError) -> CategorisedRefusal {
 
 /// `workflow start`.
 pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
+    if let Some(item) = &ask.item {
+        return super::item_discovery::conduct(ask, item);
+    }
     let worktree_given = ask.worktree.as_deref().is_some_and(|w| !w.is_empty());
     let warning = run::dir_differs_warning(&ask.cwd, ask.dir.as_deref(), worktree_given);
     let r = resolve_start(ask)?;
@@ -635,7 +641,7 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
 }
 
 /// Open the recorded run's case under its `advance`: the hold, for the caller to advance under or let go.
-fn open_case(
+pub(super) fn open_case(
     r: &Resolved,
     run_id: &str,
     guide: &Value,

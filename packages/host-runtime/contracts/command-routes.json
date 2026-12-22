@@ -1915,7 +1915,8 @@
         "inherit",
         "frame",
         "foreground",
-        "worktree"
+        "worktree",
+        "item"
       ],
       "status": [
         "dir",

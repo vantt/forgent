@@ -401,6 +401,7 @@ fn start_request(
         "--stance-options requires pipe-separated option labels",
     )?
     .map(|s| s.split('|').map(str::to_string).collect());
+    let item = field("item", "--item requires the id of a backlog item")?;
     Ok(WorkflowRead::Start(Box::new(StartAsk {
         cwd: std::env::current_dir()
             .map_err(|e| CategorisedRefusal::new("precondition", e.to_string()))?,
@@ -411,6 +412,7 @@ fn start_request(
         timeout,
         account,
         request,
+        item,
         plan_flags,
         stance_options,
         context_refs,

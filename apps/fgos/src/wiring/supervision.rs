@@ -4486,7 +4486,7 @@ fn trunk_settled(root: &Path) -> Result<(String, Vec<String>), sources::SourceEr
 }
 
 /// The `source` entries of a discussion's frontmatter in the checkout; none when it cannot be read.
-fn discussion_sources(root: &Path, dir: &str) -> Vec<String> {
+pub(crate) fn discussion_sources(root: &Path, dir: &str) -> Vec<String> {
     let path = root
         .join("plans/discussions")
         .join(dir)
