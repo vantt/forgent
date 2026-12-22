@@ -21,7 +21,7 @@ fgos land and fgos worktree create answer git-timeout repeatedly (9 friction rec
 1. Worktree create and land sync are measured on this machine, each with `uptime` before and after and the git journal size noted (the journal is the file WAL under `.git/fgos/git`; the "~124k entries" figure in this row is unverified), and each finishes well inside its timeout. Worktree create: `time fgos worktree create --branch <scratch> ...` then `fgos worktree remove --delivered-to main`, only while nothing else lands. Land: time the next real land.
 2. The cause is named. Worktree create: the ignored-tree walk, fixed by 8483a13386. Land: confirm from the first `git-timeout` friction record after 8cbcd567ea (it now names the land step and the Git command), or state that none has occurred; the row's "journal-scan" claim is tied to a code path (rg finds it only in packages/land/rust/src/land.rs) or dropped.
 3. A `git-timeout` refusal states whether state changed. Worktree create with a known path is already truthful (8483a13386, refusal_of in apps/fgos/src/wiring/worktree.rs). Add: a land timeout refusal says whether main or a candidate changed and whether a chain is pending, and a test covers a timeout after the create that carries no path.
-4. If the measurements are good but no post-fix `git-timeout` has been seen under load 50 or more, close the row with one live-proof follow-up (owner supervisor, due instant recorded) instead of waiting.
+4. If the measurements are good but no post-fix `git-timeout` has been seen under load 50 or more, close the row and record one named follow-up (owner supervisor, due instant recorded) in the closing report instead of waiting.
 
 # Notes
 
