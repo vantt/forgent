@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Every kept build cache is marked, trimmed to its budget, and named when it cannot be"
-status: running
+status: done
 blockedBy: []
 footprint:
   - packages/distribution/rust/src/targets.rs
@@ -17,9 +17,6 @@ footprint:
 source:
   - p-orrtgr5733
 created: 2026-12-22
-lead: head:lead-forgent-261222-1831-kept-b-babcf
-host: fg-server2-jdp2bv
-base: 9e046a7080ce309efb3aebf03ce69610651744ba
 ---
 
 # Every kept build cache is marked, trimmed to its budget, and named when it cannot be
