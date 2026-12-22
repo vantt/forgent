@@ -24,7 +24,7 @@ last-publish mark. First half of criterion 6, and criterion 11 (row `p-vetmecol6
    that value without `sig`, applies the machine and signer rules of today, then answers the parsed record. Move every
    caller and delete the old function, so the next added field breaks no reader.
 3. Carry the number into `Line` (for callers in process), so `standings` answers it with the verdict.
-4. `OriginPresence::heartbeat` takes the number as an `Option`. `heartbeat_if_due` passes `None` for now; phase 5 fills
+4. `OriginPresence::heartbeat` takes the number as an `Option`. `heartbeat_if_due` passes `None` for now; phase 6 fills
    it in, so `supervision.rs` is not touched here.
 5. Keep the last-publish mark per project: one file per presence origin (named by a hash of the clone's origin URL) under
    `<stateRoot>/identity/presence-published.d/`. Remove the single-file mark's code. The first pulse after the upgrade

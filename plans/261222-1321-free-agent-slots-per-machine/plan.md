@@ -93,6 +93,10 @@ footprint:
   - docs/platform/agent-confinement/spec.md
   - packages/run-supervisor/rust/tests/machine_capacity.rs
   - packages/run-supervisor/rust/tests/all.rs
+  - packages/execution/engine/src/assignment_runner/execute.rs
+  - packages/execution/engine/tests/transport_round.rs
+  - packages/execution/contracts/execution-routes/execution-routes.v1.json
+  - packages/execution/contracts/confinement-policy/resources.v1.json
 source:
   - plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md
   - p-ylxxt3ehx3
@@ -127,7 +131,8 @@ question store under the id in "Owner questions".
 ## Reading of one phrase
 
 "The admission door reads fresh before opening" (§6) is read as: free RAM and disk, the seats held and the waiters are
-read at that moment. Disk pressure acts through the level only, which is at most about a minute old.
+read at that moment. Disk pressure acts through the level only, which is about a minute old while the measure job runs;
+`fgos slots` shows its age and doctor warns when it is older than 10 minutes.
 
 ## Facts checked on main at `f60d51ce78`
 
@@ -168,8 +173,8 @@ Each stays inside the settled design as amended above.
    `run-supervisor`, because the process that takes a seat is a run supervisor and may not know the layer above.
 2. **One short lock around a decision.** Counting seats, checking the order and taking the seat happen under one
    machine lock (`lane-door`). Without it two projects could both count one free seat.
-3. **Two modes, one code path.** *Measured*: the last measurement could read the pressure. *Fixed*: it could not, or the
-   machine never measured (not Linux, the first minute after the upgrade). In fixed mode workers are bounded by
+3. **Two modes, one code path.** *Measured*: the machine has a level. *Fixed*: it has none (not Linux, the first
+   minute after the upgrade), or a running job has failed to read the pressure for 10 minutes. In fixed mode workers are bounded by
    `workerSlots.ceiling` and heads only by `maxLeads`, as today (criterion 5). A stopped job leaves the last level in
    force, so a reboot or a pause never opens the pool wide.
 4. **Two directories, one count.** Workers keep `<lockRoot>/lane/<k>.lock`; heads take `<lockRoot>/head-seat/<k>.lock`.
@@ -177,13 +182,15 @@ Each stays inside the settled design as amended above.
 5. **Seat rules in measured mode**, level L: a head may take a seat while total held < L and heads held < max(1, L/2
    rounded down); a worker while total held < L; and when no worker on the machine holds a seat, one seat counts as free
    for workers whatever L is (criterion 3).
-6. **Order.** A waiter leaves a marker (project, kind, since, fresh until, refused by level or by order). Projects are
+6. **Order.** A waiter leaves a marker (project, kind, since, fresh until, refused by level, order or floor). Projects are
    ranked by seats held, then by oldest wait; a project takes a seat only if its rank is below the number of free seats,
    the always-free worker seat included. Only a waiter that *could* take a free seat now is ranked: a head waiter blocked
    by the half-of-L rule must never keep a worker out.
 7. **A waiting project keeps its turn until it sits down.** Its marker, with the first `since`, stays through admission
-   and launch and goes only when the seat is taken or the start is given up. While a project has such a marker, every
-   keeper run also runs its admission, event or not, since a seat freed by another project raises no event here.
+   and launch. Each keeper run sets the project's head markers to exactly the roles now held for room or launching, so a
+   start that fails for another reason, or a withdrawn plan, gives the turn up. Other projects count a marker only while
+   it is fresh; only its own project deletes it. While a project has a head marker, fresh or expired, every keeper run
+   also runs its admission, event or not: a seat freed by another project, or a reboot, raises no event here.
 8. **A rotation successor and an adopted live agent always get a seat**, above L when needed: the first replaces a seat
    about to free, the second is already running. The rotation says so with an explicit flag; `beside` is no sign of it.
 9. **What is published**: 0 with the watcher off (§6), below a floor, or at the project's own `maxLeads`; otherwise the
@@ -266,13 +273,13 @@ would take, and leaves a hinted plan or claim to it only when that number is abo
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [One seat pool for every project](phase-01-seat-pool.md) | 2 | packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/src/supervise.rs, packages/run-supervisor/rust/src/adopt.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/lanes.rs, packages/run-supervisor/rust/tests/controller_launch.rs, packages/run-supervisor/rust/tests/adopt_matrix.rs, packages/run-supervisor/contracts/envelope.v3.json, packages/run-supervisor/contracts/controller/launch.v1.json, packages/execution/engine/src/assignment_runner/seat.rs, packages/execution/engine/src/transport_round/session_attempt.rs, packages/execution/engine/tests/assignment_runner.rs, packages/execution/contracts/assignment-runner/lanes.v1.json, apps/fgos/src/wiring/unit_run_host/session_attempt.rs, apps/fgos/src/wiring/unit_run_host/tests/terminal.rs, packages/holder-lock/contracts/lock-registry.v1.json, docs/platform/holder-lock/spec.md, docs/platform/run-supervisor/spec.md, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/src/wiring/head_session/rotate.rs, apps/fgos/src/wiring/head_session/vectors.rs, packages/session-host/contracts/head-session-refusals.v1.json | 2 | draft |
+| 1 | [One seat pool for every project](phase-01-seat-pool.md) | 2 | packages/run-supervisor/rust/src/lanes.rs, packages/run-supervisor/rust/src/supervise.rs, packages/run-supervisor/rust/src/adopt.rs, packages/run-supervisor/rust/src/controller/launch.rs, packages/run-supervisor/rust/tests/lanes.rs, packages/run-supervisor/rust/tests/controller_launch.rs, packages/run-supervisor/rust/tests/adopt_matrix.rs, packages/run-supervisor/contracts/envelope.v3.json, packages/run-supervisor/contracts/controller/launch.v1.json, packages/execution/engine/src/assignment_runner/seat.rs, packages/execution/engine/src/transport_round/session_attempt.rs, packages/execution/engine/tests/assignment_runner.rs, packages/execution/contracts/assignment-runner/lanes.v1.json, apps/fgos/src/wiring/unit_run_host/session_attempt.rs, apps/fgos/src/wiring/unit_run_host/tests/terminal.rs, packages/holder-lock/contracts/lock-registry.v1.json, docs/platform/holder-lock/spec.md, docs/platform/run-supervisor/spec.md, apps/fgos/src/wiring/head_session/start.rs, apps/fgos/src/wiring/head_session/rotate.rs, apps/fgos/src/wiring/head_session/vectors.rs, packages/session-host/contracts/head-session-refusals.v1.json, packages/execution/engine/src/assignment_runner/execute.rs, packages/execution/engine/tests/transport_round.rs, packages/execution/contracts/execution-routes/execution-routes.v1.json | 2 | draft |
 | 2 | [Pressure facts, the level policy and the capacity files](phase-02-pressure-and-level.md) | - | packages/process/rust/src/facts.rs, packages/process/rust/src/platform/linux.rs, packages/component-authority/model/doors/process-facts-proc.yaml, docs/platform/process/spec.md, packages/supervision/rust/src/machine_level.rs, packages/supervision/rust/src/lib.rs, packages/supervision/rust/tests/machine_level.rs, packages/supervision/rust/tests/all.rs, packages/run-supervisor/rust/src/machine_capacity.rs, packages/run-supervisor/rust/src/lib.rs, packages/holder-lock/rust/src/port.rs, packages/holder-lock/rust/tests/multiprocess.rs, packages/run-supervisor/rust/tests/machine_capacity.rs, packages/run-supervisor/rust/tests/all.rs | 1 | draft |
 | 3 | [Presence carries a free number, per project](phase-03-presence-record.md) | - | packages/identity/rust/src/presence.rs, packages/identity/rust/src/provider.rs, packages/identity/rust/tests/presence.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/tests/backlog_door.rs, docs/platform/identity/spec.md | 1 | draft |
 | 4 | [Measure job and its settings](phase-04-measure-job.md) | 1, 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/scheduler.rs, apps/fgos/src/wiring/doctor/supervision.rs, apps/fgos/tests/supervision_verbs.rs, apps/fgos/tests/scheduler_verbs.rs, core/config-standard/workerSlots.yaml, core/config-schema/workerSlots.schema.yaml, core/config-standard/scheduler.yaml, core/config-schema/scheduler.schema.yaml, packages/config/contracts/fixtures/registry-defaults.v1.json, packages/config/contracts/fixtures/repo-differences.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/distribution/contracts/doctor-registry.v1.json, docs/platform/packaging-distribution/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, docs/platform/scheduler/spec.md, apps/fgos/src/wiring/doctor/mod.rs | 3 | draft |
 | 5 | [Admission on the pool](phase-05-admission.md) | 4 | packages/supervision/rust/src/wake.rs, packages/supervision/rust/src/keeper.rs, packages/supervision/rust/src/sources.rs, packages/supervision/rust/tests/wake.rs, packages/supervision/rust/tests/keeper.rs, packages/supervision/rust/tests/sources.rs, packages/supervision/rust/tests/standing_order_source.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, packages/host-runtime/contracts/command-manifest.json, docs/knowledge/fgos-slots-cli-verb-output-shape-and-the-worker-slot-ceiling/fgos-slots-verb-output-fields.md, docs/platform/supervision/spec.md, changelog.d/261222-1321-agent-seats-shared-by-every-project.md, packages/supervision/rust/src/keep.rs | 4 | draft |
 | 6 | [Hints read the free number](phase-06-hint-readers.md) | 3, 5 | packages/supervision/rust/src/portfolio.rs, packages/supervision/rust/src/watcher.rs, packages/supervision/rust/tests/portfolio.rs, packages/supervision/rust/tests/watcher.rs, apps/fgos/src/wiring/presence.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, changelog.d/261222-1321-hints-count-free-lead-seats.md | 5 | draft |
-| 7 | [Test runs record agents and pressure](phase-07-test-run-facts.md) | 2 | domains/coding/rust/Cargo.toml, Cargo.lock, domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/test_run.rs, changelog.d/261222-1321-test-runs-record-pressure.md, domains/coding/rust/src/cli.rs, packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, docs/platform/agent-confinement/spec.md | 2 | draft |
+| 7 | [Test runs record agents and pressure](phase-07-test-run-facts.md) | 2 | domains/coding/rust/Cargo.toml, Cargo.lock, domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/test_run.rs, changelog.d/261222-1321-test-runs-record-pressure.md, domains/coding/rust/src/cli.rs, packages/execution/engine/src/confinement/policy/resolver.rs, packages/execution/engine/tests/confinement_policy.rs, docs/platform/agent-confinement/spec.md, packages/execution/contracts/confinement-policy/resources.v1.json | 2 | draft |
 | 8 | [Measure parallel test runs](phase-08-parallel-test-runs.md) | 6, 7 | domains/coding/rust/src/test/run.rs, domains/coding/rust/tests/test_run.rs, plans/261222-1321-free-agent-slots-per-machine/reports/phase-08-parallel-test-runs.md, plans/261222-1321-free-agent-slots-per-machine/reports/parallel-test-runs.sh | 6 | draft |
 | 9 | [Integration](phase-09-integration.md) | 1, 2, 3, 4, 5, 6, 7, 8 | plans/261222-1321-free-agent-slots-per-machine/reports/phase-09-integration.md | 7 | draft |
 
@@ -306,7 +313,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| the four Owner amendments: lowest level 4, three departures, one writable directory for worker sandboxes, run frame and `validateApprove` | QID |
+| the four Owner amendments: lowest level 4, three departures, one writable directory for worker sandboxes, run frame and `validateApprove` | q-qb5hgxn2ia |
 
 ### Split
 One plan branch landed once: the level, the seats and the published number only make sense together, a partial land would
@@ -315,7 +322,7 @@ staged releases would buy nothing.
 
 ## Owner questions
 
-- QID: the four Owner amendments and the grant to run (answered in chat "A A B A"; recorded by the owner's own command).
+- q-qb5hgxn2ia: the four Owner amendments and the grant to run (answered in chat "A A B A"; recorded by the owner's own command).
 
 ## Risks and rollback
 
@@ -326,7 +333,8 @@ staged releases would buy nothing.
 | A lead or planner cannot rotate on a full machine | the successor takes a seat above L | phase 1 test |
 | Heads that hold no seat (shaper, supervisor) stop starting when the pool is full | the keeper's start cap counts only starts that take a seat | phase 5 test |
 | An old release on the machine holds worker seats without naming a project | counted for the project its sidecar last named, or none, until it ends; only the order is affected | phase 1 test |
-| A worker floods or forges the inbox | one file per run, 16 KiB each, at most 200 read per pass, links and pipes refused, numbers range-checked, the rest deleted | phase 2 test |
+| Leads and planners already running at activation hold no seat | a transitional exception to criterion 1: they are not counted until they end or rotate | said in the release note |
+| A worker floods or forges the inbox | one file per run, 16 KiB each, at most 200 regular files per pass, anything else skipped, numbers range-checked | phase 2 test |
 | A freed seat wakes nobody, or a project loses its turn while its lead is launching | design choice 7 | phase 5 tests |
 | Presence versions differ between machines | an old reader answers `unknown` for a new record: no hint is honored, no claim taken, one owner line per claim (F6, accepted in Q3); activate the release on both machines close together | the supervisor's release step |
 | The thresholds come from 39 runs on one machine | config keys, and learning after 30 runs | phases 2, 4 |
