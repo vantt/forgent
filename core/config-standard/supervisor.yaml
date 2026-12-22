@@ -6,6 +6,8 @@ supervisor:
   maxLeads: 4
   # @fgos:doc Lead slots reserved for fast-lane plans (lane: fast, rendered by fgos supervisor fast-lane): a ready fast plan is admitted while fewer running fast plans hold the reserve, even at maxLeads, and a fast plan within the reserve does not count against maxLeads (owner question q-3lkrlgheaa, option A). 0 turns the reserve off. In plans. Minimum: 0. Default: 1.
   fastLaneLeads: 1
+  # @fgos:doc Most discoveries of backlog items that may be running at once: the keeper starts discovery of committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running discoveries only; an open or settled discussion takes no place. 0 starts none. In discoveries. Minimum: 0. Default: 2.
+  maxDiscoveries: 2
   # @fgos:doc Fewest active goals the owner's goal list should hold (ds-3in4yb5thk D5): when fewer are active, the wake's pull raises one owner-notice event (ref work:goal-list#pull-goal-list) for the supervisor to ask from, and goes on through the goal-less slot. 0 turns the check off. In goals. Minimum: 0. Default: 1.
   goalListMinActive: 1
   # @fgos:doc Days after which an active goal's reviewed date counts as expired: the wake's pull then raises the goal-list owner notice (the same one event as goalListMinActive). In days. Minimum: 1. Default: 30.

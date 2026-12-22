@@ -45,6 +45,8 @@ pub(crate) struct ItemCase {
     pub open: bool,
     /// A live process holds the case's `advance`.
     pub running: bool,
+    /// The second of the newest event of the case's ledger.
+    pub last_event: u64,
 }
 
 /// Every case of the project that names an item, oldest first. A case that cannot be read is left out: the reader of
@@ -76,7 +78,16 @@ pub(crate) fn item_cases(root: &Path) -> Vec<ItemCase> {
             let running = open
                 && fgos_workflow::ledger::run_dir(root, &id)
                     .is_ok_and(|dir| live_advance_holder(&dir).is_some());
+            let last_event = events
+                .iter()
+                .filter_map(|e| {
+                    fgos_host_runtime::civil_time::parse_rfc3339_millis(e["ts"].as_str()?)
+                })
+                .max()
+                .and_then(|ms| u64::try_from(ms / 1000).ok())
+                .unwrap_or_default();
             Some(ItemCase {
+                last_event,
                 id,
                 item,
                 workflow_id,
