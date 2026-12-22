@@ -312,6 +312,11 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   độ nhanh nhất có thể và dữ liệu luôn được persist chậm hơn thông qua git, không mất và it hoặc không xung đột" → mở `p-visehu5hoy` kèm số đo (đưa vài
   file text lên main: trung vị 100 giây, p90 1.582 giây, 95 lượt từ 08/12). Chốt D4-D6, viết §6, §7.
 
+- 2026-12-22 (vòng 10) — Owner: "fgosd có thể là có một bộ giành nhanh (hơn git) để điều phối giữa các máy không?" Shaper: được, ở dạng **giữ
+  chỗ tạm**: báo ý định qua bus, luật phá hoà cố định, máy thắng bắt đầu ngay và đẩy claim lên origin song song; origin vẫn là trọng tài cuối, thua
+  thì dừng trong vài giây. Không dùng bộ giành nhanh làm trọng tài duy nhất: hai máy mất liên lạc thì không phân biệt được máy kia chết hay mạng đứt.
+  Thuộc `p-visehu5hoy` và `ds-64l3h22msc` (D21 đã có phần báo ý định); không đổi thiết kế ở đây.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
