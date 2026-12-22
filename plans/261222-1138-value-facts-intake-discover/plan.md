@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Value facts at the stage that knows them: intake fills mission and tier, discover fills effort and risk, the sweep verb is retired"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - plans/261222-1138-value-facts-intake-discover/
