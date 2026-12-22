@@ -2,14 +2,22 @@
 contract: plan-v1
 title: "A land refuses a dirty main-checkout path whose working bytes already equal the incoming blob"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: ff8cf6a33d16e07c3c31aa2abdabd59497ea1887
+base: c28f9881d140a5a68e07b9dfde609de2d7295a37
+lead: head:lead-forgent-261223-0541-fast-p-d279e
 host: fg-server2-jdp2bv
 source:
   - p-gfclyktgb4
 footprint:
   - plans/261223-0541-fast-p-gfclyktgb4/**
+  - packages/git/rust/src/land.rs
+  - packages/git/rust/tests/land.rs
+  - packages/land/rust/src/land.rs
+  - packages/git/contracts/mutation-census.v1.json
+  - docs/platform/git/spec.md
+  - docs/platform/land/spec.md
+  - changelog.d/261223-0541-land-accepts-a-path-already-at-the-incoming-bytes.md
 created: 2026-12-23
 ---
 
@@ -39,7 +47,7 @@ main-checkout-dirty-overlap: 16 friction records (2026-12-13 to 2026-12-21), 14 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-gfclyktgb4](phase-01-fast-lane.md) | - | `plans/261223-0541-fast-p-gfclyktgb4/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-gfclyktgb4](phase-01-fast-lane.md) | - | `plans/261223-0541-fast-p-gfclyktgb4/**`, `packages/git/rust/src/land.rs`, `packages/git/rust/tests/land.rs`, `packages/land/rust/src/land.rs`, `packages/git/contracts/mutation-census.v1.json`, `docs/platform/git/spec.md`, `docs/platform/land/spec.md`, `changelog.d/261223-0541-land-accepts-a-path-already-at-the-incoming-bytes.md` | 1 | running |
 
 ## Unattended run
 
