@@ -60,6 +60,7 @@ Owner decisions of 2026-12-22 (chat with the owner, recorded here so a stranger 
 - **D5.** The model stays as a prior (kinds `row-mission`, `row-tier`, `row-effort`, `row-risk`); the skill's own judgment is final and a different pick is recorded with `fgos choose settle`, which measures the model. The options of those kinds move into the kind builder so `fgos choose` can ask them directly.
 - **D6.** The sweep verb `fgos backlog classify` is retired in this plan (one door, no temporary period): old rows are backfilled once by a throwaway script (mission and tier only), then the verb, its code, tests, contract text and census rows are deleted.
 - **D7.** `backlog add` takes an optional `value` block, recorded with the row in one write (one lock hold, one event batch).
+- **D9.** Workers that run discover and exploring are granted `fgos choose` and `fgos choose settle` (owner answer A, question q-oiodg6j3qv, 2026-12-22); no other grant changes.
 - **D8.** The gate `validateApprove` is untouched: it decides from the plan's real paths after planning; row facts do not feed it. Renaming it to `planApprove`, and the question of how autonomous a fully specified item may be, are separate items.
 
 ## Outcome
@@ -126,14 +127,14 @@ Phase 7 deletes `value_classify.rs` and its tests, and edits the contract and ma
 Standing rule.
 
 ### Beyond the rule
-None. If phase 1 finds that a discover worker cannot call `fgos choose`, the plan asks one batched owner question before `ready` (a widened grant); until then it is draft.
+A widened grant: `choose` and `choose settle` for the workers that run discover and exploring. Answered A by the owner, q-oiodg6j3qv. Phase 1 confirms the exact persona block to edit.
 
 ### Split
 One plan with phases in six waves: the facts measure and the add door first, then the kind builder (it shares the help manifest with the add door), then the fragment and the backfill together, then the skills, then the retirement, then integration. Chosen over several plans because phases 2, 5 and 7 share the contract text and the one decision record; the reverse path is `git revert` of the plan branch plus restoring the sweep verb, and nothing outside the repository is changed except the backfilled facts, which are events that a later `fgos backlog set` can correct.
 
 ## Owner questions
 
-None open. Decisions D1 to D8 above were answered by the owner in chat on 2026-12-22.
+None open. Decisions D1 to D9 were answered by the owner in chat on 2026-12-22; the grant is q-oiodg6j3qv.
 
 ## Risks and rollback
 
