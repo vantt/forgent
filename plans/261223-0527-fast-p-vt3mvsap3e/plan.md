@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "A CACHEDIR.TAG written on a full disk stays empty and is never repaired, so cargo clean refuses that cache"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 85bd2c95178826243c2e6dea6131f706cfefe30d
+base: 23e24f7b840f43d86b856174049dba21205fc6ea
+lead: head:lead-forgent-261223-0527-fast-p-076cf
 host: fg-server2-jdp2bv
 source:
   - p-vt3mvsap3e
