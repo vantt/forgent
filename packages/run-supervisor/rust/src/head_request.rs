@@ -237,6 +237,8 @@ pub struct Config {
     pub persona: String,
     /// `envelope.session.role` (`head:<persona>-<name>`): named in the refusal of a verb its grant lacks.
     pub role: String,
+    /// The short name of this machine, written into an owner question that leaves a command to the owner.
+    pub machine_name: String,
     /// Project-relative paths `envelope.session.writes` grants; [`WRITE_VERB`] writes only a regular file one names
     /// exactly, or one directly beneath the directory of a `<dir>/*` entry, beneath `cwd`.
     pub writes: Vec<String>,
@@ -380,6 +382,12 @@ impl HeadRequests {
             }),
             _ => None,
         };
+        // An unreadable id is no reason to refuse the socket. The fallback text only keeps the string non-empty: no
+        // question is filed then, because the head-questions route refuses when the machine id cannot be read
+        // (apps/fgos/src/wiring/head_questions.rs).
+        let machine_name = fgos_identity::machine::read(&state_root)
+            .map(|id| fgos_identity::machine::handle(&id, None))
+            .unwrap_or_else(|_| "the machine this question was asked on".to_string());
         let cwd = PathBuf::from(text(&envelope["cwd"], "cwd")?);
         let project_root = session["projectRoot"]
             .as_str()
@@ -411,6 +419,7 @@ impl HeadRequests {
             lock_root: fgos_holder_lock::lock_root(),
             persona,
             role: role.clone(),
+            machine_name,
             writes,
             verb_timeout: VERB_TIMEOUT,
             busy_wait: BusyWait::real(),
@@ -2392,7 +2401,7 @@ fn ask_owner(cfg: &Config, request: &Request, words: &[String]) -> Outcome {
             "cause": "The permission table (packages/session-host/contracts/head-permissions.v1.json) has no allow or deny row for this verb and persona, so the window asks instead of guessing.",
             "options": [
                 {"label": "Do not run it", "does": "The argv is not run; the head goes on without it.", "gain": "Nothing outside the head's cage changes.", "harm": "The head's chore stays undone.", "cost": "None.", "recommended": true},
-                {"label": "Run it by hand", "does": "The owner runs the same argv outside the cage.", "gain": "The chore is done once.", "harm": "The owner is the one who waits and acts.", "cost": "One command."}
+                {"label": "Run it by hand", "does": format!("The owner runs `fgos {line}` on {}, in the head's project directory, outside the cage.", cfg.machine_name), "gain": "The chore is done once.", "harm": "The owner is the one who waits and acts.", "cost": "One command."}
             ],
             "recommendation": "Do not run it here; if the chore recurs, add a row to the permission table in a landed change.",
             "default": "If no answer comes, the argv is never run: this request was already refused `asked` carrying the question's id, so the head went on without the chore and nothing retries it by itself.",
@@ -4403,7 +4412,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
                 "what": format!("Every check of the release passed. The recipe is not reversible, so `{line}` waits for the owner."),
                 "cause": "release.reversible is false, so no head applies the release by itself.",
                 "options": [
-                    {"label": "Apply", "does": format!("The owner has `{line}` run; the release goes on."), "gain": "The checked trunk is the active release.", "harm": "No rollback is declared: the change cannot be undone by the recipe.", "cost": "The apply's own run time.", "recommended": true},
+                    {"label": "Apply", "does": format!("The owner has `{line}` run on {}; the release goes on.", self.cfg.machine_name), "gain": "The checked trunk is the active release.", "harm": "No rollback is declared: the change cannot be undone by the recipe.", "cost": "The apply's own run time.", "recommended": true},
                     {"label": "Do not apply", "does": "Nothing is applied; the active release stays as it is.", "gain": "No irreversible change is made.", "harm": "The landed work stays unreleased.", "cost": "None; a later release run asks again."}
                 ],
                 "recommendation": "Apply: every check passed, and the owner alone decides because the recipe cannot undo it.",

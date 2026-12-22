@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://fgos.invalid/questions/questions-input.v1.json",
   "title": "fgos questions ask --input v1",
-  "description": "The shape of `fgos questions ask --input <file|->`. This file is the rule authority for the door; every measurable limit of the question's shape is data here (`maxLength` counts characters, `minItems` and `maxItems` count options). The asker is never an input field: it is filled from Identity or from the head's envelope. A violation is refused as `question-unclear`, naming the field and the rule (`refusals.v1.json`). Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the ref is a `discussion:` ref and `stage` is `shaping`, or when `migrated` is true; never on a caller flag. A decision question (the `decided` shape) also states `parts.default`: what the asker does, and when, if no answer comes. It is required exactly when the options are, and is optional under the discovery exception, which has no options to default to.",
+  "description": "The shape of `fgos questions ask --input <file|->`. This file is the rule authority for the door; every measurable limit of the question's shape is data here (`maxLength` counts characters, `minItems` and `maxItems` count options). The asker is never an input field: it is filled from Identity or from the head's envelope. A violation is refused as `question-unclear`, naming the field and the rule (`refusals.v1.json`). Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the ref is a `discussion:` ref and `stage` is `shaping`, or when `migrated` is true; never on a caller flag. A decision question (the `decided` shape) also states `parts.default`: what the asker does, and when, if no answer comes. It is required exactly when the options are, and is optional under the discovery exception, which has no options to default to. An option that asks the owner to run a command names the machine it must run on (`x-command-names-machine` on the option items); a migrated question is not checked.",
   "type": "object",
   "additionalProperties": false,
   "required": ["stage", "ref", "headline", "blocks", "parts"],
@@ -40,6 +40,12 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["label", "does", "gain", "harm", "cost"],
+            "x-command-names-machine": {
+              "description": "Words match whole, in any letter case (letters, digits, `-` and `_` belong to a word). A program word has an argument when whitespace follows it and the next non-blank character in the same field is none of `, ; : ! ? ( ) ] }`, en dash or em dash; a program word that ends its field has none.",
+              "askWords": ["run", "terminal", "shell", "paste", "chạy", "gõ", "dán"],
+              "programWords": ["fgos", "fgctl", "git", "cargo", "npm", "npx", "node", "sudo", "systemctl", "cd", "mkdir", "mv", "cp", "rm", "gh", "echo", "bash", "sh", "ssh", "curl", "export", "python", "python3", "kill"],
+              "rule": "an option that asks for a command (an ask word followed later by a program word with an argument) names the machine it must run on, by id or short name; known machines:"
+            },
             "properties": {
               "label": { "type": "string", "minLength": 1, "maxLength": 60 },
               "does": { "type": "string", "minLength": 1 },
