@@ -42,6 +42,10 @@ fgos land and fgos worktree create answer git-timeout repeatedly (9 friction rec
 | New thing | Model row | Note |
 |---|---|---|
 | fix for p-szbeke5db4 | `git` | fast lane: modifies existing code in area `git` |
+| state sentence of a land timeout refusal | `land` | extends the existing refusal in `packages/land/rust` |
+| state of a failed worktree create | `checkout-make-provision-remove` | extends the existing door in `packages/execution/checkout` |
+
+Impact analysis: degraded. GitNexus is present and answers low risk for `register` (5 callers), but its index does not know `with_target_slot`, so the callers were also read with `rg`.
 
 ## Phases
 
