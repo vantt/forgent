@@ -112,7 +112,7 @@ The other uses found (`restore.rs`, `driver.rs`, `inspect.rs`, `mailbox`, `run-s
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | parked |
+| 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | running |
 | 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | draft |
 | 3 | [The event store uses the same identity](phase-03-event-store-identity.md) | 1 | packages/event-store/rust/**, docs/platform/event-store/spec.md | 2 | draft |
 | 4 | [Doctor reports and repairs an identity mismatch](phase-04-doctor-identity-row.md) | 1, 2, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, test/setup/doctor-registry.test.mjs, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |

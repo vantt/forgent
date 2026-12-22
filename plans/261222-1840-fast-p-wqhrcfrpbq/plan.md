@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "The git WAL test of ten thousand operations takes most of an hour when several fgos-git lib runs share the disk, and workers take it for a hang"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
 base: 466c0d85c23487fea21be3503a9925c66b16516e
 host: fg-server-sqs7es
