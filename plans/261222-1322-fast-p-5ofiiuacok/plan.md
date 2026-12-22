@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "Extract the Work verb use cases out of bin/fgos.mjs into Rust"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: ada3e507dedd9fe250ab97da5b24ebfe1aa3da56
+base: 370efc98a5ce9104a10ed0294e9a97c75c937a8f
+lead: head:lead-forgent-261222-1322-fast-p-da9d3
 host: fg-server-sqs7es
 source:
   - p-5ofiiuacok
