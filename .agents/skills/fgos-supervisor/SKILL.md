@@ -50,9 +50,12 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 2. `fgos questions --json` drains the owner questions that went moot on their own: for each open question whose `ref`
    is `plan:<dir>` (with or without a `#phase-<nn>` suffix) and whose plan's `status` is `done` (`fgos backlog show
    plan:<dir>`, never the frontmatter), run `fgos questions cancel <id> --reason "plan <dir> is done"`. Read a
-   refusal and record it in your wake report; never retry it blind. Nothing else is cancelled by this step: a question
-   whose plan is not `done`, or whose `ref` is not a plan, stays open, and so does a question whose `stage` is `close`
-   whatever the plan's status, because it asks the owner to accept a close and only makes sense once the plan is `done`.
+   refusal and record it in your wake report; never retry it blind. A question whose premise is a machine condition this wake
+   measures (a disk floor, a capacity, a gate) is cancelled the same way once the measurement shows it no longer holds,
+   with the measurement in the reason (`fgos questions cancel <id> --reason "disk floor cleared: <free> free at <time>"`).
+   A question whose `ref` is not a plan, whose plan is not `done`, or whose premise this wake did not measure stays open,
+   and so does a question whose `stage` is `close` whatever the plan's status, because it asks the owner to accept a
+   close and only makes sense once the plan is `done`.
 3. Inspect all running plans, even when the queue is empty; close and restart work as below. The keeper fills a freed lane from the owner's order with no wake (standing order, below). Admission and hard caps
    belong to the wake door, not this session.
 4. Record what you judged. For every event this wake handled, judge the wake true or false by "Measuring wakes" in
