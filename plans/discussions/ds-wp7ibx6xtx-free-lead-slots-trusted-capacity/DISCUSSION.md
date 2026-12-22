@@ -11,13 +11,11 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-22). Owner chỉnh hướng: con số phải **tính từ năng lực thật của máy theo thời gian thực**, và nên đo thông
-lượng ứng với phần cứng và số agent cùng chạy. Phương án A của vòng 1 (công bố lại luật nhận việc với trần đặt tay) trả lời
-sai câu hỏi; `q-fuszrk5get` đã huỷ. Ý này owner đã chốt từ 2026-11-26 (`ds-ipvis4jkpc` D13: không dùng số cố định); row
-`p-kvqp2ih4mf` đóng `done` nhưng plan 261205-1653 chỉ thêm sàn RAM và đĩa, trần cố định vẫn còn. Shaper bỏ sót điều này ở
-vòng 1. Đề xuất hiện tại: vòng điều khiển ở §3 "Hướng vòng 2".
-
-Đang mở (hỏi trong hội thoại, chưa vào kho câu hỏi): Q7 — tối ưu tổng việc xong mỗi giờ hay thời gian xong của từng việc.
+Vòng 3 (2026-12-22). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
+máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
+đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo", chờ owner phản hồi. Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
+D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
+điểm nghẽn (Q8).
 
 ## 2. Mục tiêu & đề bài
 
@@ -82,17 +80,48 @@ phiên đã đóng còn giữ hồ sơ) và chỉ tới khoảng 5; chưa đo fg
 | Trần ngoài máy | Hạn mức tài khoản LLM cũng giới hạn số agent; lấy số nhỏ hơn |
 | Công bố | Số còn lại đi vào bản ghi báo sống; Q3-Q6 bên dưới vẫn dùng được. Watcher tắt thì công bố 0 (F8) |
 
+### Ba phép đo và ai đo (vòng 3, đề xuất)
+
+Sự thật mới kiểm:
+
+- Nhân Linux tự cộng dồn thời gian chờ đĩa, RAM, CPU liên tục, kèm trung bình 10, 60, 300 giây (`/proc/pressure/*`). Lấy hiệu
+  hai lần đọc là ra trung bình chính xác của cả khoảng giữa, nên **không cần tiến trình nào đứng canh**. Đọc cả bốn file tốn
+  dưới 1 ms (đo tại chỗ).
+- fgosd (gateway mỗi máy một cái) chưa có: thảo luận `ds-64l3h22msc` còn mở, đang dừng ở checkpoint.
+- Watcher chỉ được phát hiện và báo sự kiện (`docs/platform/supervision/spec.md`), và mặc định tắt (`watcher.enabled: false`).
+- Scheduler đã có một nhịp 60 giây, chạy mỗi job trong tiến trình riêng, không cần LLM; nhưng mỗi **project** một bộ, không phải
+  mỗi máy.
+- Mỗi run supervisor có một nhóm tiến trình (cgroup) riêng, nhưng agent chạy trong cửa sổ terminal thì không nằm trong đó
+  (kiểm trên chính phiên này: nằm chung `session-3.scope`). Bộ đếm byte đĩa theo nhóm (`io.stat`) không bật. Vì vậy "mỗi agent
+  tốn bao nhiêu" hiện không đọc được bằng một con số có sẵn.
+
+| Phép đo | Đo gì | Khi nào | Ai |
+|---|---|---|---|
+| 1. Phần cứng | số nhân, model CPU, tổng RAM, model và dung lượng đĩa | một lần, lưu kèm dấu nhận dạng phần cứng; dấu đổi thì đo lại. Không chạy benchmark: tốc độ thật lấy từ việc chuẩn ở phép đo 3 | hàm đọc của crate `process`; job đo gọi khi thiếu hoặc dấu đổi |
+| 2. Còn lại | áp lực đĩa, RAM, CPU; RAM và đĩa trống; số agent và việc nặng đang chạy | đọc tươi ngay lúc sắp mở agent; thêm một mẫu mỗi phút để chỉnh mức L và vẽ đường cong | cửa nhận việc tự đọc; job `measure` mới của scheduler ghi mẫu |
+| 3. Tiến trình | theo **lượt**, không theo từng tiến trình mỗi phút: loại việc, bắt đầu, kết thúc, giây CPU, số agent và áp lực trung bình trong lúc chạy | một dòng khi lượt kết thúc | nơi đang chạy lượt đó: `fgos coding test run` đã ghi thời gian và giây CPU của cargo, chỉ cần thêm áp lực và số agent; run supervisor ghi lượt agent |
+
+- **Không đo:** RAM, CPU, đĩa từng tiến trình theo phút. Agent đang nghĩ gần như không tốn máy, và công thức L không dùng tới số
+  đó. Mở lại khi máy nghẽn mà mẫu theo máy và theo lượt không chỉ ra được việc nào gây ra.
+- **Vì sao không phải watcher:** nó có một việc là phát hiện; và máy tắt watcher sẽ không có số đo.
+- **Vì sao không chờ fgosd:** chưa có, và phép đo không cần tiến trình thường trực. Khi có, nó gọi lại đúng hàm đo này; đó cũng là
+  chỗ hợp hơn cho nhịp đo vì mỗi máy chỉ có một.
+- **Nhiều project trên một máy:** số đo là của máy, nên lưu ở thư mục state của máy; job của project nào tới trước thì ghi, project sau
+  thấy mẫu còn mới thì bỏ qua.
+- **Chủ:** `process` đọc sự thật của hệ điều hành; `supervision` giữ mức L và cửa nhận việc; `scheduler` chỉ gõ nhịp. Không cần
+  component mới.
+
 ### Câu hỏi
 
 | # | Câu hỏi | Trạng thái | Đề xuất và lý do |
 |---|---|---|---|
 | Q1 | "Nhận thêm được" đo bằng gì | owner định hướng vòng 2 | Năng lực đo được, xem "Hướng vòng 2". Phương án A vòng 1 bỏ |
-| Q2 | Cách tính số | đề xuất, chờ Q7 | L - số đang chạy, theo "Hướng vòng 2"; ngưỡng áp lực chưa chốt |
+| Q2 | Cách tính số | đề xuất, chờ Q8 | L - số đang chạy, theo "Hướng vòng 2"; ngưỡng áp lực chưa chốt |
 | Q3 | Bản ghi có chữ ký đổi phiên bản thế nào | đề xuất | Thêm trường vào phần được ký, **không** đổi domain (F7). Bên đọc mới kiểm chữ ký trên đúng nội dung nhận được thay vì trên struct đã dựng lại, nên lần thêm trường sau không hỏng nữa. Chấp nhận khoảng lệch bản của F6 tới khi cả hai máy chạy bản mới |
 | Q4 | Đọc bản ghi thiếu số (máy còn bản cũ) | đề xuất | Coi như không chứng minh được còn chỗ: gợi ý không giữ plan. Đúng luật đang có "gợi ý không giữ thứ nó không chứng minh được" (`judge_preference`). Xoá phép đoán F4 trong cùng đợt |
 | Q5 | Máy nhận có tự kiểm lại không | rõ, đã có sẵn | Có: F1 chạy tươi trước khi claim. Số công bố chỉ là gợi ý; không cần thêm gì |
 | Q6 | Số cũ tới ~5 phút (F5) có sao không | đề xuất, tạm | Giữ nhịp 5 phút. Xấu nhất: plan chờ thêm khoảng 5 phút, hoặc máy khác lấy plan mà B vừa rảnh; không mất gì. Đổi lại khi thấy chờ vì số cũ lặp lại trong vận hành |
-| Q7 | Tối ưu cái gì khi gần nghẽn | **chờ owner** | Tổng việc xong mỗi giờ, nhưng không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
+| Q7 | Tối ưu cái gì khi gần nghẽn | **owner chọn A** (2026-12-22) | Tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
 | Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | mở | cần thử có kiểm soát ở 1, 2, 4, 6, 8 agent; chưa làm |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
@@ -113,9 +142,14 @@ Chưa có D-ID. Theo luật, một điểm chỉ thành D-ID sau khi đứng v�
   througput của hệ thống ứng với cấu hình vật lý và ứng với số agent cùng hoạt động". Shaper huỷ `q-fuszrk5get`, tìm ra D13 của
   `ds-ipvis4jkpc`, đo 39 lượt test, đề xuất vòng điều khiển, hỏi Q7 trong hội thoại.
 
+- 2026-12-22 (vòng 3) — Owner: "A. Nhưng trước mắt cần thảo luận: chúng ta cần làm từng bước: đo cấu hình vật lý (tài nguyên
+  vật lý) làm một lần; đo tài nguyên hiện hữu còn lại; và đo các tiến trình (này em tư vấn đề đo vừa đủ cho các tính toán). Ai
+  tiến trình nào làm việc đo, fgosd hay watcher hay cái gì khác?" Shaper ghi Q7 = A và đề xuất ba phép đo, job `measure` của
+  scheduler.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa chốt; viết sau khi Q7 có câu trả lời.
+Chưa chốt; viết sau khi phần đo và Q8 rõ.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
