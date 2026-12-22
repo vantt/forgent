@@ -13,8 +13,8 @@ import { ensureGitAddon } from '../helpers/git-addon.mjs';
 import { pruneRunDirs } from '../../scripts/run-rust-dev-host.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-// Prune finished run directories with no age floor and wait briefly until at most `expectedRunDirs` remain
-// so a releasing child has finished tearing down its directory.
+// Prune finished run directories with no age floor and wait briefly until at most `expectedRunDirs` remain:
+// the launcher removes its own run directory, and the loop prunes one that was left.
 async function settledEntries(runtime, expectedRunDirs, timeoutMs = 20000) {
   const runDirs = () => fs.readdirSync(runtime).filter((name) => name.startsWith('run-'));
   const deadline = Date.now() + timeoutMs;
@@ -71,7 +71,9 @@ if [ "$1" = "hook" ] && [ "$2" = "legacy-probe" ]; then
   exit 1
 fi
 if [ "$1" = "hook" ] && [ "$2" = "dispatch-decide" ]; then
-  cat >/dev/null
+  # Hold the run directory by working directory: the launcher checks executable, cwd, and FGOS_HOST_BIN,
+  # and macOS may hide the environment of a system binary such as sh.
+  cd "\${0%/*}" && cat >/dev/null
   exit 0
 fi
 printf '{"cwd":"%s"}\\n' "$(pwd -P)"
