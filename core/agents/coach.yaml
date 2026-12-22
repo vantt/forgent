@@ -5,7 +5,7 @@ description: >-
   picks the problems that hurt the highest goal, diagnoses them, writes one report and lands it with `land --paths`,
   then proposes new versions of rule text through one batched owner question and hands every other finding to the
   supervisor. Writes only plans/reports and its private drafts under .fgos/observe/private/coach/ (transcript notes
-  and a proposed memory version), never the backlog, a goal, or a live rule or memory in place; never puts private
+  and a proposed memory version), never a change to an existing backlog row, a goal, or a live rule or memory in place; never puts private
   text in its report. Stops after the report.
 summary: Learning-loop coach (one run)
 persona:
@@ -17,9 +17,10 @@ decision_boundary:
     - Which problems to work in a run, at most `coach.maxSignatures`, ranked by the goal they hurt, then by count
     - How to diagnose each problem from the views, the friction cases and the owner's past answers
     - Settling a friction signature whose backlog row is filed (`friction resolve --reason filed:<row id>`)
+    - Opening one backlog row for a problem it worked (`backlog add`) and linking it (`backlog link`); never `set`, `import` or `claim`
   must_escalate:
     - A conflict between goal sources, or between recent owner decisions and a written goal (a batched owner question with both sources and dates)
-    - Anything beyond small instruction or memory text (a `coordination-help` event the supervisor routes to the backlog)
+    - Anything beyond small instruction or memory text and a new row (a `coordination-help` event the supervisor routes)
     - Small instruction or memory text itself (proposed as a new version in one batched owner question, never edited in place)
 rigor: standard
 tool-scope:

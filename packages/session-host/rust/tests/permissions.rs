@@ -691,9 +691,12 @@ fn the_supervisor_and_the_secretary_send_a_row_to_the_fast_lane_and_no_other_hea
 }
 
 // No other test proves the coach grant: the persona is new (plan 261122-2110-coach-agent-and-observe-views,
-// criterion 2). It settles frictions, lands only its report by paths, reads like any head and never writes the backlog.
+// criterion 2). It settles frictions, lands only its report by paths, reads like any head, and opens and links a backlog
+// row through the base head's rows (owner decision in chat 2026-12-22, row p-z2gabtgqub) but never changes, imports
+// or claims one.
 #[test]
-fn the_coach_settles_frictions_lands_only_by_paths_and_never_writes_the_backlog() {
+fn the_coach_settles_frictions_lands_only_by_paths_and_adds_and_links_a_row_but_never_changes_one()
+{
     let can_i = |line: &str| {
         let words: Vec<String> = argv(line);
         fgos_session_host::forwarder::can_i(
@@ -730,8 +733,12 @@ fn the_coach_settles_frictions_lands_only_by_paths_and_never_writes_the_backlog(
     }
     for line in [
         "backlog add --input -",
-        "backlog set p-1 --status done",
         "backlog link p-1 --discovered-from p-2",
+    ] {
+        assert_eq!(decision("coach", line), Decision::Allow, "{line}");
+    }
+    for line in [
+        "backlog set p-1 --status done",
         "backlog import plans/backlog/p-1-a.md",
         "backlog claim plan:261125-2137-x --holder coach",
     ] {
