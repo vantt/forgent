@@ -1,0 +1,38 @@
+{
+  "request": "Phase 1 of plans/261222-1404-fast-lane-writes-code-unattended (umbrella row p-7qit2fi37z): acceptance criteria 1 to 3 of plan.md.",
+  "slices": [
+    {
+      "id": "fast-lane-frame",
+      "objective": "Phase 1 of plans/261222-1404-fast-lane-writes-code-unattended, acceptance criteria 1 to 3 of plan.md. Steps 1 to 6 of the phase file. Owner decision q-wwwuhluzns, option A: admission of a `lane: fast` plan approves its case frame (12 dispatches, 3 writing) and removes the validateApprove grant for `lane: fast` plans only; normal plans keep both. Write only the listed files. Do not land.",
+      "writes": [
+        "packages/supervision/contracts/plan-vocabulary.v1.json",
+        "packages/supervision/rust/src/fast_lane.rs",
+        "packages/supervision/rust/src/portfolio.rs",
+        "packages/supervision/rust/tests/fast_lane.rs",
+        "test/scripts/fixtures/fast-lane-plan/phase-01-fast-lane.md",
+        "domains/coding/rust/tests/fixtures/plan/fast-lane-plan/phase-01-fast-lane.md",
+        "packages/run-supervisor/rust/src/head_relay.rs",
+        "packages/run-supervisor/rust/tests/head_relay.rs",
+        "packages/run-supervisor/contracts/head-request.v1.json",
+        "packages/run-supervisor/contracts/head-request-refusals.v1.json",
+        "apps/fgos/src/wiring/head_relay.rs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "domains/coding/workflows/deliver.yaml",
+        "domains/coding/task-specs/validate-plan.md",
+        "domains/coding/compiled.json",
+        "core/skills/fgos-lead/SKILL.md",
+        ".agents/skills/fgos-lead/SKILL.md",
+        "plugins/fgOS/skills/fgos-lead/SKILL.md",
+        "docs/platform/supervision/spec.md",
+        "docs/platform/human-gate/spec.md",
+        "changelog.d/261222-1404-fast-lane-frame-approved-at-admission.md"
+      ],
+      "verify": "cargo test -p fgos-supervision --test all fast_lane && cargo test -p fgos-run-supervisor head_relay",
+      "inputs": [
+        "plans/261222-1404-fast-lane-writes-code-unattended/plan.md",
+        "plans/261222-1404-fast-lane-writes-code-unattended/phase-01-frame-approved-at-admission.md"
+      ]
+    }
+  ]
+}

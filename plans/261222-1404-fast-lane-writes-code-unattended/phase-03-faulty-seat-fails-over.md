@@ -1,5 +1,7 @@
 # Phase 3: A faulty reviewer seat fails over
 
+Parked: waits for the owner's approval of the plan's case frames and the validateApprove grant; lifts: q-rjytyiwqyj.
+
 Capability: code:implement
 
 ## Inputs
