@@ -1,7 +1,8 @@
 ---
 id: p-pabnpvvakr
 title: Backlog checkpoint refuses every render when a row still pending on this machine was already archived by another machine's checkpoint
-status: proposed
+status: done
+statusC: done
 area: work-item
 workType: task
 created: 2026-12-22

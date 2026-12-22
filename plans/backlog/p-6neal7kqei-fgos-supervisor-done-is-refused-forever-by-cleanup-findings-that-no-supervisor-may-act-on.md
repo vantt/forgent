@@ -3,6 +3,7 @@ id: p-6neal7kqei
 title: fgos supervisor done is refused forever by cleanup findings that no supervisor may act on
 status: proposed
 area: supervision
+workType: task
 created: 2026-12-22
 createdBy: secretary:fgos-jsn2@fg-server2
 ---

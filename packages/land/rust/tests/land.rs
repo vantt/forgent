@@ -909,7 +909,36 @@ fn a_git_call_out_of_time_in_the_sync_refuses_at_step_sync_naming_the_command_an
         .expect("a run time");
     assert!(run_ms >= 30_000, "{call}");
     assert!(refusal.detail.contains(&call), "{refusal:?}");
+    assert!(
+        refusal.detail.ends_with(
+            "After this timeout: this land did not move local `trunk`; it made no candidate or local commit; \
+             no operation of this land is still pending; run `fgos git recover` to settle anything left behind."
+        ),
+        "{refusal:?}"
+    );
+    assert_eq!(refusal.detail.matches("After this timeout").count(), 1);
     assert_eq!(f.local_tip(), git(&f.other, &["rev-parse", "HEAD~1"]));
+}
+
+// No other case times out once a candidate exists, where the sentence must report what was made and pushed instead
+// of the sync case's "nothing was made". The stalled call is the read of the candidate's changes, before the push.
+#[test]
+fn a_git_call_out_of_time_after_the_candidate_says_it_was_released() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "landed\n")]);
+    fs::write(f.temp.join("stall-candidate-diff"), "").unwrap();
+    let before = f.local_tip();
+    let refusal = f.land(&branch("topic")).unwrap_err();
+    assert_eq!(refusal.code, "git-timeout", "{refusal:?}");
+    assert!(
+        refusal.detail.ends_with(
+            "After this timeout: this land did not move local `trunk`; its candidate was made and released; \
+             no operation of this land is still pending; run `fgos git recover` to settle anything left behind."
+        ),
+        "{refusal:?}"
+    );
+    assert_eq!(f.local_tip(), before);
+    assert_eq!(f.remote_tip(), before);
 }
 
 /// Owns AC2: a paths land commits exactly the named paths and runs nothing: no gate, no generator, no index or
@@ -1514,7 +1543,7 @@ fn install_git_shim() -> &'static Path {
 cmd=''; dir=''
 for a in "$@"; do
   case "$a" in
-    push|ls-remote|merge-tree|merge-base) [ -z "$cmd" ] && cmd=$a ;;
+    push|ls-remote|merge-tree|merge-base|diff) [ -z "$cmd" ] && cmd=$a ;;
     */remote.git) dir=$(dirname "$a") ;;
   esac
 done
@@ -1522,6 +1551,8 @@ done
 if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
 # A stalled ancestry read outlasts the driver's plumbing deadline.
 if [ "$cmd" = merge-base ] && [ -f "$(dirname "$(pwd)")/stall-merge-base" ]; then exec sleep 60; fi
+# A stalled diff once a candidate is pinned: the land's read of what the candidate changes.
+if [ "$cmd" = diff ] && [ -f "$(dirname "$(pwd)")/stall-candidate-diff" ] && [ -n "$(find .git/refs/fgos -name candidate 2>/dev/null)" ]; then exec sleep 60; fi
 if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi

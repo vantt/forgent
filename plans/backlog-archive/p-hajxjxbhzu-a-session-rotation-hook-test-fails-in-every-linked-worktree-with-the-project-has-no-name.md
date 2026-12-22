@@ -1,7 +1,8 @@
 ---
 id: p-hajxjxbhzu
 title: "A session-rotation hook test fails in every linked worktree with: the project has no name"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: session-host
 workType: task

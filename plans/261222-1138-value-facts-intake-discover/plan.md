@@ -44,6 +44,8 @@ footprint:
   - .agents/skills/
   - .claude/skills/
   - plugins/fgOS/skills/
+  - core/skills/fgos-cook/references/case-and-doors.md
+  - core/skills/fgos-routing/SKILL.md
 source:
   - p-zsfhrpi7y4
 created: 2026-12-22
@@ -107,12 +109,12 @@ The one-time backfill script is a scratch file under `.fgos/runtime/tmp/` and is
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Facts and measure](phase-01-facts-and-measure.md) | - | plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md | 1 | running |
-| 2 | [backlog add takes value](phase-02-add-takes-value.md) | - | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/work-item/contracts/work-item-refusals.v1.json | 1 | draft |
-| 3 | [Row kinds own their options](phase-03-kinds-own-options.md) | 2 | packages/choice/rust/src/kinds.rs, core/choice/kinds.yaml, apps/fgos/src/wiring/value_classify.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/choose_verb.rs, docs/platform/choice/spec.md, packages/choice/rust/src/choose.rs, packages/choice/rust/tests/kinds.rs, packages/host-runtime/contracts/command-manifest.json | 2 | draft |
-| 4 | [Shared value-facts fragment](phase-04-shared-fragment.md) | 1, 3 | core/skills/_shared/value-facts.md | 3 | draft |
-| 5 | [Skills own their facts](phase-05-skills.md) | 2, 4 | core/skills/fgos-clarifying/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/task-specs/fgos-clarifying.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, domains/coding/skills/fgos-coding-exploring/SKILL.md, domains/coding/task-specs/judge-ambiguity.md, test/skills/fgos-clarifying.test.mjs, packages/session-host/contracts/head-permissions.v1.json, .agents/skills/, .claude/skills/, plugins/fgOS/skills/ | 4 | draft |
-| 6 | [One-time backfill](phase-06-backfill.md) | 3 | plans/261222-1138-value-facts-intake-discover/reports/backfill.md | 3 | draft |
+| 1 | [Facts and measure](phase-01-facts-and-measure.md) | - | plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md | 1 | done |
+| 2 | [backlog add takes value](phase-02-add-takes-value.md) | - | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/work-item/contracts/work-item-refusals.v1.json | 1 | done |
+| 3 | [Row kinds own their options](phase-03-kinds-own-options.md) | 2 | packages/choice/rust/src/kinds.rs, core/choice/kinds.yaml, apps/fgos/src/wiring/value_classify.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/choose_verb.rs, docs/platform/choice/spec.md, packages/choice/rust/src/choose.rs, packages/choice/rust/tests/kinds.rs, packages/host-runtime/contracts/command-manifest.json | 2 | done |
+| 4 | [Shared value-facts fragment](phase-04-shared-fragment.md) | 1, 3 | core/skills/_shared/value-facts.md | 3 | done |
+| 5 | [Skills own their facts](phase-05-skills.md) | 2, 4 | core/skills/fgos-clarifying/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/task-specs/fgos-clarifying.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, domains/coding/skills/fgos-coding-exploring/SKILL.md, domains/coding/task-specs/judge-ambiguity.md, test/skills/fgos-clarifying.test.mjs, packages/session-host/contracts/head-permissions.v1.json, .agents/skills/, .claude/skills/, plugins/fgOS/skills/, `core/skills/fgos-cook/references/case-and-doors.md`, `core/skills/fgos-routing/SKILL.md` | 4 | running |
+| 6 | [One-time backfill](phase-06-backfill.md) | 3 | plans/261222-1138-value-facts-intake-discover/reports/backfill.md | 3 | parked |
 | 7 | [Retire the sweep verb](phase-07-retire-sweep.md) | 2, 5, 6 | apps/fgos/src/wiring/backlog_classify.rs, apps/fgos/src/wiring/value_classify.rs, apps/fgos/src/wiring/choose.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/main.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/all.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, apps/fgos/tests/choose_verb.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/git/contracts/mutation-census.v1.json, test/rust-host/fixtures/store-declaration-vectors.json | 5 | draft |
 | 8 | [Integration, specs and closing](phase-08-integration-and-specs.md) | 1, 2, 3, 4, 5, 6, 7 | docs/platform/work-state/spec.md, docs/platform/choice/spec.md, changelog.d/261222-1138-value-facts-intake-discover.md, plans/261222-1138-value-facts-intake-discover/reports/closing.md | 6 | draft |
 

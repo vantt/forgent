@@ -1,7 +1,8 @@
 ---
 id: p-xwdn7jbma3
 title: "A lead cannot open a case for any slice writing under apps/fgos: workflow propose answers host-output-unreadable through the head socket"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: workflow
 workType: task

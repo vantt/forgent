@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The keeper opens the discovery case of a committed item, and at most two discoveries run at once"
-status: draft
+status: ready
 blockedBy:
   - 261222-1138-value-facts-intake-discover
 footprint:

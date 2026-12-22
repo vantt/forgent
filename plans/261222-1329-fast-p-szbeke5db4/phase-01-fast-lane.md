@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-szbeke5db4
 
+Landed 2026-12-22 as `f7e5bc8731`; evidence, deviations and follow-ups: `reports/lead-261222-1905-git-timeout-closing.md`.
+
 Lifted 2026-12-22: q-udi7prtqbc answered A (12 runs, 3 writing, rigor high; validateApprove granted for the six files). Case wf-run-1797921808012-cebe357b; brief in `slices.json`, validate findings in `dispositions.md`.
 
 ## Inputs

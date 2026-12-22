@@ -1,8 +1,6 @@
 # Phase 1: Execute fast-lane row p-fbk5t3w4it
 
-Parked 2026-12-22 on plan 261222-1329-fast-p-szbeke5db4. The census is stale since 7515ddf621, which changed core/skills/fgos-coach/SKILL.md and core/skills/fgos-supervisor/SKILL.md without regenerating it. That plan's approved scope and landed footprint name packages/git/contracts/mutation-census.v1.json, and its mandatory pre-land regenerate step rewrites the whole file, so its land fixes this row. A separate case would need an owner frame approval (8 runs, 3 writing) for the same bytes.
-
-After the lift: run `node --test test/setup/git-mutation-census.test.mjs` on origin/main. If it passes, close this plan without code. If it fails, or that plan is withdrawn, ask the owner to approve the frame that `fgos workflow propose` computes from `slices.json`, then run the slice in worktree 261222-1406-fast-p-fbk5t3w4it-plan (branch fast-p-fbk5t3w4it/plan, no commits yet).
+Closed 2026-12-22 without code of its own: plan 261222-1329-fast-p-szbeke5db4 landed the regenerated census as `f7e5bc8731`, and `node --test test/setup/git-mutation-census.test.mjs` passes on main. No case was opened and no branch was landed, so steps 3 to 5 did not run. Evidence: `reports/lead-261222-1911-census-closing.md`.
 
 ## Inputs
 

@@ -4,6 +4,8 @@ title: "Settle the keeper's wrong raises and wakes in one planner pass (umbrella
 status: proposed
 area: supervision
 workType: task
+notBefore: 2026-12-23T03:25:00Z
+waitingOn: owner:supervisor
 created: 2026-12-22
 createdBy: agent:claude-bdc4@fg-server
 ---

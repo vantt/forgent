@@ -2,14 +2,16 @@
 contract: plan-v1
 title: "Regenerate the stale mutation census so the release check on main passes"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: a2754c5fbb849aa54e7b5060009523f435bf3538
+base: 457d6eb2518a718803dde9cd368250952838f751
+lead: head:lead-forgent-261222-1406-fast-p-9989a
 host: fg-server-sqs7es
 source:
   - p-fbk5t3w4it
 footprint:
   - plans/261222-1406-fast-p-fbk5t3w4it/**
+  - packages/git/contracts/mutation-census.v1.json
 created: 2026-12-22
 ---
 
@@ -39,7 +41,7 @@ Regenerate the stale mutation census so the release check on main passes
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-fbk5t3w4it](phase-01-fast-lane.md) | - | `plans/261222-1406-fast-p-fbk5t3w4it/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-fbk5t3w4it](phase-01-fast-lane.md) | - | `plans/261222-1406-fast-p-fbk5t3w4it/**`, `packages/git/contracts/mutation-census.v1.json` | 1 | parked |
 
 ## Unattended run
 

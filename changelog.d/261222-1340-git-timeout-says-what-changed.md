@@ -1,0 +1,1 @@
+- Fixed: when Git runs out of time during a land, the refusal now says whether your branch moved, what was made and what is still pending, and names `fgos git recover`; a worktree command that times out no longer claims that nothing changed.

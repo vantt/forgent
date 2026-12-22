@@ -1,7 +1,8 @@
 ---
 id: p-b2of3fofdk
 title: A reviewer seat contract fault spends a fast-lane plan whole dispatch frame and its rejected claim is discarded
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 workType: task

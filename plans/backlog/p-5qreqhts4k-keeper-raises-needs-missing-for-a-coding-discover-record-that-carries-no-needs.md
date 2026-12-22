@@ -8,6 +8,8 @@ workType: task
 parent: p-7ow6cecyge
 goal: p-emxdvcabfq
 ceiling: execute
+notBefore: 2026-12-23T04:00:00Z
+waitingOn: "backup check of plan:261222-1351-keeper-holds-driven-and-failed-cases: its lead sleeps until 2026-12-23T03:26Z and the keeper starts it then; if head:lead-forgent-261222-1351-keeper-ebab6 is not live and the plan is not done, start that lead on fg-server2 (steps: 'Left, in order' in plans/261222-1351-keeper-holds-driven-and-failed-cases/reports/closing.md)"
 created: 2026-12-18
 createdBy: supervisor:fgos-qevb@fg-server2
 ---

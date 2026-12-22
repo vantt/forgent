@@ -3,6 +3,8 @@ id: p-hecwym7yp7
 title: Owner-facing questions and requested commands do not say which machine they come from or must run on
 status: proposed
 area: questions
+workType: task
+ceiling: execute
 created: 2026-12-22
 createdBy: secretary:fgos-jsn2@fg-server2
 ---

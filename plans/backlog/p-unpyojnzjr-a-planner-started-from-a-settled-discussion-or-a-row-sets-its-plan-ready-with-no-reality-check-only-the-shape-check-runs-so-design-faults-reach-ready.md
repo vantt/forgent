@@ -6,6 +6,7 @@ area: coding-pack
 workType: task
 source:
   - discussion:ds-wp7ibx6xtx
+ceiling: execute
 created: 2026-12-22
 createdBy: planner:fgos-qngr@fg-server
 ---

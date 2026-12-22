@@ -3,6 +3,7 @@ id: p-fbk5t3w4it
 title: Regenerate the stale mutation census so the release check on main passes
 status: proposed
 area: packaging-distribution
+workType: task
 created: 2026-12-22
 createdBy: secretary:fgos-nie2@fg-server
 ---

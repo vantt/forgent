@@ -11,7 +11,7 @@ use crate::orphan::relocate_orphaned_checkout;
 use crate::record::realpath_or_self;
 use crate::work_remove::{remove_worktree, WorkRemove};
 use crate::{git, provision, Error, ErrorKind, Result};
-use fgos_git::{RefName, WorktreeCreate, WorktreeHandle};
+use fgos_git::{GitDriver, RefName, RepoHandle, WorktreeCreate, WorktreeHandle};
 use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -100,6 +100,9 @@ pub(crate) fn register(
         if fs::read_dir(path).is_ok_and(|mut d| d.next().is_none()) {
             let _ = fs::remove_dir(path);
         }
+        // Read before the call: whatever already stands at `path` is not this call's.
+        let absent =
+            fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
         driver
             .create_worktree(
                 &main,
@@ -113,7 +116,27 @@ pub(crate) fn register(
                 &ctx.writer,
                 &git::operation_id("worktree"),
             )
-            .map_err(Error::git)
+            .map_err(|error| {
+                let error = Error::git(error);
+                // The failure names the path only when this call made the checkout there: absent before, and
+                // now on disk and registered (a stale registration has no directory). A listing that cannot be
+                // read proves nothing.
+                if absent && path.is_dir() && registered(&driver, &main, path) {
+                    error.at(path)
+                } else {
+                    error
+                }
+            })
+    })
+}
+
+/// Whether `path` is a checkout Git has registered.
+fn registered(driver: &GitDriver, main: &RepoHandle, path: &Path) -> bool {
+    let wanted = realpath_or_self(path);
+    git::worktrees(driver, main).is_ok_and(|rows| {
+        rows.iter().any(|row| {
+            realpath_or_self(Path::new(String::from_utf8_lossy(&row.path).as_ref())) == wanted
+        })
     })
 }
 

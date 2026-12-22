@@ -1,7 +1,8 @@
 ---
 id: p-3garyquwvj
 title: A fast-lane lead loops in validate-plan on a one-hunk documentation row and misses the 45-minute limit
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

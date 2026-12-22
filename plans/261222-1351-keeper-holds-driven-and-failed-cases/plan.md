@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The keeper holds the steps of a case someone else drives and of a failed case, instead of raising or starting them"
-status: draft
+status: running
 blockedBy: []
 footprint:
   - plans/261222-1351-keeper-holds-driven-and-failed-cases/
@@ -17,7 +17,9 @@ source:
   - p-vpaiwcp6fh
   - p-urjgorvo2f
   - p-xqje7x5kg3
-base: e7a37f8e5b882d3cb441fefe450b480a91175513
+lead: head:lead-forgent-261222-1351-keeper-ebab6
+host: fg-server2-jdp2bv
+base: 457d6eb2518a718803dde9cd368250952838f751
 created: 2026-12-22
 ---
 

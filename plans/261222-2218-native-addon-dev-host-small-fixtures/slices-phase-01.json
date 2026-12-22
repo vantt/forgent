@@ -1,0 +1,18 @@
+{
+  "request": "Phase 1 of plans/261222-2218-native-addon-dev-host-small-fixtures (row p-fqka5xu435): the native addon and dev host test files stage small stub bytes instead of real binaries.",
+  "slices": [
+    {
+      "id": "stub-bytes",
+      "objective": "Phase 1 of plans/261222-2218-native-addon-dev-host-small-fixtures, acceptance criteria 1 to 4 of plan.md. Do steps 1 to 7 of the phase file exactly. Change only the two listed test files: no production code, no time limit raised, no env switch, no skipped test. Every behaviour named by a test title at the plan's base stays asserted. Keep the real addon only where the code under test loads it, and never copy the real host. Run the two files at the same time through node scripts/run-tests.mjs, and report for each its wall time, its bytes written (/usr/bin/time -f %O, 512-byte blocks) and /proc/pressure/io. If a case times out, record the IO pressure and report it. Do not commit or land.",
+      "writes": [
+        "test/distribution/native-addon.test.mjs",
+        "test/rust-host/dev-host.test.mjs"
+      ],
+      "verify": "node scripts/run-tests.mjs test/distribution/native-addon.test.mjs test/rust-host/dev-host.test.mjs",
+      "inputs": [
+        "plans/261222-2218-native-addon-dev-host-small-fixtures/plan.md",
+        "plans/261222-2218-native-addon-dev-host-small-fixtures/phase-01-stub-bytes.md"
+      ]
+    }
+  ]
+}

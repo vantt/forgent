@@ -4,6 +4,7 @@ title: A claim hinted to a machine counts a free lead slot there, not only that 
 status: proposed
 area: supervision
 workType: task
+ceiling: execute
 created: 2026-12-21
 createdBy: agent:claude-wzg5@fg-server
 ---

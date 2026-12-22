@@ -1,7 +1,8 @@
 ---
 id: p-7qit2fi37z
 title: "A fast-lane plan that writes code runs to land without the owner (umbrella: p-xwdn7jbma3, p-huxlfxjbmv, p-b2of3fofdk, p-kijsxfuiy5, p-3garyquwvj, proof p-blfp65bwfp)"
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-22

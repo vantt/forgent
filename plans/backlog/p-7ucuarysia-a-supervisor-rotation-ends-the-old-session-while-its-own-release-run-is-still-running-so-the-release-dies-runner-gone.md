@@ -3,6 +3,7 @@ id: p-7ucuarysia
 title: A supervisor rotation ends the old session while its own release run is still running, so the release dies runner-gone
 status: proposed
 area: session-host
+workType: task
 created: 2026-12-22
 createdBy: secretary:fgos-jsn2@fg-server2
 ---

@@ -1,7 +1,8 @@
 ---
 id: p-kijsxfuiy5
 title: A reviewer seat does not fail over to the next account when its credential refresh fails
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: runner
 workType: task

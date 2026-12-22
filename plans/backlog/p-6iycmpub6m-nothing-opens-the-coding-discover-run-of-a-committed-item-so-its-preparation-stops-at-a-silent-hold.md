@@ -3,6 +3,9 @@ id: p-6iycmpub6m
 title: Nothing opens the coding/discover run of a committed item, so its preparation stops at a silent hold
 status: proposed
 area: supervision
+workType: task
+discoveredFrom: p-5qreqhts4k
+ceiling: execute
 created: 2026-12-22
 createdBy: lead:fgos-loy5@fg-server2
 ---
