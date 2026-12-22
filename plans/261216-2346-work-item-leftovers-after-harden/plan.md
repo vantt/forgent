@@ -32,7 +32,6 @@ source:
   - p-razedv4um5
   - p-pdh4ucw27i
   - p-ldv3buicjb
-  - p-5ofiiuacok
   - p-wqd7c2tfii
   - plans/261216-2346-work-item-leftovers-after-harden/reports/planner-261216-2358-leftover-reconciliation.md
 created: 2026-12-16
