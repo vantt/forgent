@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A reboot that renumbers block devices no longer locks the event store and the git journal"
-status: draft
+status: ready
 priority: P0
 blockedBy: []
 footprint:
