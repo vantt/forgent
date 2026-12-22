@@ -7,9 +7,9 @@ source:
 created: 2026-12-22
 ---
 
-discussion: open
+discussion: settled
 
-## Bàn giao (soạn sẵn; có hiệu lực khi marker là `settled`)
+## Bàn giao
 
 - **Outcome.** Mỗi máy tự biết, theo thời gian thực, còn mở thêm được mấy agent mà không nghẽn; mọi project trên máy dùng chung con số
   đó; máy khác đọc được nó để không giữ việc cho một máy đã kín.
@@ -38,9 +38,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 9 (2026-12-22). Owner đồng ý cả ba góp ý về cluster và yêu cầu item riêng cho đường ghi nhanh trước git: đã mở `p-visehu5hoy`. Đã chốt
-D1-D6, §6 và §7 đã viết, khối bàn giao soạn sẵn. **Chỉ còn chờ owner nói "chốt"** để đổi trạng thái, land và giao planner. Khi soạn §6
-shaper sửa công thức vòng 7 ở ba điểm để không tự khoá: xem D6.
+**Đã chốt** ngày 2026-12-22, sau 16 vòng; owner: "chốt". Phạm vi là năng lực của từng máy: D1-D6, thiết kế ở §6, việc ở §7, khối bàn giao ở đầu
+file. Phần điều phối nhanh giữa các máy (origin giữ sự thật, sổ theo project, bus) được bàn ở vòng 9-16 nhưng **không thuộc bàn giao này**:
+nó là đầu vào cho `p-visehu5hoy` và `ds-64l3h22msc`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -268,7 +268,7 @@ ref presence nằm ở origin của từng project (`p-vetmecol6r`).
 | D3 | Mức song song là của cả máy, mọi project dùng chung một bộ chỗ; `maxLeads` là trần riêng của project | 6→7 | ràng buộc của owner vòng 6; owner chọn luật chia chỗ trên nền này vòng 7 |
 | D4 | Còn một chỗ mà nhiều project chờ: project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn | 7→9 | owner chọn A vòng 7 |
 | D5 | Cluster: máy rảnh tự kéo việc, origin là trọng tài, bus chỉ báo nhanh. Số công bố chỉ để tham khảo, máy nhận luôn tự kiểm lại | 8→9 | shaper vòng 8, owner đồng ý vòng 9 |
-| D6 | Công thức Linux ở §6: vùng 30/45% áp lực đĩa, khởi đầu 4, đổi nhiều nhất 10 phút một lần. Sửa ở vòng 9: chỉ lead, planner, worker giữ chỗ; lead và planner chiếm nhiều nhất nửa L; luôn cho một worker chạy | 7→9 | shaper quyết (kỹ thuật, có bằng chứng §3); owner xem vòng 7 không sửa; phần sửa vòng 9 chờ owner xem |
+| D6 | Công thức Linux ở §6: vùng 30/45% áp lực đĩa, khởi đầu 4, đổi nhiều nhất 10 phút một lần. Sửa ở vòng 9: chỉ lead, planner, worker giữ chỗ; lead và planner chiếm nhiều nhất nửa L; luôn cho một worker chạy | 7→9 | shaper quyết (kỹ thuật, có bằng chứng §3); owner chốt vòng 16 |
 
 Chuyển sang thảo luận khác: owner mô tả fgosd là tiến trình **điều khiển** event bus, gateway, watcher, scheduler; `ds-64l3h22msc`
 D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Ghi ở row `p-kseqejvrjg`; không chặn thảo luận này.
@@ -340,6 +340,10 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   Shaper: không đồng bộ sổ giữa các máy; sổ là bản nhanh dựng lại được từ các claim trên origin. **Máy được cấp** tự ghi claim lên origin, không phải máy
   giữ sổ, nên máy giữ sổ chết không làm mất quyền đã cấp. Người giữ mới đọc claim trên origin là có sổ. Khoảng hở là quyền vừa cấp chưa kịp ghi
   (khoảng một giây): có thể cấp trùng, origin nhận một. Origin mất thì không nhận việc mới, việc đang chạy vẫn chạy. Đề xuất cho `p-visehu5hoy`.
+
+- 2026-12-22 (vòng 16) — Owner: "chốt. nhưng có nên hỏi advisor để đánh giá các làm 3 tầng này có thể nhanh thật sự không. việc touch với origin phải gom
+  nhóm và giới hạn tối thiểu mới nhanh được không thì anh sợ vẫn chậm." → chốt thảo luận này; yêu cầu đánh giá ba tầng và gom nhóm lượt chạm origin
+  chuyển sang `p-visehu5hoy`.
 
 ## 6. Thiết kế đã chốt {#design}
 
