@@ -1,8 +1,11 @@
 ---
 id: p-rlmc6fxxt2
 title: "A lane: fast plan runs inside one standard pre-approved case frame, so its lead asks the owner only when it would exceed that frame"
-status: proposed
+status: wontfix
+statusC: dropped
 area: workflow
+workType: task
+discoveredFrom: p-pabnpvvakr
 created: 2026-12-22
 createdBy: secretary:fgos-jsn2@fg-server2
 ---

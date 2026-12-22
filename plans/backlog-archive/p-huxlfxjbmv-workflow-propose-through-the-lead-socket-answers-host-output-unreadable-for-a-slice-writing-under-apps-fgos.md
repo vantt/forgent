@@ -1,7 +1,8 @@
 ---
 id: p-huxlfxjbmv
 title: workflow propose through the lead socket answers host-output-unreadable for a slice writing under apps/fgos/
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: workflow
 workType: task
