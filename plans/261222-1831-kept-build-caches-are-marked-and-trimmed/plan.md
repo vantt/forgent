@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Every kept build cache is marked, trimmed to its budget, and named when it cannot be"
-status: draft
+status: running
 blockedBy: []
 footprint:
   - packages/distribution/rust/src/targets.rs
@@ -17,7 +17,9 @@ footprint:
 source:
   - p-orrtgr5733
 created: 2026-12-22
-base: 466c0d85c23487fea21be3503a9925c66b16516e
+lead: head:lead-forgent-261222-1831-kept-b-babcf
+host: fg-server2-jdp2bv
+base: 9e046a7080ce309efb3aebf03ce69610651744ba
 ---
 
 # Every kept build cache is marked, trimmed to its budget, and named when it cannot be
@@ -77,8 +79,8 @@ Rejected:
    ends within its budget. The seat, release and land caches go through the same function. A symlinked cache directory gets
    no tag and is not trimmed. Test: `packages/distribution/rust/tests/targets.rs`.
 2. [core] A cache is judged in use while a `cargo` process has it as `CARGO_TARGET_DIR`, and while a program inside it
-   runs. A process that only has the variable set, such as an idle agent's shell, does not count. Test:
-   `packages/distribution/rust/tests/targets.rs`.
+   runs. A process that only has the variable set, such as an idle agent's shell, does not count. Tests:
+   `packages/distribution/rust/tests/targets.rs`, and one unit test in `packages/distribution/rust/src/targets.rs`.
 3. [core] Below the disk floor, each cache still over its configured budget after the trim raises one event naming the
    cache, its size, its budget and why it was kept. A second sweep the same day adds none; the next day, or another
    machine, raises its own. A cache within its budget raises none. Tests: the unit tests in
@@ -140,6 +142,9 @@ None. `q-jabsih4acf`, the one-time cleanup on fg-server2, closed on its default;
   oldest first, and the cost is a rebuild.
 - **A build that starts right after the in-use check** can still lose an old file. The gap is as long as the trim itself,
   as it is today for the caches that already carry the tag.
-- **A cargo run without the variable**, taking the cache from `.cargo/config.toml`, is seen while it builds and while a
-  test binary runs, but not in the short gap between two test binaries.
+- **A cargo run without the variable** is also seen when the `.cargo/config.toml` above its working directory names the
+  cache by absolute path, as fgOS writes it in every unit worktree. One that names it another way (`--target-dir`, a
+  relative path in the file) is seen while it builds and while a test binary runs, but not between two test binaries.
+- **On Windows no cache can be proven idle**, today as after this plan: every cache is kept whole. It is still marked, and
+  one that stays over its budget below the disk floor is named by the event.
 - **Rollback**: revert the plan's land commit. A tag already written is harmless and no stored data changes shape.

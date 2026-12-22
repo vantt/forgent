@@ -1,7 +1,8 @@
 ---
 id: p-z2gabtgqub
 title: The coach persona may add a backlog row and link it, so a lesson it finds becomes a row without a relay through the supervisor
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 created: 2026-12-22
