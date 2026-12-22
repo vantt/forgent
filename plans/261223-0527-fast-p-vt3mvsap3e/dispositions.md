@@ -29,3 +29,9 @@ Run unit-run-1797979457022-f6f03978 (2026-12-22, outcome findings; `plan-validat
 | 11 | A symlink or directory of that name could answer an error instead of Ok | accepted | A `symlink_metadata` check comes first; the test also covers a directory |
 | 12 | No race test | rejected | Every caller passes fgOS's own caches, and the write is decided on the handle it goes through |
 | 13 | Impact analysis is not a confirmed blast radius | accepted, already recorded | Degraded posture of row 7: stale index, `rg` cross-check, two callers |
+
+Implement run unit-run-1797979903817-3b767661 (commit `663f9e7527`, outcome pass, no findings), then the independent review of that commit (pass).
+
+| # | Finding | Disposition | Action |
+|---|---|---|---|
+| 14 | Three comments about the marker writer are inexact | deferred | Not blocking, so no fix unit; row `p-lfac2clw5z` |
