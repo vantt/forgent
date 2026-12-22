@@ -53,7 +53,7 @@ only screen a person opens.
 │ ┌────────────────────────────────────────────────────────┐ │
 │ │ Ship the store first?                                  │ │
 │ │ QUESTION                                               │ │
-│ │ Recommended: B · blocks: phase 8 · 2h                  │ │
+│ │ Recommended: B · blocks: phase 8 · 2h · asked on: box2 │ │
 │ │ Expand                                                 │ │
 │ │   What is happening / Cause                            │ │
 │ │   (o) B (recommended): wait  gain · harm · cost        │ │
@@ -72,6 +72,7 @@ only screen a person opens.
 │ │ workflow:r1#s1                                         │ │
 │ │ GATE                                                   │ │
 │ │ approve?                                               │ │
+│ │ asked on: box2                                         │ │
 │ │ fgos workflow answer r1 s1                             │ │
 │ └────────────────────────────────────────────────────────┘ │
 └────────────────────────────────────────────────────────────┘
@@ -81,7 +82,9 @@ Rows come in two groups, each tagged (`QUESTION` / `GATE`), and
 no row appears twice. The topbar count is the list's `needsYou`.
 
 **Layered reading.** A store question's row shows its headline, its
-recommended option, what it blocks and its age. Expanding it fetches the
+recommended option, what it blocks, its age and the short name of the
+machine it was asked on (`asked on:`; a gate shows the same line, and neither
+shows it when the gateway sends no name). Expanding it fetches the
 question (`GET /v1/questions/{id}`) and shows the five parts, each option with
 its gain, harm and cost, a radio group with the recommended option
 preselected, and a note field. Answering posts `{option?, text?}` to
