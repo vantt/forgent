@@ -331,6 +331,11 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   "việc nào, máy nào". Số chỗ là chuyện riêng của từng máy, không nằm trong sổ. Thứ tự: máy giữ một chỗ của mình trước, rồi mới xin việc ở sổ
   của project; bị từ chối thì xin việc kế hoặc nhả chỗ. Đề xuất cho `p-visehu5hoy`.
 
+- 2026-12-22 (vòng 14) — Owner: "như vậy phải có election chứ ? làm sao quyết ai giữ sổ và làm sao agent biết xin ticket từ máy nào đang giữ sổ?"
+  Shaper: đúng, đó là election (vòng 12 nói chưa rõ); chỉ không cần các máy tự bỏ phiếu, vì origin làm trọng tài: ref `giữ sổ` của project chỉ nhận
+  một người tạo hoặc thay, kèm số nhiệm kỳ. Agent không cần biết: nó gọi `fgos` trên máy mình, fgosd tại chỗ biết người giữ sổ từ ref đó và tin báo
+  qua bus; hỏi nhầm thì được chỉ sang người giữ mới; không ai trả lời thì giành thẳng trên origin. Đề xuất cho `p-visehu5hoy` và `ds-64l3h22msc`.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
