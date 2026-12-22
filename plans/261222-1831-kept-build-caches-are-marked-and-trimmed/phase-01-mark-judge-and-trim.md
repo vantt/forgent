@@ -51,7 +51,8 @@
    disk size). When the size left (`bytes` or `after`) is above that budget, add `"overBudget": true` and
    `"budget": <bytes>`, and make sure the size left is in the state. Without a budget add neither. Existing fields and
    state texts stay as they are.
-6. Tests in `tests/targets.rs`. Extend the existing proofs where one already owns the behaviour:
+6. Tests in `tests/targets.rs`, except the last one below. Extend the existing proofs where one already owns the
+   behaviour:
    - an unmarked, filled cache over its budget is marked with `CACHEDIR_TAG_SIGNATURE` and trimmed to its budget by the
      shared trim; an empty unmarked one is marked and otherwise unchanged;
    - an absent cache is not created, and a symlinked one gets no tag and loses nothing, also when its target already
@@ -64,7 +65,9 @@
    - a `cargo` without the variable, started below a directory whose `.cargo/config.toml` names the cache, makes it in
      use; one whose file names another directory does not;
    - a `cargo` whose needed `cwd` is unreadable makes the cache in use. Prove this on a private function that judges one
-     `ProcView`, with a view built by hand, because a live process cannot be made to hide only its `cwd`.
+     `ProcView`, with a view built by hand, because a live process cannot be made to hide only its `cwd`. This one test
+     goes in a `#[cfg(test)]` module inside `src/targets.rs`: `tests/targets.rs` is a separate crate and cannot call a
+     private function. Do not make the function public for it.
 
    For the live processes, copy a small system program into the scratch directory. Gate these tests to Linux if macOS
    hides the environment of such a copy, and say so in the gate's comment.

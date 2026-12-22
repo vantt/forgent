@@ -49,3 +49,17 @@ Each finding was checked against the code before it was decided.
 | No cache is trimmed on a non-Unix host, so criterion 1 does not hold there | rejected as a change to make. `in_use_by_process` answers in use there on purpose, because nothing can be judged idle; criterion 1 speaks of an idle cache. The outcome's third part covers it: the cache is marked, kept and named. plan.md now states the limit |
 
 The owner's grant covers the write paths, which are unchanged; `fgos gate require` still answers `granted`.
+
+## Validation pass 3 (unit-run-1797956571634-4cf25fc9, never settled: its runner died during round 2; ticket `runner-gone`)
+
+Not usable as a verdict. Five of its six seats wrote a result: producer pass twice, first reviewer pass, red team and second
+reviewer findings, both the same one.
+
+| Finding | Disposition |
+|---|---|
+| The unreadable-`cwd` proof calls a private function from `tests/targets.rs`, which is a separate crate | accepted, confirmed by reading `tests/all.rs` and `tests/targets.rs`. That one test moves to a `#[cfg(test)]` module in `src/targets.rs`, the pattern other files of the crate use; phase 1 step 6 and criterion 2's test line say so. No behaviour or write path changes |
+
+## Validation pass 4 (unit-run-1797958343553-6e58e459, never settled: the host rebooted at 2026-12-22 23:57 (+07); ticket `runner-gone`)
+
+Producer, reviewer and red team each wrote `pass` in round 1 with no finding, but the run has no settled verdict, so it is not
+used as one. The same validation is run again.
