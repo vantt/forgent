@@ -4,6 +4,7 @@ title: The keeper wakes a supervisor with round-cap for a workflow run that fail
 status: proposed
 area: supervision
 workType: task
+parent: p-7ow6cecyge
 created: 2026-12-22
 createdBy: supervisor:fgos-htjl@fg-server
 ---
