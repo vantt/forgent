@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A stripped linked worktree compiles with the held outside store of its main checkout, and its model lookup stays the main checkout's after a command created .fgos/runtime there"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - plans/261222-1155-outside-store-in-linked-worktree/
