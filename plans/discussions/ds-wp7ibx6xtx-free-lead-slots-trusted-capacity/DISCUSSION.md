@@ -336,6 +336,11 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   một người tạo hoặc thay, kèm số nhiệm kỳ. Agent không cần biết: nó gọi `fgos` trên máy mình, fgosd tại chỗ biết người giữ sổ từ ref đó và tin báo
   qua bus; hỏi nhầm thì được chỉ sang người giữ mới; không ai trả lời thì giành thẳng trên origin. Đề xuất cho `p-visehu5hoy` và `ds-64l3h22msc`.
 
+- 2026-12-22 (vòng 15) — Owner: "ok hiểu, vậy git quyết. như vậy vẫn phải giải quyết đồng bộ sổ giữa các máy và khi máy đang giữ sổ bị chết?"
+  Shaper: không đồng bộ sổ giữa các máy; sổ là bản nhanh dựng lại được từ các claim trên origin. **Máy được cấp** tự ghi claim lên origin, không phải máy
+  giữ sổ, nên máy giữ sổ chết không làm mất quyền đã cấp. Người giữ mới đọc claim trên origin là có sổ. Khoảng hở là quyền vừa cấp chưa kịp ghi
+  (khoảng một giây): có thể cấp trùng, origin nhận một. Origin mất thì không nhận việc mới, việc đang chạy vẫn chạy. Đề xuất cho `p-visehu5hoy`.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
