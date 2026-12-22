@@ -2,6 +2,7 @@
 //! tracked files and from reach outside the worktree, never from words; a raised reason only turns `auto` into
 //! `ask`; facts that cannot be read deny by name. The size, open-item and cost axes: `tests/decide.rs`.
 
+use super::risk::repo_classes;
 use fgos_human_gate::decide::{decide, risk_class, Decision, Verdict, COST_REVERSIBLE};
 use fgos_human_gate::frame::RiskClass;
 use fgos_human_gate::risk::{classes_from_config, PathClass};
@@ -330,21 +331,6 @@ fn a_high_merge_inside_an_approved_scope_naming_each_class_runs_alone_and_anythi
         &classes,
     );
     assert_eq!((low.decision, low.reasons), (Verdict::Auto, Vec::new()));
-}
-
-/// This repository's effective config (the bundled standard under its own `.fgos/config.yaml`), with no machine-wide
-/// file.
-fn repo_classes() -> Vec<PathClass> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let home = std::env::temp_dir().join(format!("fgos-human-gate-facts-{}", std::process::id()));
-    std::fs::create_dir_all(&home).unwrap();
-    let home_text = home.display().to_string();
-    let snapshot = fgos_config::machine::project_snapshot(&root, |name| {
-        (name == fgos_config::machine::HOME_VAR).then(|| home_text.clone())
-    })
-    .expect("the repository's config reads");
-    let _ = std::fs::remove_dir(&home);
-    classes_from_config(&snapshot.value)
 }
 
 /// A concrete path `pattern` matches: `**` reads as one segment `a`, and `*` inside a segment as `x`.

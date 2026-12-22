@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { composeStart, startText } from '../../scripts/lib/start-context.mjs';
+import { startContextProject } from '../helpers/start-context-project.mjs';
 
 // A head's start text and the rendered skills teach the two doors of one
 // runUnit: `fgos run "<prompt>"` for one task, `fgos workflow start --units`
@@ -24,7 +25,7 @@ function section(text, heading) {
 
 test('the run-door-contract unit teaches both doors of one runUnit as the preferred path, composed into a head start', () => {
   const unit = read('core/instructions/run-door-contract.md');
-  const head = composeStart(repoRoot, {
+  const head = composeStart(startContextProject(), {
     facts: { sessionType: 'head', persona: 'lead', project: 'forgent', agentCli: 'claude', agentLifecycle: 'start' },
     payloads: [{ kind: 'session', name: 'anchor' }],
     delivery: 'opening',

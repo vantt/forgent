@@ -44,8 +44,8 @@
 
 `cargo test -p fgos over_budget`, `cargo test -p fgos --test supervision_verbs disk_floor`, then
 `fgos coding test run --base <commit before this phase>`. Name the new tests so that these filters select them. Pass: all
-green, with no skip line for the new wiring test in the lead's own run or in the closing gate. If both skip it, the
-closing report says so.
+green, with no skip line for the new wiring test in the lead's own run or in the closing gate. If both skip it,
+criterion 3 is not proven: the lead gets it run outside a sandbox before the land, and does not close on the skip.
 
 ## Rollback
 
