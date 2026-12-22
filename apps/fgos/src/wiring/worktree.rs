@@ -337,19 +337,40 @@ fn hold_land_slot(main: &Path) -> Result<impl Sized, String> {
         .map_err(|_| "kept: land in progress".to_owned())
 }
 
-fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
+/// One trim as data. `budget` is the directory's configured budget (before the clamp to the disk size): a size
+/// left above it adds `overBudget` and `budget`, and the size itself where the state does not already carry it.
+fn trim_json(trim: fgos_distribution::targets::Trim, budget: Option<u64>) -> Value {
     use fgos_distribution::targets::Trim;
-    match trim {
-        Trim::WithinBudget { bytes } => json!({"state": "within-budget", "bytes": bytes}),
-        Trim::Unmarked => json!({"state": "kept: no CACHEDIR.TAG"}),
-        Trim::InUse { bytes } => json!({"state": "kept: in-use", "bytes": bytes}),
+    let (mut state, left) = match trim {
+        Trim::WithinBudget { bytes } => (
+            json!({"state": "within-budget", "bytes": bytes}),
+            Some(bytes),
+        ),
+        Trim::Unmarked { bytes } => (json!({"state": "kept: no CACHEDIR.TAG"}), Some(bytes)),
+        Trim::InUse { bytes } => (
+            json!({"state": "kept: in-use", "bytes": bytes}),
+            Some(bytes),
+        ),
         Trim::Trimmed {
             before,
             after,
             removed,
-        } => json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
-        Trim::Failed(error) => json!({"state": format!("failed: {error}")}),
+        } => (
+            json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
+            Some(after),
+        ),
+        Trim::Failed(error) => (json!({"state": format!("failed: {error}")}), None),
+    };
+    if let (Some(left), Some(budget)) = (left, budget) {
+        if left > budget {
+            state["overBudget"] = json!(true);
+            state["budget"] = json!(budget);
+            if state.get("after").is_none() {
+                state["bytes"] = json!(left);
+            }
+        }
     }
+    state
 }
 
 /// Trims every kept cargo target (land, release-check, seat and each head's own) to its effective budget through the targets
@@ -416,7 +437,7 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     );
     let mut states = vec![Value::Null; dirs.len()];
     for (i, trim) in present.into_iter().zip(trims) {
-        states[i] = trim_json(trim);
+        states[i] = trim_json(trim, configured[i]);
     }
     let mut states = states.into_iter();
     let mut result = states.next().unwrap_or(Value::Null);
