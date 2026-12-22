@@ -669,15 +669,18 @@ mod running_processes {
         let cache = dir(&root, "cache");
         let other = dir(&root, "other");
         let below = dir(&root, "worktree/crates/one");
-        dir(&root, "worktree/.cargo");
-        std::fs::write(
-            root.0.join("worktree/.cargo/config.toml"),
-            format!(
-                "[build]\ntarget-dir = {}\n",
-                serde_json::to_string(cache.to_str().unwrap()).unwrap()
-            ),
-        )
-        .unwrap();
+        // The file above the worktree names the other cache: only the nearest file counts.
+        for (base, named) in [("worktree", &cache), (".", &other)] {
+            dir(&root, &format!("{base}/.cargo"));
+            std::fs::write(
+                root.0.join(base).join(".cargo/config.toml"),
+                format!(
+                    "[build]\ntarget-dir = {}\n",
+                    serde_json::to_string(named.to_str().unwrap()).unwrap()
+                ),
+            )
+            .unwrap();
+        }
         let _cargo = run(&program(&root.0.join("bin/cargo")), &below, None);
         assert!(in_use_by_process(&cache));
         assert!(!in_use_by_process(&other));

@@ -366,7 +366,8 @@ pub enum Trim {
 /// unit whose output or fingerprint is missing, so a removal costs a rebuild and never correctness.
 const TRIMMED_PROFILE_DIRS: [&str; 4] = ["deps", "build", "incremental", ".fingerprint"];
 
-/// Total bytes of the regular files under `path`; a symlink counts as itself and is never followed.
+/// Total bytes of the regular files under `path`; a symlink counts as itself and is never followed. `path` itself
+/// must be readable; an entry below it that a running build removes during the walk counts as nothing.
 fn size_of(path: &Path) -> std::io::Result<u64> {
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.is_dir() {
@@ -374,9 +375,17 @@ fn size_of(path: &Path) -> std::io::Result<u64> {
     }
     let mut total = 0;
     for entry in std::fs::read_dir(path)? {
-        total += size_of(&entry?.path())?;
+        total += size_of_listed(&entry?.path())?;
     }
     Ok(total)
+}
+
+/// The size of an entry found in a directory listing: one that is gone by the time it is read is 0 bytes.
+fn size_of_listed(path: &Path) -> std::io::Result<u64> {
+    match size_of(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        measured => measured,
+    }
 }
 
 /// Removes `path` as itself: a symlink is unlinked and its target is never touched.
@@ -526,7 +535,10 @@ fn process_uses(view: &ProcView, real: &Path) -> bool {
     if exe.starts_with(real) {
         return true;
     }
-    if exe.file_name().is_none_or(|name| name != "cargo")
+    // Linux appends " (deleted)" to the name of an executable replaced while it runs.
+    if exe
+        .file_name()
+        .is_none_or(|name| name != "cargo" && name != "cargo (deleted)")
         || view.unreadable.iter().any(|u| u.starts_with("environ:"))
     {
         return false;
@@ -554,8 +566,9 @@ fn process_uses(view: &ProcView, real: &Path) -> bool {
 }
 
 /// The absolute `target-dir` of the nearest `.cargo/config.toml`, from `cwd` upwards, that names one. The line is
-/// read in the form fgOS writes it in a unit worktree, `target-dir = <JSON string>`; a nearer file that names the
-/// directory any other way still hides the files above it, as it does for cargo.
+/// read in the form fgOS writes it in a unit worktree, `target-dir = <JSON string>`. A `target-dir` value that does
+/// not parse as a JSON string is an error, because the directory it names is unknown; a relative one answers
+/// `None`. In both cases the files above are not read: the nearest file that sets the value hides them.
 #[cfg(unix)]
 fn configured_target_dir(cwd: &Path) -> std::io::Result<Option<PathBuf>> {
     for base in cwd.ancestors() {
@@ -569,10 +582,8 @@ fn configured_target_dir(cwd: &Path) -> std::io::Result<Option<PathBuf>> {
             Some(rest.trim_start().strip_prefix('=')?.trim())
         });
         if let Some(value) = value {
-            return Ok(serde_json::from_str::<String>(value)
-                .ok()
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute()));
+            let path = PathBuf::from(serde_json::from_str::<String>(value)?);
+            return Ok(Some(path).filter(|path| path.is_absolute()));
         }
     }
     Ok(None)
@@ -592,16 +603,7 @@ mod tests {
     /// process-level test can prove it: a live process cannot hide its working directory alone.
     #[test]
     fn a_cargo_whose_needed_working_directory_is_unreadable_uses_the_cache() {
-        let mut view = ProcView {
-            effective_uid: None,
-            pid: fgos_process::ProcId(1),
-            tuple: None,
-            exe: Some(PathBuf::from("/usr/bin/cargo")),
-            cmdline: None,
-            cwd: None,
-            env_subset: Default::default(),
-            unreadable: vec!["cwd: permission denied".to_owned()],
-        };
+        let mut view = view_of("/usr/bin/cargo", None);
         let cache = Path::new("/nowhere/cargo-target");
         assert!(process_uses(&view, cache), "no variable: config unknown");
         view.env_subset
@@ -610,5 +612,65 @@ mod tests {
             process_uses(&view, cache),
             "relative variable: base unknown"
         );
+    }
+
+    /// A process running `exe` with no variables set; without `cwd`, its working directory is unreadable.
+    fn view_of(exe: &str, cwd: Option<PathBuf>) -> ProcView {
+        let unreadable = match cwd {
+            Some(_) => Vec::new(),
+            None => vec!["cwd: permission denied".to_owned()],
+        };
+        ProcView {
+            effective_uid: None,
+            pid: fgos_process::ProcId(1),
+            tuple: None,
+            exe: Some(PathBuf::from(exe)),
+            cmdline: None,
+            cwd,
+            env_subset: Default::default(),
+            unreadable,
+        }
+    }
+
+    /// A `cargo` whose binary was replaced while it runs is still a `cargo`.
+    #[test]
+    fn a_cargo_whose_executable_was_replaced_still_counts_as_cargo() {
+        let view = view_of("/usr/bin/cargo (deleted)", None);
+        assert!(process_uses(&view, Path::new("/nowhere/cargo-target")));
+    }
+
+    /// A configured `target-dir` that cannot be read as a JSON string leaves the cargo's cache unknown, so it keeps
+    /// the cache; a relative one that can be read does not.
+    #[test]
+    fn a_cargo_whose_configured_target_dir_cannot_be_read_uses_the_cache() {
+        let root = std::env::temp_dir().join(format!("fgos-target-dir-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".cargo")).unwrap();
+        let view = view_of("/usr/bin/cargo", Some(root.clone()));
+        let cache = Path::new("/nowhere/cargo-target");
+        let judged = |value: &str| {
+            let config = format!("[build]\ntarget-dir = {value}\n");
+            std::fs::write(root.join(".cargo/config.toml"), config).unwrap();
+            (
+                configured_target_dir(&root).map_err(|error| error.kind()),
+                process_uses(&view, cache),
+            )
+        };
+        let single_quoted = judged("'/nowhere/cargo-target'");
+        let commented = judged("\"/nowhere/cargo-target\" # seat");
+        let relative = judged("\"cargo-target\"");
+        std::fs::remove_dir_all(&root).unwrap();
+        for (configured, used) in [single_quoted, commented] {
+            assert!(configured.is_err(), "{configured:?}");
+            assert!(used);
+        }
+        assert_eq!(relative, (Ok(None), false));
+    }
+
+    /// An entry a build removes between the listing and the read counts as nothing; the measured root does not.
+    #[test]
+    fn an_entry_gone_during_the_measure_counts_as_nothing() {
+        let gone = Path::new("/nowhere/cargo-target/debug/deps/gone");
+        assert_eq!(size_of_listed(gone).map_err(|error| error.kind()), Ok(0));
+        assert!(size_of(gone).is_err(), "the root must be readable");
     }
 }
