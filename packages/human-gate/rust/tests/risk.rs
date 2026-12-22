@@ -5,6 +5,8 @@ use fgos_human_gate::frame::RiskClass;
 use fgos_human_gate::risk::{classes_from_config, risk_of, PathClass};
 use serde_json::json;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn paths(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
@@ -85,17 +87,39 @@ fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
 
-/// This repository's effective config with no machine-wide file: the bundled standard under its own
-/// `.fgos/config.yaml`.
-fn repo_classes() -> Vec<PathClass> {
-    let home = std::env::temp_dir().join(format!("fgos-human-gate-risk-{}", std::process::id()));
+/// This repository's effective config with no machine-wide file: the bundled standard under its committed
+/// `.fgos/config.yaml`. The files are read from the Git index into a project of the test's own, because a linked
+/// worktree made by fgOS carries no `.fgos` and a checkout that does may hold local state beside them.
+pub(super) fn repo_classes() -> Vec<PathClass> {
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let base = std::env::temp_dir().join(format!(
+        "fgos-human-gate-config-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let (project, home) = (base.join("project"), base.join("home"));
+    std::fs::create_dir_all(project.join(".fgos")).unwrap();
     std::fs::create_dir_all(&home).unwrap();
+    for name in [".fgos/config.yaml", ".fgos/config.json"] {
+        let committed = Command::new("git")
+            .arg("-C")
+            .arg(repo_root())
+            .args(["show", &format!(":{name}")])
+            .output()
+            .expect("git runs");
+        assert!(
+            committed.status.success(),
+            "{name}: {}",
+            String::from_utf8_lossy(&committed.stderr)
+        );
+        std::fs::write(project.join(name), committed.stdout).unwrap();
+    }
     let home_text = home.display().to_string();
-    let snapshot = fgos_config::machine::project_snapshot(&repo_root(), |name| {
+    let snapshot = fgos_config::machine::project_snapshot(&project, |name| {
         (name == fgos_config::machine::HOME_VAR).then(|| home_text.clone())
     })
     .expect("the repository's config reads");
-    let _ = std::fs::remove_dir(&home);
+    std::fs::remove_dir_all(&base).unwrap();
     classes_from_config(&snapshot.value)
 }
 

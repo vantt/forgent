@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "26935976674a7a55c832185905ed199d54ad3cee9e0d2529fc17f1e32a12ccd7",
+  "payloadDigest": "750edf7527ebf5c276197b561fa17d01d1f7e9a9cb515197bb71b292105ed0ef",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1075,10 +1075,10 @@
     "packages/human-gate/rust/tests/all.rs": "94de8bdac7a1531338aa2fb77b2b7968dc0b484ca5ff0e7254dad034e6769031",
     "packages/human-gate/rust/tests/cross_store.rs": "0b0bcd97c00ea5adb1d3ea7a1a0a67cabfad11a0e5e5af5f9de360a99ce59978",
     "packages/human-gate/rust/tests/decide.rs": "21724a0793a0d8c69beddb44ec1c8231976512c985d13bb4b7f7ba43da35027e",
-    "packages/human-gate/rust/tests/facts.rs": "21dc9ae69f21e476dcef82ed9bdd82a0cfb58049912311049462431db18013de",
+    "packages/human-gate/rust/tests/facts.rs": "46231757f3cff768f68eebfc77782787315c4653475b052541e48f38cffadcdb",
     "packages/human-gate/rust/tests/frame.rs": "9dbb13d6abe39b0d14603e7e8f1c840f5e8a703827cd7a244169402a2e37d45c",
     "packages/human-gate/rust/tests/require.rs": "51f94e756bfb044ad761affa90f88c05a18df16d41702696cd824dcd4bf96605",
-    "packages/human-gate/rust/tests/risk.rs": "3e3ac9f7b9dd077df2672d1f8ecb1a06e3c5a0610c9a86db3b9957fa5badbc31",
+    "packages/human-gate/rust/tests/risk.rs": "11e542846ff59f85c01cea9830218d6183448ab0d5e339d393706eb790a437c0",
     "packages/identity/rust/src/attempt.rs": "3e336905780b0528eb5a8deffdaf54fe2c4cf5220f47f1254daeedfcd50a49c9",
     "packages/identity/rust/src/cli_dirs.rs": "9d3d07c7d6c30693358afe4eeea716a1df52d9fd2b619149b47e64cb1a2d64cb",
     "packages/identity/rust/src/current.rs": "27511387a8fa04af7bd8187852396c4c7750517eeb626488761dd2990edb2759",
@@ -4159,6 +4159,13 @@
     {
       "path": "packages/human-gate/rust/tests/cross_store.rs",
       "line": 34,
+      "spawn": "Command::new",
+      "binary": "git",
+      "class": "rust-test"
+    },
+    {
+      "path": "packages/human-gate/rust/tests/risk.rs",
+      "line": 104,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
