@@ -11,9 +11,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 4 (2026-12-22). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
+Vòng 5 (2026-12-22). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
 máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
-đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo", chờ owner phản hồi. Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
+đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo". Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
 D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Vòng 4 thêm khác biệt giữa ba hệ điều hành (§3 "Đo trên ba hệ điều hành", Q9). Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
 điểm nghẽn (Q8).
 
@@ -104,8 +104,9 @@ Sự thật mới kiểm:
 - **Không đo:** RAM, CPU, đĩa từng tiến trình theo phút. Agent đang nghĩ gần như không tốn máy, và công thức L không dùng tới số
   đó. Mở lại khi máy nghẽn mà mẫu theo máy và theo lượt không chỉ ra được việc nào gây ra.
 - **Vì sao không phải watcher:** nó có một việc là phát hiện; và máy tắt watcher sẽ không có số đo.
-- **Vì sao không chờ fgosd:** chưa có, và phép đo không cần tiến trình thường trực. Khi có, nó gọi lại đúng hàm đo này; đó cũng là
-  chỗ hợp hơn cho nhịp đo vì mỗi máy chỉ có một.
+- **Vì sao không phải fgosd, kể cả khi đã có (D2):** việc của nó là sống dai và giữ các tiến trình khác sống; thêm việc nghiệp vụ là
+  thêm lý do để chết. Đo vẫn là job của scheduler; fgosd nhiều nhất là thay OS timer làm nguồn nhịp, qua cổng `Pulse` đã có
+  (`ds-5o4n4rmclt` D7). (Vòng 3 shaper ghi fgosd là "chỗ hợp hơn"; rút lại.)
 - **Nhiều project trên một máy:** số đo là của máy, nên lưu ở thư mục state của máy; job của project nào tới trước thì ghi, project sau
   thấy mẫu còn mới thì bỏ qua.
 - **Chủ:** `process` đọc sự thật của hệ điều hành; `supervision` giữ mức L và cửa nhận việc; `scheduler` chỉ gõ nhịp. Không cần
@@ -160,7 +161,13 @@ ref presence nằm ở origin của từng project (`p-vetmecol6r`).
 
 ## 4. Quyết định đã chốt
 
-Chưa có D-ID. Theo luật, một điểm chỉ thành D-ID sau khi đứng vững qua hơn một vòng.
+| D | Quyết định | Vòng | Nguồn |
+|---|---|---|---|
+| D1 | Khi gần nghẽn, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh | 2→5 | owner chọn A (vòng 3), giữ qua vòng 4-5 |
+| D2 | Đo năng lực máy là một job của scheduler. Không đặt ở watcher (chỉ phát hiện) và không đặt trong fgosd, kể cả khi fgosd đã có | 3→5 | shaper đề xuất vòng 3, owner đồng ý vòng 5 |
+
+Chuyển sang thảo luận khác: owner mô tả fgosd là tiến trình **điều khiển** event bus, gateway, watcher, scheduler; `ds-64l3h22msc`
+D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Ghi ở row `p-kseqejvrjg`; không chặn thảo luận này.
 
 ## 5. Q&A log
 
@@ -180,6 +187,10 @@ Chưa có D-ID. Theo luật, một điểm chỉ thành D-ID sau khi đứng v�
 
 - 2026-12-22 (vòng 4) — Owner: "đo trên linux, windows, macos là khác nhau nha". Shaper khảo sát nguồn đo của ba hệ, đổi thước chung
   từ áp lực sang độ chậm của việc chuẩn, thêm Q9.
+
+- 2026-12-22 (vòng 5) — Owner: "thật ra thì đo tại scheduler như em nói là hợp lý nhỉ, vì thậm chí khi có fgosd thì nó cũng chỉ nên
+  làm việc quan trọng nhất là bản thân nó sống dai không thể chết được và điều khiển các tiến trình nghiệp vụ khác như event bus,
+  gateway, watcher, scheduler của nó, ...." → D2, chốt luôn D1; mở row `p-kseqejvrjg` cho chỗ lệch với D17 của `ds-64l3h22msc`.
 
 ## 6. Thiết kế đã chốt {#design}
 
