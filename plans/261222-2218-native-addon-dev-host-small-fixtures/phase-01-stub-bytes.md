@@ -1,6 +1,9 @@
 # Phase 1: stage stub bytes in both test files
 
+Parked: waits for the owner's `validateApprove` grant (`reports/validate-approve-subject.json`). Lifts: q-rnlstlkbs6.
+
 Run frame approved by the owner in q-ldv7r454ff (7 dispatches, 2 writing; `slices-phase-01.json`).
+After the grant the next step is the one writing run, in case `wf-run-1797954795772-0f2cb31e`.
 
 ## Inputs
 
@@ -31,9 +34,11 @@ Run frame approved by the owner in q-ldv7r454ff (7 dispatches, 2 writing; `slice
    stdin to its end and exits 0; any other call prints its physical working directory as JSON. Compare that with
    `fs.realpathSync(f.subdir)`, compare digests with the stub, and remove what is then unused (`nativeBinary`,
    `cargoOutput`, `releaseBinary`, the seal value and the project config or store set-up that only the real host read).
-   Correct the comment that says every command runs the real host.
-6. In the four Cargo output layouts, keep the `INIT_CWD` call and the clean-up check in each. Run the two calls that do
-   not depend on the layout (no `INIT_CWD`, and the host's refusal) only in `default`. A title claims only what its case
+   Correct the comment that says every command runs the real host, and the `settledEntries` comment about a detached
+   `events sync` child, which the stub never starts.
+6. In the four Cargo output layouts, keep the `INIT_CWD` call and the clean-up check in each. Run the call
+   without `INIT_CWD` in `default` and `relative` only: `relative` is the one case where a relative `CARGO_TARGET_DIR`
+   meets a working directory other than the checkout. Run the host's refusal only in `default`. A title claims only what its case
    asserts: only the `default` title keeps "hands back its exit and stderr"; the other three name the working directory
    and the clean-up. State in the result summary that the `default` case owns the exit code and stderr behaviour.
 7. Compare the test titles with those at the plan's `base`. Change no time limit.
@@ -59,6 +64,9 @@ for round in 1 2 3; do
   cat /proc/pressure/io > "$out/io-$round-after"
 done
 tail -n 3 "$out"/*.time
+# Acceptance criterion 4: under 1 GB is 1953125 blocks, under 2 GB is 3906250 blocks.
+awk '$3 >= 1953125 { bad = 1 } END { exit bad }' "$out"/native-*.time || fail=1
+awk '$3 >= 3906250 { bad = 1 } END { exit bad }' "$out"/dev-*.time || fail=1
 echo "fail=$fail logs=$out"
 test "$fail" -eq 0
 ```
@@ -67,7 +75,7 @@ Then run the files that own the real-host proofs, and the affected tests:
 
 ```bash
 node scripts/run-tests.mjs test/rust-host/help-routes.test.mjs test/architecture.test.mjs
-fgos coding test run --base <branch point>
+fgos coding test run --base "$(git merge-base HEAD origin/main)"
 ```
 
 Pass condition: all green, no limit raised, and the bytes written are under the bounds of acceptance criterion 4.
