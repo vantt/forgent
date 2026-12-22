@@ -29,11 +29,12 @@ The phase 3 row of the phase table in `plan.md`.
 3. The refresh outcome lives only in memory today: `provider-capacity-selection.json` is written at lease time, before
    `renew_leased_login` runs, and `seat.rs` rewrites it from the evidence it was given. In `execute.rs` write the
    `refreshAhead` outcomes (cli, status, reason; no secret) into that file and into the evidence handed to the seat.
-   When it records `failed` for the CLI the attempt launched and the seat exited with no claim, the attempt's failure
-   cause is `credential`, whatever words the CLI printed, and the walk goes to the next candidate as for a seat that
-   ended without its report: no account rotation, no pool fault, no quarantine. `skipped` does not count. If the next
-   candidate would lease the same account, exclude that account for this dispatch through the walk's existing exclusion;
-   if there is none, say so in the report and add no mechanism.
+   When it records `failed` for the CLI the attempt launched and the seat exited non-zero with no claim, the attempt
+   counts as ended without its report and the walk goes to the next candidate. Do not set the attempt's
+   `failureCause` to `credential`: `credential_fault_pools` (`accounts/rotation.rs`) would fault the pool on resume
+   and replay. The recorded `refreshAhead` is what shows the cause. No account rotation, pool fault, quarantine or
+   account exclusion is added. A receipt that names a login stop keeps today's provider-limit path. `skipped` does not
+   count. The replayed walk must reach the same next candidate: prove it.
 4. Confirm that the seats of one dispatch charge the case one dispatch, and that the seat-launch ceiling still stops the
    walk. Change no counter.
 5. The validator returns the first broken rule only; that is enough, and an unreadable or oversized claim says so.
@@ -47,7 +48,7 @@ The phase 3 row of the phase table in `plan.md`.
 ## Verify
 
 `cargo test -p fgos-execution-engine --test unit_run`, `cargo test -p fgos-execution-engine --test settlement`,
-`cargo test -p fgos-execution run_result`, `cargo test -p fgos-workflow admission`, then
+`cargo test -p fgos-execution-engine --test all assignment_runner` (the persisted refresh outcome), `cargo test -p fgos-execution run_result`, `cargo test -p fgos-workflow admission`, then
 `fgos coding test run --base fast-lane-writes-code-unattended/plan`. Pass: all green, and both new walk tests fail on
 the branch point.
 

@@ -26,9 +26,14 @@
         "plugins/fgOS/skills/fgos-lead/SKILL.md",
         "docs/platform/supervision/spec.md",
         "docs/platform/human-gate/spec.md",
-        "changelog.d/261222-1404-fast-lane-frame-approved-at-admission.md"
+        "changelog.d/261222-1404-fast-lane-frame-approved-at-admission.md",
+        "packages/supervision/rust/src/plan_guard.rs",
+        "packages/supervision/rust/tests/plan_guard.rs",
+        "domains/coding/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md",
+        ".agents/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md",
+        "plugins/fgOS/skills/fgos-coding-validating/references/gate-auto-approve-mechanics.md"
       ],
-      "verify": "cargo test -p fgos-supervision --test all fast_lane && cargo test -p fgos-run-supervisor head_relay",
+      "verify": "cargo test -p fgos-supervision --test all fast_lane && cargo test -p fgos-run-supervisor head_relay && cargo test -p fgos-supervision --test all plan_guard && cargo test -p fgos --test supervision_verbs",
       "inputs": [
         "plans/261222-1404-fast-lane-writes-code-unattended/plan.md",
         "plans/261222-1404-fast-lane-writes-code-unattended/phase-01-frame-approved-at-admission.md"

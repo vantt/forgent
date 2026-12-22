@@ -28,7 +28,9 @@ The phase 2 row of the phase table in `plan.md`.
 4. The test `a_slice_whose_code_has_more_than_thirty_tests_proposes_and_gives_them_all_as_its_verify_scope` describes
    behaviour this phase removes: rewrite it to own the wide form. Keep the assertion that the slice is not refused.
 5. In `forward_exec`, an output longer than the bound is refused `reply-too-large` with its size; never parse a cut text.
-   This is the stream the answer is parsed from (stdout on success); a cut stderr of a refusal stays a cut detail. The
+   A refused verb's stdout is parsed too (`propose` exits 1 with its refusals), so the check holds for any exit status;
+   on a non-zero exit a bracketed code in stderr still wins. Test both exits. The wire form is the one `read_answer`
+   gives `reply-too-large` today. The
    text of `head-request.v1.json` belongs to phase 1 and stays.
 6. Time the propose call for the row's repro slice (`apps/fgos/src/wiring/questions_hook.rs`). One lead saw it pass the 60 s relay limit on 2026-12-20. If it takes
    more than 10 s, name the slow step in the report; fix it here only when it is in this phase's files, else open a row.
@@ -39,8 +41,8 @@ The phase 2 row of the phase table in `plan.md`.
 
 `cargo test -p fgos-workflow propose`, `cargo test -p fgos-run-supervisor head_request`,
 `cargo test -p fgos --test all workflow_verbs::propose`, then
-`fgos coding test run --base fast-lane-writes-code-unattended/plan`. Pass: all green, and `propose` for
-`apps/fgos/src/wiring/questions_hook.rs` prints less than 60,000 bytes.
+`fgos coding test run --base fast-lane-writes-code-unattended/plan`. Pass: all green, and `propose --slices` with one writing slice for
+`apps/fgos/src/wiring/questions_hook.rs` prints less than 60,000 bytes (the `--request` form never showed the fault).
 
 ## Rollback
 
