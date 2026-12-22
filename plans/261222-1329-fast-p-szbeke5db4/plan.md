@@ -47,7 +47,7 @@ fgos land and fgos worktree create answer git-timeout repeatedly (9 friction rec
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-szbeke5db4](phase-01-fast-lane.md) | - | `plans/261222-1329-fast-p-szbeke5db4/**`, `packages/land/rust/src/land.rs`, `packages/land/rust/tests/land.rs`, `apps/fgos/src/wiring/worktree.rs`, `packages/execution/checkout/tests/checkout.rs`, `packages/execution/checkout/src/work_create.rs`, `changelog.d/261222-1340-git-timeout-says-what-changed.md`, `packages/git/contracts/mutation-census.v1.json` | 1 | parked |
+| 1 | [Execute fast-lane row p-szbeke5db4](phase-01-fast-lane.md) | - | `plans/261222-1329-fast-p-szbeke5db4/**`, `packages/land/rust/src/land.rs`, `packages/land/rust/tests/land.rs`, `apps/fgos/src/wiring/worktree.rs`, `packages/execution/checkout/tests/checkout.rs`, `packages/execution/checkout/src/work_create.rs`, `changelog.d/261222-1340-git-timeout-says-what-changed.md`, `packages/git/contracts/mutation-census.v1.json` | 1 | running |
 
 ## Unattended run
 

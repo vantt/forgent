@@ -40,7 +40,7 @@ On fg-server2 on 2026-12-22 (main level with origin) `fgos backlog checkpoint` r
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-pabnpvvakr](phase-01-fast-lane.md) | - | `plans/261222-1141-fast-p-pabnpvvakr/**` | 1 | parked |
+| 1 | [Execute fast-lane row p-pabnpvvakr](phase-01-fast-lane.md) | - | `plans/261222-1141-fast-p-pabnpvvakr/**` | 1 | running |
 
 ## Unattended run
 
