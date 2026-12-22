@@ -1,0 +1,41 @@
+{
+ "stage": "planning",
+ "ref": "plan:261222-1713-owner-questions-name-the-machine",
+ "boundary": "grant",
+ "headline": "Duyệt khung chạy một lần cho plan 'câu hỏi ghi rõ máy nào' (2 phase song song, rồi gộp và land)?",
+ "blocks": "Cả plan 261222-1713-owner-questions-name-the-machine, row p-hecwym7yp7. Chưa có dòng code nào được viết; worktree và danh sách việc đã sẵn sàng.",
+ "parts": {
+  "what": "Plan này làm hai việc anh yêu cầu ở row p-hecwym7yp7: mỗi câu hỏi hiện tên máy đã hỏi, và câu hỏi nhờ anh chạy lệnh mà không ghi máy nào thì bị từ chối. Trước khi giao worker viết code, em cần anh duyệt khung chạy (trần số lượt) và cấp một grant. Đây là lần hỏi khung duy nhất cho cả plan.",
+  "cause": "Plan thường chỉ được viết code trong case (một lần chạy có trần số lượt) do anh duyệt, và lead không tự cấp grant được. Lệnh fgos workflow propose tính phase 1 là 9 lượt, 4 lượt ghi; phase 2 là 8 lượt, 3 lượt ghi. Khung case gộp là em ước lượng, theo mức anh đã duyệt cho plan 261222-1404. Em xin dư vì plan 261220-1505 từng hết khung 8 lượt giữa chừng.",
+  "options": [
+   {
+    "label": "A. Duyệt khung có phần dư và cấp grant",
+    "recommended": true,
+    "does": "Phase 1 tối đa 12 lượt, 5 lượt ghi; phase 2 tối đa 12 lượt, 4 lượt ghi; case gộp tối đa 10 lượt, 6 lượt ghi. Anh chọn A, rồi chạy trong terminal trên máy fg-server2, tại thư mục /home/vantt/projects/forgent: fgos gate grant --subject plans/261222-1713-owner-questions-name-the-machine/reports/validate-approve-subject.json",
+    "gain": "Plan chạy tới land mà không phải hỏi lại vì hết lượt.",
+    "harm": "Có thể tốn hơn mức máy tính tối đa 7 lượt.",
+    "cost": "Một câu trả lời và một lệnh. Trần cả plan: 34 lượt, 15 lượt ghi, chỉ trong các file plan đã khai."
+   },
+   {
+    "label": "B. Duyệt đúng khung máy tính và cấp grant",
+    "does": "Như A, kể cả lệnh grant trên máy fg-server2, nhưng phase 1 là 9 lượt, 4 lượt ghi; phase 2 là 8 lượt, 3 lượt ghi; case gộp vẫn 10 lượt, 6 lượt ghi.",
+    "gain": "Trần thấp hơn: 27 lượt, 13 lượt ghi.",
+    "harm": "Phase nào hết lượt thì em phải dừng và hỏi anh lần nữa.",
+    "cost": "Một câu trả lời và một lệnh."
+   },
+   {
+    "label": "C. Chưa chạy",
+    "does": "Plan nằm chờ, em không mở case nào.",
+    "gain": "Không tốn lượt chạy nào.",
+    "harm": "Câu hỏi vẫn không cho anh biết phải chạy lệnh ở máy nào.",
+    "cost": "Không tốn thêm."
+   }
+  ],
+  "recommendation": "A: hai phase độc lập, cả plan đảo ngược được bằng một lệnh revert, và phần dư chỉ dùng khi thật sự cần.",
+  "default": "Không có câu trả lời thì cả plan nằm chờ; em không mở case và không ghi code.",
+  "scope": {
+   "allows": "Mở 2 case coding/deliver cho phase 1 và 2, và 1 case gộp, trong khung đã chọn, tối đa 12 lần khởi động ghế mỗi lượt; ghi trong footprint của plan; land nhánh owner-questions-name-the-machine/plan khi đã kiểm tra xanh.",
+   "forbids": "Ghi ngoài footprint, vượt khung, bỏ review, tự trả lời khi bước land hỏi anh, hoặc áp dụng cho plan khác."
+  }
+ }
+}

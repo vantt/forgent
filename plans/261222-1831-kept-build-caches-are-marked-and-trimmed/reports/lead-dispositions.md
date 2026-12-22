@@ -49,3 +49,50 @@ Each finding was checked against the code before it was decided.
 | No cache is trimmed on a non-Unix host, so criterion 1 does not hold there | rejected as a change to make. `in_use_by_process` answers in use there on purpose, because nothing can be judged idle; criterion 1 speaks of an idle cache. The outcome's third part covers it: the cache is marked, kept and named. plan.md now states the limit |
 
 The owner's grant covers the write paths, which are unchanged; `fgos gate require` still answers `granted`.
+
+## Validation pass 3 (unit-run-1797956571634-4cf25fc9, never settled: its runner died during round 2; ticket `runner-gone`)
+
+Not usable as a verdict. Five of its six seats wrote a result: producer pass twice, first reviewer pass, red team and second
+reviewer findings, both the same one.
+
+| Finding | Disposition |
+|---|---|
+| The unreadable-`cwd` proof calls a private function from `tests/targets.rs`, which is a separate crate | accepted, confirmed by reading `tests/all.rs` and `tests/targets.rs`. That one test moves to a `#[cfg(test)]` module in `src/targets.rs`, the pattern other files of the crate use; phase 1 step 6 and criterion 2's test line say so. No behaviour or write path changes |
+
+## Validation pass 4 (unit-run-1797958343553-6e58e459, never settled: the host rebooted at 2026-12-22 23:57 (+07); ticket `runner-gone`)
+
+Producer, reviewer and red team each wrote `pass` in round 1 with no finding, but the run has no settled verdict, so it is not
+used as one. The same validation is run again.
+
+## Validation pass 5 (unit-run-1797959218475-e07ae4c5, settled `pass`)
+
+Producer, reviewer and red team each passed the corrected plan with no finding. This is the independent recheck of the accepted
+findings of passes 1 to 3. Phase 1 started after it, on ticket `c-6027-1797959483955`.
+
+## Phase 1 (commits da29ccd7ca and c08425503c on the plan branch)
+
+The first run (unit-run-1797959486921-b160f3a7) settled `blocked`. Its reviewer passed the code; the only finding was that a
+commit exists. Rejected: the runner makes that commit by design, and the lead's brief wrongly said not to commit.
+
+A separate review of the diff gave five findings, all confirmed by reading the code:
+
+| Finding | Disposition |
+|---|---|
+| Measuring a cache fails when a build removes a file during the walk, so a busy cache answers `failed` without a size | accepted, fixed in c08425503c |
+| A `cargo` replaced while it runs is not recognised | accepted, fixed in c08425503c |
+| A `target-dir` value that is not a JSON string makes a cache in use read as idle | accepted, fixed in c08425503c: it counts as in use |
+| No test proves that the nearest cargo config wins | accepted, fixed in c08425503c |
+| A marker written on a full disk stays empty for good (`write_cachedir_tag`) | deferred: older flaw in `packages/git`, row `p-vt3mvsap3e` |
+
+Recheck: unit-run-1797960692022-81c6d4a6 settled `pass`, reviewer and red team without a finding. The test for the first
+finding covers the rule for one missing entry, not a removal in the middle of a real walk.
+
+Affected tests, c08425503c against the commit before the phase (945d674b3a), each in its own scratch clone in the lead's sandbox:
+
+| Suite | Before | After | New failures |
+|---|---|---|---|
+| Node, 103 files (24 heavy ones deferred by the selection) | 830 pass, 9 fail | 830 pass, 9 fail | none, same names |
+| Rust, `fgctl`, `fgos`, `fgos-distribution`, `fgos-event-store` | same 27 failures | 1942 pass, 27 fail | none, same names |
+
+The runs used `FGOS_FULL_SUITE_QUEUE=off` and `ORT_LIB_PATH`, because a head's sandbox can neither take the queue lock nor link
+the `fgos` test binary without them.

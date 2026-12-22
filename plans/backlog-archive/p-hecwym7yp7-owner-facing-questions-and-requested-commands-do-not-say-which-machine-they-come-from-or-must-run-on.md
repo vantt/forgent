@@ -1,7 +1,8 @@
 ---
 id: p-hecwym7yp7
 title: Owner-facing questions and requested commands do not say which machine they come from or must run on
-status: proposed
+status: done
+statusC: done
 area: questions
 workType: task
 ceiling: execute
