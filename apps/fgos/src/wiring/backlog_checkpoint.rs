@@ -1662,8 +1662,8 @@ pub struct OwnerQuestion {
     pub cause: String,
     pub store_value: String,
     pub file_value: String,
-    /// The short name of the machine the checkpoint ran on. Empty when its id could not be read, and in a question a
-    /// pending file kept without it.
+    /// The short name of the machine the checkpoint ran on. Empty when the caller carries no machine id, and in a
+    /// question a pending file kept without it.
     #[serde(default)]
     pub machine_name: String,
 }
@@ -2284,9 +2284,10 @@ pub fn checkpoint_load(
     let mut notes: Vec<String> = Vec::new();
     let mut applies: Vec<(String, Scope, String, String, String, Vec<Classified>)> = Vec::new();
     let mut questions = Vec::new();
-    let machine_name = fgos_identity::machine_info(&fgos_holder_lock::state_root().0)
-        .map(|info| info.handle)
-        .unwrap_or_default();
+    let machine_name = match request.caller.machine.as_str() {
+        "" => String::new(),
+        id => fgos_identity::machine::handle(id, None),
+    };
     for (path, text) in candidates {
         let Some((target, scope)) = target_of(&path, &text) else {
             continue;
@@ -3420,7 +3421,7 @@ pub fn owner_question_input(q: &OwnerQuestion) -> Value {
             "options": [
                 {
                     "label": clip(&keep, 60),
-                    "does": "Leaves the store's value; the next render writes it into the file.",
+                    "does": format!("Leaves the store's value on {machine}; the next render writes it into the file."),
                     "gain": "Nothing already recorded in the store is lost.",
                     "harm": "The hand edit is overwritten.",
                     "cost": "None; this is what the land already did.",

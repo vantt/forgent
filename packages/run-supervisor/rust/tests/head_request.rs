@@ -4797,12 +4797,15 @@ fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_e
     fgos_process::test_support::install_script(
         &script,
         br#"#!/bin/sh
-cat > /dev/null
+cat > "$OUT/stdin.json"
 env > "$OUT/env.txt"
 echo '{"v":1,"protocol":1,"result":"done","data":{"ok":true}}'
 "#,
     );
     let root = state_root("env-ok", true);
+    // A known id, and an alias that the short name in an owner question never reads.
+    fs::write(root.join("machine-id"), "fg-server2-abc234\n").unwrap();
+    fs::write(root.join("machine-alias"), "owners-alias\n").unwrap();
     let envelope = session_envelope(&dir, &script);
     // The attempt's own session holds the role in the real Identity, so the whole check runs unstubbed.
     register(&root, "att-own", &["head:supervisor-x"]);
@@ -4821,10 +4824,17 @@ echo '{"v":1,"protocol":1,"result":"done","data":{"ok":true}}'
         }
     });
     let reply = ask(&path, "session start");
+    let env = fs::read_to_string(dir.join("env.txt")).unwrap();
+    let asked = ask_argv(&path, &["deploy", "production"]);
     stop.store(true, Ordering::SeqCst);
     pump.join().unwrap();
     assert_eq!(reply["result"], "done", "{reply}");
-    let env = fs::read_to_string(dir.join("env.txt")).unwrap();
+    assert_eq!(asked["code"], "asked", "{asked}");
+    let filed = fs::read_to_string(dir.join("stdin.json")).unwrap();
+    assert!(
+        filed.contains("The owner runs `fgos deploy production` on fg-server2,"),
+        "{filed}"
+    );
     assert!(env.lines().any(|l| l == "FOO=first"), "{env}");
     assert!(env.lines().any(|l| l.starts_with("OUT=")));
     assert!(
