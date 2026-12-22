@@ -388,6 +388,7 @@ pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<
             ))
         }
     };
+    let result = result.map_err(|refusal| lander.say_state(refusal));
     // The closing step runs after every settled land, delivered or refused: what it frees belongs to
     // earlier lands, so this land's own outcome never depends on it.
     let note = free_retained_candidates(ports, &lander.hold);
@@ -417,7 +418,10 @@ pub fn with_target_slot<R>(
     wait_ms: u64,
     work: impl FnOnce(&HeldSlot) -> R,
 ) -> Result<R, LandRefusal> {
-    let held = Lander::new(ports).take_slot(target, wait_ms)?;
+    let lander = Lander::new(ports);
+    let held = lander
+        .take_slot(target, wait_ms)
+        .map_err(|refusal| lander.say_state(refusal))?;
     Ok(work(&held))
 }
 
@@ -434,14 +438,20 @@ pub fn land_paths_held(
             "a land under a held slot takes a set of paths, never a branch",
         ));
     };
-    Lander::new(ports).paths_held(command, paths, held)
+    let lander = Lander::new(ports);
+    lander
+        .paths_held(command, paths, held)
+        .map_err(|refusal| lander.say_state(refusal))
 }
 
 /// The first step of a paths land on its own, under a slot the caller holds: fetch the target and fast-forward
 /// the main checkout to the remote tip. Nothing is committed or pushed. A local branch with commits the remote
 /// lacks is `land-target-ahead`.
 pub fn sync_held(ports: &LandPorts<'_>, held: &HeldSlot) -> Result<(), LandRefusal> {
-    Lander::new(ports).sync_target(held.target(), &|| held.lend())
+    let lander = Lander::new(ports);
+    lander
+        .sync_target(held.target(), &|| held.lend())
+        .map_err(|refusal| lander.say_state(refusal))
 }
 
 /// [`sync_held`] under the target's merge slot, taken for it (on `command.target`, or the trunk).
@@ -572,8 +582,50 @@ enum Attempt {
     TargetMoved,
 }
 
+/// What one land call did, as far as it knows; only `say_state` reads it.
+#[derive(Default)]
+struct LandFacts {
+    /// The ids of the operations this land opened.
+    ids: Vec<String>,
+    /// The local target branch's full ref, once read.
+    dest: Option<String>,
+    /// Its tip when first read, before any step of this land could move it.
+    start: Option<Oid>,
+    /// A step that can move the local target was started.
+    may_have_moved: bool,
+    made: Made,
+    push_reached: bool,
+    remote_took: bool,
+    /// A push was started and nothing has settled what the remote did with it.
+    push_unsettled: bool,
+}
+
+/// The candidate or local commit a land made.
+#[derive(Default)]
+enum Made {
+    #[default]
+    Nothing,
+    /// The prepare ran out of time.
+    CandidateUnknown,
+    CandidateKept,
+    CandidateReleased,
+    /// Releasing it failed part way.
+    CandidateReleaseUnknown,
+    /// The commit call did not answer; `tip` is the target before it.
+    CommitUnknown {
+        tip: Oid,
+    },
+    /// Committed, and no undo is known to have succeeded.
+    Committed {
+        commit: Oid,
+        tip: Oid,
+    },
+    CommitUndone(Oid),
+}
+
 struct Lander<'a> {
     ports: &'a LandPorts<'a>,
+    facts: RefCell<LandFacts>,
     /// `LandCommand.derived`, canonical.
     derived: Vec<String>,
     /// How long the current branch attempt has held the merge slot.
@@ -739,6 +791,7 @@ impl<'a> Lander<'a> {
     fn new(ports: &'a LandPorts<'a>) -> Self {
         Lander {
             ports,
+            facts: RefCell::default(),
             derived: Vec::new(),
             hold: SlotClock::default(),
             hooks: LandHooks::default(),
@@ -748,7 +801,153 @@ impl<'a> Lander<'a> {
 
 impl Lander<'_> {
     fn id(&self) -> String {
-        (self.ports.operation_id)()
+        let id = (self.ports.operation_id)();
+        self.facts.borrow_mut().ids.push(id.clone());
+        id
+    }
+
+    /// The one place a `git-timeout` says what this land left behind; each public exit applies it once. Every fact
+    /// comes from what this land did and settled, or from one read of the real state; what neither proves is
+    /// reported unknown.
+    fn say_state(&self, mut refusal: LandRefusal) -> LandRefusal {
+        if refusal.code != "git-timeout" {
+            return refusal;
+        }
+        let facts = self.facts.borrow();
+        let branch = facts
+            .dest
+            .as_deref()
+            .and_then(|d| d.strip_prefix("refs/heads/"))
+            .map_or_else(
+                || "the local target branch".to_owned(),
+                |name| format!("local `{name}`"),
+            );
+        // The one read of the local target, made only when a step of this land could have changed it.
+        let now = facts
+            .dest
+            .as_deref()
+            .filter(|_| facts.may_have_moved)
+            .and_then(|dest| self.resolve(dest).ok().flatten());
+        let mut unknown = false;
+        let mut unsure = |what: String| {
+            unknown = true;
+            what
+        };
+        let moved = match (&facts.start, &now) {
+            _ if !facts.may_have_moved => format!("this land did not move {branch}"),
+            (Some(start), Some(now)) if start == now => {
+                format!("{branch} is still at its starting commit {}", now.as_str())
+            }
+            (Some(start), Some(now)) => {
+                format!("{branch} moved from {} to {}", start.as_str(), now.as_str())
+            }
+            _ => unsure(format!("whether {branch} moved is unknown")),
+        };
+        let made = match &facts.made {
+            Made::Nothing => "it made no candidate or local commit".to_owned(),
+            Made::CandidateUnknown => unsure("whether it made a candidate is unknown".to_owned()),
+            Made::CandidateKept => "its candidate was made and is still there".to_owned(),
+            Made::CandidateReleased => "its candidate was made and released".to_owned(),
+            Made::CandidateReleaseUnknown => {
+                unsure("its candidate was made and whether it was released is unknown".to_owned())
+            }
+            Made::CommitUnknown { tip } if now.as_ref() == Some(tip) => {
+                format!("no local commit is on {branch}")
+            }
+            Made::CommitUnknown { .. } => {
+                unsure("whether it made a local commit is unknown".to_owned())
+            }
+            Made::Committed { commit, .. } if now.as_ref() == Some(commit) => {
+                format!("local commit {} is still there", commit.as_str())
+            }
+            Made::Committed { commit, tip } if now.as_ref() == Some(tip) => {
+                format!("local commit {} was made and undone", commit.as_str())
+            }
+            Made::Committed { commit, .. } => unsure(format!(
+                "local commit {} was made and whether it is still there is unknown",
+                commit.as_str()
+            )),
+            Made::CommitUndone(commit) => {
+                format!("local commit {} was made and undone", commit.as_str())
+            }
+        };
+        let pending = match self.pending_of(&facts.ids) {
+            Some(ids) if ids.is_empty() => "no operation of this land is still pending".to_owned(),
+            Some(ids) => format!("operation {} is still pending", ids.join(", ")),
+            None => {
+                unsure("whether an operation of this land is still pending is unknown".to_owned())
+            }
+        };
+        let mut parts = vec![moved, made, pending];
+        if facts.push_reached {
+            parts.push(if facts.remote_took {
+                "the remote took the push".to_owned()
+            } else if facts.push_unsettled {
+                unsure("whether the remote took the push is unknown".to_owned())
+            } else {
+                "the remote did not take the push".to_owned()
+            });
+        }
+        parts.push(if unknown {
+            "check what is unknown with `fgos git status`, then run `fgos git recover`".to_owned()
+        } else {
+            "run `fgos git recover` to settle anything left behind".to_owned()
+        });
+        refusal.detail = format!(
+            "{}. After this timeout: {}.",
+            refusal.detail.trim_end_matches('.'),
+            parts.join("; ")
+        );
+        refusal
+    }
+
+    /// The pending operations among those `ids` opened (an operation derived from one is named after it), from one
+    /// read of the journal; `None` when the read cannot tell.
+    fn pending_of(&self, ids: &[String]) -> Option<Vec<String>> {
+        if ids.is_empty() {
+            return Some(Vec::new());
+        }
+        let listing = self
+            .ports
+            .git
+            .list_pending(self.ports.repo, wal::WAL_SCAN_BOUND)
+            .ok()?;
+        let mine: Vec<String> = listing["operations"]
+            .as_array()?
+            .iter()
+            .filter_map(|operation| operation["operationId"].as_str())
+            .filter(|found| {
+                ids.iter().any(|id| {
+                    found
+                        .strip_prefix(id.as_str())
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+                })
+            })
+            .map(str::to_owned)
+            .collect();
+        (!mine.is_empty() || listing["complete"].as_bool() == Some(true)).then_some(mine)
+    }
+
+    fn made(&self, made: Made) {
+        self.facts.borrow_mut().made = made;
+    }
+
+    fn may_move_target(&self) {
+        self.facts.borrow_mut().may_have_moved = true;
+    }
+
+    fn push_starts(&self) {
+        let mut facts = self.facts.borrow_mut();
+        facts.push_reached = true;
+        // An earlier push's answer says nothing about this one.
+        facts.remote_took = false;
+        facts.push_unsettled = true;
+    }
+
+    fn push_settled(&self, took: bool) {
+        let mut facts = self.facts.borrow_mut();
+        facts.remote_took = took;
+        facts.push_unsettled = false;
     }
 
     /// The machine's load at the instant the slot was released, for reading a slow tail against how busy it was.
@@ -874,6 +1073,11 @@ impl Lander<'_> {
             let local_tip = self
                 .resolve(&dest)?
                 .ok_or_else(|| refuse("land-target-unknown", format!("local {dest} is absent")))?;
+            {
+                let mut facts = self.facts.borrow_mut();
+                facts.dest = Some(dest.clone());
+                facts.start.get_or_insert_with(|| local_tip.clone());
+            }
             if remote_tip == local_tip {
                 return Ok(());
             }
@@ -881,6 +1085,7 @@ impl Lander<'_> {
                 .ancestry(p.repo, &local_tip, &remote_tip)
                 .map_err(from_git)?
             {
+                self.may_move_target();
                 p.git
                     .catch_up_main_checkout_settling(
                         p.repo,
@@ -1433,9 +1638,13 @@ impl Lander<'_> {
                 {
                     self.hold.add(Duration::from_millis(ms));
                 }
+                if e.cause == "git-timeout" {
+                    self.made(Made::CandidateUnknown);
+                }
                 at("prepare")(e)
             });
         let session = in_step("prepare", session)?;
+        self.made(Made::CandidateKept);
         let taken = session.slot_taken().unwrap_or_else(Instant::now);
         self.hold.wait(asked, taken);
         self.hold.outside.borrow_mut().push(TailStep {
@@ -1454,6 +1663,7 @@ impl Lander<'_> {
         drop(session);
         self.hold.stop();
         self.note_release_load();
+        self.made(Made::CandidateReleased);
         let _ = self.hold.step("release-candidate", || {
             self.ports.git.acknowledge_land(
                 self.ports.repo,
@@ -1472,6 +1682,7 @@ impl Lander<'_> {
         self.hold.stop();
         let (git, repo, writer) = (self.ports.git, self.ports.repo, self.ports.writer);
         let wait = fgos_holder_lock::BUSY_CEILING_MS;
+        self.made(Made::CandidateReleaseUnknown);
         git.recover_land_within(repo, vec![], writer, id, wait)
             .map_err(at("settle abandoned attempt"))?;
         let deferred = git
@@ -1485,8 +1696,10 @@ impl Lander<'_> {
             )
             .map_err(at("release abandoned attempt"))?;
         if deferred.is_empty() {
+            self.made(Made::CandidateReleased);
             Ok(())
         } else {
+            self.made(Made::CandidateKept);
             Err(refuse(
                 "land-recovery-required",
                 format!(
@@ -1665,6 +1878,7 @@ impl Lander<'_> {
             evidence_digest: hex(&digest),
         };
         let (session, _) = live.as_mut().ok_or_else(no_candidate)?;
+        self.may_move_target();
         let published =
             p.git
                 .publish_land(p.repo, session, &evidence, &wal::OsFileSystem, p.wait_ms);
@@ -1798,9 +2012,11 @@ impl Lander<'_> {
             return Delivery::Undecided;
         };
         if tip == candidate {
+            self.push_settled(true);
             return Delivery::Delivered;
         }
         if tip == base {
+            self.push_settled(false);
             return Delivery::NotDelivered;
         }
         let merge_base = p
@@ -1809,8 +2025,14 @@ impl Lander<'_> {
             .ok()
             .and_then(|facts| facts.get("mergeBase")?.as_str().map(str::to_owned));
         match merge_base {
-            Some(base) if base == candidate.as_str() => Delivery::Delivered,
-            Some(_) => Delivery::NotDelivered,
+            Some(base) if base == candidate.as_str() => {
+                self.push_settled(true);
+                Delivery::Delivered
+            }
+            Some(_) => {
+                self.push_settled(false);
+                Delivery::NotDelivered
+            }
             None => Delivery::Undecided,
         }
     }
@@ -1833,6 +2055,7 @@ impl Lander<'_> {
         target_branch: &str,
     ) -> Result<bool, LandRefusal> {
         let p = self.ports;
+        self.push_starts();
         let receipt = p
             .git
             .push_land_candidate(
@@ -1845,8 +2068,14 @@ impl Lander<'_> {
             )
             .map_err(at("push"))?;
         match receipt.remote {
-            Remote::Acknowledged => Ok(true),
-            Remote::Rejected => Ok(false),
+            Remote::Acknowledged => {
+                self.push_settled(true);
+                Ok(true)
+            }
+            Remote::Rejected => {
+                self.push_settled(false);
+                Ok(false)
+            }
             _ => Err(refuse(
                 "land-remote-outcome-unknown",
                 "the push outcome is unknown",
@@ -1976,6 +2205,8 @@ impl Lander<'_> {
         }
         baseline.dirty = others;
         let commit_id = self.id();
+        self.may_move_target();
+        self.made(Made::CommitUnknown { tip: tip.clone() });
         let result = match p.git.scoped_commit(
             p.repo,
             held()?,
@@ -2000,6 +2231,10 @@ impl Lander<'_> {
                 "the named paths have no changes to land",
             ));
         };
+        self.made(Made::Committed {
+            commit: commit.clone(),
+            tip: tip.clone(),
+        });
         let unpublished = |refusal: LandRefusal| -> LandRefusal {
             match self.undo_commit(target, &commit, tip, held) {
                 Ok(()) => refusal,
@@ -2105,7 +2340,9 @@ impl Lander<'_> {
         let branch = ref_name(&format!("refs/heads/{branch}"))?;
         p.git
             .undo_unpublished_commit(p.repo, held()?, &branch, commit, tip, p.writer, &self.id())
-            .map_err(at("undo local commit"))
+            .map_err(at("undo local commit"))?;
+        self.made(Made::CommitUndone(commit.clone()));
+        Ok(())
     }
 
     /// The commit call failed `containment-unproven`: its effect may already be in the branch. Settle
@@ -2212,6 +2449,7 @@ impl Lander<'_> {
         let name = ref_name(&format!("refs/heads/{branch}"))
             // Nothing was sent yet, so this is a pre-send refusal: the caller undoes the commit.
             .map_err(|r| (ResultCode::Refused, r))?;
+        self.push_starts();
         let receipt = p
             .git
             .push_refs(
@@ -2225,10 +2463,22 @@ impl Lander<'_> {
                 p.writer,
                 id,
             )
-            .map_err(|e| (e.code, from_git(e)))?;
+            .map_err(|e| {
+                // Refused before sending; a call that ran out of time proves no such thing.
+                if e.code != ResultCode::RemoteOutcomeUnknown && e.cause != "git-timeout" {
+                    self.push_settled(false);
+                }
+                (e.code, from_git(e))
+            })?;
         match receipt.remote {
-            Remote::Acknowledged => Ok(true),
-            Remote::Rejected => Ok(false),
+            Remote::Acknowledged => {
+                self.push_settled(true);
+                Ok(true)
+            }
+            Remote::Rejected => {
+                self.push_settled(false);
+                Ok(false)
+            }
             _ => Err((
                 ResultCode::RemoteOutcomeUnknown,
                 refuse("land-remote-outcome-unknown", "the push outcome is unknown"),
