@@ -8,7 +8,8 @@
 //! - A writing seat that changed the worktree (`changed`) is never run again on top of that work.
 //! - A full machine lane pool (`pool_full`): `{ stop }` at once; a retry or another candidate waits on the same pool.
 //! - A lost brief: `{ rebind }` on the same candidate, at most [`MAX_BRIEF_RETRIES`] times per round.
-//! - A started seat that ran past its deadline or left no report (`ended_without_report`): `{ walk }` to the next
+//! - A started seat that ran past its deadline, left no report or an invalid claim, or lost its login refresh
+//!   (`ended_without_report`): `{ walk }` to the next
 //!   candidate, never another account of the same one.
 //! - A pinned account is never answered with another account or executor.
 //! - Else `{ walk }`: another account of the same candidate first (`rotation`), then the next candidate (`step`);
