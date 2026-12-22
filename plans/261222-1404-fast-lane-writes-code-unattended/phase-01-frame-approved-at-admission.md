@@ -2,7 +2,8 @@
 
 Capability: code:implement
 
-Starts only after the owner question listed in `plan.md` is answered with option A. Another answer changes this phase.
+Approved by the owner on 2026-12-22 (q-wwwuhluzns, option A): for `lane: fast` plans only, inside 12 dispatches and 3
+writing. It does not cover normal plans, the 6-file limit, the guarded paths, the review or merge consent.
 
 ## Inputs
 

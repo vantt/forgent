@@ -170,12 +170,13 @@ no staged release.
 
 ## Owner questions
 
-- q-wwwuhluzns: "Cho việc nhỏ gửi qua làn nhanh tự chạy tới land, không cần anh duyệt khung và cấp grant từng lần?" Phase 1 waits for it; phases 2 and 3 do not depend on it. The question is a grant boundary, so it
-  never defaults. The row also asks that the plan stay `draft` until the owner or the supervisor lifts it.
+- q-wwwuhluzns: "Cho việc nhỏ gửi qua làn nhanh tự chạy tới land, không cần anh duyệt khung và cấp grant từng lần?"
+  Answered by the owner on 2026-12-22: option A, admission to the fast lane approves the case frame (12 dispatches, 3
+  writing) and removes the `validateApprove` grant, for `lane: fast` plans only.
 
 ## Outstanding questions
 
-- q-wwwuhluzns: "Cho việc nhỏ gửi qua làn nhanh tự chạy tới land, không cần anh duyệt khung và cấp grant từng lần?"
+None.
 
 ## Risks and rollback
 
