@@ -1,0 +1,31 @@
+# Phase 4: Shared value-facts fragment
+
+Write the one document that says how to judge each fact, so no skill carries its own copy (decision D4).
+
+## Inputs
+
+- `plan.md` decisions D1 to D5 and the phase 1 report (final mapping table, permissions, footprint cost).
+- An existing fragment for the shape: `core/skills/_shared/citation-format.md`, `core/skills/_shared/owner-communication.md`.
+- `domains/coding/skills/fgos-coding-discovering/SKILL.md` steps 4 and 5 (current classification text).
+- `packages/work-item/.../value.rs` (vocabularies, `SOURCES`) and `core/choice/kinds.yaml`.
+
+## Files this phase may write
+
+`core/skills/_shared/value-facts.md`
+
+## Steps
+
+1. Search first for an existing fragment that already states the vocabularies or the write rules (`rg -n "mission.*tier|rigor" core/skills`); reuse it or say why it does not fit.
+2. State the four facts, their vocabularies and who may judge each stage: intake (mission, tier), discover (effort, risk), exploring (refresh effort and risk).
+3. State the mapping table from phase 1 (size to effort, rigor to risk) once.
+4. State the procedure: ask the model with `fgos choose --kind row-<fact> --text <evidence summary>` as a prior, confirm or replace it by your own judgment, record a different pick with `fgos choose settle`, write with `fgos backlog set` (or the `value` block of `fgos backlog add`), always with an evidence text that names the evidence level (`from text only`, `researched`, `from decisions locked`).
+5. State the write rules: write only when the value differs from the one held; write nothing from insufficient evidence; an `unclear` discover verdict writes no effort or risk; a later stage with better evidence may replace a value, with its evidence.
+6. State the mechanical risk input: when the footprint list holds paths, run `fgos gate risk --paths <file>` and let a `high` class set risk high; the gate `validateApprove` is not involved and does not read these facts.
+
+## Verify
+
+`fgos coding test run --base <branch point>` green (skill assembly and doc checks); `rg -n "size.*light" core domains` finds the mapping only in this file once phase 5 is done.
+
+## Rollback
+
+Delete the file; phase 5 depends on it and is reverted with it.
