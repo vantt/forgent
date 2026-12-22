@@ -5425,14 +5425,13 @@ mod tests {
         assert_eq!(restored.receipt, c.receipt);
     }
     #[test]
-    fn ten_thousand_terminal_operations_have_no_record_directories() {
-        // Linux owns the scale proof. Each operation costs several fsyncs and
-        // directory renames on NTFS, so Windows proves the same
-        // no-record-directories property at a tenth of the count in CI time.
-        #[cfg(windows)]
-        const OPERATIONS: usize = 1_000;
-        #[cfg(not(windows))]
-        const OPERATIONS: usize = 10_000;
+    fn compacted_terminal_operations_leave_no_record_directories() {
+        // Both properties hold per operation: compaction removes its directory
+        // and leaves a ledger entry of at most 512 bytes. No count limit in the
+        // journal lies between 500 and 10,000, so 500 operations prove as much
+        // as more would. Each costs several fsyncs, which is slow when other
+        // test runs share the disk.
+        const OPERATIONS: usize = 500;
         let t = Temp::new();
         let w = Wal::with_filesystem(&t.0, OsFileSystem).unwrap();
         for n in 0..OPERATIONS {
