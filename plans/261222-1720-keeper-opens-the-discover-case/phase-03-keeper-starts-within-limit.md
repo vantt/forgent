@@ -26,9 +26,10 @@ Capability: code:implement
 4. Add a slot claim beside `claim_planner_slot`. Occupied places are the distinct items with a discovery in flight (step 3,
    or a keeper start inside the start window), plus the open and settled discussions and the `ready` plans among
    `seam_items`. At the limit, hold with `discover-ahead-cap`. The claim is per snapshot, so one pass cannot overfill it.
-   An item that is both in flight and in a discussion counts once.
+   An open discussion with an open owner question (its own `ref` in the question store) takes no place; read it through the
+   store's door, and hold with the source's own error when the store cannot be read. An item that is both in flight and in a discussion counts once.
 5. Tests whose names start with `discover_ahead`: five items and limit 3; a discussion and a `ready` plan each take a
-   place; limit 0; a running case past the start window is not started again; a case step keeps its `run --case` argv.
+   place; an open discussion waiting on an owner question takes none and takes one again once answered; limit 0; a running case past the start window is not started again; a case step keeps its `run --case` argv.
 6. Update the Preparation pull paragraph of the supervision spec, add a decision-history entry, and add the changelog
    fragment: it names the key, the default and how to turn the start off.
 

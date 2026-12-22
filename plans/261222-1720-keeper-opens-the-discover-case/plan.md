@@ -69,10 +69,12 @@ runner; nothing took over their start.
    item to a planner, which would undo DB4.
 2. **`--item` conducts the case to its end in that one process:** open, run the judge, write the discussion, record
    effort and risk, close. The text it writes is a rendering of the judge's result; the host decides nothing.
-3. **The limit counts what is prepared ahead, not only what is running.** It counts the items with a discovery in flight,
-   the open and settled discussions the pull feeds, and the `ready` plans. A limit on running discoveries alone would
-   still work through all 298 items and leave a pile of facts that go stale and questions for the owner. Open
-   discussions count because each one costs the owner's attention.
+3. **The limit counts what the machine is preparing, never what waits on the owner.** It counts the items with a discovery
+   in flight, the open and settled discussions the pull feeds, and the `ready` plans. A limit on running discoveries alone
+   would work through all 298 items and leave a pile of facts that go stale. An open discussion with an open owner
+   question frees its place until the answer comes: one hanging question must not stop the preparation of other items
+   (product priority order, 2). When the answer comes it counts again; the count may then pass the limit, and no new
+   discovery starts until it drops.
 4. **The limit is `supervisor.discoverAhead`, default 3, and 0 turns automatic discovery off.** Three keeps the leads of
    this project fed (`maxLeads` is 3 here). It is a starting value, not a measured one.
 5. **Which item goes first is unchanged:** the pull order of D-ADR0095 (one pull order for preparation and admission).
@@ -82,7 +84,11 @@ runner; nothing took over their start.
    When a shaper opens one while the judge runs, the host writes no discussion: it keeps the verdict in the case and
    still records effort and risk for a clear verdict. The link is the item id in the discussion's `source`, read from the
    main checkout.
-8. **A failed discovery is tried twice**, then raises one `round-cap` event, as every capped step does.
+8. **An unclear verdict goes to a shaper, not to the owner.** The host writes the open discussion with the judge's question
+   and evidence in its open list. The keeper then starts the shaper, which scouts, settles what the evidence settles and
+   asks the owner only what is left, batched, through the question store. The host itself asks nothing and does not park
+   the item: that would ask the same question twice, once before anyone had tried to answer it.
+9. **A failed discovery is tried twice**, then raises one `round-cap` event, as every capped step does.
 
 ## Acceptance criteria
 
@@ -90,14 +96,15 @@ runner; nothing took over their start.
    `coding:discover` with `maxRounds: 2` and no hold; a case-run workflow with no `maxRounds` still holds. Proof:
    `cargo test -p fgos-workflow --test all projection`.
 2. [core] `fgos workflow start coding/discover --item <id>` ends with the case closed and one discussion that names the
-   item in `source`, on the trunk, with status `settled` for a clear verdict and `open` for an unclear one. Run again
+   item in `source`, on the trunk, with status `settled` for a clear verdict and `open` for an unclear one, whose
+   open list holds the judge's question; no owner question is asked. Run again
    for the same item it writes no second discussion, and neither does a run during which another discussion naming the item
    appeared. Proof: `cargo test -p fgos --test all workflow_verbs`.
 3. [core] A clear verdict records effort and risk with their evidence; an unclear one records neither. A judge that fails
    or returns no verdict writes no discussion. Proof: the same command.
 4. [core] With five waiting items and `discoverAhead: 3`, one keeper pass starts the first three in pull order and holds
    the others with reason `discover-ahead-cap`, raising no `needs-judgement`. A waiting discussion or a `ready` plan
-   takes one of the three places, and 0 starts none. Proof: `cargo test -p fgos discover_ahead`.
+   takes one of the three places, an open discussion with an open owner question takes none, and 0 starts none. Proof: `cargo test -p fgos discover_ahead`.
 5. [core] A discovery still running is not started again after the start window has passed. Proof: the same command.
 6. [core] `supervisor.discoverAhead` is in the config standard and the schema, and both specs describe the start and the
    limit. Proof: `fgos config check` and `rg -n "discoverAhead" core/config-standard core/config-schema docs/platform`.
@@ -160,11 +167,11 @@ None. The limit's value is reported to the owner and can be changed in config at
   `261222-1351` also edits `records.rs`, in another function: expect a small rebase.
 - **The wake measure.** The 24-hour measure of plan `261219-2355` runs until 2026-12-23T03:25Z, and this plan changes what
   the keeper does, so the lead checks `date -u` before the land.
-- **Open discussions can fill the limit.** If three wait on the owner, discovery stops until one is answered. That is
-  intended; the hold reason shows it and the owner can raise the number.
+- **Owner questions can pile up**, because a waiting discussion frees its place. The shaper settles what it can and batches
+  the rest; if the pile still grows, lowering `supervisor.discoverAhead` slows it.
 - **A discussion that does not name its item is invisible to the pull**, so that item would be discovered beside its
-  shaper. On 2026-12-22, of the 32 open discussions 4 name an item in `source` and 27 mention no item anywhere, so no bulk
-  repair is planned; phase 4 reads the one left, `ds-qwsd77h3dx`.
+  shaper. On 2026-12-22 no
+  open discussion was found that belongs to an item without naming it, so nothing needs repair.
 - **Worker text reaches the trunk without a person reading it.** It is data in a discussion file, rendered as quoted
   text, never as a command, and a planner treats a discussion as untrusted input.
 - Rollback: `git revert` of the land. Discussions already written stay valid.

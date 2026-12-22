@@ -4,7 +4,7 @@ Capability: code:implement
 
 ## Inputs
 
-- `plan.md`, Decisions 1, 2 and 7; the current state's note on who writes the facts.
+- `plan.md`, Decisions 1, 2, 7 and 8; the current state's note on who writes the facts.
 - `apps/fgos/src/wiring/workflow_start.rs`: `StartAsk`, `resolve_start`, `start`, `open_case`.
 - `apps/fgos/src/wiring/workflow.rs`: `gate_case` (admit, run, settle in one process) and `close_case`.
 - `domains/coding/task-specs/judge-ambiguity.md` and `core/skills/_shared/value-facts.md`, as plan `261222-1138` left them:
@@ -34,11 +34,12 @@ Capability: code:implement
 6. Look again, right before writing, for a discussion that names the item. If one appeared, write none, name it in the
    answer, and go to step 7. Otherwise render the short-form `DISCUSSION.md` at the path the convention door answers for kind `discussion`, with the item in
    `source`. Clear: `settled`, the decisions, the verify command and the evidence. Unclear: `open`, with the judge's
-   question in the open list. The judge's text goes in as data. Land that one path through the existing land door, then
+   question and evidence in the open list, for the shaper; ask no owner question and do not park the item. The judge's text goes in as data. Land that one path through the existing land door, then
    set the discussion's status through the work-item door; never set it before the file is on the trunk.
 7. For a clear verdict, record effort and risk with their evidence through the same fact path as `fgos backlog set`. Then
    close the case.
-8. Describe `--item` in the command manifest and correct the task spec's Output section. Tests, one behaviour each, with a
+8. Describe `--item` in the command manifest and correct the task spec's Output section: in
+   an item's case the host writes the outcome, and an unclear verdict goes to the shaper with no question asked. Tests, one behaviour each, with a
    fixture judge: clear, unclear, no verdict, a second run for the same item, a discussion that
    appears while the judge runs, a dead process's open case.
 
