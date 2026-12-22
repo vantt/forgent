@@ -11,10 +11,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-22). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
+Vòng 4 (2026-12-22). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
 máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
 đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo", chờ owner phản hồi. Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
-D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
+D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Vòng 4 thêm khác biệt giữa ba hệ điều hành (§3 "Đo trên ba hệ điều hành", Q9). Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
 điểm nghẽn (Q8).
 
 ## 2. Mục tiêu & đề bài
@@ -72,7 +72,7 @@ phiên đã đóng còn giữ hồ sơ) và chỉ tới khoảng 5; chưa đo fg
 
 | Phần | Đề xuất |
 |---|---|
-| Ai đo | Chính máy đó, bằng code, không dùng LLM: job của scheduler (nhịp 60 giây) đọc áp lực đĩa, RAM, CPU mà nhân Linux tính sẵn (`/proc/pressure`), qua cửa `/proc` duy nhất là crate `process`. macOS và Windows không có PSI: cần nguồn khác, chưa khảo sát |
+| Ai đo | Chính máy đó, bằng code, không dùng LLM: job của scheduler (nhịp 60 giây) đọc áp lực đĩa, RAM, CPU mà nhân Linux tính sẵn (`/proc/pressure`), qua cửa `/proc` duy nhất là crate `process`. macOS và Windows đo bằng nguồn khác, xem "Đo trên ba hệ điều hành" |
 | Tính số còn lại | Mỗi máy giữ một mức song song tự chỉnh L; còn lại = L - số đang chạy. Áp lực thấp **và** đang có việc chờ: L + 1. Áp lực vượt ngưỡng: giảm L theo tỉ lệ (cách TCP chống nghẽn). Chỉ ngừng mở thêm, không dừng agent đang chạy. Sàn RAM và đĩa giữ nguyên làm phanh cứng |
 | Học thông lượng | Ghi mỗi lượt việc chuẩn: số agent, áp lực, thời gian, thông số máy. Độ chậm = thời gian thật / thời gian tốt nhất của cùng việc trên cùng máy. Đường cong này chỉnh ngưỡng và mức L khởi đầu riêng từng máy |
 | Hai mức, không phải một | Agent đang nghĩ gần như không tốn máy; test và build mới gây nghẽn. Mức L cho agent, và hàng đợi việc nặng đang có cho test/build |
@@ -111,6 +111,36 @@ Sự thật mới kiểm:
 - **Chủ:** `process` đọc sự thật của hệ điều hành; `supervision` giữ mức L và cửa nhận việc; `scheduler` chỉ gõ nhịp. Không cần
   component mới.
 
+### Đo trên ba hệ điều hành (vòng 4, đề xuất)
+
+Owner: đo trên Linux, Windows, macOS là khác nhau. Tín hiệu thô của ba hệ **không so được với nhau**, nên không dùng chung một
+ngưỡng "áp lực đĩa 45%".
+
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| RAM và đĩa trống | đã có trong crate `process` | đã có | đã có |
+| Áp lực RAM | PSI memory: % thời gian phải chờ | mức hệ thống báo (bình thường, cảnh báo, nguy cấp), không phải % | cờ "RAM sắp cạn" / "RAM còn nhiều" (`CreateMemoryResourceNotification`), không phải % |
+| Áp lực đĩa | PSI io: % thời gian phải chờ | bộ đếm cộng dồn của driver đĩa (IOKit `IOBlockStorageDriver`: byte, thời gian đọc ghi, độ trễ, tính bằng nano giây) | bộ đếm cộng dồn của đĩa (`IOCTL_DISK_PERFORMANCE`: thời gian đọc, ghi, rảnh, độ sâu hàng đợi) |
+| Áp lực CPU | PSI cpu | tải và % bận | % bận và hàng đợi CPU |
+| Đo theo lượt chạy | cgroup hoặc `/proc/<pid>` | `proc_pid_rusage` | Job Object (agent vốn đã chạy trong một job) |
+| Nhịp mỗi phút | có (systemd) | có (launchd) | **chưa có** (`packages/distribution/rust/src/timer.rs` chỉ có hai loại trên) |
+
+Mức chắc chắn: phần "đã có" và dòng nhịp đọc từ code. Tên trường Windows và cờ RAM đọc từ trang Microsoft; trang đó **không** nói
+rõ quyền truy cập cần có và đơn vị thời gian. Bộ đếm đĩa macOS mới thấy qua kết quả tìm kiếm header của Apple; các giá trị số của
+mức áp lực RAM macOS có nguồn mâu thuẫn. CPU và đo theo lượt trên macOS, Windows là hiểu biết chung, chưa kiểm. Chưa chạy thử gì
+trên hai hệ này.
+
+Đề xuất:
+
+- **Một cửa, ba bộ đọc.** Crate `process` thêm một hàm "áp lực máy" cạnh các hàm RAM và đĩa đã tách theo hệ. Trả về từng loại kèm
+  nguồn; loại không đọc được là "không biết", không bao giờ là 0.
+- **Thước chung là độ chậm của việc chuẩn**, không phải áp lực: thời gian thật / thời gian tốt nhất của cùng loại việc trên
+  cùng máy. Nó nghĩa như nhau trên mọi hệ và khớp trần 1,5 lần của Q7. Áp lực chỉ là tín hiệu báo sớm; mỗi máy tự học ngưỡng áp
+  lực của nó từ độ chậm.
+- **Chưa đủ dữ liệu thì giữ như hôm nay:** `maxLeads` và sàn RAM, đĩa. Không đoán.
+- **Thứ tự:** Linux trước (hai server chạy agent), rồi macOS, rồi Windows. Windows còn cần nhịp chạy định kỳ; đến lúc đó cửa nhận
+  việc vẫn đọc tươi được nhưng không có mẫu mỗi phút.
+
 ### Câu hỏi
 
 | # | Câu hỏi | Trạng thái | Đề xuất và lý do |
@@ -123,6 +153,7 @@ Sự thật mới kiểm:
 | Q6 | Số cũ tới ~5 phút (F5) có sao không | đề xuất, tạm | Giữ nhịp 5 phút. Xấu nhất: plan chờ thêm khoảng 5 phút, hoặc máy khác lấy plan mà B vừa rảnh; không mất gì. Đổi lại khi thấy chờ vì số cũ lặp lại trong vận hành |
 | Q7 | Tối ưu cái gì khi gần nghẽn | **owner chọn A** (2026-12-22) | Tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
 | Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | mở | cần thử có kiểm soát ở 1, 2, 4, 6, 8 agent; chưa làm |
+| Q9 | macOS và Windows: quyền, đơn vị, giá trị của các bộ đếm | mở | kiểm bằng chạy thử trên máy thật hoặc CI trước khi làm bộ đọc của hệ đó; không chặn phần Linux |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
 ref presence nằm ở origin của từng project (`p-vetmecol6r`).
@@ -146,6 +177,9 @@ Chưa có D-ID. Theo luật, một điểm chỉ thành D-ID sau khi đứng v�
   vật lý) làm một lần; đo tài nguyên hiện hữu còn lại; và đo các tiến trình (này em tư vấn đề đo vừa đủ cho các tính toán). Ai
   tiến trình nào làm việc đo, fgosd hay watcher hay cái gì khác?" Shaper ghi Q7 = A và đề xuất ba phép đo, job `measure` của
   scheduler.
+
+- 2026-12-22 (vòng 4) — Owner: "đo trên linux, windows, macos là khác nhau nha". Shaper khảo sát nguồn đo của ba hệ, đổi thước chung
+  từ áp lực sang độ chậm của việc chuẩn, thêm Q9.
 
 ## 6. Thiết kế đã chốt {#design}
 
