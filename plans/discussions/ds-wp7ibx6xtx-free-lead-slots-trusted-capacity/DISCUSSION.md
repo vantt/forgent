@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 5 (2026-12-22). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
+Vòng 6 (2026-12-22). Ràng buộc của owner: một máy cài một fgOS, quản **nhiều project**; vì vậy mức song song là của cả máy (Q10), và cần luật chia chỗ giữa các project (Q11, chờ owner). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
 máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
 đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo". Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
 D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Vòng 4 thêm khác biệt giữa ba hệ điều hành (§3 "Đo trên ba hệ điều hành", Q9). Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
@@ -23,6 +23,9 @@ Một plan được **gợi ý** cho máy B (ưu tiên mềm, không phải ghim
 thêm được một lead (phiên dẫn một plan); nếu không, máy khác lấy ngay. Hôm nay máy khác chỉ biết B còn sống. Thảo luận
 này chốt "nhận thêm được" nghĩa là gì, và B công bố điều đó thế nào để máy khác tin được. Nguồn: row `p-ylxxt3ehx3`;
 nối tiếp `ds-czb3fvckeo` (gợi ý máy, V21) và plan `261221-1051-host-aware-claims` (tiêu chí 9, nửa "còn chỗ" là nợ).
+
+**Ràng buộc (owner, 2026-12-22):** fgOS cài một lần trên một máy và quản nhiều project. Năng lực là của máy; mọi con số tính riêng
+theo project đều phải cộng lại không vượt năng lực đó.
 
 ## 3. Vấn đề rõ / chưa rõ
 
@@ -142,6 +145,18 @@ trên hai hệ này.
 - **Thứ tự:** Linux trước (hai server chạy agent), rồi macOS, rồi Windows. Windows còn cần nhịp chạy định kỳ; đến lúc đó cửa nhận
   việc vẫn đọc tươi được nhưng không có mẫu mỗi phút.
 
+### Nhiều project trên một máy (vòng 6, đề xuất)
+
+Hiện trạng trong code: số lead đang chạy chỉ đếm lead của **chính project đó** (`lead_load` trong
+`packages/supervision/rust/src/supervisor.rs`), và `maxLeads` là của từng project. Ba project mỗi cái thấy "còn 3 chỗ" thì cùng mở tới 9.
+Riêng chỗ worker (lane) đã là của cả máy: khoá file `<lockRoot>/lane/<k>.lock`, nhưng phiên lead, planner, shaper không lấy chỗ này
+(`packages/run-supervisor/rust/src/lanes.rs`).
+
+Đề xuất: mức L là của máy, giữ bằng cơ chế khoá có sẵn của lane (kernel tự nhả khi tiến trình chết): mỗi agent sắp mở phải lấy được
+một chỗ. Hai project cùng thấy còn 1 chỗ thì chỉ một bên lấy được. `maxLeads` của project còn là trần riêng của project. Số công
+bố ở bản ghi báo sống là số còn lại của máy, nên project nào trên máy đó cũng công bố cùng một số. Lỗi ở row `p-vetmecol6r` vì vậy
+không còn là chuyện xa: máy hai project sẽ gặp.
+
 ### Câu hỏi
 
 | # | Câu hỏi | Trạng thái | Đề xuất và lý do |
@@ -155,6 +170,8 @@ trên hai hệ này.
 | Q7 | Tối ưu cái gì khi gần nghẽn | **owner chọn A** (2026-12-22) | Tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
 | Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | mở | cần thử có kiểm soát ở 1, 2, 4, 6, 8 agent; chưa làm |
 | Q9 | macOS và Windows: quyền, đơn vị, giá trị của các bộ đếm | mở | kiểm bằng chạy thử trên máy thật hoặc CI trước khi làm bộ đọc của hệ đó; không chặn phần Linux |
+| Q10 | Mức song song tính theo project hay theo máy | đề xuất | Theo máy, khoá chung như lane; `maxLeads` là trần riêng của project |
+| Q11 | Máy còn một chỗ mà nhiều project cùng chờ thì ai được | **chờ owner** | Project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
 ref presence nằm ở origin của từng project (`p-vetmecol6r`).
@@ -191,6 +208,10 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
 - 2026-12-22 (vòng 5) — Owner: "thật ra thì đo tại scheduler như em nói là hợp lý nhỉ, vì thậm chí khi có fgosd thì nó cũng chỉ nên
   làm việc quan trọng nhất là bản thân nó sống dai không thể chết được và điều khiển các tiến trình nghiệp vụ khác như event bus,
   gateway, watcher, scheduler của nó, ...." → D2, chốt luôn D1; mở row `p-kseqejvrjg` cho chỗ lệch với D17 của `ds-64l3h22msc`.
+
+- 2026-12-22 (vòng 6) — Owner hỏi cách giữ tiến trình mới (fgosd tự giữ) tốt hơn hay tệ hơn cách cũ (OS giữ). Shaper: tệ hơn cho mục
+  tiêu sống dai, khuyên giữ D17 của `ds-64l3h22msc`; quyết định thuộc thảo luận đó (`p-kseqejvrjg`). Owner: "đúng, fgos chắc chắn sẽ cài
+  trên một máy và quản lý nhiều projects đó là hiển nhiên rồi." → ràng buộc ở §2, thêm Q10, Q11.
 
 ## 6. Thiết kế đã chốt {#design}
 
