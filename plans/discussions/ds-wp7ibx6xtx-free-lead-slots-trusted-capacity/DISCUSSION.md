@@ -9,13 +9,38 @@ created: 2026-12-22
 
 discussion: open
 
+## Bàn giao (soạn sẵn; có hiệu lực khi marker là `settled`)
+
+- **Outcome.** Mỗi máy tự biết, theo thời gian thực, còn mở thêm được mấy agent mà không nghẽn; mọi project trên máy dùng chung con số
+  đó; máy khác đọc được nó để không giữ việc cho một máy đã kín.
+- **Constraints.** Một máy, nhiều project (§2). Không LLM trong việc đo. Không component mới: `process` đọc hệ điều hành, `supervision` giữ mức
+  và cửa nhận việc, `scheduler` gõ nhịp, `run-supervisor` giữ khoá chỗ, `identity` giữ bản ghi presence. Không dừng agent đang chạy.
+  Khoá config mới vào `core/config-standard` và `core/config-schema`. Loại đo không đọc được là "không biết", không phải 0.
+- **Non-goals.** Bus, connector, fgosd (`ds-64l3h22msc`); chọn máy cho từng việc và "máy nào làm được project nào" (`p-6l2wynngvu`); đường ghi
+  nhanh trước git (`p-visehu5hoy`); bộ đọc áp lực của macOS và Windows (Q9; hai hệ đó giữ cách hiện nay); đo từng tiến trình theo phút; tự nâng
+  `maxLeads`; chia đều trên cả cluster.
+- **Acceptance criteria.**
+  1. `[core]` Hai project trên một máy không mở vượt mức L của máy; hai bên cùng giành chỗ cuối thì đúng một bên được. Test: hai project,
+     một thư mục khoá.
+  2. `[core]` L tăng, giữ, giảm đúng ba vùng của §6 và nhiều nhất một lần mỗi 10 phút; giảm L không dừng agent nào. Test với đồng hồ và áp lực giả.
+  3. `[core]` Không tự khoá: dù L thấp tới đâu, một lead đang chạy vẫn có lúc mở được một worker.
+  4. `[core]` Còn một chỗ, nhiều project cùng chờ: project ít agent nhất được trước; bằng nhau thì project chờ lâu hơn.
+  5. `[core]` Áp lực không đọc được, hoặc máy không phải Linux: dùng `maxLeads`, chỗ worker và sàn RAM, đĩa như hôm nay.
+  6. `[core]` Bản ghi presence mang số chỗ còn lại; gợi ý máy (lúc nhận plan và lúc giành claim chết) bỏ qua máy có số 0 hoặc thiếu số; phép
+     đoán cũ trong `preference_holds` bị xoá.
+  7. `[core]` Mỗi lượt `fgos coding test run` ghi thêm số agent và áp lực trung bình trong lúc chạy.
+  8. `[debt-ok]` Báo cáo chạy 1, 2, 3, 4 lượt test chuẩn cùng lúc trên fg-server; `CARGO_SLOTS` giữ hoặc đổi theo kết quả.
+  9. `[debt-ok]` Máy có từ 30 lượt việc chuẩn tự tính lại ngưỡng.
+  10. `[core][live-proof: supervisor]` Trên bản phát hành đã kích hoạt, L đổi theo áp lực thật ít nhất một lần, và một gợi ý tới máy kín được máy
+      khác lấy.
+- **Điểm mở.** Q9 chỉ chặn macOS và Windows.
+- **Nguồn.** Row `p-ylxxt3ehx3`; `ds-ipvis4jkpc` D13; `ds-czb3fvckeo` V21.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 8 (2026-12-22). Owner nêu mô hình cluster: nhiều máy nối nhau, quản nhiều project, dùng hết nguồn lực các máy (§3 "Cluster"); shaper góp ý, chờ owner phản hồi. Vòng 7: owner chọn A cho Q11 (chia đều giữa các project). Đã có đề xuất cho Q8: ngưỡng, mức khởi đầu, phép thử (§3 "Công thức trên Linux"), chờ owner xem; đồng ý thì chốt thảo luận. Ràng buộc của owner: một máy cài một fgOS, quản **nhiều project**; vì vậy mức song song là của cả máy (Q10), và cần luật chia chỗ giữa các project (Q11). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
-máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
-đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo". Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
-D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Vòng 4 thêm khác biệt giữa ba hệ điều hành (§3 "Đo trên ba hệ điều hành", Q9). Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
-điểm nghẽn (Q8).
+Vòng 9 (2026-12-22). Owner đồng ý cả ba góp ý về cluster và yêu cầu item riêng cho đường ghi nhanh trước git: đã mở `p-visehu5hoy`. Đã chốt
+D1-D6, §6 và §7 đã viết, khối bàn giao soạn sẵn. **Chỉ còn chờ owner nói "chốt"** để đổi trạng thái, land và giao planner. Khi soạn §6
+shaper sửa công thức vòng 7 ở ba điểm để không tự khoá: xem D6.
 
 ## 2. Mục tiêu & đề bài
 
@@ -178,7 +203,7 @@ Ngưỡng chọn và kiểm trên cùng 39 lượt, một máy, bốn ngày: đ�
 
 - Đổi L nhiều nhất một lần mỗi 10 phút: agent mới mở một lúc sau mới chạy test, tăng dồn sẽ vượt quá rồi mới thấy.
 - RAM có vùng riêng, ngưỡng chưa có dữ liệu; tới lúc đó sàn RAM hiện có giữ. CPU chỉ ghi, không dùng để quyết.
-- L đếm **mọi agent** trên máy: lead, planner, shaper, worker. Khởi đầu 4 (bằng số chỗ worker mặc định), sau đó nhớ mức cuối.
+- L đếm lead, planner, worker (sửa ở vòng 9, D6; trước đó gồm cả shaper). Khởi đầu 4 (bằng số chỗ worker mặc định), sau đó nhớ mức cuối.
 - Số còn lại = L - số chỗ đang bị giữ; bằng 0 khi dưới sàn RAM hay đĩa.
 - `maxLeads` vẫn là trần của project, nên lúc mới bật, cơ chế này chỉ có thể **giữ bớt**, không thể mở nhiều hơn hôm nay. Muốn mở nhiều
   hơn thì owner nâng `maxLeads` sau khi có số liệu.
@@ -225,11 +250,11 @@ Tác động lên thảo luận này:
 | Q5 | Máy nhận có tự kiểm lại không | rõ, đã có sẵn | Có: F1 chạy tươi trước khi claim. Số công bố chỉ là gợi ý; không cần thêm gì |
 | Q6 | Số cũ tới ~5 phút (F5) có sao không | đề xuất, tạm | Giữ nhịp 5 phút. Xấu nhất: plan chờ thêm khoảng 5 phút, hoặc máy khác lấy plan mà B vừa rảnh; không mất gì. Đổi lại khi thấy chờ vì số cũ lặp lại trong vận hành |
 | Q7 | Tối ưu cái gì khi gần nghẽn | **owner chọn A** (2026-12-22) | Tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh |
-| Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | đề xuất | xem "Công thức trên Linux" |
+| Q8 | Mức khởi đầu, ngưỡng, và cách dò điểm nghẽn an toàn | D6 | xem "Công thức trên Linux" |
 | Q9 | macOS và Windows: quyền, đơn vị, giá trị của các bộ đếm | mở | kiểm bằng chạy thử trên máy thật hoặc CI trước khi làm bộ đọc của hệ đó; không chặn phần Linux |
 | Q10 | Mức song song tính theo project hay theo máy | đề xuất | Theo máy, khoá chung như lane; `maxLeads` là trần riêng của project |
 | Q11 | Máy còn một chỗ mà nhiều project cùng chờ thì ai được | **owner chọn A** (2026-12-22) | Project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn |
-| Q12 | Cluster chia việc bằng cách nào | đề xuất | Máy rảnh tự kéo, origin là trọng tài, bus chỉ báo nhanh; phần dựng cluster thuộc `ds-64l3h22msc` |
+| Q12 | Cluster chia việc bằng cách nào | owner đồng ý (2026-12-22), D5 | Máy rảnh tự kéo, origin là trọng tài, bus chỉ báo nhanh; phần dựng cluster thuộc `ds-64l3h22msc` |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
 ref presence nằm ở origin của từng project (`p-vetmecol6r`).
@@ -241,6 +266,9 @@ ref presence nằm ở origin của từng project (`p-vetmecol6r`).
 | D1 | Khi gần nghẽn, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc máy rảnh | 2→5 | owner chọn A (vòng 3), giữ qua vòng 4-5 |
 | D2 | Đo năng lực máy là một job của scheduler. Không đặt ở watcher (chỉ phát hiện) và không đặt trong fgosd, kể cả khi fgosd đã có | 3→5 | shaper đề xuất vòng 3, owner đồng ý vòng 5 |
 | D3 | Mức song song là của cả máy, mọi project dùng chung một bộ chỗ; `maxLeads` là trần riêng của project | 6→7 | ràng buộc của owner vòng 6; owner chọn luật chia chỗ trên nền này vòng 7 |
+| D4 | Còn một chỗ mà nhiều project chờ: project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn | 7→9 | owner chọn A vòng 7 |
+| D5 | Cluster: máy rảnh tự kéo việc, origin là trọng tài, bus chỉ báo nhanh. Số công bố chỉ để tham khảo, máy nhận luôn tự kiểm lại | 8→9 | shaper vòng 8, owner đồng ý vòng 9 |
+| D6 | Công thức Linux ở §6: vùng 30/45% áp lực đĩa, khởi đầu 4, đổi nhiều nhất 10 phút một lần. Sửa ở vòng 9: chỉ lead, planner, worker giữ chỗ; lead và planner chiếm nhiều nhất nửa L; luôn cho một worker chạy | 7→9 | shaper quyết (kỹ thuật, có bằng chứng §3); owner xem vòng 7 không sửa; phần sửa vòng 9 chờ owner xem |
 
 Chuyển sang thảo luận khác: owner mô tả fgosd là tiến trình **điều khiển** event bus, gateway, watcher, scheduler; `ds-64l3h22msc`
 D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Ghi ở row `p-kseqejvrjg`; không chặn thảo luận này.
@@ -279,10 +307,59 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   tiến trình fgosd thông qua event-bus (hoặc cơ chế khác cần bàn thêm, bus cần để truyền tín hiệu và data nhanh giữa các máy).
   cluster quản lý nhiều projects để sử dụng hết nguồn lực của các máy." Shaper góp ý ở §3 "Cluster", thêm Q12.
 
+- 2026-12-22 (vòng 9) — Owner: "đồng ý cả 3. nhưng số (2) cần có item để đào sâu vì mặc dù chấp nhận git/code là sự thật thì nếu dựa vào nó
+  làm chính thì hiện cảm nhận rõ đang nghẽn vì lock và vì lag. cần một cơ chế view hoặc front-proxy làm cớ chế tăng tốc và buffer an toàn, đảm bảo tốc
+  độ nhanh nhất có thể và dữ liệu luôn được persist chậm hơn thông qua git, không mất và it hoặc không xung đột" → mở `p-visehu5hoy` kèm số đo (đưa vài
+  file text lên main: trung vị 100 giây, p90 1.582 giây, 95 lượt từ 08/12). Chốt D4-D6, viết §6, §7.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa chốt; viết sau khi phần đo và Q8 rõ.
+Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
+mở được = L - số chỗ đang bị giữ; bằng 0 khi RAM hoặc đĩa trống dưới sàn.
+
+**Giữ chỗ.** Lead, planner và worker lấy một chỗ trước khi mở, bằng khoá file dùng chung cả máy như chỗ worker hôm nay; tiến trình chết thì hệ
+điều hành tự nhả. Shaper, supervisor, secretary và coach không giữ chỗ: chúng không chạy test hay build. Lead và planner chiếm nhiều nhất nửa L (ít nhất
+một), để worker của chúng còn chỗ; và một worker luôn được chạy dù L đã bị dùng hết, nếu không thì lead giữ chỗ chờ worker, worker chờ chỗ,
+không ai tiến được. `maxLeads` là trần riêng của project.
+
+**Đo.** Job `measure` của scheduler mỗi phút đọc áp lực đĩa, RAM, CPU và ghi mẫu vào thư mục state của máy; project tới sau thấy mẫu còn mới
+thì bỏ qua. Cửa nhận việc đọc tươi trước khi mở. Thông số phần cứng ghi một lần, đổi phần cứng thì ghi lại. Mỗi lượt test ghi thêm số agent và áp lực.
+
+**Chỉnh L** (Linux, trung bình 5 phút của áp lực đĩa, nhiều nhất một lần mỗi 10 phút): dưới 30% thì L + 1 nếu đang dùng hết và có việc chờ;
+30-45% giữ nguyên; từ 45% thì L = 3/4 số agent đang giữ chỗ, tối thiểu 2. Khởi đầu 4, sau đó nhớ mức cuối. Từ 30 lượt việc chuẩn, máy tính
+lại ngưỡng tại điểm độ chậm vượt 1,5 lần so với trung vị lúc máy rảnh. Hệ chưa có bộ đọc áp lực thì giữ cách hiện nay.
+
+**Chia giữa project.** Còn ít chỗ hơn số project chờ: project ít agent nhất trước, rồi tới project chờ lâu hơn.
+
+**Công bố.** Số còn lại nằm trong phần được ký của bản ghi presence, cùng domain chữ ký; bên đọc kiểm chữ ký trên nội dung nhận được. Project có
+watcher tắt thì công bố 0 trên origin của project đó. Hai nơi đọc gợi ý máy cùng dùng số này; thiếu số hoặc số 0 thì gợi ý không giữ việc.
+
+```mermaid
+flowchart LR
+  OS[Áp lực đĩa, RAM, CPU của máy] --> M[job measure, mỗi phút]
+  T[Lượt test chuẩn: thời gian, áp lực] --> L
+  M --> L[Mức L của máy]
+  L --> G{Cửa nhận việc: còn chỗ?}
+  OS --> G
+  P1[project A] --> G
+  P2[project B] --> G
+  G -->|lấy một chỗ| A[agent chạy]
+  L --> R[presence: số còn lại] --> O[máy khác: gợi ý còn giữ không]
+```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+### Bộ chỗ chung của máy {#task-machine-slots}
+Lead, planner, worker lấy chỗ chung; luật nửa L và một worker luôn chạy; chia đều giữa project. D3, D4, D6. Tiêu chí 1, 3, 4. Đi trước các task khác.
+Verify nháp: `cargo test -p fgos-run-supervisor lanes`, `cargo test -p fgos-supervision wake`.
+
+### Đo và chỉnh mức L {#task-measure-and-level}
+Hàm áp lực trong `process`, job `measure`, vòng chỉnh L, khoá config. D1, D2, D6. Tiêu chí 2, 5. Verify nháp: `cargo test -p fgos-process facts`,
+`cargo test -p fgos-supervision`.
+
+### Công bố và gợi ý máy {#task-publish}
+Trường mới trong presence, hai nơi đọc gợi ý, xoá phép đoán cũ. D5. Tiêu chí 6. Cần task-machine-slots. Nên làm cùng hoặc sau `p-vetmecol6r`, vì máy
+nhiều project sẽ gặp lỗi đó. Verify nháp: `cargo test -p fgos-identity presence`, `cargo test -p fgos-supervision portfolio`.
+
+### Học từ thông lượng {#task-throughput}
+Ghi thêm vào lượt test, phép thử 1-4 lượt cùng lúc, tính lại ngưỡng. D1, D6. Tiêu chí 7, 8, 9. Cần task-measure-and-level.
