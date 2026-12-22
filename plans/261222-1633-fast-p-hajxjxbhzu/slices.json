@@ -1,0 +1,17 @@
+{
+  "request": "The hand-opened session start test of the session rotation hook gives the same result in the main checkout and in a linked worktree (row p-hajxjxbhzu).",
+  "slices": [
+    {
+      "id": "hand-opened-test-builds-its-project",
+      "objective": "Phase 1 of plans/261222-1633-fast-p-hajxjxbhzu (row p-hajxjxbhzu, criterion 1). In apps/fgos/src/wiring/session_rotation_hook.rs the test a_session_opened_by_hand_gets_the_rules_scoped_to_hand_opened_sessions_as_its_one_additional_context reads the live .fgos of the checkout (CARGO_MANIFEST_DIR/../../.fgos). Linked worktrees made by fgos worktree create carry no .fgos at all (skip-worktree; a plain git worktree does carry the tracked files), so the test fails there. Verified cause, two layers: (1) project.json is absent and the root path ends in '..', so file_name() is None and the error is 'the project has no name' (reproduced at line 1455); (2) by reading, once the name resolves, start_context::run finds no .fgos/instructions/effective/rules.json and would refuse the empty rule set, so resolving the path alone is not enough. Fix the test only: build its own project with the existing fgos(tag) fixture of this test module and pass that .fgos to hand_opened_start. The fixture holds three things, all from tracked sources found through CARGO_MANIFEST_DIR: (a) .fgos/instructions/effective/rules.json, written with fgos_agent_context_engine::set::EffectiveSet::from_composed and to_bytes from the rules the public fgos_agent_context_engine::store::read_corpus reads over the fixture root, after copying the tracked core/instructions/dispatch-decide-door.md to the same relative path in the fixture, so the corpus is that one rule (apps/fgos already enables the crate's store feature; the fixture has no components or domains, so the OwnerRegistry argument is never asked and a trivial test value is enough); do not call the private read_unit and do not cut or parse frontmatter in this file, because the authority door read-a-yaml-frontmatter-block does not list it; (b) core/agents/secretary.yaml copied to the same relative path, which LiveValues::read and the persona lookup require; (c) a project .fgos/config.yaml that sets startContext.entryPersona to secretary, so a machine's global config cannot choose another persona. The result must not depend on the checkout's .fgos nor on an installed release. HOME being unset is outside this change: every test that reads the effective config shares it. The write path apps/fgos/src/wiring/session_rotation_hook.rs is already widened into the plan footprint (fgos supervisor footprint). Keep every existing assertion and the test name; change no production behaviour; add no env switch and no new test; do not write to the checkout. First reproduce the failure in this worktree, then show it passing, then run all session_rotation_hook tests. If the build cannot link ONNX Runtime, set ORT_LIB_PATH=/home/vantt/.cache/fgos/ort-static/1.31.1. Put no plan or row ids in code or comments. The first line of your summary is the commit subject (conventional, test(session-host): ...).",
+      "writes": [
+        "apps/fgos/src/wiring/session_rotation_hook.rs"
+      ],
+      "verify": "cargo test -p fgos --bin fgos session_rotation_hook",
+      "inputs": [
+        "plans/261222-1633-fast-p-hajxjxbhzu/plan.md",
+        "plans/261222-1633-fast-p-hajxjxbhzu/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}
