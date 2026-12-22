@@ -1,6 +1,6 @@
 # Phase 01: Case records name their driver
 
-Parked: the owner's frame approval and validateApprove grant. Lifts: q-gk5z62jbdz
+Parked: built and gated; the land waits until 2026-12-23T03:25Z, and criterion 5 needs fg-server's ledgers (`reports/closing.md`). Lifts: supervisor
 
 Capability: `code:implement`.
 
@@ -42,6 +42,10 @@ Capability: `code:implement`.
 3. Keep the later branches as they are, with two additions: a gate with only prose removes `hold` as well as `needs`,
    and a step that gets an `outcome` removes `hold`. A guide step with an outcome keeps its `needs`, as the vectors
    record.
+   One exception: while the case's status is `failed`, a prose-only gate removes `needs` but keeps
+   `hold: "case-failed:<outcome>"`. `workflow.fail` leaves the gate in the list, and without the hold the keeper would
+   raise an event for a failed run, against Decision 3. `open_gate_questions` already treats such a gate as not
+   waiting; a resume turns the case back to `parked`, and the gate is raised again as Decision 5 says. Prove both.
 4. Update the doc comment of `records_of_case`, and RUL-WF-42 in `docs/platform/workflow/spec.md` (Vietnamese, in
    place): which steps carry `needs`, and the three hold reasons.
 5. Add one decision-history entry to each spec, naming the rows and the cause: the workflow spec for the record rule,
