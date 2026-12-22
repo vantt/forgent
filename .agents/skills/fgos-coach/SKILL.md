@@ -47,11 +47,16 @@ The budget is config: `coach.maxSignatures` and `coach.maxProposals` (both 3 by 
      <signature>: <one line>"`; the supervisor routes it to the secretary's backlog route.
    - A conflict between a recent owner decision and a written goal: part of the same batched question, both sources
      with their dates; never pick a side.
+   - Anchor and scope. A coach question's `ref` is `case:coach-<yymmdd>-<hhmm>`, the same `case:` this run's friction records
+     use: the coach owns no plan and no discussion it may write, so a discussion or plan anchor has no writable origin. The
+     owner's answer is written into the run's report under `## Owner answers` (a path inside the coach's `writes`), and the
+     `questions ack` reason names that section. `parts.scope` names only paths under `plans/reports`; a change that needs any
+     other path is raised as `coordination-help`, never asked.
 7. **Settle what was filed.** For each signature of the previous coach report whose backlog row now exists
    (`fgos backlog show <row id>`), run `fgos friction resolve --class <signature> --reason filed:<row id> --by coach`,
    and report its count before and after.
 8. **Record what the coach itself got wrong.** An owner rejection or re-aim of a proposal: friction class
-   `coach-misread-goal`. A question the views cannot answer: class `coach-query-gap`, layer `tool`. Both through
+   `misread-goal`. A question the views cannot answer: class `coach-query-gap`, layer `tool`. Both through
    `fgos friction record` (`../_shared/friction-capture.md`).
 9. **Stop** after the report is landed and the steps above are done.
 

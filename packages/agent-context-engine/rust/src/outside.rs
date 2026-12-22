@@ -25,7 +25,7 @@ use crate::when_keys::{check_when, registry, KeySource, ValueSource};
 
 /// The store folder, relative to the repository root.
 pub const STORE_DIR: &str = ".fgos/instructions/outside";
-const HELD_FILE: &str = "held.json";
+pub const HELD_FILE: &str = "held.json";
 const LABEL_SUFFIX: &str = ".label.json";
 const UNKNOWN_PREFIX: &str = "unknown:";
 /// The owner every compiled outside rule carries.

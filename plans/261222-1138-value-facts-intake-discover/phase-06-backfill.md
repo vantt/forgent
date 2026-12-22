@@ -15,8 +15,8 @@ Give the old open rows mission and tier once, with a throwaway script, so the sw
 
 ## Steps
 
-1. Write the script (Python, `subprocess` with an argument list): read the pending ids; for each row build the text (title and body, body read from the row file by its frontmatter `id:`, not from the file name); call `fgos choose --job value-backfill --text <text> --kind row-mission --kind row-tier` only for the facts the row lacks.
-2. For each `chose` answer, call `fgos backlog set <id> --<fact> <value> --evidence "<kind>=<choice> (p, margin, decision id); evidence level: text only"`. On `lock-busy` retry with 2, 5, 10 and 20 second pauses; any other refusal is recorded and the row skipped.
+1. Write the script (Python, `subprocess` with an argument list): read the pending ids; for each row build the text (title and body, body read from the row file by its frontmatter `id:`, not from the file name); call `npm run fgos:dev -- choose --job value-backfill --text <text> --kind row-mission --kind row-tier` only for the facts the row lacks.
+2. For each `chose` answer, call `fgos backlog set <id> --<fact> <value> --evidence "<kind>=<choice> (p, margin, decision id); evidence level: text only" --fact-source decide` (the model is the writer, as for the 440 stored facts). On `lock-busy` retry with 2, 5, 10 and 20 second pauses; any other refusal is recorded and the row skipped.
 3. Keep a progress file of asked ids and skip, on a rerun, rows already answered `unsure` (the old verb re-asked them every time).
 4. Dry run on five rows, read the written facts back with `fgos backlog show`, then run over the whole list in batches of 50 so an interruption loses at most one batch.
 5. Write the report: asked, written, unsure and refused counts per fact, and the open-row coverage of mission and tier before and after.

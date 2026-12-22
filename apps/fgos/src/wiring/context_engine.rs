@@ -38,11 +38,12 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
 use fgos_agent_context_engine::check::Advisory;
-use fgos_agent_context_engine::outside::Writer;
+use fgos_agent_context_engine::outside::{self, Writer};
 use fgos_agent_context_engine::refusal::Refusal;
 use fgos_agent_context_engine::store::{
     check_repository, compile_repository, EmbedderChoice, Nearest, StoreHome,
 };
+use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
 use fgos_host_runtime::civil_time::format_system_time_utc;
 use fgos_host_runtime::cli_args::{parse_args, FlagScalar, FlagValue};
 use serde_json::{json, Value};
@@ -272,6 +273,7 @@ fn open_project(root: &Path) -> Result<Project, String> {
     let live = LiveValues::read(&root)?;
     let fgos = fgos_dir(&root);
     let home = StoreHome {
+        outside_root: held_store_root(&root),
         project_root: root,
         model_dir: fgos_holder_lock::state_root::model_root(),
         embedder: EmbedderChoice::Model,
@@ -282,6 +284,27 @@ fn open_project(root: &Path) -> Result<Project, String> {
         fgos,
         home,
     })
+}
+
+/// Where the held outside store is read from when it is not the project's own: a linked worktree the worktree door
+/// stripped (`.fgos` is tracked there but skip-worktree) holds no `held.json`, and a compile that read none would drop
+/// every outside rule, and with it the `Outside tools` section of the files rendered from the set. Such a worktree
+/// reads the store of its main checkout, the same place `authority.modelDir` is read from. A project root that holds
+/// its own `held.json` (the main checkout, or a worktree that kept its store) reads its own.
+fn held_store_root(root: &Path) -> Option<PathBuf> {
+    let own = root.join(outside::STORE_DIR).join(outside::HELD_FILE);
+    if own.is_file() {
+        return None;
+    }
+    let main = resolve_invocation_root(&RootRequest {
+        cwd: root,
+        dir: None,
+        policy: RootPolicy::MainCheckout,
+        home: None,
+    })
+    .ok()?
+    .root;
+    (main != root).then_some(main)
 }
 
 /// Checks the project's rule units and, when `write` is set and the check is clean, writes the compiled set.

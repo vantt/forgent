@@ -4,6 +4,8 @@ title: "Make the watcher default action none and name the row kinds that need ju
 status: proposed
 area: supervision
 workType: task
+notBefore: 2026-12-23T04:00:00Z
+waitingOn: owner:secretary
 created: 2026-12-22
 createdBy: agent:claude-wzg5@fg-server
 ---

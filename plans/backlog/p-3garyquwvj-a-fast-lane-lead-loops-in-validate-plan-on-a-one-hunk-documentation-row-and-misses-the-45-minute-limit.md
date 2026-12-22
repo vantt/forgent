@@ -6,6 +6,7 @@ priority: P2
 area: supervision
 workType: task
 discoveredFrom: p-blfp65bwfp
+parent: p-7qit2fi37z
 goal: p-emxdvcabfq
 ceiling: execute
 created: 2026-12-20

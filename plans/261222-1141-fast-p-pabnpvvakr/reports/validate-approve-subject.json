@@ -1,0 +1,1 @@
+{"kind": "plan", "ref": "work:p-pabnpvvakr#validateApprove", "facts": {"writes": ["apps/fgos/src/wiring/backlog_checkpoint.rs", "apps/fgos/tests/backlog_checkpoint.rs", "changelog.d/261222-1150-stale-pending-row-checkpoint.md"]}}

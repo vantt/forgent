@@ -1,7 +1,8 @@
 ---
 id: p-mxd3twqmkt
 title: Watcher tick errors carry no problem text
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

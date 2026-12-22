@@ -1,7 +1,8 @@
 ---
 id: p-ec3huxnfpq
 title: Rewrite the cleanup.ttlDays doc line after the one-pulse release
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-21

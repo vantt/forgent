@@ -344,3 +344,86 @@ fn label_prompt_quotes_the_held_unit_and_names_why_the_search_could_not_run() {
     );
     assert_eq!(code, 1, "{answer}");
 }
+
+/// A main checkout holding one rule unit and one held outside unit, committed, with a linked worktree that the
+/// worktree door stripped: no `.fgos` of its own but the `runtime/` folder a command created there.
+fn main_and_stripped_worktree() -> (Scratch, PathBuf, PathBuf) {
+    let base = Scratch::new("fgos-context-engine-wt-");
+    let main = base.join("main");
+    let wt = base.join("wt");
+    fs::create_dir_all(main.join(".fgos")).unwrap();
+    write_unit(
+        &main,
+        &vector("valid-unit.json"),
+        "core/instructions/example-rule.md",
+    );
+    let held = vector("outside/held-entry.json");
+    hold(
+        &main,
+        &HoldInput {
+            tool: "exampletool",
+            unit: "exampletool",
+            text: held["text"].as_str().unwrap(),
+            digest: held["entry"]["digest"].as_str().unwrap(),
+            version: None,
+            sources: &["AGENTS.md".to_string()],
+        },
+    )
+    .unwrap();
+    let git = |args: &[&str], cwd: &Path| {
+        let out = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(cwd)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    };
+    git(&["init", "-q", "-b", "main"], &main);
+    git(&["add", "-f", "."], &main);
+    git(&["commit", "-q", "-m", "init"], &main);
+    git(
+        &["worktree", "add", "-q", "-b", "wt", wt.to_str().unwrap()],
+        &main,
+    );
+    fs::remove_dir_all(wt.join(".fgos")).unwrap();
+    fs::create_dir_all(wt.join(".fgos/runtime")).unwrap();
+    (base, main, wt)
+}
+
+#[test]
+fn compile_in_a_stripped_linked_worktree_carries_the_outside_units_its_main_checkout_holds() {
+    // The worktree door strips the tracked `.fgos/instructions/outside/`; a compile that read no held store there
+    // dropped every outside rule, and with it the `Outside tools` section of the AGENTS.md rendered from the set
+    // (row p-aho4qjp3fl). No other test compiles from a worktree.
+    let (_base, main, wt) = main_and_stripped_worktree();
+
+    let (code, from_main) = door("compile", &request(&main));
+    assert_eq!(code, 0, "{from_main}");
+    let (code, from_wt) = door("compile", &request(&wt));
+
+    assert_eq!(code, 0, "{from_wt}");
+    assert_eq!(from_main["result"]["rules"], json!(2), "{from_main}");
+    assert_eq!(from_wt["result"]["rules"], from_main["result"]["rules"]);
+    assert_eq!(from_wt["result"]["digest"], from_main["result"]["digest"]);
+}
+
+#[test]
+fn a_check_run_twice_in_a_stripped_linked_worktree_counts_the_rules_main_counts_both_times() {
+    // The first run creates `.fgos/runtime/...` in the worktree; the second must not read it as the worktree's own
+    // project (row p-arszphqjdi). The model-directory door owns the same rule for the authority verbs.
+    let (_base, main, wt) = main_and_stripped_worktree();
+
+    let (code, in_main) = door("check", &request(&main));
+    assert_eq!(code, 0, "{in_main}");
+    for run in ["first", "second"] {
+        let (code, in_wt) = door("check", &request(&wt));
+        assert_eq!(code, 0, "{run}: {in_wt}");
+        assert_eq!(
+            in_wt["result"]["rules"], in_main["result"]["rules"],
+            "{run}: {in_wt}"
+        );
+    }
+}

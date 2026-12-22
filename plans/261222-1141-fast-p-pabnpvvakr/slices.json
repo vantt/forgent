@@ -1,0 +1,19 @@
+{
+  "request": "Backlog checkpoint drops a stale pending file whose row the checkout already holds at another path, and clears it at settle (row p-pabnpvvakr).",
+  "slices": [
+    {
+      "id": "drop-stale-pending-row",
+      "objective": "Phase 1 of plans/261222-1141-fast-p-pabnpvvakr (row p-pabnpvvakr, criterion 1). In apps/fgos/src/wiring/backlog_checkpoint.rs, render() commits every pending file whose exact path the load did not answer. When the checkout already holds that row at another path (plans/backlog or plans/backlog-archive, for example archived by another machine's checkpoint), the row is written twice and the index refuses checkpoint-row-invalid (duplicate-id). Fix: a pending row file whose row id the checkout holds at a DIFFERENT path is stale; it is not carried, not put on disk and not committed, while Rendered.pending still holds it so the existing settle clears it from the pending store after a successful checkpoint (a refused checkpoint keeps it). Row identity must cover a pending file without frontmatter, matched by its <id>-<slug>.md name, as checkpoint_load already does; reuse or share the existing helpers (item_id_of, portfolio::backlog_item_name, the item directory reading), do not write a second copy. Unchanged: a pending file at the same path the checkout holds, a pending row no checkout file holds (still rendered), a pending file that is not a backlog row, and a row this same checkpoint moves to the archive. Also settle correctly when dropping stale files leaves nothing to publish. Add one regression test in the RepoScene verb tests of apps/fgos/tests/backlog_checkpoint.rs, through the real checkpoint and the real index generator: a closed row already committed in plans/backlog-archive plus a stale pending file at its old plans/backlog path, together with a pending row no checkout file holds. Assert the checkpoint lands, the archived row exists once and only in the archive, the fresh row is rendered, and the pending store is empty afterwards. Show the test fails before the fix with duplicate-id and passes after. Add changelog.d/261222-1150-stale-pending-row-checkpoint.md with one '- Fixed:' bullet in plain words. Do not put plan or row ids in code comments, test names or the changelog. The first line of your summary is the commit subject (conventional, fix(backlog): ...).",
+      "writes": [
+        "apps/fgos/src/wiring/backlog_checkpoint.rs",
+        "apps/fgos/tests/backlog_checkpoint.rs",
+        "changelog.d/261222-1150-stale-pending-row-checkpoint.md"
+      ],
+      "verify": "cargo test -p fgos --test backlog_checkpoint",
+      "inputs": [
+        "plans/261222-1141-fast-p-pabnpvvakr/plan.md",
+        "plans/261222-1141-fast-p-pabnpvvakr/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

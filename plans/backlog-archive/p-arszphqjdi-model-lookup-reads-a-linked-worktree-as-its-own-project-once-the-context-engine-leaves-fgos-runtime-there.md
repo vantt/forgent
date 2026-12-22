@@ -1,7 +1,8 @@
 ---
 id: p-arszphqjdi
 title: Model lookup reads a linked worktree as its own project once the context engine leaves .fgos/runtime there
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: agent-context-engine
 created: 2026-12-10

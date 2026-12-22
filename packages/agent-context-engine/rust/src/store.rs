@@ -48,6 +48,10 @@ const NO_LIMIT: usize = 1_000_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreHome {
     pub project_root: PathBuf,
+    /// Where the held outside store (`.fgos/instructions/outside/`) is read from, when it is not under the project
+    /// root: a linked worktree the worktree door stripped reads the one its main checkout keeps. `None` is the
+    /// project root.
+    pub outside_root: Option<PathBuf>,
     /// The folder that holds `<model id>@<commit>/`, the one `fgos doc locate` uses.
     pub model_dir: PathBuf,
     /// [`EmbedderChoice::Model`] in production; the deterministic embedder in tests.
@@ -55,6 +59,10 @@ pub struct StoreHome {
 }
 
 impl StoreHome {
+    fn outside_root(&self) -> &Path {
+        self.outside_root.as_deref().unwrap_or(&self.project_root)
+    }
+
     fn inputs<'a>(
         &'a self,
         corpus: Corpus<'a>,
@@ -451,7 +459,7 @@ pub fn check_repository(
     let in_force = index.in_force(as_of, &corpus).map_err(store_refusal)?;
     let mut refusals = check::check(&corpus, &in_force.ids, owners, live);
     // The held outside units and their labels: the store verifies, every current label passes the door's checks.
-    refusals.extend(outside::check(&home.project_root, &in_force.ids, live));
+    refusals.extend(outside::check(home.outside_root(), &in_force.ids, live));
     // A finding of the index the unit check already made is not repeated.
     let known: BTreeSet<(RefusalCode, Vec<String>)> =
         refusals.iter().map(|r| (r.code, r.ids.clone())).collect();
@@ -542,7 +550,7 @@ pub fn compile_repository(
         return Err(checked.refusals);
     }
     let set = check::compile(&checked.corpus, &checked.in_force, owners, live)?;
-    let held = outside::rules(&home.project_root).map_err(|refusal| vec![refusal])?;
+    let held = outside::rules(home.outside_root()).map_err(|refusal| vec![refusal])?;
     if held.is_empty() {
         return Ok(set);
     }

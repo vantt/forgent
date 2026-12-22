@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
+parent: p-7ow6cecyge
 goal: p-emxdvcabfq
 ceiling: execute
 created: 2026-12-18

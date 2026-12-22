@@ -1,7 +1,8 @@
 ---
 id: p-aho4qjp3fl
 title: The regenerate chain run in a linked worktree drops the Outside tools section from AGENTS.md
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: agent-context-engine
 workType: task

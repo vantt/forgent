@@ -23,7 +23,7 @@ Runs on the plan branch where the phase branches were merged: record the decisio
 
 ## Verify
 
-`fgos release check --worktree <path>` shows `noNewRed`; `fgos coding plan check plans/261222-1138-value-facts-intake-discover` passes; `rg -n "backlog classify" docs/platform` finds only the superseded-decision note.
+`fgos release check --worktree <path>` shows `noNewRed`; `fgos coding plan check plans/261222-1138-value-facts-intake-discover` passes; `rg -n "backlog classify|value_classify" docs/platform` finds only the superseded-decision note, which does not spell the deleted file name.
 
 ## Rollback
 

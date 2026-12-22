@@ -1,7 +1,8 @@
 ---
 id: p-5ofiiuacok
 title: Extract the Work verb use cases out of bin/fgos.mjs into Rust
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: work-item
 workType: task

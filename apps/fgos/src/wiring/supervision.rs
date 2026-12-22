@@ -7141,11 +7141,15 @@ pub fn answer(
     match &request.verb {
         Verb::Tick => {
             let report = run_tick(root, payload_root)?;
-            let text = format!(
+            let mut text = format!(
                 "watcher tick: {} ({})",
                 report.outcome.as_str(),
                 report.mode.as_str()
             );
+            if let Some(problem) = report.problem_line() {
+                text.push_str(": ");
+                text.push_str(&problem);
+            }
             Ok(done(tick_json(&report), text))
         }
         Verb::Digest => {

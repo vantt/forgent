@@ -81,6 +81,7 @@ fn the_repositorys_own_rule_units_pass_every_check_of_the_crate_and_compose_with
     let models = TempDir::new().unwrap();
     let paths = StoreHome {
         project_root: copy.path().to_path_buf(),
+        outside_root: None,
         model_dir: models.path().to_path_buf(),
         embedder: EmbedderChoice::Model,
     };

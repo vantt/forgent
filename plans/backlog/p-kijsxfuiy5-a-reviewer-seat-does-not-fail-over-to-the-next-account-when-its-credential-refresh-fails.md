@@ -5,6 +5,7 @@ status: proposed
 priority: P2
 area: runner
 workType: task
+parent: p-7qit2fi37z
 goal: p-6oeh24yhvs
 ceiling: execute
 created: 2026-12-19

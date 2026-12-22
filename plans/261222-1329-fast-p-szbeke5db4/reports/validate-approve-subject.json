@@ -1,0 +1,1 @@
+{"kind": "plan", "ref": "work:p-szbeke5db4#validateApprove", "facts": {"writes": ["packages/land/rust/src/land.rs", "packages/land/rust/tests/land.rs", "apps/fgos/src/wiring/worktree.rs", "packages/execution/checkout/src/work_create.rs", "packages/execution/checkout/tests/checkout.rs", "changelog.d/261222-1340-git-timeout-says-what-changed.md"]}}

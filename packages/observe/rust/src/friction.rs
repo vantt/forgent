@@ -658,6 +658,12 @@ fn redact_detail(text: &str, declared: &fgos_secrets::RedactionSet) -> String {
     out
 }
 
+/// `text` with credential patterns masked (userinfo, sensitive `key=value` pairs, token prefixes), for one-line
+/// diagnostics that carry no declared-secret set.
+pub fn redact_credentials(text: &str) -> String {
+    redact_detail(text, &fgos_secrets::RedactionSet::new())
+}
+
 /// The detail as stored: credential patterns and declared secret values masked, trimmed and cut at the record's
 /// byte cap on a character boundary, stamped with the rules that did it. An empty detail is no detail.
 fn stamped_detail(

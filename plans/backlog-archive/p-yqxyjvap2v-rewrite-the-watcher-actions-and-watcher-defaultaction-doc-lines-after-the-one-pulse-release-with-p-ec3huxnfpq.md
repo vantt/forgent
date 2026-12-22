@@ -1,7 +1,8 @@
 ---
 id: p-yqxyjvap2v
 title: Rewrite the watcher.actions and watcher.defaultAction doc lines after the one-pulse release (with p-ec3huxnfpq)
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-21

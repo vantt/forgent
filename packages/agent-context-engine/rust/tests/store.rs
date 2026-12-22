@@ -73,6 +73,7 @@ impl Repo {
     fn home(&self) -> StoreHome {
         StoreHome {
             project_root: self.root().to_path_buf(),
+            outside_root: None,
             model_dir: self.models.path().to_path_buf(),
             embedder: EmbedderChoice::Model,
         }
