@@ -47,9 +47,9 @@ footprint:
 source:
   - p-zsfhrpi7y4
 created: 2026-12-22
-lead: lead
+lead: lead:VF1
 host: fg-server-sqs7es
-base: 0c0c64a67dff98adf10a0c3c31b3fd739a6f7cfe
+base: fcd03b675beb72904d19437051df8ab7ad97ca2e
 ---
 
 # Value facts at the stage that knows them
