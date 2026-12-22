@@ -11,6 +11,11 @@ source:
   - p-vt3mvsap3e
 footprint:
   - plans/261223-0527-fast-p-vt3mvsap3e/**
+  - packages/git/rust/src/land.rs
+  - packages/git/rust/tests/land.rs
+  - packages/distribution/rust/tests/targets.rs
+  - packages/git/contracts/mutation-census.v1.json
+  - changelog.d/261223-0527-incomplete-cachedir-tag-is-repaired.md
 created: 2026-12-23
 ---
 
@@ -40,7 +45,7 @@ write_cachedir_tag (packages/git/rust/src/land.rs) creates the file and then wri
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-vt3mvsap3e](phase-01-fast-lane.md) | - | `plans/261223-0527-fast-p-vt3mvsap3e/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-vt3mvsap3e](phase-01-fast-lane.md) | - | `plans/261223-0527-fast-p-vt3mvsap3e/**`, `packages/git/rust/src/land.rs`, `packages/git/rust/tests/land.rs`, `packages/distribution/rust/tests/targets.rs`, `packages/git/contracts/mutation-census.v1.json`, `changelog.d/261223-0527-incomplete-cachedir-tag-is-repaired.md` | 1 | running |
 
 ## Unattended run
 
