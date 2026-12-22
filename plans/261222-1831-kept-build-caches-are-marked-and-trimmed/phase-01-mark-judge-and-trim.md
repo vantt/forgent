@@ -1,5 +1,7 @@
 # Mark, judge and trim
 
+Parked: waiting for the owner to approve the run frame and grant validateApprove (q-enb4imwo32); lifts: q-enb4imwo32. The worktree and `slices.json` are ready; after the answer, open one case for both phases.
+
 ## Inputs
 
 - `packages/distribution/rust/src/targets.rs`: `mark_head_dir`, `trim_to_budget`, `trim_to_budget_and_floor`,
