@@ -1,7 +1,7 @@
 ---
 phase: 2
 title: Integration and full gates
-status: draft
+status: done
 capability: code:test
 ---
 

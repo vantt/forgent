@@ -1,7 +1,7 @@
 ---
 phase: 1
 title: Registry v2 and every reader
-status: draft
+status: done
 capability: code:implement
 ---
 

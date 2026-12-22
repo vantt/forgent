@@ -1,13 +1,13 @@
 ---
 id: ds-e26zcar63f
 title: "Agent Context Engine: the one store of every rule, without duplicates or conflicts"
-status: open
+status: settled
 source:
   - p-y3umlovk73
 created: 2026-11-25
 ---
 
-discussion: open
+discussion: settled
 
 ## 1. Trạng thái hiện tại
 
