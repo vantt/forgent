@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-22). Owner chọn A cho Q11 (chia đều giữa các project). Đã có đề xuất cho Q8: ngưỡng, mức khởi đầu, phép thử (§3 "Công thức trên Linux"), chờ owner xem; đồng ý thì chốt thảo luận. Ràng buộc của owner: một máy cài một fgOS, quản **nhiều project**; vì vậy mức song song là của cả máy (Q10), và cần luật chia chỗ giữa các project (Q11). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
+Vòng 8 (2026-12-22). Owner nêu mô hình cluster: nhiều máy nối nhau, quản nhiều project, dùng hết nguồn lực các máy (§3 "Cluster"); shaper góp ý, chờ owner phản hồi. Vòng 7: owner chọn A cho Q11 (chia đều giữa các project). Đã có đề xuất cho Q8: ngưỡng, mức khởi đầu, phép thử (§3 "Công thức trên Linux"), chờ owner xem; đồng ý thì chốt thảo luận. Ràng buộc của owner: một máy cài một fgOS, quản **nhiều project**; vì vậy mức song song là của cả máy (Q10), và cần luật chia chỗ giữa các project (Q11). Đã chốt D1 (mục tiêu tối ưu) và D2 (đo ở scheduler, không ở fgosd hay watcher). Owner trả lời Q7: **A**, tối ưu tổng việc xong mỗi giờ, không để một việc chậm quá 1,5 lần so với lúc
 máy rảnh. Owner muốn đi từng bước, bàn phần đo trước: (1) phần cứng, một lần; (2) tài nguyên còn lại; (3) tiến trình, vừa
 đủ; và ai đo. Đề xuất ở §3 "Ba phép đo và ai đo". Bối cảnh: con số phải tính từ năng lực thật, tiếp nối
 D13 của `ds-ipvis4jkpc`; row `p-kvqp2ih4mf` đã đóng nhưng mới có sàn RAM và đĩa. Vòng 4 thêm khác biệt giữa ba hệ điều hành (§3 "Đo trên ba hệ điều hành", Q9). Chưa bàn: ngưỡng, mức khởi đầu, phép thử tìm
@@ -189,6 +189,31 @@ LLM. Vì vậy (1) chạy 1, 2, 3, 4 lượt test chuẩn **cùng lúc**, không
 kiểm con số cố định 3 lượt build cùng lúc đang ghi trong `domains/coding/rust/src/test/run.rs` (`CARGO_SLOTS`). (2) Số agent để vòng điều
 khiển tự dò khi chạy thật. Shaper không chạy test; việc này là một phase của plan.
 
+### Cluster: nhiều máy, nhiều project (vòng 8, góp ý)
+
+Owner: cluster fgOS là nhiều máy nối nhau bởi fgosd qua event bus hoặc cơ chế khác; cluster quản nhiều project để dùng hết nguồn lực của
+các máy. Khớp với D1, D5, D16, D21, D25 của `ds-64l3h22msc` (chưa xây; thư viện cho bus và connector chưa chọn).
+
+Đề xuất cách dùng hết nguồn lực: **máy rảnh tự kéo việc, không có máy nào đứng ra chia việc.**
+
+1. Máy còn chỗ tự nhìn các project nó phục vụ, lấy việc đứng đầu, claim trên origin; ai claim tới trước thì được (cơ chế đã có).
+2. Không có điều phối trung tâm: giữ quyết định "no online coordinator" (2026-10-17). Máy nào chết, cluster vẫn chạy.
+3. Để máy rảnh hơn được trước: máy càng gần đầy thì chờ càng lâu rồi mới claim (vài giây). Chưa đo, cần chỉnh khi chạy thật.
+4. Bus làm nhanh, không giữ sự thật: mất bus thì chậm về nhịp mỗi phút, không sai, không mở trùng (D5, D21 của `ds-64l3h22msc`).
+5. Bus chở tín hiệu và bản sao sự kiện nhỏ. Code, nhánh, kết quả vẫn đi bằng git: cần bền, có lịch sử, và origin là trọng tài.
+
+Điều làm nguồn lực không dùng hết được, dù bus nhanh tới đâu: một máy chỉ nhận được việc của project mà nó **có bản clone, đủ công cụ,
+đúng hệ điều hành và có tài khoản LLM**. Chưa có chỗ nào ghi "máy nào làm được project nào" cho việc chọn máy; row `p-6l2wynngvu` là
+chỗ gần nhất.
+
+Tác động lên thảo luận này:
+
+- Số còn lại là sự thật **của máy**. Bản ghi có chữ ký giữ nguyên, đường chở thay được: hôm nay qua ref presence của từng project,
+  sau này bus chở đúng bản đó, không có dạng thứ hai.
+- Vì máy tự kéo việc, số công bố chỉ phục vụ gợi ý máy và hiển thị; không máy nào quyết thay máy khác. Trễ 5 phút vì vậy chấp nhận được.
+- Chia đều giữa project (Q11) là luật **trong từng máy**. Chia đều trên cả cluster chưa cần; mở lại khi thấy một project chiếm hết các máy.
+- Không chờ bus: phần này chạy đúng khi chưa có cluster.
+
 ### Câu hỏi
 
 | # | Câu hỏi | Trạng thái | Đề xuất và lý do |
@@ -204,6 +229,7 @@ khiển tự dò khi chạy thật. Shaper không chạy test; việc này là m
 | Q9 | macOS và Windows: quyền, đơn vị, giá trị của các bộ đếm | mở | kiểm bằng chạy thử trên máy thật hoặc CI trước khi làm bộ đọc của hệ đó; không chặn phần Linux |
 | Q10 | Mức song song tính theo project hay theo máy | đề xuất | Theo máy, khoá chung như lane; `maxLeads` là trần riêng của project |
 | Q11 | Máy còn một chỗ mà nhiều project cùng chờ thì ai được | **owner chọn A** (2026-12-22) | Project đang chạy ít agent nhất được trước; bằng nhau thì project chờ lâu hơn |
+| Q12 | Cluster chia việc bằng cách nào | đề xuất | Máy rảnh tự kéo, origin là trọng tài, bus chỉ báo nhanh; phần dựng cluster thuộc `ds-64l3h22msc` |
 
 Ngoài phạm vi, đã ghi row riêng: dấu "lần publish cuối" (`presence-published`) nằm ở thư mục state chung của máy trong khi
 ref presence nằm ở origin của từng project (`p-vetmecol6r`).
@@ -248,6 +274,10 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
 
 - 2026-12-22 (vòng 7) — Owner: "A" cho Q11, chia đều: project chạy ít agent nhất được trước, bằng nhau thì project chờ lâu hơn. Shaper chốt
   D3, đề xuất công thức trên Linux và phép thử.
+
+- 2026-12-22 (vòng 8) — Owner: "một điều rõ ràng cần hiểu hoặc cần được debate/advise: một cluster fgos là nhiều máy được nối với nhau bỏi các
+  tiến trình fgosd thông qua event-bus (hoặc cơ chế khác cần bàn thêm, bus cần để truyền tín hiệu và data nhanh giữa các máy).
+  cluster quản lý nhiều projects để sử dụng hết nguồn lực của các máy." Shaper góp ý ở §3 "Cluster", thêm Q12.
 
 ## 6. Thiết kế đã chốt {#design}
 
