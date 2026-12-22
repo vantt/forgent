@@ -1,7 +1,8 @@
 ---
 id: p-uaodratg6d
 title: fgos-git does not compile on Windows
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 mergedInto: p-255ethjzzt

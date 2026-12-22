@@ -1,7 +1,8 @@
 ---
 id: p-olhhatbuox
 title: "Windows: make the Node test suite pass on Windows, then make cross-os (windows-latest) decide the Windows asset again"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: test
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-5zpg2d67jq
 title: "Windows tests still red on GitHub: fgos-git wal and driver tests, fgos-distribution, windows_job::spawn_plumbing"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: unplaced
 workType: task

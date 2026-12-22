@@ -1,7 +1,8 @@
 ---
 id: p-255ethjzzt
 title: "Windows build: fgos-git calls libc and MetadataExt dev/ino with no cfg(unix) gate"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 goal: p-zdcymrx4hm

@@ -1,7 +1,8 @@
 ---
 id: p-yp2g5xvejt
 title: Presence is published once per pulse by the presence job, and mailbox sync no longer publishes it
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-21

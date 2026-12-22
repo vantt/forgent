@@ -1,7 +1,8 @@
 ---
 id: p-ffz65fjo6u
 title: "Windows runtime support (Windows, priority high, owner decision 2026-11-13: rc.7 ships Windows at the level \"installs and activates\")"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: config
 goal: p-zdcymrx4hm

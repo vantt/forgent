@@ -5,7 +5,8 @@ status: proposed
 priority: P2
 area: supervision
 workType: task
-notBefore: 2026-12-21
+notBefore: 2026-12-23T03:26:00Z
+waitingOn: owner:supervisor
 created: 2026-12-20
 createdBy: agent:claude-wzg5@fg-server
 ---

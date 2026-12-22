@@ -1,7 +1,8 @@
 ---
 id: p-nmhwjv5ymw
 title: "fgos app tests fail on windows-latest: 56 of 502 red, JSON fixtures with backslash paths"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 workType: task
