@@ -1955,6 +1955,19 @@
           "allocation": "existing",
           "machinePrivate": true,
           "confinementRoot": true
+        },
+        {
+          "resource": "seat-test-inbox",
+          "identity": "seat-test-inbox",
+          "hostTarget": "$ROOT/fgos/runtime/capacity/inbox",
+          "executionTarget": {
+            "location": "host",
+            "path": "$ROOT/fgos/runtime/capacity/inbox"
+          },
+          "delivery": "mount",
+          "collect": "none",
+          "access": "read-write",
+          "allocation": "existing"
         }
       ],
       "tree": [
@@ -2002,6 +2015,21 @@
           "path": "fgos/assignments/u/p/1/runs/01/worker-output/outbox",
           "kind": "dir",
           "mode": 509
+        },
+        {
+          "path": "fgos/runtime",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "fgos/runtime/capacity",
+          "kind": "dir",
+          "mode": 493
+        },
+        {
+          "path": "fgos/runtime/capacity/inbox",
+          "kind": "dir",
+          "mode": 493
         },
         {
           "path": "homes",

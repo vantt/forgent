@@ -677,6 +677,7 @@ dependencies = [
  "fgos-host-runtime",
  "fgos-identity",
  "fgos-process",
+ "fgos-run-supervisor",
  "fgos-semantic-search",
  "fgos-write-scope",
  "fgos-yaml-doc",

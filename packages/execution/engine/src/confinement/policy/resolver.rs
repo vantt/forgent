@@ -565,6 +565,41 @@ fn seat_target_resource(
     Some(res)
 }
 
+/// The one directory every assignment seat may write whatever its grants, so each test run it makes is recorded: the
+/// project's inbox of test-run facts. A head session gets none. **What a seat writes there is untrusted**, and every
+/// seat shares it, blind ones included. A directory that cannot be made real gives no mount, never a refused launch.
+fn seat_test_inbox_resource(
+    input: &ResolveInput,
+    machine_private: &[String],
+) -> Option<ResolvedResource> {
+    let context = &input.context;
+    if !context.assignment_launch_context || context.head_key.is_some() {
+        return None;
+    }
+    let real_fgos = real_dir(context.fgos_dir.as_deref().filter(|d| !d.is_empty())?)?;
+    if machine_private
+        .iter()
+        .any(|root| is_inside_root(&real_fgos, root))
+    {
+        return None;
+    }
+    // `fgos_run_supervisor::machine_capacity::inbox_dir`, spelled relative to `.fgos`.
+    let inbox = ensure_real_dir(
+        &real_fgos,
+        "runtime/capacity/inbox",
+        0o755,
+        "seat-test-inbox",
+    )
+    .ok()?;
+    Some(mount(
+        "seat-test-inbox",
+        "seat-test-inbox".to_string(),
+        &inbox,
+        "none",
+        "read-write",
+    ))
+}
+
 /// The host binary a seat's dev-host route runs through, read-only, named as `FGOS_HOST_BIN`: a Node test in a linked
 /// worktree loads its native doors only through that host (`FGOS_HOST_BIN` of the host process, else the running
 /// executable). The binary is bound at its own path so a mask over its directory cannot hide it; it is never writable.
@@ -1213,6 +1248,7 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     } else if regenerate_host_binary_needed(input) {
         resolved.extend(seat_host_binary_resource(&machine_private));
     }
+    resolved.extend(seat_test_inbox_resource(input, &machine_private));
 
     Ok(resolved)
 }
