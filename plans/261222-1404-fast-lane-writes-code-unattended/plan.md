@@ -174,6 +174,9 @@ no staged release.
   Answered by the owner on 2026-12-22: option A, admission to the fast lane approves the case frame (12 dispatches, 3
   writing) and removes the `validateApprove` grant, for `lane: fast` plans only.
 
+- q-rjytyiwqyj: the case frames of this plan. Answered by the owner on 2026-12-22: option A, 12 dispatches and 4 writing per
+  phase case, 10 dispatches and 6 writing for the integration case.
+
 ## Outstanding questions
 
 None.

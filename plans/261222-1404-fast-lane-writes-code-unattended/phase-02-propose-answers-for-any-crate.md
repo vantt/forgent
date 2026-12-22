@@ -1,7 +1,5 @@
 # Phase 2: Propose answers for any crate
 
-Parked: waits for the owner's approval of the plan's case frames and the validateApprove grant; lifts: q-rjytyiwqyj.
-
 Capability: code:implement
 
 ## Inputs

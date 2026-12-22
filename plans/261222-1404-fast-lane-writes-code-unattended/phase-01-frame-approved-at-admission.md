@@ -1,7 +1,5 @@
 # Phase 1: The fast lane carries its own frame approval
 
-Parked: waits for the owner's approval of the plan's case frames and the validateApprove grant; lifts: q-rjytyiwqyj.
-
 Capability: code:implement
 
 Approved by the owner on 2026-12-22 (q-wwwuhluzns, option A): for `lane: fast` plans only, inside 12 dispatches and 3
