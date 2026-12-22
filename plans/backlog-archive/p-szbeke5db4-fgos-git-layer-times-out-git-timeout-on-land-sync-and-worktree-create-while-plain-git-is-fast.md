@@ -1,8 +1,8 @@
 ---
 id: p-szbeke5db4
 title: fgos git layer times out (git-timeout) on land sync and worktree create while plain git is fast
-status: todo
-statusC: in-flight
+status: done
+statusC: done
 priority: P1
 area: git
 workType: task

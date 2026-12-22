@@ -1,7 +1,8 @@
 ---
 id: p-wqhrcfrpbq
 title: The git WAL test of ten thousand operations takes most of an hour when several fgos-git lib runs share the disk, and workers take it for a hang
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task

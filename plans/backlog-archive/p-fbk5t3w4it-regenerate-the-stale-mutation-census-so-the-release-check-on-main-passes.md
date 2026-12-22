@@ -1,7 +1,8 @@
 ---
 id: p-fbk5t3w4it
 title: Regenerate the stale mutation census so the release check on main passes
-status: proposed
+status: done
+statusC: done
 area: packaging-distribution
 workType: task
 created: 2026-12-22

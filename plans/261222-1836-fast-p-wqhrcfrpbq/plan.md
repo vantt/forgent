@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "The git WAL test of ten thousand operations takes most of an hour when several fgos-git lib runs share the disk, and workers take it for a hang"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: 466c0d85c23487fea21be3503a9925c66b16516e
-host: fg-server-sqs7es
 source:
   - p-wqhrcfrpbq
 footprint:
@@ -39,7 +37,7 @@ wal::tests::ten_thousand_terminal_operations_have_no_record_directories (package
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-wqhrcfrpbq](phase-01-fast-lane.md) | - | `plans/261222-1836-fast-p-wqhrcfrpbq/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-wqhrcfrpbq](phase-01-fast-lane.md) | - | `plans/261222-1836-fast-p-wqhrcfrpbq/**` | 1 | done |
 
 ## Unattended run
 

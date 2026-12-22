@@ -1,9 +1,11 @@
 ---
 contract: plan-v1
 title: "The native addon and dev host test files stage small stub bytes instead of real binaries"
-status: draft
+status: running
 blockedBy: []
-base: a44f18f03aed455ccee90dd30b42583366acfafb
+lead: head:lead-forgent-261222-2218-native-d7181
+host: fg-server-sqs7es
+base: 88ada413fe5a40d6c68b9e43657f623bc8da34b0
 source:
   - p-fqka5xu435
 footprint:
