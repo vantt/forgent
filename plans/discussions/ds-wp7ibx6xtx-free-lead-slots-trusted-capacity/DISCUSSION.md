@@ -317,6 +317,11 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   thì dừng trong vài giây. Không dùng bộ giành nhanh làm trọng tài duy nhất: hai máy mất liên lạc thì không phân biệt được máy kia chết hay mạng đứt.
   Thuộc `p-visehu5hoy` và `ds-64l3h22msc` (D21 đã có phần báo ý định); không đổi thiết kế ở đây.
 
+- 2026-12-22 (vòng 11) — Owner: "thật ra bộ này chỉ nên canh là ai yêu cầu trước thôi nhỉ? rồi dựa vào yêu cầu trước đã được cấp mới quyết định
+  các việc khác?" Shaper: đúng, và gọn hơn luật "máy rảnh hơn thắng" của vòng 10 (rút lại). Bộ này chỉ xếp thứ tự và cấp; "trước" là tới **một
+  sổ** trước, không so đồng hồ các máy; máy bận tự xin muộn hơn. Quyền cấp có số thứ tự và được nhả; ghi tiếp lên origin, sổ hỏng thì giành thẳng
+  trên origin. Ai giữ sổ của project nào: để `p-visehu5hoy` và `ds-64l3h22msc`.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
