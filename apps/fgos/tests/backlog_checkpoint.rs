@@ -2530,6 +2530,62 @@ mod verb {
         );
     }
 
+    // The archive proofs move rows this checkpoint renders; none starts from a row already archived on the trunk while
+    // this machine still holds it pending at its open path, which the real index refused as one id used twice.
+    #[test]
+    fn a_pending_row_the_checkout_already_archived_is_dropped_and_cleared() {
+        run_in_child(
+            "verb::a_pending_row_the_checkout_already_archived_is_dropped_and_cleared",
+            || {
+                let scene = RepoScene::new("stale-pending");
+                let archived = "plans/backlog-archive/p-aaaaaaaaaa-closed.md";
+                let stale = "plans/backlog/p-aaaaaaaaaa-closed.md";
+                fs::write(
+                    scene.project.join(archived),
+                    item_text("p-aaaaaaaaaa", "Closed").replace("status: proposed", "status: done"),
+                )
+                .unwrap();
+                git(&scene.project, &["add", archived]);
+                git(&scene.project, &["commit", "-qm", "archived row"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                let fresh = scene.add_row("p-bcdefghijk", "Fresh row", "fresh-row");
+                PendingFileStore::under(&scene.project)
+                    .record(&PendingFile {
+                        path: stale.into(),
+                        bytes: b"# Why\n\nstale raw bytes\n".to_vec(),
+                    })
+                    .unwrap();
+
+                let out = scene.checkpoint().expect("the checkpoint lands");
+                let tree = git(
+                    &scene.project,
+                    &["ls-tree", "-r", "--name-only", &out.main_sha, "plans"],
+                );
+                assert!(tree.lines().any(|l| l == archived), "{tree}");
+                assert!(tree.lines().any(|l| l == fresh), "{tree}");
+                assert!(!tree.lines().any(|l| l == stale), "{tree}");
+                assert!(!scene.project.join(stale).exists());
+                let index = git(
+                    &scene.project,
+                    &["show", &format!("{}:plans/backlog.md", out.main_sha)],
+                );
+                assert_eq!(
+                    index.matches("p-aaaaaaaaaa-closed.md").count(),
+                    1,
+                    "{index}"
+                );
+                assert!(
+                    index.contains("(backlog-archive/p-aaaaaaaaaa-closed.md)"),
+                    "{index}"
+                );
+                assert!(index.contains("p-bcdefghijk"), "{index}");
+                let left = PendingFileStore::under(&scene.project).list().unwrap();
+                let left: Vec<&String> = left.iter().map(|f| &f.path).collect();
+                assert!(left.is_empty(), "{left:?}");
+            },
+        );
+    }
+
     #[test]
     fn a_plan_citing_an_archived_item_turns_done_without_refusal_for_store_known_and_unknown() {
         run_in_child(
