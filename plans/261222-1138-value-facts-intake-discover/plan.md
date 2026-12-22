@@ -119,7 +119,7 @@ Phase 7 deletes `value_classify.rs` and its tests, and edits the contract and ma
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| ask the decision model about one open row for the one-time backfill (run through the working-tree host until a release carrying phase 3 is active) | npm run fgos:dev -- choose --job value-backfill --text <row text> --kind row-mission --kind row-tier | secretary |
+| ask the decision model about one open row for the one-time backfill (run as `npm run fgos:dev -- choose ...` until a release carrying phase 3 is active) | fgos choose --job value-backfill --text <row text> --kind row-mission --kind row-tier | secretary |
 | write one backfilled fact with its evidence | fgos backlog set <row id> --mission <value> --tier <value> --evidence <text> --fact-source decide | secretary |
 | closing gate on the plan's own change | fgos release check --worktree <path> | lead |
 
@@ -127,7 +127,11 @@ Phase 7 deletes `value_classify.rs` and its tests, and edits the contract and ma
 Standing rule.
 
 ### Beyond the rule
-A widened grant: `choose` and `choose settle` for the workers that run discover and exploring. Answered A by the owner, q-oiodg6j3qv. Phase 1 confirms the exact persona block to edit.
+| item | question |
+|---|---|
+| grant `choose` and `choose settle` to the workers that run discover and exploring | q-oiodg6j3qv |
+
+Phase 1 confirms the exact persona block to edit.
 
 ### Split
 One plan with phases in six waves: the facts measure and the add door first, then the kind builder (it shares the help manifest with the add door), then the fragment and the backfill together, then the skills, then the retirement, then integration. Chosen over several plans because phases 2, 5 and 7 share the contract text and the one decision record; the reverse path is `git revert` of the plan branch plus restoring the sweep verb, and nothing outside the repository is changed except the backfilled facts, which are events that a later `fgos backlog set` can correct.
