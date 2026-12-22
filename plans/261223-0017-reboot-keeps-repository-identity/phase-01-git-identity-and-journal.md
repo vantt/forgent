@@ -47,6 +47,15 @@ Capability: code:implement
    switch or test-only branch to the code.
 7. Update sections 3 and 10 of the git spec and add one decision entry to section 20.
 
+## Constraints found by validation
+
+- `packages/git/rust/Cargo.toml` sets `autotests = false`: declare the new test file as a module in `tests/all.rs`, or the
+  Verify filter selects nothing and passes. The module does not exist before this phase.
+- `Wal::with_filesystem` reads the identity before it creates `<common dir>/fgos/`. On a fresh repository `ensure` needs that
+  directory, so create it first.
+- `WalError::Untrusted` carries no text today and is also built in `Wal::begin` and `publication.rs`. Carry the detail of
+  step 4 without changing the cause `repository-identity-changed` and without editing `publication.rs`.
+
 ## Verify
 
 `cargo test -p fgos-git --test all common_dir_identity` and `cargo test -p fgos-git --test worktree` pass, then
