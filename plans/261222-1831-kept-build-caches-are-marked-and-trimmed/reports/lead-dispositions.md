@@ -63,3 +63,8 @@ reviewer findings, both the same one.
 
 Producer, reviewer and red team each wrote `pass` in round 1 with no finding, but the run has no settled verdict, so it is not
 used as one. The same validation is run again.
+
+## Validation pass 5 (unit-run-1797959218475-e07ae4c5, settled `pass`)
+
+Producer, reviewer and red team each passed the corrected plan with no finding. This is the independent recheck of the accepted
+findings of passes 1 to 3. Phase 1 started after it, on ticket `c-6027-1797959483955`.
