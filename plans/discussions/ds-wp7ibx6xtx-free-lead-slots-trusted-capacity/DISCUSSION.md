@@ -1,7 +1,7 @@
 ---
 id: ds-wp7ibx6xtx
 title: "Free lead slots: a trusted way to tell how many processes each machine can still carry, published so another machine can place a claim"
-status: open
+status: settled
 source:
   - p-ylxxt3ehx3
 created: 2026-12-22

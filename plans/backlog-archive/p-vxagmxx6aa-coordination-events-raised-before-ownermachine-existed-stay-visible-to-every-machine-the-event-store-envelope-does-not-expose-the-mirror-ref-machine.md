@@ -1,7 +1,8 @@
 ---
 id: p-vxagmxx6aa
 title: "Coordination events raised before ownerMachine existed stay visible to every machine: the event store envelope does not expose the mirror-ref machine"
-status: proposed
+status: wontfix
+statusC: dropped
 area: event-store
 workType: task
 created: 2026-12-21

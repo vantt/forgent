@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Value facts at the stage that knows them: intake fills mission and tier, discover fills effort and risk, the sweep verb is retired"
-status: ready
+status: running
 blockedBy: []
 footprint:
   - plans/261222-1138-value-facts-intake-discover/
@@ -47,9 +47,9 @@ footprint:
 source:
   - p-zsfhrpi7y4
 created: 2026-12-22
-lead: lead:VF1
+lead: head:lead-forgent-261222-1138-value-b59b3
 host: fg-server-sqs7es
-base: fcd03b675beb72904d19437051df8ab7ad97ca2e
+base: f60d51ce78a6d54a638a907845d9366d760c6d27
 ---
 
 # Value facts at the stage that knows them
@@ -106,7 +106,7 @@ The one-time backfill script is a scratch file under `.fgos/runtime/tmp/` and is
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Facts and measure](phase-01-facts-and-measure.md) | - | plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md | 1 | draft |
+| 1 | [Facts and measure](phase-01-facts-and-measure.md) | - | plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md | 1 | running |
 | 2 | [backlog add takes value](phase-02-add-takes-value.md) | - | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/work-item/contracts/work-item-refusals.v1.json | 1 | draft |
 | 3 | [Row kinds own their options](phase-03-kinds-own-options.md) | 2 | packages/choice/rust/src/kinds.rs, core/choice/kinds.yaml, apps/fgos/src/wiring/value_classify.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/choose_verb.rs, docs/platform/choice/spec.md, packages/choice/rust/src/choose.rs, packages/choice/rust/tests/kinds.rs, packages/host-runtime/contracts/command-manifest.json | 2 | draft |
 | 4 | [Shared value-facts fragment](phase-04-shared-fragment.md) | 1, 3 | core/skills/_shared/value-facts.md | 3 | draft |
