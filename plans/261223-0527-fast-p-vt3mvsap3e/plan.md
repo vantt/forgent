@@ -39,7 +39,7 @@ write_cachedir_tag (packages/git/rust/src/land.rs) creates the file and then wri
 
 | New thing | Model row | Note |
 |---|---|---|
-| fix for p-vt3mvsap3e | `execution-core` | fast lane: modifies existing code in area `execution-core` |
+| fix for p-vt3mvsap3e | `git` | fast lane: modifies existing code of component `git` (`write_cachedir_tag`); the fixtures that depend on it are in `packaging-distribution` |
 
 ## Phases
 
