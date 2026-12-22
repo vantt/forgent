@@ -326,6 +326,11 @@ D17 lại chốt OS giữ các tiến trình con, fgosd chỉ là tên nhóm. Gh
   project X" là một claim trên origin như mọi claim khác, có epoch và luật giành lại khi máy giữ im quá lâu (đã có). Lúc trống hoặc lỡ có hai máy cùng
   giữ thì origin vẫn quyết, chỉ chậm hoặc mất vài giây. Đề xuất cho `p-visehu5hoy` và `ds-64l3h22msc`, chưa chốt.
 
+- 2026-12-22 (vòng 13) — Owner: "chưa rõ, một máy có thể giữ nhiều projects và mỗi project lại có thể được làm đồng thời trên nhiều máy, vậy sổ này giữ
+  như nào". Shaper: sổ theo **project**, mỗi project một sổ ở một máy tại một thời điểm; một máy giữ được nhiều sổ; giữ sổ không phải là làm việc. Sổ ghi
+  "việc nào, máy nào". Số chỗ là chuyện riêng của từng máy, không nằm trong sổ. Thứ tự: máy giữ một chỗ của mình trước, rồi mới xin việc ở sổ
+  của project; bị từ chối thì xin việc kế hoặc nhả chỗ. Đề xuất cho `p-visehu5hoy`.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có một bộ chỗ cho agent, dùng chung cho mọi project. Số chỗ (mức L) không đặt tay mà tự chỉnh theo việc máy đang nhẹ hay nghẽn. Số còn
