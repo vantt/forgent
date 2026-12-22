@@ -8,6 +8,8 @@ source:
   - p-wqhrcfrpbq
 footprint:
   - plans/261222-1836-fast-p-wqhrcfrpbq/**
+  - packages/git/rust/src/wal.rs
+  - packages/git/contracts/mutation-census.v1.json
 created: 2026-12-22
 ---
 
@@ -37,7 +39,7 @@ wal::tests::ten_thousand_terminal_operations_have_no_record_directories (package
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-wqhrcfrpbq](phase-01-fast-lane.md) | - | `plans/261222-1836-fast-p-wqhrcfrpbq/**` | 1 | done |
+| 1 | [Execute fast-lane row p-wqhrcfrpbq](phase-01-fast-lane.md) | - | `plans/261222-1836-fast-p-wqhrcfrpbq/**`, `packages/git/rust/src/wal.rs`, `packages/git/contracts/mutation-census.v1.json` | 1 | done |
 
 ## Unattended run
 
