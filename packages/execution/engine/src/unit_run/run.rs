@@ -2336,10 +2336,11 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         let lease_conflict = is_lease_conflict(Some(&run_result));
         let not_started = outcome != "pass" && launch_failed(&run_result, receipt_file.as_ref());
         let pool_full = outcome != "pass" && lane_pool_refused(receipt_file.as_ref());
+        let selection_file = self.attempt_json(&assignment_id, "provider-capacity-selection.json");
         let ended_without_report = outcome != "pass"
             && !never_reached
             && !not_started
-            && ended_without_report(&run_result);
+            && ended_without_report(&run_result, selection_file.as_ref());
         {
             let attempt = self.attempt_mut(&role.key, n);
             attempt["outcome"] = json!(outcome);
@@ -3176,13 +3177,31 @@ fn lane_pool_refused(receipt: Option<&Value>) -> bool {
     receipt.is_some_and(|r| text(r.get("reason")) == Some("start-refused:lane-pool-full"))
 }
 
-/// Whether a started seat ended without its report for a reason of its own (it ran past its deadline, or exited
-/// with no claim), not because a provider refused it. Another candidate may do the work.
-fn ended_without_report(run_result: &Value) -> bool {
-    matches!(
-        text(run_result.pointer("/classification/failure/code")),
-        Some("execution-timeout" | "no-report")
-    )
+/// Whether a started seat ended without its report for a reason of its own, not because a provider refused it, so
+/// another candidate may do the work: it ran past its deadline, exited with no claim, left a claim that fails its
+/// schema (whatever its exit), or exited non-zero with no claim after the refresh of the login it launched with
+/// failed (`selection` is the attempt's provider-capacity evidence). The last is no credential failure of the
+/// account: nothing is rotated, faulted or excluded.
+fn ended_without_report(run_result: &Value, selection: Option<&Value>) -> bool {
+    let code = text(run_result.pointer("/classification/failure/code"));
+    let claim_invalid = run_result
+        .pointer("/classification/confidence/basis")
+        .and_then(Value::as_array)
+        .is_some_and(|basis| basis.iter().any(|b| b == "invalid-agent-result-claim"));
+    let refresh_failed = || {
+        selection
+            .and_then(|s| s.get("refreshAhead"))
+            .and_then(Value::as_array)
+            .is_some_and(|all| {
+                all.iter()
+                    .any(|o| o["launched"] == json!(true) && o["status"] == json!("failed"))
+            })
+    };
+    matches!(code, Some("execution-timeout" | "no-report"))
+        || claim_invalid
+        || (code == Some("nonzero-process-exit")
+            && run_result.get("agentClaim").is_none_or(Value::is_null)
+            && refresh_failed())
 }
 
 /// Sets `flag` on the attempt, or removes it, so a replayed attempt never keeps a flag an earlier launch set.

@@ -35,6 +35,8 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
   PLANNING`.
 
 ## Gates
+- A `lane: fast` plan asks no `validateApprove`: its admission to the fast lane approved the frame, so the
+  validate-plan verdict is the whole evidence of `plan-validated`. Every other plan keeps the gate below.
 - `validateApprove` — the single gate in stage `planning`, decided by
   the human gate door (`fgos gate check`) from facts: no written path in a
   `riskPaths` class above low, a size the gate-bypass level covers, no

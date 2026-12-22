@@ -1,0 +1,1 @@
+- Fixed: a reviewer seat whose claim fails its schema, or that exits without one after its login refresh failed, is followed by the next candidate instead of ending the run. The run result names the schema rule the rejected claim broke, and the claim file is kept.

@@ -3681,6 +3681,33 @@ fn a_forwarded_verb_that_fails_with_several_lines_answers_its_error_line() {
 }
 
 #[test]
+fn a_forwarded_output_longer_than_the_relay_reads_is_refused_reply_too_large_unless_the_refusal_is_named(
+) {
+    // One whole JSON document of 300,012 bytes: cut where the relay stops reading, it would not parse.
+    let long =
+        r#"cat > /dev/null; printf '{"data":"'; head -c 300000 /dev/zero | tr '\0' a; echo '"}'"#;
+    for (name, exit, code) in [
+        ("long-output", "", "reply-too-large"),
+        ("long-refused-output", "; exit 1", "reply-too-large"),
+        (
+            "long-named-refusal",
+            "; echo 'fgos: no [plan-not-found]' >&2; exit 1",
+            "plan-not-found",
+        ),
+    ] {
+        let body = format!("{long}{exit}");
+        let served = serve(name, &body, Ok(true), &[], Duration::from_secs(5));
+        let reply = ask_argv(&served.socket, &["session", "read", "s1"]);
+        assert_eq!(reply["code"], "verb-failed", "{name}: {reply}");
+        assert_eq!(reply["detail"], code, "{name}: {reply}");
+        if code == "reply-too-large" {
+            let message = reply["message"].as_str().unwrap();
+            assert!(message.contains("300012"), "{name}: {message}");
+        }
+    }
+}
+
+#[test]
 fn a_forwarded_refusal_longer_than_the_bound_is_cut_to_1024_characters_without_dots() {
     let body = r#"cat > /dev/null; echo 'fgos: commit refused: plan contract:' >&2; i=0; while [ $i -lt 60 ]; do echo "ERROR plan.md: footprint overlap line $i padding padding padding" >&2; i=$((i+1)); done; exit 1"#;
     let served = serve("long-refusal", body, Ok(true), &[], Duration::from_secs(5));

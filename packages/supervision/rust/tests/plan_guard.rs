@@ -21,6 +21,7 @@ const ALL: PlanRules = PlanRules {
     host: true,
     marker: true,
     claim: true,
+    lane: true,
 };
 
 const PLAN_PATH: &str = "plans/260101-0000-demo/plan.md";
@@ -30,6 +31,7 @@ const LEAD: PlanRules = PlanRules {
     host: true,
     marker: true,
     claim: false,
+    lane: true,
 };
 
 /// What every paths land of a head is held to: host and marker, no footprint.
@@ -38,6 +40,7 @@ const HEAD: PlanRules = PlanRules {
     host: true,
     marker: true,
     claim: false,
+    lane: true,
 };
 
 fn plan_text(footprint: &[&str]) -> String {
@@ -319,4 +322,32 @@ fn the_frontmatter_readers_the_checkpoint_reuses_read_the_plan_shape() {
     assert!(entries.iter().any(|(k, _)| k == "footprint"));
     assert!(frontmatter_entries(PLAN_PATH, b"---\nstatus: open\n").is_err());
     assert!(frontmatter_entries(PLAN_PATH, b"no fence\n").is_err());
+}
+
+// The fast lane's approved frame hangs on the `lane` line; no other rule reads it.
+#[test]
+fn a_land_that_adds_drops_or_changes_the_lane_of_a_plan_the_trunk_has_refuses_whatever_its_status()
+{
+    let lane = PlanRules {
+        lane: true,
+        ..PlanRules::default()
+    };
+    for status in ["ready", "running", "done"] {
+        let normal =
+            plan_text(&["src/**"]).replace("status: running", &format!("status: {status}"));
+        let fast = normal.replace("priority: P2", "priority: P2\nlane: fast");
+        let other = normal.replace("priority: P2", "priority: P2\nlane: slow");
+        for (before, after) in [(&normal, &fast), (&fast, &normal), (&fast, &other)] {
+            let refusal = judge(Some(before), Some(after), lane).unwrap_err();
+            assert_eq!(refusal.code, "lane-change-refused", "{status}: {refusal}");
+        }
+        // The fast-lane door's first land adds the file, and an edit that keeps the lane lands.
+        judge(None, Some(&fast), lane).unwrap();
+        judge(
+            Some(&fast),
+            Some(&fast.replace("| pending |", "| done |")),
+            lane,
+        )
+        .unwrap();
+    }
 }

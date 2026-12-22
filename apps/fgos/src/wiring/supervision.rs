@@ -6326,14 +6326,23 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
     let (pending, warnings) = pending_store(root)
         .read_with_warnings(dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
-    Ok(json!({
+    let mut answer = json!({
         "plan": dir,
         "footprint": plan.footprint,
         "warnings": warnings,
         "pending": pending.iter().map(|w| json!({
             "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
         })).collect::<Vec<_>>(),
-    }))
+    });
+    // The frame the plan's admission approved, which the head relay holds its lead's `workflow start` to.
+    if plan.is_fast() {
+        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
+        answer["frameCeiling"] = json!({
+            "dispatches": frame.dispatches,
+            "mutatingDispatches": frame.mutating_dispatches,
+        });
+    }
+    Ok(answer)
 }
 
 /// The pending-widen store of the project this root belongs to: the main checkout's, shared by every worktree.

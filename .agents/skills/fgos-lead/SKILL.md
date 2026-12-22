@@ -77,7 +77,8 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    `lead-run-outside-case`; a read-only run needs none. Per phase worktree (a case is bound to one worktree):
    write the phase's slice list into your plan directory and run
    `fgos workflow propose --slices plans/<dir>/<slices file> --plan plans/<dir>/plan.md --worktree <phase worktree> --branch <phase branch>`
-   (fields: `../fgos-cook/references/propose.md`). The owner approves the mapping and frame once per plan: put the
+   (fields: `../fgos-cook/references/propose.md`). A `lane: fast` plan asks nothing here: its frame is approved at
+   admission (Fast lane, below). For every other plan the owner approves the mapping and frame once per plan: put the
    first wave's proposals in one approval question (`fgos questions ask`, five-part form); a later proposal whose frame
    fits the approved one needs no new question, and one past it is a deviation: stop and raise it, never widen the
    frame yourself. After the approval run the proposal's `commands` in order: reuse the worktree when it exists,
@@ -158,6 +159,11 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
    `fgos supervisor widen <dir> --phase 1 --path <p> --withdraw`.
 2. One unit in one phase worktree, inside its case (Per wave, step 2), one `code-reviewer` review, at most one fix unit
    for blocking findings.
+   The case frame is approved at admission (owner answer q-wwwuhluzns): propose the slice and open ONE case with
+   `--frame dispatches=12,mutatingDispatches=3` plus the proposal's `seatLaunchesPerDispatch` and `rigorFloor`, the
+   numbers the phase file states. Never ask the owner for the frame or for `validateApprove`. `workflow start` refuses
+   `frame-over-fast-lane` above that frame or without both counts. A spent frame is `fast-lane-escalated` (below), never
+   a second case.
    A `plan-validated` refusal `receipt-evidence-missing` names `evidenceGaps`: fix only those lines (the form is in
    `domains/coding/task-specs/validate-plan.md`) and rerun once; it is a shape refusal, never a finding about the plan.
 3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
@@ -186,6 +192,8 @@ and keep the worktree. The row then goes the full path; nothing is lost.
 
 | Code | Do |
 |---|---|
+| `frame-over-fast-lane` | open the case with the frame the phase file states, each count named once (Fast lane) |
+| `lane-change-refused` | a land never adds, drops or changes a plan's `lane`: restore the line |
 | `lead-run-outside-case` | the run writes and names no case: open the phase's case (Per wave, step 2) and run it again with `--case <caseId> --activity <a>` |
 | `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `land-outside-footprint` | the branch changed a path outside the footprint: fix the branch; if the path is needed to meet the plan's acceptance, widen it with `fgos supervisor widen` as above, never the owner |

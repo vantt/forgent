@@ -398,6 +398,9 @@ pub fn with_launch_facts(
 pub struct WorkerArtifacts {
     pub agent_claim: Option<Value>,
     pub claim_invalid: bool,
+    /// Why an invalid claim was rejected: the first rule it broke, bounded. The text echoes the worker's own file,
+    /// so it is data to read, never to run.
+    pub claim_error: Option<String>,
     pub claim_sha256: Option<String>,
     /// Each control character the claim parse escaped (`{path, line, column, code}`); the stored claim is unchanged.
     pub claim_repairs: Vec<Value>,
@@ -405,6 +408,16 @@ pub struct WorkerArtifacts {
     pub settle_reports: Vec<Value>,
     pub worker_artifact_paths: Vec<String>,
 }
+
+/// One line of at most [`CLAIM_ERROR_MAX`] characters.
+fn bounded_claim_error(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(CLAIM_ERROR_MAX)
+        .collect()
+}
+
+const CLAIM_ERROR_MAX: usize = 300;
 
 /// Reads the agent's result claim and report from the run directory; a claim that fails validation is recorded as
 /// invalid. `given_result_path`: `None` lets settlement look for the claim; `Some(None)` is a receipt that names none.
@@ -428,27 +441,31 @@ pub fn read_worker_artifacts(
 
     let mut agent_claim = None;
     let mut claim_invalid = false;
+    let mut claim_error = None;
     let mut claim_sha256 = None;
     let mut claim_repairs: Vec<Value> = Vec::new();
     if result_exists {
         let path = result_path.as_ref().expect("checked above");
         let parsed = read_agent_file(path, MAX_AGENT_FILE_BYTES)
-            .ok()
+            .map_err(|_| {
+                format!("it could not be read, or is over {MAX_AGENT_FILE_BYTES} bytes")
+            })
             .and_then(|bytes| {
                 if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
-                    return Some((value, bytes));
+                    return Ok((value, bytes));
                 }
-                let (fixed, repairs) =
-                    crate::run_result::claim::repair_claim_control_chars(&bytes)?;
-                let value: Value = serde_json::from_slice(&fixed).ok()?;
+                let not_json = || "it is not valid JSON".to_string();
+                let (fixed, repairs) = crate::run_result::claim::repair_claim_control_chars(&bytes)
+                    .ok_or_else(not_json)?;
+                let value: Value = serde_json::from_slice(&fixed).map_err(|_| not_json())?;
                 claim_repairs = repairs
                     .iter()
                     .map(|r| json!({"path": relative(root, path), "line": r.line, "column": r.column, "code": r.code}))
                     .collect();
-                Some((value, bytes))
+                Ok((value, bytes))
             });
         match parsed {
-            Some((value, bytes)) => {
+            Ok((value, bytes)) => {
                 let validation =
                     validate_agent_result_claim_contract(&value, &claim_context_of(assignment));
                 if validation.valid {
@@ -456,9 +473,15 @@ pub fn read_worker_artifacts(
                     agent_claim = Some(bound_frictions(value));
                 } else {
                     claim_invalid = true;
+                    claim_error = Some(bounded_claim_error(
+                        validation.reason.as_deref().unwrap_or_default(),
+                    ));
                 }
             }
-            None => claim_invalid = true,
+            Err(why) => {
+                claim_invalid = true;
+                claim_error = Some(bounded_claim_error(&why));
+            }
         }
     }
 
@@ -492,6 +515,7 @@ pub fn read_worker_artifacts(
     WorkerArtifacts {
         agent_claim,
         claim_invalid,
+        claim_error,
         claim_sha256,
         claim_repairs,
         worker_artifacts,

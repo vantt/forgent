@@ -8,7 +8,7 @@
 //! A slice that names a directory or a glob must have been classified with the files below it (a scope still left in
 //! `unresolvedScopes` is refused): the rigor of a slice is only as honest as the paths it was judged on.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -26,6 +26,9 @@ const STORE_ROOT: &str = ".fgos";
 
 /// How far the search for tests may grow before the slice is called too wide to size honestly.
 pub const TEST_SCAN_TERMS: usize = 40;
+/// The most tests a slice's write scope takes from the scan. Past it the scan is wide: its expansion is a count and
+/// its trees, and those tests are run, not written.
+pub const TEST_ADD_MAX: usize = 30;
 
 const CODE_EXTENSIONS: [&str; 6] = ["mjs", "cjs", "js", "ts", "tsx", "rs"];
 const TEXT_EXTENSIONS: [&str; 12] = [
@@ -442,7 +445,9 @@ pub fn validate_proposal(
                 None => add.push(test.clone()),
             }
         }
-        if !add.is_empty() || !elsewhere.is_empty() {
+        if add.len() > TEST_ADD_MAX {
+            expansions.push(json!({ "slice": id, "wide": true, "count": add.len(), "trees": trees_of(repo, &add), "terms": terms }));
+        } else if !add.is_empty() || !elsewhere.is_empty() {
             expansions.push(
                 json!({ "slice": id, "add": add, "coveredElsewhere": elsewhere, "terms": terms }),
             );
@@ -500,6 +505,33 @@ pub fn validate_proposal(
     Ok(
         json!({ "ok": refusals.is_empty(), "refusals": refusals, "expansions": expansions, "ownerFirst": owner_first }),
     )
+}
+
+/// How many of `tests` each tree holds, sorted by path. A test's tree is the nearest directory above it that holds a
+/// crate or package manifest, the repository root apart; else its first two path segments, directories only.
+fn trees_of(repo: &dyn RepoReads, tests: &[String]) -> Vec<Value> {
+    let mut trees: BTreeMap<String, usize> = BTreeMap::new();
+    for test in tests {
+        let mut dirs = segments_of(test);
+        dirs.pop();
+        let owner = (1..=dirs.len())
+            .rev()
+            .map(|n| dirs[..n].join("/"))
+            .find(|d| {
+                ["Cargo.toml", "package.json"]
+                    .iter()
+                    .any(|manifest| repo.stat(&format!("{d}/{manifest}")).is_some())
+            });
+        let tree = owner.unwrap_or_else(|| match dirs.len() {
+            0 => ".".to_string(),
+            n => dirs[..n.min(2)].join("/"),
+        });
+        *trees.entry(tree).or_default() += 1;
+    }
+    trees
+        .into_iter()
+        .map(|(path, count)| json!({ "path": path, "count": count }))
+        .collect()
 }
 
 /// The real reads over a checkout at `root`. Tests live under `test/`, under each crate's `tests/` and next to the
