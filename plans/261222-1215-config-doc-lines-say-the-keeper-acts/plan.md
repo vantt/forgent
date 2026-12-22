@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The config doc lines of cleanup.ttlDays, watcher.actions and watcher.defaultAction say the keeper acts, landed without a release loop"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-ec3huxnfpq

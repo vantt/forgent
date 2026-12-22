@@ -4,6 +4,7 @@ title: Finish the value classification pass for tier and effort/risk and sample 
 status: proposed
 area: work-item
 workType: task
+ceiling: execute
 created: 2026-12-21
 createdBy: agent:claude-wzg5@fg-server
 ---
