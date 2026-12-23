@@ -1,6 +1,6 @@
 # task-spec: answer-question
 
-domain: coding | role: advisor | reason: advise | authority: product-decisions | requires-skill: fgos-coding-exploring
+domain: coding | role: advisor | reason: advise | authority: product-decisions | requires-skill: fgos-coding-shaping
 
 ## Input
 - A question that has already passed the material/grounded/answerable
@@ -13,8 +13,8 @@ domain: coding | role: advisor | reason: advise | authority: product-decisions |
   decision when it locks something durable.
 
 ## Gates
-- None owned here. The skill gates (`contextApprove`,
-  `validateApprove`) are not answered through this task: their question
+- None owned here. The `validateApprove` skill gate
+  is not answered through this task: its question
   belongs to the human gate door (`fgos gate ask`) and only a human
   channel answers it.
 

@@ -15,7 +15,7 @@ description: >-
 Turns the decisions locked in `docs/history/<feature>/CONTEXT.md` into
 `docs/history/<feature>/plan.md` — the mode, the approach, and the shape a
 stranger could pick up cold. This skill runs during the early part of a
-claimed item's `planning` stage, after `fgos-coding-exploring`'s decisions
+claimed item's `planning` stage, after the discussion's decisions
 are locked and before `fgos-coding-validating`'s reality check. "Shaping"
 and "proving" are a judgment split inside the one `planning` stage, never
 two separate stage values.
@@ -64,11 +64,9 @@ asked, or on the `FINISHED` line of `fgos session finish`.
   item's branch before handing to validating: an uncommitted `plan.md` is
   invisible to whichever session works the item next.
 - **Multi-role team harness: this skill has no `advise` interaction of
-  its own.** Step 6's hand-back to `fgos-coding-exploring` is a skill
-  DISPATCH, not a park — that skill's own already-wired Socratic step
-  decides, for real, whether the gap needs an async owner question
-  (`fgos questions ask`, rare) or resolves live. The one real interaction
-  this skill can fire directly is the rare `consult` escape hatch (Step 2).
+  its own.** A gap in the locked decisions is closed by the discussion's own repair
+  (Step 6). The one other interaction this skill can fire directly is the rare
+  `consult` escape hatch (Step 2).
 
 ## Flow
 
@@ -132,7 +130,8 @@ reads them from `plan.md`. Full mechanics: `references/verify-sync-and-gap.md`.
 If CONTEXT.md turns out silent on something this plan actually needs,
 apply the material/grounded/answerable filter: not material → pin as a
 labeled assumption; material → record the gap in CONTEXT.md first,
-then hand back to `fgos-coding-exploring` directly, in this same session,
+then close it by the repair in `fgos-shaping`
+([A gap found while planning](../fgos-shaping/SKILL.md#a-gap-found-while-planning)), in this same session,
 with the item staying in `planning` throughout (the stage is derived,
 never set). Full mechanics: `references/verify-sync-and-gap.md`.
 
@@ -265,19 +264,15 @@ proves the plan against reality itself, and it never approves it.
 - running `fgos-coding-validating`'s reality check here
 - classifying the item's domain — not this skill's job
 - guessing a product assumption for a material CONTEXT.md gap instead of
-  handing back to `fgos-coding-exploring`, or asking a question that
+  taking it to the discussion's gap repair, or asking a question that
   fails the material/grounded/answerable filter instead of pinning it as
   an assumption
-- asking the owner from this skill on a material gap — that hand-back is
-  a dispatch to `fgos-coding-exploring`, not a park; only that skill's own
-  re-entry decides whether a real owner question is asked
 - consulting a researcher for a real, resolvable unknown without writing
   its finding into `plan.md` (or the feature's `RESEARCH.md`)
-- handing back to `fgos-coding-exploring` without first recording the gap
-  in CONTEXT.md — the hand-back is invisible to any later session
-  otherwise
-- trying to move the item back to `exploring` for a mid-planning gap —
-  the stage is derived; hand back via direct invocation instead
+- asking about a material gap before recording it — the gap is invisible
+  to any later session otherwise
+- trying to move the item back to `shape` for a mid-planning gap —
+  the stage is derived
 - opening a backlog row with `fgos session write`, or editing `plans/backlog.md`
   by hand, instead of `fgos backlog add --input -`
 - setting a plan `ready` before the owner chose `Approve`, or reading your own plan as its reality check
@@ -305,8 +300,7 @@ Friction met while planning (a workaround, conflicting rules, a missing tool, a 
 
 ## Workflow Position
 
-**Typically follows:** `fgos-coding-exploring` (verdict `clear`), or
+**Typically follows:** a settled discussion, a `clear` discovery verdict, or
 `fgos-coding-validating` handing back for a shaping gap
 **Typically precedes:** `fgos-coding-validating`
-**Related:** `fgos-coding-exploring` (the mid-planning gap hand-back
-target)
+**Related:** `fgos-shaping` (the repair for a gap found while planning)

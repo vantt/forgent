@@ -32,14 +32,12 @@ unclear, not when a detail is merely unspecified.
 - **Closed world at Init.** Judge from the text just submitted only — no
   repo search, no web lookup, no prior Q&A. Narrower than
   `fgos-researching` (which scouts the repo and external sources) and
-  `fgos-coding-exploring` (which reads an existing item's history).
+  `fgos-shaping` (which scouts before asking).
 - **Silent by default, never "arrive and ask" (D13 — chỉ hỏi khi không
   hiểu).** This item's own verify checks for the literal ASCII phrase
   `chi hoi khi khong hieu` (kept on one line, unwrapped, so a line-based
   search matches it). A clear intent means: proceed with no question, no
-  park, no ceremony. This is the opposite default from
-  `fgos-coding-exploring`'s first step, which always produces candidate
-  questions about an item whose intent is already settled.
+  park, no ceremony.
 - **Ask only on a genuine gap.** "What does the person want built" unclear →
   ask. "Which library to use for it" unclear → not this skill's concern;
   that is `fgos-coding-planning`'s or `fgos-researching`'s job. On an unclear

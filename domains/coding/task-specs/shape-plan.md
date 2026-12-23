@@ -15,8 +15,8 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
   item needs a split — child specs as a fenced JSON array (`title`,
   `verify`, `action` citing a real D-ID, `footprint`); for one honest
   piece, its verify, action and footprint in one place.
-- The doc MUST end with a literal `## Outstanding questions` heading, same
-  contract as `lock-decisions`' own CONTEXT.md.
+- The doc MUST end with a literal `## Outstanding questions` heading, body
+  `None` when nothing is outstanding.
 
 ## Gates
 - None owned here — `validate-plan` (below) owns the single gate in this
@@ -35,8 +35,6 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
 | No trigger matches | — write the plan, hand off to validate-plan — | | | |
 
 **No direct `advise` call from this task.** A material `CONTEXT.md` gap
-hands back to `lock-decisions` (a skill dispatch, not a park) — THAT
-task's own `advise` row is what fires, only if its own Socratic re-entry
-genuinely needs to park on an owner question (`fgos questions ask`). Firing `advise` here, before
-knowing that, would be wrong on every gap that resolves live (tsk-2t9c
-D14 correction — found wiring this skill for real).
+goes back to the discussion: the repair of `fgos-shaping` decides whether
+the owner is asked (`fgos questions ask`). Firing `advise` here, before
+knowing that, would be wrong on every gap that needs no owner.

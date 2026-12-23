@@ -559,7 +559,7 @@ hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 | `coding/discover` | `item:init` @ discover | case `coding:discover`, 3 vòng | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
 | `coding/investigate` | `item:init` @ discover, chỉ loại `bug` | case `coding:investigate` | `discussion:settled` hoặc `discussion:open`, mang nguyên nhân và bằng chứng; item `discoveredFrom` |
 | `coding/review` | `change:ready` @ execute, mở tay, không có dòng route | case `coding:review` | `review:recorded` (cùng task-spec `review-item` với `coding/deliver`) |
-| `coding/shape` | `discussion:open` @ exploring | role `shaper`, 1 vòng | `discussion:settled` |
+| `coding/shape` | `discussion:open` @ shape | role `shaper`, 1 vòng | `discussion:settled` |
 | `coding/plan` | `discussion:settled` @ plan | role `planner`, 1 vòng | `plan:ready` |
 | `coding/deliver` | `plan:ready` @ execute | role `lead` | `plan:done` (conductor guide: milestones tới `merged`, các `must` cũ của feature) |
 | `coding/retro` | `plan:done` @ retrospective | case `coding:retro` | `learning:recorded` |

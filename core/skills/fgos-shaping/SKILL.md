@@ -47,8 +47,11 @@ below is shared and lives only here.
 - Never force convergence with a structured-choice tool. Ask in open
   conversational prose; forcing an answer into pre-made options only surfaces
   what the session already imagined.
-- Scout before asking, every round a genuinely new question comes up; cite what
-  was found. A question with no scout evidence behind it is not ready to ask.
+- Scout before asking, every round a genuinely new question comes up, and pass each question through three filters:
+  **material** (the answer changes scope, behavior, data shape or acceptance criteria), **grounded** (it cites what the
+  scout found or a concrete uncertainty) and **answerable** (the person can pick, approve a default or point at a
+  reference; an open answer counts). A question that fails one is not asked: pin it as a labeled assumption, or leave it
+  to the planner when only the builder cares.
 - Present analysis in visible text before asking a decision question.
 - One `DISCUSSION.md` per feature, never one file per task. Per-task scoping
   uses in-file anchors (`#task-<slug>`).
@@ -123,7 +126,9 @@ S04.
 1. **Locate or create.** Read the domain doctrine, then locate or create
    `DISCUSSION.md` (all seven headers present, even if empty) and
    the owner question store. If `DISCUSSION.md` exists, read §1 first and `fgos questions` for its open ids.
-2. **Scout, then discuss.** Scout product source, docs and related work and
+2. **Name the source row** of a new discussion before its first round: use the row you are bound to, else open one with
+   `fgos backlog add --input -`, then `fgos backlog link <id> --source discussion:<ds-id>`.
+3. **Scout, then discuss.** Scout product source, docs and related work and
    cite it. Hold the conversation as open prose: propose framings, name
    trade-offs, disagree when the evidence warrants it, let the person revise.
    Update §1/§3/§5 after every exchange that changes them.
@@ -134,12 +139,12 @@ S04.
    needs the owner's answered question) and run it once the shape
    is settled. Where the project has no model, `locate` answers
    `authority: inactive`: note `authority: inactive` in the discussion and go on.
-3. **Mint a D-ID only once a point is stable** (held across more than one
+4. **Mint a D-ID only once a point is stable** (held across more than one
    round). A point still in flux stays in §3/§5.
-4. **Regenerate §6** after a shape-changing decision.
-5. **Fill §7** once the shape is concrete. A single-piece design gets a single
+5. **Regenerate §6** after a shape-changing decision.
+6. **Fill §7** once the shape is concrete. A single-piece design gets a single
    entry; never force a split.
-6. **Save** at the end of every round; **land** the branch at the exit, and again only after a revision (see the rules).
+7. **Save** at the end of every round; **land** the branch at the exit, and again only after a revision (see the rules).
 
 ## Distill mode
 
@@ -163,6 +168,8 @@ status, never the record. This skill invokes no planning or implementation skill
   non-goals, acceptance criteria; the open points that block only some parts (with the `q-` id of each question still
   open: `session finish` lets only the listed ones stay); and the source ids. A separate planner run
   takes it, per `core/skills/_shared/plan-contract.md`. In this order:
+  Before landing, apply [`value-facts.md`](../_shared/value-facts.md) to the source row and write a changed effort or
+  risk; refresh the footprint through `fgos-researching` only when a decision changed what is touched.
   1. Save and land. Set `settled` only after the branch has landed and `DISCUSSION.md` is on `main`: never wake a
      planner on a discussion that is not there yet.
   2. Ask the owner and end the turn: `fgos questions ask --input <file|-> --ref "discussion:<topic>#Q<n>"` (the topic
@@ -184,7 +191,16 @@ deal with each and call again. Any other answer (the active release does not kno
 call filed, raise `coordination-help` and stop.
 
 A domain overlay may add its own exits (for coding, a native-first hand-off
-into exploring and planning for an existing work item).
+into planning for an existing work item).
+
+## A gap found while planning
+
+A settled discussion can turn out silent on something the plan needs. Put the gap through the three filters. Not
+material: the planner pins it as a labeled assumption in the plan. Material: the planner records it in §3 of that
+discussion with what was already tried, asks the owner (`--ref plan:<dir>`, so the answer reaches the planner), appends
+the answer to §4 as a new D-ID and lands the discussion with its plan. The status stays `settled`: a gap is closed and
+nothing decided is reopened. Only the gap is handled, never a fresh round of questions. A gap that changes the outcome or
+a criterion also goes into the plan's approval question.
 
 ## Red flags
 

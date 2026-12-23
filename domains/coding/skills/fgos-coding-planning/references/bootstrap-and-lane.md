@@ -11,7 +11,7 @@ prior-learnings doc exists for this product area, read it too; a
 precedent already solved beats research.
 
 When no feature directory exists yet — most commonly an item whose
-discovery verdict was `clear`, which skips `exploring` and therefore
+discovery verdict was `clear`, which skips `shape` and therefore
 never gets a `CONTEXT.md` — create `docs/history/<item-id>/` and write
 `plan.md` (and any `RESEARCH.md` from a `fgos-researching` call) there.
 The item id as `<feature>` is what lets the next session find `plan.md`
@@ -34,7 +34,7 @@ value `stage` takes.
 
 ## Direct-entry fallback
 
-`fgos-coding-exploring` and `fgos-coding-validating` can both hand off
+`fgos-coding-shaping` and `fgos-coding-validating` can both hand off
 straight into this skill without going through `fgos-routing` first,
 which means a lane is not guaranteed to already be sitting in this
 session's context. Check, in order:

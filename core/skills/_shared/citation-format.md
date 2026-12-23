@@ -72,8 +72,7 @@ reader couldn't already see) or, when the id was standing in for content
 not otherwise present:
 
 ```
-Never write CONTEXT.md/plan.md itself -- that stays fgos-coding-exploring's
-and fgos-coding-planning's job.
+Never write plan.md itself -- that stays fgos-coding-planning's job.
 ```
 
 A heading drops the id the same way:

@@ -4,7 +4,7 @@ user-invocable: false
 description: >-
   Use at the start of every fgOS work session in this repo: orient on open
   work, claim its plan or discussion, then route to
-  fgos-coding-discovering, fgos-coding-exploring, fgos-coding-planning, or
+  fgos-coding-discovering, fgos-coding-shaping, fgos-coding-planning, or
   fgos-coding-validating based on the claimed item's current
   stage. Examples: "what should I work on next", "I just claimed an item,
   what do I do now", "this item is stuck waiting on a person".
@@ -13,7 +13,7 @@ description: >-
 # fgos-routing
 
 Entry point for a session working an fgOS item through the core loop
-(`discovery` → `exploring` → `planning` → `executing`, with `exploring`
+(`discovery` → `shape` → `planning` → `executing`, with `shape`
 skipped outright when `discovery`'s own verdict comes back clear). This
 skill never does the work
 itself — it locates where an item stands right now and names the one
@@ -85,7 +85,7 @@ fgos backlog claim discussion:<ds-id> --holder <your role>
 An existing claim refuses `held-other-machine:<host>` or
 `held-claimed:<role>`; read the holder with `fgos backlog show plan:<dir>`.
 Give a claim up with `--release --reason "<why>"`. An item at stage
-`discovery`, `exploring` or `planning` has no plan yet: work it under the
+`discovery`, `shape` or `planning` has no plan yet: work it under the
 discussion or plan that names it as its source, or open one.
 
 When the work behind the item is done and verified by the pre-land
@@ -116,7 +116,7 @@ Every item carries a stage, derived by the door from its facts and never
 written by a skill, and a `domain` (an item with none folds to `coding`).
 Read both with `fgos backlog show <id>`, then resolve the skill to load from
 the step's `skill` field in the domain's workflow,
-`domains/<domain>/workflows/<workflow>.yaml` in the fgOS payload — never a
+read with `fgos workflow show <id>` — never a
 name hardcoded here.
 
 The table below shows what that field names for the `coding` domain today —
@@ -125,8 +125,8 @@ table:
 
 | step | what's true right now | load (coding domain today) |
 |---|---|---|
-| `discovery` | intent is understood (checked at Init, before the item exists — `fgos-clarifying`); what's left is the machine-alone pass that decides whether anything ambiguous remains — clear skips `exploring` and lands on `planning` directly, unclear falls to `exploring` | `fgos-coding-discovering` (`fgos-researching` is the helper it calls per unresolved question, never the stage's own skill) |
-| `exploring` | the request is still fuzzy — gray areas, missing acceptance criteria, an ambiguous ask | `fgos-coding-exploring` |
+| `discovery` | intent is understood (checked at Init, before the item exists — `fgos-clarifying`); what's left is the machine-alone pass that decides whether anything ambiguous remains — clear skips `shape` and lands on `planning` directly, unclear falls to `shape` | `fgos-coding-discovering` (`fgos-researching` is the helper it calls per unresolved question, never the stage's own skill) |
+| `shape` | the request is still fuzzy — gray areas, missing acceptance criteria, an ambiguous ask | `fgos-coding-shaping` |
 | `planning` — shaping | scope is settled; the work now needs shaping and, where it doesn't fit in one pass, splitting into child items | `fgos-coding-planning` (the workflow's `skill` for `planning`) |
 | `planning` — proving | shape and children (if any) exist; what's left is proving the plan against reality before the item is allowed to move to `executing` | `fgos-coding-validating` — this branch is this skill's own session-side judgment layered on top of the workflow's single `planning` skill, never a second workflow entry |
 | `executing` | the item has already cleared discovery and shaping (or never needed either), and is ready for direct implementation | `fgos-coding-implement` (implement, verify, land) |
@@ -145,7 +145,7 @@ itself takes. This skill's whole job is exactly that judgment: read the
 step, resolve the domain's workflow `skill` for it, and layer the
 shaping/proving split on top of it (and whether the item is parked per the
 gate contract below) to decide which of `fgos-coding-discovering` /
-`fgos-coding-exploring` / `fgos-coding-planning` / `fgos-coding-validating`
+`fgos-coding-shaping` / `fgos-coding-planning` / `fgos-coding-validating`
 answers where the item stands. It is the only skill that makes this
 particular call — the stage-skills themselves never re-derive it, and this
 skill never does their work in their place.
@@ -197,7 +197,7 @@ person when it is sitting in `awaiting-human`; anything else claiming to
 be "waiting on someone" is a state that is lying about what's actually
 happening.
 
-A human gate (accepting CONTEXT.md, writing a plan, merging to trunk, a
+A human gate (writing a plan, merging to trunk, a
 Workflow gate step) is not this round trip: the human gate door
 (`fgos gate`) decides, asks through the owner-question store, and the
 guarded verb itself refuses without a grant, by name (`consent-missing`
@@ -218,7 +218,7 @@ chat grants nothing.
 3. Read the item's stage and `domain` (`fgos backlog show <id>`). Read
    `domains/<domain>/AGENTS.md` from the fgOS payload (not the project) once
    domain resolves, then load `fgos-coding-discovering`,
-   `fgos-coding-exploring`, `fgos-coding-planning`, or
+   `fgos-coding-shaping`, `fgos-coding-planning`, or
    `fgos-coding-validating` per the table above — or proceed directly if
    it's already at `executing`.
 4. Hit a decision only a person can make? `fgos questions ask`, then park

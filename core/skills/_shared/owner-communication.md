@@ -83,8 +83,8 @@ heading or a label followed by ":" (`**Cause:** ...`).
 4. **Khuyến nghị** (Recommendation) — which option and why; it comes first in the display.
 5. **Phạm vi của câu trả lời** (Scope of the answer) — what a yes authorizes, and what it does not.
 
-**Discovery exception.** Open discovery questions (item workflow step `discovery` or `exploring`, Socratic questions
-in `fgos-coding-exploring`/`-shaping`) need only parts 1, 2 and 5: their options are not known yet, and inventing
+**Discovery exception.** Open discovery questions (item workflow step `discovery` or `shape`, Socratic questions
+in `fgos-shaping`) need only parts 1, 2 and 5: their options are not known yet, and inventing
 them defeats the question.
 
 A session's own questions to the owner are asked only with `fgos questions ask` (a gate the human gate door holds

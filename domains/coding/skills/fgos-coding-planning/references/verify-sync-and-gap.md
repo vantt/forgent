@@ -67,42 +67,7 @@ root is checked against a placeholder.
 
 ## Mid-planning CONTEXT.md gap
 
-If, at any step, CONTEXT.md's locked decisions turn out to be silent on
-something this plan actually needs, apply the same material/grounded/
-answerable filter `fgos-coding-exploring` already uses to its own
-candidate questions:
-
-- **Not material** — the answer would not change scope, behavior, data
-  shape, or acceptance criteria; a genuine implementation-only detail
-  CONTEXT.md correctly left unaddressed. Pin it as a labeled assumption
-  in `plan.md`'s own Assumptions instead of asking anyone —
-  `fgos-coding-validating`'s reality gate already checks every assumption
-  the plan depends on is either proven or flagged as unproven, so this
-  needs no new container.
-- **Material** — the answer would change scope, behavior, data shape, or
-  acceptance criteria. **Record the gap first, then hand back** — a
-  hand-back that writes nothing loses the gap when the session dies
-  mid-hand-back: the next session reads a CONTEXT.md that is silent by
-  definition and has no trace that anyone ever noticed. Add one line to
-  CONTEXT.md's `## Outstanding questions` and commit it:
-
-  ```markdown
-  - planning->exploring hand-back: <the gap, in one line>. Material per
-    fgos-coding-planning step 6; tier-A actions already tried: <what was
-    run/read and why it did not close the gap>.
-  ```
-
-  Name what tier A already tried and why it failed to close the gap —
-  that is what stops the re-entry from re-running a scan this session
-  already ran, and what a later session reads to pick up cold.
-
-  Then hand back to `fgos-coding-exploring` directly, in this same
-  session: invoke its flow (Socratic lock, the same three-test filter,
-  appending a new decision id to CONTEXT.md) while the item stays in
-  `planning` the entire time — the stage is derived, never set, so never
-  attempt to move the item back.
-  This is the same no-stage-move shape `fgos-coding-validating` already
-  uses when it hands an item back to this skill directly (both stay in
-  `planning`). Never reopen or reinterpret a decision CONTEXT.md already
-  locked — this path exists only for a gap it never addressed, not a
-  second chance to override one it did.
+If, at any step, the locked decisions turn out to be silent on something this plan actually needs, follow
+[A gap found while planning](../../fgos-shaping/SKILL.md#a-gap-found-while-planning) of `fgos-shaping`, staying in
+`planning` the whole time (the stage is derived, never set). A gap that is not material is pinned in `plan.md`'s own
+Assumptions, where `fgos-coding-validating`'s reality gate already checks every assumption the plan depends on.

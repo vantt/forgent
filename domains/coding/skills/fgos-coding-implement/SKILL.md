@@ -17,7 +17,7 @@ implementation step between shaping and synthesis. This skill turns a
 claimed item into real changes, proves them with the item's own `verify`
 command, and hands the item back through `fgos land`. It never designs
 or re-shapes the work; that already happened at
-`discovery`/`exploring`/`planning`.
+`discovery`/`shape`/`planning`.
 
 ## Driver vs. worker
 
@@ -60,7 +60,7 @@ on how you got here:
 - Match existing patterns in the touched files and the decisions already
   locked in `docs/history/<feature>/CONTEXT.md` (cite the decision id;
   never reopen or reinterpret a locked decision here — that is
-  `fgos-coding-exploring`'s and `fgos-coding-planning`'s job, not this
+  the discussion's and `fgos-coding-planning`'s job, not this
   skill's).
 - Reuse before you add; retire what you replace: Rule: design-principles, in AGENTS.md; set in .fgos/instructions/effective/rules.json (principles 1-2).
   Here, find the owner first with `fgos coding authority locate "<one sentence saying what it does>"` and read the row it

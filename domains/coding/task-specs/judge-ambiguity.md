@@ -28,7 +28,7 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 - **Dispatcher's duty:** check the line and write it to the row before doing
   anything else with the verdict. When the subject is a plan and not a row,
   nothing is written.
-- On `unclear`: the missing point and its evidence, so `exploring` starts
+- On `unclear`: the missing point and its evidence, so shaping starts
   from it. `unclear` means every open point was looked into and what could
   be found is not enough to conclude.
 - Research that did not finish is returned as unfinished, with what is left
@@ -37,7 +37,7 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,
-  and it is machine-alone (no `contextApprove`/`validateApprove` gate
+  and it is machine-alone (no `validateApprove` gate
   fires here).
 
 ## Verify-template
@@ -56,6 +56,6 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 **No `advise` at this stage, by the skill's own hard rule.** Discovery is
 machine-alone (D6) — it never asks a human directly. A gap needing a
 product decision is precisely what an `unclear` verdict routes to
-`exploring` for; `advise` belongs to `lock-decisions.md`'s own table, not
+`shape` for; `advise` belongs to `shape-discussion.md`'s own table, not
 here. (Corrected from an earlier draft that wrongly carried an `advise`
 row — found wiring `fgos-coding-discovering` for real, tsk-2t9c D14.)

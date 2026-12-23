@@ -23,7 +23,7 @@
             "mode": "sync"
           }
         ],
-        "exploring": [
+        "shape": [
           {
             "from": "implementer",
             "to": "advisor",
@@ -882,8 +882,8 @@
       "milestones": [
         {
           "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "discovery verdict clear or the exploring gate answer",
+          "subject": "the settled discussion",
+          "evidence": "the discussion settled",
           "acceptedBy": "reviewer or owner"
         },
         {
@@ -1155,7 +1155,7 @@
       "input": {
         "artifact": "discussion",
         "status": "open",
-        "stage": "exploring"
+        "stage": "shape"
       },
       "output": [
         {
@@ -1170,18 +1170,18 @@
       },
       "steps": [
         {
-          "id": "exploring",
-          "title": "Exploring",
-          "phase": "exploring",
-          "skill": "fgos-coding-exploring",
+          "id": "shape",
+          "title": "Shape",
+          "phase": "shape",
+          "skill": "fgos-coding-shaping",
           "operations": [
             {
-              "id": "lock-decisions",
+              "id": "shape-discussion",
               "primary": true,
-              "taskSpec": "lock-decisions",
+              "taskSpec": "shape-discussion",
               "role": "implementer",
               "skills": [
-                "fgos-coding-exploring"
+                "fgos-coding-shaping"
               ]
             },
             {
@@ -1191,7 +1191,7 @@
               "reason": "advise",
               "dispatch": "human-only",
               "skills": [
-                "fgos-coding-exploring"
+                "fgos-coding-shaping"
               ]
             },
             {
@@ -1217,15 +1217,15 @@
         },
         {
           "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "the exploring gate answer",
+          "subject": "the settled discussion",
+          "evidence": "the discussion settled on the owner's Approve at stage approve-end-state",
           "acceptedBy": "owner"
         }
       ],
       "activities": [
         {
-          "id": "lock-decisions",
-          "operation": "exploring/lock-decisions",
+          "id": "shape-discussion",
+          "operation": "shape/shape-discussion",
           "entry": [
             "request-received"
           ],
@@ -1239,7 +1239,7 @@
         },
         {
           "id": "answer-question",
-          "operation": "exploring/answer-question",
+          "operation": "shape/answer-question",
           "entry": [
             "request-received"
           ],
@@ -1248,7 +1248,7 @@
         },
         {
           "id": "resolve-question",
-          "operation": "exploring/resolve-question",
+          "operation": "shape/resolve-question",
           "entry": [
             "request-received"
           ],
@@ -1259,7 +1259,7 @@
       "decisions": [
         {
           "at": "request-received",
-          "should": "lock-decisions",
+          "should": "shape-discussion",
           "reason": "the owner settles what the machine pass could not",
           "mayInstead": [
             "resolve-question",

@@ -51,3 +51,6 @@ Any other difference is a regression. A golden regenerated for one of these thre
   `core/agents/{secretary,supervisor}.yaml` now name their verbs as a persona of
   `packages/session-host/contracts/head-permissions.v1.json` instead of a `GRANTS` row of the Node module the native
   head start replaced (plan 261124-1026-harden-next-round, phase 1f). Only that sentence differs.
+- 2026-12-23: the planner and placeholder agent files and the four planner openings (6 goldens), because
+  `core/agents/{planner,fgos-placeholder}.yaml` dropped the exploring skill: the planner no longer locks decisions and its
+  summary names the planning stage only. Only the description, the summary and the skill list differ.
