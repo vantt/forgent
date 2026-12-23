@@ -1,0 +1,32 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 7.",
+  "slices": [
+    {
+      "id": "integrate-and-regenerate",
+      "objective": "Phase 7: follow phase-07-integrate-and-close.md steps 1 to 3 on the combined tree. Criteria 1 to 6 of plan.md. Do not land.",
+      "writes": [
+        "packages/git/contracts/mutation-census.v1.json",
+        "AGENTS.md",
+        ".fgos/instructions/effective/rules.json",
+        ".agents/skills",
+        ".claude/skills",
+        "plugins/fgOS/skills",
+        "packages/agent-start-context/goldens",
+        "docs/platform/architecture-map.md",
+        "docs/platform/agent-confinement/spec.md",
+        "core/skills/_shared/catchup-self-recovery.md",
+        "core/skills/_shared/friction-capture.md",
+        "domains/coding/workflows/cleanup.yaml",
+        "domains/coding/registry.yaml",
+        "domains/coding/compiled.json",
+        "changelog.d",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/reports"
+      ],
+      "verify": "fgos coding verify --base main",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-07-integrate-and-close.md"
+      ]
+    }
+  ]
+}

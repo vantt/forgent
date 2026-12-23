@@ -48,10 +48,13 @@ export function cargoToolchainEnv(env = process.env, { platform = process.platfo
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Fingerprint every input of the staged addon and host (every Cargo workspace member) so a direct test never reuses stale bytes. */
-export function gitAddonSourceDigest(cwd = REPO_ROOT) {
+/**
+ * Fingerprint every input of the staged addon and host (every Cargo workspace member) so a direct test never reuses
+ * stale bytes. `lock: false` leaves out Cargo.lock, for a build that is allowed to write it.
+ */
+export function gitAddonSourceDigest(cwd = REPO_ROOT, { lock = true } = {}) {
   const hash = createHash('sha256');
-  const files = ['Cargo.toml', 'Cargo.lock'];
+  const files = ['Cargo.toml', ...(lock ? ['Cargo.lock'] : [])];
   const workspace = fs.readFileSync(path.join(cwd, 'Cargo.toml'), 'utf8').match(/^members\s*=\s*\[([^\]]*)\]/m)[1];
   const walk = (relative) => {
     for (const entry of fs.readdirSync(path.join(cwd, relative), { withFileTypes: true })) {
@@ -79,7 +82,7 @@ export function gitAddonRoot(cwd = REPO_ROOT) {
 export function gitAddonDirectory(cwd = REPO_ROOT, digest = keyOf(cwd)) {
   return path.join(gitAddonRoot(cwd), digest.slice(0, 16));
 }
-const keyOf = (cwd) => { try { return gitAddonSourceDigest(cwd); } catch { return 'unkeyed'; } };
+const keyOf = (cwd, options) => { try { return gitAddonSourceDigest(cwd, options); } catch { return 'unkeyed'; } };
 /** A superseded directory is kept this long after its last write, so a suite that started on it keeps reading it. */
 export const GIT_ADDON_KEEP_MS = 6 * 60 * 60 * 1000;
 function pruneUnusedAddonDirectories(cwd, keep, now = Date.now()) {
@@ -168,21 +171,31 @@ export function ensureGitAddon(env = process.env, cwd = REPO_ROOT, locked = true
     throw err;
   }
   const cargoEnv = { ...cargoToolchainEnv(env), ...env, CARGO_TARGET_DIR: dir, ...ortEnv };
+  // Taken before cargo starts: sources that change during the build must not name the bytes built from the old ones.
+  const sources = () => keyOf(cwd, { lock: locked });
+  const before = sources();
   cargoBuildAddon(cargoEnv, cwd, locked, captureStderr);
   // Never an inherited FGOS_HOST_BIN: a release host predates this checkout's sources.
   const sourceHost = ensureHostBin({ ...env, FGOS_HOST_BIN: '' }, cwd);
-  return { ...publishGitAddon(env, cwd, { addonFile: path.join(dir, 'debug', nativeAddonLibraryName()), hostFile: sourceHost }), cargoEnv };
+  // The digest is read before the comparison, so an edit after it cannot reach the name these bytes go by.
+  const digest = keyOf(cwd);
+  if (sources() !== before) {
+    const err = new Error(`git-addon-sources-changed: the sources of ${cwd} changed while they were built; nothing is published`);
+    err.code = 'GIT_ADDON_SOURCES_CHANGED';
+    throw err;
+  }
+  return { ...publishGitAddon(env, cwd, { addonFile: path.join(dir, 'debug', nativeAddonLibraryName()), hostFile: sourceHost, digest }), cargoEnv };
 }
 
 /**
  * The one door that stages built bytes for this checkout: publishes the addon at `addonFile`, the host at `hostFile`
- * and the domain packs built beside it as the digest directory of the current sources, points `env` at it through
+ * and the domain packs built beside it as the digest directory of the sources `digest` names (the current ones
+ * unless the caller read it around its own build), points `env` at it through
  * devHostEnv, and answers `{ addon, manifest, hostBin }`. A published digest directory is immutable: another stage of
  * the same sources (another target dir, ort env or cargo package set, which give other bytes, or a concurrent run)
  * reuses it and never writes bytes into it that a running suite has loaded or holds the manifest of.
  */
-export function publishGitAddon(env, cwd, { addonFile, hostFile }) {
-  const digest = keyOf(cwd);
+export function publishGitAddon(env, cwd, { addonFile, hostFile, digest = keyOf(cwd) }) {
   const addonDir = gitAddonDirectory(cwd, digest);
   const published = intactGitAddon(cwd, digest);
   if (published) {

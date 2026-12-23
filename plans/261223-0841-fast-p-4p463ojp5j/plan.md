@@ -2,11 +2,8 @@
 contract: plan-v1
 title: "Release check red: herdr_driver_fake descriptor test needs a descriptor limit above 2048"
 lane: fast
-status: running
+status: done
 blockedBy: []
-base: ec3df9b61f157c45c1d7fc13f82f9a24153aea51
-lead: head:lead-forgent-261223-0841-fast-p-3a55d
-host: fg-server2-jdp2bv
 source:
   - p-4p463ojp5j
 footprint:
@@ -41,7 +38,7 @@ Release run c-444205-1797549072614 (trunk daeeea08aa, 2026-12-18) failed checks:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-4p463ojp5j](phase-01-fast-lane.md) | - | `plans/261223-0841-fast-p-4p463ojp5j/**`, `packages/terminal-control/rust/tests/herdr_driver_fake.rs` | 1 | running |
+| 1 | [Execute fast-lane row p-4p463ojp5j](phase-01-fast-lane.md) | - | `plans/261223-0841-fast-p-4p463ojp5j/**`, `packages/terminal-control/rust/tests/herdr_driver_fake.rs` | 1 | done |
 
 ## Unattended run
 
