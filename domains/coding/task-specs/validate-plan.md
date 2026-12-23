@@ -3,7 +3,7 @@
 domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-validating
 
 ## Input
-- `plan.md`, already shaped and its own gate-free.
+- `plans/<dir>/plan.md` and its phase files, already written.
 - The real repo — every file/pattern/function the plan leans on gets read
   for real, never taken on faith.
 
@@ -35,34 +35,21 @@ domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-v
   PLANNING`.
 
 ## Gates
-- A `lane: fast` plan asks no `validateApprove`: its admission to the fast lane approved the frame, so the
-  validate-plan verdict is the whole evidence of `plan-validated`. Every other plan keeps the gate below.
-- `validateApprove` — the single gate in stage `planning`, decided by
-  the human gate door (`fgos gate check`) from facts: no written path in a
-  `riskPaths` class above low, a size the gate-bypass level covers, no
-  open items in `plan.md`, and this task's own cost verdict `REVERSIBLE`
-  record a policy grant; otherwise the door asks once (`fgos gate ask`),
-  presenting the stuck point, the attempt already made, and the specific
-  missing input, and a human channel answers it. No split child is opened
-  (`fgos backlog add` + `fgos backlog link --parent`) until `fgos gate
-  require` shows the grant.
+- None owned here. The plan becomes `ready` only on the owner's `Approve`; a `lane: fast` plan's admission to the fast
+  lane approved the frame.
 
 ## Verify-template
-- Every child spec's own `verify` (if the plan calls for a split) is
-  proven runnable (trigger T3 rejects the split otherwise) — never
-  designed fresh here.
+- Every phase's own `verify` is proven runnable, never designed fresh here.
 
 ## Collaboration
 
 | Trigger | Call | To | Reason | Bóng về mang |
 |---|---|---|---|---|
-| A precondition the reality gate needs cannot be resolved from context in hand (tier A's `fgos-researching` dispatch) | consult (sync) | researcher | consult | finding |
+| A precondition the reality gate needs cannot be resolved from context in hand | consult (sync) | researcher | consult | finding |
 | No trigger matches | — write verdict artifacts (`result-1.json` & `report-1.md`) to the claim path — | | | |
 
-**No `advise` call from this task, even when a trigger (T1/T2/T3) fires.**
-The Gate's own "ask a person" branch asks through the human gate door
-(`fgos gate ask`), never through `fgos questions ask`,
-and the door records the grant when a person answers through a human
-channel.
+**No `advise` call from this task.** A failed check returns the plan; it does not ask the owner.
 `role: reviewer` is the roleGraph reviewer role for this operation in stage `planning`, dispatched via Assignment.
-When dispatched as a reviewer Assignment, the reviewer MUST ONLY write verdict artifacts (`result-1.json` and `report-1.md`) at the claim path the prompt names and MUST NOT open children; its caller (the plan's lead or the Workflow run) acts on the verdict. Run in-session with no claim path, the skill opens the split children itself after the grant and returns the verdict to its caller.
+When dispatched as a reviewer Assignment, the reviewer MUST ONLY write verdict artifacts (`result-1.json` and
+`report-1.md`) at the claim path the prompt names; its caller (the plan's lead or the Workflow run) acts on the
+verdict.

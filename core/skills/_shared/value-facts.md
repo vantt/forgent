@@ -40,8 +40,7 @@ nothing.
 
 A session that can write the event store writes its facts itself.
 
-A dispatched discover cannot. It puts this one line, in exactly this form, in its report and in the `## Discovery`
-verdict of `CONTEXT.md`:
+A dispatched discover cannot. It puts this one line, in exactly this form, in its report:
 
 `value-facts: effort=<S|M|L> risk=<low|medium|high> level=<from text only|researched|from decisions locked> evidence=<one line>`
 

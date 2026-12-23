@@ -58,7 +58,7 @@ on how you got here:
 - Implement real behavior. No stubs, TODO-only placeholders, dead code,
   or pseudo-implementations offered as if they were done.
 - Match existing patterns in the touched files and the decisions already
-  locked in `docs/history/<feature>/CONTEXT.md` (cite the decision id;
+  locked in the discussion the plan names as its source (cite the decision id;
   never reopen or reinterpret a locked decision here — that is
   the discussion's and `fgos-coding-planning`'s job, not this
   skill's).
@@ -84,8 +84,7 @@ on how you got here:
   Assignment), `assist` (a `scoped-subtask` Assignment), `review` (a
   `review-item` Assignment, only on a green verify) and `advise` (an owner
   question). A helper is a dispatched subagent or `fgos run`; its finding
-  or work product is written into the item's artifact (CONTEXT.md,
-  plan.md) or the hand-back note. A red verify is fixed here
+  or work product is written into the plan's phase file or the hand-back note. A red verify is fixed here
   (`fix-verify-red`).
 
 ## Flow
@@ -94,8 +93,8 @@ A bold paragraph below answers a failure that recurred in the closing reports of
 `(F<n>)` names the finding in the evidence report of the plan of row `p-mi3rofswm7`.
 
 ### Step 1: Orient
-Read the item's facts (`fgos backlog show <id>`) and its feature docs when
-present. Full mechanics: `references/worker-contract-and-orient.md`.
+Read the item's facts (`fgos backlog show <id>`), the plan that carries the work, its phase file and the discussion
+it names as source. Full mechanics: `references/worker-contract-and-orient.md`.
 
 **Footprint first.** Before the first edit, list the files the change will write and compare them with the unit's
 footprint (or `--writes`). A file outside it is a widen request to the caller before the edit, never a note after it.

@@ -68,7 +68,7 @@ or `fgos run`, and what it brings back is written where the work lives.
 - **consult (sync)** — a named library/API/pattern surfaces that cannot
   be resolved from context already in hand. Get the finding
   (`fgos-researching`, or your own direct read) and write it, one line,
-  into the item's artifact (CONTEXT.md / plan.md) or the hand-back note.
+  into the plan's phase file or the hand-back note.
 - **assist (sync)** — an independent scoped subtask exists whose
   footprint does not touch the file(s) you are currently editing. Hand it
   to a subagent (the Agent tool, or `fgos run` with its own

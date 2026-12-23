@@ -50,8 +50,7 @@ unclear, not when a detail is merely unspecified.
   change (`rewrote title: "<old>" -> "<new>"` / `rewrote description: ...`)
   to the person. Never propose-and-wait; never rewrite text that was already
   clear.
-- **Classify `domain` — a real duty, not a stub (D5, D2 of this item's own
-  CONTEXT.md).** `domain` is always on the answer; it is `null` when unsure.
+- **Classify `domain` — a real duty, not a stub.** `domain` is always on the answer; it is `null` when unsure.
   Read the registered vocabulary mechanically — every `domains/` directory —
   today: `coding`, `council`, `marketing` — in the fgOS payload, never a
   hardcoded list of your own. Judge which one the text fits from its own

@@ -67,7 +67,7 @@ existing covered behavior, weak proof around the area, multi-domain.
 This is the same lane vocabulary (tiny/small/standard/high-risk/spike)
 `fgos-coding-planning`'s own `plan.md` has always recorded — only the deciding
 moved here; the recording still happens in `plan.md` itself, written by
-`fgos-coding-planning`'s own Bootstrap step from this lane, carried forward as
+`fgos-coding-planning`'s own approach step from this lane, carried forward as
 prose (never a new field on the item, never a value `stage` takes). Hand
 the lane, the flag count, and which flags applied to `fgos-coding-planning`
 directly when routing a `planning`-stage item there.
@@ -127,8 +127,8 @@ table:
 |---|---|---|
 | `discovery` | intent is understood (checked at Init, before the item exists — `fgos-clarifying`); what's left is the machine-alone pass that decides whether anything ambiguous remains — clear skips `shape` and lands on `planning` directly, unclear falls to `shape` | `fgos-coding-discovering` (`fgos-researching` is the helper it calls per unresolved question, never the stage's own skill) |
 | `shape` | the request is still fuzzy — gray areas, missing acceptance criteria, an ambiguous ask | `fgos-coding-shaping` |
-| `planning` — shaping | scope is settled; the work now needs shaping and, where it doesn't fit in one pass, splitting into child items | `fgos-coding-planning` (the workflow's `skill` for `planning`) |
-| `planning` — proving | shape and children (if any) exist; what's left is proving the plan against reality before the item is allowed to move to `executing` | `fgos-coding-validating` — this branch is this skill's own session-side judgment layered on top of the workflow's single `planning` skill, never a second workflow entry |
+| `planning` — shaping | scope is settled; the work now needs shaping and, where it doesn't fit in one pass, splitting into phases | `fgos-coding-planning` (the workflow's `skill` for `planning`) |
+| `planning` — proving | the plan and its phases are written; what's left is proving the plan against reality before the item is allowed to move to `executing` | `fgos-coding-validating` — this branch is this skill's own session-side judgment layered on top of the workflow's single `planning` skill, never a second workflow entry |
 | `executing` | the item has already cleared discovery and shaping (or never needed either), and is ready for direct implementation | `fgos-coding-implement` (implement, verify, land) |
 
 `compound-learn` is not a stage: the synthesis layer it used to gate
@@ -197,7 +197,7 @@ person when it is sitting in `awaiting-human`; anything else claiming to
 be "waiting on someone" is a state that is lying about what's actually
 happening.
 
-A human gate (writing a plan, merging to trunk, a
+A human gate (merging to trunk, a
 Workflow gate step) is not this round trip: the human gate door
 (`fgos gate`) decides, asks through the owner-question store, and the
 guarded verb itself refuses without a grant, by name (`consent-missing`

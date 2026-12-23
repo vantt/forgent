@@ -2,8 +2,7 @@
 
 tsk-2uf-2 (`docs/history/dispatch-activation-and-handoff-redesign/CONTEXT.md`):
 the execution-boundary contract every WORKER follows — in
-this fgOS repo, "worker" is a role, not an identity (`CONTEXT.md`'s pinned
-terminology): it can be a live in-process session doing the work itself,
+this fgOS repo, "worker" is a role, not an identity: it can be a live in-process session doing the work itself,
 or an out-of-process executor (`agy`, `pi`, Codex, …) run as a Unit
 through `fgos run`. Whoever is holding the pen while real edits get
 made follows this contract; the **driver** — the session that claimed the
@@ -118,7 +117,7 @@ actually holds, and moving the item forward — is exclusively the driver's
 job. A worker that calls one of these verbs directly is not saving the
 driver a step; it is skipping the re-verification the driver exists to
 perform, and it is the exact contradiction this contract was written to
-close (`CONTEXT.md`'s own V3 finding: the dispatch prompt already tells
+close (the dispatch prompt already tells
 you never to call `fgos`, while the file it used to point you at told you
 to hand the item back yourself in the same breath). If you finish your work and
 believe the item should advance, that belief is exactly what `[DONE]` is

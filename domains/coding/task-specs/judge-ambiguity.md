@@ -5,12 +5,10 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 ## Input
 - An item at stage `discovery`, `title`/`refs` already committed
   (`fgos backlog show <id>`).
-- Any earlier discovery verdict already written in the item's artifact
-  (`docs/history/<feature>/`).
+- Any earlier discovery verdict already written in the item's discussion.
 
 ## Output
-- A verdict, `clear` or `unclear`, written in the item's artifact and
-  returned to the caller (in a Workflow case, `fgos workflow answer
+- A verdict, `clear` or `unclear`, returned to the caller (in a Workflow case, `fgos workflow answer
   <runId> --step discovery --answer "<verdict>"`). The skill never moves
   the stage.
 - When the host dispatches it (`fgos workflow start coding/discover --item
@@ -21,7 +19,7 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
   `size`, `rigor`, `valueFacts` (the `value-facts:` line) and `footprint`
   (the paths the change touches); an `unclear` one carries `missing` and
   `evidence`. A missing part or an unknown word makes the run unfinished.
-- On `clear`: the item's real `verify` command, written in the artifact, and
+- On `clear`: the item's real `verify` command, and
   the value facts effort and risk: the `value-facts:` line of
   `core/skills/_shared/value-facts.md`, or the write itself when the session
   can write. An `unclear` verdict has neither.
@@ -37,8 +35,7 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,
-  and it is machine-alone (no `validateApprove` gate
-  fires here).
+  and it is machine-alone (no gate fires here).
 
 ## Verify-template
 - N/A — this stage produces the item's own verify command, it does not

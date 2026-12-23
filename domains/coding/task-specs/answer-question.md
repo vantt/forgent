@@ -8,13 +8,12 @@ domain: coding | role: advisor | reason: advise | authority: product-decisions |
   scope, behavior, data shape, or acceptance criteria.
 
 ## Output
-- An answer, folded back into whatever artifact (`CONTEXT.md`, `plan.md`,
+- An answer, folded back into whatever artifact (the discussion, `plan.md`,
   the discovery verdict) the question came from, and recorded as a
   decision when it locks something durable.
 
 ## Gates
-- None owned here. The `validateApprove` skill gate
-  is not answered through this task: its question
+- None owned here. A human gate is not answered through this task: its question
   belongs to the human gate door (`fgos gate ask`) and only a human
   channel answers it.
 

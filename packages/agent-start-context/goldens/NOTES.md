@@ -54,3 +54,5 @@ Any other difference is a regression. A golden regenerated for one of these thre
 - 2026-12-23: the planner and placeholder agent files and the four planner openings (6 goldens), because
   `core/agents/{planner,fgos-placeholder}.yaml` dropped the exploring skill: the planner no longer locks decisions and its
   summary names the planning stage only. Only the description, the summary and the skill list differ.
+- 2026-12-23: the planner agent file and its four openings (5 goldens), because `core/agents/planner.yaml` now cites the
+  discussion's decisions instead of the retired per-feature context file. Only the style and one escalation line differ.

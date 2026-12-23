@@ -145,8 +145,8 @@ Not checked: <what the reader could not check, or None.>
 `None.`, as a paragraph of its own, replaces the table when nothing was found. All three lines have text, and each
 disposition starts with `accepted:`, `rejected:` or `deferred:` and says more. Required for a plan going `ready` that
 was created on or after 2026-12-23; a `lane: fast` plan is not asked for it, and earlier plans are not failed. How the
-reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, No claimed item:
-the plan path).
+reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, The reality check
+of a plan).
 
 A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
 

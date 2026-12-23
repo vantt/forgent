@@ -3,8 +3,8 @@
 tsk-37i: fgOS has three citation ID systems, each with a different
 lifetime and scope — global-permanent (`ADR<n>`, `docs/platform/<area>/decisions/`),
 area-scoped-reset-per-file (`RUL<n>`, resets inside each
-`docs/platform/<area>/spec.md`; split rules use the exact owning subcomponent `spec.md`), and feature-scoped (`D<n>` "D-local",
-`docs/history/<feature>/CONTEXT.md`). That 3-tier shape is correct and
+`docs/platform/<area>/spec.md`; split rules use the exact owning subcomponent `spec.md`), and discussion-scoped (`D<n>` "D-local",
+the decisions table of one discussion). That 3-tier shape is correct and
 stays as-is — upstream project `beegog` independently converged on the
 identical structure, recorded in
 `plans/discussions/ds-edffrgemiq-self-contained-id-references/DISCUSSION.md`. What was
@@ -46,11 +46,11 @@ Bad:   RUL99 (runner)   <- an area-name-only suffix satisfies the
   a real parenthetical there at all, long enough to be prose rather than a
   bare list of other ids) is machine-checked.
 
-**D-local — never cite outside its own `CONTEXT.md` at all, gloss or
+**D-local — never cite outside its own discussion at all, gloss or
 not.** This is not a new rule — it is decision `0017`
 (`docs/platform/documentation/history/id-systems-audit.md` §5), already locked, previously unenforced.
-A `D<n>` id belongs to exactly one feature's own
-`docs/history/<feature>/CONTEXT.md` and is not a portable reference the
+A `D<n>` id belongs to exactly one discussion's decisions table (an older
+feature keeps it in its own home file) and is not a portable reference the
 way `ADR`/`RUL` are. Citing it anywhere else — even with a gloss attached
 — still leaves the reader unable to verify it without that one file, and
 still breaks completely once the citing prose ships to a different
@@ -58,13 +58,13 @@ project. The only correct fix at a citation site is: **inline the
 decision's actual content, and delete the id.** Before:
 
 ```
-Never write CONTEXT.md/plan.md itself (D2).
+Never write plan.md itself (D2).
 ```
 
 After:
 
 ```
-Never write CONTEXT.md/plan.md itself.
+Never write plan.md itself.
 ```
 
 (the content was already the sentence itself — the id added nothing a
@@ -91,8 +91,7 @@ companion tool, see
 `docs/history/self-contained-id-references/CONTEXT.md` for the full
 design record) detects two finding kinds relevant to this rule —
 `bare-citation` (an `ADR`/`RUL` id with no qualifying gloss) and
-`d-local-outside-home` (a `D<n>` id in any file that is not its own
-`CONTEXT.md`) — across `plans/backlog.md`, recursive `docs/platform/**/spec.md` (including subcomponents), retained legacy specs when present, and any
+`d-local-outside-home` (a `D<n>` id outside its home file) — across `plans/backlog.md`, recursive `docs/platform/**/spec.md` (including subcomponents), retained legacy specs when present, and any
 `--skills-dir` root given to it. It ratchets against a checked-in
 baseline (`scripts/check-decision-citation-drift.baseline.json`): a
 citation already known at the time the baseline was generated stays
