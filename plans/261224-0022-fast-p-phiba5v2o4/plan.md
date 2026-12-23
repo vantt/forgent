@@ -10,6 +10,10 @@ source:
   - p-phiba5v2o4
 footprint:
   - plans/261224-0022-fast-p-phiba5v2o4/**
+  - packages/git/rust/tests/pending_op_liveness.rs
+  - changelog.d/261224-0030-next-land-settles-own-dead-push.md
+  - packages/git/rust/src/refs.rs
+  - docs/platform/git/spec.md
 created: 2026-12-24
 ---
 
@@ -39,7 +43,7 @@ Seen 2026-12-09 14:13: after a failed gate the pending Land operation keeps a de
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-phiba5v2o4](phase-01-fast-lane.md) | - | `plans/261224-0022-fast-p-phiba5v2o4/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-phiba5v2o4](phase-01-fast-lane.md) | - | `plans/261224-0022-fast-p-phiba5v2o4/**`, `packages/git/rust/tests/pending_op_liveness.rs`, `changelog.d/261224-0030-next-land-settles-own-dead-push.md`, `packages/git/rust/src/refs.rs`, `docs/platform/git/spec.md` | 1 | ready |
 
 ## Unattended run
 
