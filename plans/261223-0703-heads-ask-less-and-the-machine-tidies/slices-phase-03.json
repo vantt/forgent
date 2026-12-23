@@ -3,13 +3,14 @@
   "slices": [
     {
       "id": "keeper-catch-up-and-cases",
-      "objective": "Phase 3: follow phase-03-keeper-catch-up-and-cases.md steps 1 to 7. Acceptance criteria 3, 4 and 5 of plan.md, and row p-4hrd4znxmj. Run upstream impact on every symbol before editing it. Do not land.",
+      "objective": "Phase 3: follow phase-03-keeper-catch-up-and-cases.md steps 1 to 8. Acceptance criteria 3, 4 and 5 of plan.md, and row p-4hrd4znxmj. Run upstream impact on every symbol before editing it. Do not land.",
       "writes": [
         "packages/supervision/rust/src/keep.rs",
         "packages/supervision/rust/tests/keeper.rs",
         "apps/fgos/src/wiring/workflow.rs",
         "apps/fgos/src/wiring/supervision.rs",
         "apps/fgos/src/wiring/supervision",
+        "apps/fgos/src/wiring/session_write_publish.rs",
         "apps/fgos/tests/supervision_verbs.rs",
         "docs/platform/supervision/spec.md"
       ],
