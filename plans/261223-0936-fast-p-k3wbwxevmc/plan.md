@@ -2,14 +2,17 @@
 contract: plan-v1
 title: "Trunk red: stop.rs is not rustfmt-clean, so the release format check fails"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 7b08e965cea0446d6fbf58be40a5535a221bf59a
+base: 78c0ed982a439ca16f51ec1b2011a49b26e08431
+lead: head:lead-forgent-261223-0936-fast-p-cd5ca
 host: fg-server-sqs7es
 source:
   - p-k3wbwxevmc
 footprint:
   - plans/261223-0936-fast-p-k3wbwxevmc/**
+  - apps/fgos/src/wiring/head_session/stop.rs
+  - packages/git/contracts/mutation-census.v1.json
 created: 2026-12-23
 ---
 
@@ -39,7 +42,7 @@ Trunk red: stop.rs is not rustfmt-clean, so the release format check fails
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-k3wbwxevmc](phase-01-fast-lane.md) | - | `plans/261223-0936-fast-p-k3wbwxevmc/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-k3wbwxevmc](phase-01-fast-lane.md) | - | `plans/261223-0936-fast-p-k3wbwxevmc/**`, `apps/fgos/src/wiring/head_session/stop.rs`, `packages/git/contracts/mutation-census.v1.json` | 1 | ready |
 
 ## Unattended run
 
