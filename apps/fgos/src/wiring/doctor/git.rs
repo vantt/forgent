@@ -896,10 +896,11 @@ fn common_dir_identity_of(run: &Run) -> Identity {
     match common_dir_identity::unfinished_name_conflict(common) {
         Ok(None) => {}
         Ok(Some(why)) => {
-            let operations = common.join("fgos/git/operations");
+            let journal = common.join("fgos/git");
+            let operations = journal.join("operations");
             return blocked(
                 format!("{problem}; {why}"),
-                format!("move the listed operation directories of all but one name out of {}, keeping them to check what each one changed; then run {IDENTITY_FIX}", operations.display()),
+                format!("first copy the whole {} directory to a safe place, then move the listed operation directories of all but one name out of {} and run {IDENTITY_FIX}; fgos cannot recover a moved operation afterwards, so check by hand from the copy what each one changed", journal.display(), operations.display()),
             );
         }
         Err(error) => return unjudged(error.to_string()),
@@ -2520,8 +2521,14 @@ mod tests {
             "{text}"
         );
         let step = row.fix_command.expect("a manual step");
+        let copy_first = format!(
+            "first copy the whole {} ",
+            common.join("fgos/git").display()
+        );
         assert!(
-            step.starts_with("move ") && step.contains(&operations.display().to_string()),
+            step.starts_with(&copy_first)
+                && step.contains(&operations.display().to_string())
+                && step.contains("cannot recover a moved operation"),
             "{step}"
         );
         let outcome = fixed(&f, IDENTITY);

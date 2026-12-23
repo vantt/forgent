@@ -352,6 +352,15 @@ impl From<wal::WalError> for OperationError {
     }
 }
 
+/// A journal a door cannot read is `git-wal-unreadable`. A renumbered disk keeps its own code and the text
+/// that names both identities and the repair.
+pub(crate) fn unreadable(e: wal::WalError) -> OperationError {
+    match e {
+        wal::WalError::Renumbered(_) => e.into(),
+        _ => recovery("git-wal-unreadable"),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectType {
     Blob,

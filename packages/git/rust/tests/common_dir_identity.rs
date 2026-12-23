@@ -1,13 +1,13 @@
 //! The identity of the Git common directory across a renumbered disk. A journal "written under another device
 //! number" is built by seeding the record with that name before the first operation; the directory standing in
-//! for the common directory needs no Git.
+//! for the common directory needs no Git, except where a Git door itself is asked.
 #![cfg(target_os = "linux")]
 
 use fgos_git::common_dir_identity::{self as identity, IdentityError, Record};
 use fgos_git::wal::{
     self, Begin, Intent, ObservedRef, OperationKind, OsFileSystem, Phase, Recovery, Tip, Wal,
 };
-use fgos_git::ObjectFormat;
+use fgos_git::{GitDriver, ObjectFormat, Oid, RefName, ResolveRepo};
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -257,6 +257,55 @@ fn without_the_record_the_journal_is_refused_until_a_repair_names_the_old_device
     open(&common).inspect("pending").unwrap();
     begin(&open(&common), "next");
     assert_eq!(records(&common, "pending"), before);
+}
+
+/// The journal's own refusal is proven above; only a door shows that admission passes it on to the caller.
+#[test]
+fn a_ref_update_on_a_renumbered_repository_without_the_record_names_the_repair() {
+    let temp = Temp::new();
+    let root = temp.0.join("repo");
+    private_dir(&root);
+    let git = |args: &[&str]| {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "-q"]);
+    git(&["commit", "-q", "--allow-empty", "-m", "init"]);
+    let fence = root.join(".fgos/locks/activation.lock");
+    private_dir(&fence);
+    fs::write(
+        fence.join("TOMBSTONE"),
+        "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+    )
+    .unwrap();
+    let common = root.join(".git");
+    let old = renumbered(&common);
+    fs::remove_file(record_path(&common)).unwrap();
+
+    let driver = GitDriver::new(&temp.0.join("state")).unwrap();
+    let ResolveRepo::Repository(repo) = driver.resolve_repo(&root, &root).unwrap() else {
+        panic!("not a repository")
+    };
+    let head = Oid::parse(&git(&["rev-parse", "HEAD"]), repo.object_format()).unwrap();
+    let branch = RefName::parse("refs/heads/topic").unwrap();
+    let error = driver
+        .ensure_branch(&repo, vec![], &branch, &head, "performer-1", "topic")
+        .unwrap_err();
+    assert_eq!(error.cause, "repository-identity-changed");
+    let said = error.detail.unwrap()["diagnostic"].to_string();
+    assert!(
+        said.contains(&old) && said.contains("fgos doctor --fix --only git-common-dir-identity"),
+        "{said}"
+    );
 }
 
 #[test]

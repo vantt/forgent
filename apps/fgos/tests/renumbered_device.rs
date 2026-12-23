@@ -335,7 +335,14 @@ fn an_unrecorded_renumbered_repository_is_refused_until_doctor_fix_repairs_it_an
     assert_refused_for_identity(&scene.ask_question_output(), &old);
     if outside_the_gate() {
         let refused = scene.root.join("worktree-unrepaired");
-        assert_refused_for_identity(&scene.worktree_create(&refused), &old);
+        // The checkout door passes on the refusal's code only, not its text.
+        let created = scene.worktree_create(&refused);
+        assert!(!created.status.success(), "{}", text(&created));
+        assert!(
+            text(&created).contains("repository-identity-changed"),
+            "{}",
+            text(&created)
+        );
         assert!(!refused.exists());
         let before = scene.remote_main_tip();
         assert_refused_for_identity(&scene.run(&["land", "topic", "--json"]), &old);
