@@ -852,6 +852,49 @@ mod load {
     }
 
     #[test]
+    fn a_landed_file_cannot_move_a_plan_to_ready_or_a_discussion_to_settled_and_is_put_back() {
+        let scene = rendered_row("unapproved-landing");
+        let plan = "plans/demo/plan.md";
+        let discussion = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
+        scene.write(plan, "---\nstatus: draft\n---\n\n# Demo\n");
+        scene.write(discussion, "---\nstatus: open\n---\n\n# Topic\n");
+        scene.with_door(|door, _| {
+            for (address, status) in [("plan:demo", "draft"), ("discussion:ds-aaaaaaaaaa", "open")]
+            {
+                door.set_artifact(address, status, None, None, &WriteOpts::default())
+                    .unwrap();
+            }
+        });
+        scene.land(&[plan, discussion]).unwrap();
+        let events = || scene.log.read_since(0).unwrap().len();
+        let before = events();
+
+        for (path, was, now) in [(plan, "draft", "ready"), (discussion, "open", "settled")] {
+            let text = scene.read(path);
+            scene.write(
+                path,
+                &text.replace(&format!("status: {was}"), &format!("status: {now}")),
+            );
+        }
+        let answer = scene.land(&[plan, discussion]).unwrap();
+
+        assert_eq!(events(), before, "nothing reaches the record");
+        assert!(scene.read(plan).contains("status: draft"));
+        assert!(scene.read(discussion).contains("status: open"));
+        assert_eq!(answer.notes.len(), 2, "{:?}", answer.notes);
+        for address in ["plan:demo", "discussion:ds-aaaaaaaaaa"] {
+            assert!(
+                answer
+                    .notes
+                    .iter()
+                    .any(|n| n.contains(&format!("fgos backlog set {address} --status"))),
+                "{:?}",
+                answer.notes
+            );
+        }
+    }
+
+    #[test]
     fn checkpoint_renders_artifact_facts() {
         let scene = rendered_row("artifact");
         let plan = "---\nstatus: draft\n---\n\n# Demo\n\n| ID | Title | Depends on | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 01 | one | - | src/** | 1 | pending |\n";
