@@ -2,6 +2,7 @@
 contract: plan-v1
 title: "A confined lead runs fgos coding verify through the supervisor, so pre-land verification records evidence"
 status: draft
+base: b163c4f9911b516af195f031ef14ef7857af54c7
 blockedBy: []
 footprint:
   - domains/coding/pack.yaml
@@ -12,6 +13,8 @@ footprint:
   - domains/coding/rust/src/test/node.rs
   - domains/coding/rust/src/test/cargo.rs
   - domains/coding/rust/tests/**
+  - apps/fgos/src/help.rs
+  - apps/fgos/src/wiring/head_relay.rs
   - packages/host-runtime/contracts/domain-pack.v1.json
   - packages/host-runtime/rust/src/packs.rs
   - packages/host-runtime/rust/tests/packs.rs
@@ -75,8 +78,9 @@ the ticket says which checks ran and whether verify passed. Nobody is asked.
 rows through `permissions` in its `pack.yaml` (empty for coding today). The rows are `head`: deny, and `lead`: allow with
 one new optional key, `ticket: { flags: [base] }`. The key means: this verb outlives the 60 s verb bound, so the
 supervisor runs it as a ticket in a linked worktree the caller names; the caller may pass `--worktree` and the listed
-flags, each with a value, and nothing else. The `head` deny matters: an argv with no row is asked of the owner, not
-refused. The platform crates learn the key, never the word `coding`.
+flags, each with a value, and nothing else. The `head` deny gives every other persona a refusal: without it, a request that
+reaches the supervisor with no matching row is asked of the owner. It also means a head that is not a lead can no longer
+start verify inside its own cage, where it could not write evidence anyway. The platform crates learn the key, never the word `coding`.
 
 **The client does not change.** A forward row already sends the argv through the `fgos` frame
 (`confined_head_call_with_reader` in `apps/fgos/src/routing.rs`). The supervisor sees the row's `ticket` key and starts a
@@ -96,15 +100,28 @@ ticket instead of a bounded run. A confined worker has no request socket and kee
 The gate seat is needed because the shared build directory of release checks (`RELEASE_CARGO_TARGET`) is only safe with
 one build at a time, and because a second test run beside a release check could exhaust the machine's memory.
 
-`TMPDIR` is a private directory `/var/tmp/fgos-v-<8 characters>`, removed when the step ends. The path
+`TMPDIR` is a private directory `<8 characters>` under the fixed parent `/var/tmp/fgos-v-<uid>` (mode 0700), removed when the step ends. (See
+**When the supervisor dies** for the sweep.) The path
 `<worktree>/.fgos/runtime/tmp` that `recipe_command` sets is long for the Unix sockets tests make, and has a `.fgos`
 above it, and then `scripts/run-tests.mjs` refuses to start (`strayFgosAbove`). `release.checks` works around this with
 `TMPDIR=/var/tmp/r` in its own argv; `verify.checks` has no such override and is a protected config path.
 
 **The answer.** Exit 0 or 1 with a JSON answer is an answer: the ticket is `done`, `result` is the verb's `data`, and
-`exit` is the verb's exit. A refusal (for example `verify-tree-dirty`) is `failed` with the verb's own code and message.
+`exit` is the verb's exit. A refusal (for example `verify-tree-dirty`) is `failed` with the verb's own code and message, read by
+`forwarder::read_answer`: the pack prints `fgos: error: <code>: ...`, and `read_refusal` alone would answer the code `error`.
 Today the checks print to the same stdout as `--json`, so the answer cannot be read reliably. With `--json`, verify sends
 the checks' stdout to stderr and prints one envelope, which also gains `evidencePath`.
+
+**When the supervisor dies.** The kernel kills only the supervisor's direct child; the pack and its checks live on, hold
+the shared build directory and could still write evidence. `settle_dead_runner` already stops the runner's session for
+release tickets. The new ticket carries `gate: true` and `tmpDir`; a dead ticket with `gate` is settled the same way:
+session stopped, `tmpDir` removed (only directly under the fixed parent), then `runner-gone`. `request result` does this,
+and so does the reap at gate start, so the next holder of the seat never builds beside an orphan. No checkout is reaped
+for it: the worktree is the lead's.
+
+**The pack reads its own manifest.** `manifest()` in `domains/coding/rust/src/cli.rs` parses the embedded `pack.yaml`
+with no persona allowed and panics on a refusal, so the first row would break every `fgos coding` verb. It must name the
+personas its rows use (`head`, `lead`), and so must the three tests that parse the shipped file.
 
 **Alternatives rejected.**
 - A compiled `coding verify` row and frame in the platform, like `release check`. Fewer lines, but the platform would
@@ -125,7 +142,7 @@ the checks' stdout to stderr and prints one envelope, which also gains `evidence
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The coding pack grants the lead a ticketed verify](phase-01-ticketed-pack-verb.md) | - | domains/coding/pack.yaml, domains/coding/AGENTS.md, domains/coding/rust/src/cli.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/test/run.rs, domains/coding/rust/src/test/node.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/**, packages/host-runtime/contracts/domain-pack.v1.json, packages/host-runtime/rust/src/packs.rs, packages/host-runtime/rust/tests/packs.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/permissions_packs.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/**, packages/git/contracts/mutation-census.v1.json, docs/platform/run-supervisor/spec.md, docs/platform/session-host/spec.md, changelog.d/261223-2330-lead-verify-ticket.md, plans/261223-2330-lead-verify-ticket/** | 1 | draft |
+| 1 | [The coding pack grants the lead a ticketed verify](phase-01-ticketed-pack-verb.md) | - | domains/coding/pack.yaml, domains/coding/AGENTS.md, domains/coding/rust/src/cli.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/test/run.rs, domains/coding/rust/src/test/node.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/**, apps/fgos/src/help.rs, apps/fgos/src/wiring/head_relay.rs, packages/host-runtime/contracts/domain-pack.v1.json, packages/host-runtime/rust/src/packs.rs, packages/host-runtime/rust/tests/packs.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/permissions_packs.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/tests/**, packages/git/contracts/mutation-census.v1.json, docs/platform/run-supervisor/spec.md, docs/platform/session-host/spec.md, changelog.d/261223-2330-lead-verify-ticket.md, plans/261223-2330-lead-verify-ticket/** | 1 | draft |
 
 ## Unattended run
 
@@ -151,15 +168,39 @@ stores nothing new, so a `git revert` is a real way back.
 
 The approval question carries the Beyond-the-rule item.
 
+## Reality check
+
+Reader: a fresh agent that did not write the plan, by reading the code and existing tickets, 2026-12-23.
+Worst case: a lead waits about 220 minutes for the gate seat (the longest wait inferred since 2026-12-15; there is no upper limit), then up to 90 minutes for verify, then waits again for the closing release check.
+Not checked: nothing was built or run; why five of the six recorded verifies failed; build time in the shared build directory from a worktree path; macOS.
+
+| finding | disposition |
+|---|---|
+| The coding pack panics on every verb once its manifest has permission rows, and two `apps/fgos` files that parse it were outside the footprint | accepted: Design, step 6 and the footprint name all four callers; Verify gains `-p fgos` |
+| Checks outlive a dead supervisor and hold the shared build directory; the plan claimed otherwise | accepted: the ticket is settled with its session stopped, on read and at gate start, with a proof |
+| Checks may outlive the 90-minute timeout | deferred: backlog row `p-oqnuz7ivaj`, the same defect in `release check`; named in Risks |
+| `read_refusal` gives the code `error` for the pack's real refusal line | accepted: `read_answer` reads it, and the stub prints the real format |
+| The waiting risk had no numbers, and releases wait longer | accepted: Risks carries the numbers, and the approval question states them |
+| The private `TMPDIR` stays behind after SIGKILL | accepted: fixed parent, recorded on the ticket, removed when the ticket is settled |
+| The `head` deny also stops other heads' in-cage verify | accepted: Design says so |
+
 ## Risks and rollback
 
-- **Waiting.** Verify takes the machine's one gate seat. A lead that verifies while a release check runs waits for it,
-  and a release check waits for a verify; the ticket shows the queue position. A release run lets a waiting verify go
-  first, as it does for a release check. One verify is stopped after 90 minutes.
+- **Waiting has no upper limit.** Verify takes the machine's one gate seat, and `release.gate.waitSec` is unset. In 131
+  gate runs since 2026-12-15 the wait, inferred from ticket times, was 0 at the median, 19 minutes at p90 and about 220
+  minutes at most. A lead then waits a second time for its closing `release check`. The ticket shows the queue position.
+- **Releases wait longer.** A release run lets every waiting check go first, and verify now counts as one. Recorded
+  verifies took 1 to 16 minutes, but five of six stopped at a failing check; `fgos coding test run` alone took 6.5 minutes
+  at the median and 60 at most.
+- **A verify stopped at the 90-minute limit** may leave test processes behind, as a release check can today. Row
+  `p-oqnuz7ivaj` holds that defect for both.
+- **Heads started before the release is activated** ask the owner instead of running verify until they are rotated.
 - **Unlanded code outside the cage.** The checks run the worktree's code with the supervisor's rights. `release check`
   has allowed the same since 2026-11-28; this adds a second way in, not a new kind of access.
 - **A lead edits the worktree during the run.** Verify then writes no evidence (`verify-tree-changed`).
-- **A supervisor that ends mid-run** leaves the ticket to be settled `runner-gone` on the next read; no evidence exists.
+- **A supervisor that ends mid-run** leaves a ticket that the next read or the next gate holder settles
+  `runner-gone` after stopping its checks. A verify that finished in between may have written valid evidence; the ticket
+  still says `runner-gone`, and the lead runs it again.
 - Rollback: `git revert` of the land commit. Evidence files already written stay valid.
 
 ## Facts

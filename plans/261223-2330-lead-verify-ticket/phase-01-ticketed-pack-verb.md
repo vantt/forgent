@@ -31,12 +31,17 @@ The footprint in `plan.md`.
 4. **The ticketed run.** In `forward`, that variant starts a ticket the way `release_check` does. Move what the two share
    (worktree check, ticket creation, thread, settling) into one helper that both call; do not copy it. Add to
    `recipe_command` a way to keep stdout, and give the step its private `TMPDIR` through `extra_env`, removed by a guard
-   on every exit. Take the host from the resolution `run_verb` uses, moved into a small function. The ticket's `verb` is
-   the row's prefix, so `is_release_ticket` stays false and no reaper touches the worktree.
+   when the step ends. Take the host from the resolution `run_verb` uses, moved into a small function. The ticket's `verb` is
+   the row's prefix, so `is_release_ticket` stays false and no reaper touches the worktree; it also
+   carries `gate: true` and `tmpDir`. `settle_dead_runner` stops the runner's session for a release ticket or one with
+   `gate`, and removes `tmpDir` when it lies directly under the fixed parent. The reap at gate start settles dead `gate`
+   tickets too, with no checkout.
 5. **Settling.** Exit 0 or 1 with an envelope: `done`, `result` = `data`, `exit` = the exit. Otherwise `failed`, with the
-   code and message `fgos_session_host::forwarder::read_refusal` finds in this step's part of the log, else
-   `exit-<n>` or `verb-timeout`.
-6. **The coding rows.** In `domains/coding/pack.yaml`, replace `permissions: {}` with `head` deny and `lead` allow plus
+   code and message `fgos_session_host::forwarder::read_answer` gives for the step's stdout and its part of the log, or
+   `verb-timeout`.
+6. **The coding rows.** First let `manifest()` in `domains/coding/rust/src/cli.rs` accept `head` and `lead`; with no
+   persona it panics on the first row and breaks every `fgos coding` verb. Do the same in the tests that parse the shipped
+   file: `apps/fgos/src/help.rs`, `apps/fgos/src/wiring/head_relay.rs`, `packages/host-runtime/rust/tests/packs.rs`. Then, in `domains/coding/pack.yaml`, replace `permissions: {}` with `head` deny and `lead` allow plus
    the ticket key for `coding verify`; correct the header comment that says the pack has none. Say in the verb's
    description that a lead's request also takes `--worktree` and answers with a ticket. Add the same in one sentence to
    step 3 of Pre-land verification in `domains/coding/AGENTS.md`.
@@ -45,10 +50,13 @@ The footprint in `plan.md`.
    it proves:
    - the lead gets a ticket at once, the stub ran in the named worktree with exactly the expected argv, and the envelope
      is the ticket's `result`;
-   - an answer with exit 1 is `done` with `exit` 1; a refusal is `failed` with the verb's code;
+   - an answer with exit 1 is `done` with `exit` 1; a refusal, printed by the stub as the pack prints it
+     (`fgos: error: <code>: <detail>`), is `failed` with that code;
    - every other persona, the main checkout, an unregistered path, a missing `--worktree`, an unknown flag and a repeated
      flag are refused with no ticket and no question;
-   - the step holds the gate seat, and its `TMPDIR` is gone afterwards.
+   - the step holds the gate seat, and its `TMPDIR` is gone afterwards;
+   - a ticket whose supervisor is dead settles `runner-gone` on read and at the next gate start, with its check stopped,
+     its `TMPDIR` gone and the worktree untouched.
 
    `packs.rs` tests own the shape of the key and the rows of the shipped coding pack; `permissions_packs.rs` owns how the
    row is decided and inherited.
@@ -59,7 +67,7 @@ The footprint in `plan.md`.
 
 ## Verify
 
-- `cargo test -p fgos-run-supervisor -p fgos-session-host -p fgos-host-runtime -p fgos-coding`
+- `cargo test -p fgos-run-supervisor -p fgos-session-host -p fgos-host-runtime -p fgos-coding -p fgos`
 - `fgos coding test run --base <branch point>`
 - The pre-land verification of `domains/coding/AGENTS.md`, then `fgos release check --worktree <path>` with
   `noNewRed: true`.
