@@ -83,12 +83,17 @@ on infrastructure (execution-failure, not started, no settled seat verdict) once
 resume refuses it by name, `nothing-to-resume: step <id> ended <outcome>`, and an answer never reopens a step. There is
 no automatic retry beyond the Execution Core's one lost-brief retry.
 
+**Detached runs.** `fgos workflow start`, `answer` and `resume` return at once with a detached run; that output is
+not the result. Poll `fgos workflow status <workflowRunId>` until the run is completed, failed or parked at a gate
+(Rule: run-door-contract); `--foreground` waits in place instead.
+
 **Close or continue.** Closing is your decision, never automatic for a conductor case: `fgos workflow close <caseId>`
-when its closure milestones hold and no consent gate is parked. A Playbook case closes itself when it completes with a
+when every declared step has settled, its closure milestones hold, every finding has a disposition and each accepted
+one is rechecked, and no consent gate is parked. A Playbook case closes itself when it completes with a
 pass; a failed, blocked or parked case stays open.
 
-**Record** the case id, verified run ids, dispositions and deferred items in the continuity artifact your task names,
-before ending the turn.
+**Record** the case id, verified run ids, dispositions, deferred items and why the case closed in the continuity artifact
+your task names, then report the result, before ending the turn.
 
 ## 3. Refusals
 
@@ -99,9 +104,9 @@ code and condition, observe again, then change the proposal or stop.
 |---|---|
 | `entry-milestone-unmet` | run the activity that produces the milestone first, or the one that renews a stale subject |
 | `writes-overlap` | a live reservation holds a path: narrow the writes or wait for it |
-| `frame-exhausted`, `seat-launch-ceiling` | the approved frame is used up: stop; a wider one is a new proposal to the owner |
+| `frame-exhausted`, `seat-launch-ceiling-exceeded` | the approved frame is used up: stop; a wider one is a new proposal to the owner |
 | `consent-missing` | the gate has no grant for this subject at its current digest; only the owner gives it |
-| `advance-busy` | another writer holds the case: retryable, run the same call again after it |
+| `case-advance-busy` | another writer holds the case: retryable, run the same call again after it |
 | `case-closed` | nothing more is admitted to this case |
 
 ## 4. Case boundaries
