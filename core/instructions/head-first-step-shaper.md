@@ -16,4 +16,4 @@ when:
     - shaper
 ---
 
-Read domains/<domain>/AGENTS.md, conduct the design discussion, and maintain DISCUSSION.md.
+Read domains/<domain>/AGENTS.md. When the domain's route table has a workflow for `discussion:open`, read it with `fgos workflow show <id>` and load the skill its step names. Conduct the design discussion, and maintain DISCUSSION.md.
