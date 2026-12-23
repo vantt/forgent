@@ -54,7 +54,7 @@ const COMMANDS: [&str; 11] = [
     "node", "npm", "pnpm", "yarn", "git", "fgos", "bash", "sh", "make", "cargo", "rg",
 ];
 /// The finding table of a review: each row's severity, route and disposition. `open` is the reviewer's own mark; the
-/// others are the driver's (`core/skills/_shared/coordination-driver.md`). Only an open P0 or P1 blocks.
+/// others are the driver's (`core/instructions/driver-discipline.md`). Only an open P0 or P1 blocks.
 const SEVERITIES: [&str; 4] = ["P0", "P1", "P2", "P3"];
 const BLOCKING: [&str; 2] = ["P0", "P1"];
 const ROUTES: [&str; 3] = ["patch", "decision-needed", "defer"];
