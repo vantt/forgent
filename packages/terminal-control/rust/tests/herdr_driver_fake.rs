@@ -386,25 +386,62 @@ fn a_missing_pane_is_gone_only_when_herdr_says_so() {
     assert!(is_unknown(d.activity("wS:p59Y")));
 }
 
+/// Raises the soft open-files limit to the hard one when it is below `needed`.
+/// False, with the reason on stderr, only when the hard limit itself is below it.
+#[cfg(target_os = "linux")]
+fn allow_descriptors(needed: libc::rlim_t) -> bool {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: getrlimit(2) into a local struct.
+    let read = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) };
+    assert_eq!(read, 0, "getrlimit: {}", std::io::Error::last_os_error());
+    if limit.rlim_max < needed {
+        eprintln!(
+            "skipped: needs {needed} open files, the hard RLIMIT_NOFILE is {}",
+            limit.rlim_max
+        );
+        return false;
+    }
+    if limit.rlim_cur < needed {
+        // The limit is process wide: raising it takes nothing from the tests running beside this one, so it stays raised.
+        limit.rlim_cur = limit.rlim_max;
+        // SAFETY: setrlimit(2) from a local struct; the hard limit is passed back unchanged.
+        let raised = unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) };
+        assert_eq!(raised, 0, "setrlimit: {}", std::io::Error::last_os_error());
+    }
+    true
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn commands_do_not_inherit_the_callers_descriptors() {
+    // The highest copy below sits at 2048, so the limit must be at least one more.
+    if !allow_descriptors(2049) {
+        return;
+    }
     let mut pipe = [0i32; 2];
     // SAFETY: plain pipe(2) into a two-int array.
-    assert_eq!(unsafe { libc::pipe(pipe.as_mut_ptr()) }, 0);
+    let made = unsafe { libc::pipe(pipe.as_mut_ptr()) };
+    assert_eq!(made, 0, "pipe: {}", std::io::Error::last_os_error());
     // High, inheritable copies: low numbers collide with the shell's own script fd.
-    // SAFETY: F_DUPFD on the open pipe ends; the originals are closed right after.
     // One of them sits above 2048: no caller descriptor reaches herdr, whatever its number.
-    let fds = unsafe {
-        [
-            libc::fcntl(pipe[0], libc::F_DUPFD, 200),
-            libc::fcntl(pipe[1], libc::F_DUPFD, 200),
-            libc::fcntl(pipe[1], libc::F_DUPFD, 2048),
-        ]
+    let copy = |fd: i32, min: i32| {
+        // SAFETY: F_DUPFD on an open pipe end; the originals are closed right after.
+        let new = unsafe { libc::fcntl(fd, libc::F_DUPFD, min) };
+        assert!(
+            new >= 0,
+            "F_DUPFD to {min}: {}",
+            std::io::Error::last_os_error()
+        );
+        new
     };
-    unsafe {
-        libc::close(pipe[0]);
-        libc::close(pipe[1]);
+    let fds = [copy(pipe[0], 200), copy(pipe[1], 200), copy(pipe[1], 2048)];
+    for fd in pipe {
+        // SAFETY: closing a pipe end opened above.
+        let closed = unsafe { libc::close(fd) };
+        assert_eq!(closed, 0, "close: {}", std::io::Error::last_os_error());
     }
     assert!(
         fds[0] >= 200 && fds[1] >= 200 && fds[2] >= 2048,
@@ -416,11 +453,10 @@ fn commands_do_not_inherit_the_callers_descriptors() {
     fake.driver().tab_create("x", None, &[]).unwrap();
     let seen = std::fs::read_to_string(&dump).unwrap();
     let open: Vec<i32> = seen.lines().filter_map(|l| l.trim().parse().ok()).collect();
-    // SAFETY: closing the two fds opened above.
-    unsafe {
-        libc::close(fds[0]);
-        libc::close(fds[1]);
-        libc::close(fds[2]);
+    for fd in fds {
+        // SAFETY: closing a copy opened above.
+        let closed = unsafe { libc::close(fd) };
+        assert_eq!(closed, 0, "close: {}", std::io::Error::last_os_error());
     }
     let leaked: Vec<_> = fds.iter().filter(|fd| open.contains(fd)).collect();
     assert!(leaked.is_empty(), "leaked {leaked:?} into {open:?}");
