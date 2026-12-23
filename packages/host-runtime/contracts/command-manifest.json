@@ -5032,7 +5032,8 @@
           },
           "examples": [
             "fgos session finish"
-          ]
+          ],
+          "effect": "write"
         },
         "list": {
           "description": "Read-only: join Identity live holders with Session Host placements; a live holder wins over sleeping or retired state.",
