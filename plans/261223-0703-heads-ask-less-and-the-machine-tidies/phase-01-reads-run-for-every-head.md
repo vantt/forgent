@@ -11,7 +11,7 @@ Capability: code:implement
 
 ## Files
 
-The footprint of phase 1 in `plan.md`. In `head_request.rs` only tests that used a read as their example of an asked verb.
+The footprint of phase 1 in `plan.md`. In both `head_request.rs` files (`src/` and `tests/`) only tests that used a read as their example of an asked verb.
 
 ## Steps
 
@@ -21,7 +21,8 @@ The footprint of phase 1 in `plan.md`. In `head_request.rs` only tests that used
    its reads are marked at their one source, the pack: each leaf of `domains/coding/pack.yaml` gets the same `effect`
    (`authority check` can write with `--record` and `authority render` writes, so both are `write`). `domain-pack.v1` and
    its reader `packs.rs` accept and check the field, and `load_pack_rows` hands the read leaves over in `PackRows`.
-   Extend the manifest test, and the pack test, so a leaf without `effect` fails.
+   A pack leaf without `effect` counts as `write`, so packs written before this field still load; any other value is
+   refused. Extend the manifest test so a leaf without `effect` fails, and prove that every leaf of the coding pack has one.
 2. In the permission table add `closedReads`: `session read` and `friction show`, each with a one-line reason. State the new
    rule in its `matching` text. `friction show` has no row today, so it never reaches the host: it runs in the caller's
    cage, where the private store is readable. Give the coach, whose skill uses it, an `allow` row marked `read`. That row
@@ -44,7 +45,7 @@ The footprint of phase 1 in `plan.md`. In `head_request.rs` only tests that used
 
 ## Verify
 
-`cargo test -p fgos-session-host`, `cargo test -p fgos-host-runtime` and `node scripts/run-tests.mjs test/cli/fgos-manifest.test.mjs` pass, then
+`cargo test -p fgos-session-host`, `cargo test -p fgos-host-runtime`, `cargo test -p fgos-run-supervisor head_request` and `node scripts/run-tests.mjs test/cli/fgos-manifest.test.mjs` pass, then
 `fgos coding test run --base <branch point>` shows no new red. The reviewer reads the `effect` list verb by verb.
 
 ## Rollback

@@ -17,9 +17,11 @@ Capability: code:implement
    `land-target-not-checked-out` is still refused. Then read origin's tip of the branch with `inspect_remote`, and return at
    once when it equals both the local branch and the tracking ref `refs/remotes/<remote>/<branch>`. All three must match:
    other doors read the trunk from the tracking ref, so a stale one still needs the fetch.
-3. In every other case, a failed read included, call `catch_up`.
+3. When origin cannot be read, return that refusal and take no slot: a land must not wait behind a dead network. In every
+   other case call `catch_up`. It may push land-door commits that main still holds unpushed, as every door that catches up
+   does today; it refuses any other local commit `land-target-ahead`.
 4. Tests: with the merge slot held by another process, it succeeds when nothing is new, is refused busy with a new commit on
-   origin, and is refused `land-target-not-checked-out` when main is on another branch; with only the tracking ref stale it
+   origin or an unreadable origin (by its own code), and is refused `land-target-not-checked-out` when main is on another branch; with only the tracking ref stale it
    takes the slot and refreshes the ref.
 5. Say it in the land spec where catch-up is described.
 

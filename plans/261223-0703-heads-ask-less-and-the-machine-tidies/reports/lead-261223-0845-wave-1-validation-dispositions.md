@@ -20,3 +20,20 @@ although every receipt there says `passed: false`. That mark was not used: both 
 The phase 5 reviewer's result was refused for its shape (`invalid-agent-result-claim`), so that run is not acceptance evidence.
 All four phase worktrees and the plan worktree were gone when the lead woke, with their branches still at the base commit and
 no commits on them. That fits row p-4hrd4znxmj, but what removed them was not confirmed.
+
+## Second validation, on the corrected briefs
+
+Phase 6 passed. The others answered `findings`; the first corrections held. The code review of each phase rechecks these.
+
+| Phase | Run | Finding | Disposition |
+|---|---|---|---|
+| 1 | unit-run-1797990403180-210b3c34 | Pack fixtures without `effect` would be refused | accepted: a missing `effect` counts as `write` |
+| 1 | same | `run-supervisor/rust/tests/head_request.rs` pins the old answer | accepted: footprint widened |
+| 1 | same | Two shared skill texts send heads to `friction show` | accepted: corrected in phase 6, footprint widened |
+| 2 | unit-run-1797990405545-9b7daaa7 | An unreadable origin would still take the slot | accepted: refused before the slot |
+| 2 | same | Naming the checked-out branch as target defeats the refusal | accepted: the keeper names no target (phase 3) |
+| 2 | same | Unpushed land commits would be pushed by the keeper | rejected as a defect: every existing catch-up does this; now stated |
+| 2 | same | Citation format | rejected: the gate accepted the shape |
+| 5 | unit-run-1797990406503-bdb2adc9 | `reports/` is missing from the phase row | rejected: the plan footprint covers the plan directory |
+| 5 | same | Counting workers is wider than criterion 6 | rejected: the one list hides from both, so hiding would break a worker |
+| 5 | same | A loaded rule already tells agents to use `gh` | accepted: the debt branch is expected; the phase still rules on each candidate |
