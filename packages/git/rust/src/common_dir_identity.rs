@@ -104,6 +104,11 @@ pub fn of_dir(dir: &File) -> io::Result<String> {
     }
 }
 
+/// The inode part of a name in either form.
+pub fn inode_of(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, inode)| inode)
+}
+
 /// The present identity of the directory at `path`.
 pub fn of_path(path: &Path) -> io::Result<String> {
     #[cfg(target_os = "linux")]
@@ -190,11 +195,10 @@ fn read_record(common: &Path) -> Result<Option<Record>, IdentityError> {
         return Err(malformed("unknown version or empty journal identity"));
     }
     let present = of_path(common)?;
-    let inode = |name: &str| name.rsplit(':').next().map(str::to_owned);
     if record.identity == present
         && std::iter::once(&record.journal_identity)
             .chain(&record.aliases)
-            .any(|name| inode(name) != inode(&present))
+            .any(|name| inode_of(name) != inode_of(&present))
     {
         return Err(malformed("a name has another inode than the directory"));
     }
@@ -391,7 +395,7 @@ pub fn repair(
 
     let present = of_path(common)?;
     let device = device_identity(common)?;
-    let inode = device.rsplit(':').next().unwrap_or_default().to_owned();
+    let inode = inode_of(&device);
     let chains = crate::wal::journal_names(common)
         .map_err(|e| IdentityError::Refused(format!("the journal cannot be read: {e}")))?
         .chains;
@@ -399,10 +403,7 @@ pub fn repair(
         .iter()
         .chain(chains.iter().map(|chain| &chain.name))
         .collect();
-    if let Some(other) = names
-        .iter()
-        .find(|name| name.rsplit(':').next() != Some(inode.as_str()))
-    {
+    if let Some(other) = names.iter().find(|name| inode_of(name) != inode) {
         return Err(IdentityError::Refused(format!(
             "recorded identity {other} does not have the inode of {} ({present})",
             common.display()
