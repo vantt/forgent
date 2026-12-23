@@ -4295,7 +4295,8 @@ impl sources::Resolver for KeeperPlayers<'_> {
             })
             .ok_or("project-id-missing")?;
             let load = current_lead_load(&self.root, self.started)?;
-            let planners = live_or_started_planners(&self.root, self.started, &project.id)?.len();
+            let (planners, _) = live_or_started_planners(&self.root, self.started, &project.id)?;
+            let planners = planners.len();
             return Ok(self.claim_planner_slot(load.saturating_add(planners), max));
         }
         Ok(None)
@@ -4434,6 +4435,8 @@ struct StandingFacts {
     order: String,
     rows: BTreeMap<String, String>,
     live_planners: Vec<String>,
+    /// The planners `live_planners` leaves out because each waits for the owner's approval.
+    waiting_planners: BTreeSet<String>,
     lead_load: usize,
     max_leads: usize,
 }
@@ -4450,11 +4453,53 @@ fn row_status(text: &str) -> Option<String> {
         .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
 }
 
+/// The planner roles with an open approval question. A question store that cannot be read answers none, so every
+/// planner is counted and the cap never grows by mistake.
+fn planners_waiting_for_approval(root: &Path) -> BTreeSet<String> {
+    let Ok(fold) = super::backlog_host::owner_questions(root) else {
+        return BTreeSet::new();
+    };
+    fold.questions()
+        .filter(|q| {
+            q.asked.stage == super::backlog_host::APPROVAL_STAGE
+                && q.state == fgos_questions::store::State::Open
+        })
+        .flat_map(|q| q.asked.asker.head_roles())
+        .filter(|r| r.starts_with("head:planner-"))
+        .cloned()
+        .collect()
+}
+
+/// The standing orders without a start for a waiting planner: it is outside the cap's count, yet still live, so its
+/// own item starts and wakes nothing.
+struct WithoutWaiting<'a> {
+    source: standing_order_source::StandingOrders<'a>,
+    waiting: &'a BTreeSet<String>,
+}
+
+impl sources::Source for WithoutWaiting<'_> {
+    fn records(&self) -> Result<Vec<keeper::Record>, sources::SourceError> {
+        let mut records = self.source.records()?;
+        records.retain(|r| {
+            r.needs
+                .as_ref()
+                .is_none_or(|n| !self.waiting.contains(&n.reference))
+        });
+        Ok(records)
+    }
+
+    fn closed(&self, item: &str) -> bool {
+        self.source.closed(item)
+    }
+}
+
+/// The planner roles of this project that the cap counts, and those it leaves out because they wait for the owner's
+/// approval (their process and machine-wide seat stay counted elsewhere).
 fn live_or_started_planners(
     root: &Path,
     started: &RefCell<BTreeSet<String>>,
     project_id: &str,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
     let mut planners: BTreeSet<String> = role_holders()
         .map_err(|_| "identity-unreadable".to_owned())?
         .into_iter()
@@ -4470,7 +4515,10 @@ fn live_or_started_planners(
             .cloned(),
     );
     planners.extend(pending_planner_roles(root));
-    Ok(planners)
+    let waiting = planners_waiting_for_approval(root);
+    Ok(planners
+        .into_iter()
+        .partition(|role| !waiting.contains(role)))
 }
 
 fn read_standing_facts(
@@ -4535,14 +4583,13 @@ fn read_standing_facts(
         root: root.to_path_buf(),
     })
     .ok_or_else(|| fail("project-unknown".into()))?;
-    let live_planners = live_or_started_planners(root, started, &project.id)
-        .map_err(fail)?
-        .into_iter()
-        .collect();
+    let (live_planners, waiting_planners) =
+        live_or_started_planners(root, started, &project.id).map_err(fail)?;
     Ok(StandingFacts {
         order,
         rows,
-        live_planners,
+        live_planners: live_planners.into_iter().collect(),
+        waiting_planners,
         lead_load: current_lead_load(root, started).map_err(fail)?,
         max_leads: required_capacity(root, "supervisor.maxLeads").map_err(fail)?,
     })
@@ -4934,8 +4981,8 @@ impl KeeperSnapshot<'_> {
             }
         }
         let standing = match (&standing_facts, &settled, plans.as_ref()) {
-            (Ok(facts), Ok((handle, settled)), Ok(plans)) => {
-                Ok(standing_order_source::StandingOrders {
+            (Ok(facts), Ok((handle, settled)), Ok(plans)) => Ok(WithoutWaiting {
+                source: standing_order_source::StandingOrders {
                     order: &facts.order,
                     plans,
                     rows: &facts.rows,
@@ -4944,8 +4991,9 @@ impl KeeperSnapshot<'_> {
                     lead_load: facts.lead_load,
                     max_leads: facts.max_leads,
                     project_handle: handle,
-                })
-            }
+                },
+                waiting: &facts.waiting_planners,
+            }),
             (Err(e), _, _) | (_, Err(e), _) => Err(e.clone()),
             (_, _, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
         };
