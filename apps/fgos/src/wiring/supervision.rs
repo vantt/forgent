@@ -28,7 +28,7 @@ use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
 use fgos_supervision::{keep, keeper, sources, standing_order_source, supervisor, wake, watcher};
 use serde_json::{json, Value};
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -803,6 +803,10 @@ fn work_facts(root: &Path, plans: &[Plan]) -> Result<fgos_supervision::pull_orde
             .and_then(|a| a.status.clone())
         {
             discussion_status.insert(dir.clone(), status);
+        } else if super::item_discovery::writing_case(root, &dir).is_some() {
+            // A discovery was cut off before this discussion's status was recorded: its item is still a bare one,
+            // so the next start of the discovery finishes the write.
+            continue;
         }
         let sources = discussion_sources(root, &dir);
         discussions.insert(dir, sources);
@@ -3806,6 +3810,8 @@ fn run_wake(
             discovery_claims: Cell::new(0),
             seamed: &snapshot.seamed,
             starts: BTreeMap::new(),
+            rounds: BTreeMap::new(),
+            cases: OnceCell::new(),
         };
         wake::wake(
             &wake::ScheduledPorts {
@@ -3977,6 +3983,29 @@ struct KeeperPlayers<'a> {
     /// with `workflow start --item`, never as a case activity.
     seamed: &'a RefCell<BTreeSet<String>>,
     starts: BTreeMap<keeper::Key, u64>,
+    /// The starts the keeper history holds per record, which a round cap is judged against.
+    rounds: BTreeMap<keeper::Key, usize>,
+    /// The item cases, read once per snapshot.
+    cases: OnceCell<Vec<super::item_discovery::ItemCase>>,
+}
+
+/// How many times the keeper has started each record.
+fn rounds_of(past: &[keeper::Decision]) -> BTreeMap<keeper::Key, usize> {
+    let mut rounds = BTreeMap::new();
+    for d in past.iter().filter(|d| d.action == keeper::Action::Start) {
+        *rounds.entry((d.item.clone(), d.step.clone())).or_insert(0) += 1;
+    }
+    rounds
+}
+
+/// Whether the record's need has used its rounds: the keeper raises `round-cap` for it and starts nothing.
+fn at_round_cap(
+    rounds: &BTreeMap<keeper::Key, usize>,
+    record: &keeper::Record,
+    need: &keeper::Need,
+) -> bool {
+    need.max_rounds
+        .is_some_and(|cap| rounds.get(&record.key()).copied().unwrap_or(0) >= cap as usize)
 }
 
 fn placement_pending(bytes: &[u8]) -> bool {
@@ -4096,14 +4125,18 @@ impl KeeperPlayers<'_> {
     /// its run ends. `step` is the Workflow that discovers. A limit of 0 starts none.
     fn claim_discovery_slot(&self, step: &str, max: usize, window: u64) -> Option<String> {
         let now = now_secs().max(0) as u64;
-        let cases = super::item_discovery::item_cases(&self.root);
-        let occupied = discovering(&cases, &self.starts, step, now, window);
+        let occupied = discovering(self.item_cases(), &self.starts, step, now, window);
         if occupied.len().saturating_add(self.discovery_claims.get()) >= max {
             Some("discover-cap".into())
         } else {
             self.discovery_claims.set(self.discovery_claims.get() + 1);
             None
         }
+    }
+
+    fn item_cases(&self) -> &[super::item_discovery::ItemCase] {
+        self.cases
+            .get_or_init(|| super::item_discovery::item_cases(&self.root))
     }
 
     /// How long a keeper start counts as under way before its process has to show.
@@ -4290,6 +4323,14 @@ impl sources::Resolver for KeeperPlayers<'_> {
             .as_ref()
             .is_some_and(|n| n.kind == keeper::NeedKind::Capability);
         if capability && self.seamed.borrow().contains(&record.item) {
+            // A record out of rounds is not started, so it takes no place from the ones behind it.
+            if record
+                .needs
+                .as_ref()
+                .is_some_and(|n| at_round_cap(&self.rounds, record, n))
+            {
+                return Ok(None);
+            }
             let max = config_count(&self.root, "supervisor.maxDiscoveries")?;
             return Ok(self.claim_discovery_slot(&record.step, max, self.start_window()));
         }
@@ -4806,6 +4847,7 @@ fn keeper_workflow_cases(
     plans: &[Plan],
     report: bool,
     seamed: &RefCell<BTreeSet<String>>,
+    item_cases: &[super::item_discovery::ItemCase],
 ) -> Result<sources::WorkflowCases, sources::SourceError> {
     let (routes, catalog) = coding_routes(root).map_err(sources::SourceError)?;
     let work = work_facts(root, plans).map_err(sources::SourceError)?;
@@ -4822,12 +4864,7 @@ fn keeper_workflow_cases(
     let mut answer = fgos_workflow::records::workflow_records(root, Some(&seam))
         .map_err(|e| sources::SourceError(e.0))?;
     keeper_form(&mut answer, &items, handle);
-    *seamed.borrow_mut() = discovery_form(
-        &mut answer,
-        &items,
-        &super::item_discovery::item_cases(root),
-        &catalog,
-    );
+    *seamed.borrow_mut() = discovery_form(&mut answer, &items, item_cases, &catalog);
     serde_json::from_value::<sources::WorkflowCases>(answer)
         .map_err(|e| sources::SourceError(e.to_string()))
 }
@@ -4961,6 +4998,8 @@ impl KeeperSnapshot<'_> {
             discovery_claims: Cell::new(0),
             seamed: &self.seamed,
             starts: past.starts.clone(),
+            rounds: rounds_of(&past.decisions),
+            cases: OnceCell::new(),
         };
         let plans = HostPortfolio {
             root: self.root.clone(),
@@ -4998,9 +5037,14 @@ impl KeeperSnapshot<'_> {
             // Workflow's own read of every case and the seam's next workflow of each ready plan and settled
             // discussion, in process; unreadable is not empty.
             match (&settled, plans.as_ref()) {
-                (Ok((handle, _)), Ok(plans)) => {
-                    keeper_workflow_cases(&self.root, handle, plans, report, &self.seamed)
-                }
+                (Ok((handle, _)), Ok(plans)) => keeper_workflow_cases(
+                    &self.root,
+                    handle,
+                    plans,
+                    report,
+                    &self.seamed,
+                    players.item_cases(),
+                ),
                 (Err(e), _) => Err(e.clone()),
                 (_, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
             }
@@ -5035,18 +5079,7 @@ impl KeeperSnapshot<'_> {
                         if cases.closed_items.contains(&record.item) {
                             continue;
                         }
-                        let at_round_cap = need.max_rounds.is_some_and(|cap| {
-                            past.decisions
-                                .iter()
-                                .filter(|d| {
-                                    d.item == record.item
-                                        && d.step == record.step
-                                        && d.action == keeper::Action::Start
-                                })
-                                .count()
-                                >= cap as usize
-                        });
-                        if !at_round_cap
+                        if !at_round_cap(&players.rounds, record, need)
                             && sources::Heads::state(&players, &need.reference)
                                 == keeper::ActorState::NotLive
                             && !facts.live_planners.contains(&need.reference)
@@ -8934,6 +8967,8 @@ mod tests {
             discovery_claims: Cell::new(0),
             seamed: &RefCell::new(BTreeSet::new()),
             starts: BTreeMap::new(),
+            rounds: BTreeMap::new(),
+            cases: OnceCell::new(),
         };
         assert_eq!(
             players.state("head:lead-pending"),
@@ -9619,6 +9654,8 @@ mod tests {
             discovery_claims: Cell::new(0),
             seamed: &RefCell::new(BTreeSet::new()),
             starts: BTreeMap::new(),
+            rounds: BTreeMap::new(),
+            cases: OnceCell::new(),
         };
         assert!(!sources::Resolver::answered(&players, "q-open"));
         assert!(sources::Resolver::answered(&players, "q-defaulted"));
@@ -9657,6 +9694,90 @@ mod tests {
             discovering(&cases, &starts, "coding/discover", 1_010, 180),
             BTreeSet::from(["p-running", "p-just-started"])
         );
+        assert_eq!(
+            item_start_args(&keeper::Decision {
+                item: "p-next".into(),
+                step: "coding/discover".into(),
+                action: keeper::Action::Start,
+                reason: "actionable".into(),
+            }),
+            [
+                "workflow",
+                "start",
+                "coding/discover",
+                "--item",
+                "p-next",
+                "--json"
+            ]
+        );
+    }
+
+    #[test]
+    fn max_discoveries_an_item_out_of_rounds_takes_no_place_and_raises_its_round_cap_once() {
+        let root = scratch_root("discovery-round-cap");
+        let need = json!({"kind": "capability", "ref": "coding:discover", "maxRounds": 3});
+        let items = ["p-capped-a", "p-capped-b", "p-first", "p-second", "p-third"];
+        let cases: sources::WorkflowCases = serde_json::from_value(json!({
+            "records": items
+                .map(|item| json!({"item": item, "step": "coding/discover", "needs": need})),
+            "closedItems": [],
+        }))
+        .unwrap();
+        let start = |item: &str| keeper::Decision {
+            item: item.into(),
+            step: "coding/discover".into(),
+            action: keeper::Action::Start,
+            reason: "actionable".into(),
+        };
+        let past: Vec<keeper::Decision> = ["p-capped-a", "p-capped-b"]
+            .iter()
+            .flat_map(|item| std::iter::repeat_with(|| start(item)).take(3))
+            .collect();
+        let started = RefCell::new(BTreeSet::new());
+        let players = KeeperPlayers {
+            root: root.clone(),
+            started: &started,
+            host: PathBuf::new(),
+            lead_claims: Cell::new(0),
+            planner_claims: Cell::new(0),
+            discovery_claims: Cell::new(0),
+            seamed: &RefCell::new(items.iter().map(|i| (*i).to_owned()).collect()),
+            starts: BTreeMap::new(),
+            rounds: rounds_of(&past),
+            cases: OnceCell::new(),
+        };
+        let collected = sources::collect_records(
+            &[("workflow-cases", Ok(&cases as &dyn sources::Source))],
+            &players,
+            10,
+            BTreeSet::new(),
+        )
+        .unwrap();
+        let decided: Vec<(String, String)> =
+            keeper::decide(&collected.inputs, &past, &collected.caps)
+                .into_iter()
+                .map(|d| (d.item, d.reason))
+                .collect();
+        assert_eq!(
+            decided,
+            [
+                ("p-capped-a", "round-cap"),
+                ("p-capped-b", "round-cap"),
+                ("p-first", "actionable"),
+                ("p-second", "actionable"),
+                ("p-third", "discover-cap"),
+            ]
+            .map(|(i, r)| (i.to_owned(), r.to_owned()))
+        );
+        let mut after = past.clone();
+        after.extend(keeper::decide(&collected.inputs, &past, &collected.caps));
+        assert!(
+            !keeper::decide(&collected.inputs, &after, &collected.caps)
+                .iter()
+                .any(|d| d.reason == "round-cap"),
+            "the round cap is raised once"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -221,6 +221,9 @@ impl Project {
             .env("FGOS_SESSION_ID", "workflow-verbs-test")
             .stdin(Stdio::null());
         for key in [
+            "FGOS_CASE_ID",
+            "FGOS_CASE_RESERVATION",
+            "FGOS_HEAD_ROLE",
             "FGOS_CONFINED",
             "FGOS_DISPATCH_DEPTH",
             "FGOS_HEAD_REQUEST_SOCKET",
@@ -2350,8 +2353,8 @@ fn clear_claim() -> Value {
     serde_json::json!({ "status": "done", "summary": "Clear", "discovery": {
         "verdict": "clear", "summary": "The door exists", "decisions": ["Extend the door"],
         "verify": "cargo test -p door", "evidence": ["src/door.rs:1 - the door"],
-        "effort": { "value": "S", "evidence": "one file" },
-        "risk": { "value": "low", "evidence": "no contract changes" } } })
+        "size": "light", "rigor": "low", "footprint": ["src/door.rs"],
+        "valueFacts": "value-facts: effort=S risk=low level=researched evidence=one file, no contract changes" } })
 }
 
 impl Discovery {
@@ -2501,9 +2504,8 @@ fn a_clear_verdict_lands_a_settled_discussion_records_effort_and_risk_and_closes
     }
     let shown = d.show(&d.item).to_string();
     for part in [
-        "one file",
-        "no contract changes",
-        "researched (discovery run",
+        "researched: one file, no contract changes",
+        "(discovery run",
     ] {
         assert!(shown.contains(part), "{part}: {shown}");
     }
@@ -2523,6 +2525,7 @@ fn an_unclear_verdict_lands_an_open_discussion_with_the_missing_point_and_asks_n
     );
     let answer = d.start(&[]).data();
     assert_eq!(answer["verdict"], "unclear", "{answer}");
+    assert_eq!(answer["closed"], true, "{answer}");
     assert!(answer.get("recorded").is_none(), "{answer}");
     let text = d.the_discussion("open");
     for part in [
@@ -2562,6 +2565,107 @@ fn a_judge_with_no_verdict_writes_nothing_and_the_next_start_carries_the_same_ca
     assert_eq!(answer["caseId"], cases[0].as_str(), "{answer}");
     assert_eq!(d.p.runs(), cases, "no second case");
     d.the_discussion("settled");
+}
+
+#[test]
+fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging_again() {
+    let d = Discovery::new("wf_item_land");
+    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
+    git_in(
+        &d.p.root,
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    let first = d.start(&[]);
+    let refused = first.failed();
+    assert!(refused.contains("discovery-unfinished"), "{refused}");
+    assert!(d.discussions().is_empty());
+    let cases = d.p.runs();
+    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    d.judge("exit 1", &clear_claim());
+    let framed = d.start(&["--frame", "dispatches=2"]);
+    let second = framed.failed();
+    assert!(second.contains("--frame"), "{second}");
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["caseId"], cases[0].as_str(), "{answer}");
+    assert_eq!(answer["written"], true, "{answer}");
+    d.the_discussion("settled");
+}
+
+#[test]
+fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_start() {
+    let d = Discovery::new("wf_item_cut");
+    // The record refuses nothing here: the state a killed process leaves is the landed file of a case still open.
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&[]).failed();
+    let case = d.p.runs()[0].clone();
+    let path = "plans/discussions/ds-cccccccccc-cut/DISCUSSION.md";
+    fs::create_dir_all(d.p.root.join(path).parent().unwrap()).unwrap();
+    fs::write(
+        d.p.root.join(path),
+        format!(
+            "---\nid: ds-cccccccccc\nstatus: settled\nsource: [{}]\ncase: {case}\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    d.judge("", &clear_claim());
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["written"], false, "{answer}");
+    assert_eq!(answer["closed"], true, "{answer}");
+    assert_eq!(
+        answer["recorded"],
+        serde_json::json!(["effort", "risk"]),
+        "{answer}"
+    );
+    assert_eq!(d.p.runs().len(), 1);
+    d.the_discussion("settled");
+}
+
+#[test]
+fn a_discussion_opened_after_a_failed_judge_closes_the_open_case() {
+    let d = Discovery::new("wf_item_shaped");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&[]).failed();
+    let case = d.p.runs()[0].clone();
+    let dir = d.p.root.join("plans/discussions/ds-dddddddddd-theirs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("DISCUSSION.md"),
+        format!(
+            "---\nid: ds-dddddddddd\nstatus: open\nsource: [{}]\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["closed"], true, "{answer}");
+    assert_eq!(d.p.event_types(&case).last().unwrap(), "case.closed");
+}
+
+#[test]
+fn a_head_that_needs_the_owner_to_settle_is_refused_before_any_case_or_file() {
+    let d = Discovery::new("wf_item_head");
+    let answer = d.p.fgos_env(
+        &[
+            "workflow",
+            "start",
+            "coding/discover",
+            "--item",
+            &d.item,
+            "--json",
+        ],
+        &[("FGOS_HEAD_ROLE", "head:planner-demo-x")],
+    );
+    let text = answer.failed();
+    assert!(text.contains("end-state-not-approved"), "{text}");
+    assert!(d.p.runs().is_empty());
+    assert!(d.discussions().is_empty());
 }
 
 #[test]
@@ -2677,6 +2781,29 @@ fn a_start_for_an_item_refuses_an_unknown_item_another_workflow_and_a_request_be
                 d.item.as_str(),
             ],
             "item-workflow-not-startable",
+        ),
+        // A case runner with no round cap: its items keep their hold.
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/investigate",
+                "--item",
+                d.item.as_str(),
+            ],
+            "item-workflow-not-startable",
+        ),
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/discover",
+                "--item",
+                d.item.as_str(),
+                "--worktree",
+                ".",
+            ],
+            "takes no --worktree",
         ),
         (
             vec![
