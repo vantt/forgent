@@ -15,7 +15,8 @@ Capability: code:implement
 
 1. Put the new steps in a new file `apps/fgos/src/wiring/supervision/tidy.rs`, as rows of the list `run_sweep_steps` runs.
    They own no Git call and no ledger write.
-2. `catch-up`, first: call `catch_up_main_within` for the main checkout with no wait for the slot. Busy is not a failure; the
+2. `catch-up`, first: call phase 2's `catch_up_if_behind` for the main checkout, with no wait for the slot, through one new
+   entry in `session_write_publish.rs` that shares the ports of `catch_up_main_within`. Busy is not a failure; the
    next run tries again. Any other refusal is the step's failure, with its code.
 3. `cases`: for each open case, take the plan directories its bindings name (`<plan dir>-plan`, `<plan dir>-pNN`, matched
    exactly against the portfolio). Close it through `close_case` with the reason `plan done` only when it has a binding and

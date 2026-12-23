@@ -1,7 +1,5 @@
 # Phase 6: The skills say the machine cleans up
 
-Parked: the run frame and the validateApprove grant need the owner's answer to q-xa6uyitb4b. Lifts: q-xa6uyitb4b.
-
 Capability: docs:write
 
 ## Inputs
