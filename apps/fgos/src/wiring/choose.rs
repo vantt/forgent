@@ -13,7 +13,7 @@ use fgos_choice::{Answered, ChoiceModel, ChooseRequest as ChoiceRequest, Decisio
 use fgos_choice_clef::{Clef, Settings};
 use fgos_choice_event_log::EventLog;
 use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
-use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
+use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue, ParsedArgs};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
@@ -79,9 +79,9 @@ fn text_flag(call: &Call, name: &str) -> Option<String> {
     }
 }
 
-fn many_flag(call: &Call, name: &str) -> Vec<String> {
-    match call.parsed().flag(name) {
-        Some(FlagValue::One(FlagScalar::Str(value))) => vec![value.clone()],
+/// Every use of `name`, a flag `parsed` was told repeats.
+fn many_flag(parsed: &ParsedArgs, name: &str) -> Vec<String> {
+    match parsed.flag(name) {
         Some(FlagValue::Many(values)) => values
             .iter()
             .filter_map(|v| match v {
@@ -93,7 +93,7 @@ fn many_flag(call: &Call, name: &str) -> Vec<String> {
     }
 }
 
-fn read_verb(call: &Call) -> Result<Verb, String> {
+fn read_verb(call: &Call, repeated: &ParsedArgs) -> Result<Verb, String> {
     let positional = &call.parsed().positional;
     let need = |name: &str| {
         text_flag(call, name)
@@ -111,7 +111,7 @@ fn read_verb(call: &Call) -> Result<Verb, String> {
             by: need("by")?,
         }),
         None => {
-            let kinds = many_flag(call, "kind");
+            let kinds = many_flag(repeated, "kind");
             if kinds.is_empty() {
                 return Err("choose needs at least one --kind".into());
             }
@@ -130,11 +130,19 @@ fn read_verb(call: &Call) -> Result<Verb, String> {
 /// Reads a call of `choose` (`args[0]` is the verb) through the shared parser.
 pub fn project_choose_request(args: &[OsString]) -> ChooseRequest {
     let call = Call::new(args);
+    // `--kind` repeats: the shared parser keeps only the last use unless told so. These are the tokens `call.parsed()`
+    // reads, decoded the same way, so none can fail to parse.
+    let tokens: Vec<OsString> = args
+        .iter()
+        .skip(1)
+        .map(|a| OsString::from(a.to_string_lossy().into_owned()))
+        .collect();
+    let repeated = parse_args_repeating(&tokens, &["--kind"]).unwrap_or_default();
     ChooseRequest {
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         dir: call.named_dir(),
         home: fgos_config::machine::home_dir(|key| std::env::var(key).ok()),
-        verb: read_verb(&call),
+        verb: read_verb(&call, &repeated),
     }
 }
 

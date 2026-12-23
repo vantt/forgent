@@ -2096,7 +2096,10 @@
             "description": "The text every kind is asked about; clipped before it is sent."
           },
           "kind": {
-            "type": "string",
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
             "description": "A kind to ask, repeatable: a shared kind of core/choice/kinds.yaml or one a domain registry declares under choiceKinds."
           },
           "question": {

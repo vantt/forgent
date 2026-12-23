@@ -350,6 +350,28 @@ fn with_no_model_configured_a_call_still_records_one_no_decision_off() {
     assert_eq!(outcome["reason"], "off");
 }
 
+/// No other test passes two `--kind` flags in one call, so none sees the parser keeping only the last.
+#[test]
+fn every_requested_kind_of_one_call_has_an_entry_in_answers() {
+    let scene = Scene::new("two-kinds", None);
+    for kinds in [["row-mission", "row-tier"], ["row-tier", "row-mission"]] {
+        let mut args = vec!["choose", "--job", "j", "--text", "t", "--json"];
+        for kind in kinds {
+            args.extend(["--kind", kind]);
+        }
+        let asked = scene.run(&args, false);
+        assert!(asked.status.success(), "choose: {asked:?}");
+        let answered = json_of(&asked);
+        let got: BTreeSet<&str> = answered["answers"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(got, BTreeSet::from(kinds), "{answered}");
+    }
+}
+
 #[test]
 fn a_call_with_no_kind_is_a_validation_refusal() {
     let scene = Scene::new("nokind", None);
