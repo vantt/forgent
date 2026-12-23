@@ -4109,7 +4109,7 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         let scene = Scene::new(&format!("discoveries-{started}"), &config);
         // The first row in pull order has a discussion, and the scene's seed discussion and plan stand beside them:
         // none of those takes a place.
-        let mut rows: Vec<String> = [
+        let created: Vec<String> = [
             "Fable loom",
             "Alpha door",
             "Bravo lamp",
@@ -4125,8 +4125,39 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             &["add", "-f", "domains/coding/compiled.json"],
         );
         git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
-        for row in &rows {
+        for row in &created {
             scene.data(&["backlog", "set", row, "--ceiling", "plan"]);
+        }
+        // A pull order that is neither the order of creation nor of the ids: the smaller the effort and risk, the
+        // earlier a row is pulled.
+        let mut by_id = created[1..].to_vec();
+        by_id.sort();
+        let mut pulled: Vec<String> = created[1..].iter().rev().cloned().collect();
+        if pulled == by_id {
+            pulled.swap(0, 1);
+        }
+        let mut rows = vec![created[0].clone()];
+        rows.extend(pulled);
+        let sizes = [
+            ("S", "low"),
+            ("S", "medium"),
+            ("S", "high"),
+            ("M", "low"),
+            ("M", "medium"),
+            ("M", "high"),
+        ];
+        for (row, (effort, risk)) in rows.iter().zip(sizes) {
+            scene.data(&[
+                "backlog",
+                "set",
+                row,
+                "--effort",
+                effort,
+                "--risk",
+                risk,
+                "--evidence",
+                "from text only: fixture",
+            ]);
         }
         let shaped = rows.remove(0);
         let discussion = scene.project().join("plans/discussions/ds-ffffffffff-loom");
@@ -4182,10 +4213,8 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             })
             .collect();
         // The seam lists bare items in pull order, which the first two places follow.
-        let mut listed: Vec<String> = found.iter().map(|f| f.0.clone()).collect();
-        listed.sort();
-        rows.sort();
-        assert_eq!(listed, rows, "{records}");
+        let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
+        assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
         for (i, (item, action, reason)) in found.iter().enumerate() {
             let expected = if i < started {
                 ("start", "actionable")

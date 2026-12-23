@@ -2461,7 +2461,9 @@ impl Discovery {
         let (dir, text) = &found[0];
         assert!(
             text.contains(&format!("status: {status}\n"))
-                && text.contains(&format!("source: [{}]\n", self.item)),
+                // As written by discovery (a block list), or by hand in a test's own file.
+                && (text.contains(&format!("source:\n  - {}\n", self.item))
+                    || text.contains(&format!("source: [{}]\n", self.item))),
             "{text}"
         );
         let path = format!("plans/discussions/{dir}/DISCUSSION.md");
@@ -2594,12 +2596,15 @@ fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging
 #[test]
 fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_start() {
     let d = Discovery::new("wf_item_cut");
-    // The record refuses nothing here: the state a killed process leaves is the landed file of a case still open.
-    d.judge(
-        "",
-        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    // One real start judges clear and records the facts, then cannot land: the case stays open holding the verdict.
+    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
+    git_in(
+        &d.p.root,
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
     );
     d.start(&[]).failed();
+    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    // What a process killed between the land and the status write leaves: the case's file on the trunk, no status.
     let case = d.p.runs()[0].clone();
     let path = "plans/discussions/ds-cccccccccc-cut/DISCUSSION.md";
     fs::create_dir_all(d.p.root.join(path).parent().unwrap()).unwrap();
@@ -2611,17 +2616,87 @@ fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_s
         ),
     )
     .unwrap();
-    d.judge("", &clear_claim());
+    git_in(&d.p.root, &["add", "-f", path]);
+    git_in(&d.p.root, &["commit", "-q", "-m", "docs: the discussion"]);
+    git_in(&d.p.root, &["push", "-q", "origin", "main"]);
+    let tip = git_in(&d.p.root, &["rev-parse", "main"]);
+    // A judge run again would fail the start.
+    d.judge("exit 1", &clear_claim());
     let answer = d.start(&[]).data();
     assert_eq!(answer["written"], false, "{answer}");
     assert_eq!(answer["closed"], true, "{answer}");
-    assert_eq!(
-        answer["recorded"],
-        serde_json::json!(["effort", "risk"]),
-        "{answer}"
-    );
-    assert_eq!(d.p.runs().len(), 1);
+    // Nothing was left to land, and the verdict came from the case.
+    assert_eq!(git_in(&d.p.root, &["rev-parse", "main"]), tip);
+    assert_eq!(d.p.runs(), std::slice::from_ref(&case));
+    let events = d.p.event_types(&case);
+    let judged = events.iter().filter(|e| *e == "settle").count();
+    assert_eq!(judged, 1, "the judge ran once in all: {events:?}");
+    assert_eq!(events.last().unwrap(), "case.closed");
     d.the_discussion("settled");
+    let shown = d.show(&d.item).to_string();
+    assert!(
+        shown.contains("researched: one file, no contract changes"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn only_a_discussion_its_open_case_is_still_writing_leaves_its_item_to_the_keeper() {
+    let d = Discovery::new("wf_item_holds");
+    // The seam reads the coding route table and pulls items whose ceiling reaches `plan`.
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    let domain = d.p.root.join("domains/coding");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    for file in ["registry.yaml", "compiled.json"] {
+        fs::copy(shipped.join(file), domain.join(file)).unwrap();
+    }
+    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+    }
+    d.p.fgos(&["backlog", "set", &d.item, "--ceiling", "plan", "--json"])
+        .data();
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&[]).failed();
+    let case = d.p.runs()[0].clone();
+    let dir = d.p.root.join("plans/discussions/ds-eeeeeeeeee-half");
+    fs::create_dir_all(&dir).unwrap();
+    let written_by = |case_line: &str| {
+        fs::write(
+            dir.join("DISCUSSION.md"),
+            format!(
+                "---\nid: ds-eeeeeeeeee\nstatus: open\nsource: [{}]\n{case_line}---\n",
+                d.item
+            ),
+        )
+        .unwrap();
+    };
+    let startable = || {
+        let answer = d.p.fgos(&["workflow", "records", "--json"]).data();
+        assert!(answer.get("seamUnavailable").is_none(), "{answer}");
+        answer["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["item"] == d.item.as_str() && r["step"] == "coding/discover")
+    };
+    written_by(&format!("case: {case}\n"));
+    assert!(startable(), "its open case was cut off while writing it");
+    written_by("");
+    assert!(!startable(), "no open case wrote it");
+    written_by(&format!("case: {case}\n"));
+    d.p.fgos(&[
+        "backlog",
+        "set",
+        "discussion:ds-eeeeeeeeee",
+        "--status",
+        "open",
+        "--json",
+    ])
+    .data();
+    assert!(!startable(), "its status is recorded");
 }
 
 #[test]

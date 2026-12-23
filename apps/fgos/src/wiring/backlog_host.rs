@@ -340,7 +340,7 @@ pub fn same_artifact(a: &str, b: &str) -> bool {
 
 /// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
 /// did not resolve (the host runs a head's call with `FGOS_HEAD_ROLE` set), which could be either.
-fn needs_owner(caller: &AddCaller) -> bool {
+pub(crate) fn needs_owner(caller: &AddCaller) -> bool {
     matches!(caller.persona.as_str(), "planner" | "shaper")
         || (caller.persona == "agent"
             && std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()))

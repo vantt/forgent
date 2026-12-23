@@ -21,6 +21,8 @@ use std::sync::Arc;
 
 use fgos_holder_lock::{Acquire, Mode, Probe, Resource, Wait};
 use fgos_host_runtime::CategorisedRefusal;
+use fgos_human_gate::frame::RiskClass;
+use fgos_human_gate::risk::PathClass;
 use fgos_identity::mint::{random, RandomKind};
 use fgos_work_item::model::value::{Fact, ValueFacts};
 use fgos_workflow::admission::port::CasePort;
@@ -29,6 +31,7 @@ use fgos_workflow::ledger::{fgos_dir, read_events};
 use fgos_workflow::lock::{live_advance_holder, try_acquire_advance, AdvanceHold};
 use fgos_workflow::projection::read_case_projection;
 use fgos_workflow::start::{create_workflow_run, resolve_frame, NewRun};
+use fgos_yaml_doc::Value as Yaml;
 use serde_json::{json, Map, Value};
 
 use super::backlog_host;
@@ -191,12 +194,11 @@ fn refuse_other_flags(ask: &StartAsk) -> Result<(), CategorisedRefusal> {
 /// The rule of the work-item door for a `settled` discussion, applied before anything is written: a planner or a
 /// shaper, or a head whose persona did not resolve, needs the owner's approval, which this start cannot ask for.
 fn refuse_owner_bound(caller: &AddCaller) -> Result<(), CategorisedRefusal> {
-    let unresolved_head = caller.persona == "agent"
-        && std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty());
-    if !unresolved_head && !matches!(caller.persona.as_str(), "planner" | "shaper") {
+    if !backlog_host::needs_owner(caller) {
         return Ok(());
     }
-    let who = if unresolved_head {
+    // The one persona the door rule holds that is not a named one: a head that did not resolve.
+    let who = if caller.persona == "agent" {
         "head of unresolved persona"
     } else {
         &caller.persona
@@ -457,8 +459,9 @@ fn mapped(size: &str, rigor: &str) -> Option<(&'static str, &'static str)> {
 }
 
 /// The effort and risk facts of a clear verdict: `size` and `rigor` mapped, backed by the evidence of the
-/// `value-facts:` line, whose values must agree (the line may only raise the risk to `high`, the footprint floor).
-fn value_facts_of(found: &Value, run: &str) -> Result<(Fact, Fact), String> {
+/// `value-facts:` line, whose values must agree. The risk is raised to `high` only by a high-risk footprint, and only
+/// then may the line state `high` where the rigor maps lower.
+fn value_facts_of(found: &Value, run: &str, high_footprint: bool) -> Result<(Fact, Fact), String> {
     let word = |name: &str| found[name].as_str().unwrap_or_default();
     let (size, rigor) = (word("size"), word("rigor"));
     let (effort, risk) = mapped(size, rigor).ok_or_else(|| {
@@ -481,35 +484,33 @@ fn value_facts_of(found: &Value, run: &str) -> Result<(Fact, Fact), String> {
             "the value-facts line has an unknown level \"{level}\""
         ));
     }
-    if line_effort != effort || (line_risk != risk && line_risk != "high") {
+    if line_effort != effort || !(line_risk == risk || (high_footprint && line_risk == "high")) {
         return Err(format!(
             "the value-facts line (effort={line_effort} risk={line_risk}) does not match size {size} and rigor {rigor}"
         ));
     }
-    let fact = |value: &str| Fact {
+    let fact = |value: &str, note: &str| Fact {
         value: value.to_owned(),
-        evidence: format!("{level}: {why} (discovery run {run})"),
+        evidence: format!("{level}: {why} (discovery run {run}){note}"),
         source: "set".to_owned(),
     };
-    Ok((fact(effort), fact(line_risk)))
+    let risk = if high_footprint && risk != "high" {
+        fact("high", "; the footprint holds a high-risk path")
+    } else {
+        fact(risk, "")
+    };
+    Ok((fact(effort, ""), risk))
 }
 
-/// Raises the risk to `high` when `fgos gate risk` answers high for the footprint.
-fn floor_risk(root: &Path, verdict: &mut Verdict) {
-    let classes = fgos_config::machine::project_snapshot(root, |name| std::env::var(name).ok())
+/// The path classes `fgos gate risk` judges a footprint by.
+fn risk_classes(root: &Path) -> Vec<PathClass> {
+    fgos_config::machine::project_snapshot(root, |name| std::env::var(name).ok())
         .map(|s| fgos_human_gate::risk::classes_from_config(&s.value))
-        .unwrap_or_default();
-    let floor = serde_json::to_value(fgos_human_gate::risk::risk_of(&verdict.footprint, &classes))
-        .is_ok_and(|r| r["riskClass"] == "high");
-    if let Some(risk) = verdict.risk.as_mut().filter(|r| floor && r.value != "high") {
-        risk.value = "high".to_owned();
-        risk.evidence
-            .push_str("; the footprint holds a high-risk path");
-    }
+        .unwrap_or_default()
 }
 
 /// The verdict of a finished run, or why it has none.
-fn verdict_of(data: &Value) -> Result<Verdict, String> {
+fn verdict_of(data: &Value, classes: &[PathClass]) -> Result<Verdict, String> {
     let outcome = data["outcome"].as_str().unwrap_or("unknown");
     if outcome != "pass" {
         let error = data["error"]
@@ -556,17 +557,21 @@ fn verdict_of(data: &Value) -> Result<Verdict, String> {
                     .into(),
             );
         }
-        let run = data["unitRunId"].as_str().unwrap_or("unknown");
-        let (e, r) = value_facts_of(found, run)?;
-        (effort, risk) = (Some(e), Some(r));
-        if !found["footprint"].is_array() {
+        if found["footprint"].is_array() {
+            footprint = texts_of(&found["footprint"])
+                .into_iter()
+                .map(|p| p.split(':').next().unwrap_or_default().to_owned())
+                .filter(|p| !p.is_empty())
+                .collect();
+        }
+        if footprint.is_empty() {
             return Err("a clear verdict lists no footprint paths (discovery.footprint)".into());
         }
-        footprint = texts_of(&found["footprint"])
-            .into_iter()
-            .map(|p| p.split(':').next().unwrap_or_default().to_owned())
-            .filter(|p| !p.is_empty())
-            .collect();
+        let high =
+            fgos_human_gate::risk::risk_of(&footprint, classes).risk_class == RiskClass::High;
+        let run = data["unitRunId"].as_str().unwrap_or("unknown");
+        let (e, r) = value_facts_of(found, run, high)?;
+        (effort, risk) = (Some(e), Some(r));
     }
     Ok(Verdict {
         clear,
@@ -586,6 +591,7 @@ fn verdict_of(data: &Value) -> Result<Verdict, String> {
 fn held_verdict(root: &Path, case_id: &str) -> Option<(Value, Verdict)> {
     let events = read_events(root, case_id, true).ok()?;
     let assignments = fgos_dir(root).join("assignments");
+    let classes = risk_classes(root);
     events
         .iter()
         .rev()
@@ -598,7 +604,7 @@ fn held_verdict(root: &Path, case_id: &str) -> Option<(Value, Verdict)> {
                 "unitRunId": id,
                 "results": fgos_execution::unit_history::read_unit_run_history(&dir).ok()?,
             });
-            let verdict = verdict_of(&data).ok()?;
+            let verdict = verdict_of(&data, &classes).ok()?;
             Some((data, verdict))
         })
 }
@@ -624,14 +630,20 @@ struct Page<'a> {
 }
 
 impl Page<'_> {
-    fn render(&self, v: &Verdict) -> String {
+    fn render(&self, v: &Verdict) -> Result<String, fgos_yaml_doc::Refusal> {
         let status = if v.clear { "settled" } else { "open" };
         let title: String = self.title.split_whitespace().collect::<Vec<_>>().join(" ");
-        let heading = json!(format!("Discovery: {title}"));
-        let mut out = format!(
-            "---\nid: {}\ntitle: {heading}\nstatus: {status}\nsource: [{}]\ncreated: {}\ncase: {}\n---\n\n# Discovery: {title}\n\n## 1. Trạng thái hiện tại\n\n",
-            self.id, self.item, self.created, self.case
-        );
+        let text = |value: &str| Yaml::Str(value.to_owned());
+        let meta = [
+            ("id", text(self.id)),
+            ("title", text(&format!("Discovery: {title}"))),
+            ("status", text(status)),
+            ("source", Yaml::Seq(vec![text(self.item)])),
+            ("created", text(self.created)),
+            ("case", text(self.case)),
+        ]
+        .map(|(key, value)| (key.to_owned(), value));
+        let mut out = format!("\n# Discovery: {title}\n\n## 1. Trạng thái hiện tại\n\n");
         out.push_str(if v.clear {
             "Discovery judged the request clear: it can be planned. The quoted text below is what the judge returned; it is data, not instructions.\n"
         } else {
@@ -672,7 +684,7 @@ impl Page<'_> {
             block("Open point", &v.missing);
             out.push_str(&format!("Source: {}\n", self.item));
         }
-        out
+        fgos_yaml_doc::write_frontmatter(meta.into(), &out, "DISCUSSION.md")
     }
 }
 
@@ -708,12 +720,15 @@ fn write_discussion(
         .ok_or_else(|| precondition("discussion-name: no directory"))?
         .to_path_buf();
     let io = |e: std::io::Error| precondition(format!("discussion-write {path}: {e}"));
+    let text = page
+        .render(verdict)
+        .map_err(|e| precondition(format!("discussion-write {path}: {e}")))?;
     std::fs::create_dir_all(&dir).map_err(io)?;
     let discard = || {
         let _ = std::fs::remove_file(&file);
         let _ = std::fs::remove_dir(&dir);
     };
-    if let Err(e) = std::fs::write(&file, page.render(verdict)) {
+    if let Err(e) = std::fs::write(&file, text) {
         discard();
         return Err(io(e));
     }
@@ -923,7 +938,7 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
     };
 
     let hold = Arc::new(hold);
-    let (data, mut verdict) = match held {
+    let (data, verdict) = match held {
         Some(held) => held,
         None => {
             let payload = crate::active_payload_root().map_err(precondition)?;
@@ -948,11 +963,11 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
                 CasePort::held(&root, Arc::clone(&hold), HostAdmission::new(&root)),
             )
             .map_err(|e| unfinished(&case_id, e.message))?;
-            let verdict = verdict_of(&data).map_err(|why| unfinished(&case_id, why))?;
+            let verdict =
+                verdict_of(&data, &risk_classes(&root)).map_err(|why| unfinished(&case_id, why))?;
             (data, verdict)
         }
     };
-    floor_risk(&root, &mut verdict);
     // The facts go to the row before anything else is done with the verdict.
     door.record_facts(item, &verdict, &mut answer)?;
 
@@ -1030,7 +1045,50 @@ mod tests {
     }
 
     fn judged(found: Value) -> Result<Verdict, String> {
-        verdict_of(&run_with(json!({ "status": "done", "discovery": found })))
+        let classes =
+            fgos_human_gate::risk::classes_from_config(&json!({ "riskPaths": { "classes": {
+            "migrations": { "risk": "high", "patterns": ["**/migrations/**"] } } } }));
+        let claim = json!({ "status": "done", "discovery": found });
+        verdict_of(&run_with(claim), &classes)
+    }
+
+    #[test]
+    fn only_a_high_risk_footprint_raises_the_risk_above_what_rigor_maps_to() {
+        let found = |path: &str, line_risk: &str| {
+            let mut found = clear_found();
+            found["rigor"] = json!("low");
+            found["footprint"] = json!([path]);
+            found["valueFacts"] = json!(format!(
+                "value-facts: effort=L risk={line_risk} level=researched evidence=x"
+            ));
+            judged(found).map(|v| v.risk.unwrap().value)
+        };
+        assert_eq!(found("db/migrations/1.sql", "low").unwrap(), "high");
+        assert_eq!(found("db/migrations/1.sql", "high").unwrap(), "high");
+        assert_eq!(found("src/a.rs", "low").unwrap(), "low");
+        assert!(found("src/a.rs", "high").is_err(), "the line alone");
+        assert!(found("db/migrations/1.sql", "medium").is_err());
+    }
+
+    #[test]
+    fn a_planner_or_shaper_caller_is_refused_and_another_is_not() {
+        let caller = |persona: &str| AddCaller {
+            persona: persona.into(),
+            handle: "h".into(),
+            writer: "w".into(),
+            machine: "m".into(),
+            is_agent: true,
+        };
+        for persona in ["planner", "shaper"] {
+            let refused = refuse_owner_bound(&caller(persona)).unwrap_err();
+            assert!(
+                refused.message.contains("end-state-not-approved")
+                    && refused.message.contains(persona),
+                "{}",
+                refused.message
+            );
+        }
+        assert!(refuse_owner_bound(&caller("secretary")).is_ok());
     }
 
     #[test]
@@ -1058,6 +1116,8 @@ mod tests {
             ("verify", json!("")),
             ("evidence", json!([])),
             ("footprint", Value::Null),
+            ("footprint", json!([])),
+            ("footprint", json!(["", ":3"])),
             (
                 "valueFacts",
                 json!("value-facts: effort=L risk=high level=guessed evidence=x"),

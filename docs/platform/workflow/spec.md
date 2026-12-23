@@ -595,7 +595,7 @@ thúc:
 
 | Kết thúc | Việc host làm |
 |---|---|
-| clear | ghi effort (từ `size`: light S, standard M, heavy L) và risk (từ `rigor`: low low, standard medium, high và critical high; `gate risk` trên footprint trả high thì high) theo luật ghi của `value-facts.md`; viết và land discussion `settled` (quyết định, lệnh verify, bằng chứng); đóng case |
+| clear | ghi effort (từ `size`: light S, standard M, heavy L) và risk (từ `rigor`: low low, standard medium, high và critical high; chỉ khi `gate risk` trên footprint trả high mới nâng lên high, và chỉ khi đó dòng `value-facts:` được ghi high cao hơn mức của `rigor`; footprint rỗng là verdict thiếu phần) theo luật ghi của `value-facts.md`; viết và land discussion `settled` (quyết định, lệnh verify, bằng chứng); đóng case |
 | unclear (đã xem hết mọi điểm mở, không đủ để kết luận) | viết và land discussion `open` với điểm còn thiếu và bằng chứng; không ghi fact; đóng case |
 | lỗi, research chưa xong, không có verdict, verdict thiếu phần hoặc dùng từ lạ | không viết gì, case để mở; lần start sau chạy tiếp chính case đó |
 
