@@ -27,7 +27,7 @@
     },
     "rootStage": {
       "type": "string",
-      "enum": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"]
+      "enum": ["init", "discover", "shape", "exploring", "plan", "execute", "retrospective", "cleanup"]
     },
     "layerAStatus": {
       "type": "string",

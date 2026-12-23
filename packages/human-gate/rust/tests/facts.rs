@@ -26,7 +26,7 @@ fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// A context gate on a light item with a clear artifact, whose action has `facts`.
+/// A gate on a light item with a clear plan, whose action has `facts`.
 fn subject(kind: SubjectKind, facts: Facts, raise: &[&str]) -> Subject {
     Subject {
         facts,
@@ -36,7 +36,6 @@ fn subject(kind: SubjectKind, facts: Facts, raise: &[&str]) -> Subject {
                 size: Some("light".into()),
                 footprint: Vec::new(),
             }),
-            artifact_text: Some(CLEAN.into()),
             plan_text: Some(CLEAN.into()),
             cost: Some(COST_REVERSIBLE.into()),
             approved_scope: None,
