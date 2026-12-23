@@ -1,0 +1,1 @@
+- Changed: leads and planners now take a seat of the same machine pool as workers, and projects on one machine share it by a fixed order (fewest agents first, then longest wait). A head that finds no seat is refused `lane-pool-full`; a rotation successor and an adopted live agent are always seated, and a running agent is never stopped for a seat.

@@ -118,27 +118,34 @@ pub fn seats_held(lock_root: &Path) -> SeatsHeld {
     }
 }
 
-/// Every seat file of `pool` is probed. The holder list is not asked: inside a sandbox's own pid namespace it
-/// is empty and every seat would read free.
 fn held_in(lock_root: &Path, pool: &str) -> Option<u64> {
+    Some(held_seats(lock_root, pool)?.len() as u64)
+}
+
+/// The seat numbers of `pool` whose lock is held; `None` when the pool cannot be read.
+///
+/// Every seat file is probed. The holder list is not asked: inside a sandbox's own pid namespace it is empty and
+/// every seat would read free.
+pub fn held_seats(lock_root: &Path, pool: &str) -> Option<Vec<u64>> {
     let entries = match fs::read_dir(lock_root.join(pool)) {
         Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Some(0),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Some(Vec::new()),
         Err(_) => return None,
     };
-    let mut held = 0;
+    let mut held = Vec::new();
     for entry in entries {
         let path = entry.ok()?.path();
         let seat = path
             .file_name()
             .and_then(|name| name.to_str()?.strip_suffix(".lock")?.parse::<u64>().ok());
-        if seat.is_none() {
+        let Some(k) = seat else {
             continue;
-        }
+        };
         if probe(&Resource::new(pool, path)).ok()? == Probe::Held {
-            held += 1;
+            held.push(k);
         }
     }
+    held.sort_unstable();
     Some(held)
 }
 
