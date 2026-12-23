@@ -1,9 +1,11 @@
 ---
 id: p-vt3mvsap3e
 title: A CACHEDIR.TAG written on a full disk stays empty and is never repaired, so cargo clean refuses that cache
-status: proposed
+status: done
+statusC: done
 area: execution-core
 workType: task
+discoveredFrom: p-orrtgr5733
 created: 2026-12-22
 createdBy: lead:fgos-mxkl@fg-server2
 ---

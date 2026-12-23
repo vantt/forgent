@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A reboot that renumbers block devices no longer locks the event store and the git journal"
-status: ready
+status: running
 priority: P0
 blockedBy: []
 footprint:
@@ -22,7 +22,9 @@ footprint:
 source:
   - p-nbczrxpzlt
 created: 2026-12-23
-base: 933236f649775ba00ca20a51aeab5559cc0a099a
+lead: head:lead-forgent-261223-0017-reboot-7e845
+host: fg-server2-jdp2bv
+base: 4f24b1115763488688c34d077bf426068898c373
 ---
 
 # A reboot that renumbers block devices no longer locks the event store and the git journal
@@ -86,7 +88,8 @@ in `land.rs`, `refs.rs`, `remote.rs`, `publication.rs` and `repository_config.rs
 
 **What is accepted.** A recorded value is accepted when it is the present identity, the present `<device>:<inode>`, or an
 alias of a valid record. The first writer after the upgrade creates the record, and only if every existing chain
-carries the present name. If a reboot comes before that, nothing is adopted silently: the doctor fix repairs it.
+carries the present name; a journal whose chains are all compacted cannot show its name and gets no record. If a reboot
+comes before that, nothing is adopted silently: the doctor fix repairs it.
 
 **Alternatives rejected.** Rewriting journal records (excluded by criterion 3, and each record's digest covers it).
 Upgrading `store.json` in place (a release still running from before the change would then refuse the store). A second
@@ -110,9 +113,9 @@ The other uses found (`restore.rs`, `driver.rs`, `inspect.rs`, `mailbox`, `run-s
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | draft |
-| 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | draft |
-| 3 | [The event store uses the same identity](phase-03-event-store-identity.md) | 1 | packages/event-store/rust/**, docs/platform/event-store/spec.md | 2 | draft |
+| 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | running |
+| 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | running |
+| 3 | [The event store uses the same identity](phase-03-event-store-identity.md) | 1 | packages/event-store/rust/**, docs/platform/event-store/spec.md | 2 | running |
 | 4 | [Doctor reports and repairs an identity mismatch](phase-04-doctor-identity-row.md) | 1, 2, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, test/setup/doctor-registry.test.mjs, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |
 | 5 | [Whole-path proof, integration and close](phase-05-integration-and-close.md) | 4 | apps/fgos/tests/all.rs, apps/fgos/tests/renumbered_device.rs, packages/git/contracts/mutation-census.v1.json, changelog.d/261223-0017-reboot-keeps-repository-identity.md, plans/261223-0017-reboot-keeps-repository-identity/reports/** | 4 | draft |
 
@@ -149,7 +152,11 @@ None. The owner approved the outline on 2026-12-23.
   only when someone asks for it and names both identities in its message.
 - **Going back to an older release.** An existing journal and store keep their old text, so an older release reads them
   until the next renumbering. A journal or store created by the new release carries the `fsid:` form, and an older release
-  refuses it.
+  refuses it. A worktree move or remove that the new release left unfinished carries the `fsid:` form too, so finish or
+  recover those before going back.
+- **A journal with only compacted receipts.** It cannot show its old name, so after a renumbering its next operation takes
+  the present one, as today. A retry of an operation id from before is then refused as a conflict.
+- **A changed filesystem UUID** (`tune2fs -U`) looks like a renumbering and needs the same repair.
 - Rollback: `git revert` of the land. `identity.json` is then unused and may stay.
 
 ## Facts

@@ -17,8 +17,8 @@ fn no_decision(reason: &str) -> Outcome {
     }
 }
 
-/// Ask every question of `request`. A question whose kind is unknown or switched off, or whose options are
-/// missing or out of range, answers `NoDecision` without reaching the model; with no model every other
+/// Ask every question of `request`. A question whose kind is unknown or switched off, or which ends with no
+/// options or a number of them out of range, answers `NoDecision` without reaching the model; with no model every other
 /// question answers `NoDecision{off}`; a model failure answers `NoDecision{reason}` for all of them. The
 /// record is appended whatever the outcomes, once, and an error is returned only when it cannot be (the
 /// caller then goes on as if there were no model).
@@ -45,13 +45,19 @@ pub fn choose(
             continue;
         }
         let options = match &question.options {
-            Some(options) => Some(options.clone()),
-            None => kinds.options_for(kind).ok().flatten(),
+            Some(options) => Ok(options.clone()),
+            None => kinds.options_for(kind).map(Option::unwrap_or_default),
         };
-        let Some(options) = options.filter(|o| (MIN_OPTIONS..=MAX_OPTIONS).contains(&o.len()))
-        else {
-            answers.insert(id.clone(), no_decision("malformed"));
-            continue;
+        let options = match options {
+            Ok(options) if options.is_empty() => {
+                answers.insert(id.clone(), no_decision("options-missing"));
+                continue;
+            }
+            Ok(options) if (MIN_OPTIONS..=MAX_OPTIONS).contains(&options.len()) => options,
+            _ => {
+                answers.insert(id.clone(), no_decision("malformed"));
+                continue;
+            }
         };
         let keyed = Keyed::new(&options);
         let criteria = keyed

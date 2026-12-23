@@ -86,13 +86,41 @@ fn a_domain_kind_is_asked_with_caller_passed_options_and_no_code_change() {
     }))
     .unwrap();
     let bare = choose(&bare, &kinds, Some(&model), &MemoryLog::default()).unwrap();
-    assert_eq!(
-        bare.answers["p"],
-        Outcome::NoDecision {
-            reason: "malformed".into()
-        }
-    );
+    assert_eq!(bare.answers["p"], no_decision("options-missing"));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+fn no_decision(reason: &str) -> Outcome {
+    Outcome::NoDecision {
+        reason: reason.into(),
+    }
+}
+
+#[test]
+fn caller_options_win_over_the_builder_and_only_none_at_all_is_options_missing() {
+    let kinds = Kinds::load(&repo()).unwrap();
+    let request: ChooseRequest = serde_json::from_value(serde_json::json!({
+        "job": "t",
+        "questions": {
+            "own": {"kind": "row-tier", "options": {"now": "today", "later": "not today"}},
+            "empty": {"kind": "row-tier", "options": {}},
+            "one": {"kind": "row-tier", "options": {"now": "today"}}
+        }
+    }))
+    .unwrap();
+    let model = FakeModel::new(Ok(BTreeMap::from([(
+        "own".to_owned(),
+        raw("k2", &[("k1", 0.1), ("k2", 0.9)]),
+    )])));
+    let answered = choose(&request, &kinds, Some(&model), &MemoryLog::default()).unwrap();
+    // `now` is an id of the caller's set only, never of the builder's.
+    assert!(
+        matches!(&answered.answers["own"], Outcome::Chose { choice, .. } if choice == "now"),
+        "{:?}",
+        answered.answers
+    );
+    assert_eq!(answered.answers["empty"], no_decision("options-missing"));
+    assert_eq!(answered.answers["one"], no_decision("malformed"));
 }
 
 #[test]

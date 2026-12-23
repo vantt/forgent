@@ -280,14 +280,16 @@ fn a_head_target_is_listed_and_trimmed_to_its_own_budget_unless_a_process_uses_i
     );
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].kind, TargetKind::Head);
+    // The shared trim completes the fixture's empty marker before it measures.
+    let marked = 301 + fgos_git::CACHEDIR_TAG_SIGNATURE.len() as u64;
     let in_use = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| true);
-    assert_eq!(in_use, vec![Trim::InUse { bytes: 301 }]);
+    assert_eq!(in_use, vec![Trim::InUse { bytes: marked }]);
     let idle = trim_shared_to_budget_and_floor(&[(head.as_path(), 250)], None, 0, &|_| false);
     assert_eq!(
         idle,
         vec![Trim::Trimmed {
-            before: 301,
-            after: 201,
+            before: marked,
+            after: marked - 100,
             removed: 1
         }]
     );
@@ -355,7 +357,10 @@ fn a_land_target_within_budget_is_left_alone_and_a_directory_without_the_cargo_m
         Trim::WithinBudget { bytes: 301 }
     );
     std::fs::remove_file(land.join("CACHEDIR.TAG")).unwrap();
-    assert_eq!(trim_to_budget(&land, 1, &|_| false), Trim::Unmarked);
+    assert_eq!(
+        trim_to_budget(&land, 1, &|_| false),
+        Trim::Unmarked { bytes: 301 }
+    );
     assert!(land.join("debug/deps/oldest").exists());
 }
 
@@ -381,6 +386,8 @@ fn a_symlinked_output_directory_is_never_followed_by_a_trim() {
 fn two_idle_targets_together_free_only_the_floor_shortfall() {
     let (_first_root, first) = filled_land_target();
     let (_second_root, second) = filled_land_target();
+    // The shared trim completes each fixture's empty marker before it measures.
+    let marked = 301 + fgos_git::CACHEDIR_TAG_SIGNATURE.len() as u64;
     // Free disk is 150 bytes short of the floor: the first target frees 200 (two outputs), which covers it, so the
     // second keeps its outputs instead of trimming the same shortfall again.
     let done = trim_shared_to_budget_and_floor(
@@ -393,11 +400,11 @@ fn two_idle_targets_together_free_only_the_floor_shortfall() {
         done,
         vec![
             Trim::Trimmed {
-                before: 301,
-                after: 101,
+                before: marked,
+                after: marked - 200,
                 removed: 2
             },
-            Trim::WithinBudget { bytes: 301 }
+            Trim::WithinBudget { bytes: marked }
         ]
     );
     assert!(second.join("debug/deps/oldest").exists());
@@ -483,4 +490,203 @@ fn a_reap_removes_the_cargo_directory_of_a_closed_head_that_no_process_uses_and_
         std::fs::read_to_string(targets.join("head-unmarked/CACHEDIR.TAG")).unwrap(),
         fgos_git::CACHEDIR_TAG_SIGNATURE
     );
+}
+
+/// Behaviour: the shared trim marks a kept cache that has no marker, then trims it. No earlier test starts from an
+/// unmarked directory and expects a trim.
+#[test]
+fn the_shared_trim_marks_a_kept_cache_and_then_trims_it_to_its_budget() {
+    let (_root, filled) = filled_land_target();
+    std::fs::remove_file(filled.join("CACHEDIR.TAG")).unwrap();
+    let empty_root = Scratch::new();
+    let empty = empty_root.0.join("cargo-target");
+    std::fs::create_dir_all(&empty).unwrap();
+    let done = trim_shared_to_budget_and_floor(
+        &[(filled.as_path(), 250), (empty.as_path(), 250)],
+        None,
+        0,
+        &|_| false,
+    );
+    let tag = fgos_git::CACHEDIR_TAG_SIGNATURE;
+    for dir in [&filled, &empty] {
+        assert_eq!(
+            std::fs::read_to_string(dir.join("CACHEDIR.TAG")).unwrap(),
+            tag
+        );
+    }
+    // 1 marker byte, three 100-byte outputs and the signature: one output goes to fit 250.
+    let before = 301 + tag.len() as u64;
+    assert_eq!(
+        done,
+        vec![
+            Trim::Trimmed {
+                before,
+                after: before - 100,
+                removed: 1
+            },
+            Trim::WithinBudget {
+                bytes: tag.len() as u64
+            }
+        ]
+    );
+    assert_eq!(std::fs::read_dir(&empty).unwrap().count(), 1);
+}
+
+/// Behaviour: the shared trim creates no cache and never marks or trims through a symlinked one. The existing
+/// symlink test covers output directories inside a cache, not the cache itself.
+#[cfg(unix)]
+#[test]
+fn the_shared_trim_leaves_an_absent_cache_absent_and_a_symlinked_one_untouched() {
+    for tagged in [false, true] {
+        let (root, real) = filled_land_target();
+        if !tagged {
+            std::fs::remove_file(real.join("CACHEDIR.TAG")).unwrap();
+        }
+        let link = root.0.join("linked-target");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let absent = root.0.join("absent-target");
+        // Free disk is far below the floor, the case that would otherwise size the link itself.
+        let done = trim_shared_to_budget_and_floor(
+            &[(absent.as_path(), 1), (link.as_path(), 1)],
+            Some(0),
+            1000,
+            &|_| false,
+        );
+        assert_eq!(
+            done,
+            vec![
+                Trim::WithinBudget { bytes: 0 },
+                Trim::Unmarked { bytes: 301 }
+            ]
+        );
+        assert!(!absent.exists());
+        assert_eq!(real.join("CACHEDIR.TAG").exists(), tagged);
+        assert!(real.join("debug/deps/oldest").exists());
+    }
+}
+
+// Linux only: the process facts read another process's environment from `/proc`; macOS can hide the environment of
+// a copied system program, which would make the "uses it" cases unprovable there.
+#[cfg(target_os = "linux")]
+mod running_processes {
+    use super::Scratch;
+    use fgos_distribution::targets::in_use_by_process;
+    use std::io::{BufRead, BufReader};
+    use std::path::{Path, PathBuf};
+    use std::process::{Child, Command, Stdio};
+
+    struct Running(Child);
+
+    impl Drop for Running {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// A copy of the shell at `at`, so the process runs under that file name and from that directory. Not `sleep`:
+    /// where it is one binary for all the core utilities, a copy under another name exits at once.
+    fn program(at: &Path) -> PathBuf {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::copy("/bin/sh", at).unwrap();
+        at.to_path_buf()
+    }
+
+    fn run(program: &Path, cwd: &Path, target_dir: Option<&str>) -> Running {
+        let mut command = Command::new(program);
+        // Answers once it runs, then waits on its input until it is killed.
+        command
+            .args(["-c", "echo ready; read _"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .current_dir(cwd)
+            .env_remove("CARGO_TARGET_DIR");
+        if let Some(value) = target_dir {
+            command.env("CARGO_TARGET_DIR", value);
+        }
+        // A sibling test forking while the copy was still open for writing makes exec answer "text file busy".
+        for _ in 0..100 {
+            match command.spawn() {
+                Ok(child) => {
+                    let mut running = Running(child);
+                    let mut ready = String::new();
+                    BufReader::new(running.0.stdout.take().unwrap())
+                        .read_line(&mut ready)
+                        .unwrap();
+                    assert_eq!(ready, "ready\n", "{} did not stay up", program.display());
+                    return running;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(error) => panic!("{error}"),
+            }
+        }
+        panic!("{} stayed busy", program.display())
+    }
+
+    fn dir(root: &Scratch, name: &str) -> PathBuf {
+        let path = root.0.join(name);
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn a_cargo_that_names_the_cache_uses_it_and_another_program_with_the_variable_does_not() {
+        let root = Scratch::new();
+        let cache = dir(&root, "cache");
+        let value = cache.to_str().unwrap();
+        assert!(!in_use_by_process(&cache));
+        {
+            let shell = program(&root.0.join("bin/not-cargo"));
+            let _other = run(&shell, &root.0, Some(value));
+            assert!(!in_use_by_process(&cache), "the variable alone is not use");
+        }
+        let _cargo = run(&program(&root.0.join("bin/cargo")), &root.0, Some(value));
+        assert!(in_use_by_process(&cache));
+    }
+
+    #[test]
+    fn a_program_running_from_inside_the_cache_uses_it() {
+        let root = Scratch::new();
+        let cache = dir(&root, "cache");
+        let _test_binary = run(&program(&cache.join("debug/deps/unit-1")), &root.0, None);
+        assert!(in_use_by_process(&cache));
+    }
+
+    #[test]
+    fn a_relative_target_directory_is_read_from_the_working_directory_of_that_cargo() {
+        // The name is one the test's own working directory (the crate) also resolves.
+        let root = Scratch::new();
+        let theirs = dir(&root, "work/src");
+        let ours = std::env::current_dir().unwrap().join("src");
+        assert!(ours.is_dir());
+        let cargo = program(&root.0.join("bin/cargo"));
+        let _running = run(&cargo, &root.0.join("work"), Some("src"));
+        assert!(in_use_by_process(&theirs));
+        assert!(!in_use_by_process(&ours));
+    }
+
+    #[test]
+    fn a_cargo_without_the_variable_uses_the_cache_its_config_file_names() {
+        let root = Scratch::new();
+        let cache = dir(&root, "cache");
+        let other = dir(&root, "other");
+        let below = dir(&root, "worktree/crates/one");
+        // The file above the worktree names the other cache: only the nearest file counts.
+        for (base, named) in [("worktree", &cache), (".", &other)] {
+            dir(&root, &format!("{base}/.cargo"));
+            std::fs::write(
+                root.0.join(base).join(".cargo/config.toml"),
+                format!(
+                    "[build]\ntarget-dir = {}\n",
+                    serde_json::to_string(named.to_str().unwrap()).unwrap()
+                ),
+            )
+            .unwrap();
+        }
+        let _cargo = run(&program(&root.0.join("bin/cargo")), &below, None);
+        assert!(in_use_by_process(&cache));
+        assert!(!in_use_by_process(&other));
+    }
 }

@@ -96,3 +96,10 @@ Affected tests, c08425503c against the commit before the phase (945d674b3a), eac
 
 The runs used `FGOS_FULL_SUITE_QUEUE=off` and `ORT_LIB_PATH`, because a head's sandbox can neither take the queue lock nor link
 the `fgos` test binary without them.
+
+## Phase 2 (commits c19bd247fa and 63ddc7d3cf)
+
+| Finding | Disposition |
+|---|---|
+| Built-in reviewer: the wiring test skipped, so criterion 3 is not evidenced (unit-run-1797961506784-25c5003a, settled `blocked`) | accepted as expected; proven outside the sandbox by the closing gate |
+| Separate review: the wiring test fails when midnight UTC falls between its two keeper runs | accepted, fixed in 63ddc7d3cf; unit-run-1797962679086-9160505a settled `pass`, reviewer and red team without a finding |

@@ -1,0 +1,18 @@
+{
+  "request": "Step 8 of phase 1 of plans/261222-2218-native-addon-dev-host-small-fixtures (row p-fqka5xu435): the dev host test's stub host marks its run directory as in use on every platform.",
+  "slices": [
+    {
+      "id": "stub-host-cwd",
+      "objective": "Step 8 of plans/261222-2218-native-addon-dev-host-small-fixtures/phase-01-stub-bytes.md, exactly. Steps 1 to 7 are already committed and verified; do not redo them. Change only the stub host script and the settledEntries comment in test/rust-host/dev-host.test.mjs: no production code, no time limit raised, no env switch, no skipped test. Do not commit or land.",
+      "writes": [
+        "test/rust-host/dev-host.test.mjs"
+      ],
+      "verify": "node scripts/run-tests.mjs test/rust-host/dev-host.test.mjs",
+      "inputs": [
+        "plans/261222-2218-native-addon-dev-host-small-fixtures/plan.md",
+        "plans/261222-2218-native-addon-dev-host-small-fixtures/phase-01-stub-bytes.md",
+        "plans/261222-2218-native-addon-dev-host-small-fixtures/reports/dispositions.md"
+      ]
+    }
+  ]
+}

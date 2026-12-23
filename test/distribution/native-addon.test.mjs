@@ -11,6 +11,11 @@ import {DEV_ADDON_FILE, readDevAddon, readStagedManifest, writeDevHostRelease} f
 import {ensureGitAddon, root} from '../helpers/git-addon.mjs';
 import { nativeAddonLibraryName, gitCapabilitiesForHost, hashFile, nativeAddonComponent } from '../../scripts/lib/release-artifact.mjs';
 const built = ensureGitAddon();
+const stubDir = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-native-addon-stubs-'));
+const stubAddon = path.join(stubDir, nativeAddonLibraryName());
+const stubHost = path.join(stubDir, process.platform === 'win32' ? 'fgos.exe' : 'fgos');
+fs.writeFileSync(stubAddon, 'stub addon bytes\n');
+fs.writeFileSync(stubHost, '#!/bin/sh\nexit 0\n', {mode: 0o755});
 
 // A verified ort archive in the machine folder `env` names, so a script's ensureOrtStatic never downloads it.
 function seedVerifiedOrtCache(env) {
@@ -52,7 +57,7 @@ fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));
     fs.writeFileSync(inherited, '#!/bin/sh\necho release\n', {mode: 0o755});
     for (const custom of [false, true]) {
       const record = path.join(temp, `env-${custom}.json`);
-      const env = {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, CARGO_ENV_RECORD: record, ADDON_TEST_BYTES: built.addon, HOST_TEST_BYTES: built.hostBin};
+      const env = {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, CARGO_ENV_RECORD: record, ADDON_TEST_BYTES: stubAddon, HOST_TEST_BYTES: stubHost};
       env.FGOS_HOST_BIN = inherited;
       delete env.CARGO_TARGET_DIR;
       delete env.CARGO_HOME;
@@ -71,7 +76,7 @@ fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));
       const manifest = JSON.parse(fs.readFileSync(result.manifest));
       assert.ok(!manifest.entries.fgos.split(/[\\/]/).includes('..'));
       assert.equal(path.join(repo, manifest.entries.fgos), result.hostBin);
-      assert.deepEqual(fs.readFileSync(result.hostBin), fs.readFileSync(built.hostBin), 'the staged host is the one Cargo built from the checkout, never the inherited FGOS_HOST_BIN');
+      assert.deepEqual(fs.readFileSync(result.hostBin), fs.readFileSync(stubHost), 'the staged host is the one Cargo built from the checkout, never the inherited FGOS_HOST_BIN');
       assert.equal(env.FGOS_HOST_BIN, result.hostBin);
       assert.equal(env.FGOS_ACTIVE_MANIFEST_PATH, result.manifest);
       const original = fs.readFileSync(result.manifest);
@@ -122,7 +127,7 @@ test('only registered Linux and Windows releases advertise C5 and fence-backed G
 test('a host with no published release still gets a native addon component named for itself', () => {
   // No existing test covers this: the test above proves only the capability list, while the component's own
   // `target` is what scripts/lib/native-door.mjs compares with, so a refusal here would hide the addon on macOS.
-  const component = nativeAddonComponent(built.addon, 'native/fgos.node', root, 'darwin', 'arm64');
+  const component = nativeAddonComponent(stubAddon, 'native/fgos.node', root, 'darwin', 'arm64');
   assert.equal(component.target, 'darwin-arm64');
   assert.deepEqual(component.capabilities, []);
 });
@@ -161,7 +166,7 @@ process.exit(101);
     const addon = path.join(addonDir, 'fgos.node');
     fs.copyFileSync(built.addon, addon);
     const hostBin = path.join(addonDir, 'fgos');
-    fs.copyFileSync(built.hostBin, hostBin);
+    fs.copyFileSync(stubHost, hostBin);
     fs.chmodSync(hostBin, 0o755);
     const manifest = path.join(addonDir, 'manifest.json');
     writeDevHostRelease(manifest, {checkoutRoot: repo, fgosBin: hostBin, addonFile: addon});
@@ -276,8 +281,8 @@ if (process.argv[1] === 'fresh' || process.argv[1] === 'inherited') {
   }
 });
 
-// A small checkout whose only workspace member is a stub source file, built by a stub cargo that copies the suite's real bytes.
-function stubCheckout(temp, {cargoBody}) {
+// A small checkout whose only workspace member is a stub source file, built by a stub cargo that links the fixture bytes.
+function stubCheckout(temp, {cargoBody, addonFile = stubAddon}) {
   const repo = path.join(temp, 'checkout');
   fs.mkdirSync(path.join(repo, 'apps/fgos/src'), {recursive: true});
   fs.writeFileSync(path.join(repo, 'Cargo.toml'), '[workspace]\nmembers = [\n    "apps/fgos",\n]\n');
@@ -288,22 +293,23 @@ function stubCheckout(temp, {cargoBody}) {
   fs.writeFileSync(path.join(temp, 'cargo'), `#!${process.execPath}\n${cargoBody}\n`, {mode: 0o755});
   const ortCache = path.join(temp, 'cache');
   seedVerifiedOrtCache({XDG_CACHE_HOME: ortCache});
-  const env = {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, XDG_CACHE_HOME: ortCache, ADDON_TEST_BYTES: built.addon, HOST_TEST_BYTES: built.hostBin, CARGO_TARGET_DIR: path.join(temp, 'target')};
+  const env = {...process.env, PATH: `${temp}${path.delimiter}${process.env.PATH}`, XDG_CACHE_HOME: ortCache, ADDON_TEST_BYTES: addonFile, HOST_TEST_BYTES: stubHost, CARGO_TARGET_DIR: path.join(temp, 'target')};
   delete env.FGOS_HOST_BIN;
   delete env.FGOS_ACTIVE_MANIFEST_PATH;
   delete env.FGOS_ACTIVE_RELEASE_PATH;
   return {repo, env};
 }
-const copyingCargo = `const fs=require('node:fs'),path=require('node:path');
+const linkingCargo = `const fs=require('node:fs'),path=require('node:path');
 const output=path.join(process.env.CARGO_TARGET_DIR,'debug');fs.mkdirSync(output,{recursive:true});
-fs.copyFileSync(process.env.ADDON_TEST_BYTES,path.join(output,${JSON.stringify(nativeAddonLibraryName())}));
-fs.copyFileSync(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));fs.chmodSync(path.join(output,'fgos'),0o755);`;
+const link=(src,dst)=>{fs.rmSync(dst,{force:true});fs.symlinkSync(src,dst);};
+link(process.env.ADDON_TEST_BYTES,path.join(output,${JSON.stringify(nativeAddonLibraryName())}));
+link(process.env.HOST_TEST_BYTES,path.join(output,'fgos'));`;
 
 test('a rebuild lands in a new digest-keyed directory while the superseded one stays for a running suite', {skip: process.platform === 'win32'}, () => {
   // The env test above stages one source state; only this one changes the sources between two stages.
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-rekey-'));
   try {
-    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const {repo, env} = stubCheckout(temp, {cargoBody: linkingCargo});
     const first = buildAddon({...env}, repo);
     const firstDir = path.dirname(first.addon);
     const firstBytes = fs.readFileSync(first.addon);
@@ -340,7 +346,7 @@ test('a failed host build carries its stderr on the error', {skip: process.platf
 test('a script prints one build line before it builds the addon and none when it reuses it', {skip: process.platform === 'win32'}, () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-build-line-'));
   try {
-    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const {repo, env} = stubCheckout(temp, {cargoBody: linkingCargo, addonFile: built.addon});
     const probe = `import {ensureAddonForScript} from './scripts/lib/git-addon-stage.mjs'; ensureAddonForScript({...process.env}, ${JSON.stringify(repo)});`;
     const run = () => spawnSync(process.execPath, ['--input-type=module', '-e', probe], {cwd: repo, env, encoding: 'utf8'});
     const built1 = run();
@@ -355,7 +361,7 @@ test('a script prints one build line before it builds the addon and none when it
 test('a published digest directory is never rewritten: a second stage of the same sources, or the dev launcher with other bytes built from them, reuses it, and a concurrent pair both end loadable', {skip: process.platform === 'win32'}, async () => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-immutable-'));
   try {
-    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const {repo, env} = stubCheckout(temp, {cargoBody: linkingCargo});
     const first = buildAddon({...env}, repo);
     const publishedDir = path.dirname(first.addon);
     const files = ['fgos.node', 'manifest.json', DEV_ADDON_FILE, GIT_ADDON_SOURCE_DIGEST_FILE, path.basename(first.hostBin)];
@@ -377,8 +383,8 @@ test('a published digest directory is never rewritten: a second stage of the sam
     const held = readStagedManifest(first.manifest).components.nativeAddon.digest;
     const unified = path.join(temp, 'target-dev', 'debug');
     fs.mkdirSync(unified, {recursive: true});
-    fs.writeFileSync(path.join(unified, nativeAddonLibraryName()), Buffer.concat([fs.readFileSync(built.addon), Buffer.from('unified-features')]));
-    fs.copyFileSync(built.hostBin, path.join(unified, 'fgos'));
+    fs.writeFileSync(path.join(unified, nativeAddonLibraryName()), Buffer.concat([fs.readFileSync(stubAddon), Buffer.from('unified-features')]));
+    fs.copyFileSync(stubHost, path.join(unified, 'fgos'));
     fs.chmodSync(path.join(unified, 'fgos'), 0o755);
     const launcher = path.join(root, 'scripts', 'run-rust-dev-host.mjs');
     const launch = `import {stageLauncherDoor} from ${JSON.stringify(launcher)}; stageLauncherDoor(${JSON.stringify(path.dirname(unified))}, ${JSON.stringify(repo)}); console.log(process.env.FGOS_ACTIVE_MANIFEST_PATH);`;
@@ -392,7 +398,7 @@ test('a published digest directory is never rewritten: a second stage of the sam
     fs.writeFileSync(path.join(repo, 'apps/fgos/src/main.rs'), 'fn main() { println!("race"); }\n');
     const probe = `import {ensureGitAddon, reuseGitAddon} from './scripts/lib/git-addon-stage.mjs'; ensureGitAddon({...process.env}, ${JSON.stringify(repo)}); if (!reuseGitAddon({}, ${JSON.stringify(repo)})) process.exit(7);`;
     const stage = (target) => new Promise(resolve => {
-      const run = spawn(process.execPath, ['--input-type=module', '-e', probe], {cwd: repo, env: {...env, CARGO_TARGET_DIR: path.join(temp, target)}});
+      const run = spawn(process.execPath, ['--input-type=module', '-e', probe], {cwd: repo, env: {...env, ADDON_TEST_BYTES: built.addon, CARGO_TARGET_DIR: path.join(temp, target)}});
       let stderr = '';
       run.stderr.on('data', chunk => { stderr += chunk; });
       run.on('close', status => resolve({status, stderr}));
@@ -425,7 +431,7 @@ test('a stage the checkout lacks, asked for where its runtime directory is read-
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-addon-readonly-'));
   let runtime;
   try {
-    const {repo, env} = stubCheckout(temp, {cargoBody: copyingCargo});
+    const {repo, env} = stubCheckout(temp, {cargoBody: linkingCargo});
     runtime = path.join(repo, '.fgos/runtime');
     fs.mkdirSync(path.join(runtime, 'git-addon'), {recursive: true});
     fs.chmodSync(path.join(runtime, 'git-addon'), 0o555);
