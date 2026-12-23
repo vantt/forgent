@@ -2988,7 +2988,7 @@
     {
       "name": "backlog",
       "invoke": "fgos backlog <add|set|link|claim|show|query|import|checkpoint|classify> ...",
-      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"checkpoint\" renders the work-item files and lands them, \"classify\" runs the value classification pass, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; checkpoint also commits and pushes the rendered files, and claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
+      "description": "Backlog work items on the work-item event stream (served natively by the Rust host): \"add\" opens a row, \"set\" and \"link\" change its facts and relations, \"import\" takes the edits made in a row file, \"checkpoint\" renders the work-item files and lands them, \"claim\" acquires, advances or releases a plan/discussion claim on origin, \"show\" and \"query\" read the view. Writes are recorded as events; checkpoint also commits and pushes the rendered files, and claim also writes Git objects and pushes its claim ref. Reads need no write authority.",
       "parameters": {
         "type": "object",
         "properties": {
