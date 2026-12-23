@@ -29,3 +29,13 @@ No blocking defect. To phase 7: the friction lookup from a linked worktree, the 
 The 14 red `fgos-workflow` tests are also red on the base commit inside a cage.
 Not taken: `catchup-self-recovery.md` describes `fgos catchup` and `fgos approve`, verbs that no longer exist. That is older
 than this plan; the closing report asks for a backlog row.
+
+## Second round
+
+- Phase 1 (d74585041c): reviewer pass, red-team found nothing twice, read by the lead. Not proven in a cage: the routing test
+  (ONNX does not link there) and the affected tests. The closing gate runs both on the host. `fgos-lead` states the old read
+  rule once: to phase 7.
+- Phase 2 (3717763104): the missing test is in. The host check of 59549fbf80 has one red test,
+  `two_adds_of_one_idea_at_once_...`, a lock timeout already recorded as row p-ln6kvsltgm; the format red is inherited.
+- Phase 5: the runner committed the test guard as 63c8574b2f. Accepted: same bytes as the saved patch, inside the plan's
+  footprint, and only the part that cannot run in a cage is skipped there.
