@@ -1867,7 +1867,8 @@ fn one_projects_presence_publish_leaves_another_projects_due() {
     use fgos_identity::presence::{Found, PresenceDoor};
     let (a, b) = (Scene::new("due-a"), Scene::new("due-b"));
     let state = machine_state(&a.base, "m1");
-    let due = |scene: &Scene| presence::heartbeat_if_due(&scene.project, &state, 0).unwrap();
+    let due =
+        |scene: &Scene| presence::heartbeat_if_due(&scene.project, &state, 0, &|| None).unwrap();
     for scene in [&a, &b] {
         assert!(due(scene), "each origin has its own mark");
         let door = presence::OriginPresence::at(scene.project.clone(), state.clone());

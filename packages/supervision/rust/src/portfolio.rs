@@ -667,25 +667,10 @@ pub fn plan_on_record(
     plan
 }
 
-/// Whether admission still waits for the machine a plan prefers: only while that machine's presence is fresh and it
-/// is not busy. Busy means the record holds at least `max_leads` (this machine's `supervisor.maxLeads`; another
-/// machine's config cannot be read) running plans claimed by `preferred`. A hint never refuses at any door.
-pub fn preference_holds(
-    artifacts: &std::collections::BTreeMap<String, ArtifactFacts>,
-    preferred: &str,
-    fresh: bool,
-    max_leads: usize,
-) -> bool {
-    let running_there = artifacts
-        .iter()
-        .filter(|(address, facts)| {
-            address.starts_with("plan:")
-                && !address.contains('#')
-                && facts.status.as_deref() == Some("running")
-                && facts.host.as_deref() == Some(preferred)
-        })
-        .count();
-    fresh && running_there < max_leads
+/// Whether a hint may wait for a machine: its presence is fresh and it says it would take at least one more lead.
+/// No number (an older release, or a fact it could not read) reads as none. A hint never refuses at any door.
+pub fn takes_a_lead(fresh: bool, free_leads: Option<u32>) -> bool {
+    fresh && free_leads.is_some_and(|free| free > 0)
 }
 
 /// What a planner start finds in the record's claim of the discussion or row.

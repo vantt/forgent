@@ -1,0 +1,3 @@
+- Changed: each presence heartbeat now says how many more leads the machine would take for the project, and a hinted plan or claim waits for its preferred machine only while that machine is fresh and says at least one. A hint never refuses.
+- Changed: every project on a machine now publishes its own presence, so one project's heartbeat no longer makes another's not due.
+- Note: a machine on an older release publishes no number, so hints for it are passed over until it is upgraded.

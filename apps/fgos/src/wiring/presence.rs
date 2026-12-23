@@ -47,7 +47,7 @@ pub use fgos_identity::presence::Line as Standing;
 
 /// Every machine this one can ask about, judged on its own clock `now` against T (`supervisor.claimTakeoverAfterSec`),
 /// read as `root`'s clone does. The one reader of presence for the callers that judge a holder (the claim door's
-/// takeover, the watcher's sweep, a preference's freshness).
+/// takeover, the watcher's sweep, a preference for another machine).
 pub fn standings(
     root: &std::path::Path,
     state: &std::path::Path,
@@ -60,17 +60,6 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
-}
-
-/// Whether `machine` has a fresh presence record on origin, read as `root`'s clone does. A machine this one cannot
-/// judge (never seen, origin unreachable) is not fresh: a preference for it then holds nothing.
-pub fn is_fresh(root: &std::path::Path, state: &std::path::Path, machine: &str) -> bool {
-    use fgos_identity::presence::Verdict;
-    standings(root, state).is_ok_and(|lines| {
-        lines
-            .iter()
-            .any(|l| l.machine == machine && matches!(l.verdict, Verdict::Fresh { .. }))
-    })
 }
 
 impl OriginPresence {
@@ -136,11 +125,13 @@ impl OriginPresence {
 /// What a timer's verb runs: publishes this machine's heartbeat at most once per `max(interval_secs, T/6)`, so a
 /// short timer interval never pushes at its own pace. The last publish is remembered in the machine state root, one
 /// mark per presence origin, so one project's publish never makes another's not due.
+/// `free_leads` is how many more leads this machine would take for this project, asked only when a publish is due.
 /// Answers whether it published. Any failure is the caller's to ignore: presence is a side channel of a timer.
 pub fn heartbeat_if_due(
     main: &std::path::Path,
     state: &std::path::Path,
     interval_secs: u64,
+    free_leads: &dyn Fn() -> Option<u32>,
 ) -> Result<bool, Refusal> {
     let door = OriginPresence::at(main.to_path_buf(), state.to_path_buf());
     let state = state.to_path_buf();
@@ -156,7 +147,7 @@ pub fn heartbeat_if_due(
         return Ok(false);
     }
     let handle = fgos_identity::current::machine_info(&state)?.handle;
-    door.heartbeat(&handle, None)?;
+    door.heartbeat(&handle, free_leads())?;
     std::fs::create_dir_all(&dir).map_err(|e| unavailable(e.to_string()))?;
     fgos_durable_file::replace_durably_with_mode(&dir, &mark, format!("{now}\n").as_bytes(), 0o600)
         .map_err(|e| unavailable(e.to_string()))?;

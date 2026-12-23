@@ -420,6 +420,65 @@ fn the_presence_heartbeat_verb_is_served_and_a_machine_that_cannot_publish_is_re
 }
 
 /// One finished test run in a project's inbox, waiting to be collected.
+/// Publishes a heartbeat that is due again and reads `freeLeads` of the record on origin.
+fn published_free_leads(scene: &Scene) -> Value {
+    let _ = fs::remove_dir_all(scene.root.join("state/identity/presence-published.d"));
+    let beat = scene.data(&["presence", "heartbeat", "--json"]);
+    assert_eq!(beat["published"], true, "{beat}");
+    let machine = fs::read_to_string(scene.root.join("state/machine-id")).unwrap();
+    let record = git(
+        &scene.root.join("remote.git"),
+        &[
+            "log",
+            "-1",
+            "--format=%B",
+            &format!("refs/fgos/presence/{}", machine.trim()),
+        ],
+    );
+    serde_json::from_str::<Value>(&record).unwrap()["freeLeads"].clone()
+}
+
+// No other test joins the heartbeat verb to admission's facts: the record and its signature are owned by
+// `packages/identity/rust/tests/presence.rs`, the arithmetic by the host's `free_leads_tests`.
+#[test]
+fn the_presence_heartbeat_publishes_how_many_more_leads_this_machine_would_take() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_presence_heartbeat_publishes_how_many_more_leads_this_machine_would_take: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("presence-count", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    assert_eq!(published_free_leads(&scene), 0, "the watcher is off");
+
+    scene.set_global(WATCHER_ON);
+    // Level 4 leaves two head seats.
+    write_level(&scene, 4);
+    assert_eq!(published_free_leads(&scene), 2);
+
+    // A running plan whose lead is not live is due: it takes one of those seats.
+    let base = git(&scene.project(), &["rev-parse", "main"]);
+    let plan = format!("plan:{PLAN}");
+    scene.data(&["backlog", "set", &plan, "--status", "running"]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &plan,
+        "--holder",
+        "head:lead-demo-due",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    assert_eq!(published_free_leads(&scene), 1);
+
+    fs::write(
+        scene.project().join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("supervisor:\n", "supervisor:\n  maxLeads: 1\n"),
+    )
+    .unwrap();
+    assert_eq!(published_free_leads(&scene), 0, "at maxLeads");
+}
+
 fn drop_in_inbox(scene: &Scene) -> PathBuf {
     let inbox = scene.project().join(".fgos/runtime/capacity/inbox");
     fs::create_dir_all(&inbox).unwrap();

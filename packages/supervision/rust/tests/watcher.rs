@@ -891,7 +891,8 @@ fn a_stale_or_retired_holders_unpinned_claim_raises_one_claim_holder_stale_event
 
 #[test]
 fn a_fresh_holder_and_a_claim_of_this_machine_raise_nothing() {
-    let fresh = claim_scene(None, None, Standing::Fresh);
+    // A full machine keeps its own claims.
+    let fresh = claim_scene(None, None, Standing::Fresh { takes_lead: false });
     run(&fresh, &settings());
     assert!(kinds(&fresh).is_empty());
 
@@ -930,20 +931,28 @@ fn a_holder_that_never_published_a_presence_is_never_taken_over_and_the_owner_he
 }
 
 #[test]
-fn a_claim_hinted_to_a_fresh_other_machine_is_left_to_it_and_flagged_when_that_machine_is_not_fresh(
-) {
+fn a_claim_hinted_to_another_machine_is_left_to_it_only_while_that_machine_takes_a_lead() {
     let gone = || Standing::Stale {
         since: "2026-12-21T01:00:00Z".into(),
     };
     let left = claim_scene(None, Some("m3"), gone());
     left.standings
         .borrow_mut()
-        .insert("m3".into(), Standing::Fresh);
+        .insert("m3".into(), Standing::Fresh { takes_lead: true });
     run(&left, &settings());
     assert!(
         kinds(&left).is_empty(),
-        "m3 is fresh and takes it on its own tick"
+        "m3 takes a lead and takes it on its own tick"
     );
+
+    // Fresh but with no number above 0: the hint is passed over.
+    let full_pref = claim_scene(None, Some("m3"), gone());
+    full_pref
+        .standings
+        .borrow_mut()
+        .insert("m3".into(), Standing::Fresh { takes_lead: false });
+    run(&full_pref, &settings());
+    assert_eq!(kinds(&full_pref), ["claim-holder-stale"]);
 
     let stale_pref = claim_scene(None, Some("m3"), gone());
     stale_pref

@@ -985,7 +985,7 @@ impl HostPortfolio {
             match portfolio::read_plan(dir, &text) {
                 Ok(plan) => {
                     let mut plan = portfolio::plan_on_record(plan, &record);
-                    self.judge_preference(&mut plan, &record);
+                    self.judge_preference(&mut plan);
                     // Admission overlap and every other reader of a plan's footprint see the effective one.
                     plan.footprint = portfolio::effective_footprint(
                         &plan.footprint,
@@ -1006,26 +1006,24 @@ impl HostPortfolio {
         Ok((plans, refused))
     }
 
-    /// Keeps a ready plan's preference for another machine only while that machine is fresh and not busy; any
-    /// failure to judge drops it, so a hint never holds a plan it cannot justify.
-    fn judge_preference(
-        &self,
-        plan: &mut Plan,
-        record: &BTreeMap<String, portfolio::ArtifactFacts>,
-    ) {
+    /// Keeps a ready plan's preference for another machine only while that machine is fresh and says it would take
+    /// a lead; any failure to judge drops it, so a hint never holds a plan it cannot justify.
+    fn judge_preference(&self, plan: &mut Plan) {
+        use fgos_identity::presence::Verdict;
         let Some(preferred) = plan.prefer_host.clone() else {
             return;
         };
         let (state, _) = fgos_holder_lock::state_root();
         let holds = plan.status == "ready"
             && machine_id().is_ok_and(|me| me != preferred)
-            && required_capacity(&self.root, "supervisor.maxLeads").is_ok_and(|max_leads| {
-                portfolio::preference_holds(
-                    record,
-                    &preferred,
-                    super::presence::is_fresh(&self.root, &state, &preferred),
-                    max_leads,
-                )
+            && super::presence::standings(&self.root, &state).is_ok_and(|lines| {
+                lines.iter().any(|line| {
+                    line.machine == preferred
+                        && portfolio::takes_a_lead(
+                            matches!(line.verdict, Verdict::Fresh { .. }),
+                            line.free_leads,
+                        )
+                })
             });
         if !holds {
             plan.prefer_host = None;
@@ -1294,6 +1292,35 @@ fn due_leads(root: &Path) -> Result<BTreeSet<String>, String> {
     .map_err(|e| e.to_string())?;
     let due = open_due_ids(&open_queue(root).map_err(|r| r.message)?)?;
     Ok(sources::due_unseated(&records, &players, &due))
+}
+
+/// How many more leads this machine would admit for this project now: the number its presence record publishes.
+/// `None` when a fact it rests on cannot be read, never a guess; an unreadable floor counts as no hold, as in
+/// admission. The fast-lane reserve is left out on purpose: at `maxLeads` it says 0.
+fn free_leads(root: &Path) -> Option<u32> {
+    let admission = HostAdmission {
+        root: root.to_path_buf(),
+    };
+    if effective_value(root, "watcher.enabled").ok()? != Some(Value::Bool(true))
+        || wake::Admission::capacity_hold(&admission).is_some()
+    {
+        return Some(0);
+    }
+    // A pool that cannot be read is not fixed mode, though admission's count reads it as such.
+    lanes::view(
+        &fgos_holder_lock::state_root::lock_root(),
+        &fgos_holder_lock::state_root().0,
+    )?;
+    let capacity = wake::Admission::capacity(&admission).ok()?;
+    let load = current_lead_load(root, &RefCell::new(BTreeSet::new())).ok()?;
+    Some(leads_to_take(&capacity, load))
+}
+
+/// The smaller of what `maxLeads` leaves over `load` and the head seats no due lead is about to take.
+fn leads_to_take(capacity: &wake::Capacity, load: usize) -> u32 {
+    let under_cap = capacity.max_leads.saturating_sub(load);
+    let seats = capacity.head_seats.saturating_sub(capacity.due_leads.len());
+    u32::try_from(under_cap.min(seats)).unwrap_or(u32::MAX)
 }
 
 /// The attempt id of the head markers the keeper writes.
@@ -5701,7 +5728,9 @@ impl watcher::ClaimWatch for HostClaimWatch {
             .map(|line| {
                 let since = line.at.clone().unwrap_or_default();
                 let standing = match line.verdict {
-                    Verdict::Fresh { .. } => watcher::Standing::Fresh,
+                    Verdict::Fresh { .. } => watcher::Standing::Fresh {
+                        takes_lead: portfolio::takes_a_lead(true, line.free_leads),
+                    },
                     Verdict::Stale { .. } => watcher::Standing::Stale { since },
                     Verdict::Retired { .. } => watcher::Standing::Retired { since },
                     Verdict::Unknown => watcher::Standing::Unknown,
@@ -7975,6 +8004,35 @@ mod head_marker_tests {
 }
 
 #[cfg(test)]
+mod free_leads_tests {
+    use super::*;
+
+    // Admission's own tests judge one plan against these numbers; none proves the count a machine publishes, and the
+    // verb proofs in `apps/fgos/tests/supervision_verbs.rs` skip under a sandbox.
+    #[test]
+    fn the_published_presence_count_is_the_smaller_of_the_lead_cap_left_and_the_seats_no_due_lead_takes(
+    ) {
+        let count = |max_leads, load, head_seats, due: &[&str]| {
+            leads_to_take(
+                &wake::Capacity {
+                    max_leads,
+                    fast_lane_leads: 1,
+                    head_seats,
+                    due_leads: due.iter().map(|role| (*role).to_owned()).collect(),
+                },
+                load,
+            )
+        };
+        assert_eq!(count(3, 1, 4, &[]), 2, "the cap is tighter");
+        assert_eq!(count(5, 0, 2, &[]), 2, "the seats are tighter");
+        assert_eq!(count(5, 0, 2, &["head:lead-a"]), 1, "a due lead takes one");
+        assert_eq!(count(5, 0, 1, &["head:lead-a", "head:lead-b"]), 0);
+        assert_eq!(count(3, 3, 4, &[]), 0, "at the cap, fast reserve or not");
+        assert_eq!(count(3, 4, 4, &[]), 0, "over the cap");
+    }
+}
+
+#[cfg(test)]
 mod measure_tests {
     use super::*;
 
@@ -8092,9 +8150,13 @@ pub fn answer(
             ))
         }
         Verb::Heartbeat => {
-            let published =
-                super::presence::heartbeat_if_due(root, &fgos_holder_lock::state_root().0, 0)
-                    .map_err(|r| refused(r.reason, r.detail))?;
+            let published = super::presence::heartbeat_if_due(
+                root,
+                &fgos_holder_lock::state_root().0,
+                0,
+                &|| free_leads(root),
+            )
+            .map_err(|r| refused(r.reason, r.detail))?;
             Ok(done(
                 json!({ "published": published }),
                 format!(
