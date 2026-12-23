@@ -221,6 +221,9 @@ impl Project {
             .env("FGOS_SESSION_ID", "workflow-verbs-test")
             .stdin(Stdio::null());
         for key in [
+            "FGOS_CASE_ID",
+            "FGOS_CASE_RESERVATION",
+            "FGOS_HEAD_ROLE",
             "FGOS_CONFINED",
             "FGOS_DISPATCH_DEPTH",
             "FGOS_HEAD_REQUEST_SOCKET",
@@ -2315,4 +2318,584 @@ fn propose_for_a_crate_with_800_matching_tests_answers_whole_to_the_forwarder() 
     .unwrap_or_else(|(code, message)| panic!("{code}: {message}"));
     assert_eq!(data["expansions"][0]["count"], 800, "{data}");
     assert!(out.stdout.len() < 60_000, "{} bytes", out.stdout.len());
+}
+
+// ---- a case conducted for a backlog item ------------------------------------------------------------------------
+
+/// A project with one backlog row, a remote its discussion lands to, and `coding/discover` served by the fixture
+/// worker as its judge.
+struct Discovery {
+    p: Project,
+    item: String,
+    worker: PathBuf,
+}
+
+/// The judge: writes `claim` as its result, after `before` (shell lines run first).
+fn judge_script(before: &str, claim: &Value) -> String {
+    format!(
+        r#"#!/bin/sh
+prompt="$*"
+target=$(printf '%s\n' "$prompt" | grep -o 'Write structured JSON to [^ ]*result-1\.json' | head -n 1 | sed 's/^Write structured JSON to //')
+[ -n "$target" ] || exit 0
+{before}
+dir=$(dirname "$target")
+[ -d "$dir/worker-output/outbox" ] && dir="$dir/worker-output/outbox"
+mkdir -p "$dir"
+printf '# Report\nThe request was checked against the repository in full detail here.\n' > "$dir/report-1.md"
+cat > "$dir/result-1.json" <<'CLAIM'
+{claim}
+CLAIM
+"#
+    )
+}
+
+fn clear_claim() -> Value {
+    serde_json::json!({ "status": "done", "summary": "Clear", "discovery": {
+        "verdict": "clear", "summary": "The door exists", "decisions": ["Extend the door"],
+        "verify": "cargo test -p door", "evidence": ["src/door.rs:1 - the door"],
+        "size": "light", "rigor": "low", "footprint": ["src/door.rs"],
+        "valueFacts": "value-facts: effort=S risk=low level=researched evidence=one file, no contract changes" } })
+}
+
+impl Discovery {
+    fn new(prefix: &str) -> Self {
+        let p = Project::new(prefix);
+        let machine: Value = serde_json::from_str(
+            fs::read_to_string(p.home.join(".fgos/config.yaml"))
+                .unwrap()
+                .strip_prefix(CONFIG_HEADER)
+                .unwrap(),
+        )
+        .unwrap();
+        let worker = PathBuf::from(
+            machine["runner"]["executors"]["test-sh"]["invocations"][0]["command"]
+                .as_str()
+                .unwrap(),
+        );
+        let mut runner = project_runner();
+        runner["runner"]["modelPolicies"]["node"]["advanced"] = serde_json::json!("node-adv");
+        runner["runner"]["capabilities"]["coding:discover"] = serde_json::json!({ "prefer": [{ "executor": "test-sh" }], "rigor": "standard", "tier": "standard" });
+        p.project_config(&runner);
+        let remote = p.root.parent().unwrap().join(format!(
+            "{}-remote.git",
+            p.root.file_name().unwrap().to_string_lossy()
+        ));
+        git_in(
+            p.root.parent().unwrap(),
+            &[
+                "init",
+                "-q",
+                "--bare",
+                "-b",
+                "main",
+                remote.to_str().unwrap(),
+            ],
+        );
+        git_in(
+            &p.root,
+            &["remote", "add", "origin", remote.to_str().unwrap()],
+        );
+        git_in(&p.root, &["push", "-q", "-u", "origin", "main"]);
+        git_in(&p.root, &["remote", "set-head", "origin", "-a"]);
+        let row = p.home.join("row.json");
+        fs::write(
+            &row,
+            serde_json::json!({ "title": "Open the door from the keeper", "why": "Nobody opens it.",
+                "doneWhen": "The door opens alone.", "notes": "fixture", "area": "workflow" })
+            .to_string(),
+        )
+        .unwrap();
+        let added = p
+            .fgos(&["backlog", "add", "--input", row.to_str().unwrap(), "--json"])
+            .data();
+        let item = added["id"].as_str().expect("a row id").to_string();
+        let d = Discovery { p, item, worker };
+        d.judge("", &clear_claim());
+        d
+    }
+
+    fn judge(&self, before: &str, claim: &Value) {
+        fgos_process::test_support::install_script(
+            &self.worker,
+            judge_script(before, claim).as_bytes(),
+        );
+    }
+
+    fn start(&self, extra: &[&str]) -> Answer {
+        let mut args = vec![
+            "workflow",
+            "start",
+            "coding/discover",
+            "--item",
+            &self.item,
+            "--json",
+        ];
+        args.extend_from_slice(extra);
+        self.p.fgos(&args)
+    }
+
+    fn discussions(&self) -> Vec<(String, String)> {
+        let mut found: Vec<(String, String)> = fs::read_dir(self.p.root.join("plans/discussions"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| {
+                (
+                    e.file_name().to_string_lossy().into_owned(),
+                    fs::read_to_string(e.path().join("DISCUSSION.md")).unwrap_or_default(),
+                )
+            })
+            .collect();
+        found.sort();
+        found
+    }
+
+    fn show(&self, address: &str) -> Value {
+        self.p.fgos(&["backlog", "show", address, "--json"]).data()
+    }
+
+    /// The one discussion: on the trunk, naming the item, with `status` in the file and on the record.
+    fn the_discussion(&self, status: &str) -> String {
+        let found = self.discussions();
+        assert_eq!(found.len(), 1, "{found:?}");
+        let (dir, text) = &found[0];
+        assert!(
+            text.contains(&format!("status: {status}\n"))
+                // As written by discovery (a block list), or by hand in a test's own file.
+                && (text.contains(&format!("source:\n  - {}\n", self.item))
+                    || text.contains(&format!("source: [{}]\n", self.item))),
+            "{text}"
+        );
+        let path = format!("plans/discussions/{dir}/DISCUSSION.md");
+        assert_eq!(
+            git_in(&self.p.root, &["show", &format!("main:{path}")]).trim(),
+            text.trim()
+        );
+        let shown = self.show(&format!("discussion:{}", &dir[..13]));
+        assert!(shown.to_string().contains(status), "{shown}");
+        text.clone()
+    }
+
+    /// No owner question was asked and the item's record says nothing about waiting.
+    fn asked_nobody(&self) {
+        let questions = self.p.fgos(&["questions", "--json"]).data();
+        assert!(!questions.to_string().contains("q-"), "{questions}");
+        let shown = self.show(&self.item);
+        assert!(!shown.to_string().contains("awaiting-human"), "{shown}");
+    }
+}
+
+#[test]
+fn a_clear_verdict_lands_a_settled_discussion_records_effort_and_risk_and_closes_the_case() {
+    let d = Discovery::new("wf_item_clear");
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["verdict"], "clear", "{answer}");
+    assert_eq!(answer["closed"], true, "{answer}");
+    assert_eq!(
+        answer["recorded"],
+        serde_json::json!(["effort", "risk"]),
+        "{answer}"
+    );
+    let text = d.the_discussion("settled");
+    for part in [
+        "> Extend the door",
+        "> cargo test -p door",
+        "discussion: settled",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let shown = d.show(&d.item).to_string();
+    for part in [
+        "researched: one file, no contract changes",
+        "(discovery run",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    let id = answer["caseId"].as_str().unwrap();
+    assert_eq!(d.p.event_types(id).last().unwrap(), "case.closed");
+    d.asked_nobody();
+}
+
+#[test]
+fn an_unclear_verdict_lands_an_open_discussion_with_the_missing_point_and_asks_nobody() {
+    let d = Discovery::new("wf_item_unclear");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "Unclear", "discovery": {
+            "verdict": "unclear", "missing": "Which of the two doors is meant",
+            "evidence": ["src/door.rs:1 - two doors"], "effort": "S" } }),
+    );
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["verdict"], "unclear", "{answer}");
+    assert_eq!(answer["closed"], true, "{answer}");
+    assert!(answer.get("recorded").is_none(), "{answer}");
+    let text = d.the_discussion("open");
+    for part in [
+        "> Which of the two doors is meant",
+        "> src/door.rs:1 - two doors",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(!text.contains("discussion: settled"), "{text}");
+    d.asked_nobody();
+}
+
+#[test]
+fn a_judge_with_no_verdict_writes_nothing_and_the_next_start_carries_the_same_case_on() {
+    let d = Discovery::new("wf_item_retry");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "blocked", "summary": "Stopped", "blocker": "two files unread" }),
+    );
+    let first = d.start(&[]);
+    let text = first.failed();
+    assert!(text.contains("discovery-unfinished"), "{text}");
+    assert!(d.discussions().is_empty());
+    let cases = d.p.runs();
+    assert_eq!(cases.len(), 1, "{cases:?}");
+    assert!(!d
+        .p
+        .event_types(&cases[0])
+        .contains(&"case.closed".to_string()));
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict here" }),
+    );
+    assert!(d.start(&[]).failed().contains("no verdict"));
+    d.judge("", &clear_claim());
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["caseId"], cases[0].as_str(), "{answer}");
+    assert_eq!(d.p.runs(), cases, "no second case");
+    d.the_discussion("settled");
+}
+
+#[test]
+fn a_refused_land_keeps_the_verdict_and_the_next_start_writes_it_without_judging_again() {
+    let d = Discovery::new("wf_item_land");
+    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
+    git_in(
+        &d.p.root,
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    let first = d.start(&[]);
+    let refused = first.failed();
+    assert!(refused.contains("discovery-unfinished"), "{refused}");
+    assert!(d.discussions().is_empty());
+    let cases = d.p.runs();
+    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    d.judge("exit 1", &clear_claim());
+    let framed = d.start(&["--frame", "dispatches=2"]);
+    let second = framed.failed();
+    assert!(second.contains("--frame"), "{second}");
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["caseId"], cases[0].as_str(), "{answer}");
+    assert_eq!(answer["written"], true, "{answer}");
+    d.the_discussion("settled");
+}
+
+#[test]
+fn a_discussion_cut_off_before_its_status_was_recorded_is_finished_by_the_next_start() {
+    let d = Discovery::new("wf_item_cut");
+    // One real start judges clear and records the facts, then cannot land: the case stays open holding the verdict.
+    let remote = git_in(&d.p.root, &["remote", "get-url", "origin"]);
+    git_in(
+        &d.p.root,
+        &["remote", "set-url", "origin", "/nonexistent/remote.git"],
+    );
+    d.start(&[]).failed();
+    git_in(&d.p.root, &["remote", "set-url", "origin", remote.trim()]);
+    // What a process killed between the land and the status write leaves: the case's file on the trunk, no status.
+    let case = d.p.runs()[0].clone();
+    let path = "plans/discussions/ds-cccccccccc-cut/DISCUSSION.md";
+    fs::create_dir_all(d.p.root.join(path).parent().unwrap()).unwrap();
+    fs::write(
+        d.p.root.join(path),
+        format!(
+            "---\nid: ds-cccccccccc\nstatus: settled\nsource: [{}]\ncase: {case}\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    git_in(&d.p.root, &["add", "-f", path]);
+    git_in(&d.p.root, &["commit", "-q", "-m", "docs: the discussion"]);
+    git_in(&d.p.root, &["push", "-q", "origin", "main"]);
+    let tip = git_in(&d.p.root, &["rev-parse", "main"]);
+    // A judge run again would fail the start.
+    d.judge("exit 1", &clear_claim());
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["written"], false, "{answer}");
+    assert_eq!(answer["closed"], true, "{answer}");
+    // Nothing was left to land, and the verdict came from the case.
+    assert_eq!(git_in(&d.p.root, &["rev-parse", "main"]), tip);
+    assert_eq!(d.p.runs(), std::slice::from_ref(&case));
+    let events = d.p.event_types(&case);
+    let judged = events.iter().filter(|e| *e == "settle").count();
+    assert_eq!(judged, 1, "the judge ran once in all: {events:?}");
+    assert_eq!(events.last().unwrap(), "case.closed");
+    d.the_discussion("settled");
+    let shown = d.show(&d.item).to_string();
+    assert!(
+        shown.contains("researched: one file, no contract changes"),
+        "{shown}"
+    );
+}
+
+#[test]
+fn only_a_discussion_its_open_case_is_still_writing_leaves_its_item_to_the_keeper() {
+    let d = Discovery::new("wf_item_holds");
+    // The seam reads the coding route table and pulls items whose ceiling reaches `plan`.
+    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+    let domain = d.p.root.join("domains/coding");
+    fs::create_dir_all(domain.join("workflows")).unwrap();
+    for file in ["registry.yaml", "compiled.json"] {
+        fs::copy(shipped.join(file), domain.join(file)).unwrap();
+    }
+    for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+        fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+    }
+    d.p.fgos(&["backlog", "set", &d.item, "--ceiling", "plan", "--json"])
+        .data();
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&[]).failed();
+    let case = d.p.runs()[0].clone();
+    let dir = d.p.root.join("plans/discussions/ds-eeeeeeeeee-half");
+    fs::create_dir_all(&dir).unwrap();
+    let written_by = |case_line: &str| {
+        fs::write(
+            dir.join("DISCUSSION.md"),
+            format!(
+                "---\nid: ds-eeeeeeeeee\nstatus: open\nsource: [{}]\n{case_line}---\n",
+                d.item
+            ),
+        )
+        .unwrap();
+    };
+    let startable = || {
+        let answer = d.p.fgos(&["workflow", "records", "--json"]).data();
+        assert!(answer.get("seamUnavailable").is_none(), "{answer}");
+        answer["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["item"] == d.item.as_str() && r["step"] == "coding/discover")
+    };
+    written_by(&format!("case: {case}\n"));
+    assert!(startable(), "its open case was cut off while writing it");
+    written_by("");
+    assert!(!startable(), "no open case wrote it");
+    written_by(&format!("case: {case}\n"));
+    d.p.fgos(&[
+        "backlog",
+        "set",
+        "discussion:ds-eeeeeeeeee",
+        "--status",
+        "open",
+        "--json",
+    ])
+    .data();
+    assert!(!startable(), "its status is recorded");
+}
+
+#[test]
+fn a_discussion_opened_after_a_failed_judge_closes_the_open_case() {
+    let d = Discovery::new("wf_item_shaped");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&[]).failed();
+    let case = d.p.runs()[0].clone();
+    let dir = d.p.root.join("plans/discussions/ds-dddddddddd-theirs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("DISCUSSION.md"),
+        format!(
+            "---\nid: ds-dddddddddd\nstatus: open\nsource: [{}]\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["closed"], true, "{answer}");
+    assert_eq!(d.p.event_types(&case).last().unwrap(), "case.closed");
+}
+
+#[test]
+fn a_head_that_needs_the_owner_to_settle_is_refused_before_any_case_or_file() {
+    let d = Discovery::new("wf_item_head");
+    let answer = d.p.fgos_env(
+        &[
+            "workflow",
+            "start",
+            "coding/discover",
+            "--item",
+            &d.item,
+            "--json",
+        ],
+        &[("FGOS_HEAD_ROLE", "head:planner-demo-x")],
+    );
+    let text = answer.failed();
+    assert!(text.contains("end-state-not-approved"), "{text}");
+    assert!(d.p.runs().is_empty());
+    assert!(d.discussions().is_empty());
+}
+
+#[test]
+fn a_case_whose_frame_is_spent_is_closed_and_a_new_one_opened() {
+    let d = Discovery::new("wf_item_spent");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "done", "summary": "No verdict" }),
+    );
+    d.start(&["--frame", "dispatches=1"]).failed();
+    let spent = d.p.runs();
+    d.judge("", &clear_claim());
+    let answer = d.start(&[]).data();
+    assert_ne!(answer["caseId"], spent[0].as_str(), "{answer}");
+    assert_eq!(d.p.event_types(&spent[0]).last().unwrap(), "case.closed");
+    d.the_discussion("settled");
+}
+
+#[test]
+fn an_item_that_a_discussion_names_is_answered_with_it_and_nothing_is_opened() {
+    let d = Discovery::new("wf_item_has");
+    let dir = d.p.root.join("plans/discussions/ds-aaaaaaaaaa-mine");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("DISCUSSION.md"),
+        format!(
+            "---\nid: ds-aaaaaaaaaa\nstatus: open\nsource: [{}]\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    let answer = d.start(&[]).data();
+    assert_eq!(answer["written"], false, "{answer}");
+    assert_eq!(
+        answer["discussion"],
+        "plans/discussions/ds-aaaaaaaaaa-mine/DISCUSSION.md"
+    );
+    assert!(d.p.runs().is_empty());
+}
+
+#[test]
+fn a_running_discovery_is_refused_and_a_discussion_opened_meanwhile_gets_no_second_one() {
+    let d = Discovery::new("wf_item_race");
+    let go = d.worker.with_file_name("go");
+    d.judge(
+        &format!("while [ ! -f {} ]; do sleep 0.1; done", go.display()),
+        &clear_claim(),
+    );
+    let mut command = Command::new(fgos_bin());
+    d.p.prepare(&mut command);
+    let child = command
+        .args([
+            "workflow",
+            "start",
+            "coding/discover",
+            "--item",
+            &d.item,
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_until("the judge to be admitted", Duration::from_secs(60), || {
+        d.p.runs()
+            .iter()
+            .any(|id| d.p.event_types(id).contains(&"reservation".to_string()))
+    });
+    let second = d.start(&[]);
+    let text = second.failed();
+    assert!(text.contains("discovery-running"), "{text}");
+    let dir = d.p.root.join("plans/discussions/ds-bbbbbbbbbb-theirs");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("DISCUSSION.md"),
+        format!(
+            "---\nid: ds-bbbbbbbbbb\nstatus: open\nsource: [{}]\n---\n",
+            d.item
+        ),
+    )
+    .unwrap();
+    fs::write(&go, "").unwrap();
+    let answer = Answer::of(child.wait_with_output().unwrap()).data();
+    assert_eq!(answer["written"], false, "{answer}");
+    assert_eq!(
+        answer["recorded"],
+        serde_json::json!(["effort", "risk"]),
+        "{answer}"
+    );
+    assert_eq!(d.discussions().len(), 1);
+}
+
+#[test]
+fn a_start_for_an_item_refuses_an_unknown_item_another_workflow_and_a_request_before_any_case() {
+    let d = Discovery::new("wf_item_refuse");
+    for (args, part) in [
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/discover",
+                "--item",
+                "p-nosuchitem",
+            ],
+            "unknown-item",
+        ),
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/retro",
+                "--item",
+                d.item.as_str(),
+            ],
+            "item-workflow-not-startable",
+        ),
+        // A case runner with no round cap: its items keep their hold.
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/investigate",
+                "--item",
+                d.item.as_str(),
+            ],
+            "item-workflow-not-startable",
+        ),
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/discover",
+                "--item",
+                d.item.as_str(),
+                "--worktree",
+                ".",
+            ],
+            "takes no --worktree",
+        ),
+        (
+            vec![
+                "workflow",
+                "start",
+                "coding/discover",
+                "--item",
+                d.item.as_str(),
+                "--request",
+                "x",
+            ],
+            "takes no --request",
+        ),
+    ] {
+        let answer = d.p.fgos(&args);
+        let text = answer.failed();
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    assert!(d.p.runs().is_empty());
 }

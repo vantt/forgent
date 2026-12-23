@@ -4990,3 +4990,143 @@ fn a_keeper_run_never_runs_an_unmarked_addon_script_or_another_projects() {
         assert_eq!(addon_calls(&scene, ""), 0, "{tag}: {report}");
     }
 }
+
+// The one keeper pass over bare committed items; what takes a place is proved beside `discovering` in
+// apps/fgos/src/wiring/supervision.rs, and the start itself in apps/fgos/tests/workflow_verbs.rs.
+#[test]
+fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_starts_none() {
+    for (limit, started) in [(None, 2), (Some(0), 0)] {
+        let mut config = WATCHER_CONFIG.replace(
+            "  defaultAction: none\n",
+            "  defaultAction: none\n  schedulingSources: [workflow-cases]\n",
+        );
+        if let Some(limit) = limit {
+            config = config.replace(
+                "supervisor:\n",
+                &format!("supervisor:\n  maxDiscoveries: {limit}\n"),
+            );
+        }
+        let scene = Scene::new(&format!("discoveries-{started}"), &config);
+        // The first row in pull order has a discussion, and the scene's seed discussion and plan stand beside them:
+        // none of those takes a place.
+        let created: Vec<String> = [
+            "Fable loom",
+            "Alpha door",
+            "Bravo lamp",
+            "Cedar gate",
+            "Delta well",
+            "Ember kiln",
+        ]
+        .iter()
+        .map(|title| add_backlog_row(&scene, title))
+        .collect();
+        git(
+            &scene.project(),
+            &["add", "-f", "domains/coding/compiled.json"],
+        );
+        git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
+        for row in &created {
+            scene.data(&["backlog", "set", row, "--ceiling", "plan"]);
+        }
+        // A pull order that is neither the order of creation nor of the ids: the smaller the effort and risk, the
+        // earlier a row is pulled.
+        let mut by_id = created[1..].to_vec();
+        by_id.sort();
+        let mut pulled: Vec<String> = created[1..].iter().rev().cloned().collect();
+        if pulled == by_id {
+            pulled.swap(0, 1);
+        }
+        let mut rows = vec![created[0].clone()];
+        rows.extend(pulled);
+        let sizes = [
+            ("S", "low"),
+            ("S", "medium"),
+            ("S", "high"),
+            ("M", "low"),
+            ("M", "medium"),
+            ("M", "high"),
+        ];
+        for (row, (effort, risk)) in rows.iter().zip(sizes) {
+            scene.data(&[
+                "backlog",
+                "set",
+                row,
+                "--effort",
+                effort,
+                "--risk",
+                risk,
+                "--evidence",
+                "from text only: fixture",
+            ]);
+        }
+        let shaped = rows.remove(0);
+        let discussion = scene.project().join("plans/discussions/ds-ffffffffff-loom");
+        fs::create_dir_all(&discussion).unwrap();
+        fs::write(
+            discussion.join("DISCUSSION.md"),
+            format!("---\nid: ds-ffffffffff\nstatus: open\nsource: [{shaped}]\n---\n"),
+        )
+        .unwrap();
+        git(&scene.project(), &["add", "-f", "plans/discussions"]);
+        git(&scene.project(), &["commit", "-q", "-m", "discussion"]);
+        scene.data(&[
+            "backlog",
+            "set",
+            "discussion:ds-ffffffffff",
+            "--status",
+            "open",
+        ]);
+        // Its shaper is already on the way, so the pass starts no head (this scene serves none).
+        let placed = scene
+            .project()
+            .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
+        fs::create_dir_all(&placed).unwrap();
+        fs::write(placed.join("placement.json"), "{}").unwrap();
+        // The seam reads the coding route table and the Workflows it routes into.
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+        let domain = scene.project().join("domains/coding");
+        fs::create_dir_all(domain.join("workflows")).unwrap();
+        fs::copy(shipped.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
+        for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+            fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+        }
+        git(&scene.project(), &["push", "-q", "origin", "main"]);
+        scene.data(&["supervisor", "wake", "--json"]);
+        let records = scene.data(&["supervisor", "records", "--json"]);
+        let found: Vec<(String, String, String)> = records["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["step"] == "coding/discover")
+            .map(|r| {
+                (
+                    r["item"].as_str().unwrap().to_owned(),
+                    r["decision"]["action"]["kind"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    r["decision"]["reason"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+            })
+            .collect();
+        // The seam lists bare items in pull order, which the first two places follow.
+        let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
+        assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
+        for (i, (item, action, reason)) in found.iter().enumerate() {
+            let expected = if i < started {
+                ("start", "actionable")
+            } else {
+                ("hold", "discover-cap")
+            };
+            assert_eq!(
+                (action.as_str(), reason.as_str()),
+                expected,
+                "{item}: {records}"
+            );
+        }
+        assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
+    }
+}

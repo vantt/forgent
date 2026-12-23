@@ -622,7 +622,8 @@
       ],
       "runner": {
         "kind": "case",
-        "ref": "coding:discover"
+        "ref": "coding:discover",
+        "maxRounds": 3
       },
       "steps": [
         {
@@ -704,11 +705,11 @@
         }
       ],
       "frameDefaults": {
-        "dispatches": "set-at-approval",
+        "dispatches": 12,
         "mutatingDispatches": 0,
         "fallbackPerSeat": 2,
         "deviationsBeforeAsk": 2,
-        "rigorFloor": "set-at-approval"
+        "rigorFloor": "low"
       },
       "closure": [
         "decisions-locked"

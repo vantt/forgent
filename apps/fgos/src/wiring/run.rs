@@ -17,7 +17,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use fgos_execution::run_request::{build_run_request, Flags, GitRoots, RunRequestHost};
+use fgos_execution::run_request::{build_run_request, Flags, GitRoots, RunRequest, RunRequestHost};
 use fgos_execution::unit::Refusal;
 use fgos_execution_engine::unit_run::run_unit_contract::{ErrorTag, RunUnitError};
 use fgos_git::{GitDriver, ResolveRepo};
@@ -31,7 +31,7 @@ use fgos_workflow::admission::port;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 
-use super::execution_routes;
+use super::execution_routes::{self, RunPort};
 use super::unit_run_host::{checks, machine, persona};
 use super::workflow::HostAdmission;
 use crate::routing::Call;
@@ -299,17 +299,8 @@ fn answer(call: &RunCall) -> Result<VerbAnswer, CategorisedRefusal> {
         .case_admission_root
         .as_deref()
         .map(|root| HostAdmission::port(Path::new(root)));
-    let mut options = request.to_json(&|_| Value::Null);
-    if let Some(options) = options.as_object_mut() {
-        options.remove("caseAdmission");
-    }
     let warning = dir_differs_from_cwd(call);
-    // This process is a controller: Ctrl-C and SIGTERM cancel the attempts it started.
-    fgos_run_supervisor::controller::cancel::enable_cancel_on_signal();
-    let host =
-        execution_routes::unit_run_host(&options, port).map_err(CategorisedRefusal::unexpected)?;
-    let mut data = host.run_unit(&options).map_err(run_refusal)?;
-    drop(host);
+    let mut data = run_built(request, port)?;
     if let (Some(warning), Some(object)) = (warning, data.as_object_mut()) {
         let warnings = object.entry("warnings").or_insert_with(|| json!([]));
         if let Some(list) = warnings.as_array_mut() {
@@ -327,6 +318,38 @@ fn answer(call: &RunCall) -> Result<VerbAnswer, CategorisedRefusal> {
         exit,
         text: None,
     })
+}
+
+/// Runs one activity of a case in this process, as `fgos run <prompt> --case <id> --activity <id>` does, under the
+/// case port the caller holds.
+pub(crate) fn run_in_case(
+    cwd: PathBuf,
+    flags: Flags,
+    positional: Vec<String>,
+    port: RunPort,
+) -> Result<Value, CategorisedRefusal> {
+    let machine = RunMachine {
+        cwd: cwd.to_string_lossy().into_owned(),
+        fault: RefCell::new(None),
+    };
+    let built = build_run_request(&flags, &positional, &machine);
+    if let Some(fault) = machine.fault.take() {
+        return Err(CategorisedRefusal::unexpected(fault));
+    }
+    run_built(built.map_err(request_refusal)?, Some(port))
+}
+
+/// The unit run of a built request under `port`.
+fn run_built(request: RunRequest, port: Option<RunPort>) -> Result<Value, CategorisedRefusal> {
+    let mut options = request.to_json(&|_| Value::Null);
+    if let Some(options) = options.as_object_mut() {
+        options.remove("caseAdmission");
+    }
+    // This process is a controller: Ctrl-C and SIGTERM cancel the attempts it started.
+    fgos_run_supervisor::controller::cancel::enable_cancel_on_signal();
+    let host =
+        execution_routes::unit_run_host(&options, port).map_err(CategorisedRefusal::unexpected)?;
+    host.run_unit(&options).map_err(run_refusal)
 }
 
 /// The provider of `fgos run`.

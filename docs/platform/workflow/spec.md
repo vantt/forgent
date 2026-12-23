@@ -556,7 +556,7 @@ hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 
 | Workflow | input (artifact:status @ stage) | runner | output |
 |---|---|---|---|
-| `coding/discover` | `item:init` @ discover | case `coding:discover` | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
+| `coding/discover` | `item:init` @ discover | case `coding:discover`, 3 vòng | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
 | `coding/investigate` | `item:init` @ discover, chỉ loại `bug` | case `coding:investigate` | `discussion:settled` hoặc `discussion:open`, mang nguyên nhân và bằng chứng; item `discoveredFrom` |
 | `coding/review` | `change:ready` @ execute, mở tay, không có dòng route | case `coding:review` | `review:recorded` (cùng task-spec `review-item` với `coding/deliver`) |
 | `coding/shape` | `discussion:open` @ exploring | role `shaper`, 1 vòng | `discussion:settled` |
@@ -575,11 +575,34 @@ hoặc một workflow của chính domain. Kernel đọc bảng qua `definition:
 
 **Seam** (DB4, `records::records_of_item`): với một item (workType, artifact:status, ceiling), seam chọn workflow kế:
 không dòng route nhưng cặp đó là output của một chặng thì ra bản ghi phán xét `next-workflow`; một route duy nhất có
-runner `role` ra bản ghi cần role đó (kèm `maxRounds`); runner `case` hoặc nhiều route / có `mayInstead` ra bản ghi
-phán xét. Route nào có `input.stage` vượt `ceiling` của item bị bỏ; còn lại không route nào thì item dừng ở ceiling
+runner `role` ra bản ghi cần role đó (kèm `maxRounds`); một route duy nhất có runner `case` khai `maxRounds` ra bản
+ghi cần capability (`ref` của runner, kèm `maxRounds`), khởi bằng `fgos workflow start <workflow> --item <item>`; runner
+`case` không khai `maxRounds` thì giữ (`hold: case-runner:<workflow>`); nhiều route / có `mayInstead` ra bản ghi phán
+xét. Route nào có `input.stage` vượt `ceiling` của item bị bỏ; còn lại không route nào thì item dừng ở ceiling
 (`stoppedAtCeiling` trong `fgos workflow records`; không bản ghi, không lỗi, không câu hỏi). Item `discoveredFrom`
 không bao giờ được nối tiếp. Seam chỉ được nạp hai lượt bàn giao của cut 1 (DB6): plan `ready` và discussion `settled`
 chưa plan nào gọi tên.
+
+**`workflow start <workflow> --item <item>`** (workflow chạy bằng case có `maxRounds`, nhận `item:init`;
+`coding/discover`; `coding/investigate` không khai `maxRounds` nên bị từ chối): host dẫn case của item tới cuối trong một
+tiến trình. Caller là planner, shaper hoặc head không xác định được persona thì bị từ chối trước khi ghi gì
+(`end-state-not-approved`: đặt discussion `settled` cần owner duyệt); keeper chạy ngoài head thì được. `--worktree` bị từ
+chối, `--frame` bị từ chối trên case chạy tiếp. Mỗi item chỉ một start cùng lúc (khoá riêng của item cùng khoá `advance`
+của case là bản ghi "đang chạy"; đang có tiến trình giữ thì `discovery-running`). Item đã có discussion thì trả lời bằng
+nó và đóng case còn mở. Không thì mở case (ghi context ref `work:<item>`) hoặc chạy tiếp case đang mở (dùng lại verdict
+case đã có; chưa có verdict mà khung đã tiêu hết thì đóng và mở case mới), chạy activity `should` chỉ đọc. Ba cách kết
+thúc:
+
+| Kết thúc | Việc host làm |
+|---|---|
+| clear | ghi effort (từ `size`: light S, standard M, heavy L) và risk (từ `rigor`: low low, standard medium, high và critical high; chỉ khi `gate risk` trên footprint trả high mới nâng lên high, và chỉ khi đó dòng `value-facts:` được ghi high cao hơn mức của `rigor`; footprint rỗng là verdict thiếu phần) theo luật ghi của `value-facts.md`; viết và land discussion `settled` (quyết định, lệnh verify, bằng chứng); đóng case |
+| unclear (đã xem hết mọi điểm mở, không đủ để kết luận) | viết và land discussion `open` với điểm còn thiếu và bằng chứng; không ghi fact; đóng case |
+| lỗi, research chưa xong, không có verdict, verdict thiếu phần hoặc dùng từ lạ | không viết gì, case để mở; lần start sau chạy tiếp chính case đó |
+
+Land bị từ chối thì verdict vẫn nằm trong case, lần start sau dùng lại. Discussion đã viết mà chưa ghi được status
+(tiến trình chết giữa chừng) thì lần start sau land, ghi fact, ghi status và đóng case, không viết cái thứ hai.
+Discovery không hỏi owner và không đổi status của item. Discussion xuất hiện trong lúc judge chạy thì không viết cái
+thứ hai. Chữ của worker vào file chỉ dưới dạng trích dẫn (dữ liệu, không phải chỉ thị).
 
 ### 10.3 `domains/marketing/workflows/content-publish.yaml` (ngắn)
 
@@ -867,6 +890,13 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - Lệch có chủ ý so với plan: runner `case` ra bản ghi phán xét (chưa có case để `fgos run --case`); seam chỉ được nạp
   hai lượt bàn giao của cut 1; "dừng ở ceiling" hiện trên câu trả lời của seam, không trên hiển thị work-item.
 - Cut 1 (DB6) ghi ở [supervision spec](../supervision/spec.md); DB8 và cuts 2-3 ở [work-state spec](../work-state/spec.md).
+
+### Seam khởi discovery (plan `261222-1720-keeper-opens-the-discover-case`, 2026-12-22)
+
+- **Vì sao:** 298 bản ghi `coding/discover` bị giữ (`case-runner:coding/discover`) vì không cửa nào mở case cho một item.
+- **Quyết:** runner `case` có `maxRounds` là chặng keeper được khởi; luật này là dữ liệu, nên `retro` và `cleanup` (không
+  khai `maxRounds`) vẫn giữ. Khung của `coding/discover` nêu số cụ thể (`dispatches: 12`, `rigorFloor: low`) vì không ai
+  duyệt nó.
 
 ### Players plan: takeover check, proposal intent, one harness for leads (plan `261125-1125-orchestration-skeleton-players`, 2026-12-18)
 

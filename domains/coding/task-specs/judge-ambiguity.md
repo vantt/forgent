@@ -13,6 +13,14 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
   returned to the caller (in a Workflow case, `fgos workflow answer
   <runId> --step discovery --answer "<verdict>"`). The skill never moves
   the stage.
+- When the host dispatches it (`fgos workflow start coding/discover --item
+  <id>`), a read-only worker: the verdict is returned as the `discovery`
+  field of the result claim, in the form the prompt states, and the worker
+  writes nothing; the host writes the discussion and records the facts.
+  Beside `verdict`, a `clear` one carries `decisions`, `verify`, `evidence`,
+  `size`, `rigor`, `valueFacts` (the `value-facts:` line) and `footprint`
+  (the paths the change touches); an `unclear` one carries `missing` and
+  `evidence`. A missing part or an unknown word makes the run unfinished.
 - On `clear`: the item's real `verify` command, written in the artifact, and
   the value facts effort and risk: the `value-facts:` line of
   `core/skills/_shared/value-facts.md`, or the write itself when the session
@@ -20,8 +28,12 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 - **Dispatcher's duty:** check the line and write it to the row before doing
   anything else with the verdict. When the subject is a plan and not a row,
   nothing is written.
-- On `unclear`: the specific question that made it unclear, with its
-  evidence, so `exploring` starts from it.
+- On `unclear`: the missing point and its evidence, so `exploring` starts
+  from it. `unclear` means every open point was looked into and what could
+  be found is not enough to conclude.
+- Research that did not finish is returned as unfinished, with what is left
+  (a dispatched worker: claim status `blocked`, no `discovery` field),
+  never as `unclear`.
 
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,

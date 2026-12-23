@@ -14,6 +14,11 @@ properties:
     type: integer
     minimum: 0
     x-fgos-scope: both
+  maxDiscoveries:
+    description: "Most discoveries of backlog items that may be running at once: the keeper starts discovery of committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running discoveries only; an open or settled discussion takes no place. 0 starts none. In discoveries."
+    type: integer
+    minimum: 0
+    x-fgos-scope: both
   goalListMinActive:
     description: "Fewest active goals the owner's goal list should hold (ds-3in4yb5thk D5): when fewer are active, the wake's pull raises one owner-notice event (ref work:goal-list#pull-goal-list) for the supervisor to ask from, and goes on through the goal-less slot. 0 turns the check off. In goals."
     type: integer
