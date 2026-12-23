@@ -8,14 +8,11 @@ Capability: code:implement
 
 ## Steps
 
-1. Refresh the plan branch against main, then run the project's `verify.regenerate.run` and commit what it changed. Never
-   edit a generated file by hand. If the start-context goldens changed, re-record them the way their `NOTES.md` says.
-   Do step 3 first, so one regeneration covers it. The command may write any file in `verify.regenerate.files`; only the
-   ones it really changes are committed, and one outside this plan's footprint is widened first. `compiled.json` comes from
-   `npm run build:domains`.
-2. Add the changelog fragment: reads ask nobody, and the keeper does the cleanup.
-3. Read phases 1, 3 and 6 against each other: the verbs, step names and file paths in the skills are the ones in the code.
-   Then close what the code review left, edited at the source before regenerating:
+Steps 1 to 3 are one worker run in the phase's worktree. The lead starts it with `--sync`, so the runner merges and commits;
+the worker only edits files. Steps 4 to 6 are the lead's.
+
+1. Read phases 1, 3, 4 and 6 against each other: the verbs, step names, codes and file paths in the skills and specs are the
+   ones in the code. Then close what the code review left, at the source:
    - `docs/platform/agent-confinement/spec.md` sections 3.2 and 9.3: loaded text tells confined seats to run `gh` and `ssh`;
      no actual run was measured. In `reports/research-261223-0904-git-credential-use.md`: the `ak-*` files are installed on
      the machine and ignored by git; the `gh` ruling rests on the tracked rule file.
@@ -23,8 +20,14 @@ Capability: code:implement
      it runs from the main checkout, and the records are in `.data`.
    - `domains/coding/workflows/cleanup.yaml`: name `fgos keeper run` and `cleanup-kept.json` as the place the result is
      read, and let the `cleaned` evidence be that record. `domains/coding/registry.yaml` line 119: the keeper does not wait
-     for the lesson. Recompile `compiled.json`.
-4. Run `fgos coding verify --base main`, then the closing gate `fgos release check --worktree <path>`.
+     for the lesson. Recompile `compiled.json` with `npm run build:domains`.
+2. Add the changelog fragment: reads ask nobody, and the keeper does the cleanup.
+3. Last, run the project's `verify.regenerate.run`. Never edit a generated file by hand. If the start-context goldens
+   changed, re-record them the way their `NOTES.md` says. A changed file outside the write scope is named in `needsWrites`.
+4. Merge main once more if it moved. Run `fgos coding verify --base main` and the closing gate
+   `fgos release check --worktree <path>`; the gate runs on the host. Criteria 3 and 4 rest on tests that return early in a
+   cage, so its log must show them passing with no `skip:` line. Compare every red test with the branch point. Criterion 5
+   is proved by the text itself: the search of phase 6 on the final tree.
 5. Write the closing report: evidence for each criterion, the outcome of phase 5, and criterion 7 as one follow-up for
    `lead:SUPERVISOR`, due one week after the release that carries the plan. Its two measures are the questions whose ref
    starts with `case:head-window-`, and the mails that ask for one of the cleanups. The full question list is too large for
@@ -36,7 +39,7 @@ Capability: code:implement
 
 ## Verify
 
-Both commands of step 4 pass, with `noNewRed` true.
+The gate of step 4 has `noNewRed` true, or each red test it calls introduced is shown red without this plan too.
 
 ## Rollback
 
