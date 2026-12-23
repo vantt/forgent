@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Owner-facing questions and requested commands do not say which machine they come from or must run on"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: ae3c64e63861a7dfda4a4b0c0ca06de514f04ed6
-host: fg-server2-jdp2bv
 source:
   - p-hecwym7yp7
 footprint:
@@ -39,7 +37,7 @@ Owner-facing questions and requested commands do not say which machine they come
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-hecwym7yp7](phase-01-fast-lane.md) | - | `plans/261222-1356-fast-p-hecwym7yp7/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-hecwym7yp7](phase-01-fast-lane.md) | - | `plans/261222-1356-fast-p-hecwym7yp7/**` | 1 | withdrawn |
 
 ## Unattended run
 

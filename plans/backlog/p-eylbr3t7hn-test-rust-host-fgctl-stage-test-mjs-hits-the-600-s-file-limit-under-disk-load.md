@@ -1,0 +1,22 @@
+---
+id: p-eylbr3t7hn
+title: test/rust-host/fgctl-stage.test.mjs hits the 600 s file limit under disk load
+status: proposed
+area: distribution
+workType: task
+discoveredFrom: p-fqka5xu435
+created: 2026-12-22
+createdBy: lead:fgos-bnml@fg-server
+---
+
+# Why
+
+A supervisor report of 2026-12-22 says this file also hit the 600 s file limit, and that its note to the planner of p-fqka5xu435 could not be delivered. That row and its plan 261222-2218 cover only native-addon.test.mjs and dev-host.test.mjs, so a release can still fail on this file after the plan lands.
+
+# Done when
+
+The cause of the timeout is measured (wall time, CPU time and bytes written), and the file passes three times in a row inside the unchanged 600 s limit while other test files write to the same disk, with every behaviour its test titles name still proven.
+
+# Notes
+
+Evidence: plans/reports/supervisor-261222-2210-wake-retained-land-and-case-close.md line 25. The cause is not known yet; copying large real binaries is only a guess from the sibling files. The recorded weight in test/suite-baseline.json is 69.4 s. Do not raise the time limit.

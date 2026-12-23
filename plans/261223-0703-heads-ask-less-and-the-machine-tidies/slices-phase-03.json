@@ -1,0 +1,24 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 3.",
+  "slices": [
+    {
+      "id": "keeper-catch-up-and-cases",
+      "objective": "Phase 3: follow phase-03-keeper-catch-up-and-cases.md steps 1 to 8. Acceptance criteria 3, 4 and 5 of plan.md, and row p-4hrd4znxmj. Run upstream impact on every symbol before editing it. Do not land.",
+      "writes": [
+        "packages/supervision/rust/src/keep.rs",
+        "packages/supervision/rust/tests/keeper.rs",
+        "apps/fgos/src/wiring/workflow.rs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/src/wiring/supervision",
+        "apps/fgos/src/wiring/session_write_publish.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "docs/platform/supervision/spec.md"
+      ],
+      "verify": "cargo test -p fgos-supervision && cargo test -p fgos --test supervision_verbs",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-03-keeper-catch-up-and-cases.md"
+      ]
+    }
+  ]
+}

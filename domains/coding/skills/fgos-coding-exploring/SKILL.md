@@ -31,13 +31,10 @@ that case — this skill never moves it. See
   hand-back — never fold it into a generic "blocked".
 - Do your own scout/reasoning steps in this session, never as an ad hoc Agent/Task
   sub-dispatch: inline is the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-- Do not research implementation, propose architecture, or write code. If
-  a candidate question only matters to whoever builds the thing, it
-  belongs to `fgos-coding-planning`, not here.
+- Do not shape, split or research implementation; refreshing the size and
+  risk labels is the shared evaluation's job. No architecture, no code: a
+  question only the builder cares about belongs to `fgos-coding-planning`.
 - Do not answer your own question, even when confident of the answer.
-- Do not decide how big or risky the resulting work is, and do not split
-  it into pieces — that shaping judgment belongs entirely to
-  `fgos-coding-planning`, once decisions are locked.
 - Do not classify which domain the item belongs to. This skill reads
   whatever `domain` field the item already carries, resolved upstream by
   `fgos-routing`.
@@ -94,6 +91,12 @@ already registered for the item's domain exist from `exploring`; this
 skill never adds or applies one itself. Return that judgment to the
 caller (the plan's lead or the Workflow run), which moves the item.
 
+On every path, mid-planning re-entry included, end by applying
+[`value-facts.md`](../_shared/value-facts.md) and write a changed effort or
+risk; a worker that cannot write returns its line instead. Never ask the
+model. Refresh the footprint through `fgos-researching` only when a locked
+decision changed what is touched.
+
 ## Gate
 
 The human gate door decides whether accepting CONTEXT.md needs a person
@@ -123,11 +126,8 @@ answers `consent-missing` while none exists. Exact bash for every branch:
 
 - batching a question whose wording a prior answer could still change
 - a question asked that fails the material/grounded/answerable check
-- deep implementation analysis or architecture proposals during this
-  skill
-- writing code, other than the decision doc itself
-- classifying the item's domain, or deciding its shape/size — not this
-  skill's job
+- implementation analysis, architecture proposals or code
+- classifying the item's domain, or shaping or splitting it
 - CONTEXT.md left with placeholders, or handed off without the gate
   question
 - locking a "decision" from a guess instead of an answer
@@ -157,8 +157,5 @@ Violating the letter of the rules is violating the spirit of the rules.
 
 ## Workflow Position
 
-**Typically follows:** `fgos-coding-discovering` (verdict `unclear`), or
-`fgos-coding-planning` re-entering mid-planning for a gap
-**Typically precedes:** `fgos-coding-planning`
-**Related:** `fgos-researching` (the `consult` helper this skill calls for
-narrow research needs)
+Follows `fgos-coding-discovering` (verdict `unclear`) or a mid-planning
+re-entry; precedes `fgos-coding-planning`.

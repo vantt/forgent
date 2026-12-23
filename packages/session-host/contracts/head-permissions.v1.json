@@ -74,6 +74,7 @@
       "peers": false,
       "rules": [
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
+        { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "request result", "decision": "allow", "policy": "node" }
       ]
@@ -86,6 +87,7 @@
       "rules": [
         { "prefix": "mailbox send", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },
+        { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "request result", "decision": "allow", "policy": "node" }
@@ -101,9 +103,7 @@
         { "prefix": "friction resolve", "decision": "allow" },
         { "prefix": "config explain", "decision": "allow", "read": true },
         { "prefix": "land", "decision": "allow", "policy": "node", "refuseFlags": ["--branch", "--squash", "--target", "--footprint"] },
-        { "prefix": "backlog add", "decision": "deny" },
         { "prefix": "backlog set", "decision": "deny" },
-        { "prefix": "backlog link", "decision": "deny" },
         { "prefix": "backlog import", "decision": "deny" },
         { "prefix": "backlog claim", "decision": "deny" }
       ]
@@ -155,7 +155,6 @@
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "choose", "decision": "allow" },
         { "prefix": "choose settle", "decision": "allow" },
-        { "prefix": "backlog classify", "decision": "allow" },
         { "prefix": "land --catch-up", "decision": "deny" },
         { "prefix": "git status", "decision": "deny", "read": true },
         { "prefix": "supervisor done", "decision": "deny", "policy": "node" }

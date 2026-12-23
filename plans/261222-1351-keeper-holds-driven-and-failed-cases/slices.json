@@ -1,0 +1,21 @@
+{
+  "request": "The keeper holds the steps of a case someone else drives, and of a failed case, instead of raising an event for them or starting them (plans/261222-1351-keeper-holds-driven-and-failed-cases, umbrella row p-7ow6cecyge).",
+  "slices": [
+    {
+      "id": "case-records-name-driver",
+      "objective": "Phase 1 of plans/261222-1351-keeper-holds-driven-and-failed-cases, steps 1 to 5 of the phase file; acceptance criteria 1 to 4 and 6 of plan.md. In records_of_case (packages/workflow/rust/src/records.rs) choose what an open step carries, in this order: the case's run status is failed, so hold case-failed:<outcome> and no needs; the case is a Playbook, so hold case-driver:proposer and no needs; the step binds exactly one capability, so needs as today; otherwise hold case-driver:conductor. Keep the later branches: a prose-only gate removes hold as well as needs; a step that gets an outcome removes hold, and a guide step with an outcome keeps its needs; waitingOn is kept. Exception: while the case status is failed, a prose-only gate removes needs but keeps hold case-failed:<outcome> (workflow.fail leaves the gate in state.questions); once a resume makes the case parked again, that gate has neither needs nor hold. Prove both. Write the failing tests first in packages/workflow/rust/tests/projection.rs for criteria 1 to 4 as step 1 of the phase file says, each named by its behaviour with a comment saying why no existing test proves it. Do not edit packages/workflow/contracts/projection/fold.v1.json, keeper.rs, the scheduling-record contract or any supervision test. Update the doc comment of records_of_case and RUL-WF-42 in docs/platform/workflow/spec.md (Vietnamese, in place), add one decision-history entry to the workflow spec and one to docs/platform/supervision/spec.md naming the rows and the cause and saying that a failed run raises no event, and add the changelog fragment with one '- Fixed:' bullet in plain words. Do not write reports/closing.md and do not open backlog rows: the lead does steps 6 to 8. Do not land.",
+      "writes": [
+        "packages/workflow/rust/src/records.rs",
+        "packages/workflow/rust/tests/projection.rs",
+        "docs/platform/workflow/spec.md",
+        "docs/platform/supervision/spec.md",
+        "changelog.d/261222-1351-keeper-holds-driven-and-failed-cases.md"
+      ],
+      "verify": "cargo test -p fgos-workflow --test all projection && cargo test -p fgos-supervision && cargo clippy -p fgos-workflow --all-targets -- -D warnings",
+      "inputs": [
+        "plans/261222-1351-keeper-holds-driven-and-failed-cases/plan.md",
+        "plans/261222-1351-keeper-holds-driven-and-failed-cases/phase-01-case-records-name-their-driver.md"
+      ]
+    }
+  ]
+}

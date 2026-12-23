@@ -1,5 +1,7 @@
 # Baseline: git-timeout on worktree create and land (row p-szbeke5db4)
 
+Superseded in part: land timeouts did occur after this was written, and their cause is named in `lead-261222-1905-git-timeout-closing.md`.
+
 Measured on host `fg-server`, 24 cores, on 2026-12-22, before any code change of this plan.
 
 ## Worktree create

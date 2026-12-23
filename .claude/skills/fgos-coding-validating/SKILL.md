@@ -7,7 +7,8 @@ description: >-
   `plan.md` and the item's `planning` stage needs a feasibility check before
   the `planning`→`executing` edge is picked. Examples: "is this plan
   actually feasible", "check this plan against the real repo before
-  building", "does this hold up under proof, or is it just plausible".
+  building", "does this hold up under proof, or is it just plausible". Also the
+  reality check of a landed draft plan with no claimed item, before `ready`.
 ---
 
 This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The keeper holds the steps of a case someone else drives and of a failed case, instead of raising or starting them"
-status: draft
+status: running
 blockedBy: []
 footprint:
   - plans/261222-1351-keeper-holds-driven-and-failed-cases/
@@ -17,19 +17,23 @@ source:
   - p-vpaiwcp6fh
   - p-urjgorvo2f
   - p-xqje7x5kg3
-base: e7a37f8e5b882d3cb441fefe450b480a91175513
+lead: head:lead-forgent-261222-1351-keeper-ebab6
+host: fg-server2-jdp2bv
+base: 457d6eb2518a718803dde9cd368250952838f751
 created: 2026-12-22
 ---
 
 # The keeper holds the steps of a case someone else drives, and of a failed case
 
-Two things to know before lifting this plan out of draft:
+Two things to know before running this plan:
 
 - **No code lands before 2026-12-23T03:25Z.** The 24-hour wake measure of plan
   `261219-2355-measure-supervisor-wakes-true-false` is open until then, and this change alters which events the keeper
-  raises. The plan stays `draft` until the owner or the supervisor lifts it (row p-7ow6cecyge).
+  raises. The owner lifted the plan on 2026-12-22 (chat, option A): implement, test and review now in the worktree, and
+  land only after that instant. Nothing enforces the time, so the lead checks `date -u` right before `fgos land` and
+  waits if it is earlier.
 - **A failed run raises no event at all.** Row p-urjgorvo2f allows "at most one". The reason for choosing none is in
-  Decisions, item 3; whoever lifts the plan can object there.
+  Decisions, item 3; the owner can still object there.
 
 ## What is wrong, and why
 

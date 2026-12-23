@@ -1830,3 +1830,61 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     );
     drop(slot);
 }
+
+// Proves that an incompletely written `CACHEDIR.TAG` is completed and every other occupant of the name is left
+// alone. No earlier test in this crate calls the writer, and the distribution trim tests only mark an absent name.
+#[test]
+fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone() {
+    use std::os::unix::fs::symlink;
+    let root = std::env::temp_dir().join(format!("fgos-cachedir-tag-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let dir_named = |name: &str| {
+        let dir = root.join(name);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    let signature = CACHEDIR_TAG_SIGNATURE.as_bytes();
+
+    for (name, held) in [("empty", &signature[..0]), ("partial", &signature[..20])] {
+        let dir = dir_named(name);
+        fs::write(dir.join("CACHEDIR.TAG"), held).unwrap();
+        write_cachedir_tag(&dir).unwrap();
+        assert_eq!(fs::read(dir.join("CACHEDIR.TAG")).unwrap(), signature);
+    }
+
+    let cargo = format!("{CACHEDIR_TAG_SIGNATURE}\n# Created by cargo.\n");
+    for (name, held) in [("foreign", "not a marker"), ("complete", cargo.as_str())] {
+        let dir = dir_named(name);
+        fs::write(dir.join("CACHEDIR.TAG"), held).unwrap();
+        write_cachedir_tag(&dir).unwrap();
+        assert_eq!(fs::read_to_string(dir.join("CACHEDIR.TAG")).unwrap(), held);
+    }
+
+    let linked = dir_named("linked");
+    let outside = root.join("outside");
+    fs::write(&outside, "").unwrap();
+    symlink(&outside, linked.join("CACHEDIR.TAG")).unwrap();
+    write_cachedir_tag(&linked).unwrap();
+    assert_eq!(fs::read(&outside).unwrap(), b"");
+    assert_eq!(fs::read_link(linked.join("CACHEDIR.TAG")).unwrap(), outside);
+
+    let dangling = dir_named("dangling");
+    let absent = root.join("absent");
+    symlink(&absent, dangling.join("CACHEDIR.TAG")).unwrap();
+    write_cachedir_tag(&dangling).unwrap();
+    assert!(!absent.exists());
+    assert_eq!(
+        fs::read_link(dangling.join("CACHEDIR.TAG")).unwrap(),
+        absent
+    );
+
+    let nested = dir_named("directory");
+    fs::create_dir_all(nested.join("CACHEDIR.TAG")).unwrap();
+    write_cachedir_tag(&nested).unwrap();
+    assert_eq!(
+        fs::read_dir(nested.join("CACHEDIR.TAG")).unwrap().count(),
+        0
+    );
+
+    fs::remove_dir_all(&root).unwrap();
+}

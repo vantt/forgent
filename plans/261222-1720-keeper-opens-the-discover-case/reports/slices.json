@@ -1,0 +1,38 @@
+{
+ "request": "Finish plan 261222-1720 on its plan branch: refresh it on main, repair the accepted review findings of phases 1 to 3 and align the discovery verdict with the landed value facts.",
+ "slices": [
+  {
+   "id": "finish-phases-1-to-3",
+   "objective": "Phases 1 to 3 of the plan are already committed on the plan branch. Repair every finding marked accepted in the review dispositions report, and align the judge's verdict, the prompt, the skill and the task spec with core/skills/_shared/value-facts.md as plan 261222-1138 landed it (its decision D10). Keep plan decisions 1 to 8 and owner decisions O1 and O2. First refresh the branch on main (f550e5d586 or later) in the same unit, regenerating generated files; keep the no-ask rule of O1 over main's older step 5, and main's footprint question. Follow every rule of value-facts.md: the one value-facts line as the only result form (prompt, skill and task spec say the same), the gate-risk floor, and the read-before-write level rules. The dispatched judge is read-only and writes no RESEARCH.md. B1 and B2 are repaired in apps/fgos/src/wiring/supervision.rs and item_discovery.rs, inside the footprint. Tests that a unit sandbox refuses are named in the result and run by the lead outside it.",
+   "writes": [
+    "domains/coding/workflows/discover.yaml",
+    "domains/coding/compiled.json",
+    "packages/workflow/rust/src/records.rs",
+    "packages/workflow/rust/tests/projection.rs",
+    "packages/workflow/rust/tests/definition.rs",
+    "docs/platform/workflow/spec.md",
+    "apps/fgos/src/wiring/workflow_start.rs",
+    "apps/fgos/src/wiring/workflow.rs",
+    "apps/fgos/src/wiring/item_discovery.rs",
+    "apps/fgos/src/wiring/mod.rs",
+    "apps/fgos/src/main.rs",
+    "apps/fgos/tests/workflow_verbs.rs",
+    "packages/host-runtime/contracts/command-manifest.json",
+    "domains/coding/task-specs/judge-ambiguity.md",
+    "domains/coding/skills/fgos-coding-discovering/SKILL.md",
+    ".agents/skills/fgos-coding-discovering/SKILL.md",
+    "plugins/fgOS/skills/fgos-coding-discovering/SKILL.md",
+    "apps/fgos/src/wiring/supervision.rs",
+    "apps/fgos/tests/supervision_verbs.rs",
+    "core/config-standard/supervisor.yaml",
+    "core/config-schema/supervisor.schema.yaml",
+    "docs/platform/supervision/spec.md",
+    "changelog.d/261222-1720-keeper-opens-the-discover-case.md",
+    "packages/git/contracts/mutation-census.v1.json",
+    "apps/fgos/src/wiring/run.rs",
+    "packages/host-runtime/contracts/command-routes.json"
+   ],
+   "verify": "cargo test -p fgos-workflow --test all && cargo test -p fgos --bin fgos -- max_discoveries item_discovery && cargo test -p fgos --test all workflow_verbs && cargo test -p fgos --test supervision_verbs"
+  }
+ ]
+}

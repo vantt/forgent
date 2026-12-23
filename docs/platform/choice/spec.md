@@ -61,7 +61,9 @@ Each question answers one of:
 - `Chose{choice, pTop, margin, probabilities, source}`: valid and `pTop` at or above the kind's `threshold`;
 - `Unsure{best, runnerUp, pTop, margin, probabilities, source}`: valid and below the threshold;
 - `NoDecision{reason}` with `reason` one of `off` (no model), `timeout`, `unreachable`, `http-<status>`, `malformed`,
-  `kind-disabled`, `kind-unknown`. `malformed` also covers a question whose options are missing or out of range.
+  `options-missing`, `kind-disabled`, `kind-unknown`. `options-missing` is a question that ends with no options
+  (none passed and no builder, or an empty set); `malformed` also covers an option count out of range and a builder
+  that fails.
 
 Every failure is a `NoDecision`, never an error: a caller keeps today's behaviour on `Unsure` and `NoDecision`
 (an unsure or failed call keeps the caller's behaviour). The only error `choose` returns is a decision log that cannot be written (no answer without its record).
@@ -86,13 +88,16 @@ Clef adapter is `fgos-choice-clef`: the core crate depends on no infrastructure.
 
 ## 5. Kinds
 
-A kind is data (kinds are data, option builders are code): `instructions`, `threshold` (default 0.6) and `enabled`. Shared kinds `domain` and `intent`
-live in `core/choice/kinds.yaml`; a domain's own kind goes under `choiceKinds:` in `domains/<domain>/registry.yaml`.
+A kind is data (kinds are data, option builders are code): `instructions`, `threshold` (default 0.6) and `enabled`. Shared kinds `domain`, `intent`,
+`row-mission`, `row-tier`, `row-effort` and `row-risk` live in `core/choice/kinds.yaml`; a domain's own kind goes under `choiceKinds:` in `domains/<domain>/registry.yaml`.
 A kind name is declared once: a domain kind named like another is refused and named. The caller passes the options
 (read fresh per call); a kind may also have one shared builder function in `packages/choice/rust/src/kinds.rs`, used when the question
 passes none. `domain` builds one option per `domains/<name>/` directory, with the first `# ` heading of its
 `AGENTS.md` as the meaning (the directory name when it has none); `intent` builds `clear` and `unclear` after the
-intent rule of `core/skills/fgos-clarifying/SKILL.md`. A kind without a builder must be asked with options.
+intent rule of `core/skills/fgos-clarifying/SKILL.md`. The four row kinds build the value fact sets of a work item:
+`row-mission` `project`, `workflow`, `self`; `row-tier` `ship-faster`, `release-humans`, `dod`, `polish`;
+`row-effort` `S`, `M`, `L`; `row-risk` `low`, `medium`, `high`. The component does not depend on the work-item
+crate; a test of the host pins these ids to the value model's. A kind without a builder must be asked with options.
 
 ## 6. The decision record
 
@@ -184,3 +189,16 @@ Settled in `plans/discussions/ds-hdz2aqwonh-one-decision-component/DISCUSSION.md
 
 Planner decisions of the plan (log stream, secret install level, kinds location, config keys, doctor row) are in
 `plans/261220-2314-one-decision-component-choose/plan.md` Outcome table.
+
+Settled in plan `261222-1138-value-facts-intake-discover` (2026-12-22):
+
+- **Built-in options.** The four row kinds own their options (section 5), so `choose --kind row-mission` and the
+  others ask them directly. No caller has to build the options itself.
+- **`options-missing`.** A question that ends with no options answers `NoDecision{options-missing}`, not `malformed`,
+  so a caller can tell a missing option set from a bad model answer.
+- **Settle measure.** The model is a prior and the skill's own judgment is final. At intake, when the judgment differs
+  from the model's pick, or is made after `unsure`, the skill records it with `choose settle`. These records, set
+  against the answered records, measure the model. An agreement leaves no settle record.
+- **No caller for `row-effort` and `row-risk`.** For now nothing asks them: effort and risk are judged from discover's
+  evidence and the model is not asked (`docs/platform/work-state/spec.md`, decision history). The two kinds and their
+  options stay.

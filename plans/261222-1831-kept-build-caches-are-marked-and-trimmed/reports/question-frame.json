@@ -1,0 +1,41 @@
+{
+ "stage": "planning",
+ "ref": "plan:261222-1831-kept-build-caches-are-marked-and-trimmed",
+ "boundary": "grant",
+ "headline": "Duyệt khung chạy cho plan dọn cache build (đánh dấu, cắt về ngân sách, báo khi không cắt được)?",
+ "blocks": "Cả plan 261222-1831-kept-build-caches-are-marked-and-trimmed, row p-orrtgr5733. Chưa có dòng code nào được viết; worktree và danh sách việc đã sẵn sàng.",
+ "parts": {
+  "what": "Plan sửa lỗi cache build phình quá ngân sách mà không ai biết: cache nào cũng được đánh dấu để bước cắt nhận ra, cache đang chạy test thì được giữ nguyên, và khi đĩa sắp đầy mà cache vẫn quá ngân sách thì có một sự kiện nêu tên nó. Trước khi giao worker viết code, em cần anh duyệt trần số lượt chạy và cấp một grant. Đây là lần hỏi khung duy nhất cho cả plan.",
+  "cause": "Plan này không thuộc làn nhanh nên khung phải do anh duyệt, và lead không tự cấp grant được. Lệnh fgos workflow propose tính 10 lượt, 5 lượt ghi cho hai phase chạy nối tiếp. Em xin dư một ít vì plan 261220-1505 từng hết khung giữa chừng.",
+  "options": [
+   {
+    "label": "A. Duyệt khung có phần dư và cấp grant",
+    "recommended": true,
+    "does": "Một case cho cả hai phase: tối đa 14 lượt, 6 lượt ghi. Anh chọn A, rồi chạy trong terminal trên máy fg-server2, tại thư mục /home/vantt/projects/forgent: fgos gate grant --subject plans/261222-1831-kept-build-caches-are-marked-and-trimmed/reports/validate-approve-subject.json",
+    "gain": "Plan chạy tới land mà khó phải hỏi lại vì hết lượt.",
+    "harm": "Có thể tốn hơn mức máy tính tối đa 4 lượt.",
+    "cost": "Một câu trả lời và một lệnh; chỉ ghi trong các file plan đã khai."
+   },
+   {
+    "label": "B. Duyệt đúng khung máy tính và cấp grant",
+    "does": "Như A, kể cả lệnh grant trên máy fg-server2, nhưng tối đa 10 lượt, 5 lượt ghi.",
+    "gain": "Trần thấp hơn.",
+    "harm": "Hết lượt giữa chừng thì em phải dừng và hỏi anh lần nữa.",
+    "cost": "Một câu trả lời và một lệnh."
+   },
+   {
+    "label": "C. Chưa chạy",
+    "does": "Plan nằm chờ, em không mở case nào.",
+    "gain": "Không tốn lượt chạy nào.",
+    "harm": "Cache build vẫn có thể phình quá ngân sách trong im lặng; ngày 2026-12-17 nó lên 129 GiB và làm một lần land bị từ chối.",
+    "cost": "Không tốn thêm."
+   }
+  ],
+  "recommendation": "A: thay đổi nằm gọn trong phần dọn cache, đảo ngược được bằng một lệnh revert, và phần dư chỉ dùng khi thật sự cần.",
+  "default": "Không có câu trả lời thì cả plan nằm chờ; em không mở case và không ghi code.",
+  "scope": {
+   "allows": "Mở một case coding/deliver cho hai phase trong khung đã chọn, tối đa 12 lần khởi động ghế mỗi lượt, rigor tối thiểu high; ghi trong footprint của plan; land nhánh 261222-1831-kept-build-caches-are-marked-and-trimmed/plan khi đã kiểm tra xanh.",
+   "forbids": "Ghi ngoài footprint, vượt khung, bỏ review, xoá tay cache nào, kích hoạt release, hoặc áp dụng cho plan khác."
+  }
+ }
+}

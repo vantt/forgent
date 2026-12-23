@@ -1380,6 +1380,10 @@ fn settle_dirt_with_own_writes(
         update_run_json: None,
     };
     settle_run_outcome(&ports, &input).unwrap();
+    assert!(
+        result_path.exists(),
+        "settlement keeps the worker's claim, rejected or not"
+    );
     let read = |name: &str| -> Value {
         serde_json::from_str(&std::fs::read_to_string(run_dir.join(name)).unwrap()).unwrap()
     };
@@ -1444,6 +1448,27 @@ fn a_truly_malformed_claim_still_refuses_the_round() {
         "invalid-agent-result-claim"
     );
     assert!(result["evidence"].get("claimRepairs").is_none());
+    let summary = result["runnerNote"]["summary"].as_str().unwrap();
+    assert!(summary.ends_with("it is not valid JSON"), "{summary}");
+}
+
+// The malformed case above owns the unreadable claim; the schema rule a readable claim broke is named here.
+#[test]
+fn a_claim_that_fails_its_schema_names_the_broken_rule_bounded_in_the_run_result() {
+    let claim = format!(
+        "{{\"status\": \"{}\\n\", \"summary\": \"x\"}}",
+        "z".repeat(2000)
+    );
+    let (_, result) = settle_dirt_with_claim(
+        true,
+        Snapshots::Recorded,
+        InScope::Edited,
+        "done",
+        Some(&claim),
+    );
+    let summary = result["runnerNote"]["summary"].as_str().unwrap();
+    assert!(summary.contains("status must be one of"), "{summary}");
+    assert!(summary.len() < 400 && !summary.contains('\n'), "{summary}");
 }
 
 #[test]

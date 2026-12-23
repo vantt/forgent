@@ -1,6 +1,6 @@
 //! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
-//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record` and `supervisor done`.
-//! The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
+//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done` and
+//! `session finish`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
 //! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
 //! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
 //! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
@@ -26,7 +26,7 @@ impl Refusal {
 }
 
 /// The relay verbs this module answers; every other request verb is not its.
-pub const RELAY_VERBS: [&str; 9] = [
+pub const RELAY_VERBS: [&str; 10] = [
     "land",
     "supervisor widen",
     "run",
@@ -36,6 +36,7 @@ pub const RELAY_VERBS: [&str; 9] = [
     "workflow gate",
     "metrics record",
     "supervisor done",
+    "session finish",
 ];
 
 /// Who asks: the envelope's session, never the request.
@@ -53,6 +54,15 @@ pub struct Caller<'a> {
 pub struct CallerPlan {
     pub dir: String,
     pub footprint: Vec<String>,
+    /// The most a case of this plan may be opened with; `None` for a plan with no approved frame (a normal plan).
+    pub frame_ceiling: Option<FrameCeiling>,
+}
+
+/// The two frame counts a `lane: fast` plan's admission approved, as `supervisor footprint` answers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameCeiling {
+    pub dispatches: u64,
+    pub mutating_dispatches: u64,
 }
 
 /// The ceilings of a secretary or supervisor run (`secretary.run.*`).
@@ -74,6 +84,17 @@ pub enum PlanFileLand<'a> {
     Branch { branch: &'a str },
 }
 
+/// What a head that asks to finish still has to do, as the host reads it.
+pub struct FinishFacts {
+    /// What the head worked on (`plan:<dir>`, `discussion:<id>`) and the state the record holds it in.
+    pub artifact: String,
+    pub state: String,
+    /// Each thing that keeps the session open, a fact that cannot be read included; empty when nothing does.
+    pub outstanding: Vec<String>,
+    /// The linked worktree the session runs in, when it runs in one.
+    pub worktree: Option<String>,
+}
+
 /// What the rules ask of the world.
 pub trait RelayPorts {
     /// The caller's plan: `plan-not-found` or `plan-ambiguous` when its name resolves to none or several.
@@ -90,8 +111,11 @@ pub trait RelayPorts {
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal>;
     /// `request result`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
     fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
-    /// Starts the detached stop of the caller's own session after this request ends; whether it started.
-    fn stop_self(&self) -> bool;
+    /// Starts the detached stop of the caller's own session after this request ends, recording `reason`; with a
+    /// `worktree`, a successful stop then removes it if it is delivered. Whether the stop started.
+    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool;
+    /// The caller's artifact and everything that still keeps its session open.
+    fn finish_facts(&self) -> FinishFacts;
     /// Whether the land may change the plan files it would change: refused by the guard's own code
     /// (`footprint-change-refused`, `host-change-refused`, `plan-contract-marker-removed`). No default body: a port
     /// that answers nothing would let a head bypass the plan-file guards.
@@ -279,6 +303,7 @@ pub fn relay(
         "workflow gate" => workflow_gate(args, caller, ports),
         "metrics record" => metrics_record(args, ports),
         "supervisor done" => supervisor_done(args, ports),
+        "session finish" => session_finish(args, caller, ports),
         other => Err(Refusal::new(
             "unknown-verb",
             format!("unknown verb {}", quoted(other)),
@@ -759,7 +784,7 @@ fn own_plan_worktree<'a>(
     args: &'a Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
-) -> Result<&'a str, Refusal> {
+) -> Result<(&'a str, CallerPlan), Refusal> {
     if caller.persona != "lead" {
         return Err(Refusal::new(
             "role-mismatch",
@@ -788,7 +813,7 @@ fn own_plan_worktree<'a>(
             ),
         ));
     }
-    Ok(worktree)
+    Ok((worktree, plan))
 }
 
 /// `workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <w>`: opens a conductor case in the
@@ -806,8 +831,11 @@ fn workflow_start(
         }
         no_dash(key, args.get(key))?;
     }
-    let worktree = own_plan_worktree(args, caller, ports)?;
+    let (worktree, plan) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
+    if let Some(ceiling) = plan.frame_ceiling {
+        within_ceiling(&text("frame"), ceiling)?;
+    }
     let mut argv: Vec<String> = vec![
         "workflow".into(),
         "start".into(),
@@ -822,6 +850,53 @@ fn workflow_start(
     }
     argv.extend(["--worktree".into(), worktree.into(), "--json".into()]);
     ports.host_call(&argv, None)
+}
+
+/// The frame of a fast-lane case, read strictly: each of the two counts exactly once, a plain integer not above the
+/// ceiling. The workflow parser trims its keys and lets the last duplicate win, so a text with any other character, a
+/// repeated key or a form this cannot read is refused with the same code as a count over the ceiling.
+fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
+    let refused = |why: String| {
+        Refusal::new(
+            "frame-over-fast-lane",
+            format!(
+                "a fast-lane plan opens its case with dispatches={} or less and mutatingDispatches={} or less, \
+                 each named once: {why}",
+                ceiling.dispatches, ceiling.mutating_dispatches
+            ),
+        )
+    };
+    if !frame
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || "=,_-".contains(c))
+    {
+        return Err(refused(
+            "the frame holds a space or another character".into(),
+        ));
+    }
+    for (key, most) in [
+        ("dispatches", ceiling.dispatches),
+        ("mutatingDispatches", ceiling.mutating_dispatches),
+    ] {
+        let values: Vec<&str> = frame
+            .split(',')
+            .filter_map(|pair| pair.split_once('='))
+            .filter(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+            .collect();
+        let [value] = values.as_slice() else {
+            return Err(refused(format!("{key} is named {} times", values.len())));
+        };
+        let count = value
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| value.parse::<u64>().ok())
+            .flatten();
+        if !count.is_some_and(|count| count <= most) {
+            return Err(refused(format!("{key}={value}")));
+        }
+    }
+    Ok(())
 }
 
 /// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
@@ -852,7 +927,7 @@ fn workflow_gate(
             quoted(bad)
         )));
     }
-    let worktree = own_plan_worktree(args, caller, ports)?;
+    let (worktree, _) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
     let argv: Vec<String> = vec![
         "workflow".into(),
@@ -1002,10 +1077,38 @@ fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<
     let argv: Vec<String> = ["supervisor", "done", "--json"].map(String::from).to_vec();
     let mut data = ports.host_call(&argv, None)?;
     // The caller ends its own session after this request has answered (the stop waits for the route to exit).
-    if data["done"] == true && ports.stop_self() {
+    if data["done"] == true && ports.stop_self("supervisor-done", None) {
         data["stopping"] = json!(true);
     }
     Ok(data)
+}
+
+/// `session finish`: a planner or shaper ends its own session, and only its own, when nothing is outstanding.
+fn session_finish(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &[])?;
+    if !matches!(caller.persona, "planner" | "shaper") {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only a planner or a shaper finishes its own session",
+        ));
+    }
+    let facts = ports.finish_facts();
+    if !facts.outstanding.is_empty() {
+        return Err(Refusal::new(
+            "finish-outstanding",
+            format!("outstanding: {}", facts.outstanding.join("; ")),
+        ));
+    }
+    let line = format!(
+        "FINISHED {}: {} is {}, nothing outstanding",
+        caller.role, facts.artifact, facts.state
+    );
+    let stopping = ports.stop_self("finished", facts.worktree.as_deref());
+    Ok(json!({ "finished": true, "line": line, "stopping": stopping }))
 }
 
 #[cfg(test)]

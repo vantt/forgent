@@ -7,7 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameCeiling, PlanFileLand, Refusal,
+    RelayPorts,
 };
 use fgos_run_supervisor::head_ticket;
 use serde_json::{json, Value};
@@ -24,6 +25,7 @@ struct Fake {
     role: String,
     id: String,
     host: RefCell<Vec<(Vec<String>, Option<String>)>>,
+    stops: RefCell<Vec<(String, Option<String>)>>,
 }
 
 impl RelayPorts for Fake {
@@ -31,6 +33,10 @@ impl RelayPorts for Fake {
         match &self.fixture["plan"] {
             Value::Null => Err(Refusal::new("plan-not-found", "no plan")),
             plan => Ok(CallerPlan {
+                frame_ceiling: plan["frameCeiling"].as_object().map(|c| FrameCeiling {
+                    dispatches: c["dispatches"].as_u64().unwrap(),
+                    mutating_dispatches: c["mutatingDispatches"].as_u64().unwrap(),
+                }),
                 dir: plan["dir"].as_str().unwrap().into(),
                 footprint: serde_json::from_value(plan["footprint"].clone()).unwrap(),
             }),
@@ -92,8 +98,21 @@ impl RelayPorts for Fake {
         )
     }
 
-    fn stop_self(&self) -> bool {
+    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool {
+        self.stops
+            .borrow_mut()
+            .push((reason.into(), worktree.map(str::to_string)));
         true
+    }
+
+    fn finish_facts(&self) -> FinishFacts {
+        let finish = &self.fixture["finish"];
+        FinishFacts {
+            artifact: finish["artifact"].as_str().unwrap_or_default().into(),
+            state: finish["state"].as_str().unwrap_or_default().into(),
+            outstanding: serde_json::from_value(finish["outstanding"].clone()).unwrap_or_default(),
+            worktree: finish["worktree"].as_str().map(str::to_string),
+        }
     }
 
     /// Refuses with `planFileRefuses.code` only when the frame asks about exactly `planFileRefuses.when`, so a vector
@@ -155,6 +174,7 @@ fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it
             role: role.clone(),
             id: id.clone(),
             host: RefCell::new(Vec::new()),
+            stops: RefCell::new(Vec::new()),
         };
         let caller = Caller {
             persona: vector["persona"].as_str().unwrap(),
@@ -208,6 +228,9 @@ fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it
         {
             failures.push(format!("{name}: a refused request ran the host {host:?}"));
         }
+        if vector.get("code").is_some() && !fake.stops.borrow().is_empty() {
+            failures.push(format!("{name}: a refused request started a stop"));
+        }
         // A refused request starts no ticket (a used id's ticket is the fixture's own).
         let ticket = head_ticket::ticket_dir(&tickets, &role).map(|d| d.join(format!("{id}.json")));
         if vector.get("code").is_some()
@@ -254,6 +277,7 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
         "plan-contract-marker-removed",
         "lead-run-outside-case",
         "worktree-not-own",
+        "frame-over-fast-lane",
     ] {
         assert!(codes.contains(code), "no vector produces {code}");
     }
@@ -372,4 +396,40 @@ fn a_runner_admits_only_a_running_ticket_of_a_head_folder_whose_argv_the_head_ma
         "ticket-settled"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_head_with_nothing_outstanding_is_answered_finished_and_then_stopped_with_its_worktree() {
+    for persona in ["planner", "shaper"] {
+        let role = format!("head:{persona}-x");
+        let fake = Fake {
+            fixture: json!({ "finish": { "artifact": "plan:261216-0000-own", "state": "ready",
+                "outstanding": [], "worktree": "/w/proj-worktrees/own" } }),
+            tickets: PathBuf::from("/nowhere"),
+            role: role.clone(),
+            id: "f1".into(),
+            host: RefCell::new(Vec::new()),
+            stops: RefCell::new(Vec::new()),
+        };
+        let caller = Caller {
+            persona,
+            role: &role,
+            writes: &[],
+            project_root: Path::new("/w/proj"),
+            id: "f1",
+        };
+        let answer = relay("session finish", &json!({}), &caller, &fake).unwrap();
+        assert_eq!(
+            answer,
+            json!({ "finished": true, "stopping": true, "line": format!(
+                "FINISHED {role}: plan:261216-0000-own is ready, nothing outstanding") })
+        );
+        assert_eq!(
+            *fake.stops.borrow(),
+            [(
+                "finished".to_string(),
+                Some("/w/proj-worktrees/own".to_string())
+            )]
+        );
+    }
 }

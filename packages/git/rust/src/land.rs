@@ -18,18 +18,65 @@ pub const LAND_CARGO_TARGET: &str = ".fgos/runtime/land/cargo-target";
 pub const CACHEDIR_TAG_SIGNATURE: &str = "Signature: 8a477f597d28d172789f06886806bc55";
 
 /// Writes `CACHEDIR.TAG` into `dir` when the name is free, so `cargo clean --target-dir` accepts the directory.
-/// An existing name (a regular file, or a symlink even if dangling) is left alone and is not an error: the file is
-/// created exclusively, so nothing is overwritten or followed.
+/// The file is created exclusively. An existing plain file whose whole content is a strict prefix of the signature
+/// (empty included) is a marker fgOS wrote incompletely: the signature is written over it from the start, without
+/// truncating or recreating it, so concurrent callers write the same bytes and the marker never vanishes. Every
+/// other existing name (a complete marker, other content, a symlink even if dangling, a non-regular file, one that
+/// cannot be read) is left alone and is not an error. No symlink is followed.
 pub fn write_cachedir_tag(dir: &std::path::Path) -> std::io::Result<()> {
-    use std::io::Write;
-    match std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(dir.join("CACHEDIR.TAG"))
-    {
-        Ok(mut file) => file.write_all(CACHEDIR_TAG_SIGNATURE.as_bytes()),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(error),
+    use std::fs::{File, OpenOptions};
+    use std::io::{Read, Seek, Write};
+    let path = dir.join("CACHEDIR.TAG");
+    let signature = CACHEDIR_TAG_SIGNATURE.as_bytes();
+    match OpenOptions::new().write(true).create_new(true).open(&path) {
+        Ok(mut file) => return file.write_all(signature),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    if !std::fs::symlink_metadata(&path).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(());
+    }
+    // `None` when the open handle is not a plain file.
+    let open = |write: bool| -> std::io::Result<Option<File>> {
+        let mut options = OpenOptions::new();
+        options.read(true).write(write);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            options.custom_flags(
+                windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT,
+            );
+        }
+        let file = options.open(&path)?;
+        let metadata = file.metadata()?;
+        #[cfg(not(windows))]
+        let plain = metadata.is_file();
+        #[cfg(windows)]
+        let plain = crate::windows_fs::is_plain_file(&metadata);
+        Ok(plain.then_some(file))
+    };
+    let partial = |file: &File| {
+        let mut held = Vec::new();
+        file.take(signature.len() as u64)
+            .read_to_end(&mut held)
+            .is_ok()
+            && held.len() < signature.len()
+            && signature.starts_with(&held)
+    };
+    if !matches!(open(false), Ok(Some(file)) if partial(&file)) {
+        return Ok(());
+    }
+    match open(true)? {
+        Some(mut file) if partial(&file) => {
+            file.rewind()?;
+            file.write_all(signature)
+        }
+        _ => Ok(()),
     }
 }
 

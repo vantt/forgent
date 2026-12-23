@@ -65,6 +65,15 @@ pub struct Vocabulary {
     pub head_name_hash_chars: usize,
     /// The `lane` values a plan may carry (`fast`).
     pub lanes: Vec<String>,
+    /// The case frame admission to the fast lane approves.
+    pub fast_lane_frame: FrameCeiling,
+}
+
+/// The most a case of a `lane: fast` plan may be opened with: the two frame counts the lane's admission approves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameCeiling {
+    pub dispatches: u64,
+    pub mutating_dispatches: u64,
 }
 
 /// The vocabulary embedded in this crate.
@@ -90,6 +99,11 @@ pub fn vocabulary() -> &'static Vocabulary {
                 .as_u64()
                 .expect("headName limits are numbers") as usize
         };
+        let frame = |key: &str| -> u64 {
+            json["fastLane"]["frame"][key]
+                .as_u64()
+                .expect("fastLane.frame counts are numbers")
+        };
         Vocabulary {
             statuses: list("statuses"),
             phase_statuses: list("phaseStatuses"),
@@ -99,6 +113,10 @@ pub fn vocabulary() -> &'static Vocabulary {
             head_name_project_prefix: number("projectPrefix"),
             head_name_hash_chars: number("hashChars"),
             lanes: list("lanes"),
+            fast_lane_frame: FrameCeiling {
+                dispatches: frame("dispatches"),
+                mutating_dispatches: frame("mutatingDispatches"),
+            },
         }
     })
 }

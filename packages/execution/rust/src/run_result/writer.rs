@@ -366,9 +366,11 @@ pub fn normalize_run_result_v3(input: &Value, now: &str) -> Value {
         None => {
             // A message-less error leaves the summary out, as an undefined summary dropped out of the JSON.
             let summary: Option<Value> = if claim_invalid {
-                Some(json!(
-                    "agent-result.json was present but failed schema validation"
-                ))
+                let failed = "agent-result.json was present but failed schema validation";
+                Some(json!(match str_of(arg("claimError")) {
+                    Some(why) => format!("{failed}: {why}"),
+                    None => failed.to_string(),
+                }))
             } else if let Some(error) = execution_error {
                 get(error, "message").cloned()
             } else if is_timeout {

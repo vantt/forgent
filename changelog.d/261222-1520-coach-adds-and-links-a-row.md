@@ -1,0 +1,1 @@
+- Changed: the coach head may now open a backlog row (`backlog add`) and link it (`backlog link`) for a problem it worked, so a repeated friction no longer waits for the supervisor to relay it; `backlog set`, `import` and `claim` stay refused for the coach.

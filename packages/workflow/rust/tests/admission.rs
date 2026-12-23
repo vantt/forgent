@@ -592,6 +592,26 @@ fn a_review_or_validate_verdict_without_its_evidence_shape_is_no_receipt() {
     // The verdict stands; the milestone's subject (the seat's reports) is digested as before (RUL-WF-13).
     assert_eq!(settled["receipts"][0]["passed"], json!(true), "{settled}");
     assert!(settled.get("refused").is_none(), "{settled}");
+
+    // A validation that ends `findings` with the same evidence form is a receipt too: its milestone is reached.
+    write_review_case(root, "wf-f");
+    write_unit_plan(root, "ur-v3", "261217-0000-p", worktree.path());
+    let validate = admit_reservation(&port, "wf-f", "validate", "u1", worktree.path());
+    let findings = json!({
+        "agentClaim": { "summary": "one gap", "assessment": { "verdict": "findings" } },
+        "evidence": { "artifacts": ["report.md"] },
+    });
+    let mut settle = verdict_settle("wf-f", "ur-v3", findings);
+    settle["outcome"] = json!("findings");
+    settle["results"][0]["outcome"] = json!("findings");
+    settle["evaluations"][0]["passed"] = json!(false);
+    port.settle(&validate, &settle).unwrap();
+    let settled = last_settle(root, "wf-f");
+    assert!(settled.get("refused").is_none(), "{settled}");
+    assert_eq!(
+        settled["achieved"][0]["milestone"], "plan-validated",
+        "{settled}"
+    );
 }
 
 // ---- a validation is pinned to the plan it judged (RUL-WF-44) ----

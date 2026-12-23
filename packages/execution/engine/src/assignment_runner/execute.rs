@@ -38,7 +38,10 @@ use super::inputs::{
     CheckoutRoots,
 };
 use super::launch::{await_binding, AwaitInput};
-use super::lease::{lease_account_for_attempt, renew_leased_login, LeaseRequest};
+use super::lease::{
+    declared_store_cli, lease_account_for_attempt, record_refresh_ahead, renew_leased_login,
+    LeaseRequest,
+};
 use super::legality::{
     fallback_mutation_for_assignment, unit_run_id_of, validate_assignment_legality, LegalityFacts,
     LegalityOptions,
@@ -1068,6 +1071,12 @@ fn run_admitted(
             Some(timeout_ms),
         )
     });
+    let capacity_evidence = record_refresh_ahead(
+        &run_dir,
+        leased.evidence.as_ref(),
+        provider_capacity.as_ref(),
+        declared_store_cli(cfg, executor_id, pinned_invocation_id).as_deref(),
+    );
     let workspace_write = posture_binding
         .and_then(|b| b.get("posture"))
         .and_then(Value::as_str)
@@ -1098,7 +1107,7 @@ fn run_admitted(
         capability: checked_capability,
         assignment_launch_context: &launch_context,
         provider_capacity: provider_capacity.as_ref(),
-        provider_capacity_evidence: leased.evidence.as_ref(),
+        provider_capacity_evidence: capacity_evidence.as_ref(),
         confinement_requirement,
         repo_root: &seat_repo_root,
         context_refs: if opts.blind {

@@ -1,6 +1,6 @@
 //! Every rule of the plan contract (`core/skills/_shared/plan-contract.md`) over one plan directory: the
 //! frontmatter keys, the named sections, the phase table, the Authority map, the Unattended run section, the
-//! fast-lane rules and the warnings, each with the date gate the contract set for it. A plan without the
+//! Reality check section, the fast-lane rules and the warnings, each with the date gate the contract set for it. A plan without the
 //! `contract: plan-v1` marker is legacy: it fails only on a legacy or missing status.
 
 use super::fast_lane::{broken_rules, path_kind};
@@ -8,9 +8,9 @@ use super::port::{ModelIds, PlanPort, Verdict};
 use super::read::{
     acceptance_lines, authority_map_lines, cells, column, count_steps, find_ci,
     first_line_after_h1, has_entries, has_section, has_word_ci, id_list, is_parked_line,
-    model_row_tokens, phase_rows, phase_table, plain, read_frontmatter, split_frontmatter,
-    starts_with_none, table_and_prose, top_level_item, unattended_run, vocabulary, word_ends,
-    word_starts, Intent, PhaseTable, PLAN_SECTIONS,
+    model_row_tokens, phase_rows, phase_table, plain, read_frontmatter, reality_check,
+    split_frontmatter, starts_with_none, table_and_prose, top_level_item, unattended_run,
+    vocabulary, word_ends, word_starts, Intent, PhaseTable, PLAN_SECTIONS,
 };
 use crate::authority::check::PlanRow;
 use crate::authority::QuestionState;
@@ -27,6 +27,8 @@ pub const BACKLOG_SOURCE_REQUIRED_FROM: &str = "2026-11-22";
 pub const AUTHORITY_MAP_REQUIRED_FROM: &str = "2026-11-24";
 /// A plan created from this day carries the Unattended run section to be `ready`.
 pub const UNATTENDED_RUN_REQUIRED_FROM: &str = "2026-11-28";
+/// A plan created from this day carries the Reality check section to be `ready`, unless it is `lane: fast`.
+pub const REALITY_CHECK_REQUIRED_FROM: &str = "2026-12-23";
 /// A plan created from this day carries a footprint at every status.
 pub const FOOTPRINT_REQUIRED_FROM: &str = "2026-12-01";
 /// A done plan created from this day lists in `keepOpen` every source row its closing report names as debt.
@@ -518,6 +520,12 @@ impl<'a> Checker<'a> {
         }
         if status == "ready" && created_from(UNATTENDED_RUN_REQUIRED_FROM) {
             self.check_unattended_run(body, errors);
+        }
+        if status == "ready"
+            && created_from(REALITY_CHECK_REQUIRED_FROM)
+            && get("lane").and_then(Value::as_str) != Some("fast")
+        {
+            check_reality_check(body, errors);
         }
         if let Some(lane) = get("lane") {
             match lane
@@ -1270,6 +1278,49 @@ fn is_declare_line(token: &str) -> bool {
         && id_part
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// The Reality check rule for a `ready` plan: the section names its reader, the worst case and what was not
+/// checked, and says `None.` or gives each finding a disposition with its change, evidence or record.
+fn check_reality_check(body: &str, errors: &mut Vec<Note>) {
+    let note = |message: String| Note::new("reality-check", format!("reality check: {message}"));
+    let Some(section) = reality_check(body) else {
+        errors.push(note("missing section \"Reality check\"".to_owned()));
+        return;
+    };
+    for (label, text, holds) in [
+        ("Reader", &section.reader, "who read the plan"),
+        ("Worst case", &section.worst_case, "the worst result"),
+        (
+            "Not checked",
+            &section.not_checked,
+            "what was not checked, or `None.`",
+        ),
+    ] {
+        if text.is_empty() {
+            errors.push(note(format!("no \"{label}:\" line saying {holds}")));
+        }
+    }
+    if section.findings.is_empty() && !section.none_found {
+        errors.push(note(
+            "neither `None.` nor a table of finding, disposition".to_owned(),
+        ));
+    }
+    for row in &section.findings {
+        let cell = |i: usize| plain(row.get(i).map_or("", String::as_str));
+        let disposition = cell(1);
+        let disposed = ["accepted:", "rejected:", "deferred:"].iter().any(|word| {
+            disposition
+                .strip_prefix(word)
+                .is_some_and(|rest| !rest.trim().is_empty())
+        });
+        if !disposed {
+            errors.push(note(format!(
+                "finding \"{}\" has no disposition (`accepted:`, `rejected:` or `deferred:` and its reason)",
+                cell(0)
+            )));
+        }
+    }
 }
 
 /// Whether a criterion carries a live-proof qualifier after its base mark.

@@ -24,4 +24,4 @@ The real cost is stored data: gate subjects are recorded as `work:<id>#validateA
 
 # Notes
 
-Cost to weigh: the skill `fgos-coding-validating` and the operation `validate-plan` keep the word validate, so after the rename the gate name and its owning skill differ; that moves an inconsistency instead of removing it unless they are renamed too. Out of scope of the plan for value facts (plan 261222-1138-value-facts-intake-discover, decision D8). Also separate: how far a fully specified item may run unattended (merge consent stays human, law L9).
+Cost to weigh: the skill `fgos-coding-validating` and the operation `validate-plan` keep the word validate, so after the rename the gate name and its owning skill differ; that moves an inconsistency instead of removing it unless they are renamed too. Out of scope of the plan for value facts (plan 261222-1138-value-facts-intake-discover). Also separate: how far a fully specified item may run unattended (merge consent stays human, law L9).

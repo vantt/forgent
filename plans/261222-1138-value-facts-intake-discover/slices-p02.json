@@ -1,0 +1,25 @@
+{
+  "request": "fgos backlog add takes an optional value block recorded with the row in one write (decision D7, row p-zsfhrpi7y4).",
+  "slices": [
+    {
+      "id": "add-takes-value",
+      "objective": "Phase 2 of plans/261222-1138-value-facts-intake-discover/plan.md (decision D7, acceptance criterion 1): follow phase-02-add-takes-value.md steps 1 to 6.",
+      "writes": [
+        "apps/fgos/src/wiring/backlog_door.rs",
+        "apps/fgos/src/wiring/portfolio.rs",
+        "apps/fgos/src/wiring/backlog_host.rs",
+        "apps/fgos/tests/backlog_door.rs",
+        "apps/fgos/tests/backlog_checkpoint.rs",
+        "apps/fgos/tests/backlog_door_schema.rs",
+        "packages/work-item/contracts/backlog-door.v1.json",
+        "packages/work-item/contracts/work-item-refusals.v1.json",
+        "packages/host-runtime/contracts/command-manifest.json"
+      ],
+      "verify": "cargo test -p fgos --test all backlog_door",
+      "inputs": [
+        "plans/261222-1138-value-facts-intake-discover/plan.md",
+        "plans/261222-1138-value-facts-intake-discover/phase-02-add-takes-value.md"
+      ]
+    }
+  ]
+}

@@ -358,3 +358,227 @@ fn a_heads_paths_land_that_drops_a_plans_contract_marker_is_refused_by_the_plan_
     assert_eq!(tickets, 0, "a refused land starts no ticket");
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A project on `main` with a minted handle, one discussion, one draft plan naming a backlog row, and a private state
+/// root.
+fn finishing_project(root: &Path) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let project = root.join("project");
+    let state = root.join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o700)).unwrap();
+    let discussion = project.join("plans/discussions/ds-abcdefghij-topic");
+    fs::create_dir_all(&discussion).unwrap();
+    fs::create_dir_all(project.join("plans/261216-0000-own")).unwrap();
+    fs::write(discussion.join("DISCUSSION.md"), "# Topic\n").unwrap();
+    fs::write(
+        project.join("plans/261216-0000-own/plan.md"),
+        "---\ntitle: demo\nstatus: draft\nsource:\n  - p-abcdefghij\n---\n",
+    )
+    .unwrap();
+    fs::write(project.join(".gitignore"), ".fgos/runtime/\n.fgos/locks/\n").unwrap();
+    git(&project, &["init", "-q", "-b", "main"]);
+    git(&project, &["config", "user.email", "t@example.com"]);
+    git(&project, &["config", "user.name", "t"]);
+    git(&project, &["config", "fgos.machineid", "m-test"]);
+    fgos_identity::machine::mint_here(&state).unwrap();
+    // The store's lock directory, which an initialised clone already holds.
+    for dir in ["", "/fgos", "/fgos/events", "/fgos/events/locks"] {
+        let dir = project.join(format!(".git{dir}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    // The activation fence the worktree door asks for, as an initialised project holds it.
+    let fence = project.join(".fgos/locks/activation.lock");
+    fs::create_dir_all(&fence).unwrap();
+    fs::write(
+        fence.join("TOMBSTONE"),
+        "{\"at\":\"fixture\",\"v\":1,\"lock\":\"activation\",\"by\":\"fgos git\"}\n",
+    )
+    .unwrap();
+    let minted = Command::new(fgos_bin())
+        .args(["identity", "project", "--init", "--handle", "t"])
+        .env("FGOS_STATE_ROOT", &state)
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(minted.status.success(), "{minted:?}");
+    git(&project, &["add", "-A"]);
+    git(&project, &["commit", "-qm", "seed"]);
+    (project, state)
+}
+
+/// The attempt directory of the head `<persona>-<name>` whose session runs in `cwd`.
+fn head_attempt(root: &Path, project: &Path, cwd: &Path, persona: &str, name: &str) -> PathBuf {
+    let run_dir = root.join(format!("run-{persona}-{name}"));
+    fs::create_dir_all(&run_dir).unwrap();
+    let mut envelope = json!({
+        "v": 3,
+        "protocolId": 1,
+        "cwd": cwd,
+        "hostBin": fgos_bin(),
+        "session": {
+            "role": format!("head:{persona}-{name}"),
+            "persona": persona,
+            "name": name,
+            "writes": ["plans"],
+            "requestSocketPath": root.join("s.sock"),
+            "projectRoot": project,
+        },
+    });
+    envelope["digest"] = json!(fgos_run_supervisor::envelope::digest(&envelope).unwrap());
+    fs::write(run_dir.join("envelope.json"), envelope.to_string()).unwrap();
+    run_dir
+}
+
+#[test]
+fn a_finish_is_refused_naming_what_is_outstanding_and_otherwise_stops_the_head_and_removes_its_delivered_worktree(
+) {
+    let root = scratch("finish");
+    let (project, state) = finishing_project(&root);
+    let worktree = root.join("own");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "discussion/ds-abcdefghij-topic",
+            worktree.to_str().unwrap(),
+        ],
+    );
+    fs::write(worktree.join("unsaved.md"), "draft\n").unwrap();
+    let vars = [("FGOS_STATE_ROOT", state.clone())];
+    let finish = |run_dir: &Path| {
+        relay_from(
+            run_dir,
+            &project,
+            &json!({"id": "f1", "verb": "session finish", "args": {}}),
+            &vars,
+        )
+    };
+
+    let tickets = project.join(".fgos/runtime/head-tickets/shaper-topic");
+    fs::create_dir_all(&tickets).unwrap();
+    let ticket = tickets.join("t1.json");
+    let runner = fgos_process::facts::self_identity()
+        .unwrap()
+        .to_record()
+        .to_json();
+    fs::write(
+        &ticket,
+        json!({"id": "t1", "verb": "land", "state": "running", "runner": runner, "argv": ["land", "--json"],
+            "startedAt": fgos_identity::text::iso_utc_now()})
+        .to_string(),
+    )
+    .unwrap();
+
+    let shaper = head_attempt(&root, &project, &worktree, "shaper", "topic");
+    let (_, line) = finish(&shaper);
+    assert_eq!(line["code"], "finish-outstanding", "{line}");
+    let message = line["message"].as_str().unwrap();
+    for named in [
+        "discussion:ds-abcdefghij is not recorded",
+        "has uncommitted changes",
+        "ticket t1 (land) is still running",
+    ] {
+        assert!(message.contains(named), "{named}: {message}");
+    }
+    let planner = head_attempt(&root, &project, &project, "planner", "p-abcdefghij");
+    let (_, line) = finish(&planner);
+    assert!(
+        line["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("plan:261216-0000-own is still draft"),
+        "{line}"
+    );
+
+    fs::remove_file(worktree.join("unsaved.md")).unwrap();
+    fs::remove_file(ticket).unwrap();
+    let set = Command::new(fgos_bin())
+        .args([
+            "backlog",
+            "set",
+            "discussion:ds-abcdefghij",
+            "--status",
+            "paused",
+        ])
+        .env("FGOS_STATE_ROOT", &state)
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(set.status.success(), "{set:?}");
+    let (out, line) = finish(&shaper);
+    assert_eq!(
+        line["data"],
+        json!({"finished": true, "stopping": true, "line":
+            "FINISHED head:shaper-topic: discussion:ds-abcdefghij is paused, nothing outstanding"}),
+        "{line} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let branch = || {
+        Command::new("git")
+            .arg("-C")
+            .arg(&project)
+            .args([
+                "rev-parse",
+                "-q",
+                "--verify",
+                "discussion/ds-abcdefghij-topic",
+            ])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    while (worktree.exists() || branch()) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let log = project.join(".fgos/runtime/session-rotation/shaper-topic/stop-self.log");
+    assert!(
+        !worktree.exists() && !branch(),
+        "{}",
+        fs::read_to_string(log).unwrap_or_default()
+    );
+
+    // A worktree that holds work the trunk does not is kept by the same detached stop.
+    let kept = root.join("kept");
+    git(
+        &project,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "kept",
+            kept.to_str().unwrap(),
+        ],
+    );
+    fs::write(kept.join("more.md"), "more\n").unwrap();
+    git(&kept, &["add", "-A"]);
+    git(&kept, &["commit", "-qm", "undelivered"]);
+    let out = Command::new(fgos_bin())
+        .args([
+            "internal",
+            "head-ticket",
+            "--stop-self",
+            "--persona",
+            "shaper",
+        ])
+        .args(["--name", "topic", "--reason", "finished", "--project-root"])
+        .arg(&project)
+        .arg("--worktree")
+        .arg(&kept)
+        .env("FGOS_STATE_ROOT", &state)
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(
+        kept.join("more.md").exists() && String::from_utf8_lossy(&out.stderr).contains("is kept: "),
+        "{out:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}

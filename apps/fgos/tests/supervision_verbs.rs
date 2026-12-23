@@ -934,6 +934,45 @@ fn a_keeper_run_below_the_disk_floor_trims_an_idle_head_target_over_its_budget()
     );
 }
 
+#[test]
+fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once: running under the fgOS gate");
+        return;
+    }
+    let config = format!(
+        "{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n  releaseTargetBudgetGb: 1\n"
+    );
+    let scene = Scene::new("disk-kept", &config);
+    let cache = scene.project().join(".fgos/runtime/release/cargo-target");
+    fs::create_dir_all(cache.join("debug/deps")).unwrap();
+    let big = cache.join("debug/deps/big.bin");
+    // Sparse: over the budget by length, without filling the disk.
+    fs::File::create(&big).unwrap().set_len(2 << 30).unwrap();
+    let _lock = fs::File::create(cache.join("debug/.cargo-lock")).unwrap();
+    let utc_day = || fgos_identity::text::iso_utc_now()[..10].to_owned();
+    let day_before = utc_day();
+    keep(&scene);
+    keep(&scene);
+    // The event is named once per UTC day, so runs that straddle midnight may rightly raise a second one.
+    let most = if utc_day() == day_before { 1 } else { 2 };
+    assert!(big.exists(), "a cache in use is kept whole");
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    let named: Vec<&Value> = queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e.to_string().contains("over-budget-kept"))
+        .collect();
+    assert!((1..=most).contains(&named.len()), "{queue}");
+    assert!(
+        named
+            .iter()
+            .all(|e| e.to_string().contains("over-budget-kept-release-")),
+        "{queue}"
+    );
+}
+
 /// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`
 /// ticket that names it (no `result.tip`, as a check that never ran leaves it).
 fn settled_check_checkout(scene: &Scene, id: &str) -> PathBuf {
@@ -2415,6 +2454,23 @@ lead: lead:S6A\n\
     git(&project, &["push", "-q", "origin", "main"]);
     let closed = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
     assert_eq!(closed["footprint"], footprint["footprint"], "{closed}");
+
+    // A normal plan answers no frame ceiling; a fast one answers the lane's, under the key the head relay reads.
+    assert!(footprint.get("frameCeiling").is_none(), "{footprint}");
+    fs::write(
+        &plan_path,
+        content.replace("status: running", "status: running\nlane: fast"),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "plan fast"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let fast = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        fast["frameCeiling"],
+        serde_json::json!({ "dispatches": 12, "mutatingDispatches": 3 }),
+        "{fast}"
+    );
 }
 
 #[test]
@@ -4024,6 +4080,111 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
 
     let one = scene.data(&["supervisor", "records", "--item", PLAN, "--json"]);
     assert_eq!(keys(&one), expected[..1], "{one}");
+}
+
+// No other test proves what the planner cap counts while a planner waits for the owner: which step the standing order
+// names and the cap's arithmetic are owned by the supervision crate's `standing_order_source` tests.
+#[test]
+fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    ) + "  maxLeads: 2\n";
+    let scene = Scene::new("waiting-planner", &config);
+    let project = scene.project();
+    // One lead and one planner fill the cap of two.
+    let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        body.replace(
+            "status: ready\n",
+            &format!("status: running\nlead: lead:S1\nhost: {machine}\n"),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "start plan and record the order"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&[
+        "backlog",
+        "set",
+        "discussion:ds-aaaaaaaaaa-demo",
+        "--status",
+        "settled",
+    ]);
+    register_session(&scene, "head:planner-demo-other", "waiting-planner");
+    let another_may_start = || {
+        let data = scene.data(&["supervisor", "records", "--json"]);
+        data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["item"] == "ds-aaaaaaaaaa-demo")
+    };
+    assert!(!another_may_start(), "a working planner holds the cap");
+
+    let question = serde_json::json!({
+        "stage": "approve-end-state",
+        "headline": "Move the plan to ready?",
+        "blocks": "plan demo",
+        "parts": {
+            "what": "approve the plan", "cause": "the draft landed",
+            "options": [
+                {"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true},
+                {"label": "Change it", "does": "d", "gain": "g", "harm": "h", "cost": "c"}
+            ],
+            "recommendation": "Approve", "default": "Change it",
+            "scope": {"allows": "ready", "forbids": "other plans"}
+        }
+    });
+    let mut child = scene
+        .command(&[
+            "questions",
+            "ask",
+            "--ref",
+            &format!("plan:{PLAN}"),
+            "--input",
+            "-",
+        ])
+        .env_remove("FGOS_SESSION_ID")
+        .env("CLAUDE_CODE_SESSION_ID", "waiting-planner")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(question.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "ask: {}", text(&out));
+    let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+    assert!(another_may_start(), "a waiting planner leaves the cap");
+
+    let answered = scene.run(&[
+        "questions",
+        "answer",
+        &id,
+        "--option",
+        "Approve",
+        "--on-word-of",
+        "a chat",
+    ]);
+    assert!(answered.status.success(), "answer: {}", text(&answered));
+    assert!(!another_may_start(), "an answered planner counts again");
 }
 
 // The real-door proof of the refused lead start (phase 1 reported it missing; the fake-port case in the supervision

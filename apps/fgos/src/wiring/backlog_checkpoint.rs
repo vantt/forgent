@@ -757,6 +757,8 @@ fn render(
         }
     }
     let pending = (port.pending)()?;
+    // A stale pending row is neither loaded, written nor committed, but the settle still clears it with the rest.
+    let live = without_stale_rows(root, &pending)?;
     // 2. Judge the plans turning done, load, and judge again without a plan the load could not close a row of: the
     // rows and files then come out as if that plan had never turned `done`.
     let mut held: Vec<HeldPlan> = Vec::new();
@@ -769,7 +771,7 @@ fn render(
                 carried.push(item.clone());
             }
         }
-        for file in &pending {
+        for file in &live {
             if !carried.contains(&file.path) {
                 carried.push(file.path.clone());
             }
@@ -781,7 +783,7 @@ fn render(
         let answer = (port.load)(&CheckpointRequest {
             root,
             committing: &carried,
-            pending: &pending,
+            pending: &live,
             closing: &judgement.closing,
             judged: &judgement.accepted,
             caller: port.caller,
@@ -830,7 +832,7 @@ fn render(
     // are the only truth). A skipped file keeps its bytes.
     load.files.retain(|f| !is_skipped(&f.path));
     load.rendered.retain(|b| !is_skipped(&b.path));
-    let mut files: Vec<CheckpointFile> = pending
+    let mut files: Vec<CheckpointFile> = live
         .iter()
         .filter(|file| !load.files.iter().any(|f| f.path == file.path))
         .map(|file| CheckpointFile {
@@ -1399,6 +1401,9 @@ pub fn land_reverse_loaded(
             if let Some(skipped) = answer.skipped.first() {
                 return Err(refusal(&skipped.code, skipped.detail.clone()));
             }
+            for note in &answer.notes {
+                eprintln!("warning: {note}");
+            }
             let landed = land_paths_held(command, ports, held).map_err(from_land)?;
             let settled = (port.settle)(&Settlement {
                 caller: port.caller,
@@ -1660,6 +1665,10 @@ pub struct OwnerQuestion {
     pub cause: String,
     pub store_value: String,
     pub file_value: String,
+    /// The short name of the machine the checkpoint ran on. Empty when the caller carries no machine id, and in a
+    /// question a pending file kept without it.
+    #[serde(default)]
+    pub machine_name: String,
 }
 
 /// What the checkpoint reads and writes: the door over the record, the main checkout (the ledger's home) and the way
@@ -1683,6 +1692,68 @@ fn item_id_of(text: &str) -> Option<String> {
         .into_iter()
         .find(|e| e.key == "id")
         .and_then(|e| e.field.text().map(str::to_owned))
+}
+
+/// The row a pending file holds: the id its frontmatter names, else the one of `ids` its `<id>-<slug>.md` name starts
+/// with (`backlog add` writes prose-only pending files without frontmatter).
+fn pending_row_id<'i>(
+    path: &str,
+    text: &str,
+    ids: impl Iterator<Item = &'i String>,
+) -> Option<String> {
+    item_id_of(text).or_else(|| {
+        let name = portfolio::backlog_item_name(path)?;
+        ids.filter(|id| name == format!("{id}.md") || name.starts_with(&format!("{id}-")))
+            .max_by_key(|id| id.len())
+            .cloned()
+    })
+}
+
+/// Every row file of the checkout, open and archived, with its text.
+fn read_item_dirs(root: &Path) -> Result<Vec<(String, String)>, CheckpointRefusal> {
+    let mut files = Vec::new();
+    for dir in ITEM_DIRS {
+        let Some(listing) = read_dir_if_present(&root.join(dir), dir)? else {
+            continue;
+        };
+        for entry in listing {
+            let path = format!("{dir}{}", entry.file_name().to_string_lossy());
+            if !path.ends_with(".md") {
+                continue;
+            }
+            if let Some(text) = read_file_if_present(&entry.path(), &path)? {
+                files.push((path, text));
+            }
+        }
+    }
+    Ok(files)
+}
+
+/// `pending` without its stale row files: the checkout holds the row, but only at another path (another machine's
+/// checkpoint archived it, say), so writing the pending bytes back would hold the id twice.
+fn without_stale_rows(
+    root: &Path,
+    pending: &[PendingFile],
+) -> Result<Vec<PendingFile>, CheckpointRefusal> {
+    let held: Vec<(String, String)> = read_item_dirs(root)?
+        .into_iter()
+        .filter_map(|(path, text)| Some((item_id_of(&text)?, path)))
+        .collect();
+    let stale = |file: &PendingFile| {
+        if portfolio::backlog_item_name(&file.path).is_none()
+            || held.iter().any(|(_, path)| *path == file.path)
+        {
+            return false;
+        }
+        let text = String::from_utf8_lossy(&file.bytes);
+        pending_row_id(&file.path, &text, held.iter().map(|(id, _)| id))
+            .is_some_and(|row| held.iter().any(|(id, _)| *id == row))
+    };
+    Ok(pending
+        .iter()
+        .filter(|file| !stale(file))
+        .cloned()
+        .collect())
 }
 
 /// The store target a portfolio file renders, with its scope: an item id, `plan:<dir>` or `discussion:<ds-id>`.
@@ -2150,23 +2221,11 @@ pub fn checkpoint_load(
             candidates.push((path.clone(), text));
         }
     }
-    let mut item_dir_files: Vec<(String, String)> = Vec::new();
-    if !view.items.is_empty() {
-        for dir in ITEM_DIRS {
-            let Some(listing) = read_dir_if_present(&request.root.join(dir), dir)? else {
-                continue;
-            };
-            for entry in listing {
-                let path = format!("{dir}{}", entry.file_name().to_string_lossy());
-                if !path.ends_with(".md") {
-                    continue;
-                }
-                if let Some(text) = read_file_if_present(&entry.path(), &path)? {
-                    item_dir_files.push((path, text));
-                }
-            }
-        }
-    }
+    let item_dir_files = if view.items.is_empty() {
+        Vec::new()
+    } else {
+        read_item_dirs(request.root)?
+    };
     // A reverse-only load reads the files it is given and nothing else.
     let scanned: &[(String, String)] = if request.reverse_only {
         &[]
@@ -2228,6 +2287,10 @@ pub fn checkpoint_load(
     let mut notes: Vec<String> = Vec::new();
     let mut applies: Vec<(String, Scope, String, String, String, Vec<Classified>)> = Vec::new();
     let mut questions = Vec::new();
+    let machine_name = match request.caller.machine.as_str() {
+        "" => String::new(),
+        id => fgos_identity::machine::handle(id, None),
+    };
     for (path, text) in candidates {
         let Some((target, scope)) = target_of(&path, &text) else {
             continue;
@@ -2512,6 +2575,7 @@ pub fn checkpoint_load(
                     cause: "Both sides changed the same rendered field after the last checkpoint, so neither can be taken without losing the other.".to_owned(),
                     store_value: stored_value(&view, &target, scope, &c.change.field),
                     file_value: c.change.now.as_ref().map(Field::display).unwrap_or_default(),
+                    machine_name: machine_name.clone(),
                     }))
                 }
                 Verdict::BothSides | Verdict::Import => {}
@@ -2576,7 +2640,7 @@ pub fn checkpoint_load(
     // A file skipped for its question keeps its other fields out too. (Every question of one file has the same ref,
     // so none of a skipped file's questions was filed above.)
     applies.retain(|(path, ..)| !skipped.iter().any(|s| &s.path == path));
-    for (_, scope, target, last_text, text, classified) in &applies {
+    for (path, scope, target, last_text, text, classified) in &applies {
         let imported = |c: &&Classified| {
             c.verdict == Verdict::Import
                 && stored_value(&view, target, *scope, &c.change.field)
@@ -2670,6 +2734,10 @@ pub fn checkpoint_load(
                 None if c.change.field == "status" => target.clone(),
                 None => continue,
             };
+            if let Some(note) = unapproved_landing(&view, path, &address, status) {
+                notes.push(note);
+                continue;
+            }
             door.set_artifact(&address, status, None, None, &WriteOpts::default())
                 .map_err(|e| from_record(&e))?;
             deferred.push(Deferred::SetArtifact {
@@ -2755,12 +2823,16 @@ pub fn checkpoint_load(
                     .get("status")
                     .and_then(Field::text)
                     .ok_or_else(|| refusal("invalid-field", &address))?;
-                door.set_artifact(&address, status, None, None, &WriteOpts::default())
-                    .map_err(|e| from_record(&e))?;
-                deferred.push(Deferred::SetArtifact {
-                    address,
-                    status: status.to_owned(),
-                });
+                if let Some(note) = unapproved_landing(&view, edit.path, &address, status) {
+                    notes.push(note);
+                } else {
+                    door.set_artifact(&address, status, None, None, &WriteOpts::default())
+                        .map_err(|e| from_record(&e))?;
+                    deferred.push(Deferred::SetArtifact {
+                        address,
+                        status: status.to_owned(),
+                    });
+                }
             }
         }
     }
@@ -2803,19 +2875,11 @@ pub fn checkpoint_load(
             }
         }
         // A pending file is the row's text only until a land has committed it: once the checkout holds the item, that
-        // file (the landed one) is what the store renders over, never the older pending bytes. `backlog add` writes
-        // prose-only pending files without frontmatter, so fall back to matching the file's `<id>-<slug>.md` name.
+        // file (the landed one) is what the store renders over, never the older pending bytes.
         for file in request.pending {
             let text = String::from_utf8(file.bytes.clone())
                 .map_err(|e| refusal("invalid-field", format!("{}: not UTF-8: {e}", file.path)))?;
-            let id = item_id_of(&text).or_else(|| {
-                let name = portfolio::backlog_item_name(&file.path)?;
-                view.items
-                    .keys()
-                    .find(|id| name == format!("{id}.md") || name.starts_with(&format!("{id}-")))
-                    .cloned()
-            });
-            if let Some(id) = id {
+            if let Some(id) = pending_row_id(&file.path, &text, view.items.keys()) {
                 item_files
                     .entry(id)
                     .or_insert_with(|| (file.path.clone(), text));
@@ -2982,6 +3046,23 @@ pub fn checkpoint_load(
         unclosed: None,
         skipped,
     })
+}
+
+/// The warning for a landed file that would move a plan to `ready` or a discussion to `settled`, `None` for any
+/// other change. Those end states open downstream work and need the owner's approval, which only `fgos backlog set`
+/// checks, so the record never learns them from a file, whoever landed it; the render puts the file back.
+fn unapproved_landing(view: &View, path: &str, address: &str, status: &str) -> Option<String> {
+    let held = |(known, facts): (&String, &fgos_work_item::model::item::Artifact)| {
+        super::backlog_host::same_artifact(known, address)
+            && facts.status.as_deref() == Some(status)
+    };
+    if !super::backlog_host::needs_approval(address, status) || view.artifacts.iter().any(held) {
+        return None;
+    }
+    Some(format!(
+        "{path}: `status: {status}` of {address} is not taken from a landed file; set it with `fgos backlog set \
+         {address} --status {status}`"
+    ))
 }
 
 /// The deferred store writes as the opaque `after_publish` payload.
@@ -3352,6 +3433,10 @@ pub fn checkpoint_close_items(
 pub fn owner_question_input(q: &OwnerQuestion) -> Value {
     let keep = format!("keep {}", q.store_value);
     let take = format!("take {}", q.file_value);
+    let machine = match q.machine_name.as_str() {
+        "" => "the machine this question was asked on",
+        name => name,
+    };
     let clip = |text: &str, max: usize| text.chars().take(max).collect::<String>();
     serde_json::json!({
         "stage": "land",
@@ -3364,7 +3449,7 @@ pub fn owner_question_input(q: &OwnerQuestion) -> Value {
             "options": [
                 {
                     "label": clip(&keep, 60),
-                    "does": "Leaves the store's value; the next render writes it into the file.",
+                    "does": format!("Leaves the store's value on {machine}; the next render writes it into the file."),
                     "gain": "Nothing already recorded in the store is lost.",
                     "harm": "The hand edit is overwritten.",
                     "cost": "None; this is what the land already did.",
@@ -3372,7 +3457,7 @@ pub fn owner_question_input(q: &OwnerQuestion) -> Value {
                 },
                 {
                     "label": clip(&take, 60),
-                    "does": "Sets the store to the file's value with `fgos backlog set`.",
+                    "does": format!("Sets the store to the file's value: run `fgos backlog set` on {machine}."),
                     "gain": "The hand edit stands.",
                     "harm": "The store's change is replaced.",
                     "cost": "One command from the owner's side."

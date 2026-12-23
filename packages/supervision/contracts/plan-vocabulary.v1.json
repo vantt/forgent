@@ -9,6 +9,7 @@
   "fastLane": {
     "maxPhases": 1,
     "maxFiles": 6,
+    "frame": { "dispatches": 12, "mutatingDispatches": 3 },
     "guarded": [
       "**/contracts/**",
       "packages/component-authority/model/**",

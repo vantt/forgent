@@ -284,6 +284,7 @@ gateBypass:
   level: standard
 # @fgos:doc When delivered work items have their worktree and branch reclaimed, and how large the shared land build target may grow.
 cleanup:
+  # @fgos:doc Days a worktree or unmerged branch that was never delivered may stay idle before the daily cleanup digest (fgos keeper digest) reports it, and the idle age after which an unused head's cargo directory is reaped by worktree targets --reap; 0 keeps every head and reports nothing. Default: 7.
   # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
   ttlDays: 5
 # @fgos:doc Shell commands that must pass before work returns or merges.
@@ -432,6 +433,7 @@ watcher:
   # @fgos:doc Idle periods (each watcher.idleIntervalSec long) a session must have been silent before a session-idle row is raised, and the periods an idle head's unread mail and each nudge for it may wait before the next nudge and then an event; 0 raises a row for every session with recent activity and wakes no head. Minimum: 0. Maximum: 1000. Default: 4.
   # @fgos:why [969b6849-f5ee-4f55-9784-4dc63c778b13] audit-261213-0036 coding-domain speed audit: a stopped lead is seen within two idle periods (owner, 2026-12-13)
   sessionIdleLimit: 2
+  # @fgos:doc The action fgos keeper run takes per row kind; the watcher itself only detects and raises the row.
   actions:
     # @fgos:doc The action for this row kind. Values: wake-supervisor | start-review | notify | none.
     # @fgos:why [ec7babd2-fd99-4d4f-97c9-4625f87523b8] the 2026-11-22 tuning to none was a one-day measurement for the heads stability plan; with it left on, two idle leads sat an hour each (2026-12-07) because the watcher recorded no row and woke nobody

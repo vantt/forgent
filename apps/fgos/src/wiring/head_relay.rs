@@ -7,8 +7,9 @@
 //! - `fgos internal head-ticket --ticket <file>`: the detached runner of a long verb's ticket. It runs this host
 //!   (never the ticket's `hostBin`), only for a ticket file inside a head folder of the project the ticket names and
 //!   only an argv the permission table grants that head as a policy verb; it settles the ticket and wakes the head.
-//!   `--stop-self --wait-pid <pid> --persona <p> --name <n> --project-root <dir>` is the detached stop of a
-//!   supervisor that reported done: it waits for the route that started it to exit, then stops that head.
+//!   `--stop-self --wait-pid <pid> --persona <p> --name <n> --project-root <dir> --reason <text> [--worktree <dir>]`
+//!   is the detached stop of a head that ends its own session (`supervisor done`, `session finish`): it waits for the
+//!   route that started it to exit, stops that head, then removes the named worktree if it is delivered.
 //!
 //! The caller's plan is read at the trunk tip (a lead or planner head name is the project handle prefix, `-`, and a
 //! plan directory prefix, or the exact tagged name of a long directory; `portfolio::head_name` writes it), its
@@ -22,7 +23,8 @@ use std::time::Duration;
 use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
 use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, PlanFileLand, Refusal, RelayPorts,
+    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameCeiling, PlanFileLand, Refusal,
+    RelayPorts,
 };
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
@@ -66,6 +68,8 @@ struct Envelope {
     name: String,
     writes: Vec<String>,
     project_root: PathBuf,
+    /// Where the session runs: the project checkout or a linked worktree of it.
+    cwd: PathBuf,
     /// The attempt's own unit run id: the key a rotation successor answers under.
     #[cfg_attr(not(unix), allow(dead_code))]
     unit_run_id: String,
@@ -99,6 +103,7 @@ fn read_envelope(run_dir: &Path) -> Result<Envelope, Refusal> {
         writes: serde_json::from_value(session["writes"].clone()).unwrap_or_default(),
         persona,
         project_root: PathBuf::from(project_root),
+        cwd: PathBuf::from(cwd),
         unit_run_id: envelope["unitRunId"]
             .as_str()
             .unwrap_or_default()
@@ -116,6 +121,325 @@ impl HostPorts<'_> {
     fn root(&self) -> &Path {
         &self.envelope.project_root
     }
+
+    /// [`RelayPorts::host_call`] without the reply bound, for an answer the host reads and does not pass on.
+    fn host_data(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal> {
+        let mut command = std::process::Command::new(host_bin());
+        command.args(argv).current_dir(self.root());
+        let output =
+            match run_bounded_command(command, input.map(str::as_bytes), HOST_VERB_TIMEOUT, |_| ())
+            {
+                Ok(BoundedOutcome::Exited(output)) => output,
+                Ok(BoundedOutcome::TimedOut { .. }) => {
+                    return Err(refusal(
+                        "host-failed",
+                        "the host verb did not answer in time",
+                    ))
+                }
+                Err(e) => return Err(refusal("host-failed", format!("the host did not run: {e}"))),
+            };
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let line = head_ticket::last_json_object(&stdout);
+        if output.status.success() {
+            let line = line.ok_or_else(|| {
+                refusal(
+                    "host-output-unreadable",
+                    "the host verb printed no JSON document",
+                )
+            })?;
+            let data = line.get("data").cloned().unwrap_or(line);
+            return Ok(data);
+        }
+        let (code, message) =
+            head_ticket::refusal_of(&String::from_utf8_lossy(&output.stderr), line.as_ref());
+        Err(refusal(
+            code.as_deref().unwrap_or("host-failed"),
+            message
+                .unwrap_or_else(|| {
+                    format!("the host verb ended with exit {:?}", output.status.code())
+                })
+                .chars()
+                .take(500)
+                .collect::<String>(),
+        ))
+    }
+
+    /// The linked worktree the session runs in; `None` for one in the project checkout or in a directory that is gone.
+    fn session_worktree(&self) -> Option<&Path> {
+        let cwd = self.envelope.cwd.as_path();
+        let real = cwd.canonicalize().ok()?;
+        (self.root().canonicalize().ok()? != real).then_some(cwd)
+    }
+
+    /// The work-item record, which holds the status of every plan and discussion, as one fold of the stream.
+    fn record(&self) -> Result<fgos_work_item::model::view::View, String> {
+        super::backlog_host::view(self.root(), "head-relay").map_err(|r| r.code.to_string())
+    }
+
+    /// A shaper's discussion: its address, its recorded status, and which open questions it may leave behind.
+    fn shaper_artifact(&self, outstanding: &mut Vec<String>) -> (String, String, OpenAllowed) {
+        let unknown = || {
+            (
+                "its discussion".to_owned(),
+                String::new(),
+                OpenAllowed::None,
+            )
+        };
+        let dir = match self.discussion_of_caller("") {
+            Ok(dir) => dir,
+            Err(r) => {
+                outstanding.push(format!("its discussion cannot be read ({})", r.code));
+                return unknown();
+            }
+        };
+        let short = portfolio::discussion_id(&dir).map(|id| format!("discussion:{id}"));
+        let long = format!("discussion:{dir}");
+        let address = short.clone().unwrap_or_else(|| long.clone());
+        let record = match self.record() {
+            Ok(record) => record,
+            Err(why) => {
+                outstanding.push(format!("the record of {address} cannot be read ({why})"));
+                return unknown();
+            }
+        };
+        let states: Vec<&str> = short
+            .iter()
+            .chain([&long])
+            .filter_map(|key| record.artifacts.get(key)?.status.as_deref())
+            .collect();
+        let state = ["settled", "paused"]
+            .into_iter()
+            .find(|wanted| states.contains(wanted))
+            .or_else(|| states.first().copied())
+            .unwrap_or("not recorded");
+        let allowed = match state {
+            "paused" => OpenAllowed::All,
+            "settled" => {
+                let file = self
+                    .root()
+                    .join(DISCUSSION_ROOT)
+                    .join(&dir)
+                    .join("DISCUSSION.md");
+                match std::fs::read_to_string(&file) {
+                    Ok(text) => OpenAllowed::Listed(handoff_of(&text)),
+                    Err(e) => {
+                        outstanding.push(format!(
+                            "the hand-off block of {address} cannot be read ({e})"
+                        ));
+                        OpenAllowed::None
+                    }
+                }
+            }
+            _ => {
+                outstanding.push(format!("{address} is {state}, neither settled nor paused"));
+                OpenAllowed::None
+            }
+        };
+        (address, state.to_owned(), allowed)
+    }
+
+    /// A planner's plans: every plan at the trunk tip that names its backlog row or discussion in `source` (a
+    /// withdrawn one aside), else the plan its own name resolves to.
+    fn planner_artifact(&self, outstanding: &mut Vec<String>) -> (String, String) {
+        let unknown = || ("its plan".to_owned(), String::new());
+        let found = plans_of_planner(self.root(), &self.envelope.persona, &self.envelope.name);
+        let (plans, record) = match (found, self.record()) {
+            (Ok(plans), Ok(record)) => (plans, record),
+            (Err(r), _) => {
+                outstanding.push(format!("its plan cannot be read ({})", r.code));
+                return unknown();
+            }
+            (_, Err(why)) => {
+                outstanding.push(format!("the record of its plan cannot be read ({why})"));
+                return unknown();
+            }
+        };
+        let (mut names, mut states) = (Vec::new(), Vec::new());
+        for dir in plans {
+            let address = format!("plan:{dir}");
+            let state = record
+                .artifacts
+                .get(&address)
+                .and_then(|facts| facts.status.clone())
+                .unwrap_or_else(|| "draft".to_owned());
+            if state == "withdrawn" {
+                continue;
+            }
+            if state == "draft" {
+                outstanding.push(format!("{address} is still draft"));
+            }
+            names.push(address);
+            states.push(state);
+        }
+        if names.is_empty() {
+            outstanding.push("no plan names its discussion or row in source".to_owned());
+            return unknown();
+        }
+        (names.join(", "), states.join(", "))
+    }
+
+    /// The questions this role asked that still wait for an answer or an ack.
+    fn outstanding_questions(&self, allowed: &OpenAllowed, outstanding: &mut Vec<String>) {
+        let argv = ["questions", "--all", "--json"].map(String::from);
+        let answer = self.host_data(&argv, None);
+        let rows = answer
+            .as_ref()
+            .ok()
+            .and_then(|data| data["questions"].as_array());
+        let Some(rows) = rows else {
+            let why = answer
+                .as_ref()
+                .err()
+                .map_or("no question list", |r| &r.code);
+            outstanding.push(format!("its questions cannot be read ({why})"));
+            return;
+        };
+        outstanding.extend(
+            rows.iter()
+                .filter_map(|row| question_outstanding(row, &self.envelope.role, allowed)),
+        );
+    }
+
+    /// The tickets of this role whose verb still runs.
+    fn outstanding_tickets(&self, outstanding: &mut Vec<String>) {
+        let unreadable = |why: String| format!("its tickets cannot be read ({why})");
+        let dir = match head_ticket::ticket_dir(self.root(), &self.envelope.role) {
+            Ok(dir) => dir,
+            Err(r) => return outstanding.push(unreadable(r.code)),
+        };
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
+            Err(e) => return outstanding.push(unreadable(e.to_string())),
+        };
+        for entry in entries {
+            let name = match entry {
+                Ok(entry) => entry.file_name().to_string_lossy().into_owned(),
+                Err(e) => return outstanding.push(unreadable(e.to_string())),
+            };
+            let Some(id) = name.strip_suffix(".json") else {
+                continue;
+            };
+            // Read through the ticket's own door, which judges a runner that is gone as failed.
+            match self.read_tickets(Some(id), 0.0) {
+                Ok(ticket) if ticket["state"] == "running" => {
+                    let verb = ticket["verb"].as_str().unwrap_or_default();
+                    outstanding.push(format!("ticket {id} ({verb}) is still running"));
+                }
+                Ok(_) => {}
+                Err(r) => outstanding.push(format!("ticket {id} cannot be read ({})", r.code)),
+            }
+        }
+    }
+
+    /// Work of the session's linked worktree that only it holds: uncommitted changes, commits not in the trunk.
+    fn outstanding_worktree(&self, outstanding: &mut Vec<String>) {
+        let Some(worktree) = self.session_worktree() else {
+            return;
+        };
+        let at = worktree.display();
+        match worktree_work(self.root(), worktree) {
+            Ok((dirty, ahead)) => {
+                if dirty {
+                    outstanding.push(format!("{at} has uncommitted changes"));
+                }
+                if ahead {
+                    outstanding.push(format!("{at} has commits that are not in the trunk"));
+                }
+            }
+            Err(why) => outstanding.push(format!("{at} cannot be read ({why})")),
+        }
+    }
+}
+
+/// Which open questions a finishing head may leave: none, all (a paused discussion), or the ones the text names (the
+/// hand-off block of a settled one).
+enum OpenAllowed {
+    None,
+    All,
+    Listed(String),
+}
+
+/// Why the listed question `row` keeps the head of `role` open, or `None`.
+fn question_outstanding(row: &Value, role: &str, allowed: &OpenAllowed) -> Option<String> {
+    let asked_here = row["asker"]["roles"]
+        .as_array()
+        .is_some_and(|roles| roles.iter().any(|r| r == role));
+    if !asked_here {
+        return None;
+    }
+    let id = row["id"].as_str().unwrap_or("with no id");
+    // A defaulted question stays open to its asker until it acks the default.
+    let open = match row["state"].as_str() {
+        Some("open") => true,
+        Some("defaulted") => row["acked"].is_null(),
+        Some("answered") => return Some(format!("question {id} is answered but not acked")),
+        _ => false,
+    };
+    let left = match allowed {
+        OpenAllowed::All => true,
+        OpenAllowed::Listed(handoff) => handoff.contains(id),
+        OpenAllowed::None => false,
+    };
+    (open && !left).then(|| format!("question {id} is open"))
+}
+
+/// The text of every `## Hand-off ...` section of a discussion.
+fn handoff_of(text: &str) -> String {
+    let mut inside = false;
+    let mut block = String::new();
+    for line in text.lines() {
+        if let Some(heading) = line.strip_prefix("## ") {
+            let heading = heading.to_ascii_lowercase();
+            inside = heading.starts_with("hand-off") || heading.starts_with("handoff");
+        }
+        if inside {
+            block.push_str(line);
+            block.push('\n');
+        }
+    }
+    block
+}
+
+/// Whether the linked worktree has uncommitted changes, and whether it has commits the trunk holds neither as they are
+/// nor as equal patches.
+fn worktree_work(root: &Path, worktree: &Path) -> Result<(bool, bool), String> {
+    let unreadable = |r: Refusal| r.code;
+    let (driver, repo) = open_repo(root).map_err(unreadable)?;
+    let tip = trunk_tip(&driver, &repo).map_err(unreadable)?;
+    let (own, tree) = open_repo(worktree).map_err(unreadable)?;
+    let changes = own
+        .status(
+            &tree,
+            fgos_git::Untracked::All,
+            fgos_git::Submodules::Configured,
+            fgos_git::Ignored::Excluded,
+            None,
+            1,
+        )
+        .map_err(|e| e.cause)?;
+    let head = own
+        .resolve_commit_ref(&tree, "HEAD")
+        .map_err(|e| e.cause)?
+        .ok_or_else(|| "it has no HEAD commit".to_owned())?;
+    let delivered = driver.ancestry(&repo, &head, &tip).map_err(|e| e.cause)?
+        || driver
+            .unmatched_commit_count(&repo, &tip, &head)
+            .map_err(|e| e.cause)?
+            == 0;
+    Ok((!changes.entries.is_empty(), !delivered))
+}
+
+/// The `frameCeiling` of a `supervisor footprint` answer: absent for a plan with none, `None` when it is there but
+/// cannot be read.
+pub(super) fn frame_ceiling(value: &serde_json::Value) -> Option<Option<FrameCeiling>> {
+    if value.is_null() {
+        return Some(None);
+    }
+    Some(Some(FrameCeiling {
+        dispatches: value["dispatches"].as_u64()?,
+        mutating_dispatches: value["mutatingDispatches"].as_u64()?,
+    }))
 }
 
 impl RelayPorts for HostPorts<'_> {
@@ -136,7 +460,16 @@ impl RelayPorts for HostPorts<'_> {
                 .collect()
         });
         match footprint {
-            Some(footprint) => Ok(CallerPlan { dir, footprint }),
+            Some(footprint) => Ok(CallerPlan {
+                frame_ceiling: frame_ceiling(&answer["frameCeiling"]).ok_or_else(|| {
+                    refusal(
+                        "host-output-unreadable",
+                        format!("the host answered an unreadable frame ceiling for plan {dir}"),
+                    )
+                })?,
+                dir,
+                footprint,
+            }),
             None => Err(refusal(
                 "host-output-unreadable",
                 format!("the host answered no footprint for plan {dir}"),
@@ -176,51 +509,15 @@ impl RelayPorts for HostPorts<'_> {
     }
 
     fn host_call(&self, argv: &[String], input: Option<&str>) -> Result<Value, Refusal> {
-        let mut command = std::process::Command::new(host_bin());
-        command.args(argv).current_dir(self.root());
-        let output =
-            match run_bounded_command(command, input.map(str::as_bytes), HOST_VERB_TIMEOUT, |_| ())
-            {
-                Ok(BoundedOutcome::Exited(output)) => output,
-                Ok(BoundedOutcome::TimedOut { .. }) => {
-                    return Err(refusal(
-                        "host-failed",
-                        "the host verb did not answer in time",
-                    ))
-                }
-                Err(e) => return Err(refusal("host-failed", format!("the host did not run: {e}"))),
-            };
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let line = head_ticket::last_json_object(&stdout);
-        if output.status.success() {
-            let line = line.ok_or_else(|| {
-                refusal(
-                    "host-output-unreadable",
-                    "the host verb printed no JSON document",
-                )
-            })?;
-            let data = line.get("data").cloned().unwrap_or(line);
-            let size = data.to_string().len();
-            if size > HOST_ANSWER_MAX_BYTES {
-                return Err(refusal(
-                    "reply-too-large",
-                    format!("the host verb answered {size} bytes, over the {HOST_ANSWER_MAX_BYTES} one reply carries"),
-                ));
-            }
-            return Ok(data);
+        let data = self.host_data(argv, input)?;
+        let size = data.to_string().len();
+        if size > HOST_ANSWER_MAX_BYTES {
+            return Err(refusal(
+                "reply-too-large",
+                format!("the host verb answered {size} bytes, over the {HOST_ANSWER_MAX_BYTES} one reply carries"),
+            ));
         }
-        let (code, message) =
-            head_ticket::refusal_of(&String::from_utf8_lossy(&output.stderr), line.as_ref());
-        Err(refusal(
-            code.as_deref().unwrap_or("host-failed"),
-            message
-                .unwrap_or_else(|| {
-                    format!("the host verb ended with exit {:?}", output.status.code())
-                })
-                .chars()
-                .take(500)
-                .collect::<String>(),
-        ))
+        Ok(data)
     }
 
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal> {
@@ -251,8 +548,8 @@ impl RelayPorts for HostPorts<'_> {
         )
     }
 
-    fn stop_self(&self) -> bool {
-        let args: Vec<OsString> = vec![
+    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool {
+        let mut args: Vec<OsString> = vec![
             "internal".into(),
             "head-ticket".into(),
             "--stop-self".into(),
@@ -264,8 +561,43 @@ impl RelayPorts for HostPorts<'_> {
             self.envelope.name.clone().into(),
             "--project-root".into(),
             self.root().as_os_str().to_owned(),
+            "--reason".into(),
+            reason.into(),
         ];
-        spawn_host_detached(&args, self.root()).is_ok()
+        if let Some(worktree) = worktree {
+            args.extend(["--worktree".into(), worktree.into()]);
+        }
+        // What the stop or the removal refused is kept beside the head's own lineage.
+        let log = super::head_session::lineage_of(
+            self.root(),
+            &self.envelope.persona,
+            &self.envelope.name,
+        )
+        .ok()
+        .filter(|dir| std::fs::create_dir_all(dir).is_ok())
+        .map(|dir| dir.join(STOP_SELF_LOG));
+        spawn_host_detached(&args, self.root(), log.as_deref()).is_ok()
+    }
+
+    fn finish_facts(&self) -> FinishFacts {
+        let mut outstanding = Vec::new();
+        let (artifact, state, allowed) = if self.envelope.persona == "shaper" {
+            self.shaper_artifact(&mut outstanding)
+        } else {
+            let (artifact, state) = self.planner_artifact(&mut outstanding);
+            (artifact, state, OpenAllowed::None)
+        };
+        self.outstanding_questions(&allowed, &mut outstanding);
+        self.outstanding_tickets(&mut outstanding);
+        self.outstanding_worktree(&mut outstanding);
+        FinishFacts {
+            artifact,
+            state,
+            outstanding,
+            worktree: self
+                .session_worktree()
+                .map(|w| w.to_string_lossy().into_owned()),
+        }
     }
 
     fn plan_file_change(&self, land: &PlanFileLand<'_>) -> Result<(), Refusal> {
@@ -324,6 +656,7 @@ pub(super) fn plan_file_change_at(
                 host: true,
                 marker: true,
                 claim: false,
+                lane: true,
             };
             for file in changed_plan_files(driver, repo, models, paths)? {
                 let new = match std::fs::read(main.join(&file)) {
@@ -343,6 +676,7 @@ pub(super) fn plan_file_change_at(
             // claim since the branch was cut.
             let claim = PlanRules {
                 claim: true,
+                lane: true,
                 ..PlanRules::default()
             };
             let head = tip_of(driver, repo, &format!("refs/heads/{branch}")).ok_or_else(|| {
@@ -479,15 +813,19 @@ fn blob_bytes(
 
 /// Starts this host detached with `args`, in `cwd`, without the dispatch depth marker.
 #[cfg(unix)]
-fn spawn_host_detached(args: &[OsString], cwd: &Path) -> std::io::Result<u32> {
+fn spawn_host_detached(args: &[OsString], cwd: &Path, log: Option<&Path>) -> std::io::Result<u32> {
     let mut argv = vec![host_bin().into_os_string()];
     argv.extend(args.iter().cloned());
-    fgos_process::mapped::spawn_detached(&argv, cwd, &[], &["FGOS_DISPATCH_DEPTH"], None)
+    fgos_process::mapped::spawn_detached(&argv, cwd, &[], &["FGOS_DISPATCH_DEPTH"], log)
 }
 
 /// A head's request socket is Unix-only, so no ticket runner is started elsewhere.
 #[cfg(not(unix))]
-fn spawn_host_detached(_args: &[OsString], _cwd: &Path) -> std::io::Result<u32> {
+fn spawn_host_detached(
+    _args: &[OsString],
+    _cwd: &Path,
+    _log: Option<&Path>,
+) -> std::io::Result<u32> {
     Err(std::io::Error::from(std::io::ErrorKind::Unsupported))
 }
 
@@ -500,7 +838,7 @@ fn start_runner(file: &Path, ticket: &Value, cwd: &Path) -> Result<(), Refusal> 
         "--ticket".into(),
         file.as_os_str().to_owned(),
     ];
-    match spawn_host_detached(&args, cwd) {
+    match spawn_host_detached(&args, cwd, None) {
         Ok(pid) => {
             let identity = fgos_process::facts::identity_of(fgos_process::ProcId(pid));
             if let (Some(identity), Some(current)) = (identity, head_ticket::read_file(file)) {
@@ -771,23 +1109,73 @@ fn plan_text_of_head(root: &Path, persona: &str, name: &str) -> Result<(String, 
     let (handle, prefix) = handle_prefix(root).ok_or_else(|| {
         refusal("plan-not-found", "this project has no minted handle (.fgos/project.json), so no head name can be resolved to a plan")
     })?;
+    let mut texts = plan_texts(root)?;
+    let plans: Vec<(String, String)> = texts
+        .iter()
+        .map(|(dir, text)| (dir.clone(), frontmatter_status(text)))
+        .collect();
+    let dir = resolve_plan(&handle, &prefix, persona, name, &plans)?;
+    let text = texts.remove(&dir).unwrap_or_default();
+    Ok((dir, text))
+}
+
+/// Every `plans/<dir>/plan.md` at the trunk tip, by directory.
+fn plan_texts(root: &Path) -> Result<std::collections::BTreeMap<String, String>, Refusal> {
     let (driver, repo) = open_repo(root)?;
     let tip = trunk_tip(&driver, &repo)?;
-    let mut plans: Vec<(String, String)> = Vec::new();
     let mut texts = std::collections::BTreeMap::new();
     for path in tree_paths(&driver, &repo, &tip, "plans/") {
         let parts: Vec<&str> = path.split('/').collect();
         if parts.len() == 3 && parts[2] == "plan.md" {
             if let Some(text) = blob_at(&driver, &repo, &tip, &path) {
-                plans.push((parts[1].to_string(), frontmatter_status(&text)));
                 texts.insert(parts[1].to_string(), text);
             }
         }
     }
-    plans.sort();
-    let dir = resolve_plan(&handle, &prefix, persona, name, &plans)?;
-    let text = texts.remove(&dir).unwrap_or_default();
-    Ok((dir, text))
+    Ok(texts)
+}
+
+/// The plan directories at the trunk tip whose `source` names the planner's backlog row or discussion; for a planner
+/// started on a plan itself, that plan.
+fn plans_of_planner(root: &Path, persona: &str, name: &str) -> Result<Vec<String>, Refusal> {
+    let prefix = handle_prefix(root).map(|(_, p)| p);
+    let key = prefix
+        .as_deref()
+        .and_then(|p| name.strip_prefix(&format!("{p}-")))
+        .filter(|k| !k.is_empty())
+        .unwrap_or(name);
+    // What a `source` entry holds when it names the row or the discussion.
+    let (exact, within) = if is_row_key(key) {
+        (vec![key.to_owned()], format!("/{key}-"))
+    } else {
+        match discussion_of_head(root, persona, name, "") {
+            Ok(dir) => {
+                let mut exact = vec![format!("discussion:{dir}")];
+                if let Some(id) = portfolio::discussion_id(&dir) {
+                    exact.extend([format!("discussion:{id}"), id]);
+                }
+                (exact, format!("{DISCUSSION_ROOT}/{dir}/"))
+            }
+            Err(e) if e.code == "discussion-not-found" => {
+                return plan_of_head(root, persona, name).map(|dir| vec![dir]);
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    let names = |text: &str| {
+        plan_guard::frontmatter_entries("plan.md", text.as_bytes())
+            .and_then(|entries| plan_guard::string_list(&entries, "source"))
+            .is_ok_and(|source| {
+                source
+                    .iter()
+                    .any(|entry| exact.contains(entry) || entry.contains(&within))
+            })
+    };
+    Ok(plan_texts(root)?
+        .into_iter()
+        .filter(|(_, text)| names(text))
+        .map(|(dir, _)| dir)
+        .collect())
 }
 
 /// What a head works on: a lead's plan, a shaper's or planner's discussion, a planner's backlog row or draft plan.
@@ -1372,6 +1760,9 @@ fn run_ticket(file: &Path) -> i32 {
     EXIT_DONE
 }
 
+/// The file in a head's lineage directory that keeps what its detached stop could not do.
+const STOP_SELF_LOG: &str = "stop-self.log";
+
 fn stop_self(flags: &[String]) -> i32 {
     let value = |name: &str| {
         flags
@@ -1380,9 +1771,12 @@ fn stop_self(flags: &[String]) -> i32 {
             .and_then(|at| flags.get(at + 1))
             .filter(|v| !v.is_empty())
     };
-    let (Some(persona), Some(name), Some(root)) =
-        (value("--persona"), value("--name"), value("--project-root"))
-    else {
+    let (Some(persona), Some(name), Some(root), Some(reason)) = (
+        value("--persona"),
+        value("--name"),
+        value("--project-root"),
+        value("--reason"),
+    ) else {
         return EXIT_USAGE;
     };
     let watched = value("--wait-pid")
@@ -1401,19 +1795,15 @@ fn stop_self(flags: &[String]) -> i32 {
     let mut command = std::process::Command::new(host_bin());
     command
         .args([
-            "session",
-            "stop",
-            persona,
-            "--name",
-            name,
-            "--reason",
-            "supervisor-done",
-            "--json",
+            "session", "stop", persona, "--name", name, "--reason", reason, "--json",
         ])
         .current_dir(root)
         .env_remove("FGOS_CONFINED");
     match run_bounded_command(command, None, HOST_VERB_TIMEOUT, |_| ()) {
-        Ok(BoundedOutcome::Exited(out)) if out.status.success() => EXIT_DONE,
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => match value("--worktree") {
+            Some(worktree) => remove_delivered_worktree(Path::new(root), worktree),
+            None => EXIT_DONE,
+        },
         Ok(BoundedOutcome::Exited(out)) => {
             eprintln!(
                 "session stop of {persona}-{name} failed: {}",
@@ -1422,6 +1812,42 @@ fn stop_self(flags: &[String]) -> i32 {
             EXIT_ERROR
         }
         _ => EXIT_ERROR,
+    }
+}
+
+/// Removes the worktree the ended session ran in, through the one removal door, which keeps a dirty, live or
+/// undelivered one; a kept worktree is left to the keeper.
+fn remove_delivered_worktree(root: &Path, worktree: &str) -> i32 {
+    let trunk =
+        open_repo(root)
+            .ok()
+            .and_then(|(driver, repo)| match driver.resolve_trunk(&repo, None) {
+                Ok(TrunkFact::Known { trunk, .. }) => Some(trunk.as_str().to_owned()),
+                _ => None,
+            });
+    let Some(trunk) = trunk else {
+        eprintln!("worktree {worktree} is kept: the trunk of this project is not known");
+        return EXIT_ERROR;
+    };
+    let mut command = std::process::Command::new(host_bin());
+    command
+        .args(["worktree", "remove", worktree, "--delivered-to", &trunk])
+        .args(["--discard-ignored", "--delete-branch", "--json"])
+        .current_dir(root)
+        .env_remove("FGOS_CONFINED");
+    match run_bounded_command(command, None, HOST_VERB_TIMEOUT, |_| ()) {
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => EXIT_DONE,
+        Ok(BoundedOutcome::Exited(out)) => {
+            eprintln!(
+                "worktree {worktree} is kept: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            EXIT_ERROR
+        }
+        _ => {
+            eprintln!("worktree {worktree} is kept: the removal did not answer");
+            EXIT_ERROR
+        }
     }
 }
 
@@ -1909,5 +2335,52 @@ mod tests {
             ]
         ));
         assert!(!persona_allows("lead-proj-p", &land));
+    }
+}
+
+#[cfg(test)]
+mod finish_tests {
+    use super::*;
+
+    #[test]
+    fn a_question_keeps_its_asker_open_until_acked_unless_the_discussion_may_leave_it_open() {
+        let discussion =
+            "## Hand-off to the planner\n- open: q-listed\n## Decisions\n- q-elsewhere\n";
+        let listed = || OpenAllowed::Listed(handoff_of(discussion));
+        let row = |id: &str, state: &str, acked: Value| json!({ "id": id, "state": state, "acked": acked, "asker": { "roles": ["head:shaper-a"] } });
+        let blocks = |row: &Value, allowed: OpenAllowed| {
+            question_outstanding(row, "head:shaper-a", &allowed).is_some()
+        };
+        for state in ["open", "defaulted"] {
+            assert!(blocks(
+                &row("q-listed", state, Value::Null),
+                OpenAllowed::None
+            ));
+            assert!(!blocks(&row("q-listed", state, Value::Null), listed()));
+            assert!(blocks(&row("q-elsewhere", state, Value::Null), listed()));
+            assert!(!blocks(
+                &row("q-elsewhere", state, Value::Null),
+                OpenAllowed::All
+            ));
+        }
+        assert!(blocks(
+            &row("q-listed", "answered", Value::Null),
+            OpenAllowed::All
+        ));
+        for done in ["acked", "cancelled"] {
+            assert!(!blocks(&row("q-x", done, Value::Null), OpenAllowed::None));
+        }
+        assert!(!blocks(
+            &row("q-x", "defaulted", json!({ "by": "a" })),
+            OpenAllowed::None
+        ));
+        assert_eq!(
+            question_outstanding(
+                &row("q-x", "open", Value::Null),
+                "head:shaper-b",
+                &OpenAllowed::None
+            ),
+            None
+        );
     }
 }

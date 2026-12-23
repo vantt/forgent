@@ -5,6 +5,7 @@
 //! wiring of the binary over them.
 #![cfg(target_os = "linux")]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -33,8 +34,9 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
-/// A server that answers one request with the model's answer: option `k2` at 0.9. It returns what it was sent.
-fn fake_model() -> (u16, thread::JoinHandle<String>) {
+/// A server that answers one request with the model's answer to `question`: of its `options`, `k2` at 0.9. It
+/// returns what it was sent.
+fn fake_model(question: &'static str, options: usize) -> (u16, thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = thread::spawn(move || {
@@ -62,7 +64,20 @@ fn fake_model() -> (u16, thread::JoinHandle<String>) {
                 break;
             }
         }
-        let body = r#"{"success":true,"result":{"answers":{"domain":{"type":"choice","choice":"k2","probabilities":{"k1":0.05,"k2":0.9,"k3":0.05}}}}}"#;
+        let probabilities: serde_json::Map<String, serde_json::Value> = (1..=options)
+            .map(|i| {
+                let p = if i == 2 {
+                    0.9
+                } else {
+                    0.1 / (options - 1) as f64
+                };
+                (format!("k{i}"), p.into())
+            })
+            .collect();
+        let body = serde_json::json!({"success": true, "result": {"answers": {question: {
+            "type": "choice", "choice": "k2", "probabilities": probabilities
+        }}}})
+        .to_string();
         let _ = write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -200,7 +215,7 @@ fn a_choose_call_records_the_models_answer_and_a_settle_records_the_final_pick()
         eprintln!("skip: running under the fgOS gate");
         return;
     }
-    let (port, server) = fake_model();
+    let (port, server) = fake_model("domain", 3);
     let scene = Scene::new("answer", Some(format!("http://127.0.0.1:{port}")));
     let asked = scene.run(
         &[
@@ -257,6 +272,59 @@ fn a_choose_call_records_the_models_answer_and_a_settle_records_the_final_pick()
 }
 
 #[test]
+fn a_row_kind_is_asked_with_its_own_options_and_no_others_passed() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let (port, server) = fake_model("row-tier", 4);
+    let scene = Scene::new("row-tier", Some(format!("http://127.0.0.1:{port}")));
+    let asked = scene.run(
+        &[
+            "choose",
+            "--job",
+            "verb-test",
+            "--text",
+            "cut the wait at land",
+            "--kind",
+            "row-tier",
+            "--json",
+        ],
+        true,
+    );
+    assert!(asked.status.success(), "choose: {asked:?}");
+    let answered = json_of(&asked);
+    let tier = &answered["answers"]["row-tier"];
+    assert_eq!(tier["outcome"], "chose", "{answered}");
+    assert_eq!(
+        tier["choice"], "polish",
+        "the second option of the built-in set, sorted by id"
+    );
+    server.join().unwrap();
+}
+
+/// The choice crate keeps the row kinds' option ids itself; they are the values the backlog door accepts.
+#[test]
+fn the_row_kinds_offer_exactly_the_value_sets_of_the_work_item_model() {
+    use fgos_work_item::model::value::{EFFORTS, MISSIONS, RISKS, TIERS};
+    let payload = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let kinds = fgos_choice::kinds::Kinds::load(&payload).unwrap();
+    for (name, values) in [
+        ("row-mission", &MISSIONS[..]),
+        ("row-tier", &TIERS[..]),
+        ("row-effort", &EFFORTS[..]),
+        ("row-risk", &RISKS[..]),
+    ] {
+        let options = kinds
+            .options_for(kinds.get(name).unwrap())
+            .unwrap()
+            .unwrap();
+        let ids: BTreeSet<&str> = options.keys().map(String::as_str).collect();
+        assert_eq!(ids, values.iter().copied().collect(), "{name}");
+    }
+}
+
+#[test]
 fn with_no_model_configured_a_call_still_records_one_no_decision_off() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: running under the fgOS gate");
@@ -282,6 +350,28 @@ fn with_no_model_configured_a_call_still_records_one_no_decision_off() {
     assert_eq!(outcome["reason"], "off");
 }
 
+/// No other test passes two `--kind` flags in one call, so none sees the parser keeping only the last.
+#[test]
+fn every_requested_kind_of_one_call_has_an_entry_in_answers() {
+    let scene = Scene::new("two-kinds", None);
+    for kinds in [["row-mission", "row-tier"], ["row-tier", "row-mission"]] {
+        let mut args = vec!["choose", "--job", "j", "--text", "t", "--json"];
+        for kind in kinds {
+            args.extend(["--kind", kind]);
+        }
+        let asked = scene.run(&args, false);
+        assert!(asked.status.success(), "choose: {asked:?}");
+        let answered = json_of(&asked);
+        let got: BTreeSet<&str> = answered["answers"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(got, BTreeSet::from(kinds), "{answered}");
+    }
+}
+
 #[test]
 fn a_call_with_no_kind_is_a_validation_refusal() {
     let scene = Scene::new("nokind", None);
@@ -290,15 +380,14 @@ fn a_call_with_no_kind_is_a_validation_refusal() {
 }
 
 #[test]
-fn backlog_classify_is_served_by_the_host_and_a_dry_run_asks_no_model() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("classify", None);
-    let out = scene.run(&["backlog", "classify", "--dry-run", "--json"], false);
-    assert!(out.status.success(), "classify: {out:?}");
-    let answered = json_of(&out);
-    assert_eq!(answered["dryRun"], true, "{answered}");
-    assert_eq!(answered["pending"], 0, "{answered}");
+fn the_retired_backlog_classify_verb_is_refused_as_an_unknown_subcommand() {
+    let scene = Scene::new("retired", None);
+    let out = scene.run(&["backlog", "classify"], false);
+    assert_eq!(out.status.code(), Some(4), "{out:?}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("unknown backlog subcommand"), "{text}");
 }

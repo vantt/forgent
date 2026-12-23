@@ -68,7 +68,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
-    "start", "rotate", "stop", "list", "write", "save", "read", "type",
+    "start", "rotate", "stop", "finish", "list", "write", "save", "read", "type",
 ];
 
 /// The pace definition: any row means the project has live work (`core/watcher/pace`).
@@ -478,7 +478,7 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
         }
         return Ok(Verb::SessionList);
     }
-    if let Some(verb @ ("start" | "rotate" | "stop" | "write" | "save")) = sub {
+    if let Some(verb @ ("start" | "rotate" | "stop" | "finish" | "write" | "save")) = sub {
         return head_session_verb(call, verb, &words);
     }
     let [target] = words.as_slice() else {
@@ -547,7 +547,11 @@ fn head_session_verb(
         "save" if call.value("message").map_err(validation)?.is_none() => {
             return Err(validation("session save requires --message <text>"))
         }
-        "write" | "save" => return Err(no_socket()),
+        "finish" if !words.is_empty() => {
+            return Err(validation("session finish takes no argument"))
+        }
+        // `finish` ends the calling head, so it too exists only behind a head's request socket.
+        "write" | "save" | "finish" => return Err(no_socket()),
         _ => {}
     }
     let optional = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
@@ -2699,7 +2703,7 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
         }),
     ));
     if below_disk_floor(&main) {
-        steps.push(("targets", Box::new(|| sweep_targets(&main))));
+        steps.push(("targets", Box::new(|| sweep_targets(&main, raise))));
     }
     run_sweep_steps(raise, steps);
 }
@@ -3012,9 +3016,85 @@ fn reap_failure(errors: &[String]) -> Result<(), String> {
     }
 }
 
-/// Trims every kept build target through the shared trim door.
-fn sweep_targets(main: &Path) -> Result<(), String> {
+/// A kept cache the trim left over its configured budget.
+struct OverBudgetCache {
+    /// `land`, `release`, `seat`, or the head directory's name.
+    name: String,
+    path: PathBuf,
+    left: u64,
+    budget: u64,
+    state: String,
+}
+
+/// The caches the trim's answer marks `overBudget`. A failed trim carries no size, so it is never listed here.
+fn over_budget_caches(main: &Path, trimmed: &Value) -> Vec<OverBudgetCache> {
+    let listed = |name: String, path: PathBuf, cache: &Value| {
+        if cache["overBudget"] != true {
+            return None;
+        }
+        Some(OverBudgetCache {
+            name,
+            path,
+            left: cache["after"]
+                .as_u64()
+                .or_else(|| cache["bytes"].as_u64())?,
+            budget: cache["budget"].as_u64()?,
+            state: cache["state"].as_str()?.to_owned(),
+        })
+    };
+    let shared = [
+        ("land", fgos_git::LAND_CARGO_TARGET, trimmed),
+        (
+            "release",
+            fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET,
+            &trimmed["releaseTarget"],
+        ),
+        ("seat", fgos_git::SEAT_CARGO_TARGET, &trimmed["seatTarget"]),
+    ]
+    .into_iter()
+    .filter_map(|(name, dir, cache)| listed(name.to_owned(), main.join(dir), cache));
+    let heads = trimmed["headTargets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|cache| {
+            let dir = PathBuf::from(cache["dir"].as_str()?);
+            let name = dir.file_name()?.to_string_lossy().into_owned();
+            listed(name, dir, cache)
+        });
+    shared.chain(heads).collect()
+}
+
+/// One `disk-sweep` event per cache left over its budget. The code carries the machine and the UTC day, so a cache
+/// that stays over budget is named once a day on each machine, not once for ever.
+fn raise_over_budget_caches(
+    raise: &dyn keeper::Raise,
+    main: &Path,
+    trimmed: &Value,
+    machine: &str,
+    now: i64,
+) {
+    const GIB: f64 = (1u64 << 30) as f64;
+    let day: String = iso_of(now).chars().take(10).collect();
+    for cache in over_budget_caches(main, trimmed) {
+        let code = format!("over-budget-kept-{}-{machine}-{day}", cache.name);
+        let detail = format!(
+            "{} holds {:.1} GiB, budget {:.1} GiB, {}",
+            cache.path.display(),
+            cache.left as f64 / GIB,
+            cache.budget as f64 / GIB,
+            cache.state
+        );
+        raise_tending_failure_with_detail(raise, "disk-sweep", &cache.name, &code, Some(&detail));
+    }
+}
+
+/// Trims every kept build target through the shared trim door and names each one that stays over its budget. Only the
+/// below-floor sweep runs this.
+fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
     let trimmed = super::worktree::trim_land_target(main);
+    let machine = machine_id().unwrap_or_else(|_| "unknown-machine".to_owned());
+    raise_over_budget_caches(raise, main, &trimmed, &machine, now_secs());
     let failed = |state: &Value| {
         state["state"]
             .as_str()
@@ -4225,7 +4305,8 @@ impl sources::Resolver for KeeperPlayers<'_> {
             })
             .ok_or("project-id-missing")?;
             let load = current_lead_load(&self.root, self.started)?;
-            let planners = live_or_started_planners(&self.root, self.started, &project.id)?.len();
+            let (planners, _) = live_or_started_planners(&self.root, self.started, &project.id)?;
+            let planners = planners.len();
             return Ok(self.claim_planner_slot(load.saturating_add(planners), max));
         }
         Ok(None)
@@ -4364,6 +4445,8 @@ struct StandingFacts {
     order: String,
     rows: BTreeMap<String, String>,
     live_planners: Vec<String>,
+    /// The planners `live_planners` leaves out because each waits for the owner's approval.
+    waiting_planners: BTreeSet<String>,
     lead_load: usize,
     max_leads: usize,
 }
@@ -4380,11 +4463,53 @@ fn row_status(text: &str) -> Option<String> {
         .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
 }
 
+/// The planner roles with an open approval question. A question store that cannot be read answers none, so every
+/// planner is counted and the cap never grows by mistake.
+fn planners_waiting_for_approval(root: &Path) -> BTreeSet<String> {
+    let Ok(fold) = super::backlog_host::owner_questions(root) else {
+        return BTreeSet::new();
+    };
+    fold.questions()
+        .filter(|q| {
+            q.asked.stage == super::backlog_host::APPROVAL_STAGE
+                && q.state == fgos_questions::store::State::Open
+        })
+        .flat_map(|q| q.asked.asker.head_roles())
+        .filter(|r| r.starts_with("head:planner-"))
+        .cloned()
+        .collect()
+}
+
+/// The standing orders without a start for a waiting planner: it is outside the cap's count, yet still live, so its
+/// own item starts and wakes nothing.
+struct WithoutWaiting<'a> {
+    source: standing_order_source::StandingOrders<'a>,
+    waiting: &'a BTreeSet<String>,
+}
+
+impl sources::Source for WithoutWaiting<'_> {
+    fn records(&self) -> Result<Vec<keeper::Record>, sources::SourceError> {
+        let mut records = self.source.records()?;
+        records.retain(|r| {
+            r.needs
+                .as_ref()
+                .is_none_or(|n| !self.waiting.contains(&n.reference))
+        });
+        Ok(records)
+    }
+
+    fn closed(&self, item: &str) -> bool {
+        self.source.closed(item)
+    }
+}
+
+/// The planner roles of this project that the cap counts, and those it leaves out because they wait for the owner's
+/// approval (their process and machine-wide seat stay counted elsewhere).
 fn live_or_started_planners(
     root: &Path,
     started: &RefCell<BTreeSet<String>>,
     project_id: &str,
-) -> Result<BTreeSet<String>, String> {
+) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
     let mut planners: BTreeSet<String> = role_holders()
         .map_err(|_| "identity-unreadable".to_owned())?
         .into_iter()
@@ -4400,7 +4525,10 @@ fn live_or_started_planners(
             .cloned(),
     );
     planners.extend(pending_planner_roles(root));
-    Ok(planners)
+    let waiting = planners_waiting_for_approval(root);
+    Ok(planners
+        .into_iter()
+        .partition(|role| !waiting.contains(role)))
 }
 
 fn read_standing_facts(
@@ -4465,14 +4593,13 @@ fn read_standing_facts(
         root: root.to_path_buf(),
     })
     .ok_or_else(|| fail("project-unknown".into()))?;
-    let live_planners = live_or_started_planners(root, started, &project.id)
-        .map_err(fail)?
-        .into_iter()
-        .collect();
+    let (live_planners, waiting_planners) =
+        live_or_started_planners(root, started, &project.id).map_err(fail)?;
     Ok(StandingFacts {
         order,
         rows,
-        live_planners,
+        live_planners: live_planners.into_iter().collect(),
+        waiting_planners,
         lead_load: current_lead_load(root, started).map_err(fail)?,
         max_leads: required_capacity(root, "supervisor.maxLeads").map_err(fail)?,
     })
@@ -4864,8 +4991,8 @@ impl KeeperSnapshot<'_> {
             }
         }
         let standing = match (&standing_facts, &settled, plans.as_ref()) {
-            (Ok(facts), Ok((handle, settled)), Ok(plans)) => {
-                Ok(standing_order_source::StandingOrders {
+            (Ok(facts), Ok((handle, settled)), Ok(plans)) => Ok(WithoutWaiting {
+                source: standing_order_source::StandingOrders {
                     order: &facts.order,
                     plans,
                     rows: &facts.rows,
@@ -4874,8 +5001,9 @@ impl KeeperSnapshot<'_> {
                     lead_load: facts.lead_load,
                     max_leads: facts.max_leads,
                     project_handle: handle,
-                })
-            }
+                },
+                waiting: &facts.waiting_planners,
+            }),
             (Err(e), _, _) | (_, Err(e), _) => Err(e.clone()),
             (_, _, Err(_)) => Err(sources::SourceError("plans-unavailable".into())),
         };
@@ -6336,14 +6464,23 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
     let (pending, warnings) = pending_store(root)
         .read_with_warnings(dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
-    Ok(json!({
+    let mut answer = json!({
         "plan": dir,
         "footprint": plan.footprint,
         "warnings": warnings,
         "pending": pending.iter().map(|w| json!({
             "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
         })).collect::<Vec<_>>(),
-    }))
+    });
+    // The frame the plan's admission approved, which the head relay holds its lead's `workflow start` to.
+    if plan.is_fast() {
+        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
+        answer["frameCeiling"] = json!({
+            "dispatches": frame.dispatches,
+            "mutatingDispatches": frame.mutating_dispatches,
+        });
+    }
+    Ok(answer)
 }
 
 /// The pending-widen store of the project this root belongs to: the main checkout's, shared by every worktree.
@@ -6907,6 +7044,7 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
     // `session write` and `save` publish a commit (fetch, gates, push), which waits on the merge slot and the network.
     let session = call.verb.starts_with("session ");
     let commits = matches!(call.verb, "session write" | "session save");
+    let finishes = call.verb == "session finish";
     // A rotation that started nothing is the caller's refusal, by the reason the request answered.
     let rotates = call.verb == "session rotate";
     let rotated = format!(
@@ -6946,6 +7084,8 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
                         said("detail")
                     ),
                 ));
+            } else if let Some(line) = data["line"].as_str().filter(|_| finishes && !json_out) {
+                println!("{line}");
             } else if commits && !json_out {
                 println!("committed {}", data["commit"].as_str().unwrap_or_default());
             } else {
@@ -8107,6 +8247,77 @@ mod tests {
                 self.1.borrow_mut().push(id.clone());
             }
             Ok(())
+        }
+    }
+
+    /// What `raise_over_budget_caches` raises for one trim answer: `(reasons, ids)`.
+    fn over_budget_raised(trimmed: &Value, machine: &str, now: i64) -> (Vec<String>, Vec<String>) {
+        let raised = Raised(RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        raise_over_budget_caches(&raised, Path::new("/repo"), trimmed, machine, now);
+        (raised.0.into_inner(), raised.1.into_inner())
+    }
+
+    fn two_over_budget() -> Value {
+        json!({
+            "state": "absent",
+            "releaseTarget": {"state": "kept: no CACHEDIR.TAG", "bytes": 3u64 << 30,
+                "overBudget": true, "budget": 1u64 << 30},
+            "seatTarget": {"state": "kept: in-use", "bytes": 22u64 << 30,
+                "overBudget": true, "budget": 20u64 << 30},
+            "headTargets": [],
+        })
+    }
+
+    #[test]
+    fn each_cache_kept_over_budget_raises_one_event_that_names_it() {
+        let (reasons, ids) = over_budget_raised(&two_over_budget(), "m-1", 0);
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert_eq!(
+            reasons[0],
+            "disk-sweep failed: over-budget-kept-release-m-1-1970-01-01: \
+             /repo/.fgos/runtime/release/cargo-target holds 3.0 GiB, budget 1.0 GiB, kept: no CACHEDIR.TAG"
+        );
+        assert!(
+            reasons[1].contains("over-budget-kept-seat-")
+                && reasons[1]
+                    .contains("seat/cargo-target holds 22.0 GiB, budget 20.0 GiB, kept: in-use"),
+            "{reasons:?}"
+        );
+        let land_and_head = json!({
+            "state": "trimmed", "after": 2u64 << 30, "overBudget": true, "budget": 1u64 << 30,
+            "headTargets": [{"dir": "/wt/targets/head-lead-x", "state": "kept: in-use",
+                "bytes": 2u64 << 30, "overBudget": true, "budget": 1u64 << 30}],
+        });
+        let (reasons, _) = over_budget_raised(&land_and_head, "m-1", 0);
+        assert!(
+            reasons[0].contains("over-budget-kept-land-")
+                && reasons[1].contains("over-budget-kept-head-lead-x-")
+                && reasons[1].contains("/wt/targets/head-lead-x holds 2.0 GiB"),
+            "{reasons:?}"
+        );
+    }
+
+    #[test]
+    fn an_over_budget_event_id_repeats_within_a_day_and_changes_with_the_day_or_the_machine() {
+        let ids = |machine, now| over_budget_raised(&two_over_budget(), machine, now).1;
+        assert_eq!(ids("m-1", 0), ids("m-1", 86_399));
+        for other in [ids("m-1", 86_400), ids("m-2", 0)] {
+            assert!(ids("m-1", 0).iter().all(|id| !other.contains(id)));
+        }
+    }
+
+    #[test]
+    fn no_over_budget_event_without_a_cache_marked_over_budget() {
+        for trimmed in [
+            json!({"state": "within-budget", "bytes": 1, "headTargets": []}),
+            json!({"state": "kept: in-use", "bytes": 9u64 << 30}),
+            json!({"state": "kept: land in progress"}),
+            Value::Null,
+        ] {
+            assert!(
+                over_budget_raised(&trimmed, "m-1", 0).1.is_empty(),
+                "{trimmed}"
+            );
         }
     }
 

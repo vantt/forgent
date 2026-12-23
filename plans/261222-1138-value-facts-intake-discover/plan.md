@@ -44,6 +44,10 @@ footprint:
   - .agents/skills/
   - .claude/skills/
   - plugins/fgOS/skills/
+  - core/skills/fgos-cook/references/case-and-doors.md
+  - core/skills/fgos-routing/SKILL.md
+  - domains/coding/skills/fgos-coding-exploring/references/re-entry-from-planning.md
+  - apps/fgos/Cargo.toml
 source:
   - p-zsfhrpi7y4
 created: 2026-12-22
@@ -63,7 +67,8 @@ Owner decisions of 2026-12-22 (chat with the owner, recorded here so a stranger 
 - **D5.** The model stays as a prior (kinds `row-mission`, `row-tier`, `row-effort`, `row-risk`); the skill's own judgment is final and a different pick is recorded with `fgos choose settle`, which measures the model. The options of those kinds move into the kind builder so `fgos choose` can ask them directly.
 - **D6.** The sweep verb `fgos backlog classify` is retired in this plan (one door, no temporary period): old rows are backfilled once by a throwaway script (mission and tier only), then the verb, its code, tests, contract text and census rows are deleted.
 - **D7.** `backlog add` takes an optional `value` block, recorded with the row in one write (one lock hold, one event batch).
-- **D9.** Workers that run discover and exploring are granted `fgos choose` and `fgos choose settle` (owner answer A, question q-oiodg6j3qv, 2026-12-22); no other grant changes.
+- **D9.** (Replaced by D10.) Workers that run discover and exploring are granted `fgos choose` and `fgos choose settle` (owner answer A, question q-oiodg6j3qv, 2026-12-22); no other grant changes.
+- **D10.** The session that dispatches discover writes effort and risk with `fgos backlog set`, from the assessment and evidence the worker returns; exploring writes them in its own session; neither asks the decision model, so D5 holds for mission and tier only, and no grant changes (owner answer C, question q-lq3qxp5gkp, 2026-12-22). Why and what it costs: `reports/decision-d10-dispatcher-writes.md`.
 - **D8.** The gate `validateApprove` is untouched: it decides from the plan's real paths after planning; row facts do not feed it. Renaming it to `planApprove`, and the question of how autonomous a fully specified item may be, are separate items.
 
 ## Outcome
@@ -75,7 +80,7 @@ A new row reaches the backlog with its domain, mission and tier set at intake, g
 1. [core] `fgos backlog add --input` with an optional `value` block creates the row and its facts in one write; unknown values and a missing evidence text are refused with the value-fact codes `fgos backlog set` already uses, and create no row. Proof: tests in `apps/fgos/tests/backlog_door.rs`, and the contract and the help manifest both describe the block (`apps/fgos/tests/backlog_door_schema.rs`).
 2. [core] `fgos choose --kind row-mission|row-tier|row-effort|row-risk --text <t>` answers from the kind's own options; a kind with no options answers a reason other than `malformed`. Proof: tests in `apps/fgos/tests/choose_verb.rs` and the choice crate.
 3. [core] `core/skills/_shared/value-facts.md` is the only place that holds the vocabularies, the size-to-effort and rigor-to-risk mapping and the write rules; the three skills cite it. Proof: the fragment carries the marker line `value-facts-mapping:` and `rg -n "value-facts-mapping" core domains` finds only that file (the regenerated copies under `.agents`, `.claude` and `plugins` excluded).
-4. [core] `fgos-coding-discovering` always runs the footprint question, writes effort and risk on a clear verdict, and writes none on an unclear one; its task spec says so. Proof: the skill and task-spec text, the skill-assembly check inside `fgos coding test run --base <branch point>`.
+4. [core] `fgos-coding-discovering` always runs the footprint question, ends a clear verdict with effort and risk and their evidence, which its dispatcher (or the skill itself, in a session that can write) records with `fgos backlog set`, and an unclear verdict records none; its task spec says so (D10). Proof: the skill and task-spec text, the skill-assembly check inside `fgos coding test run --base <branch point>`.
 5. [core] `fgos-clarifying` opens the row on a clear verdict with mission and tier through one `fgos backlog add`; `fgos-secretary` steps 1 and 2 call it and no longer carry the verdict. Proof: skill text and the affected tests.
 6. [core] The backfill ran once over the open rows lacking mission or tier; its report `reports/backfill.md` gives asked, written, unsure and refused counts per fact and the coverage before and after, with coverage after not lower than before.
 7. [core] `fgos backlog classify` is gone: the verb answers an unknown-subcommand refusal, and `rg -n "backlog_classify|value_classify"` finds nothing outside this plan, history and archive; the mutation census and the declaration vectors are regenerated.
@@ -106,13 +111,13 @@ The one-time backfill script is a scratch file under `.fgos/runtime/tmp/` and is
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Facts and measure](phase-01-facts-and-measure.md) | - | plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md | 1 | running |
-| 2 | [backlog add takes value](phase-02-add-takes-value.md) | - | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/work-item/contracts/work-item-refusals.v1.json | 1 | draft |
-| 3 | [Row kinds own their options](phase-03-kinds-own-options.md) | 2 | packages/choice/rust/src/kinds.rs, core/choice/kinds.yaml, apps/fgos/src/wiring/value_classify.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/choose_verb.rs, docs/platform/choice/spec.md, packages/choice/rust/src/choose.rs, packages/choice/rust/tests/kinds.rs, packages/host-runtime/contracts/command-manifest.json | 2 | draft |
-| 4 | [Shared value-facts fragment](phase-04-shared-fragment.md) | 1, 3 | core/skills/_shared/value-facts.md | 3 | draft |
-| 5 | [Skills own their facts](phase-05-skills.md) | 2, 4 | core/skills/fgos-clarifying/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/task-specs/fgos-clarifying.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, domains/coding/skills/fgos-coding-exploring/SKILL.md, domains/coding/task-specs/judge-ambiguity.md, test/skills/fgos-clarifying.test.mjs, packages/session-host/contracts/head-permissions.v1.json, .agents/skills/, .claude/skills/, plugins/fgOS/skills/ | 4 | draft |
-| 6 | [One-time backfill](phase-06-backfill.md) | 3 | plans/261222-1138-value-facts-intake-discover/reports/backfill.md | 3 | draft |
-| 7 | [Retire the sweep verb](phase-07-retire-sweep.md) | 2, 5, 6 | apps/fgos/src/wiring/backlog_classify.rs, apps/fgos/src/wiring/value_classify.rs, apps/fgos/src/wiring/choose.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/main.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/all.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, apps/fgos/tests/choose_verb.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/git/contracts/mutation-census.v1.json, test/rust-host/fixtures/store-declaration-vectors.json | 5 | draft |
+| 1 | [Facts and measure](phase-01-facts-and-measure.md) | - | plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md | 1 | done |
+| 2 | [backlog add takes value](phase-02-add-takes-value.md) | - | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, packages/work-item/contracts/work-item-refusals.v1.json | 1 | done |
+| 3 | [Row kinds own their options](phase-03-kinds-own-options.md) | 2 | packages/choice/rust/src/kinds.rs, core/choice/kinds.yaml, apps/fgos/src/wiring/value_classify.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/choose_verb.rs, docs/platform/choice/spec.md, packages/choice/rust/src/choose.rs, packages/choice/rust/tests/kinds.rs, packages/host-runtime/contracts/command-manifest.json | 2 | done |
+| 4 | [Shared value-facts fragment](phase-04-shared-fragment.md) | 1, 3 | core/skills/_shared/value-facts.md | 3 | done |
+| 5 | [Skills own their facts](phase-05-skills.md) | 2, 4 | core/skills/fgos-clarifying/SKILL.md, core/skills/fgos-secretary/SKILL.md, core/task-specs/fgos-clarifying.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, domains/coding/skills/fgos-coding-exploring/SKILL.md, domains/coding/task-specs/judge-ambiguity.md, test/skills/fgos-clarifying.test.mjs, packages/session-host/contracts/head-permissions.v1.json, .agents/skills/, .claude/skills/, plugins/fgOS/skills/, `core/skills/fgos-cook/references/case-and-doors.md`, `core/skills/fgos-routing/SKILL.md`, `domains/coding/skills/fgos-coding-exploring/references/re-entry-from-planning.md` | 4 | done |
+| 6 | [One-time backfill](phase-06-backfill.md) | 3 | plans/261222-1138-value-facts-intake-discover/reports/backfill.md | 3 | parked |
+| 7 | [Retire the sweep verb](phase-07-retire-sweep.md) | 2, 5, 6 | apps/fgos/src/wiring/backlog_classify.rs, apps/fgos/src/wiring/value_classify.rs, apps/fgos/src/wiring/choose.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/main.rs, apps/fgos/tests/value_classify.rs, apps/fgos/tests/all.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, apps/fgos/tests/choose_verb.rs, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/session-host/contracts/head-permissions.v1.json, packages/git/contracts/mutation-census.v1.json, test/rust-host/fixtures/store-declaration-vectors.json, `apps/fgos/Cargo.toml` | 5 | draft |
 | 8 | [Integration, specs and closing](phase-08-integration-and-specs.md) | 1, 2, 3, 4, 5, 6, 7 | docs/platform/work-state/spec.md, docs/platform/choice/spec.md, changelog.d/261222-1138-value-facts-intake-discover.md, plans/261222-1138-value-facts-intake-discover/reports/closing.md | 6 | draft |
 
 Phase 7 deletes `value_classify.rs` and its tests, and edits the contract and manifest text of the sweep verb; phases 2 and 3 own those paths earlier, in earlier waves, so no two phases of one wave overlap.
@@ -141,7 +146,7 @@ One plan with phases in six waves: the facts measure and the add door first, the
 
 ## Owner questions
 
-None open. Decisions D1 to D9 were answered by the owner in chat on 2026-12-22; the grant is q-oiodg6j3qv.
+None open. Decisions D1 to D9 were answered by the owner in chat on 2026-12-22; the grant was q-oiodg6j3qv. D10 (q-lq3qxp5gkp) replaces that grant. The case frames and the validateApprove grant are q-r2q6omyomd.
 
 ## Risks and rollback
 

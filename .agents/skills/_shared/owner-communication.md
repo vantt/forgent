@@ -68,7 +68,8 @@ suggest?" or "what happens if I say yes?", the message is not done.
      decision needed, if any; at most 10 lines.
    - **Incident report** — the impact now; what was done to contain it; what is still at risk; the one decision
      needed.
-9. **End with the owner's action.** Exactly what the owner needs to do, or "nothing needed".
+9. **End with the owner's action.** Exactly what the owner needs to do, or "nothing needed". An action that is a
+   command names the machine and the directory it runs in.
 
 ### The decision question (mẫu câu hỏi quyết định) {#decision-question}
 
@@ -92,6 +93,11 @@ is asked with `fgos gate ask`, a different door): the door checks the measurable
 of at most 120 characters, 2-4 options with a recommended one, scope allows/forbids, what it blocks. This standard
 holds the rules a program cannot measure. `fgos questions ask` requires `parts.default` whenever options are given: one sentence saying what the asker does, and when, if no answer comes (shown as "Default if no answer:"). The AskUserQuestion hook checks the parts through
 `fgos hook decision-question`, which runs the questions component's check (`packages/questions/rust/src/free_text.rs`).
+
+An option that asks the owner to run a command names the machine it must run on, by its id or short name, and the
+directory. `fgos questions ask` refuses such an option with `question-unclear` when it names no machine known here (the
+refusal lists the known names); it does not check the directory, and it does not check a `migrated` question. A relayed
+question keeps the `asked on` value that `fgos questions` prints, never one retyped from memory.
 
 A decision question defaults at its deadline (`deadline` on the input if given, otherwise `watcher.questionDefaultAfterMinutes` after `askedAt`) unless it carries `boundary`. Mark every question about a grant (`grant`), the sandbox (`sandbox`), a protected config key (`protected-config`), or a locked law (`locked-law`) with `boundary` (mutually exclusive with `deadline`); boundary questions never default, and a defaulted question never counts as an approval.
 

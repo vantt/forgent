@@ -204,6 +204,7 @@ fn serve_config(
         lock_root: dir.join("gate-state/locks"),
         persona: "secretary".to_string(),
         role: "head:secretary-miu".to_string(),
+        machine_name: "fg-server2".to_string(),
         writes: GRANTED_WRITES.iter().map(|w| w.to_string()).collect(),
         verb_timeout: timeout,
         busy_wait: BusyWait::real(),
@@ -1040,6 +1041,10 @@ fn an_irreversible_recipe_asks_apply_or_not_and_applies_nothing() {
     assert_eq!(settled["result"]["outcome"], "asked", "{settled}");
     let questions = fs::read_to_string(served.dir.join("questions")).unwrap();
     assert!(questions.contains("\"label\":\"Apply\""), "{questions}");
+    assert!(
+        questions.contains("The owner has `touch applied` run on fg-server2;"),
+        "{questions}"
+    );
     assert!(
         questions.contains("\"label\":\"Do not apply\""),
         "{questions}"
@@ -3642,6 +3647,11 @@ fn the_window_forwards_an_allowed_argv_asks_for_an_unmatched_one_refuses_a_denie
     let ran = fs::read_to_string(served.dir.join("argv")).unwrap();
     assert!(!ran.contains("deploy"), "{ran}");
     assert!(ran.contains("internal head-questions"), "{ran}");
+    let filed = fs::read_to_string(served.dir.join("stdin.json")).unwrap();
+    assert!(
+        filed.contains("The owner runs `fgos deploy production` on fg-server2,"),
+        "{filed}"
+    );
     // deny: activation is refused to every persona, and a cwd flag is refused before the table is asked.
     let denied = ask_argv(&served.socket, &["release", "activate"]);
     assert_eq!(denied["code"], "argv-not-allowed", "{denied}");
@@ -3678,6 +3688,33 @@ fn a_forwarded_verb_that_fails_with_several_lines_answers_its_error_line() {
         "{message}"
     );
     assert!(message.contains('\n'), "{message}");
+}
+
+#[test]
+fn a_forwarded_output_longer_than_the_relay_reads_is_refused_reply_too_large_unless_the_refusal_is_named(
+) {
+    // One whole JSON document of 300,012 bytes: cut where the relay stops reading, it would not parse.
+    let long =
+        r#"cat > /dev/null; printf '{"data":"'; head -c 300000 /dev/zero | tr '\0' a; echo '"}'"#;
+    for (name, exit, code) in [
+        ("long-output", "", "reply-too-large"),
+        ("long-refused-output", "; exit 1", "reply-too-large"),
+        (
+            "long-named-refusal",
+            "; echo 'fgos: no [plan-not-found]' >&2; exit 1",
+            "plan-not-found",
+        ),
+    ] {
+        let body = format!("{long}{exit}");
+        let served = serve(name, &body, Ok(true), &[], Duration::from_secs(5));
+        let reply = ask_argv(&served.socket, &["session", "read", "s1"]);
+        assert_eq!(reply["code"], "verb-failed", "{name}: {reply}");
+        assert_eq!(reply["detail"], code, "{name}: {reply}");
+        if code == "reply-too-large" {
+            let message = reply["message"].as_str().unwrap();
+            assert!(message.contains("300012"), "{name}: {message}");
+        }
+    }
 }
 
 #[test]
@@ -4515,6 +4552,7 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
             "run",
             "session answered",
             "session bind session",
+            "session finish",
             "session restore role",
             "session rotate",
             "session save",
@@ -4760,12 +4798,15 @@ fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_e
     fgos_process::test_support::install_script(
         &script,
         br#"#!/bin/sh
-cat > /dev/null
+cat > "$OUT/stdin.json"
 env > "$OUT/env.txt"
 echo '{"v":1,"protocol":1,"result":"done","data":{"ok":true}}'
 "#,
     );
     let root = state_root("env-ok", true);
+    // A known id, and an alias that the short name in an owner question never reads.
+    fs::write(root.join("machine-id"), "fg-server2-abc234\n").unwrap();
+    fs::write(root.join("machine-alias"), "owners-alias\n").unwrap();
     let envelope = session_envelope(&dir, &script);
     // The attempt's own session holds the role in the real Identity, so the whole check runs unstubbed.
     register(&root, "att-own", &["head:supervisor-x"]);
@@ -4784,10 +4825,17 @@ echo '{"v":1,"protocol":1,"result":"done","data":{"ok":true}}'
         }
     });
     let reply = ask(&path, "session start");
+    let env = fs::read_to_string(dir.join("env.txt")).unwrap();
+    let asked = ask_argv(&path, &["deploy", "production"]);
     stop.store(true, Ordering::SeqCst);
     pump.join().unwrap();
     assert_eq!(reply["result"], "done", "{reply}");
-    let env = fs::read_to_string(dir.join("env.txt")).unwrap();
+    assert_eq!(asked["code"], "asked", "{asked}");
+    let filed = fs::read_to_string(dir.join("stdin.json")).unwrap();
+    assert!(
+        filed.contains("The owner runs `fgos deploy production` on fg-server2,"),
+        "{filed}"
+    );
     assert!(env.lines().any(|l| l == "FOO=first"), "{env}");
     assert!(env.lines().any(|l| l.starts_with("OUT=")));
     assert!(
@@ -5015,6 +5063,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         lock_root: dir.join("locks"),
         persona: "planner".to_string(),
         role: role.to_string(),
+        machine_name: "fg-server2".to_string(),
         writes: Vec::new(),
         verb_timeout: Duration::from_secs(5),
         busy_wait: BusyWait::real(),

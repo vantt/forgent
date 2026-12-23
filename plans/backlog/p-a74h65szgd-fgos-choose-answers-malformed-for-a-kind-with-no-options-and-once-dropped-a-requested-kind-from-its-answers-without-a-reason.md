@@ -23,3 +23,5 @@ A kind without options answers a distinct reason (for example `options-missing`)
 # Notes
 
 Found while moving the options of the row kinds into the kind builder (plan for p-zsfhrpi7y4). For (2), first try to reproduce with the two kinds in both orders. Spec: docs/platform/choice/spec.md.
+
+2026-12-23: the lead of plan 261222-1138 reports points 1 and 2 fixed on main (landed as f550e5d586); only point 3 is left.

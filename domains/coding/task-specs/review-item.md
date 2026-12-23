@@ -3,8 +3,8 @@
 domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-validating
 
 ## Input
-- A diff and its own `verify` result, for an item at `awaiting-approval`
-  (verified, its branch not yet landed).
+- A diff and its own `verify` result: of an item at `awaiting-approval` (verified, its branch not yet landed), or
+  of an existing branch named to `coding/review`.
 
 ## Output
 - `result-1.json` containing:

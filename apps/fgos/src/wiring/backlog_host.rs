@@ -7,7 +7,10 @@ use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::OnceLock;
 
+use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use fgos_identity::shared::EntryLog;
+use fgos_questions::store::{Fold, LoggedEvent, Question, State};
+use fgos_questions::usecase::{shown_label, shown_options};
 use fgos_supervision::pending::PendingFileStore;
 use fgos_work_item::model::event::Event;
 use fgos_work_item::model::view::View;
@@ -312,28 +315,212 @@ pub fn plan_check(
 /// How many error messages a `plan-contract-failed` refusal names before it counts the rest.
 const NAMED_ERRORS: usize = 5;
 
-/// `set plan:<dir> --status ready` asks the coding pack to judge the main checkout's plan as `ready` (the record holds
-/// the status, so its file may still say `draft`), before the write lock opens: a plan that fails, or a pack that
-/// cannot answer, is refused `plan-contract-failed` and nothing is written. Any other call, a phase address
-/// (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
-fn check_ready(root: &Path, call: &DoorCall) -> Result<Option<PlanCheck>, AddRefusal> {
+/// The stage of the question that asks the owner to approve an end state, and the one option label that approves.
+pub(super) const APPROVAL_STAGE: &str = "approve-end-state";
+const APPROVE: &str = "Approve";
+
+/// Whether `status` on `address` is an end state only the owner's approval opens for a planner or a shaper: a plan
+/// going `ready`, a discussion going `settled`. A phase address is not one.
+pub fn needs_approval(address: &str, status: &str) -> bool {
+    !address.contains('#')
+        && ((address.starts_with("plan:") && status == "ready")
+            || (address.starts_with("discussion:") && status == "settled"))
+}
+
+/// Whether two addresses name one artifact: the same text, or two forms (`ds-<id>`, `ds-<id>-<topic>`) of one
+/// discussion.
+pub fn same_artifact(a: &str, b: &str) -> bool {
+    let id = |address: &str| {
+        address
+            .strip_prefix("discussion:")
+            .and_then(fgos_supervision::portfolio::discussion_id)
+    };
+    a == b || id(a).is_some_and(|found| id(b) == Some(found))
+}
+
+/// Whether this caller must hold the owner's approval: a planner or a shaper, and a call a head made whose persona
+/// did not resolve (the host runs a head's call with `FGOS_HEAD_ROLE` set), which could be either.
+fn needs_owner(caller: &AddCaller) -> bool {
+    matches!(caller.persona.as_str(), "planner" | "shaper")
+        || (caller.persona == "agent"
+            && std::env::var_os("FGOS_HEAD_ROLE").is_some_and(|role| !role.is_empty()))
+}
+
+/// When `address` last left an end state (a reopening), in epoch milliseconds: an approval asked before it is spent.
+/// The folded view keeps no history, so the record's events are replayed one by one.
+fn left_end_state_at(events: Vec<(u64, Event)>, address: &str) -> Option<i64> {
+    let ended = |status: &str| {
+        if address.starts_with("plan:") {
+            matches!(status, "ready" | "running" | "done" | "withdrawn")
+        } else {
+            status == "settled"
+        }
+    };
+    let mut view = View::default();
+    let mut left = None;
+    for (sequence, event) in events {
+        let target = event.target();
+        if !same_artifact(target, address) {
+            view.apply_converging(sequence, &event);
+            continue;
+        }
+        let status = |view: &View| view.artifacts.get(target).and_then(|a| a.status.clone());
+        let was = status(&view);
+        view.apply_converging(sequence, &event);
+        if was.is_some_and(|s| ended(&s)) && status(&view).is_some_and(|s| !ended(&s)) {
+            left = parse_rfc3339_millis(&event.envelope().at);
+        }
+    }
+    left
+}
+
+/// The topic of the discussion `address` names, and every name (directory, short id, topic) a question may refer to
+/// it by. A topic two directories share names neither.
+fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
+    let name = address.strip_prefix("discussion:").unwrap_or(address);
+    let dirs: Vec<String> = std::fs::read_dir(main.join("plans/discussions"))
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| Some(entry.ok()?.file_name().to_string_lossy().into_owned()))
+        .collect();
+    let topic_of = |dir: &str| {
+        fgos_supervision::portfolio::discussion_id(dir)
+            .and_then(|id| dir.strip_prefix(&id)?.strip_prefix('-').map(str::to_owned))
+            .unwrap_or_else(|| dir.to_owned())
+    };
+    let Some(dir) = dirs
+        .iter()
+        .find(|dir| same_artifact(&format!("discussion:{dir}"), address))
+    else {
+        return (topic_of(name), vec![name.to_owned()]);
+    };
+    let topic = topic_of(dir);
+    let mut names = vec![name.to_owned(), dir.clone()];
+    names.extend(fgos_supervision::portfolio::discussion_id(dir));
+    if dirs.iter().filter(|d| topic_of(d) == topic).count() == 1 {
+        names.push(topic.clone());
+    }
+    (topic, names)
+}
+
+/// The owner questions of the clone `main`, folded from their stream.
+pub(super) fn owner_questions(main: &Path) -> Result<Fold, String> {
+    let read = |e: fgos_identity::Refusal| format!("{}: {}", e.reason, e.detail);
+    let log = StoreLogDoor
+        .open_stream(main, "questions-reader", fgos_questions::record::STREAM)
+        .map_err(read)?
+        .ok_or("not in a repository")?;
+    let (events, _) = log.read().map_err(read)?;
+    let events: Vec<LoggedEvent> = events
+        .into_iter()
+        .map(|event| LoggedEvent {
+            event_type: event.event_type,
+            payload: event.payload,
+        })
+        .collect();
+    Ok(fgos_questions::store::fold(&events))
+}
+
+/// The owner chose `Approve` on `question`, in person: not through an agent's or a shaper's record of the owner's
+/// word, and not by free text or a default.
+fn approves(question: &Question) -> bool {
+    let Some(answer) = &question.answer else {
+        return false;
+    };
+    answer.by == "owner"
+        && !matches!(answer.via.as_deref(), Some("agent" | "shaper"))
+        && shown_options(&question.asked.parts.options)
+            .iter()
+            .find(|shown| answer.option.as_deref() == Some(shown.option.label.as_str()))
+            .is_some_and(|shown| {
+                shown_label(shown)
+                    .split_once(". ")
+                    .is_some_and(|(_, words)| words == APPROVE)
+            })
+}
+
+/// Passes when the newest approval question about `address` that is not cancelled was asked after the artifact last
+/// left an end state and the owner approved it; else says what to ask.
+fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String> {
+    let (reference, names) = match address.strip_prefix("plan:") {
+        Some(dir) => (address.to_owned(), vec![dir.to_owned()]),
+        None => {
+            let (topic, names) = discussion_names(main, address);
+            (format!("discussion:{topic}#Q<n>"), names)
+        }
+    };
+    let ask = format!(
+        "ask the owner with `fgos questions ask` at stage `{APPROVAL_STAGE}`, ref `{reference}`, with an option \
+         labelled `{APPROVE}`, and set the status after the owner chooses it"
+    );
+    let fold = owner_questions(main)
+        .map_err(|why| format!("{address}: the question store cannot be read ({why}); {ask}"))?;
+    let (kind, _) = address.split_once(':').unwrap_or_default();
+    let newest = fold
+        .questions()
+        .filter(|q| q.asked.stage == APPROVAL_STAGE && q.state != State::Cancelled)
+        .filter(|q| {
+            let about = q.asked.origin.value.split('#').next().unwrap_or_default();
+            about
+                .split_once(':')
+                .is_some_and(|(k, name)| k == kind && names.iter().any(|n| n == name))
+        })
+        .max_by_key(|q| parse_rfc3339_millis(&q.asked.asked_at));
+    let unapproved = |why: &str| Err(format!("{address}: {why}; {ask}"));
+    let Some(question) = newest else {
+        return unapproved("no approval question asks about it");
+    };
+    let id = &question.asked.id;
+    if !approves(question) {
+        return unapproved(&format!(
+            "the newest approval question, {id}, is not answered `{APPROVE}` by the owner"
+        ));
+    }
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{address}: {}", refusal_text(&why)))?;
+    let asked = parse_rfc3339_millis(&question.asked.asked_at);
+    if left_end_state_at(events, address).is_some_and(|left| asked.is_none_or(|at| at <= left)) {
+        return unapproved(&format!(
+            "{id} approved an earlier state, and the artifact was reopened since"
+        ));
+    }
+    Ok(())
+}
+
+/// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
+/// the owner's approval (`end-state-not-approved`, for a planner or a shaper). Then, for `set plan:<dir> --status
+/// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
+/// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
+/// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
+fn check_ready(
+    root: &Path,
+    call: &DoorCall,
+    caller: &AddCaller,
+) -> Result<Option<PlanCheck>, AddRefusal> {
     let first = call
         .positional
         .first()
         .map(String::as_str)
         .unwrap_or_default();
-    let dir = match first.strip_prefix("plan:") {
-        Some(dir) if call.sub == "set" && call.status.as_deref() == Some("ready") => dir,
-        _ => return Ok(None),
-    };
-    if dir.contains('#') {
+    let status = call.status.as_deref().unwrap_or_default();
+    if call.sub != "set" || !needs_approval(first, status) {
         return Ok(None);
     }
+    let main = main_root(root);
+    if needs_owner(caller) {
+        check_approval(&main, first, &caller.writer).map_err(|detail| AddRefusal {
+            code: "end-state-not-approved".to_owned(),
+            detail,
+        })?;
+    }
+    let Some(dir) = first.strip_prefix("plan:") else {
+        return Ok(None);
+    };
     let refused = |detail: String| AddRefusal {
         code: "plan-contract-failed".to_owned(),
         detail,
     };
-    let main = main_root(root);
     let plan = main.join("plans").join(dir);
     let file = format!("plans/{dir}/plan.md");
     match plan_check(
@@ -375,10 +562,14 @@ pub fn record_row(
                 priority: row.priority.clone(),
                 area: row.area.clone(),
                 domain: DEFAULT_DOMAIN.to_owned(),
-                work_type: ADD_WORK_TYPE.to_owned(),
+                work_type: row
+                    .work_type
+                    .clone()
+                    .unwrap_or_else(|| ADD_WORK_TYPE.to_owned()),
                 path: row.path.clone(),
                 prose: row.prose.clone(),
                 discovered_from: row.discovered_from.clone(),
+                value: row.value.clone(),
             },
             &WriteOpts::default(),
         )
@@ -851,7 +1042,7 @@ fn serve_call(
         .map(String::as_str)
         .unwrap_or_default();
     let write = !matches!(call.sub.as_str(), "show" | "query");
-    let checked = check_ready(root, call)?;
+    let checked = check_ready(root, call, caller)?;
     let mut answer = with_door(
         root,
         payload_root,

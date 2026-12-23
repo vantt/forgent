@@ -76,7 +76,8 @@ export interface StoreQuestionRow {
   ref: string
   askedAt: string
   age: string
-  asker: { handle: string; roles: string[] }
+  // `machine` is the Identity machine id, `machineHandle` its short name. An older gateway binary sends neither.
+  asker: { handle: string; roles: string[]; machine?: string; machineHandle?: string }
   recommended: string | null
   answerCommand?: string
 }
@@ -85,6 +86,9 @@ export interface WorkGateRow {
   ref: string
   question: string
   answerDoor: string
+  // The machine the gate is open on, the only one its `answerDoor` works on.
+  machine?: string
+  machineHandle?: string
 }
 
 export interface QuestionsWork {

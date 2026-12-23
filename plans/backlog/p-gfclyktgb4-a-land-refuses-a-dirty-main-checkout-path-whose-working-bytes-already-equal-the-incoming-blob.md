@@ -19,3 +19,5 @@ Before refusing an overlapping dirty path, the land door compares its working by
 # Notes
 
 Extends the existing overlap scan (no second checker, L10). Raised by coach event a700334acf774f07.
+
+2026-12-23: the fast plan 261223-0541-fast-p-gfclyktgb4 was withdrawn with nothing landed; this row needs the full path. Restoring the file makes `read-tree` refuse after main has moved when a smudge filter does not round-trip, which is worse than today's early refusal. Its lead advises updating the index only and leaving the working file alone, so the "restores that one path" wording in Done when has to be settled in the new plan. Report: plans/261223-0541-fast-p-gfclyktgb4/reports/lead-261223-0708-land-overlap-escalated.md. Kept worktree on fg-server2, with four uncommitted and unreviewed files, not to be removed: /home/vantt/projects/forgent-worktrees/261223-0541-fast-p-gfclyktgb4-plan.

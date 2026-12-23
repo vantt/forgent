@@ -1,0 +1,12 @@
+{
+  "request": "The mutation census on main matches the product files it records, so the release check no longer fails on it (row p-fbk5t3w4it).",
+  "slices": [
+    {
+      "id": "regenerate-census",
+      "objective": "Phase 1 of plans/261222-1406-fast-p-fbk5t3w4it (row p-fbk5t3w4it, criterion 1). packages/git/contracts/mutation-census.v1.json is stale: test/setup/git-mutation-census.test.mjs fails with 'mutation census was not built from this payload', naming core/skills/fgos-coach/SKILL.md and core/skills/fgos-supervisor/SKILL.md (landed without a regenerated census). Regenerate it with the generator only: node scripts/git-one-door-scan.mjs --root . --write-census. Never edit the census by hand and change no other file. Then run the verify command and report the list of census entries whose digest changed. If the generator reports a site or class that was not there before, stop and report it instead of accepting it. The existing test owns this behaviour; add no test. The first line of your summary is the commit subject: 'chore: regenerate mutation census'.",
+      "writes": ["packages/git/contracts/mutation-census.v1.json"],
+      "verify": "node --test test/setup/git-mutation-census.test.mjs",
+      "inputs": ["plans/261222-1406-fast-p-fbk5t3w4it/phase-01-fast-lane.md"]
+    }
+  ]
+}

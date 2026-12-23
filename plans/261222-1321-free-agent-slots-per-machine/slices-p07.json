@@ -1,0 +1,27 @@
+{
+  "request": "Deliver phase 7 of the free agent slots plan: every test run records the number of agents and the mean pressure while it ran (row p-ylxxt3ehx3).",
+  "slices": [
+    {
+      "id": "test-run-facts",
+      "objective": "Phase 7 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decisions D1, D6; Owner amendment 3): follow phase-07-test-run-facts.md steps 1 to 6 and write its tests. Exactly one more writable mount, for assignment seats only. Run upstream impact on every symbol before editing it.",
+      "writes": [
+        "domains/coding/rust/Cargo.toml",
+        "Cargo.lock",
+        "domains/coding/rust/src/test/run.rs",
+        "domains/coding/rust/tests/test_run.rs",
+        "changelog.d/261222-1321-test-runs-record-pressure.md",
+        "domains/coding/rust/src/cli.rs",
+        "packages/execution/engine/src/confinement/policy/resolver.rs",
+        "packages/execution/engine/tests/confinement_policy.rs",
+        "docs/platform/agent-confinement/spec.md",
+        "packages/execution/contracts/confinement-policy/resources.v1.json"
+      ],
+      "verify": "cargo test -p fgos-coding test_run && cargo test -p fgos-execution-engine confinement_policy",
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-07-test-run-facts.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

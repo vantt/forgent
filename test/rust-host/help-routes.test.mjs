@@ -9,9 +9,9 @@
 // checkout per file (real manifest, real host, real content payload), whose
 // `bin/fgos` finds its own manifest. One case also goes through the `fgos:dev`
 // door (scripts/run-rust-dev-host.mjs), which stages a release per call; there
-// only Cargo is substituted, by a stub that installs the already-built host
-// binary (FGOS_HOST_BIN, which `npm test` builds from this checkout) and the
-// real native addon the door also builds.
+// only Cargo is substituted, by a stub that links the real native addon and a
+// small `sh` script (`exec`ing FGOS_HOST_BIN) so the 60 s spawn never copies the
+// ~346 MB debug host binary (dev-host.test.mjs proves byte-exact host staging).
 import '../helpers/process-tmp-root.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,14 +38,18 @@ after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 const release = path.join(scratch, 'release');
 before(() => buildRustDistribution({ outDir: release, repoRoot: REPO_ROOT }));
 
+const shQuote = (value) => `'${value.replaceAll("'", "'\\''")}'`;
+
 function stubCargo() {
   const dir = path.join(scratch, 'cargo-stub');
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir);
+    const hostShim = path.join(dir, 'fgos-host');
+    fs.writeFileSync(hostShim, `#!/bin/sh\nexec ${shQuote(HOST_BIN)} "$@"\n`, { mode: 0o755 });
     fs.writeFileSync(path.join(dir, 'package.json'), '{"type":"module"}\n');
     fs.writeFileSync(
       path.join(dir, 'cargo'),
-      `#!${process.execPath}\nimport fs from 'node:fs';\nimport path from 'node:path';\nconst out = path.join(process.env.CARGO_TARGET_DIR, 'debug');\nfs.mkdirSync(out, { recursive: true });\nfs.copyFileSync(process.env.HELP_TEST_HOST_BIN, path.join(out, ${JSON.stringify(BINARY_NAME)}));\nfs.chmodSync(path.join(out, ${JSON.stringify(BINARY_NAME)}), 0o755);\nfs.copyFileSync(process.env.HELP_TEST_NATIVE_ADDON, path.join(out, ${JSON.stringify(nativeAddonLibraryName())}));\n`,
+      `#!${process.execPath}\nimport fs from 'node:fs';\nimport path from 'node:path';\nconst out = path.join(process.env.CARGO_TARGET_DIR, 'debug');\nfs.mkdirSync(out, { recursive: true });\nconst link = (source, destination) => { fs.rmSync(destination, { force: true }); fs.symlinkSync(source, destination); };\nlink(${JSON.stringify(hostShim)}, path.join(out, ${JSON.stringify(BINARY_NAME)}));\nlink(process.env.HELP_TEST_NATIVE_ADDON, path.join(out, ${JSON.stringify(nativeAddonLibraryName())}));\n`,
       { mode: 0o755 },
     );
   }
@@ -99,7 +103,6 @@ function devDoor(args, cwd) {
       INIT_CWD: cwd,
       PATH: `${stubCargo()}${path.delimiter}${process.env.PATH}`,
       CARGO_TARGET_DIR: path.join(scratch, 'cargo-out'),
-      HELP_TEST_HOST_BIN: HOST_BIN,
       HELP_TEST_NATIVE_ADDON: nativeAddon(),
     },
   });

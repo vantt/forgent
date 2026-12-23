@@ -171,6 +171,17 @@ impl Facts for TestFacts {
         (!valid).then_some("invalid-identifier")
     }
 
+    fn machine_names(&self) -> Vec<String> {
+        [
+            "fg-server-sqs7es",
+            "fg-server",
+            "fg-server2-jdp2bv",
+            "fg-server2",
+        ]
+        .map(str::to_owned)
+        .to_vec()
+    }
+
     fn checkout_head(&self, _root: &Path) -> Result<(String, String), String> {
         Ok((
             "work".into(),
@@ -198,6 +209,10 @@ impl Facts for OnBranch {
 
     fn role_problem(&self, role: &str) -> Option<&'static str> {
         FACTS.role_problem(role)
+    }
+
+    fn machine_names(&self) -> Vec<String> {
+        FACTS.machine_names()
     }
 
     fn checkout_head(&self, root: &Path) -> Result<(String, String), String> {

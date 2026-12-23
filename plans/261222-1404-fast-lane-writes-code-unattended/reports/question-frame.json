@@ -1,0 +1,32 @@
+{
+ "stage":"planning",
+ "ref":"plan:261222-1404-fast-lane-writes-code-unattended#phase-01",
+ "boundary":"grant",
+ "headline":"Duyệt khung chạy một lần cho plan sửa làn nhanh (3 phase song song, rồi gộp và land)?",
+ "blocks":"Cả plan 261222-1404-fast-lane-writes-code-unattended, row p-7qit2fi37z: phase 1, 2, 3 và bước gộp. Chưa có dòng code nào được viết.",
+ "parts":{
+  "what":"Anh đã chọn A cho luật mới của làn nhanh (việc nhỏ khỏi chờ duyệt khung). Plan làm ra luật đó lại là plan thường, nên vẫn cần anh duyệt khung chạy và cấp một grant. Đây là lần hỏi duy nhất cho cả plan: 3 phase viết code song song, mỗi phase một case (một lần chạy có giới hạn số lượt), và một case để gộp nhánh rồi kiểm tra.",
+  "cause":"Lệnh fgos workflow propose tính 8 lượt, 3 lượt ghi cho mỗi phase. Riêng phase 1, lệnh này hỏng đúng lỗi mà phase 2 sẽ sửa, nên em tính trên danh sách đã bỏ 2 file ở apps/fgos/src. Khung case gộp là em ước lượng, không phải máy tính. Em xin dư vì plan 261220-1505 từng hết khung 8 lượt giữa chừng. Lead không tự cấp grant được.",
+  "options":[
+   {"label":"A. Duyệt khung có phần dư và cấp grant","recommended":true,
+    "does":"Mỗi phase tối đa 12 lượt, 4 lượt ghi; case gộp tối đa 10 lượt, 6 lượt ghi. Anh chọn A, rồi chạy trong terminal của anh, tại thư mục gốc repo trên máy fg-server2: fgos gate grant --subject plans/261222-1404-fast-lane-writes-code-unattended/reports/validate-approve-subject.json",
+    "gain":"Plan chạy tới land mà không phải hỏi anh lại vì hết lượt.",
+    "harm":"Có thể tốn hơn mức máy tính: thêm tối đa 4 lượt mỗi phase.",
+    "cost":"Một câu trả lời và một lệnh. Trần cả plan: 46 lượt, 18 lượt ghi, trong 47 file đã khai."},
+   {"label":"B. Duyệt đúng khung máy tính và cấp grant",
+    "does":"Như A, kể cả lệnh grant, nhưng mỗi phase chỉ 8 lượt, 3 lượt ghi; case gộp vẫn 10 lượt, 6 lượt ghi.",
+    "gain":"Trần thấp hơn: 34 lượt, 15 lượt ghi.",
+    "harm":"Phase nào hết lượt thì em phải dừng và hỏi anh lần nữa.",
+    "cost":"Một câu trả lời và một lệnh; cùng 47 file."},
+   {"label":"C. Chưa chạy",
+    "does":"Plan nằm chờ, em không mở case nào.",
+    "gain":"Không tốn lượt chạy nào.",
+    "harm":"Việc nhỏ có viết code vẫn dừng chờ anh, và lead vẫn không mở được case cho phần lớn thay đổi trong apps/fgos.",
+    "cost":"Không tốn thêm."}],
+  "recommendation":"A: ba phase độc lập, cả plan đảo ngược được bằng một lệnh revert, và phần dư chỉ dùng khi thật sự cần.",
+  "default":"Không có câu trả lời thì cả plan nằm chờ; em không mở case và không ghi code.",
+  "scope":{
+   "allows":"Mở 3 case coding/deliver cho phase 1, 2, 3 và 1 case gộp, trong khung đã chọn, tối đa 12 lần khởi động ghế mỗi lượt, rigor tối thiểu high; ghi trong footprint của plan; land nhánh fast-lane-writes-code-unattended/plan khi đã kiểm tra xanh.",
+   "forbids":"Ghi ngoài footprint, vượt khung, bỏ review, tự trả lời khi bước land hỏi anh, hoặc áp dụng cho plan khác."}
+ }
+}

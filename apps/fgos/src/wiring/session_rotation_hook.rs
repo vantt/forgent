@@ -1450,7 +1450,34 @@ mod tests {
     #[test]
     fn a_session_opened_by_hand_gets_the_rules_scoped_to_hand_opened_sessions_as_its_one_additional_context(
     ) {
-        let fgos_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.fgos");
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let (fgos_dir, _) = fgos("hand-opened");
+        let root = fgos_dir.parent().unwrap();
+        for tracked in [
+            "core/instructions/dispatch-decide-door.md",
+            "core/agents/secretary.yaml",
+        ] {
+            let copy = root.join(tracked);
+            std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+            std::fs::copy(source.join(tracked), copy).unwrap();
+        }
+        let rules = fgos_agent_context_engine::store::read_corpus(
+            root,
+            &fgos_agent_context_engine::check::OwnerList(Default::default()),
+        )
+        .unwrap();
+        let effective = fgos_dir.join("instructions/effective");
+        std::fs::create_dir_all(&effective).unwrap();
+        std::fs::write(
+            effective.join("rules.json"),
+            fgos_agent_context_engine::set::EffectiveSet::from_composed(&rules).to_bytes(),
+        )
+        .unwrap();
+        std::fs::write(
+            fgos_dir.join("config.yaml"),
+            "startContext:\n  entryPersona: secretary\n",
+        )
+        .unwrap();
         let out: Value =
             serde_json::from_str(&start_output(&hand_opened_start(&fgos_dir).unwrap()).unwrap())
                 .unwrap();

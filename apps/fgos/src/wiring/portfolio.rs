@@ -1398,7 +1398,6 @@ pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
     "import",
     "claim",
     "checkpoint",
-    "classify",
 ];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
@@ -1484,6 +1483,8 @@ impl AddRefusal {
                 | "status-not-proposed"
                 | "priority-owner-only"
                 | "input-invalid"
+                | "value-fact-unknown"
+                | "value-fact-evidence-required"
                 | "key-missing"
                 | "priority-unknown"
                 | "priority-retired"
@@ -1663,6 +1664,10 @@ pub struct NewBacklogRow {
     pub prose: String,
     /// The item whose run reported this row (RUL45), recorded as its `discoveredFrom` link.
     pub discovered_from: Option<String>,
+    /// The value facts of the input's `value` block, recorded with the row.
+    pub value: Option<ValueFacts>,
+    /// The work type the input named; none leaves the recorder's own.
+    pub work_type: Option<String>,
 }
 
 /// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
@@ -1691,11 +1696,52 @@ struct RowText {
     notes: String,
     area: String,
     priority: String,
+    work_type: Option<String>,
+    value: Option<ValueFacts>,
+}
+
+/// The optional `value` block: `{mission?, tier?, effort?, risk?}`, each `{value, evidence}`, every fact of source
+/// `set`. Only the shape is checked here; the door checks the values and the evidence as `backlog set` does, so an
+/// absent one is read as empty.
+fn read_value_block(block: Option<&serde_json::Value>) -> Result<Option<ValueFacts>, AddRefusal> {
+    let invalid = |what: String| AddRefusal::new("input-invalid", what);
+    let block = match block {
+        None | Some(serde_json::Value::Null) => return Ok(None),
+        Some(serde_json::Value::Object(block)) => block,
+        Some(_) => return Err(invalid("`value` is not an object".to_owned())),
+    };
+    let mut facts = ValueFacts::default();
+    for (name, fact) in block {
+        let slot = match name.as_str() {
+            "mission" => &mut facts.mission,
+            "tier" => &mut facts.tier,
+            "effort" => &mut facts.effort,
+            "risk" => &mut facts.risk,
+            _ => return Err(invalid(format!("`value` has no fact `{name}`"))),
+        };
+        let serde_json::Value::Object(fact) = fact else {
+            return Err(invalid(format!("`value.{name}` is not an object")));
+        };
+        if let Some(key) = fact.keys().find(|k| *k != "value" && *k != "evidence") {
+            return Err(invalid(format!("`value.{name}` has no field `{key}`")));
+        }
+        let text = |key: &str| match fact.get(key) {
+            None | Some(serde_json::Value::Null) => Ok(String::new()),
+            Some(serde_json::Value::String(s)) => Ok(s.trim().to_owned()),
+            Some(_) => Err(invalid(format!("`value.{name}.{key}` is not a string"))),
+        };
+        *slot = Some(ValueFact {
+            value: text("value")?,
+            evidence: text("evidence")?,
+            source: "set".to_owned(),
+        });
+    }
+    Ok(Some(facts).filter(|f| !f.is_empty()))
 }
 
 /// Reads and checks the input: one JSON object whose `title` (one line, 1-200 characters), `why`, `doneWhen` and
 /// `notes` (1 byte to 8 KiB after trimming) are strings, whose `status` is absent or `proposed`, and whose rendered
-/// row is at most 24 KiB. `id`, `created` and `createdBy` are dropped unread.
+/// row is at most 24 KiB; `workType` is absent or a string the door checks; `value` is absent or a value block. `id`, `created` and `createdBy` are dropped unread.
 fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
     let value: serde_json::Value = serde_json::from_slice(input)
         .map_err(|e| AddRefusal::new("input-invalid", format!("the input is not JSON ({e})")))?;
@@ -1765,6 +1811,8 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
         notes,
         area: text("area")?.unwrap_or_default(),
         priority: text("priority")?.unwrap_or_default(),
+        work_type: text("workType")?,
+        value: read_value_block(object.get("value"))?,
     };
     if row.area.is_empty() {
         return Err(PortfolioRefusal::KeyMissing("area".to_owned()).into());
@@ -2156,6 +2204,8 @@ fn add_row(
             path,
             prose: created.content.clone(),
             discovered_from: discovered_from.map(str::to_owned),
+            value: row.value,
+            work_type: row.work_type,
         },
         &caller,
     )?;
@@ -2303,12 +2353,6 @@ pub struct DoorCall {
     pub claim_base: Option<String>,
     pub release: bool,
     pub advance: bool,
-    /// `classify --backfill`: ask about every open row, not only the rows lacking a fact; `--limit`: at most this
-    /// many rows; `--dry-run`: list the rows and ask nothing.
-    pub backfill: bool,
-    pub limit: Option<u64>,
-    pub dry_run: bool,
-
     /// `claim --handoff --to <machine>`: give the held claim to another machine. `claim --take-over`: take the claim
     /// of a holder whose presence is stale or retired.
     pub handoff: bool,
@@ -2416,26 +2460,6 @@ pub fn project_backlog_request(
             stdin,
             door: Some(DoorCall {
                 sub,
-                ..DoorCall::default()
-            }),
-        });
-    }
-    // `classify` takes flags only: the pass reads the whole record.
-    if sub == "classify" {
-        if !positional.is_empty() {
-            return Err(refuse(
-                "bad-args: backlog classify takes no argument".to_owned(),
-            ));
-        }
-        return Ok(BacklogRequest {
-            root,
-            input: None,
-            stdin,
-            door: Some(DoorCall {
-                sub: sub.clone(),
-                backfill: switch("backfill")?,
-                limit: number("limit")?,
-                dry_run: switch("dry-run")?,
                 ..DoorCall::default()
             }),
         });

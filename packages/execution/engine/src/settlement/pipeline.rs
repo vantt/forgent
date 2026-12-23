@@ -905,6 +905,9 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         artifacts.agent_claim.clone().unwrap_or(Value::Null),
     );
     put("claimInvalid", json!(artifacts.claim_invalid));
+    if let Some(error) = &artifacts.claim_error {
+        put("claimError", json!(error));
+    }
     let mut result_evidence = json!({
         "gitBefore": input.git_before, "gitAfter": git_after, "gitBeforeSource": input.git_before_source,
         "changedFiles": changed.changed_files, "mutatedDirtyBeforeFiles": mutated_dirty_before,
