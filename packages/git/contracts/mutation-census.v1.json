@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "d205ea8a35cbc646a49ad85e4816baccd0ed9960dd9d42a82959c8b0afba2f5e",
+  "payloadDigest": "3c4bd6ee4bdee47a4ede77d733762e1819b228a4e784d350f83463c4b4f1a1f0",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -264,9 +264,9 @@
     "core/skills/fgos-secretary/SKILL.md": "f44e66672abeda7b64bb7e5945df05b1f6454f3107b737f5be8a282afd6bea60",
     "core/skills/fgos-shaping/SKILL.md": "bf910eb8b68f6d77396b5b5f59e92b50da3cc03c0c0b154f9f302f5305f3cb43",
     "core/skills/fgos-supervisor/SKILL.md": "59bdd6c7b5bab9828deb544880b6471a1dbcc12f519bc10819d11b3009503c12",
-    "core/skills/fgos-workflow/SKILL.md": "0aa010be024eacb45d9b7f23829408f423674d9afda6a3c96789a421d607cae9",
+    "core/skills/fgos-workflow/SKILL.md": "4e7c54dd8ca80be7cf0a4108f2bdd66289e5e594cf3fbfcbf56efee3a55e5f9f",
     "core/skills/fgos-workflow/references/definition-syntax.md": "09529b454cf21f1830ea0c9c7be5f2f3fd25a71c2cafc3d5a995e5fa65fd97a0",
-    "core/skills/fgos-workflow/references/quality-standard.md": "ac16dd1d65db31277c081e884718b274e241d54409fe31b7a2e13385763b8fac",
+    "core/skills/fgos-workflow/references/quality-standard.md": "194c34a3c0d4ba5f0ca84a792d2070351d8d46802575fce2a1c88e2215819d7e",
     "core/skills/handoff/SKILL.md": "343de2c43cdcb3f01106a91c5b26953655450bafe2822d2a90a6e33561694a6a",
     "core/skills/instruction-audit/SKILL.md": "345626a156e701f24d0d2361ff71148529fa3d7df03be29045327d9d11fef856",
     "core/skills/instruction-audit/references/lane-prompts.md": "7768d7562c9d45d2c40fb5602ed542c7711df2d31978351c1751f801ac6de112",

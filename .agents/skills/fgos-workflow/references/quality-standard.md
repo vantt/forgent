@@ -35,5 +35,7 @@ There is no ranking between files. Of two sentences in the same place, the later
 
 ## Check before you finish
 
-Load the file through the engine (`fgos workflow start` refuses a bad file; the test suite loads every shipped one). In
+Load the file without opening a case: a shipped definition with `node --test test/setup/packaged-definitions.test.mjs`,
+a project's own with `fgos doctor`, whose Workflow rows name the files the loader rejects (`fgos workflow start` would
+start a real run). In
 this repository a domain's `compiled.json` is rebuilt with `node scripts/build-domain-registry.mjs`.
