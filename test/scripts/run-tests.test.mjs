@@ -342,6 +342,19 @@ test('a chosen run builds the release artifacts only when it names a release-tre
   assert.equal(run(['via-helper.test.mjs']), 1, 'a test reaching it through helper modules is release-tree');
   assert.equal(run(['string-only.test.mjs']), 0, 'the word in a string or comment is not a read');
   assert.equal(run(['cycle.test.mjs']), 0, 'an import cycle terminates and reads nothing');
+
+  // Staging a release tree reads the artifacts too, even when the file never names their directory.
+  fs.writeFileSync(path.join(root, 'stages.test.mjs'), "import { buildRustDistribution } from './scripts/build-rust-distribution.mjs';\nbuildRustDistribution({ outDir: 'x' });\n");
+  assert.equal(run(['stages.test.mjs']), 1, 'a test that stages a release tree is release-tree');
+  const real = (name) => path.join(REPO_ROOT, 'test', 'rust-host', name);
+  for (const name of ['help-routes.test.mjs', 'release-targets.test.mjs']) {
+    assert.equal(run([real(name)]), 1, `${name} alone builds`);
+    assert.equal(run(['plain.test.mjs', real(name)]), 1, `${name} with a plain file builds once`);
+  }
+  assert.equal(run([real('dev-host.test.mjs')]), 0, 'importing only the payload file list stages nothing');
+  const order = [];
+  runChosenTests([real('help-routes.test.mjs')], { cwd: root, artifacts: () => order.push('build'), spawn: () => { order.push('spawn'); return { status: 0 }; } });
+  assert.deepEqual(order, ['build', 'spawn'], 'the artifacts are built before the files run');
 });
 
 test('a heavy chosen run waits on the full-suite lock and a light one does not', () => {
