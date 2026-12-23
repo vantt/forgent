@@ -62,3 +62,41 @@ evidence: three concurrent rounds with 12 of 12 and 9 of 9 passing (native 11 to
 `help-routes.test.mjs` 8 of 8 once the release binaries exist, affected tests 191 of 191. The cause of the earlier
 `help-routes` exit 1 in round 2 was not recorded, and the failure did not come back. Step 8 changes the tree, so the dev host file and the affected
 tests run again after it.
+
+## validate-plan of step 8 (`unit-run-1797979102827-696a7453`, case `wf-run-1797978568600-4d3d1632`)
+
+The producer answered READY; both reviewer rounds answered findings. All of them are about the validation report, none
+about step 8. The milestone is not used as acceptance: these dispositions and their independent recheck are.
+
+| Finding | Disposition | Reason or change |
+|---|---|---|
+| The report says the branch's stub already changes directory (round 1) | accepted | Round 2's report corrects it: the branch still runs `cat >/dev/null` alone, so step 8 is still needed. |
+| The claim's verdict field has the wrong shape (rounds 1 and 2) | accepted | A defect of the claim only. The claim is not used as evidence. |
+| The authority map row was not checked (round 2) | accepted | The lead ran `fgos coding authority locate` on both test files. The index was still building: it returned `packaging-distribution` for the native addon file and no owner for the dev host file. The recheck read the model and holds the row by judgment. |
+| The two host steps were not resolved with `fgos can-i` (round 2) | accepted | The lead ran both on the real worktree and branch: `release check --worktree` and `land` answer `allow`. |
+
+Independent recheck (read-only reviewer, 2026-12-23): all four dispositions hold and step 8 may be implemented. It noted a
+small race that predates step 8: `liveRuns` waits for `manifest.json`, not for the stub to start. Disposition: deferred; step
+8 neither causes nor fully closes it, and the three concurrent rounds did not show it.
+
+## Step 8 (`unit-run-1797980137341-58b0f9ba`, commit `7e41e867cb`)
+
+The unit settled `execution-failure` with `held-low-disk` (19 GiB free, floor 20 GiB) in round 2, after the commit. The
+dev host file passed 9 of 9 in the kept log (`producer/2/runs/01/worker-output/outbox/dev-host-test.log`, 129 s under heavy IO).
+The unit is not used as acceptance; the phase's Verify section still has to run on this tree.
+
+| Finding | Disposition | Reason or change |
+|---|---|---|
+| The commit body does not name the owner of the exit code and stderr behaviour (reviewer, red team, code review) | accepted | The runner keeps only the subject line. The land door ignored `--message` for the branch, so landing commit `20911ceeaa` does not carry it either. The `default` case still asserts the behaviour (criterion 2), and the commit that lands the closing report names it. |
+| No readable log of the passing run (reviewer, round 1) | accepted | Round 2 kept the full log; the lead read it. |
+| The concurrent case waits for `manifest.json`, not for the stub to start (code review, minor) | deferred | The base has the same gap; the first run must finish before it can matter. |
+
+The code review (read-only, 2026-12-23) found no blocking issue: criteria 1 and 2 are met, M1 and M3 are closed by reading, the
+stub was run alone and holds its directory. macOS stays untested.
+
+## Final verification (`unit-run-1797982178305-40dd920b`, commit `2f0067aca8`)
+
+| Finding | Disposition | Reason or change |
+|---|---|---|
+| The concurrent dev host case failed in round 2 of the first set on `7e41e867cb`: `readDevAddon` returned null | accepted | The launcher writes `manifest.json` before `native-addon.json` and the case waited for the first only; `base` has the same gap. The case now waits for both. A separate read-only review approved the fix, and the three rounds passed on it. |
+| Both files present does not prove that the second host has started, so a prune with no age floor could still remove its directory (review, not blocking) | deferred | Read from the code, never reproduced, and older than this plan. Named in the closing report. |
