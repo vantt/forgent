@@ -43,6 +43,15 @@ footprint:
   - docs/platform/architecture-map.md
   - changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md
   - plans/261223-0703-heads-ask-less-and-the-machine-tidies/**
+  - domains/coding/pack.yaml
+  - apps/fgos/src/pack_exec.rs
+  - packages/host-runtime/contracts/domain-pack.v1.json
+  - packages/host-runtime/rust/src/packs.rs
+  - packages/host-runtime/rust/tests/packs.rs
+  - apps/fgos/src/wiring/session_write_publish.rs
+  - packages/run-supervisor/rust/tests/head_request.rs
+  - core/skills/_shared/catchup-self-recovery.md
+  - core/skills/_shared/friction-capture.md
 source:
   - p-3attbwpqby
   - p-4hrd4znxmj
@@ -90,7 +99,7 @@ A network wall, macOS, Windows, replacing the sandbox. The open network is a kno
 |---|---|---|
 | `effect: read` or `write` on every verb of the command manifest | `CTR001` | a field of the existing manifest; survivor: `CTR001`; retired: none |
 | `closedReads` and the rule "a declared read runs for every head" | `session-host/head-permissions.v1` | extends the one table and its one `decide` |
-| the look at origin before `catch_up` takes the merge slot | `land` | extends the existing `catch_up`; its slot path stays |
+| `catch_up_if_behind`: a look at origin before the merge slot, for the keeper | `land` | falls through to the existing `catch_up`, which does not change |
 | keeper steps: catch-up, cases of done plans, stale addon | `supervision` | rows of the existing sweep-step list; each calls an existing door (`land`, `workflow`, `git`); at: apps/fgos/src/wiring/supervision/tidy.rs |
 | the record of what the cleanup left alone | `supervision` | keeper state beside its other ledgers, printed by `keeper run` |
 | two more hidden directories, if phase 5 allows it | `agent-confinement` | entries of the existing list `MACHINE_PRIVATE_ROOTS` |
@@ -101,13 +110,13 @@ No new component, door or config key.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md | 1 | parked |
-| 2 | [Catch-up takes no slot when nothing is new](phase-02-catch-up-looks-first.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md | 1 | parked |
-| 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 2 | parked |
-| 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md | 3 | parked |
-| 5 | [Hide the owner's git credentials, or record who uses them](phase-05-hide-git-credentials.md) | - | packages/execution/engine/src/confinement/policy/roots.rs, packages/execution/engine/tests/**, packages/execution/contracts/confinement-policy/**, packages/execution/contracts/confinement-cleanup/**, docs/platform/agent-confinement/spec.md | 1 | parked |
-| 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md | 1 | parked |
-| 7 | [Integrate and close](phase-07-integrate-and-close.md) | 1, 3, 4, 5, 6 | packages/git/contracts/mutation-census.v1.json, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, packages/agent-start-context/goldens/**, docs/platform/architecture-map.md, changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md | 4 | parked |
+| 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md, `domains/coding/pack.yaml`, `apps/fgos/src/pack_exec.rs`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `packages/run-supervisor/rust/tests/head_request.rs` | 1 | running |
+| 2 | [Catch-up takes no slot when nothing is new](phase-02-catch-up-looks-first.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md | 1 | running |
+| 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | ready |
+| 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md | 3 | ready |
+| 5 | [Hide the owner's git credentials, or record who uses them](phase-05-hide-git-credentials.md) | - | packages/execution/engine/src/confinement/policy/roots.rs, packages/execution/engine/tests/**, packages/execution/contracts/confinement-policy/**, packages/execution/contracts/confinement-cleanup/**, docs/platform/agent-confinement/spec.md | 1 | running |
+| 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, `core/skills/_shared/catchup-self-recovery.md`, `core/skills/_shared/friction-capture.md` | 1 | running |
+| 7 | [Integrate and close](phase-07-integrate-and-close.md) | 1, 3, 4, 5, 6 | packages/git/contracts/mutation-census.v1.json, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, packages/agent-start-context/goldens/**, docs/platform/architecture-map.md, changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md | 4 | ready |
 
 ## Unattended run
 
@@ -148,6 +157,9 @@ Read in code on 2026-12-23.
   not marked as a read. `fgos can-i` also says `ask` for reads that would simply run, which tells a head to ask.
 - The design therefore changes the decision, not the route. Adding a forwarded row per read would break large answers: the
   relay refused `questions list --all` as `reply-too-large` (667709 bytes over 262144).
+- `friction show` is not closed today: no persona has a row for it, so it runs in the caller's cage, where the private store
+  is readable. The coach's skill uses it. A coach row routes it to the host, which refuses it to every other head. The
+  store's file itself stays readable in a head's cage; the sandbox is a non-goal here, so that is reported, not changed.
 - The command manifest has `touchesState` per command, not per sub-verb, so it cannot tell `metrics query` from
   `metrics prune`. That is why `effect` is added.
 - Closed reads, the private stores: `session read` (another session's screen) and `friction show` (it returns the private
@@ -162,12 +174,14 @@ Read in code on 2026-12-23.
 - A case records no plan. Its link is the directory name of its worktree binding: `<plan dir>-plan` or `<plan dir>-pNN`. All
   16 open cases found on fg-server2, opened since 2026-12-19, have one.
 - `catch_up` in `packages/land/rust/src/land.rs` takes the merge slot before it knows whether there is anything to pull.
+  A head's write and `land --catch-up` rely on that wait behind a land in flight, so only the keeper looks first.
 - `node scripts/git-addon.mjs` always builds. The door that reuses a fresh stage (`ensureStagedOrBuiltGitAddon`) exists but
   has no command-line form.
 
 **Credentials**
 - Host git gets its GitHub login from `gh auth git-credential`; the host runs outside the cage, so hiding the directories
-  from heads does not touch it. No skill or instruction names `gh` or `ssh`, and origin answers a read with no login.
+  from heads does not touch it. Origin answers a read with no login. Texts loaded for heads and workers do name `gh` (the
+  AgentKit rules and `ak-*` skills), so phase 5 rules on each before anything is hidden.
 
 impact-analysis: full (`fgos dispatch decide --for impact-analysis --json` answers `in-process`, 2026-12-23).
 
@@ -175,7 +189,7 @@ impact-analysis: full (`fgos dispatch decide --for impact-analysis --json` answe
 
 - A verb wrongly marked `read` would open a write. A verb that can write under any flag is marked `write`, and phase 1's
   review checks the list verb by verb.
-- The keeper runs every minute. Catch-up never waits for the merge slot, and the addon build runs detached, at most one at a
+- The keeper runs every minute. The keeper's catch-up never waits for the merge slot (busy means the next run tries), and the addon build runs detached, at most one at a
   time and once per commit, never below the disk floor.
 - A closed case cannot be reopened. Only a case whose every binding names a `done` plan with no claim is closed.
 - Other active plans write `supervision.rs`, `head-permissions.v1.json`, `command-manifest.json` and `land.rs`
