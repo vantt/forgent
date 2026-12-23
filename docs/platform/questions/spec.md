@@ -85,8 +85,11 @@ measurement (Observe); session identity or roles (Identity).
   before it existed still folds. A decision question may also carry `deadline` (an RFC 3339 UTC instant later than now)
   or `boundary` (`grant`, `sandbox`, `protected-config`, `locked-law`), never both and neither under the discovery
   exception (`question-unclear` naming the field). A question with `boundary` never defaults at its deadline.
-- Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the
-  ref is a `discussion:` ref and `stage` is `shaping`, or when the question is `--migrated`. Never on a caller flag.
+- Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `shape`, or when the
+  question is `--migrated`. The old words are read as before: `exploring`, and `shaping` when the ref is a
+  `discussion:` ref. Never on a caller flag.
+- A new question records `shape` for a caller who writes `exploring`, or `shaping` on a `discussion:` ref. `shaping`
+  on any other ref is a decision question and keeps its word. A stored question keeps the word it was asked with.
 - **A requested command names its machine.** An option that asks the owner to run a command names a machine known
   here, by id, short name or this machine's alias; otherwise `ask` refuses `question-unclear` on `parts.options[<i>]`,
   and the rule lists the known names. An option asks for a command when its texts (`label`, `does`, `gain`, `harm`,
@@ -336,6 +339,8 @@ Settled facts recorded while writing the contracts:
 
 - The discovery exception is the union of what QP-19 and the phase 1 brief name (stages `discovery` and `exploring`;
   `shaping` on a `discussion:` ref; `migrated`), so each source still holds.
+- The stage `exploring` is renamed `shape` (2026-12-23, `docs/platform/work-state/spec.md`). The exception applies to
+  `discovery` and `shape`; the two old words are read, never written.
 - Exit categories reuse the existing table; `question-unknown` is `not-found`, `question-already-answered` and
   `question-not-open` are `conflict`, input faults are `validation`, identity and ownership faults are `precondition`.
 - Orchestration skeleton plan (`261122-0056-orchestration-skeleton`, integrated 2026-11-27), one door for asking any person (the owner confirmed one scheduling record per open step and handoff closing one record and opening the next, on `q-e2bpqz65c2`): questions gain the optional recipient `to`, the notifier port and verified external answers (section 5.1). Questions were not a scheduling-record source then; since 2026-11-30 the `questions` source exists only to wake the secretary on an unseen open owner question (below). A step that waits on a person answers `waitingOn: person` with the question id, and the keeper reads that question's state from this crate; answered means actionable. A new event type under `schemaVersion` 1 means an older release skips events carrying the new fields (section 5.1).

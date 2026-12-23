@@ -40,7 +40,10 @@ fn ready_waits_for_not_before_and_stops_at_the_ceiling() {
     let mut at = item("at", "todo");
     at.stage = Some("plan".into());
     at.ceiling = Some("plan".into());
-    let v = view(vec![later, today, over, at]);
+    let mut held = item("held", "todo");
+    held.stage = Some("plan".into());
+    held.ceiling = Some("exploring".into());
+    let v = view(vec![later, today, over, at, held]);
     assert_eq!(ready(&v, NOW), vec!["at", "today"]);
 }
 

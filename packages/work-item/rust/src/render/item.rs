@@ -172,7 +172,10 @@ pub fn item_fields(item: &Item) -> Fields {
     if let Some(active) = item.active {
         f.insert("active".into(), Field::Bool(active));
     }
-    opt(&mut f, "ceiling", &item.ceiling);
+    if let Some(ceiling) = &item.ceiling {
+        let ceiling = vocabulary().stage_name(ceiling);
+        f.insert("ceiling".into(), Field::Str(ceiling.to_string()));
+    }
     opt(&mut f, "parkReason", &item.park_reason);
     opt(&mut f, "notBefore", &item.not_before);
     opt(&mut f, "waitingOn", &item.waiting_on);
@@ -313,6 +316,9 @@ pub fn item_fields_of_text(text: &str) -> Result<Fields, ParseError> {
         if known && !default {
             fields.entry(entry.key).or_insert(entry.field);
         }
+    }
+    if let Some(Field::Str(ceiling)) = fields.get_mut("ceiling") {
+        *ceiling = vocabulary().stage_name(ceiling).to_string();
     }
     Ok(fields)
 }

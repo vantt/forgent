@@ -113,8 +113,18 @@ fn chars(text: &str) -> usize {
     text.chars().count()
 }
 
+/// The stage word a new question records: `shape`, for a caller who writes `exploring`, or `shaping` on a
+/// `discussion:` ref. `shaping` on any other ref is a decision question and keeps its word.
+fn recorded_stage<'a>(stage: &'a str, reference: &str) -> &'a str {
+    match stage {
+        "exploring" => "shape",
+        "shaping" if reference.starts_with("discussion:") => "shape",
+        other => other,
+    }
+}
+
 /// Whether a question falls under the discovery exception in `questions-input.v1.json` (discovery or
-/// exploring stages, `shaping` on a `discussion:` ref, or `migrated`). Such a question is not a decision
+/// shape stages, the old words `exploring` and `shaping` on a `discussion:` ref, or `migrated`). Such a question is not a decision
 /// question and never carries a deadline or defaults.
 pub(crate) fn is_exempt(stage: &str, reference: &str, migrated: bool) -> bool {
     let limits = limits();
@@ -511,7 +521,7 @@ pub fn check(facts: &dyn Facts, input: &Value) -> Result<AskInput, Refusal> {
     };
     Ok(AskInput {
         to,
-        stage: stage.to_owned(),
+        stage: recorded_stage(stage, reference).to_owned(),
         reference: reference.to_owned(),
         headline: headline.to_owned(),
         blocks: blocks.to_owned(),

@@ -57,6 +57,8 @@ pub struct ArtifactKind {
 #[serde(rename_all = "camelCase")]
 pub struct Vocabulary {
     pub root_stages: Vec<String>,
+    /// Old stage words that records and callers may still use, each with the root stage it names now.
+    pub renamed_stages: BTreeMap<String, String>,
     pub layer_a_statuses: BTreeMap<String, LayerA>,
     pub transitions: Vec<Transition>,
     pub artifacts: BTreeMap<String, ArtifactKind>,
@@ -69,8 +71,14 @@ pub fn vocabulary() -> &'static Vocabulary {
 }
 
 impl Vocabulary {
+    /// The current word for `stage`: an old word reads as the stage it was renamed to, any other is unchanged.
+    pub fn stage_name<'a>(&'a self, stage: &'a str) -> &'a str {
+        self.renamed_stages.get(stage).map_or(stage, String::as_str)
+    }
+
     /// Position of a root stage in the closed list, `None` for a name outside it.
     pub fn stage_index(&self, stage: &str) -> Option<usize> {
+        let stage = self.stage_name(stage);
         self.root_stages.iter().position(|s| s == stage)
     }
 
