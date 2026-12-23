@@ -11,8 +11,8 @@ activated.
   byte for byte the one the release check passed. The release check was not repeated on `2631c4a6d2`: the domain doctrine
   asks for take, regenerate, commit and land again on a conflict in a generated file. What ran instead: on the first merge
   the affected tests and `cargo check --workspace`, on the second the census test, with both reviewers passing each.
-- In both merge units one reviewer passed on completed suites but did not finish the whole git and event store suites
-  within its tool timeout.
+- On the first merge one of the two reviewers ran out of its tool timeout before the whole git and event store suites
+  finished; what had finished was green. On the second merge those suites were not run, on purpose.
 
 ## Criteria
 
