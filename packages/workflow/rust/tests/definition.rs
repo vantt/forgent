@@ -1111,12 +1111,12 @@ fn an_activity_that_names_an_operation_declares_a_proof_and_writes_only_under_a_
         (
             "implementer",
             json!({}),
-            "activities[0] (\"count\") names an operation and needs \"proof\": one of [review-verdict, gate-verdict, none]",
+            "activities[0] (\"count\") names an operation and needs \"proof\": one of [review-verdict, gate-verdict, plan-check, none]",
         ),
         (
             "implementer",
             json!({ "proof": "photo" }),
-            "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, none]",
+            "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, plan-check, none]",
         ),
         (
             "researcher",

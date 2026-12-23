@@ -1,5 +1,5 @@
-//! `fgos workflow status|records|propose|answer|close|prune|gate`: thin wiring over `fgos-workflow`. `status`, `records`
-//! and `propose` only read; `answer`, `close` and `prune` write a case through its `advance` hold; `gate` runs the
+//! `fgos workflow status|records|show|propose|answer|close|prune|gate`: thin wiring over `fgos-workflow`. `status`,
+//! `records`, `show` and `propose` only read; `answer`, `close` and `prune` write a case through its `advance` hold; `gate` runs the
 //! project's declared check under the worktree's custody and settles it through the case port. `start` and `resume`
 //! open and advance a case ([`super::workflow_start`]).
 //!
@@ -62,7 +62,7 @@ pub const OPERATION_ID: &str = "workflow.read";
 
 /// The sub-commands of `workflow`, all the host's.
 pub const SUBCOMMANDS: &[&str] = &[
-    "answer", "close", "compile", "gate", "propose", "prune", "records", "resume", "start",
+    "answer", "close", "compile", "gate", "propose", "prune", "records", "resume", "show", "start",
     "status",
 ];
 
@@ -91,6 +91,11 @@ pub enum WorkflowRead {
     },
     Records {
         root: PathBuf,
+    },
+    Show {
+        root: PathBuf,
+        workflow_id: String,
+        json: bool,
     },
     Propose(Box<ProposeAsk>),
     Compile(Box<CompileAsk>),
@@ -333,6 +338,19 @@ pub fn project_request(
             })))
         }
         Some("records") => Ok(WorkflowRead::Records { root }),
+        Some("show") => {
+            let id = match call.parsed().positional.get(1) {
+                Some(id) => Some(id.clone()),
+                None => call.value("id").map_err(validation)?,
+            };
+            Ok(WorkflowRead::Show {
+                workflow_id: id.filter(|id| !id.is_empty()).ok_or_else(|| {
+                    validation("workflow show requires a workflow id: fgos workflow show <id>")
+                })?,
+                json: call.switch("json").map_err(validation)?,
+                root,
+            })
+        }
         Some("resume") => {
             let case_id = case_id("fgos workflow resume <id>")?;
             Ok(WorkflowRead::Resume(Box::new(ResumeAsk {
@@ -485,6 +503,11 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
         WorkflowRead::Records { root } => records(root)?,
         WorkflowRead::Propose(ask) => return propose(ask),
         WorkflowRead::Compile(ask) => return compile(ask),
+        WorkflowRead::Show {
+            root,
+            workflow_id,
+            json,
+        } => return show(root, workflow_id, *json),
         WorkflowRead::Answer(ask) => answer_case(ask).map_err(refused_by)?,
         WorkflowRead::Close {
             root,
@@ -744,6 +767,7 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             manifest: &manifest,
             plan: ask.plan.as_deref(),
             guide: &guide,
+            steps: &entry.workflow["steps"],
             worktree: ask.worktree.as_deref(),
             branch: ask.branch.as_deref(),
             table: None,
@@ -753,6 +777,19 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let exit = i32::from(data["ok"] != Value::Bool(true));
     let text = (!ask.json).then(|| render_proposal_text(&data));
     Ok(VerbAnswer { data, exit, text })
+}
+
+/// `workflow show <id>`: the one definition in force for the project at `root`.
+fn show(root: &Path, id: &str, json: bool) -> Result<VerbAnswer, CategorisedRefusal> {
+    let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
+    let data = fgos_workflow::definition::show::show_workflow(id, Some(root), &payload)
+        .map_err(|e| validation(e.message))?;
+    let text = (!json).then(|| fgos_workflow::definition::show::render(&data));
+    Ok(VerbAnswer {
+        data,
+        exit: 0,
+        text,
+    })
 }
 
 // ---- compile ----------------------------------------------------------------------------------------------------

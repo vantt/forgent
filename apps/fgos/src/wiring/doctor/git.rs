@@ -754,15 +754,16 @@ fn unjudged(problem: String) -> Identity {
 }
 
 fn common_dir_identity_of(run: &Run) -> Identity {
+    let resolved = resolve::resolve_repo(run.root, &run.state_root, run.root, false);
+    if matches!(resolved, Err(resolve::ResolveError::NoRepository)) {
+        return Identity::Sound("info: not a Git repository".to_owned());
+    }
     // Only Linux keeps a record and compares these names: a macOS store records a volume UUID.
     if !cfg!(target_os = "linux") {
         return Identity::Sound("the repository identity is judged on Linux only".to_owned());
     }
-    let repo = match resolve::resolve_repo(run.root, &run.state_root, run.root, false) {
+    let repo = match resolved {
         Ok((_, repo)) => repo,
-        Err(resolve::ResolveError::NoRepository) => {
-            return Identity::Sound("info: not a Git repository".to_owned())
-        }
         Err(error) => return Identity::Unopened(resolve_message(&error)),
     };
     let common = repo.common_dir();

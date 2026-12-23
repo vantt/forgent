@@ -9,7 +9,7 @@
       "title": "Architecture Advisory Reopen",
       "description": "Revisit a final recommendation from parent evidence without rerunning blind seats.",
       "kind": "playbook",
-      "purpose": "Revisit a closed recommendation with new input, explain the change, and close with the owner.",
+      "purpose": "Revisit a closed recommendation with new input (the parent's settled reports arrive through --context-ref), explain the change, and close with the owner.",
       "must": [],
       "frameDefaults": {
         "dispatches": 2,
@@ -883,7 +883,7 @@
   "sources": {
     "architecture-advisory-reopen": {
       "path": "domains/council/workflows/architecture-advisory-reopen.yaml",
-      "sha256": "6ef1f167fe305aa3a9dcbf0131674b3ecf64a77b591d0ed4b4aabc4c99b053fa"
+      "sha256": "19680a230104ac77182ada52a8bb1751d37bfac2d9c7c4ea2820089dc8698933"
     },
     "architecture-advisory": {
       "path": "domains/council/workflows/architecture-advisory.yaml",

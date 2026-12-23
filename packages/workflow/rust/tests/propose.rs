@@ -211,6 +211,7 @@ fn every_recorded_classification_frame_validation_proposal_and_text_is_given_aga
                         manifest: &vector["manifest"],
                         plan: vector["plan"].as_str(),
                         guide: &vector["guide"],
+                        steps: &Value::Null,
                         worktree: vector["worktree"].as_str(),
                         branch: vector["branch"].as_str(),
                         table: table.as_ref(),
@@ -339,6 +340,7 @@ fn a_plan_that_breaks_its_contract_is_refused_naming_each_rule_and_a_kept_plans_
         manifest: &vector["manifest"],
         plan: vector["plan"].as_str(),
         guide: &vector["guide"],
+        steps: &Value::Null,
         worktree: vector["worktree"].as_str(),
         branch: vector["branch"].as_str(),
         table: table.as_ref(),
@@ -467,6 +469,7 @@ fn a_closed_case_is_continued_only_when_it_reached_what_the_guides_two_read_pass
         manifest: &vector["manifest"],
         plan: vector["plan"].as_str(),
         guide: &guide,
+        steps: &Value::Null,
         worktree: vector["worktree"].as_str(),
         branch: vector["branch"].as_str(),
         table: table.as_ref(),
@@ -1027,5 +1030,51 @@ fn continuing_a_closed_case_reads_only_closed_ledgers_and_finds_the_one_of_the_s
         find_inherit(root, &guide, "Ship the change", Some("beef")),
         None,
         "another base commit is not continued"
+    );
+}
+
+#[test]
+fn a_guide_whose_one_read_pass_is_a_plan_check_gets_that_command_and_no_validation() {
+    let vector = a_recorded_frame_proposal();
+    let mut guide = vector["guide"].clone();
+    let activities = guide["activities"].as_array_mut().unwrap();
+    activities.retain(|a| a["effects"] == "writes" || a["proof"] == "review-verdict");
+    activities.push(json!({
+        "id": "check-plan", "operation": "s/check-plan", "proof": "plan-check", "effects": "none",
+        "entry": ["request-received"], "produces": ["plan-validated"], "unit": { "pattern": "solo" }
+    }));
+    let steps = json!([{ "id": "s", "operations": [
+        { "id": "check-plan", "taskSpec": "check-plan", "role": "reviewer" }
+    ] }]);
+    let table = vector.get("table").map(SliceTable::from_json);
+    let ask = SliceProposal {
+        manifest: &vector["manifest"],
+        plan: vector["plan"].as_str(),
+        guide: &guide,
+        steps: &steps,
+        worktree: vector["worktree"].as_str(),
+        branch: vector["branch"].as_str(),
+        table: table.as_ref(),
+    };
+    let catalog = PatternCatalog {
+        runner_config: &vector["runnerConfig"],
+        shipped: &vector["shipped"],
+    };
+    let proposal = propose_from_slices(&ask, &catalog, &Recorded(&vector)).unwrap();
+    assert_eq!(proposal["ok"], true, "{}", proposal["refusals"]);
+    let commands = proposal["commands"].as_array().unwrap();
+    let named = |id: &str| commands.iter().find(|c| c["id"] == id);
+    assert!(named("validate").is_none(), "{commands:?}");
+    let argv: Vec<&str> = named("judge").unwrap()["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    let flag = |name: &str| argv[argv.iter().position(|a| *a == name).unwrap() + 1];
+    assert!(argv[1].contains("task-spec check-plan"), "{argv:?}");
+    assert_eq!(
+        (flag("--activity"), flag("--capability"), flag("--pattern")),
+        ("check-plan", "review", "solo")
     );
 }

@@ -6,8 +6,9 @@
 //! `471aa547aa`): a review cites a candidate diff and a verify result in `evidenceRefs` and carries a finding table its
 //! verdict agrees with (only an open P0 or P1 row makes it `findings`); a validation scores the six
 //! reality-gate dimensions, each PASS or FAIL with a concrete citation, and backs every medium+ risk the plan names
-//! with a cited feasibility row. A validation may carry them as structured claim keys (`realityGate`,
-//! `feasibilityMatrix`) or as lines of its report. Nothing here resolves a ref against a branch, and nothing here is
+//! with a cited feasibility row; a plan check answers "still needed" and "still true", each with a concrete
+//! citation. A validation or a plan check may carry them as structured claim keys (`realityGate`,
+//! `feasibilityMatrix`, `planCheck`) or as lines of its report. Nothing here resolves a ref against a branch, and nothing here is
 //! proof: it only refuses a claim that does not even say what it stands on. All text read is untrusted data.
 
 use serde_json::Value;
@@ -16,10 +17,12 @@ use serde_json::Value;
 pub const REVIEW_VERDICT: &str = "review-verdict";
 /// The result kind of a plan validation.
 pub const GATE_VERDICT: &str = "gate-verdict";
+/// The result kind of the short check that a ready plan still holds.
+pub const PLAN_CHECK: &str = "plan-check";
 /// The declared proof of an operation that owes no evidence shape.
 pub const NO_PROOF: &str = "none";
 /// What a Workflow activity's `proof` may say: a shape [`evidence_gaps`] checks, or none.
-pub const PROOF_KINDS: [&str; 3] = [REVIEW_VERDICT, GATE_VERDICT, NO_PROOF];
+pub const PROOF_KINDS: [&str; 4] = [REVIEW_VERDICT, GATE_VERDICT, PLAN_CHECK, NO_PROOF];
 
 /// The six reality-gate dimensions, each as the words that name it.
 const GATE_DIMENSIONS: [(&str, &[&str]); 6] = [
@@ -30,6 +33,8 @@ const GATE_DIMENSIONS: [(&str, &[&str]); 6] = [
     ("proof surface", &["proof surface"]),
     ("impact-analysis posture", &["impact"]),
 ];
+/// The two answers of a plan check.
+const PLAN_CHECK_ANSWERS: [&str; 2] = ["still needed", "still true"];
 const PLACEHOLDERS: [&str; 14] = [
     "none",
     "n/a",
@@ -82,6 +87,7 @@ pub fn evidence_gaps(result_kind: &str, input: &EvidenceInput<'_>) -> Vec<String
     match result_kind {
         REVIEW_VERDICT => review_gaps(input.claim),
         GATE_VERDICT => validation_gaps(input),
+        PLAN_CHECK => plan_check_gaps(input),
         _ => Vec::new(),
     }
 }
@@ -251,6 +257,29 @@ fn validation_gaps(input: &EvidenceInput<'_>) -> Vec<String> {
         }
     }
     gaps
+}
+
+/// Which of the two plan-check answers the claim or report does not give with a concrete citation.
+fn plan_check_gaps(input: &EvidenceInput<'_>) -> Vec<String> {
+    let report = input.report.unwrap_or_default();
+    let answers = input.claim.and_then(|c| c.get("planCheck"));
+    PLAN_CHECK_ANSWERS
+        .iter()
+        .filter(|answer| {
+            let structured = answers.is_some_and(|a| {
+                named_entries(a).iter().any(|(name, text)| {
+                    names_any(name, &[answer]) && is_citation(text, input.exists)
+                })
+            });
+            let in_report = report
+                .lines()
+                .any(|line| names_any(line, &[answer]) && is_citation(line, input.exists));
+            !structured && !in_report
+        })
+        .map(|answer| {
+            format!("the plan check does not answer \"{answer}\" with a concrete citation")
+        })
+        .collect()
 }
 
 /// The entries of a gate or matrix as `(name, text)`: an object's keys with their values, or an array's rows with

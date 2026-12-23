@@ -574,6 +574,37 @@ fn compile_puts_an_edit_in_force_and_refuses_a_loosening_that_names_no_approved_
     assert!(said.contains("q-none"), "{said}");
 }
 
+#[test]
+fn show_answers_the_one_workflow_in_force_warns_on_an_uncompiled_edit_and_names_the_known_ids() {
+    let p = Project::new("wf_show");
+    p.workflow(
+        "kept",
+        serde_json::json!({ "id": "kept", "title": "In force", "steps": [{ "id": "s" }] }),
+    );
+    let said = p.fgos(&["workflow", "show", "kept"]).stdout;
+    assert!(
+        said.starts_with("kept — In force\nproject definition: "),
+        "{said}"
+    );
+    assert!(!said.contains("WARNING"), "{said}");
+    fs::write(
+        p.root.join("core/workflows/kept.json"),
+        r#"{ "id": "kept", "title": "Edited", "steps": [{ "id": "s" }] }"#,
+    )
+    .unwrap();
+    let said = p.fgos(&["workflow", "show", "kept"]).stdout;
+    assert!(said.starts_with("kept — In force\n"), "{said}");
+    assert!(
+        said.contains("WARNING: core/workflows/kept.json was edited and not compiled"),
+        "{said}"
+    );
+    let said = p.fgos(&["workflow", "show", "nope"]).refused(4).to_owned();
+    assert!(
+        said.contains("Known workflows: [") && said.contains("kept"),
+        "{said}"
+    );
+}
+
 /// Puts the workflow files a test wrote under `root` in force.
 fn compile(root: &Path) {
     fgos_workflow::definition::compile::compile_fixture(root).expect("the fixture compiles");

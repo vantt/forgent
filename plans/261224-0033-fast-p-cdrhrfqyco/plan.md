@@ -10,6 +10,8 @@ source:
   - p-cdrhrfqyco
 footprint:
   - plans/261224-0033-fast-p-cdrhrfqyco/**
+  - scripts/run-tests.mjs
+  - test/scripts/run-tests.test.mjs
 created: 2026-12-24
 ---
 
@@ -39,7 +41,7 @@ On 2026-12-23 the closing gate of plan 261223-1159 (ticket c-23339-1798005960278
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-cdrhrfqyco](phase-01-fast-lane.md) | - | `plans/261224-0033-fast-p-cdrhrfqyco/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-cdrhrfqyco](phase-01-fast-lane.md) | - | `plans/261224-0033-fast-p-cdrhrfqyco/**`, `scripts/run-tests.mjs`, `test/scripts/run-tests.test.mjs` | 1 | ready |
 
 ## Unattended run
 
