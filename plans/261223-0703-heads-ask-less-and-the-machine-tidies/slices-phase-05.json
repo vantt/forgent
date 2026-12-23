@@ -1,0 +1,23 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 5.",
+  "slices": [
+    {
+      "id": "hide-git-credentials",
+      "objective": "Phase 5: follow phase-05-hide-git-credentials.md steps 1 to 5. Acceptance criterion 6 of plan.md (debt-ok): if anything confined uses either directory, change no code and record the use. Print no file name or content from the owner's real directories. Run upstream impact on every symbol before editing it. Do not land.",
+      "writes": [
+        "packages/execution/engine/src/confinement/policy/roots.rs",
+        "packages/execution/engine/tests/confinement_policy.rs",
+        "packages/execution/engine/tests/confinement_cleanup.rs",
+        "packages/execution/contracts/confinement-policy",
+        "packages/execution/contracts/confinement-cleanup",
+        "docs/platform/agent-confinement/spec.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/reports"
+      ],
+      "verify": "cargo test -p fgos-execution-engine --test all confinement && cargo test -p fgos-execution-engine --test confinement_cleanup",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-05-hide-git-credentials.md"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # Phase 2: Catch-up takes no slot when nothing is new
 
+Parked: the run frame and the validateApprove grant need the owner's answer to q-xa6uyitb4b. Lifts: q-xa6uyitb4b.
+
 Capability: code:implement
 
 ## Inputs

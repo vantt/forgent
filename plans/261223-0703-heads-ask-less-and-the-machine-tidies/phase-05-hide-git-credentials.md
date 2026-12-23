@@ -1,5 +1,7 @@
 # Phase 5: Hide the owner's git credentials, or record who uses them
 
+Parked: the run frame and the validateApprove grant need the owner's answer to q-xa6uyitb4b. Lifts: q-xa6uyitb4b.
+
 Capability: code:implement
 
 ## Inputs
