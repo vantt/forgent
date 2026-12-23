@@ -160,7 +160,8 @@ pub(crate) fn parse_workflow_text(text: &str, path: &Path) -> Result<Value, Stri
     }
 }
 
-fn relative(root: &Path, path: &Path) -> String {
+/// `path` below `root`, written with `/` on every host.
+pub(super) fn relative(root: &Path, path: &Path) -> String {
     path.strip_prefix(root)
         .unwrap_or(path)
         .components()
