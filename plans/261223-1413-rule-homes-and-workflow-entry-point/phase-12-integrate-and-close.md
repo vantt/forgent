@@ -35,4 +35,4 @@ The verify of step 1, then `fgos release check --worktree <path>`: green, `noNew
 
 ## Rollback
 
-`git revert` of the last land. The first land stays.
+`git revert` of the last land. The two earlier lands stay.

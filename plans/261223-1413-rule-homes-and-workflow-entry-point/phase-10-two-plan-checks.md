@@ -7,17 +7,9 @@ Capability: code:implement
 - Discussion §6 "Hai lần kiểm plan" (D12) and §3 row 18.
 - What plan `261222-1805` landed: the `Reality check` section, its rule in `domains/coding/rust/src/plan/rules.rs`, and the
   plan path in the planning and validating skills.
-- `plan.yaml`, `deliver.yaml`; `activity_roles_of` and the command builder in `packages/workflow/rust/src/propose/mod.rs`;
-  `packages/execution/rust/src/run_result/evidence.rs`; the key `proof` of phase 13; `evidence_gaps_of` and `pinned_plan` in
-  `packages/workflow/rust/src/admission/port.rs`; `settle` in `projection.rs`.
+- `plan.yaml`, `deliver.yaml`; the proof kind `plan-check` and the `propose` of phase 14, which the active release already has.
 
-What the code does today, and what follows from it:
-
-- After phase 13 the receipt shape and the pin that makes a verdict stale when `plan.md` changes hang on the activity's `proof`.
-- A milestone that is not a delivery milestone is reached on `pass` **and on `findings`**, and any claim with status `done`
-  becomes one of the two. Only a claim with status `blocked` leaves it unreached.
-- `propose` writes the objective "Judge whether the request is clear" and the capability `advise` for a solo read-only first
-  activity, and refuses a guide with no reviewed one (`guide-activity-missing`).
+A milestone is reached on any `done` claim, with findings or without; only a `blocked` claim leaves it unreached.
 
 ## Files it may write
 
@@ -35,29 +27,22 @@ updates the spec paragraph on `propose`.
    again. The claim is `done` when the plan
    holds, and **`blocked`**, naming what no longer holds, when it goes back to `plan`; never `done` with findings. A `lane: fast` plan was reviewed by nobody, so here it
    gets the criteria of `validate-plan` once.
-   It declares `effects: none` and a proof kind of its own, `plan-check`, added to the kinds of `evidence.rs`. This is new code because it
-   is a new check. Its evidence shape is two answers, "still needed" and "still true", each with a
-   concrete citation; the citation helper is the one the reality gate uses. Not `gate-verdict`: that kind demands all six gate
-   scores and a row per risk, which is the full review again. In `admission/port.rs` the pin on `plan.md` covers both kinds.
+   It declares `effects: none` and `proof: plan-check` (phase 14).
 3. `deliver.yaml`: the first activity is `check-plan`, role reviewer, pattern solo, from `request-received`, and it produces
    `plan-validated`. Remove `judge-ambiguity`, `validate-plan` and the milestone `decisions-locked`; repair every `entry` that
-   named it. Prove with a settle test that a `blocked` check leaves
-   `plan-validated` unreached and implementation refused, that a `done` check reaches it, that a claim without the two cited answers
-   is refused, and that a later edit of `plan.md` makes it stale.
-4. `propose`: launch the read-only activities the guide has. A guide with no reviewed read-only activity is valid. The
-   objective and the capability of a launched activity come from its operation (task-spec and role), not from fixed text. The
-   inherit test uses the milestones those activities produce (phase 2). Test it with a sample guide in `tests/propose.rs`.
-5. `fgos-coding-delivering`: on a `blocked` check set the plan back to `draft` through the door and raise
+   named it. The behaviour is proved in
+   phase 14 on a sample guide; here the shipped file loads and `propose` builds its commands. No Rust file of the engine changes.
+4. `fgos-coding-delivering`: on a `blocked` check set the plan back to `draft` through the door and raise
    `coordination-help`; a fast plan is `withdrawn` as its escalation says. Update the text of `fast_lane.rs`, and
    `judge-ambiguity.md` where it speaks of a plan as its subject.
-6. Correct every live text that still teaches the two old checks or the milestone `decisions-locked` of `deliver`: the "Execution"
+5. Correct every live text that still teaches the two old checks or the milestone `decisions-locked` of `deliver`: the "Execution"
    rule of `plan-contract.md`, `propose.md` and `case-and-doors.md` of `fgos-cook`, and the inherit paragraph that phase 6 moved to
    `fgos-workflow`. `git grep -nE 'judge-ambiguity|decisions-locked|judge and validate' -- core/skills domains/coding` then finds
    only what `plan.yaml`, `discover` and `shape` still use.
 
 ## Verify
 
-`cargo test -p fgos-workflow -p fgos-supervision -p fgos-execution`, `cargo test -p fgos-coding --test all plan_check`, then
+`cargo test -p fgos-workflow -p fgos-supervision`, `cargo test -p fgos-coding --test all plan_check`, then
 `fgos coding test run --base <branch point>`. Green except rendered copies and `compiled.json`.
 
 ## Rollback

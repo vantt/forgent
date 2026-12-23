@@ -22,7 +22,7 @@ The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuil
 2. In one function, give a decision's row for a work type: the variant when the decision has one for it, else the row itself.
    `route_points` and the gate lookup in `runtime.rs` use it, so admission follows. It is a lookup by key; no product code
    names a work type. Test with a sample workflow and an invented work type.
-3. `shape.yaml`: milestone `cause-proven`, activity `investigate-cause` (the existing task-spec), and on the first decision a
+3. `shape.yaml`: milestone `cause-proven`, activity `investigate-cause` (the existing task-spec, `effects: none`, `proof: none`), and on the first decision a
    variant `bug` that points to it. Only a report whose verdict is `rooted` counts as having reached it, whether it comes
    with the discussion or from the activity; `refuted` and `inconclusive` do not, and that claim is `blocked`, because a
    `done` claim with findings also reaches such a milestone (`settle` in `projection.rs`). The same holds in `investigate.yaml`.
