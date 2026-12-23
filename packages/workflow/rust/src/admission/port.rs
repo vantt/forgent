@@ -22,7 +22,7 @@ use fgos_execution::handoff::Accept;
 use fgos_execution::handoff_reports::report_ref_of;
 use fgos_execution::record_facts::unit_plan_at;
 use fgos_execution::run_result::evidence::{
-    evidence_gaps, EvidenceInput, GATE_VERDICT, REVIEW_VERDICT,
+    evidence_gaps, EvidenceInput, GATE_VERDICT, PLAN_CHECK, REVIEW_VERDICT,
 };
 use fgos_execution::{case_paths, js, outcome, seat_resolver};
 use serde_json::{json, Map, Value};
@@ -299,7 +299,7 @@ fn activity_result_kind(guide: &Value, reservation: &Value) -> Option<&'static s
         .iter()
         .find(|a| a.get("id") == reservation.get("activity"))?;
     match activity.get("proof") {
-        Some(proof) => [REVIEW_VERDICT, GATE_VERDICT]
+        Some(proof) => [REVIEW_VERDICT, GATE_VERDICT, PLAN_CHECK]
             .into_iter()
             .find(|kind| proof.as_str() == Some(kind)),
         None => result_kind_by_old_name(activity.get("operation")?.as_str()?),
@@ -316,7 +316,7 @@ fn result_kind_by_old_name(operation: &str) -> Option<&'static str> {
     }
 }
 
-/// What the claims of a review or validate settle lack (RUL-WF-43): `None` when the activity's operation asks for no
+/// What the claims of a review, validate or plan-check settle lack (RUL-WF-43): `None` when the activity's operation asks for no
 /// evidence shape or at least one seat's claim and report carry it, else the gaps of the first seat that left a run
 /// result (or one sentence when none did). Claims and reports are untrusted data and are only matched, never run.
 fn evidence_gaps_of(
@@ -442,16 +442,19 @@ fn proposed_achievements(
             _ => None,
         }
     };
-    // A validation's milestone has the plan it judged as its subject, so an edit to the plan makes it stale
-    // (RUL-WF-44); a plan that cannot be read leaves the reports as the subject.
-    let pinned_plan = (activity_result_kind(guide, reservation) == Some(GATE_VERDICT))
-        .then(|| unit_plan_file(main_root, reservation, &unit_run_id))
-        .flatten()
-        .and_then(|(relative, _)| {
-            let root = settle_root(main_root, reservation, &unit_run_id);
-            let digest = digest_subject(&Subject::Files(vec![relative.clone()]), &root)?;
-            Some((relative, root, digest))
-        });
+    // The milestone of a validation or a plan check has the plan it judged as its subject, so an edit to the plan
+    // makes it stale (RUL-WF-44); a plan that cannot be read leaves the reports as the subject.
+    let pinned_plan = matches!(
+        activity_result_kind(guide, reservation),
+        Some(GATE_VERDICT | PLAN_CHECK)
+    )
+    .then(|| unit_plan_file(main_root, reservation, &unit_run_id))
+    .flatten()
+    .and_then(|(relative, _)| {
+        let root = settle_root(main_root, reservation, &unit_run_id);
+        let digest = digest_subject(&Subject::Files(vec![relative.clone()]), &root)?;
+        Some((relative, root, digest))
+    });
     let (mut achieved, mut refused, mut receipts) = (Vec::new(), Vec::new(), Vec::new());
     for milestone in produces {
         let id = js::text(Some(&milestone));

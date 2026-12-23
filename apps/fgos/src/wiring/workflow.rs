@@ -767,6 +767,7 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             manifest: &manifest,
             plan: ask.plan.as_deref(),
             guide: &guide,
+            steps: &entry.workflow["steps"],
             worktree: ask.worktree.as_deref(),
             branch: ask.branch.as_deref(),
             table: None,

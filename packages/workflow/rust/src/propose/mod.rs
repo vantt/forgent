@@ -358,7 +358,7 @@ fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
-/// The four activities propose launches besides the slices, found in the guide by what each one is, not by name:
+/// The four activities propose knows besides the slices, found in the guide by what each one is, not by name:
 /// the writing activity that runs a pattern and produces a milestone (implement), the read-only reviewed one that
 /// produces a milestone (validate), and the read-only solo one that produces a milestone from the guide's first
 /// milestone (judge), narrowed by the guide's own decision at that milestone when it names exactly one; and the one
@@ -479,16 +479,64 @@ fn activity_pattern_of(guide: &Value, activity_id: &str) -> Option<Option<String
         })
 }
 
+/// The read-only activities a guide has are launched before the slices; one it does not declare is not launched.
 struct Roles {
-    judge: String,
-    validate: String,
+    judge: Option<String>,
+    validate: Option<String>,
     implement: String,
     review: String,
+}
+
+/// The task-spec and role of the operation `activity_id` names. An operation the definition does not describe is
+/// known by its own name, and a reviewed activity by the reviewer's role.
+fn operation_of(guide: &Value, steps: &Value, activity_id: &str) -> (String, String) {
+    let operation = guide
+        .get("activities")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|a| str_of(a, "id") == Some(activity_id))
+        .and_then(|a| str_of(a, "operation"))
+        .unwrap_or_default();
+    let (step, id) = operation.split_once('/').unwrap_or(("", activity_id));
+    let described = steps
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|s| str_of(s, "id") == Some(step))
+        .flat_map(|s| s.get("operations").and_then(Value::as_array))
+        .flatten()
+        .find(|o| str_of(o, "id") == Some(id));
+    let task_spec = described.and_then(|o| str_of(o, "taskSpec")).unwrap_or(id);
+    let reviewed = activity_pattern_of(guide, activity_id).flatten().as_deref() == Some("reviewed");
+    let role = described
+        .and_then(|o| str_of(o, "role"))
+        .unwrap_or(if reviewed { "reviewer" } else { "" });
+    (task_spec.to_string(), role.to_string())
+}
+
+/// What a launched read-only activity is told, by the task-spec its operation names.
+fn read_objective(task_spec: &str, plan: &str) -> (String, String) {
+    match task_spec {
+        "judge-ambiguity" => (
+            "one machine pass over the request: clear or unclear".to_string(),
+            format!("Judge whether the request is clear enough to plan from, for the plan at {plan}; name every decision still open."),
+        ),
+        "validate-plan" => (
+            "a reviewed read-only pass over the plan against the code as it is".to_string(),
+            format!("Validate the plan at {plan} against the code as it stands: say what the slices rest on and what would not hold."),
+        ),
+        other => (
+            format!("a read-only pass: {other}"),
+            format!("Do the task-spec {other} for the plan at {plan}: give what it asks for."),
+        ),
+    }
 }
 
 fn commands_for(
     proposal: &Map<String, Value>,
     guide: &Value,
+    steps: &Value,
     roles: &Roles,
     plan: Option<&str>,
     request: &str,
@@ -565,40 +613,31 @@ fn commands_for(
     let plan_input: Vec<String> = plan.map(|p| args(&["--input", p])).unwrap_or_default();
     let shown_plan = plan.unwrap_or("the request");
     if inherit.is_none() {
-        let mut flags = args(&[
-            "--activity",
-            &roles.judge,
-            "--capability",
-            "advise",
-            "--rigor",
-            &floor,
-            "--pattern",
-            "solo",
-        ]);
-        flags.extend(plan_input.clone());
-        run(
-            "judge",
-            "one machine pass over the request: clear or unclear",
-            &format!("Judge whether the request is clear enough to plan from, for the plan at {shown_plan}; name every decision still open."),
-            flags,
-        );
-        let mut flags = args(&[
-            "--activity",
-            &roles.validate,
-            "--capability",
-            "review",
-            "--rigor",
-            &floor,
-            "--pattern",
-            "reviewed",
-        ]);
-        flags.extend(plan_input.clone());
-        run(
-            "validate",
-            "a reviewed read-only pass over the plan against the code as it is",
-            &format!("Validate the plan at {shown_plan} against the code as it stands: say what the slices rest on and what would not hold."),
-            flags,
-        );
+        for (command_id, activity) in [("judge", &roles.judge), ("validate", &roles.validate)] {
+            let Some(activity) = activity else { continue };
+            let (task_spec, role) = operation_of(guide, steps, activity);
+            let capability = if role == "reviewer" {
+                "review"
+            } else {
+                "advise"
+            };
+            let pattern = activity_pattern_of(guide, activity)
+                .flatten()
+                .unwrap_or_default();
+            let mut flags = args(&[
+                "--activity",
+                activity,
+                "--capability",
+                capability,
+                "--rigor",
+                &floor,
+                "--pattern",
+                &pattern,
+            ]);
+            flags.extend(plan_input.clone());
+            let (purpose, objective) = read_objective(&task_spec, shown_plan);
+            run(command_id, &purpose, &objective, flags);
+        }
     }
     let implement_pattern = activity_pattern_of(guide, &roles.implement);
     for slice in &slices {
@@ -1395,6 +1434,8 @@ pub struct SliceProposal<'a> {
     pub plan: Option<&'a str>,
     /// The guide the case runs, with its `id`.
     pub guide: &'a Value,
+    /// The `steps` of the guide's definition, whose operations name the task-spec and role of each activity.
+    pub steps: &'a Value,
     pub worktree: Option<&'a str>,
     pub branch: Option<&'a str>,
     /// A slice table given instead of the guide domain's own.
@@ -1466,7 +1507,7 @@ pub fn propose_from_slices(
     let mut roles: Vec<Option<String>> = Vec::new();
     for (role, activities) in activity_roles_of(guide) {
         roles.push(activities.first().cloned());
-        if activities.is_empty() {
+        if activities.is_empty() && !matches!(role, "judge" | "validate") {
             refusals.push(refusal(
                 "guide-activity-missing",
                 format!(
@@ -1503,8 +1544,8 @@ pub fn propose_from_slices(
     };
     let role = |i: usize| roles[i].clone().unwrap_or_default();
     let roles = Roles {
-        judge: role(0),
-        validate: role(1),
+        judge: roles[0].clone(),
+        validate: roles[1].clone(),
         implement: role(2),
         review: role(3),
     };
@@ -1670,13 +1711,14 @@ pub fn propose_from_slices(
         .collect();
     let base_commit = ports.head_commit();
     let found = ports.find_inherit(guide, &request, base_commit.as_deref());
-    // The judge and the validation are dropped together, so a case is continued only when it reached what both of
-    // them produce.
+    // The read-only activities are dropped together, so a case is continued only when it reached what all of
+    // them produce, and there is something to drop.
     let read_passes: Vec<&str> = [&roles.judge, &roles.validate]
         .into_iter()
+        .flatten()
         .flat_map(|id| produced_by(guide, id))
         .collect();
-    let inherit = found.filter(|f| {
+    let inherit = found.filter(|_| !read_passes.is_empty()).filter(|f| {
         read_passes.iter().all(|m| {
             f.get("milestones")
                 .and_then(Value::as_array)
@@ -1721,9 +1763,9 @@ pub fn propose_from_slices(
         let pass_rigor = read_pass_rigor(&floor);
         let mut passes = Vec::new();
         if inherit.is_none() {
-            passes.push(json!({ "id": roles.judge, "pattern": "solo", "rigor": pass_rigor }));
-            passes
-                .push(json!({ "id": roles.validate, "pattern": "reviewed", "rigor": pass_rigor }));
+            for id in [&roles.judge, &roles.validate].into_iter().flatten() {
+                passes.push(json!({ "id": id, "pattern": activity_pattern_of(guide, id).flatten(), "rigor": pass_rigor }));
+            }
         }
         for s in &dispatching {
             if let Some(follow_up) = s.get("followUp").filter(|f| !f.is_null()) {
@@ -1831,6 +1873,7 @@ pub fn propose_from_slices(
     let commands = commands_for(
         &proposal,
         guide,
+        ask.steps,
         &roles,
         ask.plan,
         &request,
