@@ -12,7 +12,8 @@ Capability: code:implement
 
 ## Files
 
-`apps/fgos/src/wiring/doctor/git.rs`, `apps/fgos/tests/cli_tests.rs`, `packages/distribution/contracts/doctor-registry.v1.json`,
+`apps/fgos/src/wiring/doctor/git.rs`, `apps/fgos/src/wiring/doctor/mod.rs` (only the row and fix totals its registry test
+asserts), `apps/fgos/tests/cli_tests.rs`, `packages/distribution/contracts/doctor-registry.v1.json`,
 `test/setup/doctor-registry.test.mjs`, `docs/platform/git/spec.md`,
 `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md`,
 `docs/how-to/install-fgos-in-a-project-and-use-doctor.md`.
@@ -30,7 +31,7 @@ Capability: code:implement
    says why. Its message names both identities.
 4. The new fix does not call `run.event_store()`: inside one `Run` that context is remembered, and the mapping fix after it
    would judge old facts. `NativeOwner::run_fixes` in `doctor/mod.rs` already gives each fix of a `doctor --fix` a fresh
-   `Run`, so nothing there changes.
+   `Run`, so nothing in that function changes.
 5. Tests in the module `doctor::git::tests`, beside the existing ones: a renumbered repository fails the row, one `doctor --fix` repairs it and a second
    changes nothing; a copy, another machine id and a missing `store.json` are each left alone with their reason; and the
    three cases of step 6. `apps/fgos/tests/cli_tests.rs` gets at most one test, that `fgos doctor` reports the row.
@@ -46,11 +47,12 @@ Capability: code:implement
    - `identity.json` is unsafe or cannot be read: the row fails and names the path and what to correct (owner, mode or
      link); the fix does not replace such a file. A malformed record does not count and `repair` replaces it.
    No change in `packages/git` is needed: `load`, `accepts` and `journal_names` answer all of it.
-7. Update the row and fix tables, counts and lists in the three documents; the git spec now says four registered fixes.
+7. Raise the row and fix totals asserted in `doctor/mod.rs` by one each. Update the row and fix tables, counts and lists in
+   the three documents; the git spec now says four registered fixes.
 
 ## Verify
 
-`cargo test -p fgos --bin fgos doctor::git`, `cargo test -p fgos --test all cli_tests::doctor` and
+`cargo test -p fgos --bin fgos doctor::`, `cargo test -p fgos --test all cli_tests::doctor` and
 `node scripts/run-tests.mjs test/setup/doctor-registry.test.mjs` pass, then
 `fgos coding test run --base <branch point>` shows no new red. The first runs the new tests of step 5; the second runs a
 test in `cli_tests.rs`, whose name starts with `doctor`.
