@@ -71,6 +71,25 @@ pub fn guide_of_events(events: &[Value]) -> Value {
     crate::definition::normalize_guide(workflow, &id, &steps).unwrap_or(Value::Null)
 }
 
+/// The work type the case was started with, `None` when it records none.
+pub fn work_type_of(events: &[Value]) -> Option<&str> {
+    let start = events.iter().find(|e| event_type(e) == "workflow.start")?;
+    payload(start).get("workType")?.as_str()
+}
+
+/// A guide decision's row as an item of `work_type` takes it: the variant the decision has for that work type
+/// replaces its `should`, `mayInstead` and `reason`; without one it is the row itself. A lookup by key.
+pub fn decision_for(decision: &Value, work_type: Option<&str>) -> Value {
+    let mut row = decision.clone();
+    let variant = work_type.and_then(|t| decision.get("variants")?.get(t));
+    if let (Some(variant), Some(map)) = (variant, row.as_object_mut()) {
+        for key in ["should", "mayInstead", "reason"] {
+            map.insert(key.into(), or_null(variant.get(key)));
+        }
+    }
+    row
+}
+
 /// The fold's working state; [`consent`] folds a gate answer into it.
 pub(crate) struct Ctx<'a> {
     pub guide: &'a Value,
@@ -411,7 +430,7 @@ pub fn project_case(
             .map(|a| a.get("id").cloned().unwrap_or(Value::Null))
             .collect()
     };
-    let points = route_points(&ctx);
+    let points = route_points(&ctx, work_type_of(events));
     let closure = closure_reasons(&ctx);
     let refused_at: Vec<Value> = points
         .iter()
@@ -557,9 +576,10 @@ fn frame_use(frame: &Value, all: &[Value], routes: &[Value]) -> (Value, usize, V
 }
 
 /// The decision points of the guide, each open once the milestone it stands at is achieved.
-fn route_points(ctx: &Ctx) -> Vec<Value> {
+fn route_points(ctx: &Ctx, work_type: Option<&str>) -> Vec<Value> {
     items(ctx.guide.get("decisions"))
         .iter()
+        .map(|d| decision_for(d, work_type))
         .map(|d| {
             let at = key_of(d.get("at"));
             let mut point = Map::new();

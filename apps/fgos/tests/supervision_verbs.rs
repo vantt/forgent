@@ -5092,14 +5092,27 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
             fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
         }
+        // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
+        scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
         git(&scene.project(), &["push", "-q", "origin", "main"]);
         scene.data(&["supervisor", "wake", "--json"]);
         let records = scene.data(&["supervisor", "records", "--json"]);
+        let first_hop = |r: &&serde_json::Value| {
+            r["step"] == "coding/discover" || r["step"] == "coding/investigate"
+        };
+        let bug = records["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["item"] == rows[1].as_str())
+            .unwrap();
+        assert_eq!(bug["step"], "coding/investigate", "{records}");
+        assert_eq!(bug["needs"]["ref"], "coding:investigate", "{records}");
         let found: Vec<(String, String, String)> = records["records"]
             .as_array()
             .unwrap()
             .iter()
-            .filter(|r| r["step"] == "coding/discover")
+            .filter(first_hop)
             .map(|r| {
                 (
                     r["item"].as_str().unwrap().to_owned(),

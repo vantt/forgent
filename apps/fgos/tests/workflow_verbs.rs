@@ -2503,7 +2503,9 @@ impl Discovery {
         );
         let mut runner = project_runner();
         runner["runner"]["modelPolicies"]["node"]["advanced"] = serde_json::json!("node-adv");
-        runner["runner"]["capabilities"]["coding:discover"] = serde_json::json!({ "prefer": [{ "executor": "test-sh" }], "rigor": "standard", "tier": "standard" });
+        for capability in ["coding:discover", "coding:investigate"] {
+            runner["runner"]["capabilities"][capability] = serde_json::json!({ "prefer": [{ "executor": "test-sh" }], "rigor": "standard", "tier": "standard" });
+        }
         p.project_config(&runner);
         let remote = p.root.parent().unwrap().join(format!(
             "{}-remote.git",
@@ -2551,13 +2553,12 @@ impl Discovery {
     }
 
     fn start(&self, extra: &[&str]) -> Answer {
+        self.start_of("coding/discover", extra)
+    }
+
+    fn start_of(&self, workflow: &str, extra: &[&str]) -> Answer {
         let mut args = vec![
-            "workflow",
-            "start",
-            "coding/discover",
-            "--item",
-            &self.item,
-            "--json",
+            "workflow", "start", workflow, "--item", &self.item, "--json",
         ];
         args.extend_from_slice(extra);
         self.p.fgos(&args)
@@ -2991,7 +2992,7 @@ fn a_start_for_an_item_refuses_an_unknown_item_another_workflow_and_a_request_be
             vec![
                 "workflow",
                 "start",
-                "coding/investigate",
+                "coding/cleanup",
                 "--item",
                 d.item.as_str(),
             ],
@@ -3027,4 +3028,84 @@ fn a_start_for_an_item_refuses_an_unknown_item_another_workflow_and_a_request_be
         assert!(text.contains(part), "{part}: {text}");
     }
     assert!(d.p.runs().is_empty());
+}
+
+fn investigation(status: &str, verdict: &str, fixes: &[&str]) -> Value {
+    serde_json::json!({ "status": status, "summary": "Looked", "blocker": "no proof of a cause", "investigation": {
+        "verdict": verdict, "reproduction": "open the door twice", "cause": "the lock is kept",
+        "evidence": ["src/door.rs:1 - kept"], "fixes": fixes, "missing": "the log of the first opening" } })
+}
+
+#[test]
+fn a_bug_is_investigated_and_the_verdict_says_whether_its_discussion_is_settled_or_open() {
+    for (status, verdict, fixes, ends) in [
+        ("done", "rooted", &["release the lock"][..], "settled"),
+        (
+            "done",
+            "rooted",
+            &["release the lock", "drop the lock"][..],
+            "open",
+        ),
+        ("blocked", "refuted", &[][..], "open"),
+        ("blocked", "inconclusive", &[][..], "open"),
+    ] {
+        let d = Discovery::new("wf_item_cause");
+        d.p.fgos(&["backlog", "set", &d.item, "--work-type", "bug", "--json"])
+            .data();
+        d.judge("", &investigation(status, verdict, fixes));
+        let answer = d.start_of("coding/investigate", &[]).data();
+        assert_eq!(answer["verdict"], verdict, "{answer}");
+        assert_eq!(answer["closed"], true, "{verdict}: {answer}");
+        let text = d.the_discussion(ends);
+        for part in [
+            "# Investigation:",
+            "> open the door twice",
+            "> the lock is kept",
+        ] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        assert_eq!(
+            text.contains("discussion: settled"),
+            ends == "settled",
+            "{text}"
+        );
+        let id = answer["caseId"].as_str().unwrap();
+        let start = fs::read_to_string(
+            d.p.root
+                .join(format!(".fgos/workflow-runs/{id}/events.jsonl")),
+        )
+        .unwrap();
+        assert!(start.contains("\"workType\":\"bug\""), "{start}");
+        // Only the done report proves the cause.
+        let status_of = d.p.fgos(&["workflow", "status", id, "--json"]).data();
+        assert_eq!(
+            status_of["case"]["milestones"]["cause-proven"]["state"],
+            if status == "done" {
+                "achieved"
+            } else {
+                "unreached"
+            },
+            "{status_of}"
+        );
+        d.asked_nobody();
+    }
+}
+
+#[test]
+fn an_investigation_with_no_verdict_writes_nothing_and_leaves_its_case_open() {
+    let d = Discovery::new("wf_item_no_cause");
+    d.judge(
+        "",
+        &serde_json::json!({ "status": "blocked", "summary": "Stopped", "blocker": "no access" }),
+    );
+    let first = d.start_of("coding/investigate", &[]);
+    let text = first.failed();
+    assert!(text.contains("discovery-unfinished"), "{text}");
+    assert!(d.discussions().is_empty());
+    let case = d.p.runs()[0].clone();
+    assert!(!d.p.event_types(&case).contains(&"case.closed".to_string()));
+    d.judge("", &investigation("done", "rooted", &["release the lock"]));
+    let answer = d.start_of("coding/investigate", &[]).data();
+    assert_eq!(answer["caseId"], case.as_str(), "{answer}");
+    d.the_discussion("settled");
 }

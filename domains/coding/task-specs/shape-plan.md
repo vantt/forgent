@@ -12,6 +12,9 @@ domain: coding | stage: planning | role: implementer | requires-skill: fgos-codi
   `Mode: <lane>` (later readers look for this exact string, so it is never renamed to `Lane:`): approach, risk map,
   concrete cases worth proving, and phases each with one canonical capability, its files, its decisions and its verify.
 
+- A discussion that carries a cause report (a bug's) gives the plan one acceptance criterion made of its reproduction:
+  the failure shows before the fix and is gone after it.
+
 ## Gates
 - None owned here. A normal plan becomes `ready` only on the owner's `Approve`.
 

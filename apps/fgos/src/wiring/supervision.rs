@@ -4141,10 +4141,15 @@ impl KeeperPlayers<'_> {
     }
 
     /// A discovery takes a place while a live process runs it, and from a keeper start inside the start window until
-    /// its run ends. `step` is the Workflow that discovers. A limit of 0 starts none.
-    fn claim_discovery_slot(&self, step: &str, max: usize, window: u64) -> Option<String> {
+    /// its run ends. `workflows` are the Workflows that discover. A limit of 0 starts none.
+    fn claim_discovery_slot(
+        &self,
+        workflows: &BTreeSet<String>,
+        max: usize,
+        window: u64,
+    ) -> Option<String> {
         let now = now_secs().max(0) as u64;
-        let occupied = discovering(self.item_cases(), &self.starts, step, now, window);
+        let occupied = discovering(self.item_cases(), &self.starts, workflows, now, window);
         if occupied.len().saturating_add(self.discovery_claims.get()) >= max {
             Some("discover-cap".into())
         } else {
@@ -4351,7 +4356,9 @@ impl sources::Resolver for KeeperPlayers<'_> {
                 return Ok(None);
             }
             let max = config_count(&self.root, "supervisor.maxDiscoveries")?;
-            return Ok(self.claim_discovery_slot(&record.step, max, self.start_window()));
+            let (_, catalog) = domain_routes(&self.root, "coding")?;
+            let workflows = same_stage(&catalog, &record.step);
+            return Ok(self.claim_discovery_slot(&workflows, max, self.start_window()));
         }
         let head_persona = record.needs.as_ref().and_then(|n| match n.kind {
             keeper::NeedKind::Role => {
@@ -4408,20 +4415,36 @@ fn capability_run_args(decision: &keeper::Decision, capability: &str) -> Vec<Str
     ]
 }
 
-/// The items whose discovery takes a place: those a live process runs a `step` case of, and those the keeper started
-/// inside `window` whose run has not ended (no case of the item that nothing runs was written to since the start).
+/// `step` and every Workflow that declares the same input stage: they share one limit.
+fn same_stage(catalog: &[fgos_workflow::definition::CatalogEntry], step: &str) -> BTreeSet<String> {
+    let stage = |e: &fgos_workflow::definition::CatalogEntry| {
+        e.workflow["input"]["stage"].as_str().map(str::to_owned)
+    };
+    let of_step = catalog.iter().find(|e| e.id == step).and_then(stage);
+    catalog
+        .iter()
+        .filter(|e| of_step.is_some() && stage(e) == of_step)
+        .map(|e| e.id.clone())
+        .chain([step.to_owned()])
+        .collect()
+}
+
+/// The items whose discovery takes a place: those a live process runs a case of one of `workflows` of, and those the
+/// keeper started inside `window` whose run has not ended (no case of the item that nothing runs was written to since
+/// the start).
 fn discovering<'a>(
     cases: &'a [super::item_discovery::ItemCase],
     starts: &'a BTreeMap<keeper::Key, u64>,
-    step: &str,
+    workflows: &BTreeSet<String>,
     now: u64,
     window: u64,
 ) -> BTreeSet<&'a str> {
-    let of_step = || cases.iter().filter(|c| c.workflow_id == step);
+    let of_step = || cases.iter().filter(|c| workflows.contains(&c.workflow_id));
     let running = of_step().filter(|c| c.running).map(|c| c.item.as_str());
     let under_way = starts.iter().filter_map(|((item, started), at)| {
         let ended = of_step().any(|c| &c.item == item && !c.running && c.last_event >= *at);
-        (started == step && now.saturating_sub(*at) < window && !ended).then_some(item.as_str())
+        (workflows.contains(started) && now.saturating_sub(*at) < window && !ended)
+            .then_some(item.as_str())
     });
     running.chain(under_way).collect()
 }
@@ -9774,8 +9797,9 @@ mod tests {
             started("p-just-started", 990),
             started("p-old-start", 100),
         ]);
+        let discover = BTreeSet::from(["coding/discover".to_owned()]);
         assert_eq!(
-            discovering(&cases, &starts, "coding/discover", 1_010, 180),
+            discovering(&cases, &starts, &discover, 1_010, 180),
             BTreeSet::from(["p-running", "p-just-started"])
         );
         assert_eq!(
@@ -9799,6 +9823,13 @@ mod tests {
     #[test]
     fn max_discoveries_an_item_out_of_rounds_takes_no_place_and_raises_its_round_cap_once() {
         let root = scratch_root("discovery-round-cap");
+        // The shared limit reads the coding Workflows of the project.
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+        let domain = root.join("domains/coding");
+        std::fs::create_dir_all(&domain).unwrap();
+        for file in ["registry.yaml", "compiled.json"] {
+            std::fs::copy(shipped.join(file), domain.join(file)).unwrap();
+        }
         let need = json!({"kind": "capability", "ref": "coding:discover", "maxRounds": 3});
         let items = ["p-capped-a", "p-capped-b", "p-first", "p-second", "p-third"];
         let cases: sources::WorkflowCases = serde_json::from_value(json!({

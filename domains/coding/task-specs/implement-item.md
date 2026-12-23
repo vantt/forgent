@@ -15,6 +15,8 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
   conflict in hand-written content by hand, including every source file
   the command only formats, Rust included.
 - The item's own `verify` command running green.
+- Where an acceptance criterion is a reproduction of a failure, it is run before the change and after it, and both
+  results are shown.
 
 ## Gates
 - Soft: `executing → planning` (re-plan) — re-crossable, but the reason

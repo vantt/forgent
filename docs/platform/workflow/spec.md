@@ -584,7 +584,7 @@ hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 | Workflow | input (artifact:status @ stage) | runner | output |
 |---|---|---|---|
 | `coding/discover` | `item:init` @ discover | case `coding:discover`, 3 vòng | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
-| `coding/investigate` | `item:init` @ discover, chỉ loại `bug` | case `coding:investigate` | `discussion:settled` hoặc `discussion:open`, mang nguyên nhân và bằng chứng; item `discoveredFrom` |
+| `coding/investigate` | `item:init` @ discover, chỉ loại `bug` | case `coding:investigate`, 3 vòng | `discussion:settled` hoặc `discussion:open`, mang nguyên nhân và bằng chứng; item `discoveredFrom` |
 | `coding/review` | `change:ready` @ execute, mở tay, không có dòng route | case `coding:review` | `review:recorded` (cùng task-spec `review-item` với `coding/deliver`) |
 | `coding/shape` | `discussion:open` @ shape | role `shaper`, 1 vòng | `discussion:settled` |
 | `coding/plan` | `discussion:settled` @ plan | role `planner`, 1 vòng | `plan:ready` |
@@ -593,8 +593,17 @@ hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 | `coding/cleanup` | `plan:done` @ cleanup | case `coding:cleanup` | worktree đã giao được dỡ (`must: platform:worktree-mutation-gate`) |
 
 Bug khác feature ở chặng đầu: bảng route đưa `bug` tại `item:init` vào `coding/investigate` (tái hiện và chứng minh
-nguyên nhân, không sửa mã) thay cho `coding/discover`; các chặng sau giống nhau. Kernel vẫn nhận `variants` theo
-workType trong một guide, hiện không workflow nào khai. `fgos workflow propose` không có `--guide` hỏi bảng tuyến này (mục 7.8). Nội dung của một workflow đóng gói được kiểm khi nó được nạp và được người review đọc, không bao giờ chép vào một test Rust.
+nguyên nhân, không sửa mã) thay cho `coding/discover`; các chặng sau giống nhau.
+
+**Biến thể theo loại việc.** Case mở cho một item ghi work type của item vào event `workflow.start` (`workType`); case
+không ghi thì đọc như không có. Một decision có `variants.<workType>` thì case của loại đó đọc `should`, `mayInstead`,
+`reason` của biến thể thay cho của dòng; đó là một phép tra theo khoá (`projection::decision_for`), dùng bởi route point
+của case (nên admission theo đó) và bởi phép tìm gate, và không mã nào gọi tên một loại việc. `coding/shape` khai biến
+thể `bug` chỉ tới `investigate-cause` cho tới khi mốc `cause-proven` đạt. Chỉ report `rooted` mới là claim `done`, vì
+mốc không phải mốc giao hàng cũng đạt khi claim `done` có findings. `shape` do phiên chạy, không có case của item, nên ở
+đó phiên đọc biến thể qua `fgos workflow show`.
+
+`fgos workflow propose` không có `--guide` hỏi bảng tuyến này (mục 7.8). Nội dung của một workflow đóng gói được kiểm khi nó được nạp và được người review đọc, không bao giờ chép vào một test Rust.
 
 **Bảng route** (`workflowFor` trong `domains/coding/registry.yaml`, DB3): khoá `artifact:status`, mỗi dòng theo workType
 (`*` là mọi loại; dòng của đúng workType thắng dòng `*`) có `should`, `mayInstead`, `reason` bắt buộc; route là `none`
@@ -611,14 +620,17 @@ không bao giờ được nối tiếp. Seam chỉ được nạp hai lượt b�
 chưa plan nào gọi tên.
 
 **`workflow start <workflow> --item <item>`** (workflow chạy bằng case có `maxRounds`, nhận `item:init`;
-`coding/discover`; `coding/investigate` không khai `maxRounds` nên bị từ chối): host dẫn case của item tới cuối trong một
+`coding/discover`, `coding/investigate`): host dẫn case của item tới cuối trong một
 tiến trình. Caller là planner, shaper hoặc head không xác định được persona thì bị từ chối trước khi ghi gì
 (`end-state-not-approved`: đặt discussion `settled` cần owner duyệt); keeper chạy ngoài head thì được. `--worktree` bị từ
 chối, `--frame` bị từ chối trên case chạy tiếp. Mỗi item chỉ một start cùng lúc (khoá riêng của item cùng khoá `advance`
 của case là bản ghi "đang chạy"; đang có tiến trình giữ thì `discovery-running`). Item đã có discussion thì trả lời bằng
 nó và đóng case còn mở. Không thì mở case (ghi context ref `work:<item>`) hoặc chạy tiếp case đang mở (dùng lại verdict
-case đã có; chưa có verdict mà khung đã tiêu hết thì đóng và mở case mới), chạy activity `should` chỉ đọc. Ba cách kết
-thúc:
+case đã có; chưa có verdict mà khung đã tiêu hết thì đóng và mở case mới), chạy activity `should` chỉ đọc theo task-spec
+và skill mà guide nêu. Kết quả tự nói discussion `settled` hay `open` (dữ liệu của claim, không theo tên workflow):
+trường `discovery` (verdict `clear` thì `settled`) hoặc trường `investigation` (claim `done`, verdict `rooted`, đúng một
+cách sửa thì `settled`; mọi trường hợp khác `open`, mang bằng chứng và điểm còn thiếu; `refuted` và `inconclusive` là
+claim `blocked` vẫn viết discussion; host không đóng row, không hỏi). Với `discovery`, ba cách kết thúc:
 
 | Kết thúc | Việc host làm |
 |---|---|

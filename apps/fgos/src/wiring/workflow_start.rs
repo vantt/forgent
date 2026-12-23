@@ -580,6 +580,7 @@ pub(crate) fn start(ask: &StartAsk) -> Result<Value, CategorisedRefusal> {
             request: ask.request.clone(),
             stance_options,
             context_refs: r.context_refs.iter().map(|c| json!(c)).collect(),
+            work_type: None,
             seats: r.seats.clone(),
             effort: r.effort.clone(),
             timeout_ms: r.timeout_ms,

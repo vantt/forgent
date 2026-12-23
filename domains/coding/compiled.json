@@ -740,7 +740,8 @@
       ],
       "runner": {
         "kind": "case",
-        "ref": "coding:investigate"
+        "ref": "coding:investigate",
+        "maxRounds": 3
       },
       "steps": [
         {
@@ -773,7 +774,7 @@
         {
           "id": "cause-proven",
           "subject": "the investigation report",
-          "evidence": "a reproduction and a cause with evidence",
+          "evidence": "a report whose verdict is rooted",
           "acceptedBy": "reviewer or owner"
         }
       ],
@@ -802,11 +803,11 @@
         }
       ],
       "frameDefaults": {
-        "dispatches": "set-at-approval",
+        "dispatches": 12,
         "mutatingDispatches": 0,
         "fallbackPerSeat": 2,
         "deviationsBeforeAsk": 2,
-        "rigorFloor": "set-at-approval"
+        "rigorFloor": "low"
       },
       "closure": [
         "cause-proven"
@@ -1194,6 +1195,15 @@
               ]
             },
             {
+              "id": "investigate-cause",
+              "taskSpec": "investigate-cause",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-coding-investigating"
+              ]
+            },
+            {
               "id": "answer-question",
               "taskSpec": "answer-question",
               "role": "advisor",
@@ -1225,6 +1235,13 @@
           "acceptedBy": "runner"
         },
         {
+          "id": "cause-proven",
+          "subject": "the investigation report",
+          "evidence": "a report whose verdict is rooted",
+          "carried by the discussion or returned by investigate-cause": null,
+          "acceptedBy": "reviewer or owner"
+        },
+        {
           "id": "decisions-locked",
           "subject": "the settled discussion",
           "evidence": "the discussion settled on the owner's Approve at stage approve-end-state",
@@ -1240,6 +1257,21 @@
           ],
           "produces": [
             "decisions-locked"
+          ],
+          "effects": "none",
+          "proof": "none",
+          "unit": {
+            "pattern": "solo"
+          }
+        },
+        {
+          "id": "investigate-cause",
+          "operation": "shape/investigate-cause",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [
+            "cause-proven"
           ],
           "effects": "none",
           "proof": "none",
@@ -1276,7 +1308,22 @@
           "mayInstead": [
             "resolve-question",
             "answer-question"
-          ]
+          ],
+          "variants": {
+            "bug": {
+              "should": "investigate-cause",
+              "reason": "a bug is shaped on a proven cause; a discussion that already carries a rooted report has it",
+              "mayInstead": [
+                "resolve-question",
+                "answer-question"
+              ]
+            }
+          }
+        },
+        {
+          "at": "cause-proven",
+          "should": "shape-discussion",
+          "reason": "the owner settles what the fix trades away"
         }
       ],
       "closure": [
@@ -1299,7 +1346,7 @@
     },
     "investigate": {
       "path": "domains/coding/workflows/investigate.yaml",
-      "sha256": "d889c1e93f04416da7997e8b5a52e4d2c207d51848426e643950147dc4552ea4"
+      "sha256": "9460e4ca0d68b3d202bd9ff65e1c65feb29b3fc05b39066005200a3ef0f39e12"
     },
     "plan": {
       "path": "domains/coding/workflows/plan.yaml",
@@ -1315,7 +1362,7 @@
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "3cd7b9e7785ef86fd10babfa458118f250c4df0b07d4bcbaa425e0a7f5454365"
+      "sha256": "3c15aca998d68fd2aa0d3ea2c0c4681effdd86c8dcff7720bfaf0a45e4dc7c86"
     }
   }
 }

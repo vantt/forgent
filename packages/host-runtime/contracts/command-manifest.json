@@ -5843,7 +5843,7 @@
               },
               "item": {
                 "type": "string",
-                "description": "A backlog item id, for a case-run workflow that takes an item at init (coding/discover): the host conducts its case to the end in this process. It answers with the item's discussion if one already names it; else it opens the item's case (or carries on the open one no process runs), runs the judge read-only, writes and lands a discussion (settled for a clear verdict, open for an unclear one), records the effort and risk a clear verdict carries, and closes the case. A judge that fails or returns no verdict writes nothing and leaves the case open. Takes no --request, --units, --seats, --case, --inherit, --context-ref, --stance-options or --plan."
+                "description": "A backlog item id, for a case-run workflow that takes an item at init (coding/discover, or coding/investigate for a bug): the host conducts its case to the end in this process. It answers with the item's discussion if one already names it; else it opens the item's case (or carries on the open one no process runs), runs the guide's activity read-only, writes and lands a discussion (settled when the result leaves nothing for the owner: a clear verdict, or a proven cause with one evident fix; open otherwise), records the effort and risk a clear verdict carries, and closes the case. A worker that fails or returns no verdict writes nothing and leaves the case open. Takes no --request, --units, --seats, --case, --inherit, --context-ref, --stance-options or --plan."
               },
               "plan": {
                 "type": "string",

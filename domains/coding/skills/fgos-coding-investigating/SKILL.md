@@ -44,6 +44,7 @@ why the bad value or state was possible at all. When you reach the cause, search
   cause is removed. Where several fixes are real, say what each trades away, and choose none.
 - `refuted`: the behaviour is intended, or the fault is outside this repository, and the evidence says so.
 - `inconclusive`: the next link needs something you do not have. Name it exactly; do not fill it with a likely story.
+- Only `rooted` is a `done` claim. A `refuted` or `inconclusive` report is a `blocked` claim that still carries it.
 
 The first plausible explanation is not a stop. Stop digging when the next "why" would not change the fix.
 

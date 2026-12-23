@@ -15,10 +15,17 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
   <id>`), a read-only worker: the verdict is returned as the `discovery`
   field of the result claim, in the form the prompt states, and the worker
   writes nothing; the host writes the discussion and records the facts.
-  Beside `verdict`, a `clear` one carries `decisions`, `verify`, `evidence`,
-  `size`, `rigor`, `valueFacts` (the `value-facts:` line) and `footprint`
-  (the paths the change touches); an `unclear` one carries `missing` and
-  `evidence`. A missing part or an unknown word makes the run unfinished.
+  The claim is `done`, with one of these forms; a missing part or an unknown
+  word makes the run unfinished:
+
+```json
+{"discovery": {"verdict": "clear", "summary": "...", "decisions": ["..."], "verify": "<command>",
+  "evidence": ["file:line - fact"], "size": "light|standard|heavy", "rigor": "low|standard|high|critical",
+  "valueFacts": "value-facts: effort=<S|M|L> risk=<low|medium|high> level=<from text only|researched|from decisions locked> evidence=<one line>",
+  "footprint": ["<repo-relative path the change touches>"]}}
+{"discovery": {"verdict": "unclear", "summary": "...", "missing": "<the point that is open>",
+  "evidence": ["file:line - fact"]}}
+```
 - On `clear`: the item's real `verify` command, and
   the value facts effort and risk: the `value-facts:` line of
   `core/skills/_shared/value-facts.md`, or the write itself when the session
@@ -29,8 +36,8 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
   from it. `unclear` means every open point was looked into and what could
   be found is not enough to conclude.
 - Research that did not finish is returned as unfinished, with what is left
-  (a dispatched worker: claim status `blocked`, no `discovery` field),
-  never as `unclear`.
+  (a dispatched worker: claim status `blocked`, `blocker` says what is
+  left, no `discovery` field), never as `unclear`.
 
 ## Gates
 - None owned at this stage — the verdict itself is the only checkpoint,
