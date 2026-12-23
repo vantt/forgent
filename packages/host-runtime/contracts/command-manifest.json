@@ -5877,7 +5877,7 @@
               },
               "guide": {
                 "type": "string",
-                "description": "The conductor guide the case runs (default coding/deliver)."
+                "description": "The conductor guide the case runs (default: the plan:ready route of the domain's route table)."
               },
               "request": {
                 "type": "string",
