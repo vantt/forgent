@@ -1,1 +1,1 @@
-- Fixed: when a land's process dies while it pushes, fetches or fast-forwards the main checkout, the same session's next land now cleans up after it and goes on, instead of refusing until someone runs `fgos git recover`.
+- Fixed: when a land's process dies while it pushes or fetches, the same session's next land now settles what it left and goes on, instead of refusing until someone runs `fgos git recover`. A land cut off while it commits or changes the main checkout can still need that command.

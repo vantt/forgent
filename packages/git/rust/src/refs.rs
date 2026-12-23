@@ -150,10 +150,12 @@ impl Settled {
 /// The one step that settles a dead writer's unfinished chain on `resources` before admission answers
 /// `resource-recovery-required`: the chain's writer is proven dead by the process facts the chain recorded (this door
 /// holds no Identity proof), the chain has no outcome, and its git-operation lock is not held. That writer may be the
-/// caller's own (an earlier run of the same session) only for a fetch, a push or a main-checkout catch-up, whose
-/// recovery observes refs and never replays the transport or the CAS. A Land chain (settled by a land's own
-/// catch-up), a publication CAS and a worktree chain are not settled here. Runs before the door takes worktree-admin,
-/// because the recovery takes it itself.
+/// caller's own (an earlier run of the same session) only for a fetch, a push or a main-checkout catch-up: recovering
+/// a transfer only observes refs; recovering a catch-up never repeats the CAS and may finish the main checkout tree.
+/// The same authority binding covers a cut-off undo of an unpublished land commit (`undo_unpublished_commit_with` in
+/// `land.rs`), which is therefore settled too, with the answer `fgos git recover` gives. A Land chain (settled by a
+/// land's own catch-up), a publication CAS and a worktree chain are not settled here. Runs before the door takes
+/// worktree-admin, because the recovery takes it itself.
 pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
     settle: &Settle<'_, '_>,
     wal: &Wal<F>,
