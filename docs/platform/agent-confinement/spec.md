@@ -120,7 +120,7 @@ Cả hai cơ chế đã được hợp nhất dưới một cửa Confinement Au
 - Không biến worktree hay main-checkout lock thành security boundary.
 - Không đưa policy theo role/tier vào `assignment-policy.mjs`.
 - Không thay contract CLI `decide`/`execute`.
-- Không tuyên bố bwrap hiện tại ngăn mọi secret hay network egress. Điều nó tuyên bố: **attempt chỉ thấy login của chính nó** (từ 2026-11-06, quyết định HARDEN 61 3b): mọi kho login khác của máy và mọi root chứa private home bị che (§9.3); `gh`, `~/.ssh`, socket abstract namespace và dịch vụ localhost vẫn tới được (giới hạn cuối §9.3, backlog `p-x4qeqdvfl5`).
+- Không tuyên bố bwrap hiện tại ngăn mọi secret hay network egress. Điều nó tuyên bố: **attempt chỉ thấy login của chính nó** (từ 2026-11-06, quyết định HARDEN 61 3b): mọi kho login khác của máy và mọi root chứa private home bị che (§9.3); `~/.config/gh` và `~/.ssh` (vì seat bị confine đang dùng, §9.3), socket abstract namespace và dịch vụ localhost vẫn tới được (giới hạn cuối §9.3, backlog `p-x4qeqdvfl5`).
 - Không buộc mọi backend driver phải có cùng một schema cấu hình hay cách
   prepare invocation.
 
@@ -650,6 +650,13 @@ chỉ-đọc). (4) D-Bus: không worker CLI nào của fgOS cần; dưới `--ro
 chỉ-đọc nên không CLI nào tạo được socket ở đó trước thay đổi này. Một CLI muốn đọc login từ secret
 service qua bus (vd. `gh` cấu hình keyring) nay không thấy bus: login của worker đến từ store được
 chép vào private home (§13.1), không từ keyring của chủ máy.
+
+**Không che `~/.ssh` và `~/.config/gh`: seat bị confine đang dùng (đo 2026-12-23).** Text nạp cho seat
+bị confine bảo nó chạy `gh` (luật AgentKit `development-rules`, các skill `ak-*`), và một reference của skill
+`ak-devops` bảo chạy `gcloud compute ssh`. Chừng nào còn một trong hai chỗ dùng thì không thư mục nào vào
+danh sách, kể cả `{xdgConfigHome}/gh`; đây là nợ có tên. Danh sách được biên dịch vào engine, nên quyết định
+này áp cho worker bị confine của mọi project fgOS chạy. Từng chỗ dùng và phần chưa kiểm:
+`plans/261223-0703-heads-ask-less-and-the-machine-tidies/reports/research-261223-0904-git-credential-use.md`.
 
 Config và Secrets chỉ *khai đường dẫn của mình*; việc che thuộc về Confinement Authority. Muốn che
 thêm một thư mục thì thêm một mục vào danh sách và một case vào probe, không thêm cơ chế.

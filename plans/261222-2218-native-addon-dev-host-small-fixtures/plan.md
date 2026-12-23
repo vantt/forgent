@@ -1,11 +1,8 @@
 ---
 contract: plan-v1
 title: "The native addon and dev host test files stage small stub bytes instead of real binaries"
-status: running
+status: done
 blockedBy: []
-lead: head:lead-forgent-261222-2218-native-d7181
-host: fg-server-sqs7es
-base: 88ada413fe5a40d6c68b9e43657f623bc8da34b0
 source:
   - p-fqka5xu435
 footprint:
@@ -102,7 +99,7 @@ heavier window a dev host case that still used the real host hit its 30 s spawn 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Stage stub bytes in both test files](phase-01-stub-bytes.md) | - | `test/distribution/native-addon.test.mjs`, `test/rust-host/dev-host.test.mjs` | 1 | running |
+| 1 | [Stage stub bytes in both test files](phase-01-stub-bytes.md) | - | `test/distribution/native-addon.test.mjs`, `test/rust-host/dev-host.test.mjs` | 1 | done |
 
 ## Unattended run
 

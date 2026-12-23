@@ -22,3 +22,5 @@ A release run's rust check passes this test: either the test raises its own soft
 # Notes
 
 Log: .fgos/runtime/head-tickets/supervisor-forgent/c-444205-1797549072614.log lines 19202-19282. Coordination event 13cc7aa76e7c69c6.
+
+Evidence of 2026-12-23 (release ticket c-3423820-1797988747405, trunk checks-failed after 21 minutes, this test the only red one): the cause of the lower limit is the environment a head starts in. The run supervisors of the heads on fg-server2 (`fgos internal supervise`, started under one parent process) have a soft open-files limit of 1024 and a hard limit of 524288 in `/proc/<pid>/limits`; the release run is started by the head's supervisor, so its tests get 1024 and `F_DUPFD` to 2048 is refused. The hard limit is high enough for the test to raise its own soft limit. The red comes and goes because the change-based test selection does not run this crate in every release. It blocks every release whose selection includes `fgos-terminal-control`, now the one that plan 261222-1138 phase 6 waits for.

@@ -549,8 +549,12 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     assert!(again["raised"].as_array().unwrap().is_empty(), "{again}");
     assert_eq!(again["duplicates"].as_array().unwrap().len(), 1, "{again}");
     // The supervisor wake tends nothing: only a keeper run applies the default.
-    on.data(&["supervisor", "wake", "--json"]);
-    assert_eq!(question_state(&on, &due), "open");
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_defaults_a_due_question_once, its wake step only: running under the fgOS gate");
+    } else {
+        on.data(&["supervisor", "wake", "--json"]);
+        assert_eq!(question_state(&on, &due), "open");
+    }
     keep(&on);
     assert_eq!(question_state(&on, &due), "defaulted");
     keep(&on);
@@ -3934,6 +3938,10 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     assert_eq!(git_events(&scene, "supervision.keeper-hold"), 0);
 
     // After one keeper pass each record carries the keeper's latest decision on it.
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: records_lists_every_source, its part after the wake: running under the fgOS gate");
+        return;
+    }
     scene.data(&["supervisor", "wake", "--json"]);
     let after = scene.data(&["supervisor", "records", "--json"]);
     assert_eq!(keys(&after), expected, "{after}");

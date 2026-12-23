@@ -379,6 +379,7 @@ pub fn record_row(
                 path: row.path.clone(),
                 prose: row.prose.clone(),
                 discovered_from: row.discovered_from.clone(),
+                value: row.value.clone(),
             },
             &WriteOpts::default(),
         )
