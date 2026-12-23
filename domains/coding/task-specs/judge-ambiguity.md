@@ -8,8 +8,8 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 - Any earlier discovery verdict already written in the item's discussion.
 
 ## Output
-- A verdict, `clear` or `unclear`, returned to the caller (in a Workflow case, `fgos workflow answer
-  <runId> --step discovery --answer "<verdict>"`). The skill never moves
+- A verdict, `clear` or `unclear`, returned to the caller (in a Workflow case it is the answer of the
+  `discovery` step, recorded as `fgos-workflow` says). The skill never moves
   the stage.
 - When the host dispatches it (`fgos workflow start coding/discover --item
   <id>`), a read-only worker: the verdict is returned as the `discovery`

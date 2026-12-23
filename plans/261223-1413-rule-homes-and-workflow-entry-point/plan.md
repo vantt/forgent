@@ -175,7 +175,8 @@ what is allowed and records progress, the agent chooses the order.
 
 ## Acceptance criteria
 
-Numbered as in the discussion, where the owner approved the marks.
+Criteria 1 to 17 are numbered as in the discussion, where the owner approved the marks; 18 and 19 come from the owner's
+later choice of the compiled form (row `p-gjqhiupqk3`).
 
 1. [core] Every skill, task-spec, input and output declared in the eight coding workflows is what the session really uses,
    and no coding workflow, task-spec or skill tells anyone to write `CONTEXT.md`. Check:

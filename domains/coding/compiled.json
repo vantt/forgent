@@ -1171,6 +1171,13 @@
         {
           "artifact": "discussion",
           "status": "settled"
+        },
+        {
+          "artifact": "discussion",
+          "status": "paused"
+        },
+        {
+          "items": "discoveredFrom"
         }
       ],
       "runner": {
@@ -1231,7 +1238,7 @@
         {
           "id": "request-received",
           "subject": "the open discussion",
-          "evidence": "discovery verdict unclear",
+          "evidence": "discovery verdict unclear, or an investigation that left the discussion open",
           "acceptedBy": "runner"
         },
         {
@@ -1362,7 +1369,7 @@
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "3c15aca998d68fd2aa0d3ea2c0c4681effdd86c8dcff7720bfaf0a45e4dc7c86"
+      "sha256": "4d73bfaab28605a2d7aca9a8ccce07a4645339c7dd9c32c2e2e801936baa353b"
     }
   }
 }

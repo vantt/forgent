@@ -24,4 +24,4 @@ domain: coding | role: advisor | reason: advise | authority: product-decisions |
 
 | Trigger | Call | To | Reason | Bóng về mang |
 |---|---|---|---|---|
-| No trigger — no skill exists for this task today; its executor is the owner answering through `fgos questions answer`, and it makes no calls of its own | — | | | |
+| No trigger — its executor is the owner answering through `fgos questions answer`, and it makes no calls of its own; the shaping skill that asks folds the answer back | — | | | |

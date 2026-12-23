@@ -19,8 +19,8 @@ Holds a conversational design discussion — never a Socratic lock — and keeps
 one living `DISCUSSION.md` per feature; open owner questions live in the owner question store. This
 skill never designs implementation and never applies a stage move: it produces
 the material a planner consumes. A domain overlay (for coding:
-`fgos-coding-shaping`) adds the parts that only that domain has; everything
-below is shared and lives only here.
+`fgos-coding-shaping`) adds the parts that only that domain has: where the domain's `shape` workflow names one, load it
+before the first round. Everything below is shared and lives only here.
 
 ## Where things live
 

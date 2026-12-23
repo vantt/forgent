@@ -7,6 +7,8 @@ title: Shape an open coding discussion until its decisions are locked
 input: { artifact: discussion, status: open, stage: shape }
 output:
   - { artifact: discussion, status: settled }
+  - { artifact: discussion, status: paused }
+  - { items: discoveredFrom }
 runner: { kind: role, ref: shaper, maxRounds: 1 }
 
 steps:
@@ -40,7 +42,7 @@ steps:
 kind: guide
 purpose: Turn an open coding discussion into locked product decisions with the owner.
 milestones:
-  - { id: request-received, subject: the open discussion, evidence: discovery verdict unclear, acceptedBy: runner }
+  - { id: request-received, subject: the open discussion, evidence: "discovery verdict unclear, or an investigation that left the discussion open", acceptedBy: runner }
   - { id: cause-proven, subject: the investigation report, evidence: a report whose verdict is rooted, carried by the discussion or returned by investigate-cause, acceptedBy: reviewer or owner }
   - { id: decisions-locked, subject: the settled discussion, evidence: the discussion settled on the owner's Approve at stage approve-end-state, acceptedBy: owner }
 activities:

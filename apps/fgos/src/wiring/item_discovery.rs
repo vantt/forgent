@@ -5,12 +5,12 @@
 //! the discussion is settled or open, whichever Workflow returned it, and the discussion renders what was returned.
 //!
 //! One start per item runs at a time, under a lock of its own; the case's `advance` hold is held from the first write
-//! to the last. So the kernel locks say whether a process still runs a discovery: this start and the keeper both read
+//! to the last. So the kernel locks say whether a process still runs a first hop: this start and the keeper both read
 //! them, and a killed process lets go by itself.
 //!
 //! A worker that fails, or returns no full verdict, writes nothing and leaves the case open; the next start of the item
-//! carries that case on, and uses a verdict the case already holds instead of judging again. An item that has a
-//! discussion, at the start or by the time the judge ends, gets no second one; a discussion written here whose status
+//! carries that case on, and uses a verdict the case already holds instead of running a worker again. An item that has a
+//! discussion, at the start or by the time the worker ends, gets no second one; a discussion written here whose status
 //! never reached the record is finished by the next start. No question is asked and no status of the item is changed.
 //!
 //! A discussion set `settled` by a planner or a shaper needs the owner's approval, so a start for an item refuses
@@ -159,7 +159,7 @@ fn precondition(message: impl Into<String>) -> CategorisedRefusal {
     CategorisedRefusal::new("precondition", message)
 }
 
-/// The judge did not finish: nothing is written and the case stays open for the next start.
+/// The worker did not finish: nothing is written and the case stays open for the next start.
 fn unfinished(case: &str, why: impl std::fmt::Display) -> CategorisedRefusal {
     precondition(format!(
         "discovery-unfinished: {why}; case {case} stays open and the next start of the item carries it on"
@@ -557,13 +557,13 @@ fn verdict_of(data: &Value, classes: &[PathClass]) -> Result<Verdict, String> {
         let error = data["error"]
             .as_str()
             .map_or(String::new(), |e| format!(": {e}"));
-        return Err(format!("the judge's run ended {outcome}{error}"));
+        return Err(format!("the worker's run ended {outcome}{error}"));
     }
-    let claim = claim.ok_or("the judge returned no result")?;
+    let claim = claim.ok_or("the worker returned no result")?;
     if claim["status"] != "done" {
         let blocker = claim["blocker"].as_str().unwrap_or_default();
         return Err(format!(
-            "the judge did not finish (status {}) {blocker}",
+            "the worker did not finish (status {}) {blocker}",
             claim["status"]
         ));
     }
@@ -676,8 +676,8 @@ fn discovery_of(data: &Value, found: &Value, classes: &[PathClass]) -> Result<Ve
     })
 }
 
-/// The newest verdict a finished run of the case left, with what the run answered: a case whose judge already
-/// answered is not judged again.
+/// The newest verdict a finished run of the case left, with what the run answered: a case whose worker already
+/// answered is not run again.
 fn held_verdict(root: &Path, case_id: &str) -> Option<(Value, Verdict)> {
     let events = read_events(root, case_id, true).ok()?;
     let assignments = fgos_dir(root).join("assignments");
@@ -1155,7 +1155,7 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
 
     let status = if verdict.settled { "settled" } else { "open" };
     let mut written = false;
-    // A shaper may have opened a discussion while the judge ran: the verdict then stays in the case.
+    // A shaper may have opened a discussion while the worker ran: the verdict then stays in the case.
     let dir = match (unfinished_write, discussion_naming(&root, item)) {
         (Some(dir), _) => {
             match land_discussion(&root, &discussion_path(&dir), item) {
