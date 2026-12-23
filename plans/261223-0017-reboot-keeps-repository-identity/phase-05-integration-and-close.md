@@ -19,6 +19,9 @@ Capability: code:test
 1. Write one test through the `fgos` binary, "a repository whose disk got another device number still writes an event, lands a
    branch and creates a worktree". Its store and journal were written under another device number and the record holds
    that number as an alias. It is the wiring proof; the cases stay with the tests of phases 1, 3 and 4.
+   Both tests are `cfg(target_os = "linux")`. The land fixture's pattern returns early with a `skip:` line inside an fgOS
+   sandbox: skip only the land step there, never the event write, the repair or the worktree create, and the lead runs the
+   file once outside a sandbox and sees no `skip:` line.
 2. In the same file, the state found on 2026-12-23: the same repository without the record is refused, `fgos doctor --fix`
    repairs it, and the three operations then succeed.
 3. Search again for persisted device numbers (`rg -n "\.dev\(\)|st_dev" packages apps`) and compare with the plan's table. Add
