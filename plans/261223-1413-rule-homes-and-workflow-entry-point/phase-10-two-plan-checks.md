@@ -1,7 +1,5 @@
 # Phase 10: Two plan checks, two questions
 
-Parked: waits for plan 261222-1805-approve-then-finish, whose plan check and reader are the end-of-plan review this phase builds on; lifts: 261222-1805-approve-then-finish
-
 Capability: code:implement
 
 ## Inputs
@@ -31,7 +29,8 @@ updates the spec paragraph on `propose`.
 
 1. `plan.yaml`: the end of `plan` is the shape check, then one reviewer, and a red-team read when the plan is high-risk or
    touches many parts. State in the planning skill when that is; the record is the section `261222-1805` defined. Add no
-   second check for it.
+   second check for it. The evidence of `plan-validated` becomes that section and the owner's `Approve` at stage
+   `approve-end-state`; the `validateApprove` grant it names today is not asked for a plan in `plans/`.
 2. Task-spec `check-plan`: one short read, by someone who did not write the plan. Is the plan still needed? Is it still true
    against the current code (paths, symbols, contracts it names; what landed since `base`)? It does not judge the design
    again. The claim is `done` when the plan

@@ -13,7 +13,7 @@ The footprint of phase 9 in `plan.md`.
 
 ## Steps
 
-1. Refresh the branch. For `261223-0703`, `261222-1805`, `261222-1351` and `261222-1720`, if they landed meanwhile: each
+1. Refresh the branch. For `261223-0703` and `261222-1720`, if they landed meanwhile: each
    sentence they added to a file this plan moved is found in its new home.
 2. Run `verify.regenerate.run` and commit what changed.
 3. Add the changelog fragment, in what a user sees: one stage name `shape`; no `fgos-lead` or `fgos-coding-exploring`; do not
