@@ -9,7 +9,7 @@ use fgos_git::wal::{
 };
 use fgos_git::ObjectFormat;
 use std::fs;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -80,8 +80,8 @@ impl wal::RecoveryReader for Untouched {
 fn open(common: &Path) -> Wal {
     Wal::with_filesystem(common, OsFileSystem).unwrap()
 }
-fn begin(wal: &Wal, id: &str) {
-    let intent = Intent {
+fn intent(wal: &Wal, id: &str) -> Intent {
+    Intent {
         kind: OperationKind::PublicationCas,
         request_digest: "a".repeat(64),
         repo_identity: wal.repository_identity().into(),
@@ -91,8 +91,10 @@ fn begin(wal: &Wal, id: &str) {
         object_format: ObjectFormat::Sha1,
         expected: Tip::Absent,
         next: Tip::Oid("b".repeat(40)),
-    };
-    let Begin::Created(chain) = wal.begin(id, intent, &Authority).unwrap() else {
+    }
+}
+fn begin(wal: &Wal, id: &str) {
+    let Begin::Created(chain) = wal.begin(id, intent(wal, id), &Authority).unwrap() else {
         panic!("{id} was not created")
     };
     wal.append(&chain, Phase::Prepared).unwrap();
@@ -117,6 +119,21 @@ fn records(common: &Path, id: &str) -> Vec<Vec<u8>> {
     paths.sort();
     paths.iter().map(|path| fs::read(path).unwrap()).collect()
 }
+/// Writes `record` with a mode the reader accepts, whatever the umask.
+fn write_record(common: &Path, record: &Record) {
+    let path = record_path(common);
+    fs::write(&path, serde_json::to_vec(record).unwrap()).unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+}
+/// A record of `common` that counts, with these names.
+fn record_of(common: &Path, journal: &str, aliases: &[&str]) -> Record {
+    Record {
+        v: 1,
+        identity: identity::of_path(common).unwrap(),
+        journal_identity: journal.into(),
+        aliases: aliases.iter().map(|alias| (*alias).to_owned()).collect(),
+    }
+}
 /// A journal with one pending operation recorded under a device this machine does not have, and the record
 /// that holds that name.
 fn renumbered(common: &Path) -> String {
@@ -128,7 +145,7 @@ fn renumbered(common: &Path) -> String {
         journal_identity: old.clone(),
         aliases: vec![old.clone()],
     };
-    fs::write(record_path(common), serde_json::to_vec(&record).unwrap()).unwrap();
+    write_record(common, &record);
     begin(&open(common), "pending");
     old
 }
@@ -213,6 +230,14 @@ fn without_the_record_the_journal_is_refused_until_a_repair_names_the_old_device
         "{refusal}"
     );
     assert!(!record_path(&common).exists());
+    let wal = open(&common);
+    let refused = wal
+        .begin("next", intent(&wal, "next"), &Authority)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(refused, refusal);
+    assert!(!common.join("fgos/git/operations/next").exists());
+    drop(wal);
 
     let fgos_dir = temp.0.join(".fgos");
     let other = format!("999999:{}", inode(&common) + 1);
@@ -230,6 +255,7 @@ fn without_the_record_the_journal_is_refused_until_a_repair_names_the_old_device
     identity::repair(&common, &fgos_dir, std::slice::from_ref(&old)).unwrap();
     assert_eq!(fs::read(record_path(&common)).unwrap(), bytes);
     open(&common).inspect("pending").unwrap();
+    begin(&open(&common), "next");
     assert_eq!(records(&common, "pending"), before);
 }
 
@@ -248,6 +274,7 @@ fn a_journal_with_only_compacted_receipts_gets_no_record() {
     fs::write(common.join("fgos/git/compacted/done"), b"receipt").unwrap();
     assert_eq!(identity::ensure(&common).unwrap(), None);
     assert!(!record_path(&common).exists());
+    begin(&open(&common), "next");
 }
 
 #[test]
@@ -279,4 +306,110 @@ fn a_copied_repository_is_refused_although_it_carries_the_record() {
         identity::load(&copy),
         Err(IdentityError::Malformed(_))
     ));
+}
+
+#[test]
+fn a_record_that_is_a_link_writable_by_others_or_names_another_inode_is_refused() {
+    let temp = Temp::new();
+    let common = temp.common();
+    let device = device_form(&common);
+    private_dir(&common.join("fgos"));
+    let good = record_of(&common, &device, &[&device]);
+    let fgos_dir = temp.0.join(".fgos");
+    let unsafe_everywhere = || {
+        for result in [
+            identity::load(&common).map(|_| ()),
+            identity::accepts(&common, &device).map(|_| ()),
+            identity::ensure(&common).map(|_| ()),
+            identity::repair(&common, &fgos_dir, std::slice::from_ref(&device)).map(|_| ()),
+        ] {
+            let why = result.unwrap_err().to_string();
+            assert!(
+                why.starts_with("git-wal-path-unsafe: ") && why.contains("identity.json"),
+                "{why}"
+            );
+        }
+    };
+
+    let elsewhere = temp.0.join("elsewhere.json");
+    fs::write(&elsewhere, serde_json::to_vec(&good).unwrap()).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, record_path(&common)).unwrap();
+    unsafe_everywhere();
+    assert!(fs::symlink_metadata(record_path(&common))
+        .unwrap()
+        .is_symlink());
+
+    fs::remove_file(record_path(&common)).unwrap();
+    write_record(&common, &good);
+    assert!(identity::load(&common).unwrap().is_some());
+    fs::set_permissions(record_path(&common), fs::Permissions::from_mode(0o666)).unwrap();
+    unsafe_everywhere();
+
+    let other = format!("999999:{}", inode(&common) + 1);
+    for record in [
+        record_of(&common, &other, &[]),
+        record_of(&common, &device, &[&other]),
+    ] {
+        fs::remove_file(record_path(&common)).unwrap();
+        write_record(&common, &record);
+        assert!(matches!(
+            identity::accepts(&common, &other),
+            Err(IdentityError::Malformed(_))
+        ));
+    }
+}
+
+#[test]
+fn a_repair_replaces_a_malformed_record_that_every_other_reader_refuses() {
+    let temp = Temp::new();
+    let common = temp.common();
+    let old = renumbered(&common);
+    fs::write(record_path(&common), b"{").unwrap();
+
+    for result in [
+        identity::load(&common).map(|_| ()),
+        identity::ensure(&common).map(|_| ()),
+    ] {
+        let why = result.unwrap_err().to_string();
+        assert!(
+            why.contains("fgos doctor --fix --only git-common-dir-identity"),
+            "{why}"
+        );
+    }
+    let repaired = identity::repair(&common, &temp.0.join(".fgos"), &[]).unwrap();
+    assert_eq!(repaired.journal_identity, old);
+    assert_eq!(identity::load(&common).unwrap(), Some(repaired));
+    open(&common).inspect("pending").unwrap();
+}
+
+#[test]
+fn an_alias_that_is_not_the_journal_name_is_accepted() {
+    let temp = Temp::new();
+    let common = temp.common();
+    let old = renumbered(&common);
+    let journal = format!("fsid:00000000000000ab:{}", inode(&common));
+    write_record(&common, &record_of(&common, &journal, &[&old]));
+
+    assert!(identity::accepts(&common, &old).unwrap());
+    let wal = open(&common);
+    assert_eq!(wal.repository_identity(), journal);
+    wal.inspect("pending").unwrap();
+}
+
+#[test]
+fn a_repair_refuses_unfinished_operations_under_two_names() {
+    let temp = Temp::new();
+    let common = temp.common();
+    let first = renumbered(&common);
+    let second = format!("999998:{}", inode(&common));
+    write_record(&common, &record_of(&common, &second, &[&first]));
+    begin(&open(&common), "other");
+    let before = fs::read(record_path(&common)).unwrap();
+
+    let Err(IdentityError::Refused(why)) = identity::repair(&common, &temp.0.join(".fgos"), &[])
+    else {
+        panic!("two unfinished names were accepted")
+    };
+    assert!(why.contains(&first) && why.contains(&second), "{why}");
+    assert_eq!(fs::read(record_path(&common)).unwrap(), before);
 }

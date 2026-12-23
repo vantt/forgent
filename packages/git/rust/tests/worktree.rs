@@ -458,6 +458,25 @@ mod wal_backed {
         }
     }
 
+    #[test]
+    fn a_removal_records_the_identity_of_the_admin_directory() {
+        let f = Fixture::new();
+        let worker = f.root.join("worker");
+        f.create(&worker);
+        let expected =
+            fgos_git::common_dir_identity::of_path(&f.path.join(".git/worktrees/worker")).unwrap();
+        f.remove(&worker, "remove", IgnoredBytes::Preserve).unwrap();
+        let chain = Wal::open(&f.repo).unwrap().inspect("remove").unwrap();
+        let OperationKind::WorktreeRemove {
+            registration_identity,
+            ..
+        } = &chain.intent().kind
+        else {
+            panic!("remove did not record a removal")
+        };
+        assert_eq!(&**registration_identity, expected);
+    }
+
     /// A removal recorded before the disk was renumbered: the record of the common directory names the old
     /// device, and the chain names the admin directory under it.
     #[test]

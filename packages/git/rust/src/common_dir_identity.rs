@@ -6,7 +6,8 @@
 //!
 //! `<common dir>/fgos/identity.json` (Linux only) holds the name the journal's records carry and the earlier
 //! names of the same directory. A record counts only while its `identity` equals the one computed now, so a
-//! copied record grants nothing.
+//! copied record grants nothing. The file is read the way the journal reads its own records.
+use crate::wal::WalError;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File};
 use std::io;
@@ -33,6 +34,8 @@ pub enum IdentityError {
     Io(io::Error),
     /// The record exists and cannot be read as one.
     Malformed(String),
+    /// The record is a link or not a regular file, or others could write it. No repair replaces it.
+    UnsafePath(String),
     /// A repair that the evidence does not allow; nothing was written.
     Refused(String),
 }
@@ -41,6 +44,7 @@ impl std::fmt::Display for IdentityError {
         match self {
             Self::Io(e) => write!(f, "{e}"),
             Self::Malformed(text) | Self::Refused(text) => f.write_str(text),
+            Self::UnsafePath(text) => write!(f, "git-wal-path-unsafe: {text}"),
         }
     }
 }
@@ -149,25 +153,50 @@ pub(crate) fn device_identity(path: &Path) -> io::Result<String> {
     }
 }
 
-/// The record as stored, whether or not it still counts.
+/// The record as stored, whether or not it still counts. A record that counts and holds a name with another
+/// inode than the directory's is malformed.
 fn read_record(common: &Path) -> Result<Option<Record>, IdentityError> {
     if !cfg!(target_os = "linux") {
         return Ok(None);
     }
     let path = common.join(RECORD_DIR).join(RECORD_NAME);
-    let malformed = |why: &str| IdentityError::Malformed(format!("{}: {why}", path.display()));
-    let bytes = match fgos_durable_file::read_capped(&path, fgos_durable_file::AGENT_FILE_READ_CAP)
-    {
-        Ok(bytes) => bytes,
-        Err(fgos_durable_file::ReadCappedError::Io(e)) if e.kind() == io::ErrorKind::NotFound => {
-            return Ok(None)
-        }
-        Err(fgos_durable_file::ReadCappedError::Io(e)) => return Err(e.into()),
-        Err(fgos_durable_file::ReadCappedError::TooLarge) => return Err(malformed("too large")),
+    let malformed = |why: &str| {
+        IdentityError::Malformed(format!(
+            "{}: {why}; run: fgos doctor --fix --only git-common-dir-identity",
+            path.display()
+        ))
     };
-    let record: Record = serde_json::from_slice(&bytes).map_err(|e| malformed(&e.to_string()))?;
+    // Judged here because the reader answers a link and a FIFO as an I/O or a type failure.
+    match fs::symlink_metadata(&path) {
+        Ok(m) if !m.is_file() => {
+            return Err(IdentityError::UnsafePath(format!(
+                "{} is not a regular file; remove it",
+                path.display()
+            )))
+        }
+        Ok(_) => (),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    }
+    let record: Record = match crate::wal::read_json(&path, fgos_durable_file::AGENT_FILE_READ_CAP)
+    {
+        Ok(record) => record,
+        Err(WalError::Io(e)) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(WalError::Io(e)) => return Err(e.into()),
+        Err(WalError::UnsafePath(text)) => return Err(IdentityError::UnsafePath(text)),
+        Err(e) => return Err(malformed(&e.to_string())),
+    };
     if record.v != 1 || record.journal_identity.is_empty() {
         return Err(malformed("unknown version or empty journal identity"));
+    }
+    let present = of_path(common)?;
+    let inode = |name: &str| name.rsplit(':').next().map(str::to_owned);
+    if record.identity == present
+        && std::iter::once(&record.journal_identity)
+            .chain(&record.aliases)
+            .any(|name| inode(name) != inode(&present))
+    {
+        return Err(malformed("a name has another inode than the directory"));
     }
     Ok(Some(record))
 }
@@ -191,6 +220,7 @@ fn installed<T>(result: Result<T, fgos_durable_file::InstallError>) -> Result<T,
 /// `<common>/fgos`, created private to its owner and made durable.
 fn record_dir(common: &Path) -> io::Result<std::path::PathBuf> {
     let dir = common.join(RECORD_DIR);
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
     {
@@ -388,7 +418,11 @@ pub fn repair(
             "unfinished operations carry two names: {unfinished:?}"
         )));
     }
-    let found = read_record(common)?;
+    // A malformed record does not count and is replaced; an unsafe one stays an error.
+    let found = match read_record(common) {
+        Err(IdentityError::Malformed(_)) => None,
+        other => other?,
+    };
     let counted = found.as_ref().filter(|record| record.identity == present);
     let chain_name = unfinished.first().copied().or_else(|| {
         chains

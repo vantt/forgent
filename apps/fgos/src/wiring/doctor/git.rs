@@ -10,7 +10,9 @@ use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
 use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
-use fgos_git::wal::writer_process_live;
+use fgos_git::wal::{
+    writer_process_live, OperationKind, OsFileSystem, Outcome, Wal, WAL_SCAN_BOUND,
+};
 use fgos_git::{
     granted_fetch_mappings, publication_fetch_mappings, GitDriver, Inspect, RepositoryConfig,
     ResolveRepo,
@@ -208,7 +210,7 @@ fn origin_obsolete(context: &Context) -> Result<bool, String> {
     }
 }
 
-/// What the recorded approval of the configured remote's mirror fetch mappings says about that remote now.
+/// What the recorded approval of a remote's mirror fetch mappings says about that remote now.
 #[derive(Debug, PartialEq)]
 enum MappingRecord {
     /// It names the remote's URL and every wanted mapping.
@@ -221,7 +223,7 @@ enum MappingRecord {
 
 /// Judges the record from the Git journal and the remote as they are now. The URL is compared before the mappings,
 /// so an incomplete record of another URL is never taken for one the fix may write again.
-fn mapping_record(context: &Context) -> Result<MappingRecord, String> {
+fn mapping_record(context: &Context, remote: &str) -> Result<MappingRecord, String> {
     let ResolveRepo::Repository(repo) = context
         .driver
         .resolve_repo(&context.root, &context.root)
@@ -229,25 +231,35 @@ fn mapping_record(context: &Context) -> Result<MappingRecord, String> {
     else {
         return Ok(MappingRecord::Current);
     };
-    // Records nothing can order name no current approval, so no URL either: recording an ordered one is the repair.
-    let record = match context
-        .driver
-        .fetch_mapping_provenance(&repo, &context.remote)
-    {
-        Err(e) if e.cause == "fetch-provenance-order-unknown" => None,
+    let url = || {
+        context
+            .driver
+            .remote_url(&repo, remote)
+            .map_err(|e| describe(&e))
+    };
+    let record = match context.driver.fetch_mapping_provenance(&repo, remote) {
+        // Approvals nothing can order name no current one. Recording an ordered one is the repair only while
+        // every one of them names the remote's present URL.
+        Err(e) if e.cause == "fetch-provenance-order-unknown" => {
+            let now = url()?;
+            let moved = approved_urls(repo.common_dir(), remote)?
+                .iter()
+                .any(|approved| *approved != now);
+            return Ok(if moved {
+                MappingRecord::RemoteChanged
+            } else {
+                MappingRecord::Incomplete
+            });
+        }
         other => other.map_err(|e| describe(&e))?,
     };
     let Some(record) = record else {
         return Ok(MappingRecord::Incomplete);
     };
-    let url = context
-        .driver
-        .remote_url(&repo, &context.remote)
-        .map_err(|e| describe(&e))?;
-    if record.remote_url != url {
+    if record.remote_url != url()? {
         return Ok(MappingRecord::RemoteChanged);
     }
-    let complete = publication_fetch_mappings(&context.remote)
+    let complete = publication_fetch_mappings(remote)
         .map_err(|e| describe(&e))?
         .iter()
         .all(|wanted| record.refspecs.contains(wanted));
@@ -256,6 +268,33 @@ fn mapping_record(context: &Context) -> Result<MappingRecord, String> {
     } else {
         MappingRecord::Incomplete
     })
+}
+
+/// The URL of every approved config change of `remote` the journal retains.
+fn approved_urls(common: &Path, remote: &str) -> Result<Vec<String>, String> {
+    let journal = Wal::open_existing(common, OsFileSystem).map_err(|e| e.to_string())?;
+    Ok(journal
+        .retained(WAL_SCAN_BOUND)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .filter(|chain| {
+            matches!(
+                chain.outcome(),
+                Some(Outcome::ConfigApproved)
+                    | Some(Outcome::Transfer {
+                        acknowledged: true,
+                        unknown: false,
+                        ..
+                    })
+            )
+        })
+        .filter_map(|chain| match &chain.intent().kind {
+            OperationKind::ConfigChange(change) if change.remote == remote => {
+                Some(change.url.clone())
+            }
+            _ => None,
+        })
+        .collect())
 }
 
 const REMOTE_CHANGED: &str = "event-store-remote-changed: the fetch mapping provenance records another remote URL than the remote has now";
@@ -304,7 +343,11 @@ fn event_store_mapping_problems(run: &Run) -> Vec<String> {
     if !context.remote_configured() {
         return Vec::new();
     }
-    match run.git().map_err(str::to_owned).and_then(mapping_record) {
+    match run
+        .git()
+        .map_err(str::to_owned)
+        .and_then(|context| mapping_record(context, &context.remote))
+    {
         Ok(MappingRecord::Current) => Vec::new(),
         Ok(MappingRecord::Incomplete) => vec![
             "event-store-refspec-missing: the mirror fetch mappings are not recorded for this remote: the recorded mappings are missing or differ from the wanted set".into(),
@@ -773,18 +816,27 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         .all(|wanted| facts.fetch_refspecs.contains(wanted));
     // Any change of the configured remote's mappings records an approval of its URL, so a moved remote gets none.
     let record = if has_remote {
-        mapping_record(&context)?
+        mapping_record(&context, remote)?
     } else {
         MappingRecord::Current
     };
     let moved = record == MappingRecord::RemoteChanged;
+    // The targets whose recorded approval names another URL: they are left alone.
+    let mut left: Vec<&str> = Vec::new();
+    if moved {
+        left.push(remote);
+    }
     let rewrite = has_remote && (!mapped || facts.obsolete_fetch_mapping);
     let record_only = !rewrite && record == MappingRecord::Incomplete;
     if !moved && (rewrite || record_only) {
         repairs.push(remote);
     }
     if origin_obsolete(&context)? {
-        repairs.push("origin");
+        if mapping_record(&context, "origin")? == MappingRecord::RemoteChanged {
+            left.push("origin");
+        } else {
+            repairs.push("origin");
+        }
     }
     let ResolveRepo::Repository(repo) = context
         .driver
@@ -826,9 +878,10 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         .filter(|target| !(record_only && *target == remote.as_str()))
         .collect();
     let mut said = Vec::new();
-    if moved {
+    if !left.is_empty() {
         said.push(format!(
-            "warning: left the fetch mappings of {remote} as they are; {REMOTE_CHANGED}"
+            "warning: left the fetch mappings of {} as they are; {REMOTE_CHANGED}",
+            left.join(", ")
         ));
     }
     if record_only {
@@ -1353,21 +1406,17 @@ mod tests {
         assert_eq!(again.changed, Some(false), "{:?}", again.message);
     }
 
+    /// Replaces the fix's approval of `origin` with two that carry no config sequence, so nothing orders them.
+    /// The first names `first_url` when one is given; otherwise both name the remote's URL.
     #[cfg(target_os = "linux")]
-    #[test]
-    fn approvals_that_predate_the_config_sequence_and_cannot_be_ordered_are_recorded_again() {
-        use fgos_git::wal::{
-            Begin, Intent, OperationKind, Outcome, Phase, PublicationAuthority, Wal, WalResult,
-        };
+    fn seed_unordered_approvals(f: &Fixture, first_url: Option<&str>) {
+        use fgos_git::wal::{Begin, Intent, Phase, PublicationAuthority, WalResult};
         struct Seed;
         impl PublicationAuthority for Seed {
             fn validate_publication_borrow(&self, _: &Intent) -> WalResult<()> {
                 Ok(())
             }
         }
-        let f = Fixture::new("unordered");
-        f.with_remote();
-        fixed(&f, "git-publication-refspecs");
         {
             let run = f.run();
             let context = run.git().unwrap();
@@ -1392,9 +1441,12 @@ mod tests {
                 panic!("the fix records a config change");
             };
             change.config_sequence = None;
-            for id in ["historical-a", "historical-b"] {
-                let Begin::Created(chain) = journal.begin(id, intent.clone(), &Seed).unwrap()
-                else {
+            for (id, url) in [("historical-a", first_url), ("historical-b", None)] {
+                let mut intent = intent.clone();
+                if let (OperationKind::ConfigChange(change), Some(url)) = (&mut intent.kind, url) {
+                    change.url = url.to_owned();
+                }
+                let Begin::Created(chain) = journal.begin(id, intent, &Seed).unwrap() else {
                     panic!("{id} is new");
                 };
                 journal
@@ -1402,6 +1454,15 @@ mod tests {
                     .unwrap();
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn approvals_that_predate_the_config_sequence_and_cannot_be_ordered_are_recorded_again() {
+        let f = Fixture::new("unordered");
+        f.with_remote();
+        fixed(&f, "git-publication-refspecs");
+        seed_unordered_approvals(&f, None);
         let row = row_of(&f, "git-repository-config");
         assert!(
             message(&row).contains("event-store-refspec-missing"),
@@ -1417,6 +1478,23 @@ mod tests {
         assert_eq!(config_state(&f), before);
         let row = row_of(&f, "git-repository-config");
         assert!(row.passed, "{}", message(&row));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn approvals_that_cannot_be_ordered_and_name_another_url_are_never_approved_again() {
+        let f = Fixture::new("unorderedmoved");
+        f.with_remote();
+        fixed(&f, "git-publication-refspecs");
+        seed_unordered_approvals(&f, Some("/fixture/elsewhere"));
+        let before = config_state(&f);
+        let outcome = fixed(&f, "git-publication-refspecs");
+        assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+        let said = outcome.message.unwrap();
+        assert!(said.contains("event-store-remote-changed"), "{said}");
+        assert_eq!(config_state(&f), before);
+        let text = message(&row_of(&f, "git-repository-config"));
+        assert!(text.contains("event-store-remote-changed"), "{text}");
     }
 
     #[cfg(target_os = "linux")]
@@ -1667,6 +1745,25 @@ mod tests {
             "{text}"
         );
         assert!(row_of(&f, "git-repository-config").passed);
+        // `origin` moved after its approval: its obsolete mapping stays, and only the other remote is repaired.
+        f.git(&["remote", "set-url", "origin", "/fixture/moved"]);
+        f.git(&["config", "--add", "remote.origin.fetch", &old_origin]);
+        f.git(&["config", "--add", "remote.upstream.fetch", &obsolete]);
+        let origin_fetch = f.git(&["config", "--get-all", "remote.origin.fetch"]);
+        let said = fixed(&f, "git-publication-refspecs").message.unwrap();
+        assert!(
+            said.contains("left the fetch mappings of origin as they are")
+                && said.contains("event-store-remote-changed"),
+            "{said}"
+        );
+        assert_eq!(
+            f.git(&["config", "--get-all", "remote.origin.fetch"]),
+            origin_fetch
+        );
+        assert!(!f
+            .git(&["config", "--get-all", "remote.upstream.fetch"])
+            .lines()
+            .any(|line| line == obsolete));
     }
 
     // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
