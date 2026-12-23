@@ -7,21 +7,21 @@ source:
 created: 2026-12-23
 ---
 
-discussion: settled
+discussion: paused
 
 > **Bàn giao cho planner**
 >
 > - **Kết quả:** workflow là bản đồ gốc của mọi chặng việc coding; mỗi câu về cách làm có một chỗ; feature và bug đi trọn chuỗi; triage, orchestrator và workflow tách ranh giới; quy trình không vào mã. Đầy đủ ở §6.
-> - **Ràng buộc:** D1 đến D11 ở §4; tổng chữ của skill phải giảm; một lần đổi trọn, chuyển hết nơi gọi và xoá đường cũ trong cùng đợt.
+> - **Ràng buộc:** D1 đến D14 ở §4; tổng chữ của skill phải giảm; một lần đổi trọn, chuyển hết nơi gọi và xoá đường cũ trong cùng đợt.
 > - **Không làm:** xem "Ngoài phạm vi" ở §6. Tách mã triage và rút quy trình khỏi mã keeper là row `p-ccrjnfiha7`.
-> - **Nghiệm thu:** 16 tiêu chí ở §6, owner duyệt dấu ngày 2026-12-23, tất cả `core`.
-> - **Còn mở, chỉ chặn từng phần:** §3 dòng 18 (`deliver` kiểm plan lần hai là cố ý hay thừa) chặn phần dọn mâu thuẫn; §3 dòng 25 (chỗ mượn skill) chặn phần skill chuyên môn; phần mốc của bug chờ plan `261222-1720-keeper-opens-the-discover-case`.
+> - **Nghiệm thu:** 17 tiêu chí ở §6, owner duyệt dấu ngày 2026-12-23, tất cả `core`.
+> - **Còn mở, chỉ chặn từng phần:** phần mốc của bug chờ plan `261222-1720-keeper-opens-the-discover-case`.
 > - **Nguồn:** row `p-ujgl4hfxm4`.
 
 ## 1. Trạng thái hiện tại
 
-Đã chốt ngày 2026-12-23 sau mười vòng. Owner duyệt §6, §7 và dấu của tiêu chí nghiệm thu, và đưa việc đổi tên stage vào cùng đợt.
-Planner nhận từ khối bàn giao ở đầu file.
+Mọi điểm thiết kế đã chốt sau mười sáu vòng; chỉ phần mốc của bug chờ plan `261222-1720`. Đang tạm dừng theo lệnh owner ngày
+2026-12-23: planner chỉ mở khi owner bảo mở lại và bản này đã lên main.
 
 ## 2. Mục tiêu & đề bài
 
@@ -50,14 +50,14 @@ có một chủ, rồi dọn các mâu thuẫn bằng cách xoá và trỏ, khô
 | 15 | `investigate` không được tự mở | **Rõ.** Plan 261222-1720 chỉ tự mở runner `case` có `maxRounds`; `investigate.yaml` không có và nằm ngoài footprint plan đó. Đã báo supervisor |
 | 16 | `discover`: workflow nói để lại thảo luận, skill và task-spec dặn viết `CONTEXT.md`, bước 5 của skill hỏi owner dù chính skill cấm | **Rõ**, sửa theo workflow. Phần hỏi owner trùng phạm vi plan 261222-1720: planner đối chiếu trước khi viết phase |
 | 17 | Bước tái hiện lỗi không đi tiếp | **Rõ.** `investigate-cause.md` nói bản sửa phải làm nó xanh; `shape-plan.md` và `implement-item.md` không nhắc. Hướng: với bug, plan chép bước tái hiện vào tiêu chí nghiệm thu, và bằng chứng xong là nó đỏ trước, xanh sau |
-| 18 | `deliver` xét độ rõ và kiểm plan lần nữa sau `plan` | **Cần kiểm.** Có thể cố ý: `deliver` cũng nhận plan từ ngoài và plan làn nhanh. Đề xuất: giữ cho plan chưa có bằng chứng kiểm, bỏ qua khi plan không đổi từ lần kiểm trước |
+| 18 | `deliver` xét độ rõ và kiểm plan lần nữa sau `plan` | **Rõ (D12).** Số đo dẫn tới quyết định: trong 37 phiên planner gần nhất có transcript trên máy này, chỉ 1 phiên có dấu hiệu gọi kiểm plan, dù `plan.yaml` khai bước đó và đường "No claimed item" của `fgos-coding-planning` không nhắc. Ở `deliver`: 29 case, 70 lượt kiểm, khoảng 7,5 giờ; kết luận đầu tiên là `findings` ở 21 case (một phần chỉ sai mẫu báo cáo); `judge-ambiguity` qua cả 28 trên 28 lượt |
 | 19 | Exploring và shaping | **Rõ (D2).** Một việc, một tên `shape`, người chạy là shaper. Đồ cũ còn sót: skill `fgos-coding-exploring`, task-spec `lock-decisions`, cổng `contextApprove`, file `CONTEXT.md`, stage `exploring` |
 | 20 | Người mở shaper khác gì tạo item | **Rõ, owner đồng ý vòng 4.** Cùng một chuỗi, khác chỗ vào: item vào chặng 1, mở shaper vào chặng 2. Thảo luận nào cũng có row làm gốc (hiện 83 trên 129 file có); đã chốt (D7) |
 | 21 | Bug phức tạp mà người mở thẳng shaper | **Rõ (D3, D4).** Phải qua mốc nguyên nhân đã chứng minh, khai trong `shape.yaml` bằng `variants` của điểm rẽ. Kernel đã nhận và kiểm cú pháp khoá này, nhưng chưa workflow nào khai và chưa chỗ nào trong engine làm theo: phải nối nốt. Giới hạn: `shape` do một phiên chạy, không có case, nên hôm nay engine chưa chặn được phiên bỏ qua mốc |
 | 22 | Doctrine cố định về hệ workflow | **Rõ (D5).** Một skill duy nhất cho mọi workflow: cú pháp, tiêu chuẩn và chất lượng của file workflow, và cách dùng engine để vận hành. Nâng từ `_shared/coordination-driver.md` (hiện chỉ `fgos-cook` và `fgos-advise` nạp); phần trùng ở `fgos-cook`, `fgos-run`, `fgos-lead` bước 2, `fgos-routing` bỏ và trỏ về. Tổng chữ phải giảm |
 | 23 | Harness ôm quá nhiều quy trình | **Rõ (owner chọn A, vòng 6).** Thảo luận này gọn phần chữ (skill khoảng 534 KB, workflow và task-spec coding khoảng 44 KB, đo 2026-12-23). Phần mã: row `p-ccrjnfiha7`, bắt đầu bằng đo |
 | 24 | Skill chuyên môn của từng workflow | **Rõ (D5).** Loại thứ hai, riêng cho từng workflow, không gom chung |
-| 25 | Workflow nào thiếu hoặc mượn skill chuyên môn | **Đã xem, chưa quyết từng chỗ.** `deliver`: skill cầm lái là `fgos-lead`, chỉ persona nêu, file workflow không nêu. `investigate` mượn `fgos-researching` (tra cứu chung). `cleanup` mượn `fgos-supervisor` (skill của một vai). `review` mượn `fgos-coding-validating` (skill kiểm plan). Không thấy workflow nào của council và marketing nêu skill |
+| 25 | Workflow nào thiếu hoặc trỏ nhầm skill chuyên môn | **Rõ (D13, D14).** `investigate` đang dùng `fgos-researching`, chỉ dạy tra cứu. `deliver` nêu `fgos-coding-implement` (nghề viết code), còn cách giao plan nằm trong `fgos-lead`, chỉ persona trỏ tới; `fgos-lead` lẫn điều phối chung với việc riêng của coding và mặc định coding khi plan không nêu domain. `review` dùng skill kiểm plan. `cleanup` trỏ tới `fgos-supervisor`, nơi không nói gì về dọn dẹp. Council và marketing ngoài phạm vi |
 | 26 | Keeper nắm quy trình (owner nêu, vòng 7) | **Đúng một nửa, và có chỗ nặng hơn.** Chọn chặng kế đã là dữ liệu: bảng `workflowFor`. Nhưng mã supervision vẫn giữ: chuỗi item, thảo luận, plan và cách nhận ra item đang ở đâu (`preparation` trong `pull_order.rs`); điều kiện đầu vào của planner (`PLANNER_INPUTS` trong `portfolio.rs`); lead phải chờ duyệt (`keeper_form`). Có ba lối đi không qua bảng: row có `Done when` tới thẳng planner, làn nhanh, và standing order. Cùng một row, bảng nói vào `discover` còn skill secretary nói vào planner. Hướng ở §6; sửa mã thuộc row `p-ccrjnfiha7` |
 | 27 | Workflow là góc nhìn chính, các góc nhìn khác gắn vào nó | **Rõ**, là D1 nói rộng ra. Ghi ở §6 |
 | 28 | Công cụ kiểm chất lượng một mảnh việc theo tiêu chí của nó | **Rõ (D8): một skill.** Hiện chỉ có kiểm riêng cho code (`review-item`) và cho plan (`validate-plan`); không có cách chung cho báo cáo, thảo luận, file workflow hay skill. Tiêu chí lấy từ task-spec; skill giữ cách phán; máy kiểm trước phần đếm được. Dùng lại bảng finding đã có (D-ADR0097 (review trả lời bằng bảng finding; chỉ P0, P1 còn mở mới chặn)) |
@@ -81,6 +81,9 @@ có một chủ, rồi dọn các mâu thuẫn bằng cách xoá và trỏ, khô
 | D9 | Quy trình không vào mã: thêm hay sửa workflow không cần sửa file Rust; test Rust chứng minh engine bằng workflow mẫu | owner nêu ở vòng 8, duyệt ở vòng 9; cùng hướng với D4 |
 | D10 | Đổi tên stage `exploring` thành `shape` làm trong cùng đợt này, không ghi nợ | hệ quả của D2; owner quyết ở vòng 9 |
 | D11 | Thu nhỏ skill và doctrine theo thứ tự: xoá phần trùng và phần sai chỗ, rồi mới tách phần chỉ cần trong một tình huống ra `references/`. Phần không được bỏ sót ở lại `SKILL.md` | tổng chữ phải giảm: duyệt ở vòng 6 và 9; owner thêm việc tách ở vòng 10 |
+| D12 | Hai lần kiểm plan trả lời hai câu khác nhau. Cuối `plan`: máy kiểm hợp đồng plan, rồi review, thêm red-team khi plan rủi ro cao hoặc chạm nhiều phần. Đầu `deliver`: plan còn cần không và còn đúng với code mới nhất không, không xét lại thiết kế; lệch thì trả về `plan`. Plan làn nhanh được review một lần ở `deliver` | owner nêu ở vòng 12, đồng ý bảng đầy đủ ở vòng 13 |
+| D13 | Lead là phiên điều phối, không thuộc domain nào: nhận việc, tra bảng tuyến để biết workflow, rồi đi theo workflow đó. `fgos-lead` không còn: phần điều phối chung vào doctrine về hệ workflow, phần riêng của việc giao code vào domain coding (bảng ở §6), quyền và giọng ở persona `lead` | owner nêu ở vòng 15, duyệt bảng chia ở vòng 16 |
+| D14 | Skill của các workflow còn lại: `investigate` có skill riêng, ngắn; `review` và bước `review-item` của `deliver` dùng skill kiểm chất lượng (D8); `cleanup` khai rõ là không cần skill vì chỉ chạy lệnh | shaper đề xuất ở vòng 11; owner chọn `investigate` ở vòng 13, duyệt phần còn lại ở vòng 16 |
 
 ## 5. Q&A log
 
@@ -114,6 +117,20 @@ có một chủ, rồi dọn các mâu thuẫn bằng cách xoá và trỏ, khô
   luôn đi, không sao đâu". Tiêu chí 8 đổi từ `debt-ok` thành `core`.
 - **2026-12-23, vòng 10 (chat):** owner thêm một việc: kích thước skill và doctrine hiện quá to, có nên tách thành references.
   Shaper đo và trả lời: nên, nhưng cắt trước rồi mới tách.
+- **2026-12-23, vòng 11 (chat):** owner hỏi vì sao không bàn §3 dòng 18 và 25 ngay tại đây, rồi bảo tạm ngăn discussion để
+  planner khoan mở. Trạng thái đã chuyển từ `settled` sang `paused`, chưa planner nào nhận. Shaper đo và ghi đề xuất vào hai dòng.
+- **2026-12-23, vòng 12 (chat):** owner hỏi kiểm plan cụ thể làm gì, và nêu: "nếu plan xong thì nên có bước plan-contract
+  check, review/ redteam tùy quy mô, ở bước deliver thì nên kiểm tra xem plan còn relevent và đúng với code base mới nhất
+  không". Owner chưa hiểu chữ "mượn skill" ở dòng 25; shaper giải thích lại bằng ví dụ.
+- **2026-12-23, vòng 13 (chat):** owner: "1 đồng ý; 2A, nhưng chổ này mới nói investigate cái bảng kia thì sao". Ghi D12 và lựa
+  chọn cho `investigate`; shaper trả lời ba dòng còn lại của bảng và hỏi riêng phần phải sửa tiêu chí nghiệm thu.
+- **2026-12-23, vòng 14 (chat):** owner: "chưa hiểu sao delivery lại có fgos-lead?". Shaper thấy đề xuất chỉ ghi thêm tên
+  `fgos-lead` là chưa đúng với D5 (skill gắn với việc, không gắn với vai) và sửa đề xuất ở §3 dòng 25.
+- **2026-12-23, vòng 15 (chat):** owner: "lead là 1 phiên điều phối việc và domain-agnostic khi vào việc nó mới deteect workflow và
+  route qua đó". Thay cách hiểu của shaper ở vòng 14 (lead là người làm việc `deliver`).
+- **2026-12-23, vòng 16 (chat):** owner hỏi phần coding trong `fgos-lead` sẽ vào đâu; shaper trình bảng chia; owner: "A". Duyệt cả
+  ba: lead và `deliver` (D13), `cleanup` không cần skill cùng tiêu chí 10 sửa lại (D14), và tiêu chí 17 (D12). Owner chưa bảo mở
+  lại cho planner.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -180,6 +197,16 @@ từng tiêu chí kèm bằng chứng, và trả bảng finding theo mẫu đã 
 `validate-plan` giữ tiêu chí riêng, dùng chung cách phán này. Bảng chỗ đặt luật ở trên là tiêu chí khi sản phẩm là một file
 workflow, task-spec, skill hay persona.
 
+**Hai lần kiểm plan** (D12).
+
+| Lúc | Câu hỏi | Ai kiểm |
+|---|---|---|
+| cuối `plan` | đúng mẫu không | máy, `fgos coding plan check` (đã có) |
+| cuối `plan` | làm được và đủ tốt không | một reviewer; thêm red-team khi rủi ro cao hoặc chạm nhiều phần |
+| đầu `deliver` | còn cần không, còn đúng với code mới nhất không | một lượt đọc ngắn; lệch thì trả về `plan` |
+
+`judge-ambiguity` ở `deliver` nhập vào câu "còn cần không". Plan làn nhanh không qua chặng `plan`, nên review một lần ở `deliver`.
+
 **Hai loại doctrine, không gom.**
 
 | | Doctrine về hệ workflow | Skill chuyên môn của một workflow |
@@ -193,6 +220,21 @@ workflow, task-spec, skill hay persona.
 Phép thử cho một câu: đổi sang workflow khác thì câu này còn đúng không? Còn đúng thì thuộc doctrine cố định; không còn
 đúng thì thuộc skill của workflow. Doctrine cố định không nhắc tên workflow nào như một luật; skill chuyên môn không kể lại
 cú pháp hay lệnh của engine. File workflow là chỗ nối: nó nêu skill chuyên môn của mình bằng khoá `skill` đã có.
+
+**Lead và phần đang nằm trong `fgos-lead`** (D13). Lead đọc theo thứ tự: doctrine về hệ workflow, bảng tuyến, file workflow, rồi
+luật domain và skill mà workflow chỉ tới. Với domain khác, chỉ phần sau bảng tuyến thay đổi.
+
+| Phần | Chỗ mới |
+|---|---|
+| nhận ra workflow, mở case, giao việc, kiểm bằng chứng, từ chối chung (như `lock-busy`, chạy ngoài case), đóng | doctrine về hệ workflow |
+| worktree cho phase, lúc gộp, lúc land, giao review diff, xử lý xung đột land (ở `references/`) | skill chuyên môn của `coding/deliver`, trong domain coding |
+| thứ tự và mốc: làm phase, gộp, kiểm bản gộp, land, đóng | `deliver.yaml` |
+| kiểm trước khi land, cập nhật nhánh theo target, cổng đóng | `domains/coding/AGENTS.md` (phần lớn đã có); skill trỏ về |
+| review phải nộp gì, thế nào là đạt | task-spec `review-item` (đã có) |
+| quyền hạn, giọng | persona `lead` |
+
+`deliver.yaml` nêu skill giao plan cho lead và giữ `fgos-coding-implement` cho worker. `fgos workflow propose` tra bảng tuyến thay cho
+`DEFAULT_GUIDE` ghi cứng `coding/deliver` (D9).
 
 **Chuỗi chung và ba chỗ vào.**
 
@@ -230,7 +272,7 @@ là một cơ chế mới, nằm ngoài thảo luận này. Đo và gọn quy tr
 **Ngoài phạm vi.** `AGENTS.md`; đổi giá trị khoá `kind: guide`; làm lại phần plan 261222-1720 đang làm; bắt agent chạy theo thứ
 tự cứng; domain khác ngoài coding, trừ phần skill lõi dùng chung.
 
-**Tiêu chí nghiệm thu (owner duyệt dấu ngày 2026-12-23).**
+**Tiêu chí nghiệm thu (owner duyệt dấu ngày 2026-12-23; tiêu chí 10 sửa và 17 thêm ở vòng 16, cùng ngày).**
 
 1. [core] Mọi skill, task-spec, đầu vào và đầu ra khai trong tám workflow coding khớp với thứ phiên thật dùng; không workflow, task-spec hay skill coding nào còn dặn viết `CONTEXT.md`.
 2. [core] `shape` là tên duy nhất: không còn skill `fgos-coding-exploring`, task-spec `lock-decisions` hay cổng `contextApprove`.
@@ -241,13 +283,14 @@ tự cứng; domain khác ngoài coding, trừ phần skill lõi dùng chung.
 7. [core] Thảo luận mới nào cũng nêu row gốc.
 8. [core] Stage `exploring` đổi tên thành `shape`, dữ liệu cũ vẫn đọc được.
 9. [core] Có đúng một doctrine về hệ workflow, đủ ba phần: cú pháp, tiêu chuẩn chất lượng, vận hành bằng engine; các skill khác trỏ về, không kể lại.
-10. [core] Mỗi workflow coding nêu skill chuyên môn của nó trong file; skill đó không kể lại cú pháp hay lệnh của engine.
+10. [core] Mỗi workflow coding nêu skill chuyên môn của nó trong file, trừ workflow chỉ chạy lệnh thì ghi rõ là không cần skill; skill đó không kể lại cú pháp hay lệnh của engine.
 11. [core] Tổng dung lượng skill lõi và skill coding giảm so với điểm tách nhánh.
 12. [core] Spec của supervision, work-item và workflow nêu cùng một ranh giới ba hệ; không skill nào của orchestrator kể lại chuỗi chặng hay cách tính giá trị.
 13. [core] Có một skill kiểm chất lượng theo task-spec, đã chạy thử trên ít nhất ba loại sản phẩm: một plan, một thảo luận và một file workflow.
 14. [core] Sửa nội dung một workflow coding hoặc bảng tuyến không cần sửa file `.rs` nào: thử bằng một thay đổi thật, bộ test vẫn xanh.
 15. [core] Mọi `SKILL.md` lõi và coding khoảng 10 KB trở xuống, hoặc có lý do ghi trong plan; mỗi reference có một dòng ở `SKILL.md` nói khi nào mở.
 16. [core][live-proof: supervisor] Một bug thật đi từ `item:init` tới `plan:done` qua `investigate`.
+17. [core] Plan thường chỉ được `ready` khi đã qua kiểm mẫu và review. Đầu `deliver`, plan không còn cần hoặc đã lệch với code thì bị trả về `plan`. Plan làn nhanh được review một lần ở `deliver`.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -259,8 +302,9 @@ Nâng `coordination-driver.md` thành một skill; thêm phần cú pháp và ti
 `fgos-run`, `fgos-lead`, `fgos-routing`. Tên skill do planner chọn. Làm ngay sau luật đặt chỗ.
 
 ### Skill chuyên môn của từng workflow {#task-workflow-expertise}
-Mỗi workflow coding nêu skill của mình; tách phần chuyên môn khỏi phần vận hành trong `fgos-lead` và các skill stage; quyết từng
-chỗ mượn ở §3 dòng 25 (tách ra, hay giữ mượn có lý do). Council và marketing: ngoài phạm vi, ghi row nếu cần.
+Tách `fgos-lead` theo bảng ở §6 rồi xoá nó và sửa mọi nơi gọi trong cùng đợt; viết skill ngắn cho `investigate` (tái hiện lỗi, lần
+tới gốc, phân biệt nguyên nhân với triệu chứng); đổi skill của `review`; khai `cleanup` không cần skill; tách phần vận hành khỏi các
+skill stage. D5, D13, D14. Tên skill do planner chọn. Kiểm nháp: `git grep -n 'fgos-lead' -- core domains packages apps` không còn kết quả sống. Council và marketing: ngoài phạm vi, ghi row nếu cần.
 
 ### Skill kiểm chất lượng {#task-quality-check}
 Một skill, đầu vào là sản phẩm và task-spec; rút cách phán chung từ `fgos-coding-validating` và `review-item`, không viết bản thứ
@@ -275,7 +319,7 @@ Trong `packages/workflow/rust/tests/definition.rs`: giữ test chứng minh engi
 workflow đang giao, nêu rõ test nào giữ hành vi đó theo luật một bằng chứng cho một hành vi.
 
 ### Thu nhỏ skill và doctrine {#task-shrink-skills}
-Bắt đầu từ `fgos-supervisor` (tách theo loại sự kiện), `fgos-lead` (mục "Per wave" 11 KB, "Land refusals" 4 KB) và
+Bắt đầu từ `fgos-supervisor` (tách theo loại sự kiện), skill giao plan tách từ `fgos-lead` (mục "Per wave" 11 KB, "Land refusals" 4 KB) và
 `fgos-secretary`; rồi `_shared/plan-contract.md`, `owner-communication.md`, `executor-dispatch-fallback.md`. Làm sau các việc xoá
 và chuyển chỗ, để không tách phần sắp bị xoá. D11.
 
@@ -291,7 +335,7 @@ Kiểm nháp: `cargo test -p fgos-workflow`.
 
 ### Dọn mâu thuẫn còn lại {#task-contradictions}
 `on_wake` của lead, câu cấm người đọc thứ hai trong `fgos-coding-validating`, `land --test` trong `fix-verify-red.md`; đầu bài mở
-phiên nêu tên workflow. Kiểm xem `deliver` xét lại plan là cố ý hay thừa (§3 dòng 18) rồi mới sửa. D1.
+phiên nêu tên workflow. Tách hai lần kiểm plan trong `plan.yaml`, `deliver.yaml`, `fgos-coding-planning` và `validate-plan.md`. D1, D12.
 
 ### Thảo luận nào cũng có row {#task-row-for-every-discussion}
 Bước tạo thảo luận của `fgos-shaping` và `fgos-secretary` mở hoặc nêu row trước. Không sửa 46 thảo luận cũ.
