@@ -159,7 +159,7 @@ pub fn ask_plan_check(
     capture_shipped(pack_shipped, &argv, stdin, dir).map(Some)
 }
 
-/// The head permission rows of every pack the active release ships, one result per pack, for
+/// The head permission rows and read verbs of every pack the active release ships, one result per pack, for
 /// `fgos_session_host::permissions::install_pack_loader`.
 pub fn load_pack_rows() -> Vec<(String, Result<PackRows, String>)> {
     shipped_all()
@@ -168,6 +168,7 @@ pub fn load_pack_rows() -> Vec<(String, Result<PackRows, String>)> {
             let rows = pack
                 .map(|pack| PackRows {
                     pack: name.clone(),
+                    reads: pack.manifest.read_leaves(),
                     rows: pack.manifest.permissions,
                 })
                 .map_err(|refusal| refusal.to_string());

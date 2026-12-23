@@ -44,8 +44,8 @@ use fgos_workflow::propose::classify::{slice_table_for, SliceTable};
 use fgos_workflow::propose::frame::PatternCatalog;
 use fgos_workflow::propose::validate::{FsRepo, RepoReads};
 use fgos_workflow::propose::{
-    propose_from_request, propose_from_slices, render_proposal_text, PlanContract, ProposePorts,
-    Refused, SliceProposal, DEFAULT_GUIDE,
+    propose_from_request, propose_from_slices, render_proposal_text, routed_domain, routed_guide,
+    PlanContract, ProposePorts, Refused, SliceProposal,
 };
 use fgos_workflow::runtime::{
     drain_case_inbox, gate_mode_of_step, record_gate_answer_round, GateAnswer,
@@ -62,7 +62,8 @@ pub const OPERATION_ID: &str = "workflow.read";
 
 /// The sub-commands of `workflow`, all the host's.
 pub const SUBCOMMANDS: &[&str] = &[
-    "answer", "close", "gate", "propose", "prune", "records", "resume", "start", "status",
+    "answer", "close", "compile", "gate", "propose", "prune", "records", "resume", "start",
+    "status",
 ];
 
 pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
@@ -92,6 +93,7 @@ pub enum WorkflowRead {
         root: PathBuf,
     },
     Propose(Box<ProposeAsk>),
+    Compile(Box<CompileAsk>),
     Answer(Box<AnswerAsk>),
     Close {
         root: PathBuf,
@@ -106,6 +108,16 @@ pub enum WorkflowRead {
     },
     Start(Box<StartAsk>),
     Resume(Box<ResumeAsk>),
+}
+
+/// The flags of one `workflow compile`, and where it was asked from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CompileAsk {
+    pub cwd: PathBuf,
+    pub dir: Option<PathBuf>,
+    pub check: bool,
+    pub loosened_by: Option<String>,
+    pub json: bool,
 }
 
 /// One `workflow answer`: the gate, the answer, and how the case goes on.
@@ -187,6 +199,23 @@ pub fn project_request(
             verify: flag("verify")?,
             worktree: flag("worktree")?,
             branch: flag("branch")?,
+            json: call.switch("json").map_err(validation)?,
+        })));
+    }
+    if call.sub_word() == Some("compile") {
+        let cwd = std::env::current_dir()
+            .map_err(|e| CategorisedRefusal::new("precondition", e.to_string()))?;
+        let dir = match dir {
+            Some(dir) => Some(
+                std::path::absolute(&dir).map_err(|e| validation(format!("--dir {dir}: {e}")))?,
+            ),
+            None => None,
+        };
+        return Ok(WorkflowRead::Compile(Box::new(CompileAsk {
+            cwd,
+            dir,
+            check: call.switch("check").map_err(validation)?,
+            loosened_by: call.value("loosened-by").map_err(validation)?,
             json: call.switch("json").map_err(validation)?,
         })));
     }
@@ -401,6 +430,7 @@ fn start_request(
         "--stance-options requires pipe-separated option labels",
     )?
     .map(|s| s.split('|').map(str::to_string).collect());
+    let item = field("item", "--item requires the id of a backlog item")?;
     Ok(WorkflowRead::Start(Box::new(StartAsk {
         cwd: std::env::current_dir()
             .map_err(|e| CategorisedRefusal::new("precondition", e.to_string()))?,
@@ -411,6 +441,7 @@ fn start_request(
         timeout,
         account,
         request,
+        item,
         plan_flags,
         stance_options,
         context_refs,
@@ -453,12 +484,13 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
         }
         WorkflowRead::Records { root } => records(root)?,
         WorkflowRead::Propose(ask) => return propose(ask),
+        WorkflowRead::Compile(ask) => return compile(ask),
         WorkflowRead::Answer(ask) => answer_case(ask).map_err(refused_by)?,
         WorkflowRead::Close {
             root,
             case_id,
             reason,
-        } => close_case(root, case_id, reason.as_deref()).map_err(refused_by)?,
+        } => close_case(root, case_id, reason.as_deref(), false).map_err(refused_by)?,
         WorkflowRead::Gate(ask) => {
             // A gate that ran is a settled answer; it exits with the canonical code of its outcome, as `fgos run` does.
             let data = gate_case(ask)?;
@@ -550,6 +582,52 @@ fn refused(e: Refused) -> CategorisedRefusal {
     validation(e.message)
 }
 
+/// The route table of every domain that keeps a registry, in the project or in the running payload.
+fn route_tables(
+    main_root: &Path,
+    payload_root: &Path,
+) -> Result<Vec<(String, Value)>, CategorisedRefusal> {
+    let domains: std::collections::BTreeSet<String> = [main_root, payload_root]
+        .iter()
+        .filter_map(|root| std::fs::read_dir(root.join("domains")).ok())
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().join("registry.yaml").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    domains
+        .into_iter()
+        .map(|domain| {
+            let (table, _) =
+                super::supervision::domain_routes(main_root, &domain).map_err(validation)?;
+            Ok((domain, table))
+        })
+        .collect()
+}
+
+/// `(domain, workType)` of each work item the plan's `source` names; none with no plan, no readable plan or no such row.
+fn source_rows(
+    main_root: &Path,
+    checkout_root: &Path,
+    plan: Option<&str>,
+) -> Result<Vec<(String, String)>, CategorisedRefusal> {
+    let Some(cited) = plan
+        .and_then(|plan| std::fs::read_to_string(checkout_root.join(plan)).ok())
+        .and_then(|text| super::portfolio::citing_plan_of_text("", &text))
+        .filter(|cited| !cited.source.is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    let view = super::backlog_host::view(main_root, "workflow-propose")
+        .map_err(|r| validation(format!("the work-item record cannot be read: {}", r.code)))?;
+    Ok(cited
+        .source
+        .iter()
+        .filter_map(|id| view.items.get(id))
+        .map(|item| (item.domain.clone(), item.work_type.clone()))
+        .collect())
+}
+
 /// `workflow propose`: the proposal for a slice list or a request. Writes nothing.
 fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let (main_root, checkout_root) = match &ask.dir {
@@ -606,8 +684,9 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             .filter(|w| !w.is_empty())
             .map(str::to_string)
             .collect();
-        let domain = DEFAULT_GUIDE.split('/').next().unwrap_or_default();
-        let table = ports.slice_table(domain).map_err(refused)?;
+        let domain =
+            routed_domain(&route_tables(&main_root, &ports.payload_root)?, &[]).map_err(refused)?;
+        let table = ports.slice_table(&domain).map_err(refused)?;
         propose_from_request(
             request,
             &writes,
@@ -627,14 +706,34 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
                     "the slice list {slices} cannot be read as JSON: {e}"
                 ))
             })?;
-        let id = ask.guide.as_deref().unwrap_or(DEFAULT_GUIDE);
+        let id = match &ask.guide {
+            Some(id) => id.clone(),
+            None => {
+                let tables = route_tables(&main_root, &ports.payload_root)?;
+                let rows = source_rows(&main_root, &checkout_root, ask.plan.as_deref())?;
+                let domains: Vec<&str> = rows.iter().map(|(domain, _)| domain.as_str()).collect();
+                let domain = routed_domain(&tables, &domains).map_err(refused)?;
+                // Rows of different work types read the row every work type takes.
+                let work_type = match rows.split_first() {
+                    Some(((_, first), rest)) if rest.iter().all(|(_, t)| t == first) => first,
+                    _ => "*",
+                };
+                routed_guide(&tables, &domain, work_type).map_err(refused)?
+            }
+        };
+        let id = id.as_str();
         let entry = load_workflow(id, Some(&main_root), &ports.payload_root)
             .map_err(|e| validation(e.message))?;
-        let mut guide = entry.workflow.get("guide").filter(|g| g.is_object()).cloned().ok_or_else(|| {
-            validation(format!(
-                "\"{id}\" has no guide part: propose needs a conductor guide such as {DEFAULT_GUIDE}"
-            ))
-        })?;
+        let mut guide = entry
+            .workflow
+            .get("guide")
+            .filter(|g| g.is_object())
+            .cloned()
+            .ok_or_else(|| {
+                validation(format!(
+                    "\"{id}\" has no guide part: propose needs a conductor guide"
+                ))
+            })?;
         guide["id"] = Value::String(id.to_string());
         let shipped = shipped_catalog();
         let catalog = PatternCatalog {
@@ -654,6 +753,116 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let exit = i32::from(data["ok"] != Value::Bool(true));
     let text = (!ask.json).then(|| render_proposal_text(&data));
     Ok(VerbAnswer { data, exit, text })
+}
+
+// ---- compile ----------------------------------------------------------------------------------------------------
+
+/// Whether `question` is the owner's `Approve`, asked about a plan or about a case of `workflow`.
+fn loosening_approval(main_root: &Path, question: &str, workflow: &str) -> Result<(), String> {
+    let fold = super::backlog_host::owner_questions(main_root)
+        .map_err(|why| format!("the question store cannot be read: {why}"))?;
+    approval_of(&fold, main_root, question, workflow)
+}
+
+fn approval_of(
+    fold: &fgos_questions::store::Fold,
+    main_root: &Path,
+    question: &str,
+    workflow: &str,
+) -> Result<(), String> {
+    let asked = fold
+        .questions()
+        .find(|q| q.asked.id == question)
+        .ok_or_else(|| format!("there is no owner question {question}"))?;
+    if asked.state == fgos_questions::store::State::Cancelled
+        || !super::backlog_host::approves(asked)
+    {
+        return Err(format!(
+            "question {question} is not answered \"Approve\" by the owner"
+        ));
+    }
+    let origin = asked.asked.origin.value.as_str();
+    let about_the_workflow = origin.strip_prefix("case:").is_some_and(|rest| {
+        let case = rest.split('#').next().unwrap_or_default();
+        read_case_projection(main_root, case, true)
+            .is_ok_and(|read| read.state["workflow"]["id"] == workflow)
+    });
+    if origin.starts_with("plan:") || about_the_workflow {
+        Ok(())
+    } else {
+        Err(format!(
+            "question {question} is about {origin}, not a plan or a case of {workflow}"
+        ))
+    }
+}
+
+/// `workflow compile`: checks every source of the root and writes the compiled form, or with `--check` judges it.
+fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
+    let repo = fgos_git::GitDriver::topology_at(ask.dir.as_deref().unwrap_or(&ask.cwd))
+        .ok()
+        .flatten();
+    let work_tree = repo
+        .as_ref()
+        .and_then(|r| r.work_tree().map(Path::to_path_buf));
+    let root = match &ask.dir {
+        Some(dir) => dir.clone(),
+        None => work_tree.clone().ok_or_else(|| {
+            validation(format!(
+                "{} is not inside a git working tree; name the root with --dir",
+                ask.cwd.display()
+            ))
+        })?,
+    };
+    // Only a root that is a checkout has a main checkout other than itself.
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    let main_root = match (&repo, &work_tree) {
+        (Some(repo), Some(tree)) if same(tree, &root) => repo.trusted_main_root().to_path_buf(),
+        _ => root.clone(),
+    };
+    let payload = crate::active_payload_root().ok();
+    let done =
+        fgos_workflow::definition::compile::compile(&fgos_workflow::definition::compile::Compile {
+            root: &root,
+            main_root: &main_root,
+            payload: payload.as_deref(),
+            check: ask.check,
+            loosened_by: ask.loosened_by.as_deref(),
+            approve: &|question, workflow| loosening_approval(&main_root, question, workflow),
+            only: None,
+        })
+        .map_err(|problems| {
+            validation(format!(
+                "workflow compile wrote nothing:\n{}",
+                problems.join("\n")
+            ))
+        })?;
+    if !done.stale.is_empty() {
+        return Err(validation(format!(
+            "the compiled form is not in step with its source; run `{}`:\n{}",
+            fgos_workflow::definition::compile::COMPILE_COMMAND,
+            done.stale.join("\n")
+        )));
+    }
+    let data = json!({
+        "ok": true,
+        "written": done.written,
+        "changed": done.changed,
+        "loosened": done.loosened,
+    });
+    let text = (!ask.json).then(|| {
+        let mut lines: Vec<String> = done.changed.clone();
+        lines.extend(done.loosened.iter().map(|l| format!("loosened: {l}")));
+        lines.extend(done.written.iter().map(|w| format!("wrote {w}")));
+        if lines.is_empty() {
+            lines.push("the compiled form is in step".to_string());
+        }
+        lines.join("\n") + "\n"
+    });
+    Ok(VerbAnswer {
+        data,
+        exit: 0,
+        text,
+    })
 }
 
 // ---- the writers: answer, close, prune ------------------------------------------------------------------------
@@ -1118,6 +1327,49 @@ fn answer_case(ask: &AnswerAsk) -> Result<Value, LedgerError> {
     Ok(attach_warning(answered, warning))
 }
 
+/// An open case and the worktree root of every binding its ledger ever recorded, held now or since released (a
+/// settled attempt releases its binding). `None` is a binding event that names no worktree.
+pub(super) struct OpenCase {
+    pub(super) case_id: String,
+    pub(super) worktrees: Vec<Option<String>>,
+}
+
+/// Every open case of the project, and the ids of the cases whose ledger cannot be read, each with its code.
+pub(super) fn open_cases(root: &Path) -> (Vec<OpenCase>, Vec<(String, &'static str)>) {
+    let runs = fgos_execution::case_paths::runs_root(&fgos_workflow::ledger::fgos_dir(root));
+    let mut ids: Vec<String> = std::fs::read_dir(runs)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|id| fgos_execution::case_paths::is_case_id(id))
+        .collect();
+    ids.sort();
+    let (mut open, mut unreadable) = (Vec::new(), Vec::new());
+    for case_id in ids {
+        let read = match read_case_projection(root, &case_id, true) {
+            Ok(read) => read,
+            Err(e) => {
+                unreadable.push((case_id, e.code));
+                continue;
+            }
+        };
+        if read.projection["open"] != Value::Bool(true) {
+            continue;
+        }
+        let mut worktrees: Vec<Option<String>> = read
+            .events
+            .iter()
+            .filter(|e| e["type"] == "binding")
+            .map(|e| e["payload"]["worktreeRoot"].as_str().map(str::to_owned))
+            .collect();
+        worktrees.sort();
+        worktrees.dedup();
+        open.push(OpenCase { case_id, worktrees });
+    }
+    (open, unreadable)
+}
+
 /// A conductor case has nothing to run: its state with the case block is the answer.
 pub(crate) fn conductor_result(read: CaseRead, case_id: &str) -> Value {
     let mut state = read.state;
@@ -1145,11 +1397,26 @@ pub(crate) fn prune_quietly(root: &Path, now_ms: i64) {
 }
 
 /// `workflow close`: refused while a closure milestone is stale or a consent gate is parked, and while another
-/// process holds `advance`. Closing with an attempt still alive keeps its binding, named.
-fn close_case(root: &Path, case_id: &str, reason: Option<&str>) -> Result<Value, LedgerError> {
+/// process holds `advance`. Closing with an attempt still alive keeps its binding, named; with `keep_live` it is
+/// refused `reservation-live` instead and the case stays open.
+pub(super) fn close_case(
+    root: &Path,
+    case_id: &str,
+    reason: Option<&str>,
+    keep_live: bool,
+) -> Result<Value, LedgerError> {
     let consent = HostConsent(root);
     let hold = acquire_advance(root, case_id, Some(&consent))?;
-    read_case(root, case_id)?;
+    let projection = read_case(root, case_id)?.projection;
+    let live = projection["liveReservations"]
+        .as_array()
+        .is_some_and(|live| !live.is_empty());
+    if keep_live && live && projection["open"] == Value::Bool(true) {
+        return Err(refusal(
+            "reservation-live",
+            format!("Workflow case \"{case_id}\" has an attempt that has not settled"),
+        ));
+    }
     let closed = close_case_under_hold(root, &hold, reason)?;
     hold.release();
     let (unbound, kept) = match closed {
@@ -1255,6 +1522,100 @@ impl OperationProvider for WorkflowProvider {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_owners_approve_about_a_plan_allows_a_loosening() {
+        use fgos_questions::record::{
+            Answered, Asked, Asker, Parts, QuestionOption, Ref, Scope, ANSWERED, ASKED,
+        };
+        use fgos_questions::store::{fold, LoggedEvent};
+        let at = "2026-01-01T00:00:00Z";
+        let option = |label: &str| QuestionOption {
+            label: label.into(),
+            does: "d".into(),
+            gain: "g".into(),
+            harm: "h".into(),
+            cost: "c".into(),
+            recommended: None,
+        };
+        let asked = |id: &str, about: &str| LoggedEvent {
+            event_type: ASKED.into(),
+            payload: serde_json::to_value(Asked {
+                id: id.into(),
+                to: None,
+                asked_at: at.into(),
+                asker: Asker {
+                    session_id: "m/s".into(),
+                    handle: "s".into(),
+                    roles: Vec::new(),
+                    persona: None,
+                    pane: None,
+                    machine: "m".into(),
+                },
+                stage: "approve-end-state".into(),
+                origin: Ref {
+                    value: about.into(),
+                    branch: "main".into(),
+                    commit: "0".repeat(40),
+                },
+                headline: "h".into(),
+                blocks: "b".into(),
+                parts: Parts {
+                    what: "w".into(),
+                    cause: "c".into(),
+                    options: vec![option("Approve"), option("Change")],
+                    recommendation: "Approve".into(),
+                    default: None,
+                    scope: Scope {
+                        allows: "a".into(),
+                        forbids: "f".into(),
+                    },
+                },
+                migrated: false,
+                supersedes: None,
+                deadline: None,
+                boundary: None,
+            })
+            .unwrap(),
+        };
+        let answered = |id: &str, chosen: &str| LoggedEvent {
+            event_type: ANSWERED.into(),
+            payload: serde_json::to_value(Answered {
+                id: id.into(),
+                option: Some(chosen.into()),
+                text: None,
+                by: "owner".into(),
+                via: None,
+                answered_at: at.into(),
+                answerer: None,
+                channel: None,
+                untrusted: false,
+                writer: None,
+                on_word_of: None,
+            })
+            .unwrap(),
+        };
+        let fold = fold(&[
+            asked("q-plan", "plan:261201-0000-demo"),
+            answered("q-plan", "Approve"),
+            asked("q-change", "plan:261201-0000-demo"),
+            answered("q-change", "Change"),
+            asked("q-work", "work:p-abc"),
+            answered("q-work", "Approve"),
+            asked("q-open", "plan:261201-0000-demo"),
+        ]);
+        let judge = |id: &str| approval_of(&fold, Path::new("."), id, "coding/deliver");
+        assert_eq!(judge("q-plan"), Ok(()));
+        for (id, why) in [
+            ("q-change", "is not answered"),
+            ("q-open", "is not answered"),
+            ("q-work", "not a plan or a case of coding/deliver"),
+            ("q-none", "there is no owner question"),
+        ] {
+            let refused = judge(id).unwrap_err();
+            assert!(refused.contains(why), "{id}: {refused}");
+        }
+    }
+
     use super::*;
 
     fn os(args: &[&str]) -> Vec<OsString> {

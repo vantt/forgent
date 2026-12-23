@@ -507,14 +507,10 @@ mod seam {
     }
     use serde_json::{json, Value};
 
-    fn root() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
-    }
-
-    fn shipped() -> (Vec<CatalogEntry>, Value) {
-        let root = root();
-        let catalog = workflow_catalog(Some(&root), &root, None).unwrap();
-        let routes = route_table(&root.join("domains/coding"), &catalog).unwrap();
+    fn sample() -> (Vec<CatalogEntry>, Value) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let catalog = workflow_catalog(None, &root, None).unwrap();
+        let routes = route_table(&root.join("domains/sample"), &catalog).unwrap();
         (catalog, routes)
     }
 
@@ -530,7 +526,7 @@ mod seam {
 
     #[test]
     fn one_route_to_a_role_run_workflow_names_its_role_and_round_cap() {
-        let (catalog, routes) = shipped();
+        let (catalog, routes) = sample();
         let planner = records_of_item(
             &facts("feature", "discussion", "settled", None),
             &routes,
@@ -539,32 +535,47 @@ mod seam {
         assert_eq!(
             planner,
             Some(
-                json!({ "item": "x", "step": "coding/plan", "needs": { "kind": "role", "ref": "planner", "maxRounds": 1 } })
+                json!({ "item": "x", "step": "sample/plan", "needs": { "kind": "role", "ref": "planner", "maxRounds": 1 } })
             )
         );
         let lead = records_of_item(&facts("feature", "plan", "ready", None), &routes, &catalog);
         assert_eq!(
             lead,
             Some(
-                json!({ "item": "x", "step": "coding/deliver", "needs": { "kind": "role", "ref": "lead" } })
+                json!({ "item": "x", "step": "sample/deliver", "needs": { "kind": "role", "ref": "lead" } })
             ),
             "the lead has no round cap of its own"
         );
     }
 
     #[test]
-    fn a_case_run_workflow_holds_and_several_routes_or_a_finished_hop_without_a_row_ask_for_judgement(
+    fn a_case_run_workflow_needs_its_capability_or_holds_and_several_routes_or_a_finished_hop_without_a_row_ask_for_judgement(
     ) {
-        let (catalog, routes) = shipped();
+        let (catalog, routes) = sample();
         let at = |artifact: &str, status: &str| {
             records_of_item(&facts("feature", artifact, status, None), &routes, &catalog)
         };
         assert_eq!(
             at("item", "init"),
+            Some(json!({ "item": "x", "step": "sample/discover",
+                "needs": { "kind": "capability", "ref": "sample:discover", "maxRounds": 3 } })),
+            "a case runner with a round cap is started for the item"
+        );
+        let mut uncapped = catalog.clone();
+        for entry in &mut uncapped {
+            if entry.id == "sample/discover" {
+                entry.workflow["runner"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("maxRounds");
+            }
+        }
+        assert_eq!(
+            records_of_item(&facts("feature", "item", "init", None), &routes, &uncapped),
             Some(
-                json!({ "item": "x", "step": "coding/discover", "hold": "case-runner:coding/discover" })
+                json!({ "item": "x", "step": "sample/discover", "hold": "case-runner:sample/discover" })
             ),
-            "no door opens a case for an item, so the record holds with the case runner named"
+            "a case runner with no round cap holds with the case runner named"
         );
         assert_eq!(
             at("plan", "done"),
@@ -591,7 +602,7 @@ mod seam {
 
     #[test]
     fn a_workflow_past_the_ceiling_is_never_entered_and_makes_no_record() {
-        let (catalog, routes) = shipped();
+        let (catalog, routes) = sample();
         let at = |ceiling: &str| {
             records_of_item(
                 &facts("feature", "discussion", "settled", Some(ceiling)),
@@ -600,9 +611,18 @@ mod seam {
             )
         };
         assert_eq!(
-            at("exploring"),
+            at("shape"),
             None,
-            "coding/plan enters stage plan, past an exploring ceiling"
+            "sample/plan enters stage plan, past a shape ceiling"
+        );
+        assert_eq!(
+            fgos_workflow::records::records_of_item(
+                &facts("feature", "discussion", "settled", Some("shape")),
+                &routes,
+                &catalog
+            ),
+            Next::StoppedAtCeiling,
+            "no error and no question: the item is shown stopped at its ceiling"
         );
         assert_eq!(
             fgos_workflow::records::records_of_item(
@@ -611,7 +631,7 @@ mod seam {
                 &catalog
             ),
             Next::StoppedAtCeiling,
-            "no error and no question: the item is shown stopped at its ceiling"
+            "a ceiling recorded under the old name still holds the item back"
         );
         assert!(at("plan").is_some(), "the ceiling is inclusive");
         assert!(
@@ -632,7 +652,7 @@ mod seam {
     #[test]
     fn the_project_records_carry_each_seam_item_after_the_case_records() {
         use fgos_workflow::records::{workflow_records, Seam};
-        let (catalog, routes) = shipped();
+        let (catalog, routes) = sample();
         let tmp = tempfile::tempdir().unwrap();
         let mut capped = facts("feature", "discussion", "settled", Some("discover"));
         capped.item = "y".into();
@@ -649,13 +669,13 @@ mod seam {
         let answer = workflow_records(tmp.path(), Some(&seam)).unwrap();
         assert_eq!(
             answer,
-            json!({ "records": [{ "item": "x", "step": "coding/deliver", "needs": { "kind": "role", "ref": "lead" } }], "closedItems": [], "stoppedAtCeiling": ["y"] })
+            json!({ "records": [{ "item": "x", "step": "sample/deliver", "needs": { "kind": "role", "ref": "lead" } }], "closedItems": [], "stoppedAtCeiling": ["y"] })
         );
     }
 
     #[test]
     fn new_items_an_output_puts_out_are_never_chained_into_and_a_bug_row_wins_over_any() {
-        let (catalog, mut routes) = shipped();
+        let (catalog, mut routes) = sample();
         assert_eq!(
             records_of_item(
                 &facts("feature", "items", "discoveredFrom", None),
@@ -664,7 +684,7 @@ mod seam {
             ),
             None
         );
-        routes["bug"]["discussion:settled"] = json!({ "should": ["coding/shape"], "reason": "r", "mayInstead": [], "listedRoutesOnly": false });
+        routes["bug"]["discussion:settled"] = json!({ "should": ["sample/shape"], "reason": "r", "mayInstead": [], "listedRoutesOnly": false });
         assert_eq!(
             records_of_item(
                 &facts("bug", "discussion", "settled", None),
@@ -672,7 +692,7 @@ mod seam {
                 &catalog
             )
             .unwrap()["step"],
-            json!("coding/shape")
+            json!("sample/shape")
         );
         assert_eq!(
             records_of_item(
@@ -681,7 +701,7 @@ mod seam {
                 &catalog
             )
             .unwrap()["step"],
-            json!("coding/plan")
+            json!("sample/plan")
         );
     }
 }

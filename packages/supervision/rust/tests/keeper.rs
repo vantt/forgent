@@ -1358,6 +1358,9 @@ mod event_rules {
 
     impl Cleanup for World {
         fn free_worktree(&self, path: &str) -> Result<(), String> {
+            if path.ends_with("-gone") {
+                return Err(keep::NOTHING_LEFT.into());
+            }
             if *self.door_keeps.borrow() {
                 return Err("worktree-undelivered".into());
             }
@@ -1596,6 +1599,17 @@ mod event_rules {
         let kept = run(&w, &s);
         assert_eq!((kept.cleaned, kept.woke, kept.errors), (0, 0, 0));
         assert!(w.wakes.borrow().is_empty() && w.removed.borrow().is_empty());
+        // What the door refused is named with its code, and its event stays open for the next run.
+        let named: Vec<(&str, &str)> = kept
+            .kept
+            .iter()
+            .map(|k| (k.subject.as_str(), k.code.as_str()))
+            .collect();
+        assert!(
+            named.contains(&("/w/lead-a", "worktree-undelivered")),
+            "{named:?}"
+        );
+        assert!(w.handled.borrow().is_empty());
         *w.door_keeps.borrow_mut() = false;
         let done = run(&w, &s);
         assert_eq!(
@@ -1607,6 +1621,11 @@ mod event_rules {
             vec!["worktree /w/lead-a".to_owned(), "branch fix/x".to_owned()]
         );
         assert_eq!(w.handled.borrow().len(), 2);
+        // What no longer exists is closed: nothing was cleaned and nothing is kept.
+        open(&w, "worktree-delivered", "/w/lead-gone", "ccc");
+        let gone = run(&w, &s);
+        assert_eq!((gone.cleaned, gone.errors, gone.kept.len()), (0, 0, 0));
+        assert_eq!(w.handled.borrow().len(), 3);
     }
 
     #[test]

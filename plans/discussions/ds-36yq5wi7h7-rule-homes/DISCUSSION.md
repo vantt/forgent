@@ -1,7 +1,7 @@
 ---
 id: ds-36yq5wi7h7
 title: "Each rule about how work is done has one home, and workflow is the entry point"
-status: open
+status: settled
 source:
   - p-ujgl4hfxm4
 created: 2026-12-23

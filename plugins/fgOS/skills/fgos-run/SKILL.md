@@ -54,23 +54,15 @@ When the user asks to run a plan, a phase ("run phase 2"), or a phase range ("ru
    fgos workflow start --units <file> [--foreground]
    ```
    `--units` takes a YAML or JSON list of Units, one step per Unit, ordered by each Unit's `dependsOn`.
-   `start`, `answer` and `resume` return at once with a detached run; read progress with
-   `fgos workflow status <workflowRunId>` (Rule: run-door-contract, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
+   Following the detached run, refusals and resume: [`fgos-workflow`](../fgos-workflow/SKILL.md).
 3. Each Unit runs via `fgos run` in its own isolated worktree; the runner commits the Unit's declared `writes` on that worktree's branch and merges nothing (`fgos workflow status` lists `writeBranches`). `fgos workflow start --plan` no longer exists; [`fgos-cook`](../fgos-cook/SKILL.md) owns whole-plan execution on a case; this mode is for running one phase or a bounded wave as it stands.
 
 ---
 
 ## 2. Human Review Gates & Question Batching
 
-When a workflow step declares a human gate (`gate: { kind: "human" }`) or when an owner review is required:
-1. The Workflow runner parks at the gate with outcome `parked` and records the pending question(s).
-2. `fgos-run` gathers **all open questions across all parked steps** into a single structured batch; each question follows the decision question of the communication standard (`../_shared/owner-communication.md#decision-question`).
-3. The user answers all questions in one interaction.
-4. Answers are recorded via:
-   ```sh
-   fgos workflow answer <workflowRunId> --step <stepId> --answer "<response>"
-   ```
-5. The runner resumes execution automatically.
+A step that declares a human gate parks the run. Batch and answer the questions as
+[`fgos-workflow`](../fgos-workflow/SKILL.md) section "Gates and asking a person" says.
 
 ---
 

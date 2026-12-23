@@ -1,0 +1,159 @@
+{
+  "contract": {
+    "id": "domain-compiled",
+    "version": 1
+  },
+  "workflows": {
+    "content-publish": {
+      "id": "marketing/content-publish",
+      "title": "Marketing content publication workflow",
+      "kind": "playbook",
+      "purpose": "Brief, draft and review marketing copy, get it approved by a person, then publish exactly the approved copy.",
+      "milestones": [
+        {
+          "id": "brief-ready",
+          "subject": "the content brief",
+          "evidence": "unit report",
+          "acceptedBy": "runner",
+          "settledBy": "brief"
+        },
+        {
+          "id": "draft-reviewed",
+          "subject": "the draft copy",
+          "evidence": "reviewer verdict",
+          "acceptedBy": "runner",
+          "settledBy": "draft"
+        },
+        {
+          "id": "copy-approved",
+          "subject": "the digest of the approved copy",
+          "evidence": "gate answer",
+          "acceptedBy": "owner",
+          "settledBy": "approval"
+        },
+        {
+          "id": "publish-recorded",
+          "subject": "content/published/**",
+          "evidence": "unit report",
+          "acceptedBy": "runner",
+          "settledBy": "publish"
+        }
+      ],
+      "decisions": [
+        {
+          "at": "brief-ready",
+          "should": "draft",
+          "reason": "researching the audience first reduces rework of the copy",
+          "mayInstead": [
+            "draft straight away for a small update"
+          ],
+          "listedRoutesOnly": true
+        }
+      ],
+      "must": [
+        {
+          "id": "consent-before-publish",
+          "guard": "human-consent",
+          "subject": "copy-approved",
+          "reason": "publishing approves nothing by itself; the person approves this exact copy, and an edit after approval needs a new approval"
+        },
+        {
+          "id": "publish-writes-isolated",
+          "guard": "write-scope-isolation",
+          "reason": "the publish Unit writes only content/published/**, apart from any other writer of the same case"
+        }
+      ],
+      "unenforced": [
+        {
+          "id": "published-on-the-channel",
+          "note": "the content is live on the external channel; the workflow records its own publish, not what the channel shows"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 3,
+        "mutatingDispatches": 1,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "publish-recorded"
+      ],
+      "steps": [
+        {
+          "id": "brief",
+          "title": "Research & Brief",
+          "units": [
+            {
+              "id": "research-brief",
+              "template": {
+                "capability": "marketing:research",
+                "pattern": "solo",
+                "objective": "Research audience and draft content brief"
+              }
+            }
+          ]
+        },
+        {
+          "id": "draft",
+          "title": "Write & Review",
+          "dependsOn": [
+            "brief"
+          ],
+          "units": [
+            {
+              "id": "draft-copy",
+              "template": {
+                "capability": "marketing:write",
+                "pattern": "reviewed",
+                "acceptOutcomes": [
+                  "pass",
+                  "findings"
+                ],
+                "persona": "brand-guardian",
+                "objective": "Draft marketing copy and review against brand voice"
+              }
+            }
+          ]
+        },
+        {
+          "id": "approval",
+          "title": "Human Approval Gate",
+          "dependsOn": [
+            "draft"
+          ],
+          "gate": {
+            "kind": "human",
+            "question": "Approve publication of the marketing content?"
+          }
+        },
+        {
+          "id": "publish",
+          "title": "Publish",
+          "dependsOn": [
+            "approval"
+          ],
+          "units": [
+            {
+              "id": "publish-content",
+              "template": {
+                "capability": "marketing:publish",
+                "pattern": "solo",
+                "writes": [
+                  "content/published/**"
+                ],
+                "objective": "Publish approved content artifact"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sources": {
+    "content-publish": {
+      "path": "domains/marketing/workflows/content-publish.yaml",
+      "sha256": "b522f4d99b496eef11f592f82bd529ca89e94e0dbd53f9ad3bd9cb8dacef1973"
+    }
+  }
+}

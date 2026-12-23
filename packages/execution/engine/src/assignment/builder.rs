@@ -1,4 +1,4 @@
-//! The Assignment builder: ids, the declared and inline shapes, the prompt a worker is given, the read-only
+//! The Assignment builder: ids, the inline shape, the prompt a worker is given, the read-only
 //! classification and the Unit-run assignment. Values are `serde_json::Value`, built in the key order the Node
 //! builder wrote, so a record this module writes reads back byte-for-byte the same in the previous release.
 //!
@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use fgos_host_runtime::civil_time::format_unix_millis_rfc3339;
 use serde_json::{json, Map, Value};
 
-use super::normalizer::{stamp_declared_assignment, stamp_inline_assignment, NORMALIZER_VERSION};
+use super::normalizer::{stamp_inline_assignment, NORMALIZER_VERSION};
 use super::work_item_input::{refuse_work_item_input, WORK_ITEM_KEYS};
 use super::{js_str, present, truthy, Refusal};
 use crate::run_result::claim::claim_report_path;
@@ -74,8 +74,6 @@ pub struct BuildOptions<'a> {
     pub existing_ids: Vec<String>,
     pub assignments_dir: Option<PathBuf>,
     pub created_at: Option<String>,
-    pub repo_root: Option<PathBuf>,
-    pub allow_synthetic_compatibility_operation: bool,
     pub domain_harness: Option<DomainHarness<'a>>,
 }
 
@@ -238,122 +236,8 @@ fn strings(value: Option<&Value>) -> Vec<Value> {
     value.and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
-/// The operation part of a declared Assignment, shared with a Unit run that carries a declared operation.
-pub struct DeclaredFields {
-    pub matched_op: Value,
-    pub fields: Map<String, Value>,
-}
-
-/// What `declared_operation_fields` reads: the step's identity and the operations its Workflow resolved.
-pub struct DeclaredRequest<'a> {
-    pub domain: &'a str,
-    pub workflow: Option<&'a str>,
-    pub stage: &'a str,
-    pub operation: &'a str,
-    pub operations: &'a [Value],
-    pub role: Option<&'a str>,
-    pub contract_template: Option<&'a str>,
-    pub task_spec_root: Option<&'a Path>,
-}
-
-pub fn declared_operation_fields(request: &DeclaredRequest) -> Result<DeclaredFields, Refusal> {
-    let DeclaredRequest {
-        domain,
-        workflow,
-        stage,
-        operation,
-        operations,
-        role,
-        contract_template,
-        task_spec_root,
-    } = *request;
-    let matched = operations
-        .iter()
-        .find(|o| o.get("id").and_then(Value::as_str) == Some(operation));
-    let Some(matched) = matched else {
-        let ids: Vec<String> = operations.iter().map(|o| js_str(o.get("id"))).collect();
-        return Err(Refusal::new(format!(
-            "unknown operation \"{operation}\" for stage \"{stage}\" in domain \"{domain}\" (declared operations: [{}])",
-            ids.join(", ")
-        )));
-    };
-    let Some(task_spec) = present(matched.get("taskSpec"))
-        .filter(|t| truthy(Some(t)))
-        .and_then(Value::as_str)
-    else {
-        return Err(Refusal::new(format!(
-            "operation \"{operation}\" in stage \"{stage}\" declares no taskSpec"
-        )));
-    };
-    if let Some(root) = task_spec_root {
-        let abs = resolve_task_spec_path(domain, task_spec, Some(root));
-        if !Path::new(&abs).exists() {
-            return Err(Refusal::new(format!(
-                "operation \"{operation}\" in stage \"{stage}\": taskSpec file does not exist: {abs} \u{2014} refuse runtime dispatch for missing taskSpec"
-            )));
-        }
-    }
-    let target_role = role
-        .or_else(|| text(matched, "role"))
-        .unwrap_or("implementer");
-    let template = contract_template
-        .or_else(|| present(matched.get("task")).and_then(|t| text(t, "contractTemplate")));
-    let op_id = text(matched, "id").unwrap_or(operation);
-    let stamped = stamp_declared_assignment(Some(target_role), op_id);
-    let mut declared = Map::new();
-    declared.insert("domain".into(), json!(domain));
-    if let Some(workflow) = workflow.filter(|w| !w.is_empty()) {
-        declared.insert("workflow".into(), json!(workflow));
-    }
-    declared.insert("stage".into(), json!(stage));
-    declared.insert("operation".into(), json!(op_id));
-    declared.insert("taskSpec".into(), json!(task_spec));
-    declared.insert(
-        "legalOperations".into(),
-        Value::Array(
-            operations
-                .iter()
-                .map(|o| o.get("id").cloned().unwrap_or(Value::Null))
-                .collect(),
-        ),
-    );
-    let mut fields = Map::new();
-    fields.insert("domain".into(), json!(domain));
-    if let Some(workflow) = workflow.filter(|w| !w.is_empty()) {
-        fields.insert("workflow".into(), json!(workflow));
-    }
-    fields.insert("stage".into(), json!(stage));
-    fields.insert("operation".into(), json!(op_id));
-    fields.insert("role".into(), json!(target_role));
-    fields.insert(
-        "dispatch".into(),
-        present(matched.get("dispatch"))
-            .cloned()
-            .unwrap_or(json!("assignment")),
-    );
-    fields.insert("taskSpec".into(), json!(task_spec));
-    fields.insert(
-        "skills".into(),
-        Value::Array(strings(matched.get("skills"))),
-    );
-    if let Some(template) = template.filter(|t| !t.is_empty()) {
-        fields.insert("contractTemplate".into(), json!(template));
-    }
-    fields.insert("mutation".into(), json!(stamped.mutation));
-    fields.insert("evidence".into(), stamped.evidence());
-    fields.insert("resultKind".into(), json!(stamped.result_kind));
-    if let Some(on_advance) = stamped.on_advance {
-        fields.insert("onAdvance".into(), json!(on_advance));
-    }
-    fields.insert("declared".into(), Value::Object(declared));
-    Ok(DeclaredFields {
-        matched_op: matched.clone(),
-        fields,
-    })
-}
-
-/// Builds an Assignment from one of two shapes: declared (`stage` + `operation`) or inline (`provenance.kind`
-/// `inline`). A Work item input is refused.
+/// Builds an Assignment from its inline contract (`provenance.kind` `inline`), the only shape. A Work item input
+/// is refused.
 pub fn build_assignment(
     params: &Value,
     options: &BuildOptions,
@@ -365,174 +249,27 @@ pub fn build_assignment(
         .and_then(|p| p.get("kind"))
         .and_then(Value::as_str)
         == Some("inline");
-    if inline {
-        let conflicting: Vec<&str> = params
-            .as_object()
-            .map(|o| {
-                o.keys()
-                    .map(String::as_str)
-                    .filter(|k| !INLINE_PARAM_WHITELIST.contains(k))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if !conflicting.is_empty() {
-            return Err(Refusal::new(format!(
-                "buildAssignment: inline provenance cannot be combined with declared-shape field(s): {}",
-                conflicting.join(", ")
-            )));
-        }
-        return build_inline_assignment(params, options, contract);
+    if !inline {
+        return Err(Refusal::new(
+            "buildAssignment requires provenance.kind \"inline\"",
+        ));
     }
-    build_declared_assignment(params, options)
-}
-
-fn build_declared_assignment(params: &Value, options: &BuildOptions) -> Result<Value, Refusal> {
-    let stage = text(params, "stage")
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| Refusal::new("buildAssignment requires a non-empty stage name"))?;
-    let operation = text(params, "operation")
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| Refusal::new("buildAssignment requires a non-empty operation id"))?;
-    let domain = text(params, "domain").map(str::trim).filter(|d| !d.is_empty()).ok_or_else(|| {
-        Refusal::new("buildAssignment requires a non-empty \"domain\" (the caller resolves it from the Work item)")
-    })?;
-    let operations = params.get("operations").and_then(Value::as_array).ok_or_else(|| {
-        Refusal::new("buildAssignment requires \"operations\": the legal operations of the step, resolved from its Workflow by the caller")
-    })?;
-    let workflow = text(params, "workflow");
-    let work_id = text(params, "workId");
-    let root = if options.allow_synthetic_compatibility_operation {
-        None
-    } else {
-        Some(
-            options
-                .repo_root
-                .clone()
-                .or_else(|| std::env::current_dir().ok())
-                .unwrap_or_default(),
-        )
-    };
-    let DeclaredFields { matched_op, fields } = declared_operation_fields(&DeclaredRequest {
-        domain,
-        workflow,
-        stage,
-        operation,
-        operations,
-        role: text(params, "role"),
-        contract_template: text(params, "contractTemplate"),
-        task_spec_root: root.as_deref(),
-    })?;
-    let op_id = js_str(matched_op.get("id"));
-    let policy_param = present(params.get("policy")).filter(|p| truthy(Some(p)));
-    let op_policy = present(matched_op.get("policy")).filter(|p| truthy(Some(p)));
-    let merged_policy = if op_policy.is_some() || policy_param.is_some() {
-        let mut combined = Map::new();
-        for source in [op_policy, policy_param].into_iter().flatten() {
-            if let Some(object) = source.as_object() {
-                for (key, value) in object {
-                    combined.insert(key.clone(), value.clone());
-                }
-            }
-        }
-        let yaml_model = op_policy.is_some_and(|p| truthy(p.get("model")));
-        if yaml_model && !policy_param.is_some_and(|p| truthy(p.get("model"))) {
-            combined.insert("_fromYaml".into(), json!(true));
-        }
-        Some(Value::Object(combined))
-    } else {
-        None
-    };
-    let assignment_id = create_assignment_id(
-        work_id,
-        Some(stage),
-        Some(&op_id),
-        None,
-        &options.existing_ids,
-        options.assignments_dir.as_deref(),
-    );
-    let objective = text(params, "objective")
-        .map(str::to_string)
-        .unwrap_or_else(|| format!("Execute {stage}.{op_id} operation"));
-    let mut expected_outputs = strings(params.get("expectedOutputs"));
-    if expected_outputs.is_empty() {
-        if operation == "validate-plan" {
-            expected_outputs.push(json!(
-                "result-1.json (verdict: READY | NOT READY | READY WITH CONSTRAINTS)"
-            ));
-            expected_outputs.push(json!("report-1.md (reviewer findings and evaluation)"));
-        } else if operation == "review-item" {
-            expected_outputs.push(json!("result-1.json (assessment.verdict: pass | findings, evidenceRefs: [candidate diff ref, verify result ref], findings: [{id, severity: P0-P3, route, evidence, disposition}]; only an open P0 or P1 makes the verdict findings)"));
-            expected_outputs.push(json!("report-1.md (reviewer findings and evaluation)"));
-        }
-    }
-    let expected_files: Vec<Value> = strings(params.get("expectedFiles"))
-        .into_iter()
-        .filter(|f| {
-            f.as_str()
-                .is_some_and(|s| !s.trim_matches(super::js_space).is_empty())
+    let conflicting: Vec<&str> = params
+        .as_object()
+        .map(|o| {
+            o.keys()
+                .map(String::as_str)
+                .filter(|k| !INLINE_PARAM_WHITELIST.contains(k))
+                .collect()
         })
-        .collect();
-    let mut validators = vec![json!("workflow-step-legality")];
-    if !options.allow_synthetic_compatibility_operation {
-        validators.push(json!("task-spec-existence"));
+        .unwrap_or_default();
+    if !conflicting.is_empty() {
+        return Err(Refusal::new(format!(
+            "buildAssignment: inline provenance cannot be combined with declared-shape field(s): {}",
+            conflicting.join(", ")
+        )));
     }
-    let reason = text(params, "reason")
-        .map(str::to_string)
-        .or_else(|| text(&matched_op, "reason").map(str::to_string));
-
-    let mut a = Map::new();
-    a.insert("assignmentId".into(), json!(assignment_id));
-    a.insert("workId".into(), work_id.map_or(Value::Null, |w| json!(w)));
-    a.insert("domain".into(), json!(domain));
-    if let Some(workflow) = workflow.filter(|w| !w.is_empty()) {
-        a.insert("workflow".into(), json!(workflow));
-    }
-    a.insert("stage".into(), json!(stage));
-    a.insert("operation".into(), json!(op_id));
-    a.insert("role".into(), fields["role"].clone());
-    a.insert("dispatch".into(), fields["dispatch"].clone());
-    a.insert("taskSpec".into(), fields["taskSpec"].clone());
-    a.insert("skills".into(), fields["skills"].clone());
-    a.insert("objective".into(), json!(objective));
-    if let Some(template) = fields.get("contractTemplate") {
-        a.insert("contractTemplate".into(), template.clone());
-    }
-    a.insert(
-        "contextRefs".into(),
-        Value::Array(strings(params.get("contextRefs"))),
-    );
-    a.insert("expectedOutputs".into(), Value::Array(expected_outputs));
-    a.insert("expectedFiles".into(), Value::Array(expected_files));
-    if let Some(reason) = reason.filter(|r| !r.is_empty()) {
-        a.insert("reason".into(), json!(reason));
-    }
-    if let Some(policy) = merged_policy {
-        a.insert("policy".into(), policy);
-    }
-    a.insert(
-        "createdAt".into(),
-        json!(options.created_at.clone().unwrap_or_else(now_rfc3339)),
-    );
-    if let Some(created_by) = text(params, "createdBy").filter(|c| !c.is_empty()) {
-        a.insert("createdBy".into(), json!(created_by));
-    }
-    a.insert(
-        "provenance".into(),
-        json!({
-            "kind": "declared",
-            "contractPolicyVersion": CONTRACT_POLICY_VERSION,
-            "normalizerVersion": NORMALIZER_VERSION,
-            "validators": validators,
-            "declared": fields["declared"].clone(),
-        }),
-    );
-    a.insert("mutation".into(), fields["mutation"].clone());
-    a.insert("evidence".into(), fields["evidence"].clone());
-    a.insert("resultKind".into(), fields["resultKind"].clone());
-    if let Some(on_advance) = fields.get("onAdvance") {
-        a.insert("onAdvance".into(), on_advance.clone());
-    }
-    Ok(Value::Object(a))
+    build_inline_assignment(params, options, contract)
 }
 
 fn build_inline_assignment(
@@ -1001,7 +738,6 @@ pub struct SeatAttempt<'a> {
     pub assignment_id: &'a str,
     pub objective: &'a str,
     pub context_refs: &'a Value,
-    pub carries_operation: bool,
     pub writes: &'a Value,
 }
 
@@ -1009,53 +745,19 @@ pub struct SeatAttempt<'a> {
 pub fn build_unit_run_assignment(
     unit_record: &Value,
     unit_run_id: &str,
-    declared_op: &Value,
     unit: &Value,
     attempt: &SeatAttempt,
 ) -> Value {
     let (seat, round, read_only) = (attempt.seat, attempt.round, attempt.read_only);
-    let carries = attempt.carries_operation;
     let bound = attempt.bound;
     let get = |value: &Value, key: &str| value.get(key).cloned().unwrap_or(Value::Null);
     let mut a = Map::new();
     a.insert("assignmentId".into(), json!(attempt.assignment_id));
     a.insert("unitRunId".into(), json!(unit_run_id));
     a.insert("seat".into(), get(seat, "seat"));
-    a.insert(
-        "role".into(),
-        if carries {
-            get(declared_op, "role")
-        } else {
-            get(seat, "role")
-        },
-    );
+    a.insert("role".into(), get(seat, "role"));
     a.insert("posture".into(), get(seat, "posture"));
     a.insert("round".into(), round.clone());
-    if carries {
-        let declared = unit_record.get("declared").unwrap_or(&Value::Null);
-        a.insert("workId".into(), get(declared, "workId"));
-        if truthy(declared.get("title")) {
-            a.insert("title".into(), get(declared, "title"));
-        }
-        a.insert("domain".into(), get(declared_op, "domain"));
-        if truthy(declared_op.get("workflow")) {
-            a.insert("workflow".into(), get(declared_op, "workflow"));
-        }
-        for key in ["stage", "operation", "dispatch", "taskSpec", "skills"] {
-            a.insert(key.into(), get(declared_op, key));
-        }
-        if truthy(declared_op.get("contractTemplate")) {
-            a.insert(
-                "contractTemplate".into(),
-                get(declared_op, "contractTemplate"),
-            );
-        }
-        a.insert("evidence".into(), get(declared_op, "evidence"));
-        a.insert("resultKind".into(), get(declared_op, "resultKind"));
-        if truthy(declared_op.get("onAdvance")) {
-            a.insert("onAdvance".into(), get(declared_op, "onAdvance"));
-        }
-    }
     a.insert("objective".into(), json!(attempt.objective));
     a.insert(
         "mutation".into(),
@@ -1070,9 +772,6 @@ pub fn build_unit_run_assignment(
     provenance.insert("posture".into(), get(seat, "posture"));
     provenance.insert("round".into(), round.clone());
     provenance.insert("binding".into(), bound.clone());
-    if carries {
-        provenance.insert("declared".into(), get(declared_op, "declared"));
-    }
     a.insert("provenance".into(), Value::Object(provenance));
     a.insert(
         "expectedOutputs".into(),

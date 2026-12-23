@@ -18,6 +18,10 @@ A periodic review on 2026-12-09 read fgos doctor --json (git-operation-journal, 
 
 The git component's own verb reports and settles the pending operations (none undecided), and the ledger has a bound or archive path that keeps it under capacity.
 
+Also, as `docs/platform/git/spec.md` states that `fgos git compact` compacts finished remote-transfer chains: finished transfer chains do not accumulate in the journal, proven by the owning git test.
+
 # Notes
 
 Supervision event 438d6cfc0f821659. Related: p-yx3a7mmhz6 (done), p-7y75kf54rh.
+
+Measured 2026-12-24 00:14-00:20 on fg-server2: the first two points already hold (0 pending operations; 3,609 ledger entries, 278 days left; `git compact` and the supervision sweep archive them). What remains is the retained chains: 2,864 finished chains (17 MB), oldest 1 day, growing about 2 a minute; `fgos git compact` drained only 4. 17 of the 20 newest listed are RemoteFetch `finished transfer, pin not released`. Likely cause, not yet proven: `drains_by_housekeeping` (packages/git/rust/src/wal.rs) drains a transfer whose resource is under refs/fgos/ only at PinReleased, which these never seem to reach. Find why that condition exists (commit 4775f40977) before changing it.

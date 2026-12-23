@@ -6,8 +6,9 @@
 //! are owned by `packages/git/rust/tests/land.rs`; one pass-through proof lives here.
 use fgos_git::{GitDriver, RemoteGrant, RepoHandle, ResolveRepo};
 use fgos_land::land::{
-    catch_up, clean_landed_worktree, land, land_paths_held, land_with, sync_held, with_target_slot,
-    ConsentRefusal, LandCommand, LandHooks, LandOutcome, LandPorts, TrunkChange,
+    catch_up, catch_up_if_behind, clean_landed_worktree, land, land_paths_held, land_with,
+    sync_held, with_target_slot, ConsentRefusal, LandCommand, LandHooks, LandOutcome, LandPorts,
+    TrunkChange,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1145,6 +1146,126 @@ fn catch_up_alone_fast_forwards_and_refuses_a_local_branch_with_commits_the_remo
     assert_eq!(refusal.code, "land-target-ahead", "{refusal}");
     assert_eq!(f.local_tip(), local);
     assert_eq!(f.remote_tip(), remote);
+}
+
+/// The child half of a merge slot held by another process: takes the trunk's slot, then waits to be killed. Does
+/// nothing unless the parent started it.
+#[test]
+fn slot_holder_child_holds_the_merge_slot_and_waits() {
+    let Some(temp) = std::env::var_os("FGOS_TEST_SLOT_HOLDER_TEMP") else {
+        return;
+    };
+    let temp = PathBuf::from(temp);
+    let env = Env::open(&temp);
+    let _slot = env
+        .driver
+        .acquire_merge_slot(
+            &env.repo,
+            &fgos_git::RefName::parse("refs/heads/trunk").unwrap(),
+            30_000,
+        )
+        .unwrap();
+    fs::write(temp.join("slot-held"), "").unwrap();
+    std::thread::sleep(std::time::Duration::from_secs(600));
+}
+
+/// Another process holding the trunk's merge slot until dropped.
+struct SlotHolder(std::process::Child);
+
+impl SlotHolder {
+    fn start(f: &Fixture) -> Self {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "slot_holder_child_holds_the_merge_slot_and_waits",
+                "--nocapture",
+            ])
+            .env("FGOS_TEST_SLOT_HOLDER_TEMP", &f.temp)
+            .spawn()
+            .unwrap();
+        let holder = Self(child);
+        let held = f.temp.join("slot-held");
+        for _ in 0..600 {
+            if held.exists() {
+                return holder;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        panic!("the child never took the merge slot");
+    }
+}
+
+impl Drop for SlotHolder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// `catch_up_if_behind` without waiting for the slot, so a held slot answers at once.
+fn catch_up_if_behind_now(f: &Fixture) -> Result<(), fgos_land::land::LandRefusal> {
+    let next = || format!("up-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    catch_up_if_behind(&paths(&["a"]), &ports(&f.env, &next, 0))
+}
+
+// Why no existing test proves it: `catch_up` always takes the merge slot; only the keeper's variant looks first.
+#[test]
+fn a_catch_up_that_looks_first_takes_the_merge_slot_only_when_there_is_something_to_read() {
+    let f = Fixture::new();
+    let holder = SlotHolder::start(&f);
+    catch_up_if_behind_now(&f).unwrap();
+
+    f.move_remote("moved.txt", "from elsewhere\n");
+    let before = f.local_tip();
+    let refusal = catch_up_if_behind_now(&f).unwrap_err();
+    assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
+    assert_eq!(f.local_tip(), before);
+
+    fs::write(f.temp.join("fault-ls-all"), "").unwrap();
+    let refusal = catch_up_if_behind_now(&f).unwrap_err();
+    assert_eq!(refusal.code, "remote-advertisement-failed", "{refusal}");
+    fs::remove_file(f.temp.join("fault-ls-all")).unwrap();
+
+    git(&f.main, &["checkout", "-qb", "side"]);
+    let refusal = catch_up_if_behind_now(&f).unwrap_err();
+    assert_eq!(refusal.code, "land-target-not-checked-out", "{refusal}");
+    git(&f.main, &["checkout", "-q", "trunk"]);
+
+    drop(holder);
+    catch_up_if_behind_now(&f).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
+}
+
+// Why no existing test proves it: a tracking ref left behind the local branch is read by other doors as the trunk.
+#[test]
+fn a_catch_up_that_looks_first_refreshes_a_stale_tracking_ref_under_the_merge_slot() {
+    let f = Fixture::new();
+    let old = f.local_tip();
+    f.move_remote("moved.txt", "from elsewhere\n");
+    catch_up_if_behind_now(&f).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
+    let tracking = "refs/remotes/origin/trunk";
+    git(&f.main, &["update-ref", tracking, &old]);
+
+    let holder = SlotHolder::start(&f);
+    let refusal = catch_up_if_behind_now(&f).unwrap_err();
+    assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
+    assert_eq!(git(&f.main, &["rev-parse", tracking]), old);
+
+    drop(holder);
+    catch_up_if_behind_now(&f).unwrap();
+    assert_eq!(git(&f.main, &["rev-parse", tracking]), f.remote_tip());
+
+    // The reverse staleness: a plain fetch moved the tracking ref and left the local branch behind.
+    f.move_remote("moved-again.txt", "again\n");
+    git(
+        &f.main,
+        &["fetch", "-q", "origin", &format!("trunk:{tracking}")],
+    );
+    assert_eq!(git(&f.main, &["rev-parse", tracking]), f.remote_tip());
+    assert_ne!(f.local_tip(), f.remote_tip());
+    catch_up_if_behind_now(&f).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
 }
 
 #[test]

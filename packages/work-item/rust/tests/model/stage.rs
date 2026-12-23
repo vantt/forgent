@@ -106,7 +106,7 @@ fn the_recorded_stage_holds_until_a_step_or_wait_moves_it() {
         },
     )
     .unwrap();
-    assert_eq!(d.stage, "exploring");
+    assert_eq!(d.stage, "shape", "a stage recorded under its old word");
     let bad = StageInput {
         recorded_stage: Some("somewhere"),
         ..input("todo")
@@ -202,6 +202,23 @@ fn the_ceiling_is_inclusive_and_clamps_later_stages() {
         derive_stage(&coding(), &bad).unwrap_err().code,
         code::INVALID_CEILING
     );
+}
+
+#[test]
+fn a_ceiling_and_a_workflow_stage_under_the_old_word_hold_an_item_at_shape() {
+    for ceiling in ["exploring", "shape"] {
+        let past = StageInput {
+            ceiling: Some(ceiling),
+            step: Some("planning"),
+            ..input("todo")
+        };
+        let d = derive_stage(&coding(), &past).unwrap();
+        assert_eq!((d.stage.as_str(), d.clamped), ("shape", true), "{ceiling}");
+    }
+    assert!(is_last_stage(
+        &[StageDecl::new("exploring", &["exploring"])],
+        "shape"
+    ));
 }
 
 #[test]

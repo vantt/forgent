@@ -4,7 +4,7 @@
     {
       "id": "hint-readers",
       "objective": "Phase 6 of plans/261222-1321-free-agent-slots-per-machine/plan.md (as amended in plan.md): follow phase-06-hint-readers.md and write its tests. Run upstream impact on every symbol before editing it.",
-      "verify": "cargo test -p fgos-supervision portfolio && cargo test -p fgos-supervision watcher && cargo test -p fgos --test supervision_verbs presence && cargo test -p fgos --test backlog_door --test backlog_add --test session_write_publish",
+      "verify": "cargo test -p fgos-supervision portfolio && cargo test -p fgos-supervision watcher && cargo test -p fgos --test supervision_verbs presence && cargo test -p fgos --test backlog_door --test backlog_add --test backlog_checkpoint --test session_write_publish",
       "writes": [
         "packages/supervision/rust/src/portfolio.rs",
         "packages/supervision/rust/src/watcher.rs",
@@ -13,6 +13,7 @@
         "apps/fgos/src/wiring/presence.rs",
         "apps/fgos/src/wiring/supervision.rs",
         "apps/fgos/tests/supervision_verbs.rs",
+        "apps/fgos/tests/backlog_door.rs",
         "docs/platform/supervision/spec.md",
         "changelog.d/261222-1321-hints-count-free-lead-seats.md"
       ],

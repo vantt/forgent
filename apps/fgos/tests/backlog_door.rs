@@ -525,6 +525,30 @@ fn two_writers_with_one_base_end_with_one_winner() {
 }
 
 #[test]
+fn a_ceiling_written_under_the_old_word_is_recorded_as_shape() {
+    let scene = Scene::new("old-ceiling");
+    let (me, claims, pending) = (
+        who("m1", false),
+        scene.claims(),
+        PendingFileStore::under(&scene.project),
+    );
+    let cache = scene.base.join("work-items.json");
+    let door = scene.door(&me, &claims, &cache, &pending);
+    door.add(&row("p-aaaaaaaaaa"), &WriteOpts::default())
+        .unwrap();
+    door.set(
+        "p-aaaaaaaaaa",
+        &SetItem {
+            ceiling: Some("exploring".into()),
+            ..Default::default()
+        },
+        &WriteOpts::default(),
+    )
+    .unwrap();
+    assert_eq!(door.show("p-aaaaaaaaaa").unwrap()["ceiling"], "shape");
+}
+
+#[test]
 fn fact_write_makes_no_commit() {
     let scene = Scene::new("fact");
     let (me, claims, pending) = (

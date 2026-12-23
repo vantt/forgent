@@ -18,17 +18,16 @@ pub mod validate;
 use std::fmt;
 
 use fgos_execution::run_request::slug_of;
+use fgos_execution::run_result::evidence::REVIEW_VERDICT;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::definition::guide::RIGOR_ORDER;
+use crate::definition::route_for;
 use crate::definition::steps::dependency_order;
 use classify::{classify_slice, SliceTable};
 use frame::{propose_frame, PatternCatalog};
 use validate::{validate_proposal, RepoReads, Stat};
-
-/// The guide a proposal runs when the caller names none.
-pub const DEFAULT_GUIDE: &str = "coding/deliver";
 
 /// A refusal by name: the code a caller branches on and the sentence a person reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +52,75 @@ impl fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
+
+/// A route table's row for the hop that delivers a ready plan, as `workType` reads it.
+fn delivery_row<'a>(table: &'a Value, work_type: &str) -> Option<&'a Value> {
+    route_for(table, work_type, "plan", "ready")
+}
+
+fn guide_not_named(why: String) -> Refused {
+    Refused::new(
+        "guide-not-named",
+        format!("{why}: name the guide with --guide (with --slices)"),
+    )
+}
+
+/// The domain of a proposal whose caller names no guide. `tables` is every domain's route table by domain name and
+/// `row_domains` the `domain` fact of each source row of the plan: the rows' domain, or with no row the only domain
+/// whose table routes a ready plan. More than one, or none, is refused.
+pub fn routed_domain(tables: &[(String, Value)], row_domains: &[&str]) -> Result<String, Refused> {
+    let mut found: Vec<&str> = if row_domains.is_empty() {
+        tables
+            .iter()
+            .filter(|(_, table)| delivery_row(table, "*").is_some())
+            .map(|(domain, _)| domain.as_str())
+            .collect()
+    } else {
+        row_domains.to_vec()
+    };
+    found.sort_unstable();
+    found.dedup();
+    match found.as_slice() {
+        [domain] => Ok(domain.to_string()),
+        [] => Err(guide_not_named(
+            "no domain's route table has a plan:ready row".into(),
+        )),
+        many => Err(guide_not_named(format!(
+            "more than one domain could run this plan ({})",
+            many.join(", ")
+        ))),
+    }
+}
+
+/// The guide `domain` runs a ready plan of `work_type` under: the one `should` route of its `plan:ready` row.
+pub fn routed_guide(
+    tables: &[(String, Value)],
+    domain: &str,
+    work_type: &str,
+) -> Result<String, Refused> {
+    let row = tables
+        .iter()
+        .find(|(name, _)| name == domain)
+        .and_then(|(_, table)| delivery_row(table, work_type));
+    let should: Vec<&str> = row
+        .and_then(|row| row.get("should"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|route| *route != "none")
+        .collect();
+    match should.as_slice() {
+        [guide] => Ok(guide.to_string()),
+        [] => Err(guide_not_named(format!(
+            "domain \"{domain}\" routes a ready plan to no workflow"
+        ))),
+        many => Err(guide_not_named(format!(
+            "domain \"{domain}\" routes a ready plan to more than one workflow ({})",
+            many.join(", ")
+        ))),
+    }
+}
 
 /// Text with something other than whitespace in it.
 pub(crate) fn has_text(value: &str) -> bool {
@@ -290,11 +358,12 @@ fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
-/// The three activities propose launches besides the slices, found in the guide by what each one is, not by name:
+/// The four activities propose launches besides the slices, found in the guide by what each one is, not by name:
 /// the writing activity that runs a pattern and produces a milestone (implement), the read-only reviewed one that
 /// produces a milestone (validate), and the read-only solo one that produces a milestone from the guide's first
-/// milestone (judge), narrowed by the guide's own decision at that milestone when it names exactly one.
-pub fn activity_roles_of(guide: &Value) -> [(&'static str, Vec<String>); 3] {
+/// milestone (judge), narrowed by the guide's own decision at that milestone when it names exactly one; and the one
+/// whose proof is a review verdict (review).
+pub fn activity_roles_of(guide: &Value) -> [(&'static str, Vec<String>); 4] {
     let activities: Vec<&Value> = guide
         .get("activities")
         .and_then(Value::as_array)
@@ -368,11 +437,30 @@ pub fn activity_roles_of(guide: &Value) -> [(&'static str, Vec<String>); 3] {
             && a.get("unit").is_some_and(|u| u.get("pattern").is_some())
             && produces(a)
     });
+    let review = activities
+        .iter()
+        .copied()
+        .filter(|a| str_of(a, "proof") == Some(REVIEW_VERDICT));
     [
         ("judge", judge.iter().map(id).collect()),
         ("validate", validate.map(|a| id(&a)).collect()),
         ("implement", implement.map(|a| id(&a)).collect()),
+        ("review", review.map(|a| id(&a)).collect()),
     ]
+}
+
+/// The milestones `activity_id` of the guide produces.
+fn produced_by<'a>(guide: &'a Value, activity_id: &str) -> Vec<&'a str> {
+    guide
+        .get("activities")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|a| str_of(a, "id") == Some(activity_id))
+        .flat_map(|a| a.get("produces").and_then(Value::as_array))
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 /// The pattern of `activity_id` in the guide: `None` when the guide has no such activity, `Some(None)` when it runs
@@ -395,6 +483,7 @@ struct Roles {
     judge: String,
     validate: String,
     implement: String,
+    review: String,
 }
 
 fn commands_for(
@@ -545,7 +634,7 @@ fn commands_for(
                 &worktree,
             ]);
             flags.extend(input_flag.clone());
-            if activity == "review-item" {
+            if activity == roles.review {
                 flags.extend(args(&[
                     "--route",
                     "may-instead",
@@ -609,7 +698,7 @@ fn commands_for(
         let mut review = |rid: String, capability: &str, pattern: &str, why: String| {
             let flags = args(&[
                 "--activity",
-                "review-item",
+                &roles.review,
                 "--route",
                 "may-instead",
                 "--reason",
@@ -1417,6 +1506,7 @@ pub fn propose_from_slices(
         judge: role(0),
         validate: role(1),
         implement: role(2),
+        review: role(3),
     };
 
     let request = match ask.manifest.get("request").and_then(Value::as_str) {
@@ -1480,7 +1570,7 @@ pub fn propose_from_slices(
             out.insert("askOwnerFirst".into(), json!(false));
             out.insert("dispatch".into(), json!(true));
             out.insert("unresolvedScopes".into(), json!([]));
-            out.insert("activity".into(), or("activity", "review-item"));
+            out.insert("activity".into(), or("activity", &roles.review));
             classified.push(out);
             continue;
         }
@@ -1580,14 +1670,19 @@ pub fn propose_from_slices(
         .collect();
     let base_commit = ports.head_commit();
     let found = ports.find_inherit(guide, &request, base_commit.as_deref());
-    // The lock and the validation are dropped together, so a case is continued only when it reached both.
+    // The judge and the validation are dropped together, so a case is continued only when it reached what both of
+    // them produce.
+    let read_passes: Vec<&str> = [&roles.judge, &roles.validate]
+        .into_iter()
+        .flat_map(|id| produced_by(guide, id))
+        .collect();
     let inherit = found.filter(|f| {
-        ["decisions-locked", "plan-validated"].iter().all(|m| {
+        read_passes.iter().all(|m| {
             f.get("milestones")
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
-                .any(|reached| str_of(reached, "milestone") == Some(m))
+                .any(|reached| str_of(reached, "milestone") == Some(*m))
         })
     });
     proposal.insert(

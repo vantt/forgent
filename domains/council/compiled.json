@@ -1,0 +1,913 @@
+{
+  "contract": {
+    "id": "domain-compiled",
+    "version": 1
+  },
+  "workflows": {
+    "architecture-advisory-reopen": {
+      "id": "architecture-advisory-reopen",
+      "title": "Architecture Advisory Reopen",
+      "description": "Revisit a final recommendation from parent evidence without rerunning blind seats.",
+      "kind": "playbook",
+      "purpose": "Revisit a closed recommendation with new input, explain the change, and close with the owner.",
+      "must": [],
+      "frameDefaults": {
+        "dispatches": 2,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "close.settled"
+      ],
+      "steps": [
+        {
+          "id": "synthesis",
+          "title": "Revisit Final Recommendation",
+          "units": [
+            {
+              "id": "synthesize-recommendation",
+              "template": {
+                "capability": "architecture:synthesize",
+                "tier": "flagship",
+                "pattern": "reviewed",
+                "rigor": "critical",
+                "acceptOutcomes": [
+                  "pass",
+                  "findings"
+                ],
+                "params": {
+                  "minCheckers": [
+                    "reviewer",
+                    "red-team"
+                  ],
+                  "roleTasks": {
+                    "reviewer": "Read the producer revised final RAW JSON packet listed in Context refs for this round. Review that packet, not git changes or the parent proposal. Check missing expertise array, revised verdict, evidence, dispositions, unchanged decisions, and preserved dissent. Do not rewrite it or change files; report concrete findings or explicitly none. Challenge THIS final packet, not merely the earlier proposals: check evidence, framing, authority, dissent preservation, and the required missing-expertise array. Write your result as the agent result claim your brief asks for, never as the packet itself.",
+                    "red-team": "Read the producer revised final RAW JSON packet listed in Context refs for this round. Attack that packet, not git changes or the parent proposal: framing, authority, changed claims, residual risks, missing expertise, and dissent laundering. Do not rewrite it or change files; report concrete failures with evidence or explicitly none. Challenge THIS final packet, not merely the earlier proposals: check evidence, framing, authority, dissent preservation, and the required missing-expertise array. Write your result as the agent result claim your brief asks for, never as the packet itself."
+                  }
+                },
+                "objective": "Use the supplied parent settled reports and verbatim owner request to revisit only affected claims. Do not rerun or impersonate blind seats; preserve unchanged evidence and decisions. Produce the final packet as a RAW JSON object without Markdown fences, with required \"missing expertise\" as the exact JSON key (lowercase, with a space; never missingExpertise or missing_expertise): an array of nonempty expertise names, or [] when none. The file must start with the character { and contain only the JSON object. Include the verdict, evidence, alternatives, attributed findings and dispositions, unresolved dissent, named defaults, residual risks, reversal triggers, and what changed and why. Reviewers and red-team must challenge THIS revised final packet, not the earlier proposal: check evidence, framing, authority, dissent preservation, and the missing-expertise array. Never turn surviving findings into approval or invent consensus."
+              }
+            }
+          ]
+        },
+        {
+          "id": "explanation",
+          "title": "Explain Revised Advice",
+          "dependsOn": [
+            "synthesis"
+          ],
+          "units": [
+            {
+              "id": "explain-recommendation",
+              "template": {
+                "capability": "architecture:explain",
+                "rigor": "critical",
+                "tier": "flagship",
+                "pattern": "solo",
+                "persona": "advisor",
+                "objective": "Explain the settled revised packet and the impact of the owner request, with evidence and one reversible next action. Preserve its verdict, \"missing expertise\" array, attributed findings, and unresolved dissent; do not replace the advice or claim approval."
+              }
+            }
+          ]
+        },
+        {
+          "id": "close",
+          "title": "Owner Expertise Decision",
+          "dependsOn": [
+            "explanation"
+          ],
+          "gate": {
+            "kind": "human",
+            "mode": "input",
+            "question": "The revised final packet names missing expertise: {{report:synthesis/synthesize-recommendation:missing expertise}}. Bring in that expertise or not? Answer once for the whole list; [] means none is requested. Completion is not approval of the advice or permission to implement."
+          }
+        }
+      ]
+    },
+    "architecture-advisory": {
+      "id": "architecture-advisory",
+      "title": "Architecture Advisory Panel Workflow",
+      "description": "Multi-perspective architecture advisory workflow with framing, 3-panelist shaping, critique, synthesis, and explanation.",
+      "kind": "playbook",
+      "purpose": "Frame the question, collect blind competing proposals, critique them, then recommend and explain, closed by the owner.",
+      "must": [
+        {
+          "id": "independent-proposals",
+          "guard": "independence-blind",
+          "subject": "shaping.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 5,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "close.settled"
+      ],
+      "steps": [
+        {
+          "id": "framing",
+          "title": "Intake and Framing",
+          "units": [
+            {
+              "id": "frame-context",
+              "template": {
+                "capability": "architecture:frame",
+                "rigor": "high",
+                "tier": "flagship",
+                "pattern": "solo",
+                "persona": "advisor",
+                "objective": "Frame problem context and investigate architectural constraints"
+              }
+            }
+          ]
+        },
+        {
+          "id": "shaping",
+          "title": "Diverge Proposals",
+          "dependsOn": [
+            "framing"
+          ],
+          "units": [
+            {
+              "id": "shape-proposals",
+              "template": {
+                "capability": "architecture:shape",
+                "rigor": "critical",
+                "tier": "flagship",
+                "pattern": "panel",
+                "blind": true,
+                "seats": [
+                  {
+                    "seat": "system",
+                    "role": "producer",
+                    "tier": "frontier"
+                  },
+                  {
+                    "seat": "alternative",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "constraint",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "params": {
+                  "roleTasks": {
+                    "system": "SYSTEM LENS: Propose a coherent primary architecture grounded in the framed repository evidence, ownership, and boundaries. {objective}",
+                    "alternative": "ALTERNATIVE LENS: Develop a genuinely different architecture, including a smaller or no-build option when credible; never provide a designated loser. {objective}",
+                    "constraint": "CONSTRAINT LENS: Test security, production operations, migration, cost, and reversibility; propose a constraint-led design rather than merely endorsing another seat. {objective}"
+                  }
+                },
+                "objective": "Diverge into system, alternative, and constraint-focused proposals across 3 seats"
+              }
+            }
+          ]
+        },
+        {
+          "id": "critique",
+          "title": "Critique & Stress-Test",
+          "dependsOn": [
+            "shaping"
+          ],
+          "units": [
+            {
+              "id": "critique-proposals",
+              "template": {
+                "capability": "architecture:critique",
+                "rigor": "high",
+                "tier": "flagship",
+                "pattern": "reviewed",
+                "acceptOutcomes": [
+                  "pass",
+                  "findings"
+                ],
+                "objective": "Critique proposals, identify risks, and stress-test constraints; preserve attributed findings and dissent without claiming approval."
+              }
+            }
+          ]
+        },
+        {
+          "id": "synthesis",
+          "title": "Converge & Synthesize",
+          "dependsOn": [
+            "critique"
+          ],
+          "units": [
+            {
+              "id": "synthesize-recommendation",
+              "template": {
+                "capability": "architecture:synthesize",
+                "tier": "flagship",
+                "pattern": "reviewed",
+                "rigor": "critical",
+                "acceptOutcomes": [
+                  "pass",
+                  "findings"
+                ],
+                "params": {
+                  "minCheckers": [
+                    "reviewer",
+                    "red-team"
+                  ],
+                  "roleTasks": {
+                    "reviewer": "Read the producer final RAW JSON packet listed in Context refs for this round. Review that packet, not git changes or earlier proposals. Check required missing expertise array, evidence, verdict, dispositions, and preserved dissent. Do not rewrite the packet or change files; report concrete findings or explicitly none. Challenge THIS final packet, not merely the earlier proposals: check evidence, framing, authority, dissent preservation, and the required missing-expertise array. Write your result as the agent result claim your brief asks for, never as the packet itself.",
+                    "red-team": "Read the producer final RAW JSON packet listed in Context refs for this round. Attack that packet, not git changes or earlier proposals: framing, authority, unsupported claims, residual risks, missing expertise, and dissent laundering. Do not rewrite it or change files; report concrete failures with evidence or explicitly none. Challenge THIS final packet, not merely the earlier proposals: check evidence, framing, authority, dissent preservation, and the required missing-expertise array. Write your result as the agent result claim your brief asks for, never as the packet itself."
+                  }
+                },
+                "objective": "Produce the final recommendation packet as a RAW JSON object, without Markdown fences. Require the exact JSON key \"missing expertise\" (lowercase, with a space; never missingExpertise or missing_expertise) as an array of nonempty expertise names, or [] when none. The file must start with the character { and contain only the JSON object. Include the verdict, evidence, alternatives, attributed findings, dispositions, unresolved dissent, named defaults, residual risks, and reversal triggers; never invent consensus or approval. Reviewers and red-team must challenge THIS final packet, not merely the earlier proposals: check evidence, framing, authority, dissent preservation, and the required missing-expertise array."
+              }
+            }
+          ]
+        },
+        {
+          "id": "explanation",
+          "title": "Explain for Ownership",
+          "dependsOn": [
+            "synthesis"
+          ],
+          "units": [
+            {
+              "id": "explain-recommendation",
+              "template": {
+                "capability": "architecture:explain",
+                "rigor": "critical",
+                "tier": "flagship",
+                "pattern": "solo",
+                "persona": "advisor",
+                "objective": "Explain the settled final packet for ownership with evidence and one reversible next action. Preserve its verdict, \"missing expertise\" array, attributed findings and unresolved dissent; do not replace the recommendation, invent approval, or silently clear review findings."
+              }
+            }
+          ]
+        },
+        {
+          "id": "close",
+          "title": "Owner Expertise Decision",
+          "dependsOn": [
+            "explanation"
+          ],
+          "gate": {
+            "kind": "human",
+            "mode": "input",
+            "question": "The final packet names missing expertise: {{report:synthesis/synthesize-recommendation:missing expertise}}. Bring in that expertise or not? Answer once for the whole list; [] means none is requested. Completion is not approval of the advice or permission to implement."
+          }
+        }
+      ]
+    },
+    "business-discussion": {
+      "id": "business-discussion",
+      "title": "Business strategic deliberation and analysis workflow",
+      "kind": "playbook",
+      "purpose": "Frame a business problem, explore blind perspectives, challenge assumptions, synthesize a strategy, and plan only after the owner approves.",
+      "must": [
+        {
+          "id": "independent-perspectives",
+          "guard": "independence-blind",
+          "subject": "perspectives.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        },
+        {
+          "id": "owner-approves-strategy",
+          "guard": "human-consent",
+          "subject": "approval.settled",
+          "reason": "the roadmap is built on the strategy the owner approved, not on a draft"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 5,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "action-plan.settled"
+      ],
+      "steps": [
+        {
+          "id": "framing",
+          "title": "Problem Framing & Context",
+          "units": [
+            {
+              "id": "frame-problem",
+              "template": {
+                "capability": "business:frame",
+                "pattern": "solo",
+                "objective": "Frame business problem, market context, constraints, and decision criteria"
+              }
+            }
+          ]
+        },
+        {
+          "id": "perspectives",
+          "title": "Multi-Perspective Deliberation",
+          "dependsOn": [
+            "framing"
+          ],
+          "units": [
+            {
+              "id": "explore-perspectives",
+              "template": {
+                "capability": "business:perspectives",
+                "pattern": "panel",
+                "seats": [
+                  {
+                    "seat": "member-1",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-2",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-3",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "blind": true,
+                "objective": "Analyze strategic problem from multiple independent business angles (product, finance, customer)"
+              }
+            }
+          ]
+        },
+        {
+          "id": "critique",
+          "title": "Risk Assessment & Red-Team Critique",
+          "dependsOn": [
+            "perspectives"
+          ],
+          "units": [
+            {
+              "id": "challenge-assumptions",
+              "template": {
+                "capability": "business:critique",
+                "pattern": "reviewed",
+                "acceptOutcomes": [
+                  "pass",
+                  "findings"
+                ],
+                "params": {
+                  "roleTasks": {
+                    "reviewer": "You are the reviewer of work another agent just produced. Do not change any file. Read the artifact the task names and the producer's own account of it, listed under Context refs; for a code task also read the changed files. Do not look at git history unless the task names a commit. Report what is wrong, unsupported or missing, with quoted evidence, or say plainly that you found nothing. The task that was assigned: {objective}",
+                    "red-team": "You are the red-team for work another agent just produced. Do not change any file. Read the artifact the task names and the producer's own account of it, listed under Context refs; for a code task also read the changed files. Do not look at git history unless the task names a commit. Try to break it: wrong claims, hidden assumptions, missed cases. Report concrete failures with quoted evidence, or say plainly that you found none. The task that was assigned: {objective}"
+                  }
+                },
+                "objective": "Stress-test assumptions and identify financial, regulatory, and operational risks"
+              }
+            }
+          ]
+        },
+        {
+          "id": "synthesis",
+          "title": "Strategic Synthesis & Trade-offs",
+          "dependsOn": [
+            "critique"
+          ],
+          "units": [
+            {
+              "id": "synthesize-strategy",
+              "template": {
+                "capability": "business:synthesize",
+                "tier": "standard",
+                "pattern": "solo",
+                "objective": "Formulate coherent strategic recommendation documenting consensus, trade-offs, and dissent. Write the verdict in this order. (1) UNRESOLVED FIRST: what is still unknown, contested or unsupported, and what would settle it. (2) POSITIONS: each participant's position by seat label only, never by role id. (3) AGREEMENT OR SPLIT: say plainly whether they agree; if they split, name the split and the sides, and do not average it away or invent consensus. (4) WHAT WOULD CHANGE THIS: the conditions under which the conclusion should be revisited. (5) ONE NEXT STEP: exactly one concrete action, with its evidence."
+              }
+            }
+          ]
+        },
+        {
+          "id": "approval",
+          "title": "Executive Gate",
+          "dependsOn": [
+            "synthesis"
+          ],
+          "gate": {
+            "kind": "human",
+            "question": "Approve strategic business recommendation and proceed to action plan?"
+          }
+        },
+        {
+          "id": "action-plan",
+          "title": "Execution & Action Roadmap",
+          "dependsOn": [
+            "approval"
+          ],
+          "units": [
+            {
+              "id": "develop-roadmap",
+              "template": {
+                "capability": "business:plan",
+                "pattern": "solo",
+                "writes": [],
+                "objective": "Develop operational roadmap, milestones, and success metrics"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "council-lite": {
+      "id": "council-lite",
+      "title": "Council Lens Discussion",
+      "description": "One independent panel with three task postures and an evidence-led verdict.",
+      "kind": "playbook",
+      "purpose": "Three independent postures deliberate on a question, then one synthesizer states the verdict.",
+      "must": [
+        {
+          "id": "independent-positions",
+          "guard": "independence-blind",
+          "subject": "discussion.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 1,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "discussion.settled"
+      ],
+      "steps": [
+        {
+          "id": "discussion",
+          "title": "Independent positions and synthesis",
+          "units": [
+            {
+              "id": "deliberate",
+              "template": {
+                "capability": "delphi:propose",
+                "pattern": "panel",
+                "blind": true,
+                "contextRefs": [
+                  "core/agents/council-assumptions.yaml",
+                  "core/agents/council-ship-maintain.yaml",
+                  "core/agents/council-feedback-loops.yaml"
+                ],
+                "seats": [
+                  {
+                    "seat": "assumptions",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "ship-maintain",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "feedback-loops",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "params": {
+                  "roleTasks": {
+                    "assumptions": "Your task posture is council-assumptions. Read core/agents/council-assumptions.yaml from Context refs and apply its description, method, blind spot, and ending rule. This is a task posture, not an actor identity or provider choice. Do not apply the other seats' postures. Do not change repository files. First, in a section named \"Restatement\", write in your own words, in at most three lines, the question you are answering and what you treat as out of scope; then analyse. {objective}",
+                    "ship-maintain": "Your task posture is council-ship-maintain. Read core/agents/council-ship-maintain.yaml from Context refs and apply its description, method, blind spot, and ending rule. This is a task posture, not an actor identity or provider choice. Do not apply the other seats' postures. Do not change repository files. First, in a section named \"Restatement\", write in your own words, in at most three lines, the question you are answering and what you treat as out of scope; then analyse. {objective}",
+                    "feedback-loops": "Your task posture is council-feedback-loops. Read core/agents/council-feedback-loops.yaml from Context refs and apply its description, method, blind spot, and ending rule. This is a task posture, not an actor identity or provider choice. Do not apply the other seats' postures. Do not change repository files. First, in a section named \"Restatement\", write in your own words, in at most three lines, the question you are answering and what you treat as out of scope; then analyse. {objective}",
+                    "synthesizer": "Read each seat's report in Context refs; do not answer from scratch or adopt a seat's posture. Compare the seats' Restatement sections and list any mismatch in what the seats took the question to be as unresolved evidence. Report unresolved evidence first, each seat's explicit position, agreement or genuine split without inventing consensus, conditions that would change the verdict, and exactly one concrete next step. Do not change repository files. {objective}"
+                  }
+                },
+                "objective": "Compare the viable options for the requested question using the supplied evidence."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "delphi": {
+      "id": "delphi",
+      "title": "Delphi Deliberation Workflow",
+      "description": "Multi-round Delphi deliberation with anonymous blind proposals, feedback synthesis, revision, and consensus.",
+      "kind": "playbook",
+      "purpose": "Anonymous blind proposals, mediated feedback, a blind revision round, then one consensus.",
+      "must": [
+        {
+          "id": "independent-first-round",
+          "guard": "independence-blind",
+          "subject": "blind-proposals.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        },
+        {
+          "id": "independent-second-round",
+          "guard": "independence-blind",
+          "subject": "second-round.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 4,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "final-consensus.settled"
+      ],
+      "steps": [
+        {
+          "id": "blind-proposals",
+          "title": "Blind Proposals",
+          "units": [
+            {
+              "id": "propose-round-1",
+              "template": {
+                "capability": "delphi:propose",
+                "pattern": "panel",
+                "seats": [
+                  {
+                    "seat": "member-1",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-2",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-3",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "persona": "panelist",
+                "objective": "Generate independent, anonymous initial proposals without cross-participant visibility",
+                "blind": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "feedback-synthesis",
+          "title": "Feedback Synthesis",
+          "dependsOn": [
+            "blind-proposals"
+          ],
+          "units": [
+            {
+              "id": "synthesize-feedback",
+              "template": {
+                "capability": "delphi:synthesize",
+                "tier": "standard",
+                "pattern": "solo",
+                "persona": "synthesizer",
+                "objective": "Synthesize round 1 proposals into an anonymized mediated feedback summary. Name each position only by its seat label and never repeat seat ids such as member-1 or the order in which seats map to participants, so no reader can tell whose position is whose",
+                "anonymizeInputs": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "second-round",
+          "title": "Second Round Proposals",
+          "dependsOn": [
+            "feedback-synthesis"
+          ],
+          "units": [
+            {
+              "id": "propose-round-2",
+              "template": {
+                "capability": "delphi:propose",
+                "pattern": "panel",
+                "seats": [
+                  {
+                    "seat": "member-1",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-2",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-3",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "persona": "panelist",
+                "objective": "Revise proposals in light of synthesized panel feedback",
+                "blind": true,
+                "anonymizeInputs": true,
+                "inputs": [
+                  {
+                    "step": "feedback-synthesis",
+                    "label": "group summary"
+                  },
+                  {
+                    "step": "blind-proposals",
+                    "sameSeat": true,
+                    "label": "your own previous proposal"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "final-consensus",
+          "title": "Final Consensus",
+          "dependsOn": [
+            "second-round"
+          ],
+          "units": [
+            {
+              "id": "synthesize-consensus",
+              "template": {
+                "capability": "delphi:synthesize",
+                "tier": "standard",
+                "pattern": "solo",
+                "persona": "synthesizer",
+                "objective": "Produce final consensus synthesis reporting convergence and remaining dissent. Write the verdict in this order. (1) UNRESOLVED FIRST: what is still unknown, contested or unsupported, and what would settle it. (2) POSITIONS: each participant's position by seat label only, never by role id. (3) AGREEMENT OR SPLIT: say plainly whether they agree; if they split, name the split and the sides, and do not average it away or invent consensus. (4) WHAT WOULD CHANGE THIS: the conditions under which the conclusion should be revisited. (5) ONE NEXT STEP: exactly one concrete action, with its evidence."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "group-cognition": {
+      "id": "group-cognition",
+      "title": "Group Cognition Deliberation Workflow",
+      "description": "Group cognition workflow with divergent sense-making, a dialectical debate between opposed sides ruled by an independent judge, and convergent action synthesis.",
+      "kind": "playbook",
+      "purpose": "Sense-making by independent lenses, a dialectical debate with a ruling, then one action synthesis.",
+      "must": [
+        {
+          "id": "independent-lenses",
+          "guard": "independence-blind",
+          "subject": "sense-making.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 3,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "action-synthesis.settled"
+      ],
+      "steps": [
+        {
+          "id": "sense-making",
+          "title": "Sense Making",
+          "units": [
+            {
+              "id": "sense-making-panel",
+              "template": {
+                "capability": "group-cognition:explore",
+                "pattern": "panel",
+                "seats": [
+                  {
+                    "seat": "member-1",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-2",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-3",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "persona": "researcher",
+                "objective": "Conduct divergent exploration and sense-making across multiple independent researcher perspectives",
+                "blind": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "dialectical-inquiry",
+          "title": "Dialectical Inquiry",
+          "dependsOn": [
+            "sense-making"
+          ],
+          "units": [
+            {
+              "id": "dialectical-critique",
+              "template": {
+                "capability": "group-cognition:critique",
+                "pattern": "debate",
+                "seats": [
+                  {
+                    "seat": "thesis",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "antithesis",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "judge",
+                    "role": "judge",
+                    "tier": "flagship"
+                  }
+                ],
+                "persona": "critic",
+                "objective": "Debate the strongest conclusion of the sense-making reports listed under Context refs. The thesis side argues that conclusion, or the strongest current answer when the reports disagree. The antithesis side reverses its load-bearing assumptions and argues the best opposing answer. Each side then answers the other, and a judge on a third provider family rules."
+              }
+            }
+          ]
+        },
+        {
+          "id": "action-synthesis",
+          "title": "Action Synthesis",
+          "dependsOn": [
+            "dialectical-inquiry"
+          ],
+          "units": [
+            {
+              "id": "synthesize-action",
+              "template": {
+                "capability": "group-cognition:synthesize",
+                "pattern": "solo",
+                "persona": "synthesizer",
+                "objective": "Converge verified evidence and counter-arguments into an actionable synthesis preserving principled dissent. The debate's judge ruling (which side holds, which claims fail, the decision and what would reverse it) is the basis for the disputed points; keep its reasons and any dissent it records instead of re-deciding the debate. Write the verdict in this order. (1) UNRESOLVED FIRST: what is still unknown, contested or unsupported, and what would settle it. (2) POSITIONS: each participant's position by seat label only, never by role id. (3) AGREEMENT OR SPLIT: say plainly whether they agree; if they split, name the split and the sides, and do not average it away or invent consensus. (4) WHAT WOULD CHANGE THIS: the conditions under which the conclusion should be revisited. (5) ONE NEXT STEP: exactly one concrete action, with its evidence."
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "nominal-group": {
+      "id": "nominal-group",
+      "title": "Nominal Group Technique Workflow",
+      "description": "Nominal group deliberation with silent generation, round-robin sharing, voting/ranking, and final ranking synthesis.",
+      "kind": "playbook",
+      "purpose": "Silent idea generation, consolidation, a person's ranking input, then one final ranking.",
+      "must": [
+        {
+          "id": "independent-ideas",
+          "guard": "independence-blind",
+          "subject": "silent-generation.settled",
+          "reason": "a seat that has read another seat's output is no longer an independent lens"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": 4,
+        "mutatingDispatches": 0,
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 0,
+        "rigorFloor": "standard"
+      },
+      "closure": [
+        "final-ranking.settled"
+      ],
+      "steps": [
+        {
+          "id": "silent-generation",
+          "title": "Silent Idea Generation",
+          "units": [
+            {
+              "id": "generate-ideas",
+              "template": {
+                "capability": "nominal-group:generate",
+                "pattern": "panel",
+                "seats": [
+                  {
+                    "seat": "member-1",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-2",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "member-3",
+                    "role": "producer"
+                  },
+                  {
+                    "seat": "synthesis",
+                    "role": "synthesizer"
+                  }
+                ],
+                "persona": "panelist",
+                "objective": "Silently generate independent ideas and options without cross-influence",
+                "blind": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "round-robin-sharing",
+          "title": "Round-Robin Sharing",
+          "dependsOn": [
+            "silent-generation"
+          ],
+          "units": [
+            {
+              "id": "share-and-consolidate",
+              "template": {
+                "capability": "nominal-group:share",
+                "pattern": "solo",
+                "persona": "synthesizer",
+                "objective": "Pool, clarify, and deduplicate ideas from all participants into a consolidated list"
+              }
+            }
+          ]
+        },
+        {
+          "id": "voting-ranking",
+          "title": "Voting and Ranking",
+          "dependsOn": [
+            "round-robin-sharing"
+          ],
+          "gate": {
+            "kind": "human",
+            "mode": "input",
+            "question": "Review the consolidated ideas, cast votes, and provide priority rankings?"
+          },
+          "units": [
+            {
+              "id": "evaluate-votes",
+              "template": {
+                "capability": "nominal-group:vote",
+                "pattern": "solo",
+                "objective": "Collect, evaluate, and tally votes and priority rankings for consolidated options"
+              }
+            }
+          ]
+        },
+        {
+          "id": "final-ranking",
+          "title": "Final Ranking",
+          "dependsOn": [
+            "voting-ranking"
+          ],
+          "units": [
+            {
+              "id": "synthesize-rankings",
+              "template": {
+                "capability": "nominal-group:rank",
+                "pattern": "solo",
+                "persona": "synthesizer",
+                "objective": "Synthesize final rankings, aggregate group preferences, and document final group outcome. Write the verdict in this order. (1) UNRESOLVED FIRST: what is still unknown, contested or unsupported, and what would settle it. (2) POSITIONS: each participant's position by seat label only, never by role id. (3) AGREEMENT OR SPLIT: say plainly whether they agree; if they split, name the split and the sides, and do not average it away or invent consensus. (4) WHAT WOULD CHANGE THIS: the conditions under which the conclusion should be revisited. (5) ONE NEXT STEP: exactly one concrete action, with its evidence."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "sources": {
+    "architecture-advisory-reopen": {
+      "path": "domains/council/workflows/architecture-advisory-reopen.yaml",
+      "sha256": "6ef1f167fe305aa3a9dcbf0131674b3ecf64a77b591d0ed4b4aabc4c99b053fa"
+    },
+    "architecture-advisory": {
+      "path": "domains/council/workflows/architecture-advisory.yaml",
+      "sha256": "fd9a332ef8f381ec8b2cfc5370fcfc3aa9a79b5877307c9ce84bd55aefc709d2"
+    },
+    "business-discussion": {
+      "path": "domains/council/workflows/business-discussion.yaml",
+      "sha256": "78d938d9c702937e6284590779a4a87831a2eeb407bbd9af461dedb51862204a"
+    },
+    "council-lite": {
+      "path": "domains/council/workflows/council-lite.yaml",
+      "sha256": "417fa7eb31235f7a16e665be34c6770b4110299cb05df47bfa403ac1ac18d292"
+    },
+    "delphi": {
+      "path": "domains/council/workflows/delphi.yaml",
+      "sha256": "fb6dd5640f623ab8b64f25b3efb2e9cfa86214e4d41c64e4b79d40ffde9925af"
+    },
+    "group-cognition": {
+      "path": "domains/council/workflows/group-cognition.yaml",
+      "sha256": "913efb5103aa64d412d9407e838d9eb4783170cb0630e83af91650be1b4574f3"
+    },
+    "nominal-group": {
+      "path": "domains/council/workflows/nominal-group.yaml",
+      "sha256": "a0bce713caa0efe9514c8134ad69917c9efe2d90466cc42caad6f3f013e357e9"
+    }
+  }
+}

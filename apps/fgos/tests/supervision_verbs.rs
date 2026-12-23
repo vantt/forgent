@@ -736,8 +736,12 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
     assert!(again["raised"].as_array().unwrap().is_empty(), "{again}");
     assert_eq!(again["duplicates"].as_array().unwrap().len(), 1, "{again}");
     // The supervisor wake tends nothing: only a keeper run applies the default.
-    on.data(&["supervisor", "wake", "--json"]);
-    assert_eq!(question_state(&on, &due), "open");
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_defaults_a_due_question_once, its wake step only: running under the fgOS gate");
+    } else {
+        on.data(&["supervisor", "wake", "--json"]);
+        assert_eq!(question_state(&on, &due), "open");
+    }
     keep(&on);
     assert_eq!(question_state(&on, &due), "defaulted");
     keep(&on);
@@ -878,19 +882,31 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     let project = scene.project();
     let worktrees = scene.root.join("project-worktrees");
     fs::create_dir_all(&worktrees).unwrap();
-    for name in ["idle", "fresh", "used", "undelivered"] {
+    // `running` is a phase worktree of the seed plan, which is not done.
+    let running = format!("{PLAN}-p01");
+    for name in [
+        "idle",
+        "fresh",
+        "used",
+        "undelivered",
+        "dirty",
+        running.as_str(),
+    ] {
         let path = worktrees.join(name);
         git(
             &project,
             &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()],
         );
     }
+    fs::write(worktrees.join("dirty/scratch.txt"), "not committed\n").unwrap();
+    // The seed plan's merged phase branch carries the plan's slug and no date.
+    git(&project, &["branch", "demo/p02"]);
     let undelivered = worktrees.join("undelivered");
     fs::write(undelivered.join("work.txt"), "unmerged\n").unwrap();
     git(&undelivered, &["add", "work.txt"]);
     git(&undelivered, &["commit", "-q", "-m", "unmerged work"]);
     // Everything but the fresh one has been untouched for two days; a process keeps its directory as its own.
-    for name in ["idle", "used", "undelivered"] {
+    for name in ["idle", "used", "undelivered", "dirty", running.as_str()] {
         age_worktree(&project, &worktrees.join(name), name);
     }
     let mut user = Command::new("sleep")
@@ -952,18 +968,48 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         kinds.contains("worktree-abandoned") && kinds.contains("branch-unmerged"),
         "the undelivered worktree and the old branch are reported, not removed: {queue}"
     );
-    // The acted findings are closed; the delivered worktree a process uses stays open for the next run.
+    // The acted findings are closed; the delivered worktrees the door keeps (one a process uses, one dirty) stay
+    // open for the next run.
     let text = queue.to_string();
     assert!(
         !kinds.contains("branch-merged")
-            && text.matches("worktree-delivered").count() == 1
-            && text.contains("project-worktrees/used"),
-        "{queue}"
+            && text.matches("worktree-delivered").count() == 2
+            && text.contains("project-worktrees/used")
+            && text.contains("project-worktrees/dirty")
+            && !text.contains(&running),
+        "the running plan's worktree is not offered: {queue}"
     );
     assert!(
         !kinds.contains("needs-judgement"),
         "no step failed: {queue}"
     );
+    let branch_there = |name: &str| {
+        git(&project, &["branch", "--format=%(refname:short)"])
+            .lines()
+            .any(|b| b == name)
+    };
+    assert!(
+        alive("dirty") && alive(&running) && branch_there("demo/p02"),
+        "{report}"
+    );
+    let kept = kept_of(&report);
+    let named = |name: &str, code: &str| {
+        kept.iter()
+            .any(|(subject, c)| subject.ends_with(name) && c == code)
+    };
+    assert!(
+        named("/dirty", "worktree-dirty-preserved")
+            && named("/undelivered", "worktree-delivery-unreachable")
+            && !kept.iter().any(|(subject, _)| subject.ends_with(&running)),
+        "{report}"
+    );
+
+    // Once the plan is done the next scan offers its worktree and branch again.
+    add_plans(&scene, &[(PLAN, "done")]);
+    fs::remove_file(project.join(".fgos/runtime/watcher/cleanup-scan.json")).unwrap();
+    first_tick(&scene);
+    let report = keep(&scene);
+    assert!(!alive(&running) && !branch_there("demo/p02"), "{report}");
     user.kill().unwrap();
     user.wait().unwrap();
 }
@@ -4246,6 +4292,10 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     assert_eq!(git_events(&scene, "supervision.keeper-hold"), 0);
 
     // After one keeper pass each record carries the keeper's latest decision on it.
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: records_lists_every_source, its part after the wake: running under the fgOS gate");
+        return;
+    }
     scene.data(&["supervisor", "wake", "--json"]);
     let after = scene.data(&["supervisor", "records", "--json"]);
     assert_eq!(keys(&after), expected, "{after}");
@@ -4264,6 +4314,95 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
 
     let one = scene.data(&["supervisor", "records", "--item", PLAN, "--json"]);
     assert_eq!(keys(&one), expected[..1], "{one}");
+}
+
+/// The approval question a planner asks about `reference`, asked by the session `session`; answers its id.
+fn ask_approval(scene: &Scene, reference: &str, session: &str, deadline: Option<&str>) -> String {
+    let mut question = serde_json::json!({
+        "stage": "approve-end-state",
+        "headline": "Move the plan to ready?",
+        "blocks": "plan demo",
+        "parts": {
+            "what": "approve the plan", "cause": "the draft landed",
+            "options": [
+                {"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true},
+                {"label": "Change it", "does": "d", "gain": "g", "harm": "h", "cost": "c"}
+            ],
+            "recommendation": "Approve", "default": "Change it",
+            "scope": {"allows": "ready", "forbids": "other plans"}
+        }
+    });
+    if let Some(deadline) = deadline {
+        question["deadline"] = deadline.into();
+    }
+    let mut child = scene
+        .command(&["questions", "ask", "--ref", reference, "--input", "-"])
+        .env_remove("FGOS_SESSION_ID")
+        .env("CLAUDE_CODE_SESSION_ID", session)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(question.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "ask: {}", text(&out));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+// The cap test above waits on a planner under another name; this one owns the planner of the item the order names,
+// which the cap leaves out and which must still not be started twice.
+#[test]
+fn a_waiting_planners_draft_plan_named_by_a_standing_order_gets_no_second_start() {
+    const DRAFT: &str = "260102-0000-next";
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    ) + "  maxLeads: 2\n";
+    let scene = Scene::new("waiting-draft", &config);
+    let project = scene.project();
+    let body = fs::read_to_string(project.join(format!("plans/{PLAN}/plan.md"))).unwrap();
+    fs::create_dir_all(project.join(format!("plans/{DRAFT}"))).unwrap();
+    fs::write(
+        project.join(format!("plans/{DRAFT}/plan.md")),
+        body.replace("status: ready\n", "status: draft\n"),
+    )
+    .unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        format!(
+            "# Standing owner orders\n\n## 2026-12-08 10:00: plan the next one\n\n1. Plan `{DRAFT}`.\n"
+        ),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "a draft and the order naming it"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    let started = || {
+        let data = scene.data(&["supervisor", "records", "--json"]);
+        data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["item"] == DRAFT)
+            .cloned()
+    };
+    let record = started().expect("with no planner the draft gets one");
+    let role = record["needs"]["ref"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{record}"))
+        .to_owned();
+    register_session(&scene, &role, "waiting-draft");
+    ask_approval(&scene, &format!("plan:{DRAFT}"), "waiting-draft", None);
+    assert_eq!(started(), None, "its own waiting planner is still live");
 }
 
 // No other test proves what the planner cap counts while a planner waits for the owner: which step the standing order
@@ -4317,46 +4456,29 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
     };
     assert!(!another_may_start(), "a working planner holds the cap");
 
-    let question = serde_json::json!({
-        "stage": "approve-end-state",
-        "headline": "Move the plan to ready?",
-        "blocks": "plan demo",
-        "parts": {
-            "what": "approve the plan", "cause": "the draft landed",
-            "options": [
-                {"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true},
-                {"label": "Change it", "does": "d", "gain": "g", "harm": "h", "cost": "c"}
-            ],
-            "recommendation": "Approve", "default": "Change it",
-            "scope": {"allows": "ready", "forbids": "other plans"}
-        }
-    });
-    let mut child = scene
-        .command(&[
-            "questions",
-            "ask",
-            "--ref",
-            &format!("plan:{PLAN}"),
-            "--input",
-            "-",
-        ])
-        .env_remove("FGOS_SESSION_ID")
-        .env("CLAUDE_CODE_SESSION_ID", "waiting-planner")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(question.to_string().as_bytes())
-        .unwrap();
-    let out = child.wait_with_output().unwrap();
-    assert!(out.status.success(), "ask: {}", text(&out));
-    let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+    let now_secs = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let due_at = now_secs() + 5;
+    let id = ask_approval(
+        &scene,
+        &format!("plan:{PLAN}"),
+        "waiting-planner",
+        Some(&fgos_identity::text::iso_utc(due_at, 0)),
+    );
     assert!(another_may_start(), "a waiting planner leaves the cap");
+
+    // The deadline passes and the keeper applies the default, which approves nothing.
+    while now_secs() <= due_at {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    scene.data(&["scheduler", "pulse", "--json"]);
+    keep(&scene);
+    assert_eq!(question_state(&scene, &id), "defaulted");
+    assert!(another_may_start(), "a defaulted question still waits");
 
     let answered = scene.run(&[
         "questions",
@@ -4401,4 +4523,924 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     let claims = git(&remote, &["for-each-ref", "refs/fgos/claims"]);
     assert!(!claims.contains(dir), "{claims}");
     assert!(scene.head_starts().is_empty());
+}
+
+fn queue_text(scene: &Scene) -> String {
+    scene.data(&["supervisor", "queue", "--json"]).to_string()
+}
+
+/// What a keeper run says it left alone, as `(subject, code)`.
+fn kept_of(report: &Value) -> Vec<(String, String)> {
+    report["kept"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no kept list: {report}"))
+        .iter()
+        .map(|k| {
+            (
+                k["subject"].as_str().unwrap().to_owned(),
+                k["code"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn trunk_code(report: &Value) -> Option<String> {
+    kept_of(report)
+        .into_iter()
+        .find(|(subject, _)| subject == "main")
+        .map(|(_, code)| code)
+}
+
+// Why no existing test proves it: `land --catch-up` is the verb a caller asks for; the keeper's own look at origin,
+// its quiet states and that they raise nothing are new. The merge slot and the looks-first rule are the Land crate's.
+#[test]
+fn a_keeper_run_moves_main_to_origin_once_and_the_states_that_need_nobody_raise_no_event() {
+    let first = Scene::new("keeper-pull-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-pull-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    let push_from_other = |name: &str| {
+        fs::write(other.join(name), "ahead\n").unwrap();
+        git(&other, &["add", name]);
+        git(&other, &["commit", "-q", "-m", name]);
+        git(&other, &["push", "-q", "origin", "main"]);
+        git(&other, &["rev-parse", "HEAD"])
+    };
+    let head = || git(&project, &["rev-parse", "HEAD"]);
+    let quiet = |report: &Value| {
+        assert_eq!(report["errors"], 0, "{report}");
+        let queue = queue_text(&first);
+        assert!(!queue.contains("catch-up"), "{queue}");
+    };
+
+    let tip = push_from_other("one.txt");
+    let report = keep(&first);
+    assert_eq!(head(), tip, "{report}");
+    assert_eq!(trunk_code(&report), None, "{report}");
+    let again = keep(&first);
+    assert_eq!(head(), tip, "{again}");
+    assert_eq!(trunk_code(&again), None, "{again}");
+
+    // Local main holds a commit origin lacks.
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    let local = head();
+    let report = keep(&first);
+    assert_eq!(head(), local);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-target-ahead"),
+        "{report}"
+    );
+    quiet(&report);
+    let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
+    assert!(saved.contains("land-target-ahead"), "{saved}");
+
+    // The main checkout is on another branch.
+    git(&project, &["checkout", "-q", "-b", "side"]);
+    let report = keep(&first);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-target-not-checked-out"),
+        "{report}"
+    );
+    quiet(&report);
+    git(&project, &["checkout", "-q", "main"]);
+
+    // Origin cannot be read now.
+    let url = git(&project, &["remote", "get-url", "origin"]);
+    git(
+        &project,
+        &["remote", "set-url", "origin", "/nonexistent/fgos.git"],
+    );
+    let report = keep(&first);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("remote-advertisement-failed"),
+        "{report}"
+    );
+    quiet(&report);
+    git(&project, &["remote", "set-url", "origin", &url]);
+
+    // A bad origin configuration is a failure, named in `kept` on every run.
+    let bad = "http://example.invalid/fgos.git";
+    git(&project, &["remote", "set-url", "origin", bad]);
+    for _ in 0..2 {
+        let report = keep(&first);
+        assert_eq!(
+            trunk_code(&report).as_deref(),
+            Some("remote-protocol-not-supported"),
+            "{report}"
+        );
+    }
+    let queue = queue_text(&first);
+    assert!(queue.contains("catch-up"), "{queue}");
+
+    // No origin at all. The failure's event is still open, so the queue is not asserted again.
+    git(&project, &["remote", "remove", "origin"]);
+    let report = keep(&first);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("write-remote-unreadable"),
+        "{report}"
+    );
+    assert_eq!(report["errors"], 0, "{report}");
+}
+
+// Why no existing test proves it: a fetch that origin drops after answering the look reaches Land as a refused ref
+// move; only the keeper must tell it from a real one.
+#[test]
+fn a_keeper_run_whose_fetch_origin_drops_raises_no_event() {
+    let first = Scene::new("keeper-drop-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-drop-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    // Origin still lists its refs, but cannot send the new file.
+    let blob = git(&other, &["rev-parse", "HEAD:ahead.txt"]);
+    let (fan, rest) = blob.split_at(2);
+    fs::remove_file(first.root.join("remote.git/objects").join(fan).join(rest)).unwrap();
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    let report = keep(&first);
+    assert_eq!(git(&project, &["rev-parse", "HEAD"]), before, "{report}");
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-remote-diverged"),
+        "{report}"
+    );
+    assert_eq!(report["errors"], 0, "{report}");
+    let queue = queue_text(&first);
+    assert!(!queue.contains("catch-up"), "{queue}");
+}
+
+// Why no existing test proves it: the drop above has nothing to push; only a local commit makes the same refusal
+// a real divergence, which the keeper must not quiet.
+#[test]
+fn a_keeper_run_whose_refused_ref_move_leaves_a_local_commit_unpushed_reports_the_failure() {
+    let first = Scene::new("keeper-diverged-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-diverged-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    let blob = git(&other, &["rev-parse", "HEAD:ahead.txt"]);
+    let (fan, rest) = blob.split_at(2);
+    fs::remove_file(first.root.join("remote.git/objects").join(fan).join(rest)).unwrap();
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    let report = keep(&first);
+    assert_eq!(git(&project, &["rev-parse", "HEAD"]), before, "{report}");
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-remote-diverged"),
+        "{report}"
+    );
+    let queue = queue_text(&first);
+    assert!(queue.contains("catch-up"), "{queue}");
+}
+
+// Why no existing test proves it: only the keeper takes no wait for the slot and treats a held one as nothing.
+#[test]
+fn a_keeper_run_beside_a_land_holding_the_merge_slot_leaves_main_and_raises_no_event() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_beside_a_land_holding_the_merge_slot_leaves_main_and_raises_no_event: running under the fgOS gate");
+        return;
+    }
+    let first = Scene::new("keeper-busy-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-busy-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    let (started, release_file) = (
+        first.root.join("commit-started"),
+        first.root.join("commit-release"),
+    );
+    fs::write(project.join("note.txt"), "note\n").unwrap();
+    // The paths land holds the merge slot through its commit: a pre-commit hook waits for the test's word.
+    let hook = project.join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fgos_process::test_support::install_script(
+        &hook,
+        format!(
+            "#!/bin/sh\ntouch '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\n",
+            started.display(),
+            release_file.display()
+        )
+        .as_bytes(),
+    );
+    let holder = first
+        .command(&[
+            "land",
+            "--paths",
+            "note.txt",
+            "--message",
+            "docs: note",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !started.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the commit never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    let report = keep(&first);
+    let after = git(&project, &["rev-parse", "HEAD"]);
+    fs::write(&release_file, "").unwrap();
+    holder.wait_with_output().unwrap();
+    assert_eq!(after, before, "{report}");
+    assert_eq!(trunk_code(&report), None, "{report}");
+    let queue = queue_text(&first);
+    assert!(!queue.contains("catch-up"), "{queue}");
+}
+
+/// Commits one plan per directory on the trunk and records its status.
+fn add_plans(scene: &Scene, plans: &[(&str, &str)]) {
+    let project = scene.project();
+    for (dir, status) in plans {
+        fs::create_dir_all(project.join(format!("plans/{dir}"))).unwrap();
+        fs::write(
+            project.join(format!("plans/{dir}/plan.md")),
+            format!("---\ncontract: plan-v1\ntitle: {dir}\nstatus: {status}\npriority: P2\nfootprint:\n  - {dir}/**\ncreated: 2026-01-01\n---\n\n# {dir}\n"),
+        )
+        .unwrap();
+    }
+    git(&project, &["add", "-f", "plans"]);
+    git(&project, &["commit", "-q", "-m", "plans"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    for (dir, status) in plans {
+        scene.data(&["backlog", "set", &format!("plan:{dir}"), "--status", status]);
+    }
+}
+
+fn claim_plan(scene: &Scene, dir: &str) {
+    let base = git(&scene.project(), &["rev-parse", "main"]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{dir}"),
+        "--holder",
+        "lead:S6A",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+}
+
+/// A case ledger as `workflow` writes it, one `(type, payload)` per line.
+fn write_case(scene: &Scene, id: &str, events: &[(&str, Value)]) {
+    let dir = scene.project().join(".fgos/workflow-runs").join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let lines: String = events
+        .iter()
+        .enumerate()
+        .map(|(at, (kind, payload))| {
+            let line = serde_json::json!({
+                "seq": at + 1, "ts": "2026-01-01T00:00:00.000Z", "type": kind, "payload": payload,
+            });
+            format!("{line}\n")
+        })
+        .collect();
+    fs::write(dir.join("events.jsonl"), lines).unwrap();
+}
+
+/// A binding of `case` to the worktree named `name`, or its release.
+fn binding(scene: &Scene, case: &str, name: &str, state: &str) -> (&'static str, Value) {
+    let root = scene.root.join("bound").join(name);
+    (
+        "binding",
+        serde_json::json!({
+            "caseId": case, "generation": 1, "key": name,
+            "worktreeRoot": root.to_str().unwrap(), "state": state,
+        }),
+    )
+}
+
+fn closes(scene: &Scene, id: &str) -> Vec<Value> {
+    let ledger = scene
+        .project()
+        .join(".fgos/workflow-runs")
+        .join(id)
+        .join("events.jsonl");
+    fs::read_to_string(ledger)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["type"] == "case.closed")
+        .collect()
+}
+
+// Why no existing test proves it: closing a case without being asked is new, and a closed case cannot be reopened.
+#[test]
+fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_other_case_open() {
+    let scene = Scene::new("keeper-cases", WATCHER_CONFIG);
+    let (done, claimed, running) = (
+        "260101-0001-done",
+        "260101-0002-claimed",
+        "260101-0003-running",
+    );
+    add_plans(
+        &scene,
+        &[(done, "done"), (claimed, "done"), (running, "running")],
+    );
+    claim_plan(&scene, claimed);
+    let bound = |case: &str, name: String| vec![binding(&scene, case, &name, "bound")];
+    // Its attempt has settled: the binding it held is released.
+    write_case(
+        &scene,
+        "case-done",
+        &[
+            binding(&scene, "case-done", &format!("{done}-p01"), "bound"),
+            binding(&scene, "case-done", &format!("{done}-p01"), "unbound"),
+        ],
+    );
+    write_case(
+        &scene,
+        "case-running",
+        &bound("case-running", format!("{running}-plan")),
+    );
+    write_case(
+        &scene,
+        "case-claimed",
+        &bound("case-claimed", format!("{claimed}-p01")),
+    );
+    write_case(&scene, "case-unbound", &[("note", serde_json::json!({}))]);
+    write_case(
+        &scene,
+        "case-unknown",
+        &bound("case-unknown", "260101-0009-gone-plan".to_owned()),
+    );
+    write_case(
+        &scene,
+        "case-mixed",
+        &[
+            binding(&scene, "case-mixed", &format!("{done}-plan"), "bound"),
+            binding(&scene, "case-mixed", "scratch", "bound"),
+        ],
+    );
+
+    write_case(
+        &scene,
+        "case-suffixed",
+        &bound("case-suffixed", format!("{done}-p01-close")),
+    );
+    write_case(
+        &scene,
+        "case-suffixed-running",
+        &bound("case-suffixed-running", format!("{running}-p02b")),
+    );
+    write_case(&scene, "case-bare", &bound("case-bare", done.to_owned()));
+    for broken in ["case-broken-a", "case-broken-b"] {
+        let dir = scene.project().join(".fgos/workflow-runs").join(broken);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("events.jsonl"), "not json\nnot json\n").unwrap();
+    }
+
+    let report = keep(&scene);
+    let named: Vec<String> = kept_of(&report)
+        .into_iter()
+        .map(|(subject, _)| subject)
+        .filter(|subject| subject.starts_with("case-"))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "case-bare",
+            "case-broken-a",
+            "case-broken-b",
+            "case-suffixed"
+        ],
+        "{report}"
+    );
+    let closed = closes(&scene, "case-done");
+    assert_eq!(closed.len(), 1, "{report} {}", queue_text(&scene));
+    assert_eq!(closed[0]["payload"]["reason"], "plan done", "{closed:?}");
+    keep(&scene);
+    assert_eq!(closes(&scene, "case-done").len(), 1);
+    for open in [
+        "case-running",
+        "case-claimed",
+        "case-unbound",
+        "case-unknown",
+        "case-mixed",
+    ] {
+        assert!(
+            closes(&scene, open).is_empty(),
+            "{open} was closed: {report}"
+        );
+    }
+}
+
+// Why no existing test proves it: keeping a done plan's case for an unsettled attempt is new, and a closed case is
+// never scanned again.
+#[test]
+fn a_keeper_run_keeps_the_case_of_a_done_plan_open_until_its_attempt_settles() {
+    let scene = Scene::new("keeper-cases-live", WATCHER_CONFIG);
+    let done = "260101-0001-done";
+    add_plans(&scene, &[(done, "done")]);
+    let name = format!("{done}-p01");
+    let mut events = vec![
+        binding(&scene, "case-live", &name, "bound"),
+        ("reservation", serde_json::json!({ "reservationId": "r1" })),
+    ];
+    write_case(&scene, "case-live", &events);
+
+    let entry = serde_json::json!({ "subject": "case-live", "code": "reservation-live" });
+    for run in 1..=2 {
+        let report = keep(&scene);
+        assert!(closes(&scene, "case-live").is_empty(), "{run}: {report}");
+        let path = scene
+            .project()
+            .join(".fgos/runtime/keeper/cleanup-kept.json");
+        let saved: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert!(
+            saved["kept"].as_array().unwrap().contains(&entry),
+            "{run}: {saved}"
+        );
+    }
+
+    events.push((
+        "settle",
+        serde_json::json!({ "reservationId": "r1", "outcome": "pass" }),
+    ));
+    write_case(&scene, "case-live", &events);
+    let report = keep(&scene);
+    assert_eq!(closes(&scene, "case-live").len(), 1, "{report}");
+}
+
+// Why no existing test proves it: the scan's proof covers what is offered; this owns the hold asked again at removal,
+// the unreadable hold list and the record the run leaves of what it did not touch.
+#[test]
+fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_list_covers_and_records_it(
+) {
+    let scene = Scene::new("keeper-holds", WATCHER_CONFIG);
+    let project = scene.project();
+    let done = "260101-0001-done";
+    let (open, huge) = ("260101-0002-open", "260101-0003-huge");
+    add_plans(&scene, &[(done, "done"), (open, "running")]);
+    // A plan.md past the portfolio's read limit: a plan on trunk that cannot be read.
+    fs::create_dir_all(project.join(format!("plans/{huge}"))).unwrap();
+    fs::write(
+        project.join(format!("plans/{huge}/plan.md")),
+        "x".repeat(300 * 1024),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "plans"]);
+    git(&project, &["commit", "-q", "-m", "huge plan"]);
+    let worktrees = scene.root.join("project-worktrees");
+    fs::create_dir_all(&worktrees).unwrap();
+    let (delivered, undelivered) = (format!("{done}-p01"), format!("{done}-p02"));
+    for (name, branch) in [(&delivered, "done/p01"), (&undelivered, "done/p02")] {
+        let path = worktrees.join(name);
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                path.to_str().unwrap(),
+            ],
+        );
+    }
+    let work = worktrees.join(&undelivered);
+    fs::write(work.join("work.txt"), "unmerged\n").unwrap();
+    git(&work, &["add", "work.txt"]);
+    git(&work, &["commit", "-q", "-m", "unmerged work"]);
+    age_worktree(&project, &worktrees.join(&delivered), &delivered);
+    // Held by the branch alone (the unfinished plan's slug), and by the unreadable plan's name.
+    let by_branch = [("elsewhere", "open"), ("260101-0003-huge-p01", "huge/p01")];
+    for (name, branch) in by_branch {
+        let path = worktrees.join(name);
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                path.to_str().unwrap(),
+            ],
+        );
+        age_worktree(&project, &path, name);
+    }
+    // A merged phase branch with no worktree: the trunk moves past it.
+    git(&project, &["branch", "done/p03"]);
+    git(
+        &project,
+        &["commit", "-q", "--allow-empty", "-m", "past p03"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    let branch_there = || {
+        git(&project, &["branch", "--format=%(refname:short)"])
+            .lines()
+            .any(|b| b == "done/p03")
+    };
+    // The findings are raised while nothing holds them.
+    first_tick(&scene);
+    let queue = queue_text(&scene);
+    assert!(
+        queue.contains("worktree-delivered") && queue.contains("branch-merged"),
+        "{queue}"
+    );
+
+    let code_of = |report: &Value, name: &str| {
+        kept_of(report)
+            .into_iter()
+            .find(|(subject, _)| subject.ends_with(name))
+            .map(|(_, code)| code)
+    };
+    claim_plan(&scene, done);
+    let report = keep(&scene);
+    assert!(worktrees.join(&delivered).is_dir(), "{report}");
+    assert_eq!(
+        code_of(&report, &delivered).as_deref(),
+        Some("worktree-held"),
+        "{report}"
+    );
+    assert!(branch_there(), "{report}");
+    assert_eq!(
+        code_of(&report, "done/p03").as_deref(),
+        Some("branch-held"),
+        "{report}"
+    );
+    assert_eq!(
+        code_of(&report, &undelivered).as_deref(),
+        Some("worktree-delivery-unreachable"),
+        "{report}"
+    );
+    let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
+    assert!(saved.contains(&undelivered), "{saved}");
+
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{done}"),
+        "--release",
+        "--holder",
+        "lead:S6A",
+        "--reason",
+        "closed",
+    ]);
+    // A file where a plan's pending-widen directory belongs: the portfolio, so the hold list, cannot be read.
+    let pending = project.join(".fgos/runtime/pending-widens");
+    fs::create_dir_all(&pending).unwrap();
+    fs::write(pending.join(done), "not a directory").unwrap();
+    let report = keep(&scene);
+    assert!(worktrees.join(&delivered).is_dir(), "{report}");
+    assert_eq!(
+        code_of(&report, &delivered).as_deref(),
+        Some("holds-unreadable"),
+        "{report}"
+    );
+    assert!(branch_there(), "{report}");
+
+    fs::remove_file(pending.join(done)).unwrap();
+    let report = keep(&scene);
+    assert!(!worktrees.join(&delivered).exists(), "{report}");
+    for (name, _) in by_branch {
+        assert!(worktrees.join(name).is_dir(), "{name}: {report}");
+    }
+}
+
+/// A stand-in for `scripts/git-addon.mjs`, driven by files under `stub/`: every run appends a line to `calls`,
+/// `--check` answers from `digest` and `stale`, and a build waits while `hold` exists, then ends as `outcome` says.
+const STUB_ADDON: &str = r#"// fgos:git-addon-flags
+import fs from 'node:fs';
+const read = (name, or) => { try { return fs.readFileSync(`stub/${name}`, 'utf8').trim(); } catch { return or; } };
+const flag = process.argv[2] || '';
+const digest = read('digest', 'a'.repeat(64));
+fs.appendFileSync('stub/calls', `${flag} ${digest}\n`);
+if (flag === '--check') {
+  console.log(`digest: ${digest}`);
+  process.exitCode = fs.existsSync('stub/stale') ? 3 : 0;
+} else {
+  const wait = () => {
+    if (fs.existsSync('stub/hold')) return setTimeout(wait, 50);
+    const outcome = read('outcome', 'built');
+    if (outcome === 'interrupted') return;
+    if (outcome === 'built') fs.rmSync('stub/stale', { force: true });
+    console.log(`git-addon: if-stale ended ${outcome} ${digest}`);
+  };
+  wait();
+}
+"#;
+
+/// Gives the scene's main checkout a stale stub addon script; with `fgos_source` it also looks like the fgOS source.
+fn stub_addon(scene: &Scene, script: &str, fgos_source: bool) {
+    let project = scene.project();
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    fs::create_dir_all(project.join("stub")).unwrap();
+    fs::write(project.join("scripts/git-addon.mjs"), script).unwrap();
+    if fgos_source {
+        fs::write(project.join("scripts/fgos-shell-integration.sh"), "").unwrap();
+    }
+    fs::write(project.join("stub/stale"), "").unwrap();
+}
+
+fn addon_calls(scene: &Scene, flag: &str) -> usize {
+    fs::read_to_string(scene.project().join("stub/calls"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.starts_with(flag))
+        .count()
+}
+
+/// The process the keeper recorded for its build.
+fn recorded_build(scene: &Scene) -> fgos_process::facts::Record {
+    let path = scene
+        .project()
+        .join(".fgos/runtime/keeper/addon-build.json");
+    let record: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    fgos_process::facts::Record::from_json(&record["process"])
+}
+
+/// Waits until the detached build the keeper recorded has ended.
+fn wait_for_build(scene: &Scene) {
+    let record = recorded_build(scene);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while fgos_process::facts::judge_here(&record) == fgos_process::facts::Verdict::Alive {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// How many events say the build of the digest made of `letter` failed.
+fn build_failures(scene: &Scene, letter: &str) -> usize {
+    let reason = format!(
+        "disk-sweep failed: addon-build-failed-{}:",
+        letter.repeat(12)
+    );
+    queue_text(scene).matches(&reason).count()
+}
+
+// Why no existing test proves it: the keeper starting a build and not waiting for it is new.
+#[test]
+fn a_keeper_run_starts_one_detached_addon_build_and_a_run_during_it_starts_none() {
+    let scene = Scene::new("addon-one", WATCHER_CONFIG);
+    stub_addon(&scene, STUB_ADDON, true);
+    let hold = scene.project().join("stub/hold");
+    fs::write(&hold, "").unwrap();
+
+    // Returning while the build is held: it runs neither in the foreground nor under the keeper's lock.
+    let first = keep(&scene);
+    assert_eq!(first["errors"], 0, "{first}");
+    assert_eq!(
+        fgos_process::facts::judge_here(&recorded_build(&scene)),
+        fgos_process::facts::Verdict::Alive,
+        "{first}"
+    );
+    let second = keep(&scene);
+    assert_eq!(second["outcome"], first["outcome"], "{second}");
+    assert_eq!(addon_calls(&scene, "--check"), 2);
+
+    fs::remove_file(&hold).unwrap();
+    wait_for_build(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 1);
+    keep(&scene);
+    assert_eq!(
+        addon_calls(&scene, "--if-stale"),
+        1,
+        "a fresh stage is left alone"
+    );
+}
+
+// Why no existing test proves it: which failed sources are built again is this step's own record.
+#[test]
+fn a_failed_addon_build_is_raised_once_and_only_other_sources_are_built_again() {
+    let scene = Scene::new("addon-failed", WATCHER_CONFIG);
+    stub_addon(&scene, STUB_ADDON, true);
+    let project = scene.project();
+    fs::write(project.join("stub/outcome"), "failed").unwrap();
+    keep(&scene);
+    wait_for_build(&scene);
+    keep(&scene);
+    keep(&scene);
+    git(
+        &project,
+        &["commit", "-q", "--allow-empty", "-m", "same sources"],
+    );
+    keep(&scene);
+    assert_eq!(
+        addon_calls(&scene, "--if-stale"),
+        1,
+        "{}",
+        queue_text(&scene)
+    );
+    assert_eq!(build_failures(&scene, "a"), 1, "{}", queue_text(&scene));
+    assert!(
+        queue_text(&scene).contains("addon-build-aaaaaaaaaaaa.log"),
+        "{}",
+        queue_text(&scene)
+    );
+
+    fs::write(project.join("stub/digest"), "b".repeat(64)).unwrap();
+    keep(&scene);
+    wait_for_build(&scene);
+    keep(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 2);
+    assert_eq!(build_failures(&scene, "b"), 1, "{}", queue_text(&scene));
+}
+
+// Why no existing test proves it: a build that left no end line is told apart from a failed one only here.
+#[test]
+fn an_interrupted_addon_build_is_tried_once_more_and_then_is_a_failure() {
+    let scene = Scene::new("addon-interrupted", WATCHER_CONFIG);
+    stub_addon(&scene, STUB_ADDON, true);
+    fs::write(scene.project().join("stub/outcome"), "interrupted").unwrap();
+    keep(&scene);
+    wait_for_build(&scene);
+    keep(&scene);
+    wait_for_build(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 2);
+    assert_eq!(build_failures(&scene, "a"), 0, "{}", queue_text(&scene));
+    keep(&scene);
+    keep(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 2);
+    assert_eq!(build_failures(&scene, "a"), 1, "{}", queue_text(&scene));
+}
+
+// Why no existing test proves it: the addon build is the one cleanup that needs disk instead of freeing it.
+#[test]
+fn a_keeper_run_below_the_disk_floor_builds_no_addon_and_says_so() {
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 1000000000\n");
+    let scene = Scene::new("addon-floor", &config);
+    stub_addon(&scene, STUB_ADDON, true);
+    let report = keep(&scene);
+    assert!(
+        kept_of(&report).contains(&("git-addon".to_owned(), "disk-floor".to_owned())),
+        "{report}"
+    );
+    assert_eq!(addon_calls(&scene, "--if-stale"), 0);
+}
+
+// Why no existing test proves it: running a project's own script unasked is new; only the fgOS source's marked one may.
+#[test]
+fn a_keeper_run_never_runs_an_unmarked_addon_script_or_another_projects() {
+    let unmarked = STUB_ADDON.replace("fgos:git-addon-flags", "no flags here");
+    for (tag, script, fgos_source) in [
+        ("addon-unmarked", unmarked.as_str(), true),
+        ("addon-other", STUB_ADDON, false),
+    ] {
+        let scene = Scene::new(tag, WATCHER_CONFIG);
+        stub_addon(&scene, script, fgos_source);
+        let report = keep(&scene);
+        assert_eq!(addon_calls(&scene, ""), 0, "{tag}: {report}");
+    }
+}
+
+// The one keeper pass over bare committed items; what takes a place is proved beside `discovering` in
+// apps/fgos/src/wiring/supervision.rs, and the start itself in apps/fgos/tests/workflow_verbs.rs.
+#[test]
+fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_starts_none() {
+    for (limit, started) in [(None, 2), (Some(0), 0)] {
+        let mut config = WATCHER_CONFIG.replace(
+            "  defaultAction: none\n",
+            "  defaultAction: none\n  schedulingSources: [workflow-cases]\n",
+        );
+        if let Some(limit) = limit {
+            config = config.replace(
+                "supervisor:\n",
+                &format!("supervisor:\n  maxDiscoveries: {limit}\n"),
+            );
+        }
+        let scene = Scene::new(&format!("discoveries-{started}"), &config);
+        // The first row in pull order has a discussion, and the scene's seed discussion and plan stand beside them:
+        // none of those takes a place.
+        let created: Vec<String> = [
+            "Fable loom",
+            "Alpha door",
+            "Bravo lamp",
+            "Cedar gate",
+            "Delta well",
+            "Ember kiln",
+        ]
+        .iter()
+        .map(|title| add_backlog_row(&scene, title))
+        .collect();
+        git(
+            &scene.project(),
+            &["add", "-f", "domains/coding/compiled.json"],
+        );
+        git(&scene.project(), &["commit", "-q", "-m", "coding domain"]);
+        for row in &created {
+            scene.data(&["backlog", "set", row, "--ceiling", "plan"]);
+        }
+        // A pull order that is neither the order of creation nor of the ids: the smaller the effort and risk, the
+        // earlier a row is pulled.
+        let mut by_id = created[1..].to_vec();
+        by_id.sort();
+        let mut pulled: Vec<String> = created[1..].iter().rev().cloned().collect();
+        if pulled == by_id {
+            pulled.swap(0, 1);
+        }
+        let mut rows = vec![created[0].clone()];
+        rows.extend(pulled);
+        let sizes = [
+            ("S", "low"),
+            ("S", "medium"),
+            ("S", "high"),
+            ("M", "low"),
+            ("M", "medium"),
+            ("M", "high"),
+        ];
+        for (row, (effort, risk)) in rows.iter().zip(sizes) {
+            scene.data(&[
+                "backlog",
+                "set",
+                row,
+                "--effort",
+                effort,
+                "--risk",
+                risk,
+                "--evidence",
+                "from text only: fixture",
+            ]);
+        }
+        let shaped = rows.remove(0);
+        let discussion = scene.project().join("plans/discussions/ds-ffffffffff-loom");
+        fs::create_dir_all(&discussion).unwrap();
+        fs::write(
+            discussion.join("DISCUSSION.md"),
+            format!("---\nid: ds-ffffffffff\nstatus: open\nsource: [{shaped}]\n---\n"),
+        )
+        .unwrap();
+        git(&scene.project(), &["add", "-f", "plans/discussions"]);
+        git(&scene.project(), &["commit", "-q", "-m", "discussion"]);
+        scene.data(&[
+            "backlog",
+            "set",
+            "discussion:ds-ffffffffff",
+            "--status",
+            "open",
+        ]);
+        // Its shaper is already on the way, so the pass starts no head (this scene serves none).
+        let placed = scene
+            .project()
+            .join(".fgos/runtime/session-rotation/shaper-demo-ds-ffffffffff-loom");
+        fs::create_dir_all(&placed).unwrap();
+        fs::write(placed.join("placement.json"), "{}").unwrap();
+        // The seam reads the coding route table and the Workflows it routes into.
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+        let domain = scene.project().join("domains/coding");
+        fs::create_dir_all(domain.join("workflows")).unwrap();
+        for file in ["registry.yaml", "compiled.json"] {
+            fs::copy(shipped.join(file), domain.join(file)).unwrap();
+        }
+        for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
+            fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+        }
+        git(&scene.project(), &["push", "-q", "origin", "main"]);
+        scene.data(&["supervisor", "wake", "--json"]);
+        let records = scene.data(&["supervisor", "records", "--json"]);
+        let found: Vec<(String, String, String)> = records["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["step"] == "coding/discover")
+            .map(|r| {
+                (
+                    r["item"].as_str().unwrap().to_owned(),
+                    r["decision"]["action"]["kind"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                    r["decision"]["reason"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned(),
+                )
+            })
+            .collect();
+        // The seam lists bare items in pull order, which the first two places follow.
+        let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
+        assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
+        for (i, (item, action, reason)) in found.iter().enumerate() {
+            let expected = if i < started {
+                ("start", "actionable")
+            } else {
+                ("hold", "discover-cap")
+            };
+            assert_eq!(
+                (action.as_str(), reason.as_str()),
+                expected,
+                "{item}: {records}"
+            );
+        }
+        assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
+    }
 }

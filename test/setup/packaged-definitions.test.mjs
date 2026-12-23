@@ -18,8 +18,12 @@ test('every packaged task-spec names agents and skills that the release source d
   assert.equal(result.passed, true, result.message);
 });
 
-// That every packaged domain has a compiled.json that parses and matches its YAML is owned by
-// test/scripts/build-domain-registry.test.mjs (`build-domain-registry --check exits green ...`).
+test('every packaged domain has a compiled.json in step with its YAML', () => {
+  const host = process.env.FGOS_HOST_BIN;
+  assert.ok(host, 'FGOS_HOST_BIN is not set: run this file through node scripts/run-tests.mjs');
+  const run = spawnSync(host, ['workflow', 'compile', '--check', '--dir', INSTALL_ROOT], { cwd: INSTALL_ROOT, encoding: 'utf8', env: process.env });
+  assert.equal(run.status, 0, run.stdout + run.stderr);
+});
 
 // The listing is the host's (`fgos agents list`, the Rust reader behind the agent-type-names-unique doctor row); the
 // doctor row itself does not judge the installed release's tiers, so this test does.

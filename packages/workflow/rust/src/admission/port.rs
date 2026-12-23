@@ -17,12 +17,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fgos_execution::admission::{Admission, CaseAdmission, Recheck, Refusal};
-use fgos_execution::declared_stamp::result_kind_of;
 use fgos_execution::dispatch_env::{CASE_ID_ENV, CASE_RESERVATION_ENV};
 use fgos_execution::handoff::Accept;
 use fgos_execution::handoff_reports::report_ref_of;
 use fgos_execution::record_facts::unit_plan_at;
-use fgos_execution::run_result::evidence::{evidence_gaps, EvidenceInput, GATE_VERDICT};
+use fgos_execution::run_result::evidence::{
+    evidence_gaps, EvidenceInput, GATE_VERDICT, REVIEW_VERDICT,
+};
 use fgos_execution::{case_paths, js, outcome, seat_resolver};
 use serde_json::{json, Map, Value};
 
@@ -292,14 +293,27 @@ fn unit_plan_file(
     file.is_file().then_some((relative, file))
 }
 
-/// The result kind (`review-verdict`, `gate-verdict`, ...) the operation of a reservation's activity declares, from the
-/// last segment of the guide's `operation` (`executing/validate-plan` is `validate-plan`).
+/// The evidence shape the activity of a reservation owes, from its `proof` in the case's stored guide.
 fn activity_result_kind(guide: &Value, reservation: &Value) -> Option<&'static str> {
     let activity = items(guide.get("activities"))
         .iter()
         .find(|a| a.get("id") == reservation.get("activity"))?;
-    let operation = activity.get("operation").and_then(Value::as_str)?;
-    result_kind_of(operation.rsplit('/').next().unwrap_or(operation))
+    match activity.get("proof") {
+        Some(proof) => [REVIEW_VERDICT, GATE_VERDICT]
+            .into_iter()
+            .find(|kind| proof.as_str() == Some(kind)),
+        None => result_kind_by_old_name(activity.get("operation")?.as_str()?),
+    }
+}
+
+/// A stored guide without `proof` comes from a case opened by a build that did not read the key, so its kind is read
+/// from the two operation names that owed one then. This can go once no such case is open.
+fn result_kind_by_old_name(operation: &str) -> Option<&'static str> {
+    match operation.rsplit('/').next().unwrap_or(operation) {
+        "validate-plan" => Some(GATE_VERDICT),
+        "review-item" => Some(REVIEW_VERDICT),
+        _ => None,
+    }
 }
 
 /// What the claims of a review or validate settle lack (RUL-WF-43): `None` when the activity's operation asks for no

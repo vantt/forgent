@@ -1,0 +1,18 @@
+{
+  "request": "Deliver phase 8 of the free agent slots plan: measure how many standard test runs at once finish the most work per hour (row p-ylxxt3ehx3).",
+  "slices": [
+    {
+      "id": "parallel-test-runs",
+      "objective": "Phase 8 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decision D1): write the measuring script of phase-08-parallel-test-runs.md, steps 1 to 6, and prove it once on a small crate. The lead runs the levels and writes the report; do not run a level of the real measurement and do not change CARGO_SLOTS.",
+      "verify": "bash -n plans/261222-1321-free-agent-slots-per-machine/reports/parallel-test-runs.sh",
+      "writes": [
+        "plans/261222-1321-free-agent-slots-per-machine/reports/parallel-test-runs.sh"
+      ],
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-08-parallel-test-runs.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

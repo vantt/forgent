@@ -2,6 +2,7 @@
 //! an already built definition) becomes the normalized definition every reader uses, or the sentence that names the
 //! first field it refuses.
 
+use std::collections::BTreeMap;
 use std::collections::HashSet;
 
 use fgos_execution::js;
@@ -48,26 +49,40 @@ pub const RUNNER_KINDS: [&str; 2] = ["role", "case"];
 /// The only kind of new item an `output` may put out: items discovered while running, never chained into (DB7).
 const DISCOVERED_ITEMS: &str = "discoveredFrom";
 
-/// The closed root stage list a step's `phase` may name (Clarify belongs to intake and is never stored), read from the
-/// Work Item vocabulary contract as Node read it; the crate that owns it sits above Workflow and is not imported.
-pub fn root_stages() -> &'static [String] {
-    static STAGES: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+struct Stages {
+    root: Vec<String>,
+    /// Old stage words definitions and records may still use, each with the root stage it names now.
+    renamed: BTreeMap<String, String>,
+}
+
+/// The stages of the Work Item vocabulary contract, as Node read it; the crate that owns it sits above Workflow and
+/// is not imported.
+fn stages() -> &'static Stages {
+    static STAGES: std::sync::OnceLock<Stages> = std::sync::OnceLock::new();
     STAGES.get_or_init(|| {
         let vocabulary: Value = serde_json::from_str(include_str!(
             "../../../../work-item/contracts/work-item-vocabulary.v2.json"
         ))
         .expect("the work-item vocabulary contract is JSON");
-        vocabulary["rootStages"]
-            .as_array()
-            .map(|stages| {
-                stages
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default()
+        let field = |key: &str| vocabulary[key].clone();
+        Stages {
+            root: serde_json::from_value(field("rootStages")).expect("rootStages is a list"),
+            renamed: serde_json::from_value(field("renamedStages"))
+                .expect("renamedStages is a map"),
+        }
     })
+}
+
+/// The closed root stage list a step's `phase` may name (Clarify belongs to intake and is never stored).
+pub fn root_stages() -> &'static [String] {
+    &stages().root
+}
+
+/// Where `stage` stands in the root stage list, `None` for a word outside it. An old word stands where the stage it
+/// was renamed to does.
+pub fn root_stage_position(stage: &str) -> Option<usize> {
+    let name = stages().renamed.get(stage).map_or(stage, String::as_str);
+    root_stages().iter().position(|known| known == name)
 }
 
 type R<T> = Result<T, DefinitionError>;
@@ -757,12 +772,11 @@ fn normalize_artifact(raw: &Value, label: &str, with_stage: bool) -> R<Value> {
         out.insert(key.into(), Value::String(value));
     }
     if with_stage {
-        let stages = root_stages();
         let stage = map.get("stage").and_then(Value::as_str);
-        let Some(stage) = stage.filter(|s| stages.iter().any(|known| known == s)) else {
+        let Some(stage) = stage.filter(|s| root_stage_position(s).is_some()) else {
             return fail(format!(
                 "{label}.stage must be the root stage the workflow enters, one of [{}]",
-                stages.join(", ")
+                root_stages().join(", ")
             ));
         };
         out.insert("stage".into(), Value::String(stage.into()));
@@ -943,15 +957,11 @@ fn normalize_operation(raw: &Value, label: &str) -> R<Value> {
 fn normalize_work_step_fields(raw: &Value, label: &str) -> R<WorkStepFields> {
     let phase = raw.get("phase");
     if let Some(phase) = phase {
-        let stages = root_stages();
-        if !phase
-            .as_str()
-            .is_some_and(|p| stages.iter().any(|s| s == p))
-        {
+        if phase.as_str().and_then(root_stage_position).is_none() {
             return fail(format!(
                 "{label} unknown phase \"{}\", must be one of [{}]",
                 js::text(Some(phase)),
-                stages.join(", ")
+                root_stages().join(", ")
             ));
         }
     }

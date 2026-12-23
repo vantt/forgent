@@ -1,0 +1,7 @@
+id: sample/retro
+input: { artifact: plan, status: done, stage: retrospective }
+output:
+  - { artifact: learning, status: recorded }
+runner: { kind: case, ref: "sample:retro" }
+steps:
+  - id: work

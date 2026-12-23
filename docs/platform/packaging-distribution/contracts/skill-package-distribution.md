@@ -225,7 +225,7 @@ Doctor rows that judge skills, after the hardening of 2026-11-09 (each judges mo
 | Row | Judges |
 | --- | --- |
 | `executor-skills-installed` | every skill an executor declares in `supports.skills` is a non-empty `SKILL.md` in the project-level or user-level skill directory of each CLI the executor invokes (roots from `AGENT_SKILL_DIRS`); it judges the main checkout only, and a linked worktree gets foreign skills from provisioning (section 3.1) |
-| `domain-registry-compiled` | the same function as `npm run build:domains -- --check` (`checkCompiledDomains`): every `compiled.json` has a `registry.yaml`, equals its compile byte for byte, and no two workflow files share a key |
+| `workflow-compiled` | every core or domain directory with workflow sources has a `compiled.json` with source digests (a missing one fails, `--fix` compiles it); a file behind its source warns and names `fgos workflow compile` (Workflow spec, RUL-WF-45) |
 
 `fgos doctor` remains read-only. `fgos doctor --fix` may regenerate generated projections through the registered fix path. `fgos setup` (12f8a187a) is retired.
 

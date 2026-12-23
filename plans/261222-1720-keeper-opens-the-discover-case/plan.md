@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The keeper opens the discovery case of a committed item, and at most two discoveries run at once"
-status: running
+status: done
 blockedBy: []
 footprint:
   - plans/261222-1720-keeper-opens-the-discover-case/**
@@ -31,11 +31,9 @@ footprint:
   - packages/git/contracts/mutation-census.v1.json
   - apps/fgos/src/wiring/run.rs
   - packages/host-runtime/contracts/command-routes.json
+  - apps/fgos/src/wiring/backlog_host.rs
 source:
   - p-6iycmpub6m
-lead: head:lead-forgent-261222-1720-keeper-9eb11
-host: fg-server2-jdp2bv
-base: 4b3dfac8d2650fbeda861e41c113db6fda81ac04
 created: 2026-12-22
 ---
 
@@ -160,10 +158,10 @@ Planner decisions:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The record asks for the discovery](phase-01-record-asks-for-discovery.md) | - | domains/coding/workflows/discover.yaml, domains/coding/compiled.json, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, packages/workflow/rust/tests/definition.rs, docs/platform/workflow/spec.md | 1 | parked |
-| 2 | [The host conducts a discovery for an item](phase-02-host-conducts-discovery.md) | 1 | apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/main.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/command-manifest.json, domains/coding/task-specs/judge-ambiguity.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, .agents/skills/fgos-coding-discovering/SKILL.md, plugins/fgOS/skills/fgos-coding-discovering/SKILL.md, `apps/fgos/src/wiring/run.rs`, `packages/host-runtime/contracts/command-routes.json` | 2 | parked |
-| 3 | [The keeper starts it within the limit](phase-03-keeper-starts-within-limit.md) | 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md, changelog.d/261222-1720-keeper-opens-the-discover-case.md | 3 | parked |
-| 4 | [Integration and close](phase-04-integration-and-close.md) | 3 | packages/git/contracts/mutation-census.v1.json, plans/261222-1720-keeper-opens-the-discover-case/reports/** | 4 | parked |
+| 1 | [The record asks for the discovery](phase-01-record-asks-for-discovery.md) | - | domains/coding/workflows/discover.yaml, domains/coding/compiled.json, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, packages/workflow/rust/tests/definition.rs, docs/platform/workflow/spec.md | 1 | done |
+| 2 | [The host conducts a discovery for an item](phase-02-host-conducts-discovery.md) | 1 | apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/main.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/command-manifest.json, domains/coding/task-specs/judge-ambiguity.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, .agents/skills/fgos-coding-discovering/SKILL.md, plugins/fgOS/skills/fgos-coding-discovering/SKILL.md, `apps/fgos/src/wiring/run.rs`, `packages/host-runtime/contracts/command-routes.json`, `apps/fgos/src/wiring/backlog_host.rs` | 2 | done |
+| 3 | [The keeper starts it within the limit](phase-03-keeper-starts-within-limit.md) | 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md, changelog.d/261222-1720-keeper-opens-the-discover-case.md | 3 | done |
+| 4 | [Integration and close](phase-04-integration-and-close.md) | 3 | packages/git/contracts/mutation-census.v1.json, plans/261222-1720-keeper-opens-the-discover-case/reports/** | 4 | done |
 
 The phases are serial because each uses the one before it: the record names the start, the start is a verb, the keeper
 calls the verb. They land together: phase 1 alone would make the keeper ask for a case that does not exist.

@@ -241,6 +241,7 @@ fn options_and_recommendation_may_be_empty_only_for_discovery_stages_shaping_dis
         wired(&log, &who, &checkout).ask(&value).map(|d| d.value)
     };
     assert!(relaxed(|v| v["stage"] = json!("discovery")).is_ok());
+    assert!(relaxed(|v| v["stage"] = json!("shape")).is_ok());
     assert!(relaxed(|v| v["stage"] = json!("exploring")).is_ok());
     assert!(relaxed(|v| {
         v["stage"] = json!("shaping");
@@ -253,6 +254,26 @@ fn options_and_recommendation_may_be_empty_only_for_discovery_stages_shaping_dis
         "parts-incomplete"
     );
     assert_eq!(relaxed(|_| {}).unwrap_err().code, "parts-incomplete");
+}
+
+#[test]
+fn a_new_question_records_shape_for_an_old_stage_word() {
+    for (stage, reference, recorded) in [
+        ("exploring", "plan:p", "shape"),
+        ("shaping", "discussion:d#Q1", "shape"),
+        ("shaping", "plan:p", "shaping"),
+    ] {
+        let (log, checkout) = (MemLog::default(), checkout());
+        let who = Fixed(Ok(head("m-1/a", "head:coder-x")));
+        let mut value = input(reference);
+        value["stage"] = json!(stage);
+        wired(&log, &who, &checkout).ask(&value).unwrap();
+        assert_eq!(
+            log.events.borrow()[0].payload["stage"],
+            recorded,
+            "{stage} on {reference}"
+        );
+    }
 }
 
 #[test]
@@ -1355,6 +1376,8 @@ fn apply_due_defaults_defaults_eligible_open_questions_once_and_respects_boundar
     let mut exploring_with_default = input("plan:p");
     exploring_with_default["stage"] = json!("exploring");
     let q_exploring_with_default = q.ask(&exploring_with_default).unwrap().value;
+    // A question recorded before the rename keeps its old word and is read as it was.
+    log.events.borrow_mut().last_mut().unwrap().payload["stage"] = json!("exploring");
 
     // 6) Already answered and 7) already cancelled (never default).
     let q_answered = q.ask(&input("plan:p")).unwrap().value;

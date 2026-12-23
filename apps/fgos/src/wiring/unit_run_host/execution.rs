@@ -20,7 +20,6 @@ use fgos_execution_engine::assignment::builder::{
 use fgos_execution_engine::assignment::Refusal;
 use fgos_execution_engine::assignment_runner::attempt::{Attempt, GiveBack, MachineGiveBack};
 use fgos_execution_engine::assignment_runner::execute::{ExecuteOptions, ExecutePorts};
-use fgos_execution_engine::assignment_runner::inputs::{CheckoutRoots, GitCheckoutRoots};
 use fgos_execution_engine::assignment_runner::lease::{
     CredentialProbe, CredentialRenewal, RenewAsk,
 };
@@ -504,9 +503,6 @@ impl ExecutePorts for HostExecution {
     }
     fn git(&self) -> &dyn SettlementGit {
         &self.git
-    }
-    fn roots(&self) -> &dyn CheckoutRoots {
-        &GitCheckoutRoots
     }
     fn adopt(&self) -> &dyn AdoptDoor {
         &self.adopt

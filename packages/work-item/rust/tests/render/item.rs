@@ -1,7 +1,9 @@
 //! The item file: today's byte layout, the facts a legacy file never had, and the diff of a file.
 
 use fgos_work_item::model::refusal::code;
-use fgos_work_item::render::{diff, prose_of, render_item, render_item_over, Field, Scope};
+use fgos_work_item::render::{
+    diff, item_fields_of_text, prose_of, render_item, render_item_over, Field, Scope,
+};
 
 use crate::render::support::*;
 
@@ -49,6 +51,19 @@ fn store_facts_render_after_area_and_unset_ones_leave_no_line() {
     assert_eq!(
         text,
         "---\nid: p-a\ntitle: t\nstatus: todo\nstatusC: in-review\narea: work\nworkType: bug\nsource:\n  - ds-x\ndependsOn:\n  - p-b\nparent: p-c\ngoalRank: 2\nactive: true\nceiling: plan\ncreated: 2026-12-10\n---\n"
+    );
+}
+
+#[test]
+fn a_ceiling_recorded_under_the_old_word_renders_and_loads_as_shape() {
+    let mut c = created("p-a", "t", "todo");
+    c.ceiling = Some("exploring".into());
+    let text = render_item(&item_view(c), "p-a", "").unwrap().text;
+    assert!(text.contains("ceiling: shape\n"), "{text}");
+    let by_hand = text.replace("ceiling: shape", "ceiling: exploring");
+    assert_eq!(
+        item_fields_of_text(&by_hand).unwrap(),
+        item_fields_of_text(&text).unwrap()
     );
 }
 

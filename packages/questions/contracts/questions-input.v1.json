@@ -97,7 +97,7 @@
   "if": {
     "not": {
       "anyOf": [
-        { "properties": { "stage": { "enum": ["discovery", "exploring"] } } },
+        { "properties": { "stage": { "enum": ["discovery", "shape", "exploring"] } } },
         { "properties": { "stage": { "const": "shaping" }, "ref": { "pattern": "^discussion:" } }, "required": ["stage"] },
         { "required": ["migrated"], "properties": { "migrated": { "const": true } } }
       ]

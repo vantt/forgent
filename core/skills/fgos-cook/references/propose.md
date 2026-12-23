@@ -8,7 +8,7 @@ lookup (kinds, frame, checks, question, commands). Run it with stdin closed.
 ## The slice list
 
 A JSON file passed with `--slices`, with `--plan <path>` naming the plan and
-`--guide <id>` (default `coding/deliver`), `--worktree` and `--branch` to override the
+`--guide <id>` (default: the `plan:ready` route of the domain's route table), `--worktree` and `--branch` to override the
 case worktree (`../<slug>-worktree`, `case/<slug>`).
 
 | Field | Meaning |

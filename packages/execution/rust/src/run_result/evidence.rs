@@ -12,10 +12,14 @@
 
 use serde_json::Value;
 
-/// The result kind of a review operation (`declared_stamp::result_kind_of("review-item")`).
+/// The result kind of a review.
 pub const REVIEW_VERDICT: &str = "review-verdict";
-/// The result kind of a plan validation (`declared_stamp::result_kind_of("validate-plan")`).
+/// The result kind of a plan validation.
 pub const GATE_VERDICT: &str = "gate-verdict";
+/// The declared proof of an operation that owes no evidence shape.
+pub const NO_PROOF: &str = "none";
+/// What a Workflow activity's `proof` may say: a shape [`evidence_gaps`] checks, or none.
+pub const PROOF_KINDS: [&str; 3] = [REVIEW_VERDICT, GATE_VERDICT, NO_PROOF];
 
 /// The six reality-gate dimensions, each as the words that name it.
 const GATE_DIMENSIONS: [(&str, &[&str]); 6] = [
@@ -54,7 +58,7 @@ const COMMANDS: [&str; 11] = [
     "node", "npm", "pnpm", "yarn", "git", "fgos", "bash", "sh", "make", "cargo", "rg",
 ];
 /// The finding table of a review: each row's severity, route and disposition. `open` is the reviewer's own mark; the
-/// others are the driver's (`core/skills/_shared/coordination-driver.md`). Only an open P0 or P1 blocks.
+/// others are the driver's (`core/instructions/driver-discipline.md`). Only an open P0 or P1 blocks.
 const SEVERITIES: [&str; 4] = ["P0", "P1", "P2", "P3"];
 const BLOCKING: [&str; 2] = ["P0", "P1"];
 const ROUTES: [&str; 3] = ["patch", "decision-needed", "defer"];

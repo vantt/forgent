@@ -1236,7 +1236,6 @@
   stack: T7-domain
   orchestration-ring: none
   paths:
-    - scripts/build-domain-registry.mjs
     - scripts/lib/domain-dirs.mjs
   exceptions: []
   owns:

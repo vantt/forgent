@@ -9,7 +9,7 @@ Capability: code:implement
 - `packages/workflow/rust/src/propose/mod.rs`: `DEFAULT_GUIDE`, `activity_roles_of`, the `find_inherit` filter.
 - `apps/fgos/src/wiring/workflow.rs` (`propose`) and `coding_routes` in `apps/fgos/src/wiring/supervision.rs`.
 
-Plan `261222-1720` is changing five of these files on its own branch, and `261222-1351` and `261223-0703` some of them.
+Plan `261222-1720` is changing five of these files on its own branch, and `261223-0703` some of them.
 When `261222-1720` is about to land, start this phase after it.
 
 ## Files it may write

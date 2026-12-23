@@ -15,6 +15,10 @@
 //!   (`fgos_workflow::bindings::inspect_case_bindings`); it warns and names `fgos workflow status <case>`, never fails
 //!   and never repairs: the owning case's `advance` hold settles a record on the Workflow's own path.
 //!
+//! - `workflow-compiled`: every unit with workflow sources has its compiled file (the one the engine reads); its fix
+//!   compiles the missing ones. A file behind its source is a warning naming `fgos workflow compile`, never
+//!   repaired: putting an edit in force is a choice.
+//!
 //! A definition that cannot be read, parsed or validated is named by the row that reads the catalog and fails it;
 //! the rest are still judged.
 
@@ -27,9 +31,13 @@ use fgos_execution::patterns::{
 };
 use fgos_execution::tools::unserved_tool_ability;
 use fgos_workflow::bindings::{bindings_dir, inspect_case_bindings, SENTINEL_NAME};
+use fgos_workflow::definition::compile::{
+    compile, read_compiled, source_units, Compile, Compiled, CompiledFile, COMPILE_COMMAND,
+};
 use fgos_workflow::definition::steps::unit_fields_of_template;
 use fgos_workflow::definition::{workflow_catalog, CatalogEntry};
 use serde_json::{json, Map, Value};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 pub const ROWS: &[&str] = &[
@@ -38,14 +46,16 @@ pub const ROWS: &[&str] = &[
     "blind-steps-use-proven-pools",
     SENTINEL_ROW,
     BINDINGS_ROW,
+    COMPILED_ROW,
 ];
 
 const SENTINEL_ROW: &str = "workflow-case-binding-sentinel";
 const BINDINGS_ROW: &str = "workflow-case-bindings";
+const COMPILED_ROW: &str = "workflow-compiled";
 
 pub const GROUP: Rows = Rows {
     rows: ROWS,
-    fixes: &[SENTINEL_ROW],
+    fixes: &[SENTINEL_ROW, COMPILED_ROW],
     judge,
     fix,
 };
@@ -55,6 +65,11 @@ fn fix(root: &Path, ids: &[&str]) -> Vec<FixResult> {
         .map(|id| match *id {
             SENTINEL_ROW => {
                 let (changed, message) = write_sentinel(&main_checkout(root));
+                FixResult::done(id, changed, message)
+            }
+            COMPILED_ROW => {
+                let (changed, message) =
+                    compile_missing(root, crate::active_payload_root().ok().as_deref());
                 FixResult::done(id, changed, message)
             }
             other => unreachable!("workflow group asked for fix {other}"),
@@ -71,6 +86,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 match *id {
                     SENTINEL_ROW => return sentinel_row(&main_checkout(root)),
                     BINDINGS_ROW => return bindings_pointer(&main_checkout(root)),
+                    COMPILED_ROW => return compiled_row(root, payload.as_deref().ok()),
                     _ => {}
                 }
                 let payload = match &payload {
@@ -187,6 +203,80 @@ fn bindings_pointer(main_root: &Path) -> RowOutcome {
             listed(&found.problems)
         ),
     )
+}
+
+// ---- the compiled form -------------------------------------------------------------------------------------------
+
+/// The units of `root` that have workflow sources and no compiled file the engine reads, by directory.
+fn uncompiled(root: &Path) -> BTreeSet<String> {
+    source_units(root)
+        .iter()
+        .filter(|u| u.has_sources())
+        .filter(|u| !matches!(read_compiled(&u.dir), CompiledFile::Compiled(_)))
+        .map(|u| u.rel())
+        .collect()
+}
+
+/// A compile of `root` as its own form in force; a doctor never approves a loosening.
+fn compile_of<'a>(
+    root: &'a Path,
+    payload: Option<&'a Path>,
+    check: bool,
+    only: Option<&'a BTreeSet<String>>,
+) -> Result<Compiled, Vec<String>> {
+    compile(&Compile {
+        root,
+        main_root: root,
+        payload,
+        check,
+        loosened_by: None,
+        approve: &|_, _| Err("the doctor approves nothing".to_string()),
+        only,
+    })
+}
+
+fn compiled_row(root: &Path, payload: Option<&Path>) -> RowOutcome {
+    let missing = uncompiled(root);
+    if !missing.is_empty() {
+        return judged(
+            false,
+            format!(
+                "no compiled form for {}, so their workflows are refused by name; run fgos doctor --fix or `{COMPILE_COMMAND}`",
+                missing.into_iter().collect::<Vec<_>>().join(", ")
+            ),
+        );
+    }
+    match compile_of(root, payload, true, None) {
+        Ok(done) if done.stale.is_empty() => judged(true, "the compiled form is in step"),
+        Ok(done) => judged(
+            true,
+            format!(
+                "warning: {}; an edit is in force once `{COMPILE_COMMAND}` passes",
+                listed(&done.stale)
+            ),
+        ),
+        Err(problems) => judged(
+            true,
+            format!(
+                "warning: the sources do not compile, so the form in force stays: {}; see `{COMPILE_COMMAND} --check`",
+                listed(&problems)
+            ),
+        ),
+    }
+}
+
+fn compile_missing(root: &Path, payload: Option<&Path>) -> (bool, String) {
+    let missing = uncompiled(root);
+    if missing.is_empty() {
+        return (false, "every unit has its compiled form".to_owned());
+    }
+    match compile_of(root, payload, false, Some(&missing)) {
+        Ok(done) => (
+            !done.written.is_empty(),
+            format!("wrote {}", done.written.join(", ")),
+        ),
+        Err(problems) => (false, format!("cannot compile: {}", listed(&problems))),
+    }
 }
 
 // ---- the catalog -----------------------------------------------------------------------------------------------
@@ -1202,6 +1292,10 @@ pub(crate) mod tests {
         }
 
         fn inputs(&self) -> Inputs<'_> {
+            for root in [&self.project.0, &self.payload.0] {
+                // A test that writes a broken file keeps the form it had, as a failed compile does.
+                let _ = fgos_workflow::definition::compile::compile_fixture(root);
+            }
             Inputs {
                 root: &self.project.0,
                 payload_root: self.payload.0.clone(),
@@ -1556,19 +1650,29 @@ pub(crate) mod tests {
     fn an_unparsable_definition_fails_every_row_that_reads_the_catalog_and_the_others_are_still_judged(
     ) {
         let world = World::new();
+        // A definition in force that this binary cannot use, beside its source, which no longer parses either.
+        let break_one = || {
+            fgos_workflow::definition::compile::compile_fixture(&world.project.0).unwrap();
+            let file = world.project.0.join("core/compiled.json");
+            let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+            doc["workflows"]["broken"] = json!({ "id": "broken", "steps": 7 });
+            doc["sources"]["broken"] = json!({ "path": "core/workflows/broken.yaml" });
+            std::fs::write(&file, doc.to_string()).unwrap();
+            world.project.write("core/workflows/broken.yaml", MALFORMED);
+        };
         world
             .project
             .write("core/workflows/reviewed.yaml", REVIEWED);
-        world.project.write("core/workflows/broken.yaml", MALFORMED);
+        break_one();
         let one_family = json!({
             "executors": { "alpha": { "agentType": "alpha", "providerModel": "claude" } },
             "capabilities": { "fixture:draft": { "prefer": [{ "executor": "alpha" }] } },
         });
         let named = |message: &str| {
-            let at = message
-                .find("core/workflows/broken.yaml: cannot be parsed: ")
-                .unwrap_or_else(|| panic!("{message}"));
-            assert!(message[at..].contains("(line "), "{message}");
+            assert!(
+                message.contains("core/workflows/broken.yaml: cannot be validated: "),
+                "{message}"
+            );
         };
         let (passed, message) = world.dry_bind(one_family.clone());
         assert!(!passed);
@@ -1584,7 +1688,9 @@ pub(crate) mod tests {
             "the normal verdict is kept: {message}"
         );
         named(&message);
+        std::fs::remove_file(world.project.0.join("core/workflows/broken.yaml")).unwrap();
         world.project.write("core/workflows/uses.yaml", "id: uses\nsteps:\n  - id: a\n    units:\n      - id: u\n        template: { capability: impact-analysis }\n");
+        break_one();
         let gone = json!({ "executors": { "gone-tool": { "kind": "tool", "for": ["impact-analysis"], "invocations": [{ "via": "cli", "command": "fgos-no-such-tool-binary", "args": [] }] } } });
         let (passed, message) = world.inputs().capabilities_configured(&gone);
         assert!(!passed);

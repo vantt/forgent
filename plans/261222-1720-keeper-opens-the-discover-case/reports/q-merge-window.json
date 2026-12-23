@@ -1,0 +1,14 @@
+{"headline":"Cho một case cuối 5 lượt để gộp main lần nữa và land plan 261222-1720?",
+"stage":"execute",
+"ref":"plan:261222-1720-keeper-opens-the-discover-case",
+"blocks":"Lần land của plan 261222-1720 (hệ thống tự khởi động discovery). Các plan khác chỉ bị nhờ hoãn land trong lúc gộp.",
+"parts":{
+"what":"Kiểm tra dài đã đạt, không có lỗi mới do plan này. Bản gộp main lúc 21:40 cũng ổn, nhưng main đổi thêm trong lúc gộp nên land vẫn sẽ bị từ chối. Cần gộp thêm lần nữa.",
+"cause":"Đã xem git: 3 commit lên main lúc 21:36 đến 21:40, trùng với nhánh ở file sinh tự động và docs/platform/workflow/spec.md; file spec tự gộp được, không xung đột. Trong 2 lượt gộp anh duyệt còn 1, nhưng hệ thống bắt mở case mới, kèm 2 lượt chỉ đọc. Tổng đã dùng 10 lượt, đúng bằng 8 cộng 2 đã duyệt.",
+"options":[
+{"label":"A. Thêm một case 5 lượt","does":"2 lượt chỉ đọc bắt buộc, rồi tối đa 3 lượt gộp main (gồm 1 lượt còn lại đã duyệt). Nhờ supervisor đề nghị các phiên khác hoãn land trong lúc gộp. Gộp xong thì kiểm tra như phương án A lần trước và land ngay.","gain":"Hai lượt gộp dự phòng nằm trong cùng case, main có đổi nữa cũng không phải hỏi lại ngay.","harm":"Các phiên khác có thể phải chờ land khoảng 30 phút; bản cuối vẫn không chạy lại kiểm tra dài.","cost":"Tối đa 5 lượt; mỗi lần gộp khoảng 15 phút; không thêm code mới.","recommended":true},
+{"label":"B. Tạm dừng plan","does":"Không gộp nữa; code nằm trên nhánh.","gain":"Không tốn thêm lượt nào.","harm":"Discovery vẫn không tự khởi động và nhánh cũ dần.","cost":"0 lượt."}],
+"recommendation":"A, vì code đã qua kiểm tra dài và chỉ còn vướng việc main đổi liên tục.",
+"default":"Nếu đến 07:00 ngày 26/12/2026 (giờ Việt Nam) chưa có trả lời, em không gộp thêm và giữ plan chờ (B).",
+"scope":{"allows":"Một case tối đa 5 lượt, trong đó tối đa 3 lượt ghi, chỉ để gộp main và tạo lại file sinh tự động, rồi land mà không chạy lại kiểm tra dài.","forbids":"Đổi tính năng, tiêu chí nghiệm thu hoặc footprint; tự giải quyết xung đột ở file viết tay."}},
+"deadline":"2026-12-26T00:00:00Z"}

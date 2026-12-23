@@ -614,6 +614,12 @@
       "pointer": true
     },
     {
+      "id": "git-common-dir-identity",
+      "description": "The names the event store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only)",
+      "owner": "rust:git",
+      "scope": "machine"
+    },
+    {
       "id": "git-component-compatible",
       "description": "Combined addon contracts and Git feature floor, with the repository layout and measured durability",
       "owner": "rust:git",
@@ -641,6 +647,12 @@
     {
       "id": "workflow-case-binding-sentinel",
       "description": "the worktree binding directory carries the host sentinel that tells a reader it is not a masked view",
+      "owner": "rust:workflow",
+      "scope": "project"
+    },
+    {
+      "id": "workflow-compiled",
+      "description": "every core/domain directory with workflow sources has the compiled.json the engine reads (missing fails, and the fix compiles it); a file behind its source warns and names fgos workflow compile, never repaired",
       "owner": "rust:workflow",
       "scope": "project"
     },
@@ -761,8 +773,21 @@
       "owner": "rust:workflow"
     },
     {
+      "id": "workflow-compiled",
+      "owner": "rust:workflow"
+    },
+    {
       "id": "git-driver-directories",
       "owner": "rust:git"
+    },
+    {
+      "id": "git-common-dir-identity",
+      "owner": "rust:git",
+      "repairs": [
+        "git-common-dir-identity",
+        "git-operation-journal",
+        "git-repository-config"
+      ]
     },
     {
       "id": "git-wal-dir",

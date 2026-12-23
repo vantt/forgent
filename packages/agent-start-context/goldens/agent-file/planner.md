@@ -5,6 +5,7 @@ tools: Read, Write, Bash
 skills:
   - fgos-coding-planning
   - fgos-coding-exploring
+  - fgos-coding-validating
 ---
 
 # Implementer (planning/exploring stages)
@@ -23,6 +24,8 @@ skills:
 - The concrete shape of a plan, given already-locked product decisions
 - Which open product-decision gap is material enough to ask a person about
 - As a head session, the plan it writes from a settled discussion; it writes only plans and lands them with `land --paths`
+- Which findings of a plan's reality check it accepts, rejects or defers, and ending its own session with `session finish` once nothing is outstanding
 
 **Must escalate:**
 - A product decision with no grounding in the item's own CONTEXT.md
+- Setting a plan `ready`, which needs the owner's `Approve` (a fast-lane plan is not asked)

@@ -769,6 +769,8 @@ pub fn confined_head_call(
     head_socket: bool,
 ) -> Option<Result<ConfinedCall, String>> {
     use std::io::IsTerminal;
+    let persona = std::env::var("FGOS_HEAD_PERSONA").ok();
+    let persona = persona.as_deref();
     // A terminal on stdin is never read: `--detail-stdin` then sees empty input instead of waiting on the keyboard.
     if std::io::stdin().is_terminal() {
         // `session write` replaces a file with stdin: an empty read from a terminal would empty the file.
@@ -783,10 +785,34 @@ pub fn confined_head_call(
         if head_socket && words == ["session", "write"] && !one_line {
             return Some(Err("bad-args: session write reads the new content from stdin: fgos session write <path> < new-content".to_owned()));
         }
-        confined_head_call_with_reader(cli_args, head_socket, &mut std::io::empty())
+        confined_head_call_as(persona, cli_args, head_socket, &mut std::io::empty())
     } else {
-        confined_head_call_with_reader(cli_args, head_socket, &mut std::io::stdin())
+        confined_head_call_as(persona, cli_args, head_socket, &mut std::io::stdin())
     }
+}
+
+#[cfg(any(unix, test))]
+/// [`confined_head_call`] for the persona the client believes it is. A head keeps a read the table gives it in its own
+/// cage only (`permissions::runs_in_cage`) local. The persona is not trusted: an unknown one (`None`, or a name the
+/// table lacks) takes the socket, where the host window judges the envelope's persona and refuses what is not its.
+fn confined_head_call_as<R: std::io::Read>(
+    persona: Option<&str>,
+    cli_args: &[OsString],
+    head_socket: bool,
+    stdin: &mut R,
+) -> Option<Result<ConfinedCall, String>> {
+    let words: Vec<String> = cli_args
+        .iter()
+        .map(|w| w.to_string_lossy().into_owned())
+        .collect();
+    // A verb with no row (`can-i` among them) already has its route below.
+    if head_socket
+        && permissions::route_of(&words).is_some()
+        && persona.is_some_and(|persona| permissions::runs_in_cage(persona, &words))
+    {
+        return None;
+    }
+    confined_head_call_with_reader(cli_args, head_socket, stdin)
 }
 
 #[cfg(any(unix, test))]
@@ -1814,6 +1840,30 @@ mod confined_tests {
         confined(args)
             .expect("a contract verb")
             .expect("a valid call")
+    }
+
+    #[test]
+    fn a_read_that_opens_a_named_file_stays_in_the_cage_of_a_head_without_its_row() {
+        // No other test drives the client's persona: the table's and the window's proofs stop before the route.
+        let route = |persona: Option<&str>, args: &[&str]| {
+            let os: Vec<OsString> = args.iter().map(OsString::from).collect();
+            confined_head_call_as(persona, &os, true, &mut std::io::empty())
+                .map(|call| call.expect("a forwarded call").verb)
+        };
+        let query = ["metrics", "query", "--query", "/some/path"];
+        let propose = ["workflow", "propose", "--slices", "/some/path"];
+        assert_eq!(route(Some("shaper"), &query), None);
+        assert_eq!(route(Some("shaper"), &propose), None);
+        assert_eq!(route(Some("supervisor"), &query), Some(FGOS_FRAME));
+        assert_eq!(route(Some("lead"), &propose), Some(FGOS_FRAME));
+        // A persona the client cannot tell goes to the window, which refuses what is not the envelope's.
+        assert_eq!(route(None, &query), Some(FGOS_FRAME));
+        assert_eq!(route(Some("stranger"), &propose), Some(FGOS_FRAME));
+        // A read another persona holds that opens no named file runs on the host for every head.
+        assert_eq!(
+            route(Some("shaper"), &["supervisor", "queue"]),
+            Some(FGOS_FRAME)
+        );
     }
 
     #[test]

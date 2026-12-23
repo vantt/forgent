@@ -20,13 +20,13 @@ Capability: code:implement
    blocks). The checker did not make the product. For a workflow, task-spec, skill or persona file the criteria are the
    six-question table and `fgos-workflow/references/quality-standard.md`, including the 10 KB guide.
 2. Take the general judging method out of `fgos-coding-validating` and leave what is about plans: the reality gate, the
-   feasibility matrix and the `validateApprove` gate. It points to the new skill for the method.
+   feasibility matrix and the four checks of a draft plan. It points to the new skill for the method.
 3. Write `fgos-coding-investigating`, short: reproduce the failure, follow it to the point where a fix prevents it, tell a
    cause from a symptom, know when to stop. `investigate.yaml` and `investigate-cause.md` name it instead of
    `fgos-researching`, which stays available through `consult`.
 4. `review.yaml` and the `review-item` operation of `deliver.yaml` name `fgos-quality-check`; so do `review-item.md` and the
    persona `code-reviewer.yaml`, whose goldens, if any, change with it.
-   `cleanup.yaml` names no skill and says that it only runs commands. Run `npm run build:domains`.
+   `cleanup.yaml` names no skill and says why: it records what was removed and what stays, by running commands. Run `npm run fgos:dev -- workflow compile`.
 5. Take the operation of the engine out of every skill a coding workflow names (`fgos-coding-validating`, `-knowledge`,
    `-discovering`, `-planning`, `-implement`, `-delivering`): the commands and the syntax are in `fgos-workflow`, the skill
    keeps the judgement of its trade and a pointer. Test for a sentence: is it still true in another workflow? Then it moves.

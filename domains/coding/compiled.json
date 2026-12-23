@@ -164,7 +164,7 @@
         },
         "learning:recorded": {
           "should": "coding/cleanup",
-          "reason": "the delivered worktrees and branches go once the lesson is kept",
+          "reason": "the keeper removes delivered worktrees and branches without waiting for the lesson and this records what stays",
           "mayInstead": [
             "none"
           ]
@@ -202,11 +202,11 @@
           "id": "cleanup",
           "title": "Cleanup",
           "phase": "cleanup",
-          "skill": "fgos-supervisor"
+          "skill": "fgos-lead"
         }
       ],
       "kind": "guide",
-      "purpose": "Remove a done coding plan's delivered worktrees and merged branches, and list what is not delivered.",
+      "purpose": "Record which of a done coding plan's delivered worktrees and merged branches the keeper removed, and list what stays (unmerged branches, dirty worktrees) for the closing report the plan's lead writes.",
       "milestones": [
         {
           "id": "plan-done",
@@ -217,7 +217,7 @@
         {
           "id": "cleaned",
           "subject": "the plan's worktrees and branches",
-          "evidence": "fgos worktree remove --delivered-to answers",
+          "evidence": "the keeper's record (fgos keeper run output and .fgos/runtime/keeper/cleanup-kept.json)",
           "acceptedBy": "runner"
         }
       ],
@@ -238,7 +238,7 @@
         {
           "at": "plan-done",
           "should": "remove-delivered",
-          "reason": "superseded worktrees and merged branches only cost disk and attention"
+          "reason": "the keeper removes what is delivered on its own runs and nobody is asked, so only the record and the list of what stays are left to write"
         }
       ],
       "must": [
@@ -420,6 +420,7 @@
             "decisions-locked"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -434,6 +435,7 @@
             "plan-validated"
           ],
           "effects": "none",
+          "proof": "gate-verdict",
           "unit": {
             "pattern": "reviewed"
           }
@@ -448,6 +450,7 @@
             "child-verified"
           ],
           "effects": "writes",
+          "proof": "none",
           "unit": {
             "pattern": "reviewed"
           }
@@ -459,7 +462,8 @@
             "plan-validated"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "review-verdict"
         },
         {
           "id": "fix-verify-red",
@@ -470,7 +474,8 @@
           "produces": [
             "child-verified"
           ],
-          "effects": "writes"
+          "effects": "writes",
+          "proof": "none"
         },
         {
           "id": "integrate",
@@ -493,7 +498,8 @@
             "decisions-locked"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "resolve-question",
@@ -502,7 +508,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "scoped-subtask",
@@ -511,7 +518,8 @@
             "plan-validated"
           ],
           "produces": [],
-          "effects": "writes"
+          "effects": "writes",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -622,7 +630,8 @@
       ],
       "runner": {
         "kind": "case",
-        "ref": "coding:discover"
+        "ref": "coding:discover",
+        "maxRounds": 3
       },
       "steps": [
         {
@@ -679,6 +688,7 @@
             "decisions-locked"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -690,7 +700,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -704,11 +715,11 @@
         }
       ],
       "frameDefaults": {
-        "dispatches": "set-at-approval",
+        "dispatches": 12,
         "mutatingDispatches": 0,
         "fallbackPerSeat": 2,
         "deviationsBeforeAsk": 2,
-        "rigorFloor": "set-at-approval"
+        "rigorFloor": "low"
       },
       "closure": [
         "decisions-locked"
@@ -785,6 +796,7 @@
             "cause-proven"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -903,6 +915,7 @@
             "plan-validated"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -917,6 +930,7 @@
             "plan-validated"
           ],
           "effects": "none",
+          "proof": "gate-verdict",
           "unit": {
             "pattern": "reviewed"
           }
@@ -928,7 +942,8 @@
             "decisions-locked"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "resolve-question",
@@ -937,7 +952,8 @@
             "decisions-locked"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -1029,6 +1045,7 @@
             "learning-recorded"
           ],
           "effects": "writes",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -1117,6 +1134,7 @@
             "reviewed"
           ],
           "effects": "none",
+          "proof": "review-verdict",
           "unit": {
             "pattern": "solo"
           }
@@ -1232,6 +1250,7 @@
             "decisions-locked"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -1243,7 +1262,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "resolve-question",
@@ -1252,7 +1272,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -1269,6 +1290,40 @@
       "closure": [
         "decisions-locked"
       ]
+    }
+  },
+  "sources": {
+    "cleanup": {
+      "path": "domains/coding/workflows/cleanup.yaml",
+      "sha256": "2dc429ff02fa5854c2fe7e12a2d89b042d14d754366072ba9bfc0c0761e679a4"
+    },
+    "deliver": {
+      "path": "domains/coding/workflows/deliver.yaml",
+      "sha256": "845d970d908adb129cf5966013b7f07a876ada64e7e12fb6cd59199d70fa4550"
+    },
+    "discover": {
+      "path": "domains/coding/workflows/discover.yaml",
+      "sha256": "1e00e2c0815d731d5e869d101b37629f03394ab45b18a64bfac570ff743680e6"
+    },
+    "investigate": {
+      "path": "domains/coding/workflows/investigate.yaml",
+      "sha256": "c6a5ee141a387d12c63cc84e7bfc0e65e6bac425d251fbd902374ff6504228b2"
+    },
+    "plan": {
+      "path": "domains/coding/workflows/plan.yaml",
+      "sha256": "83cc3c67fef08824307c0242688faa9ed2a9d8ebd6c5d45ed83ecd4cb97c077f"
+    },
+    "retro": {
+      "path": "domains/coding/workflows/retro.yaml",
+      "sha256": "2a69c42f79c7c807cfca58fea91ff7fd214b40829e7ec291b27c9fd40812f9d0"
+    },
+    "review": {
+      "path": "domains/coding/workflows/review.yaml",
+      "sha256": "b737b30f8d2b5169748b11cee0b1063502cf76d951729f8120071be27d4db919"
+    },
+    "shape": {
+      "path": "domains/coding/workflows/shape.yaml",
+      "sha256": "e79f4d5945a288e7ab9d82fc92d2eb1cd2735d60c5f2269dec66967f89fe1cd5"
     }
   }
 }

@@ -1,7 +1,7 @@
 //! Publication WAL. Evidence ordering is not resource authority. Callers must
 //! hold the stream's event-seal and borrow it into every effecting Git child.
 //! No method here executes, retries, rolls back or deletes a Git ref.
-use crate::{ObjectFormat, Oid, RefName, RepoHandle};
+use crate::{common_dir_identity, ObjectFormat, Oid, RefName, RepoHandle};
 use fgos_durable_file::{install_ordered, is_own_temporary, Installed};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -30,6 +30,9 @@ pub enum WalError {
     /// The repository behind the WAL is not the one the operation was
     /// recorded against.
     Untrusted,
+    /// [`WalError::Untrusted`] where the inode still matches: only the device is unknown. The text names the
+    /// repair.
+    Renumbered(String),
     /// A WAL directory or record has an owner or mode other users could
     /// write through, or the repository path is not canonical. The text
     /// names the path, the reason and the next step.
@@ -53,7 +56,7 @@ impl WalError {
             Self::Io(_) => "git-wal-io",
             Self::Corrupt(_) => "git-wal-corrupt",
             Self::RecordTooLarge => "wal-record-too-large",
-            Self::Untrusted => "repository-identity-changed",
+            Self::Untrusted | Self::Renumbered(_) => "repository-identity-changed",
             Self::UnsafePath(_) => "git-wal-path-unsafe",
             Self::OperationIdConflict => "operation-id-conflict",
             Self::PublicationBorrowUnavailable => "publication-borrow-unavailable",
@@ -66,7 +69,9 @@ impl WalError {
     pub(crate) fn diagnostic(&self) -> Option<String> {
         match self {
             Self::Io(e) => Some(e.to_string()),
-            Self::Corrupt(text) | Self::UnsafePath(text) => Some(text.clone()),
+            Self::Corrupt(text) | Self::UnsafePath(text) | Self::Renumbered(text) => {
+                Some(text.clone())
+            }
             _ => None,
         }
     }
@@ -2013,6 +2018,10 @@ pub struct Wal<F = OsFileSystem> {
     ledger: Directory,
     fs: F,
     identity: String,
+    /// The names under which a chain on disk is this repository's.
+    accepted: Vec<String>,
+    /// No identity record counted at open, so the journal does not confirm `identity` (Linux only).
+    unrecorded: bool,
     /// Per-operation `git-operation` locks this Wal holds, keyed by operation
     /// id: taken when `begin` creates a chain, released when an outcome is
     /// appended for it or when the Wal drops. The kernel frees them if the
@@ -2049,11 +2058,14 @@ impl<F: FileSystem> Wal<F> {
         require_activation_fence(repo)?;
         Self::with_filesystem(repo.common_dir(), fsys)
     }
-    pub fn with_filesystem(common: &Path, fsys: F) -> WalResult<Self> {
-        require_canonical(common)?;
-        let common = Directory::open_trusted(common, true)?;
-        let identity = repository_identity(&common)?;
+    pub fn with_filesystem(path: &Path, fsys: F) -> WalResult<Self> {
+        require_canonical(path)?;
+        let common = Directory::open_trusted(path, true)?;
         let fgos = common.child("fgos", true, &fsys)?;
+        // Before `operations` exists: a journal that `ensure` already sees keeps the device form.
+        let record = common_dir_identity::ensure(path).map_err(identity_error)?;
+        let unrecorded = cfg!(target_os = "linux") && record.is_none();
+        let (identity, accepted) = journal_identity(path, &common, record)?;
         let git = fgos.child("git", true, &fsys)?;
         let root = git.child("operations", true, &fsys)?;
         let ledger = git.child("compacted", true, &fsys)?;
@@ -2063,6 +2075,8 @@ impl<F: FileSystem> Wal<F> {
             ledger,
             fs: fsys,
             identity,
+            accepted,
+            unrecorded,
             op_locks: Default::default(),
         })
     }
@@ -2071,7 +2085,9 @@ impl<F: FileSystem> Wal<F> {
     pub fn open_existing(common_path: &Path, fsys: F) -> WalResult<Self> {
         require_canonical(common_path)?;
         let common = Directory::open_trusted(common_path, true)?;
-        let identity = repository_identity(&common)?;
+        let record = common_dir_identity::load(common_path).map_err(identity_error)?;
+        let unrecorded = cfg!(target_os = "linux") && record.is_none();
+        let (identity, accepted) = journal_identity(common_path, &common, record)?;
         let fgos = common.child("fgos", false, &fsys)?;
         let git = fgos.child("git", false, &fsys)?;
         let root = git.child("operations", false, &fsys)?;
@@ -2082,6 +2098,8 @@ impl<F: FileSystem> Wal<F> {
             ledger,
             fs: fsys,
             identity,
+            accepted,
+            unrecorded,
             op_locks: Default::default(),
         })
     }
@@ -2280,6 +2298,17 @@ impl<F: FileSystem> Wal<F> {
         // the refusal leaves nothing behind that could block a later attempt.
         let r = make_record(id, 0, None, Phase::Intent(intent.clone()))?;
         check_record_bound(&r)?;
+        // A chain under another name and no record: a new chain would give the journal a second name. Compacted
+        // receipts alone do not refuse.
+        if self.unrecorded {
+            if let Some(other) = self
+                .chain_names()?
+                .into_iter()
+                .find(|chain| !self.accepted.contains(&chain.name))
+            {
+                return Err(self.foreign(&other.name));
+            }
+        }
         let dir = self.operation(id, true)?;
         if let Some(c) = self.compacted(id)? {
             if !c.matches(&intent)? {
@@ -2454,6 +2483,47 @@ impl<F: FileSystem> Wal<F> {
         Ok(result)
     }
     pub fn inspect(&self, id: &str) -> WalResult<Chain> {
+        let chain = self.read_chain(id)?;
+        let recorded = &chain.intent().repo_identity;
+        if !self.accepted.contains(recorded) {
+            return Err(self.foreign(recorded));
+        }
+        Ok(chain)
+    }
+    /// Why a chain recorded under `recorded` is not this repository's.
+    fn foreign(&self, recorded: &str) -> WalError {
+        let inode = |name: &str| name.rsplit(':').next().map(str::to_owned);
+        if cfg!(target_os = "linux") && inode(recorded) == inode(&self.identity) {
+            WalError::Renumbered(format!(
+                "the recorded repository identity {recorded} has the inode of this repository on an unknown device; after a renumbered disk run: fgos doctor --fix --only git-common-dir-identity"
+            ))
+        } else {
+            WalError::Untrusted
+        }
+    }
+    /// The name of every installed chain that is not compacted, read without judging it.
+    fn chain_names(&self) -> WalResult<Vec<ChainName>> {
+        let mut chains = Vec::new();
+        for (n, entry) in fs::read_dir(self.root.path())?.enumerate() {
+            if n >= WAL_SCAN_BOUND {
+                return Err(WalError::RecoveryRequired);
+            }
+            let id = entry?.file_name().to_string_lossy().into_owned();
+            if self.compacted(&id)?.is_some() || !self.has_intent(&self.operation(&id, false)?)? {
+                continue;
+            }
+            let chain = self.read_chain(&id)?;
+            chains.push(ChainName {
+                name: chain.intent().repo_identity.clone(),
+                unfinished: chain.outcome().is_none(),
+                changed: self.last_change(&id),
+                id,
+            });
+        }
+        Ok(chains)
+    }
+    /// The chain `id` as its records say, without judging whose it is.
+    fn read_chain(&self, id: &str) -> WalResult<Chain> {
         let dir = self.operation(id, false)?;
         let mut names = Vec::new();
         let mut scanned = 0;
@@ -2485,9 +2555,6 @@ impl<F: FileSystem> Wal<F> {
         }
         let chain = Chain { records };
         chain.validate(id)?;
-        if chain.intent().repo_identity != self.identity {
-            return Err(WalError::Untrusted);
-        }
         Ok(chain)
     }
     /// The caller passes the exact chain it observed. A racing installer wins
@@ -2675,22 +2742,95 @@ fn compaction_suffix(dir: &Directory, id: &str) -> WalResult<Vec<Record>> {
     Ok(records)
 }
 
-fn repository_identity(dir: &Directory) -> WalResult<String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let m = dir.file.metadata()?;
-        Ok(format!("{}:{}", m.dev(), m.ino()))
+fn identity_error(e: common_dir_identity::IdentityError) -> WalError {
+    match e {
+        common_dir_identity::IdentityError::Io(e) => WalError::Io(e),
+        common_dir_identity::IdentityError::UnsafePath(text) => WalError::UnsafePath(text),
+        other => WalError::Corrupt(other.to_string()),
     }
-    #[cfg(windows)]
-    {
-        Ok(windows_trust::identity(&dir.file)?)
-    }
+}
+/// The name this journal carries and the names accepted on its chains, from the record that counts or, without
+/// one, the present `<device>:<inode>`.
+fn journal_identity(
+    path: &Path,
+    common: &Directory,
+    record: Option<common_dir_identity::Record>,
+) -> WalResult<(String, Vec<String>)> {
     #[cfg(not(any(unix, windows)))]
     {
-        let _ = dir;
+        let _ = (path, common, record);
         Err(WalError::Unsupported)
     }
+    #[cfg(any(unix, windows))]
+    {
+        let identity = match &record {
+            Some(record) => record.journal_identity.clone(),
+            #[cfg(unix)]
+            None => {
+                use std::os::unix::fs::MetadataExt;
+                let m = common.file.metadata()?;
+                format!("{}:{}", m.dev(), m.ino())
+            }
+            #[cfg(windows)]
+            None => windows_identity(&common.file)?,
+        };
+        let mut accepted = common_dir_identity::accepted_names(path, record.as_ref())?;
+        accepted.push(identity.clone());
+        Ok((identity, accepted))
+    }
+}
+#[cfg(windows)]
+pub(crate) fn windows_identity(file: &File) -> io::Result<String> {
+    windows_trust::identity(file)
+}
+/// What one chain on disk says about the name of its journal.
+pub(crate) struct ChainName {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) unfinished: bool,
+    pub(crate) changed: Option<std::time::SystemTime>,
+}
+#[derive(Default)]
+pub(crate) struct JournalNames {
+    pub(crate) chains: Vec<ChainName>,
+    /// The compaction ledger holds entries.
+    pub(crate) compacted: bool,
+}
+/// The names the journal at `common` carries, read without judging them; a journal that was never created
+/// carries none.
+pub(crate) fn journal_names(common: &Path) -> WalResult<JournalNames> {
+    let mut names = JournalNames::default();
+    let open = || -> WalResult<Wal> {
+        let common = Directory::open_trusted(common, true)?;
+        let fgos = common.child("fgos", false, &OsFileSystem)?;
+        let git = fgos.child("git", false, &OsFileSystem)?;
+        let root = git.child("operations", false, &OsFileSystem)?;
+        let ledger = git.child("compacted", false, &OsFileSystem)?;
+        Ok(Wal {
+            common,
+            root,
+            ledger,
+            fs: OsFileSystem,
+            identity: String::new(),
+            accepted: Vec::new(),
+            unrecorded: false,
+            op_locks: Default::default(),
+        })
+    };
+    let wal = match open() {
+        Ok(wal) => wal,
+        // `operations` is created before `compacted`, and no chain precedes either.
+        Err(WalError::Io(e)) if e.kind() == io::ErrorKind::NotFound => return Ok(names),
+        Err(e) => return Err(e),
+    };
+    for entry in fs::read_dir(wal.ledger.path())? {
+        if !is_own_temporary(&entry?.file_name().to_string_lossy()) {
+            names.compacted = true;
+            break;
+        }
+    }
+    names.chains = wal.chain_names()?;
+    Ok(names)
 }
 /// Whether `intent` fits one record under `id`, measured exactly as `begin`
 /// measures it, so a caller can split work before any record exists.
@@ -2728,7 +2868,7 @@ fn make_record(
 fn record_name(n: usize) -> String {
     format!("{n:08}.json")
 }
-fn read_json<T: for<'de> Deserialize<'de>>(path: &Path, limit: u64) -> WalResult<T> {
+pub(crate) fn read_json<T: for<'de> Deserialize<'de>>(path: &Path, limit: u64) -> WalResult<T> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]

@@ -1846,6 +1846,13 @@
         "id",
         "reason"
       ],
+      "compile": [
+        "dir",
+        "json",
+        "help",
+        "check",
+        "loosened-by"
+      ],
       "gate": [
         "dir",
         "json",
@@ -1907,6 +1914,7 @@
         "timeout",
         "account",
         "request",
+        "item",
         "plan",
         "phase",
         "stance-options",

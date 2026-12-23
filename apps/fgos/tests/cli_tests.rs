@@ -3025,6 +3025,38 @@ fn doctor_without_node_judges_every_row_in_the_host_and_names_no_node() {
     let _ = fs::remove_dir_all(&project);
 }
 
+/// The identity of the Git common directory is one row of the report, and a failure of it stops no release.
+#[cfg(unix)]
+#[test]
+fn doctor_reports_the_git_common_dir_identity_row() {
+    let project = fresh_dir("fgos_doctor_identity");
+    let output = Command::new("git")
+        .current_dir(&project)
+        .args(["init", "-q", "."])
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "git init");
+    // The Git driver trusts only a state root that is the current user's alone, whatever the umask.
+    let state = fresh_dir("fgos_doctor_identity_state");
+    fs::set_permissions(&state, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+    let output = doctor_in(
+        &project,
+        &path_without_node(),
+        &["--json"],
+        &[("FGOS_STATE_ROOT", state.to_str().unwrap())],
+    );
+    assert_eq!(output.status.code(), Some(0));
+    let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let row = envelope["data"]["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == "git-common-dir-identity")
+        .expect("the report has the identity row");
+    assert_eq!(row["passed"], true, "{row}");
+    assert_eq!(row["scope"], "machine", "{row}");
+}
+
 /// The rows over the runner config and the machine it names are the host's: in a repository with no config of its
 /// own they answer from the standard, and none of them needs Node.
 #[cfg(unix)]

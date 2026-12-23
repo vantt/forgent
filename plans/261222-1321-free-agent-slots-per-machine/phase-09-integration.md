@@ -13,7 +13,9 @@ Prove the combined tree on the plan branch, then land once.
 
 ## Steps
 
-1. Rebase the plan branch on the target, run the project's regenerate command, commit what it changed.
+1. Bring the plan branch together: merge phase 6's branch (it carries phases 1 to 7), then phase 8's branch, then the
+   target, each through `fgos run --sync`; the runner commits. Resolve the merge with the target by the rulings below,
+   run the project's regenerate command and keep what it changed.
 2. Read the combined diff for what no single phase sees: every start door asks the pool once; no caller still reads
    `workerSlots.ceiling` as the machine's limit while a level is measured; no text still says a lead takes no lane
    (`rg -n "a lead and a nested dispatch take none|a head session and a nested dispatch" core docs/platform packages`).
@@ -28,6 +30,28 @@ Prove the combined tree on the plan branch, then land once.
    appears in `<stateRoot>/capacity/runs.jsonl`). Ask that the release be activated on both machines close together (F6).
    List criteria 8 and 9 under `## Named debt` if unmet, each naming the source row `p-ylxxt3ehx3`, and add that row to
    `keepOpen` before `done`.
+
+## Merge rulings (target at `95a47330cb`, five conflicted files)
+
+Keep the behaviour of both sides everywhere; a file under `.fgos/` keeps the target's version.
+
+- `apps/fgos/src/wiring/supervision.rs`, `start_hold`. One order for every record. (a) With no level measured,
+  `resource_hold` answers first, as on both sides. (b) `no_room` is defined next, as on this branch. (c) Then the
+  target's discovery branch (a capability record whose item is in `seamed`): out of rounds answers `None`; otherwise
+  `no_room()` answers before the `supervisor.maxDiscoveries` place is claimed, because a discovery runs on a worker seat
+  and a start without room must claim no place; otherwise `claim_discovery_slot`. (d) The lead, planner and last
+  branches stay as on this branch. One test proves (c): with a level and no free worker seat, a discovery record is
+  held `resource-held` and the next discovery with room still gets its place.
+- The same file, the round cap: use the target's helper `at_round_cap(&players.rounds, record, need)`; drop the inline
+  copy.
+- `apps/fgos/src/wiring/doctor/mod.rs` and `docs/platform/packaging-distribution/contracts/setup-doctor-registry.md`:
+  the merged `packages/distribution/contracts/doctor-registry.v1.json` is the inventory. State its real counts and keep
+  the rows of both sides in both lists.
+- `docs/platform/supervision/spec.md` history: keep the entries of both sides.
+- `packages/host-runtime/contracts/command-manifest.json`, `presence`: keep `"effect": "write"` of `heartbeat`, keep
+  `measure`, and give `measure` the effect the target's rule for the field asks for (it writes its sample and level).
+- What merges without a conflict but may not compile: a new caller that lacks a field this plan added, or a changed
+  signature.
 
 ## Verify
 

@@ -9,7 +9,7 @@ use fgos_execution::js::{locale_compare, truthy};
 use serde_json::{json, Map, Value};
 
 use crate::definition::catalog::{route_for, NO_ROUTE};
-use crate::definition::validate::root_stages;
+use crate::definition::validate::root_stage_position;
 use crate::definition::CatalogEntry;
 use crate::ledger::state::key_of;
 use crate::ledger::{event_type, fgos_dir, payload};
@@ -221,8 +221,7 @@ pub const NEXT_WORKFLOW: &str = "next-workflow";
 /// Whether `workflow` enters a root stage past `ceiling`. A ceiling or a stage the vocabulary does not hold never
 /// stops an item: an unknown word is not a ceiling.
 fn past_ceiling(workflow: &Value, ceiling: Option<&str>) -> bool {
-    let stages = root_stages();
-    let at = |stage: Option<&str>| stage.and_then(|s| stages.iter().position(|known| known == s));
+    let at = |stage: Option<&str>| stage.and_then(root_stage_position);
     match (at(workflow["input"]["stage"].as_str()), at(ceiling)) {
         (Some(stage), Some(ceiling)) => stage > ceiling,
         _ => false,
@@ -256,8 +255,11 @@ pub enum Next {
 /// - A route past the item's ceiling is never entered: no record (the item shows "stopped at ceiling").
 /// - One `should` and no `mayInstead`, to a workflow run by a role: `{ item, step: <workflow>, needs: { kind: role,
 ///   ref: <role>, maxRounds? } }`, `maxRounds` copied from the runner (harvest row 14).
-/// - To a workflow run as a case, several routes, `mayInstead`, or no row where a hop ended: `{ item, step }` with no
-///   `needs`, which the keeper raises for judgement among the listed routes (no door opens a case for an item).
+/// - One `should` to a workflow run as a case whose runner states `maxRounds`: `{ item, step: <workflow>, needs: {
+///   kind: capability, ref: <runner ref>, maxRounds } }`: `workflow start <step> --item <item>` opens the case. A case
+///   runner with no `maxRounds` has no such door: `{ item, step, hold: case-runner:<workflow> }`.
+/// - Several routes, `mayInstead`, or no row where a hop ended: `{ item, step }` with no `needs`, which the keeper
+///   raises for judgement among the listed routes.
 /// - `none`, or no row while the item is inside a hop: no record. New items an output puts out (`discoveredFrom`)
 ///   are never chained into (DB7): they are items of their own.
 pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntry]) -> Next {
@@ -289,6 +291,19 @@ pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntr
             Next::StoppedAtCeiling
         };
     }
+    // A workflow this binary cannot use has no stage or runner to judge: its item is held by name, never read as
+    // stopped at its ceiling.
+    let unreadable = |route: &&str| {
+        catalog
+            .iter()
+            .any(|e| e.id == **route && e.refusal.is_some())
+    };
+    if open.iter().all(unreadable) {
+        let id = open[0];
+        return Next::Record(json!({
+            "item": facts.item, "step": id, "hold": format!("workflow-unreadable:{id}")
+        }));
+    }
     let should = items(row.get("should"));
     if should.len() != 1 || !items(row.get("mayInstead")).is_empty() || open.len() != 1 {
         return judgement(NEXT_WORKFLOW);
@@ -298,17 +313,20 @@ pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntr
         return judgement(NEXT_WORKFLOW);
     };
     let runner = &workflow["runner"];
-    if runner["kind"] == "case" {
-        // No door opens a case for an item: the record says why nothing starts, so the keeper holds it.
-        return Next::Record(json!({
-            "item": facts.item, "step": id, "hold": format!("case-runner:{id}")
-        }));
-    }
-    if runner["kind"] != "role" {
-        return judgement(id);
-    }
+    let kind = match (runner["kind"].as_str(), runner.get("maxRounds")) {
+        (Some("role"), _) => "role",
+        // A case runner that states a round cap is one the keeper may start for the item.
+        (Some("case"), Some(_)) => "capability",
+        (Some("case"), None) => {
+            // Nothing starts it: the record says why, so the keeper holds it.
+            return Next::Record(json!({
+                "item": facts.item, "step": id, "hold": format!("case-runner:{id}")
+            }));
+        }
+        _ => return judgement(id),
+    };
     let mut needs = Map::new();
-    needs.insert("kind".into(), json!("role"));
+    needs.insert("kind".into(), json!(kind));
     needs.insert("ref".into(), runner["ref"].clone());
     if let Some(rounds) = runner.get("maxRounds") {
         needs.insert("maxRounds".into(), rounds.clone());

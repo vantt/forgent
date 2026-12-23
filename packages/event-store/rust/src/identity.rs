@@ -6,6 +6,7 @@ use crate::{
     layout::Layout,
 };
 use crate::{errors::io, validation::valid_store_id};
+use fgos_git::common_dir_identity::{self, IdentityError};
 use fgos_identity::machine::valid_machine_id;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
@@ -38,16 +39,11 @@ pub struct StoreIdentity {
     pub machine_id: String,
     pub created_at: String,
     pub common_dir: String,
-    /// File identity of the common directory: `<st_dev>:<st_ino>` on Linux,
+    /// File identity of the common directory: on Linux the form of `fgos_git::common_dir_identity`
+    /// (a store created before that form holds `<st_dev>:<st_ino>`),
     /// `<volume-uuid-32-lowercase-hex>:<st_ino>` on macOS, `<volume-serial-16-lowercase-hex>:<file-id-32-lowercase-hex>`
     /// on Windows (the 128-bit NTFS/ReFS file id of the directory).
     pub common_dir_dev_ino: String,
-}
-#[cfg(target_os = "linux")]
-fn dev_ino(path: &Path) -> Result<String, Error> {
-    use std::os::unix::fs::MetadataExt;
-    let meta = fs::metadata(path).map_err(io("metadata", path))?;
-    Ok(format!("{}:{}", meta.dev(), meta.ino()))
 }
 #[cfg(target_os = "macos")]
 fn dev_ino(path: &Path) -> Result<String, Error> {
@@ -203,6 +199,54 @@ fn dev_ino(_: &Path) -> Result<String, Error> {
         "store identity requires a native file identity driver",
     ))
 }
+/// The identity a new store records for the common directory.
+fn present_identity(path: &Path) -> Result<String, Error> {
+    #[cfg(target_os = "linux")]
+    {
+        common_dir_identity::of_path(path).map_err(io("identity", path))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        dev_ino(path)
+    }
+}
+/// A record of the common directory that cannot be used is a refusal, never an acceptance.
+fn record_error(layout: &Layout) -> impl FnOnce(IdentityError) -> Error + '_ {
+    move |error| match error {
+        IdentityError::Io(e) => io("identity_record", &layout.common_dir)(e),
+        other => invalid(other.to_string()),
+    }
+}
+/// Refuses a store whose recorded value no longer names the common directory. A moved clone keeps the inode of its
+/// common directory, so the store keeps its id wherever the clone now lives; the recorded path is where it was
+/// created. A copy has a new inode and must never reuse the store id.
+fn require_same_directory(layout: &Layout, identity: &StoreIdentity) -> Result<(), Error> {
+    let recorded = &identity.common_dir_dev_ino;
+    #[cfg(target_os = "linux")]
+    {
+        if common_dir_identity::accepts(&layout.common_dir, recorded)
+            .map_err(record_error(layout))?
+        {
+            return Ok(());
+        }
+        let present = present_identity(&layout.common_dir)?;
+        if common_dir_identity::inode_of(recorded) == common_dir_identity::inode_of(&present) {
+            return Err(moved(format!(
+                "{} has the inode this store recorded but another device ({recorded} recorded, {present} now): the disk was renumbered; `fgos doctor --fix --only git-common-dir-identity` repairs it",
+                layout.common_dir.display()
+            )));
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    if *recorded == present_identity(&layout.common_dir)? {
+        return Ok(());
+    }
+    Err(moved(format!(
+        "{} is a copy of the clone that created this store (created at {}), or was moved to another filesystem; it cannot reuse that store id, use a fresh clone",
+        layout.common_dir.display(),
+        identity.common_dir
+    )))
+}
 pub(crate) fn random_id() -> Result<String, Error> {
     fgos_identity::text::random_hex128().map_err(|e| {
         if e.kind() == std::io::ErrorKind::Unsupported {
@@ -243,7 +287,17 @@ impl StoreIdentity {
         Ok(())
     }
 
-    pub fn open(layout: &Layout, machine: &str) -> Result<Self, Error> {
+    /// What `store.json` records, without judging the machine id or the common directory: a repair needs both
+    /// for a store that `open` refuses. `None` where there is no store.
+    pub fn recorded(layout: &Layout) -> Result<Option<Self>, Error> {
+        match fs::symlink_metadata(layout.store()) {
+            Ok(_) => Self::read(layout).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(io("stat", &layout.store())(e)),
+        }
+    }
+
+    fn read(layout: &Layout) -> Result<Self, Error> {
         let bytes = fs::read(layout.store()).map_err(io("read", &layout.store()))?;
         let identity: Self = serde_json::from_slice(&bytes).map_err(|e| invalid(e.to_string()))?;
         if identity.v != 1
@@ -252,30 +306,34 @@ impl StoreIdentity {
         {
             return Err(invalid("malformed store identity"));
         }
+        Ok(identity)
+    }
+
+    /// Judges the store and writes nothing.
+    pub fn open(layout: &Layout, machine: &str) -> Result<Self, Error> {
+        let identity = Self::read(layout)?;
         if !valid_machine_id(machine) || identity.machine_id != machine {
             return Err(moved(format!(
                 "this store belongs to machine {}, not {machine}: fgos.machineId changed after the store was created; restore it, or use a fresh clone for the new id",
                 identity.machine_id
             )));
         }
-        // A moved clone keeps the inode of its common directory, so the store keeps its id wherever the clone now
-        // lives; the recorded path is where it was created. A copy has a new inode and must never reuse the store id.
-        if identity.common_dir_dev_ino != dev_ino(&layout.common_dir)? {
-            return Err(moved(format!(
-                "{} is a copy of the clone that created this store (created at {}), or was moved to another filesystem; it cannot reuse that store id, use a fresh clone",
-                layout.common_dir.display(),
-                identity.common_dir
-            )));
-        }
+        require_same_directory(layout, &identity)?;
         Ok(identity)
     }
-    /// First append only. Caller MUST hold event-append across this call (phase 02).
-    /// This function never re-mints an existing or malformed store.json.
+    /// Every append calls this; the caller MUST hold event-append across it.
+    /// This function never re-mints an existing or malformed store.json. Once the store is accepted it records the
+    /// common directory's identity, so a repository that only appends events survives a renumbered disk.
     pub fn initialize_under_append_lock(
         layout: &Layout,
         machine: &str,
         created_at: &str,
     ) -> Result<Self, Error> {
+        let identity = Self::open_or_create(layout, machine, created_at)?;
+        common_dir_identity::ensure(&layout.common_dir).map_err(record_error(layout))?;
+        Ok(identity)
+    }
+    fn open_or_create(layout: &Layout, machine: &str, created_at: &str) -> Result<Self, Error> {
         match fs::symlink_metadata(layout.store()) {
             Ok(_) => return Self::open(layout, machine),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
@@ -294,7 +352,7 @@ impl StoreIdentity {
                 .to_str()
                 .ok_or_else(|| invalid("common directory must be UTF-8"))?
                 .into(),
-            common_dir_dev_ino: dev_ino(&layout.common_dir)?,
+            common_dir_dev_ino: present_identity(&layout.common_dir)?,
         };
         fs::create_dir_all(&layout.root).map_err(io("create_dir_all", &layout.root))?;
         // Persist newly created directory entries as well as store.json itself.

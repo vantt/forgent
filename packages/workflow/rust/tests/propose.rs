@@ -12,7 +12,8 @@ use fgos_workflow::propose::frame::{propose_frame, PatternCatalog};
 use fgos_workflow::propose::validate::{validate_proposal, CrateRef, FsRepo, RepoReads, Stat};
 use fgos_workflow::propose::{
     plan_case_slug, propose_from_request, propose_from_slices, read_pass_rigor,
-    render_proposal_text, PlanContract, ProposePorts, Refused, SliceProposal,
+    render_proposal_text, routed_domain, routed_guide, PlanContract, ProposePorts, Refused,
+    SliceProposal,
 };
 use serde_json::{json, Value};
 
@@ -280,6 +281,29 @@ fn every_recorded_classification_frame_validation_proposal_and_text_is_given_aga
     }
 }
 
+/// A recorded proposal of a plan's slices that ends in the frame question.
+fn a_recorded_frame_proposal() -> Value {
+    let mut all = vectors();
+    let shared = all["shared"].as_array().unwrap().clone();
+    all["vectors"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .map(|v| {
+            inflate(v, &shared);
+            v.clone()
+        })
+        .find(|v| {
+            v["fn"] == "proposeFromSlices"
+                && v["plan"].is_string()
+                && v["out"]["ok"] == true
+                && v["out"]["questions"]
+                    .as_array()
+                    .is_some_and(|q| q.iter().any(|q| q["id"] == "frame"))
+        })
+        .expect("a recorded proposal of a plan with a frame question")
+}
+
 /// A recorded call whose plan check answers `contract`.
 struct Judged<'a>(Recorded<'a>, PlanContract);
 
@@ -309,25 +333,7 @@ impl ProposePorts for Judged<'_> {
 #[test]
 fn a_plan_that_breaks_its_contract_is_refused_naming_each_rule_and_a_kept_plans_intent_reaches_the_proposal_and_question(
 ) {
-    let mut all = vectors();
-    let shared = all["shared"].as_array().unwrap().clone();
-    let vector = all["vectors"]
-        .as_array_mut()
-        .unwrap()
-        .iter_mut()
-        .map(|v| {
-            inflate(v, &shared);
-            v.clone()
-        })
-        .find(|v| {
-            v["fn"] == "proposeFromSlices"
-                && v["plan"].is_string()
-                && v["out"]["ok"] == true
-                && v["out"]["questions"]
-                    .as_array()
-                    .is_some_and(|q| q.iter().any(|q| q["id"] == "frame"))
-        })
-        .expect("a recorded proposal of a plan with a frame question");
+    let vector = a_recorded_frame_proposal();
     let table = vector.get("table").map(SliceTable::from_json);
     let ask = SliceProposal {
         manifest: &vector["manifest"],
@@ -376,6 +382,108 @@ fn a_plan_that_breaks_its_contract_is_refused_naming_each_rule_and_a_kept_plans_
             && what.contains("Ngoài phạm vi: - No webhook adapter."),
         "{what}"
     );
+}
+
+// ---- the guide a proposal with no --guide runs ---------------------------------------------------------------------
+
+#[test]
+fn with_no_guide_the_route_table_of_the_rows_domain_or_of_the_only_domain_names_it() {
+    let table =
+        |guides: Value| json!({ "*": { "plan:ready": { "should": guides, "reason": "r" } } });
+    let one = vec![
+        ("docs".to_string(), json!({})),
+        ("alpha".to_string(), table(json!(["alpha/deliver"]))),
+    ];
+    assert_eq!(routed_domain(&one, &[]).unwrap(), "alpha");
+    assert_eq!(routed_guide(&one, "alpha", "bug").unwrap(), "alpha/deliver");
+
+    let mut two = one.clone();
+    two.push((
+        "beta".to_string(),
+        json!({ "*": { "plan:ready": { "should": ["beta/deliver"], "reason": "r" } },
+            "bug": { "plan:ready": { "should": ["beta/mend"], "reason": "r" } } }),
+    ));
+    assert_eq!(routed_domain(&two, &["beta", "beta"]).unwrap(), "beta");
+    assert_eq!(routed_guide(&two, "beta", "bug").unwrap(), "beta/mend");
+
+    let refusals = [
+        routed_domain(&two, &[]).unwrap_err(),
+        routed_domain(&two, &["alpha", "beta"]).unwrap_err(),
+        routed_domain(&one[..1], &[]).unwrap_err(),
+        routed_guide(&one, "docs", "*").unwrap_err(),
+        routed_guide(
+            &[(
+                "alpha".to_string(),
+                table(json!(["alpha/deliver", "alpha/other"])),
+            )],
+            "alpha",
+            "*",
+        )
+        .unwrap_err(),
+    ];
+    for refused in refusals {
+        assert_eq!(refused.code, "guide-not-named");
+        assert!(refused.message.contains("--guide"), "{}", refused.message);
+    }
+}
+
+/// A recorded call whose closed case reached `reached`.
+struct Closed<'a>(Recorded<'a>, Vec<&'a str>);
+
+impl ProposePorts for Closed<'_> {
+    fn repo(&self) -> &dyn RepoReads {
+        &self.0
+    }
+    fn head_commit(&self) -> Option<String> {
+        self.0.head_commit()
+    }
+    fn find_inherit(&self, _guide: &Value, _request: &str, _base: Option<&str>) -> Option<Value> {
+        let milestones: Vec<Value> = self.1.iter().map(|m| json!({ "milestone": m })).collect();
+        Some(json!({ "fromCase": "wf-closed", "milestones": milestones }))
+    }
+    fn slice_table(&self, domain: &str) -> Result<SliceTable, Refused> {
+        self.0.slice_table(domain)
+    }
+    fn unserved(&self, capability: &str) -> bool {
+        self.0.unserved(capability)
+    }
+    fn plan_contract(&self, _plan: &str) -> PlanContract {
+        PlanContract::Unchecked
+    }
+}
+
+#[test]
+fn a_closed_case_is_continued_only_when_it_reached_what_the_guides_two_read_passes_produce() {
+    let vector = a_recorded_frame_proposal();
+    let guide: Value = serde_json::from_str(
+        &vector["guide"]
+            .to_string()
+            .replace("decisions-locked", "cause-shown")
+            .replace("plan-validated", "frame-agreed"),
+    )
+    .unwrap();
+    let table = vector.get("table").map(SliceTable::from_json);
+    let ask = SliceProposal {
+        manifest: &vector["manifest"],
+        plan: vector["plan"].as_str(),
+        guide: &guide,
+        worktree: vector["worktree"].as_str(),
+        branch: vector["branch"].as_str(),
+        table: table.as_ref(),
+    };
+    let catalog = PatternCatalog {
+        runner_config: &vector["runnerConfig"],
+        shipped: &vector["shipped"],
+    };
+    let inherit = |reached: Vec<&str>| {
+        propose_from_slices(&ask, &catalog, &Closed(Recorded(&vector), reached)).unwrap()["inherit"]
+            .clone()
+    };
+    assert_eq!(
+        inherit(vec!["cause-shown", "frame-agreed"])["fromCase"],
+        json!("wf-closed")
+    );
+    assert_eq!(inherit(vec!["cause-shown"]), Value::Null);
 }
 
 // ---- on disk ------------------------------------------------------------------------------------------------------

@@ -57,8 +57,7 @@
     "fgos:dev": "node scripts/run-rust-dev-host.mjs",
     "ort:static": "node scripts/ort-static.mjs ensure",
     "build:skills": "node scripts/build-skill-wrappers.mjs",
-    "check:before-merge": "npm run build:skills && node scripts/check-decision-citation-drift.mjs --skills-dir plugins/fgOS/skills && node scripts/check-backlog-reconciliation.mjs",
-    "build:domains": "node scripts/build-domain-registry.mjs"
+    "check:before-merge": "npm run build:skills && node scripts/check-decision-citation-drift.mjs --skills-dir plugins/fgOS/skills && node scripts/check-backlog-reconciliation.mjs"
   },
   "exports": {},
   "dependencies": {}

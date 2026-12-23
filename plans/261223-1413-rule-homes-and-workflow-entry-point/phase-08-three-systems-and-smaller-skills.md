@@ -30,7 +30,7 @@ The footprint of phase 8 in `plan.md`.
 ## Verify
 
 `fgos coding test run --base <commit before this phase>`: green except rendered copies. The size command of criterion 11 prints less
-than 594,852. A reviewer checks the removal table.
+than 604,035. A reviewer checks the removal table.
 
 ## Rollback
 
