@@ -1022,37 +1022,6 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
 }
 
 #[test]
-fn every_shipped_guide_names_only_operations_its_own_steps_offer() {
-    for entry in shipped() {
-        let (wf, id) = (&entry.workflow, &entry.id);
-        if wf["guide"]["kind"] != json!("guide") {
-            continue;
-        }
-        let offered: Vec<String> = steps_of(wf)
-            .iter()
-            .flat_map(|step| {
-                let step_id = step["id"].as_str().unwrap().to_string();
-                ids(&step["operations"])
-                    .into_iter()
-                    .map(move |op| format!("{step_id}/{op}"))
-            })
-            .collect();
-        for op in wf["guide"]["activities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|a| a["operation"].as_str())
-            .filter(|op| !op.is_empty() && *op != "none")
-        {
-            assert!(
-                offered.iter().any(|known| known == op),
-                "{id} names operation {op}, which no step offers"
-            );
-        }
-    }
-}
-
-#[test]
 fn a_guide_lets_an_early_read_start_off_the_should_route_while_integration_waits_for_verified_work()
 {
     use fgos_workflow::admission::consent::{ConsentPort, ConsentRefusal};
@@ -1213,6 +1182,62 @@ fn a_workflow_without_chaining_keys_normalizes_without_them() {
         );
     }
     assert!(built["guide"].get("variants").is_none());
+}
+
+/// A workflow whose one activity names the operation `count-pallets`, held by its step under `role`.
+fn with_operation(role: &str, activity: Value) -> Value {
+    let mut row = json!({ "id": "count", "entry": ["decisions-locked"], "produces": [], "effects": "none", "operation": "yard/count-pallets" });
+    for (key, value) in activity.as_object().unwrap() {
+        row[key] = value.clone();
+    }
+    chained(json!({
+        "steps": [{ "id": "yard", "operations": [{ "id": "count-pallets", "taskSpec": "count-pallets", "role": role }] }],
+        "activities": [row],
+    }))
+}
+
+#[test]
+fn an_activity_that_names_an_operation_declares_a_proof_and_writes_only_under_a_writing_role() {
+    let built = validate_workflow(
+        &with_operation(
+            "implementer",
+            json!({ "proof": "none", "effects": "writes" }),
+        ),
+        Source::Registered,
+    )
+    .unwrap();
+    assert_eq!(built["guide"]["activities"][0]["proof"], json!("none"));
+    let cases = [
+        (
+            "implementer",
+            json!({}),
+            "activities[0] (\"count\") names an operation and needs \"proof\": one of [review-verdict, gate-verdict, none]",
+        ),
+        (
+            "implementer",
+            json!({ "proof": "photo" }),
+            "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, none]",
+        ),
+        (
+            "researcher",
+            json!({ "proof": "none", "effects": "writes" }),
+            "has effects \"writes\", but its operation \"yard/count-pallets\" has the read-only role \"researcher\"",
+        ),
+        (
+            "implementer",
+            json!({ "proof": "none", "operation": "yard/count-palets" }),
+            "operation \"yard/count-palets\" is not held by the steps",
+        ),
+        (
+            "implementer",
+            json!({ "proof": "none", "operation": "count-pallets" }),
+            "operation \"count-pallets\" is not held by the steps",
+        ),
+    ];
+    for (role, activity, expected) in cases {
+        let message = refusal(&with_operation(role, activity.clone()));
+        assert!(message.contains(expected), "{activity}: {message}");
+    }
 }
 
 #[test]

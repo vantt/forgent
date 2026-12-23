@@ -420,6 +420,7 @@
             "decisions-locked"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -434,6 +435,7 @@
             "plan-validated"
           ],
           "effects": "none",
+          "proof": "gate-verdict",
           "unit": {
             "pattern": "reviewed"
           }
@@ -448,6 +450,7 @@
             "child-verified"
           ],
           "effects": "writes",
+          "proof": "none",
           "unit": {
             "pattern": "reviewed"
           }
@@ -459,7 +462,8 @@
             "plan-validated"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "review-verdict"
         },
         {
           "id": "fix-verify-red",
@@ -470,7 +474,8 @@
           "produces": [
             "child-verified"
           ],
-          "effects": "writes"
+          "effects": "writes",
+          "proof": "none"
         },
         {
           "id": "integrate",
@@ -493,7 +498,8 @@
             "decisions-locked"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "resolve-question",
@@ -502,7 +508,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "scoped-subtask",
@@ -511,7 +518,8 @@
             "plan-validated"
           ],
           "produces": [],
-          "effects": "writes"
+          "effects": "writes",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -680,6 +688,7 @@
             "decisions-locked"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -691,7 +700,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -786,6 +796,7 @@
             "cause-proven"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -904,6 +915,7 @@
             "plan-validated"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -918,6 +930,7 @@
             "plan-validated"
           ],
           "effects": "none",
+          "proof": "gate-verdict",
           "unit": {
             "pattern": "reviewed"
           }
@@ -929,7 +942,8 @@
             "decisions-locked"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "resolve-question",
@@ -938,7 +952,8 @@
             "decisions-locked"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         }
       ],
       "decisions": [
@@ -1030,6 +1045,7 @@
             "learning-recorded"
           ],
           "effects": "writes",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -1118,6 +1134,7 @@
             "reviewed"
           ],
           "effects": "none",
+          "proof": "review-verdict",
           "unit": {
             "pattern": "solo"
           }
@@ -1233,6 +1250,7 @@
             "decisions-locked"
           ],
           "effects": "none",
+          "proof": "none",
           "unit": {
             "pattern": "solo"
           }
@@ -1244,7 +1262,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         },
         {
           "id": "resolve-question",
@@ -1253,7 +1272,8 @@
             "request-received"
           ],
           "produces": [],
-          "effects": "none"
+          "effects": "none",
+          "proof": "none"
         }
       ],
       "decisions": [

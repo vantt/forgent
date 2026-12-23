@@ -371,9 +371,12 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 - **RUL-WF-42 (`fgos workflow records --json`: một bản chiếu cho keeper, không đọc ledger lần hai).** Verb đọc-thuần `fgos workflow records [--json]` (`packages/workflow/rust/src/records.rs`, host route `apps/fgos/src/wiring/workflow.rs`) gấp từ projection case sẵn có (không có máy trạng thái thứ hai) thành bản ghi lịch (scheduling record, `packages/supervision/contracts/scheduling-record.v1.json`, [supervision/spec.md](../supervision/spec.md) 1.2): mỗi activity đang mở của mỗi case đang mở là một bản ghi `{ item: <caseId>, step: <activityId> }`. Activity đang mở nhận thứ đầu tiên khớp, theo thứ tự: case có status `failed` thì `hold: "case-failed:<outcome>"`; case là Playbook thì `hold: "case-driver:proposer"` (chỉ proposer của case được chạy step của nó); activity bind đúng một capability thì `needs: { kind: capability }` (kèm `maxRounds` từ `frame.dispatches` nếu là số nguyên không âm); còn lại là `hold: "case-driver:conductor"`. Vậy chỉ step của conductor case bind đúng một capability mới mang `needs` (step đã có `outcome` thì không còn `hold`; step conductor có capability vẫn giữ `needs`); bản ghi có `hold` thì keeper giữ lại, không start và không hỏi supervisor bổ sung need. Run `failed` không sinh event nào; sau `resume` run không còn `failed` nên step trở về các luật trên. `waitingOn: { kind: person, ref: <question id> }` khi một cổng đang chờ và có id câu hỏi dạng `q-…` (cổng cũ chỉ có văn xuôi thì bỏ cả `needs` lẫn `hold`, không bao giờ dispatch qua cổng đó, để keeper báo cần phán đoán; riêng case `failed` vẫn giữ `hold: "case-failed:<outcome>"` và chỉ bỏ `needs`); `waitingOn: { kind: actor }` khi có reservation đang sống; `outcome` khi activity đã xong, bị huỷ hoặc rút (khi đó không còn `hold`). Keeper (nguồn `workflow-cases` của `watcher.schedulingSources`) gọi cùng hàm đọc đó trong process (`fgos_workflow::records`), không spawn verb, và kiểm bản ghi theo contract; nguồn lỗi được báo `source-unavailable`. Verb là route native của host (`packages/host-runtime/contracts/command-routes.json`, operation `workflow.read`).
 
 - **RUL-WF-43 (a review or validate verdict carries its evidence shape, or it is no receipt).** At the settle of a
-  conductor case, the operation of the reservation's activity (the last segment of the guide's `operation`) names a
-  result kind (`declared_stamp::result_kind_of`). For `review-verdict` (`review-item`) and `gate-verdict`
-  (`validate-plan`) the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
+  conductor case, the `proof` of the reservation's activity, in the case's stored guide, names the result kind it owes
+  (`review-verdict`, `gate-verdict` or `none`). Every activity that names an operation declares one, and the load refuses
+  a missing or unknown value, an `<step>/<operation>` its `steps` do not hold, and `effects: writes` under a read-only
+  role (`declared_stamp::READ_ONLY_ROLES`); no operation name is known to the check. A stored guide with no `proof` (a
+  case opened by a build that did not read the key) is still read by the two old names, `review-item` and
+  `validate-plan`. For `review-verdict` and `gate-verdict` the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
   `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`, and
   carries a finding table its verdict agrees with (below); a validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
   impact-analysis posture) PASS or FAIL, each with a concrete citation (an existing file, a URL, an `evidence:` /
@@ -398,7 +401,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   reviewer's verdict: the receipt's `passed` still comes from the outcome, and nothing derives a second verdict from
   the table. A `blocked` review judged nothing, so its run has no verdict evaluation and its settle carries no receipt.
 
-- **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` activity (`validate-plan`)
+- **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` activity (`proof: gate-verdict`)
   settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
   Unit run's worktree, else the reservation's, else the main checkout), every non-delivery milestone it produces takes
   that file as its subject: the achieved entry carries `subjectFiles: ["plans/<dir>/plan.md"]`, `subjectRoot` (the

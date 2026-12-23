@@ -8,7 +8,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use fgos_execution::declared_stamp::READ_ONLY_ROLES;
 use fgos_execution::js;
+use fgos_execution::run_result::evidence::PROOF_KINDS;
 use serde_json::{json, Map, Value};
 
 use super::{is_object, is_text, joined, trimmed, DefinitionError, ErrorClass};
@@ -341,7 +343,48 @@ fn check_known(
     }
 }
 
-fn normalize_activities(raw: Option<&Value>, milestone_ids: &HashSet<String>) -> G<Vec<Value>> {
+/// An activity's `operation` that names no operation: the harness does the work itself.
+const NO_OPERATION: &str = "none";
+
+/// The operation of `steps` that `name` (`<step>/<operation>`) names.
+fn step_operation<'a>(steps: &'a [Value], name: &str) -> Option<&'a Value> {
+    let (step, operation) = name.split_once('/')?;
+    steps
+        .iter()
+        .filter(|s| str_of(s, "id") == step)
+        .flat_map(|s| items(s, "operations"))
+        .find(|o| str_of(o, "id") == operation)
+}
+
+/// What an activity owes for the operation it names: a `proof` the code can check (or `none`), and no write effect
+/// under a role that never writes. The role is the one of the operation in `steps`, so a name `steps` does not hold
+/// is refused rather than left unchecked.
+fn check_operation(entry: &Value, operation: &str, steps: &[Value], at: &str) -> G<()> {
+    let Some(held) = step_operation(steps, operation) else {
+        return fail(format!(
+            "{at} operation \"{operation}\" is not held by the steps: name it <step>/<operation>, or \"{NO_OPERATION}\""
+        ));
+    };
+    if entry.get("proof").is_none() {
+        return fail(format!(
+            "{at} names an operation and needs \"proof\": one of [{}]",
+            joined(&PROOF_KINDS)
+        ));
+    }
+    let role = str_of(held, "role");
+    if str_of(entry, "effects") == "writes" && READ_ONLY_ROLES.contains(&role) {
+        return fail(format!(
+            "{at} has effects \"writes\", but its operation \"{operation}\" has the read-only role \"{role}\""
+        ));
+    }
+    Ok(())
+}
+
+fn normalize_activities(
+    raw: Option<&Value>,
+    milestone_ids: &HashSet<String>,
+    steps: &[Value],
+) -> G<Vec<Value>> {
     let mut activities = Vec::new();
     for (i, entry) in list(raw, "activities")?.into_iter().enumerate() {
         let label = format!("activities[{i}]");
@@ -373,8 +416,21 @@ fn normalize_activities(raw: Option<&Value>, milestone_ids: &HashSet<String>) ->
         row.insert("entry".into(), strings(&entry_ids));
         row.insert("produces".into(), strings(&produces));
         row.insert("effects".into(), entry["effects"].clone());
+        let at = format!("{label} (\"{}\")", str_of(entry, "id"));
+        if let Some(proof) = entry.get("proof") {
+            if !proof.as_str().is_some_and(|p| PROOF_KINDS.contains(&p)) {
+                return fail(format!(
+                    "{at} proof must be one of [{}]",
+                    joined(&PROOF_KINDS)
+                ));
+            }
+            row.insert("proof".into(), proof.clone());
+        }
         if let Some(operation) = entry.get("operation") {
             let operation = text(Some(operation), &format!("{label}.operation"))?;
+            if operation != NO_OPERATION {
+                check_operation(entry, &operation, steps, &at)?;
+            }
             row.insert("operation".into(), Value::String(operation));
         }
         if let Some(unit) = entry.get("unit") {
@@ -771,7 +827,7 @@ pub fn normalize_guide(raw: &Value, id: &str, steps: &[Value]) -> G<Value> {
     let (activities, mut decisions) = match from_steps {
         Some(f) => (f.activities, f.decisions),
         None => (
-            normalize_activities(head.get("activities"), &milestone_ids)?,
+            normalize_activities(head.get("activities"), &milestone_ids, steps)?,
             Vec::new(),
         ),
     };

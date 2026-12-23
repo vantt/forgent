@@ -18,6 +18,7 @@ pub mod validate;
 use std::fmt;
 
 use fgos_execution::run_request::slug_of;
+use fgos_execution::run_result::evidence::REVIEW_VERDICT;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -357,11 +358,12 @@ fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| s.to_string()).collect()
 }
 
-/// The three activities propose launches besides the slices, found in the guide by what each one is, not by name:
+/// The four activities propose launches besides the slices, found in the guide by what each one is, not by name:
 /// the writing activity that runs a pattern and produces a milestone (implement), the read-only reviewed one that
 /// produces a milestone (validate), and the read-only solo one that produces a milestone from the guide's first
-/// milestone (judge), narrowed by the guide's own decision at that milestone when it names exactly one.
-pub fn activity_roles_of(guide: &Value) -> [(&'static str, Vec<String>); 3] {
+/// milestone (judge), narrowed by the guide's own decision at that milestone when it names exactly one; and the one
+/// whose proof is a review verdict (review).
+pub fn activity_roles_of(guide: &Value) -> [(&'static str, Vec<String>); 4] {
     let activities: Vec<&Value> = guide
         .get("activities")
         .and_then(Value::as_array)
@@ -435,10 +437,15 @@ pub fn activity_roles_of(guide: &Value) -> [(&'static str, Vec<String>); 3] {
             && a.get("unit").is_some_and(|u| u.get("pattern").is_some())
             && produces(a)
     });
+    let review = activities
+        .iter()
+        .copied()
+        .filter(|a| str_of(a, "proof") == Some(REVIEW_VERDICT));
     [
         ("judge", judge.iter().map(id).collect()),
         ("validate", validate.map(|a| id(&a)).collect()),
         ("implement", implement.map(|a| id(&a)).collect()),
+        ("review", review.map(|a| id(&a)).collect()),
     ]
 }
 
@@ -476,6 +483,7 @@ struct Roles {
     judge: String,
     validate: String,
     implement: String,
+    review: String,
 }
 
 fn commands_for(
@@ -626,7 +634,7 @@ fn commands_for(
                 &worktree,
             ]);
             flags.extend(input_flag.clone());
-            if activity == "review-item" {
+            if activity == roles.review {
                 flags.extend(args(&[
                     "--route",
                     "may-instead",
@@ -690,7 +698,7 @@ fn commands_for(
         let mut review = |rid: String, capability: &str, pattern: &str, why: String| {
             let flags = args(&[
                 "--activity",
-                "review-item",
+                &roles.review,
                 "--route",
                 "may-instead",
                 "--reason",
@@ -1498,6 +1506,7 @@ pub fn propose_from_slices(
         judge: role(0),
         validate: role(1),
         implement: role(2),
+        review: role(3),
     };
 
     let request = match ask.manifest.get("request").and_then(Value::as_str) {
@@ -1561,7 +1570,7 @@ pub fn propose_from_slices(
             out.insert("askOwnerFirst".into(), json!(false));
             out.insert("dispatch".into(), json!(true));
             out.insert("unresolvedScopes".into(), json!([]));
-            out.insert("activity".into(), or("activity", "review-item"));
+            out.insert("activity".into(), or("activity", &roles.review));
             classified.push(out);
             continue;
         }
