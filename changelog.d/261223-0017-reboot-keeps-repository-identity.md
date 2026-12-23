@@ -1,0 +1,1 @@
+- Fixed: on Linux (ext4, btrfs), a reboot that renumbers disks no longer makes the event store, `fgos questions`, `fgos land` and the worktree commands refuse the repository. If a repository is already refused, run `fgos doctor --fix --only git-common-dir-identity`. `fgos doctor --fix` now also records the event mirror's fetch mappings again when only that record was lost.
