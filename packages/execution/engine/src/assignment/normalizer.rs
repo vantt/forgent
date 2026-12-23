@@ -1,19 +1,11 @@
-//! Pure normalizer of the Assignment snapshot fields: `mutation`, `evidence.required`, `resultKind` and
-//! `onAdvance`. It owns the single declared mapping from role and operation to those stamps; a read-only check
-//! reads the `mutation` it stamps and never re-derives it.
-//!
-//! A per-operation evidence requirement is named for the operations the Work layer interprets; every other
-//! operation falls back to what its mutation says: read-only reports, mutating verifies.
+//! The inline stamp of an Assignment: `mutation` and `evidence.required`, read from its validated contract and
+//! never derived from a role or operation name.
 
 use serde_json::{json, Value};
 
 use super::Refusal;
 
-// The declared mapping lives in `fgos-execution`; the inline stamp below holds a contract to it.
-pub use fgos_execution::declared_stamp::{
-    stamp_declared_assignment, DeclaredStamp, KNOWN_MUTATING_OPS, NORMALIZER_VERSION,
-    READ_ONLY_OPS, READ_ONLY_ROLES,
-};
+pub use fgos_execution::declared_stamp::{NORMALIZER_VERSION, READ_ONLY_ROLES};
 
 /// Stamp an INLINE assignment from its already-validated contract: `{ mutation, evidence: { required } }`. A
 /// `mutating` contract is held a second time to the engine-reserved protocol-operation stamp, so this can never

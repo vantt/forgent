@@ -311,13 +311,6 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
         let origins = self.origins.lock().ok().and_then(|held| held.clone());
         checks::resolve_collaboration(ask, &machine::shipped_catalog(), origins.as_ref())
     }
-    fn declared_operation_fields(
-        &self,
-        declared: &Value,
-        task_spec_root: Option<&Path>,
-    ) -> Result<Value, RunUnitError> {
-        checks::declared_operation_fields(declared, task_spec_root)
-    }
     fn is_main_checkout(&self, worktree: &Path) -> bool {
         machine::is_main_checkout(worktree)
     }
@@ -454,7 +447,6 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
         let assignment = build_unit_run_assignment(
             seat.unit_record,
             &unit_run_id,
-            seat.declared_op.unwrap_or(&Value::Null),
             seat.seat_unit,
             &SeatAttempt {
                 seat: seat.seat,
@@ -464,7 +456,6 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
                 assignment_id: seat.assignment_id,
                 objective: seat.objective,
                 context_refs: &json!(context_refs),
-                carries_operation: seat.carries_operation,
                 writes: &writes,
             },
         );
@@ -486,24 +477,6 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
             binding: Some(seat.bound.clone()),
             timeout_ms: seat.bound.get("timeoutMs").and_then(Value::as_u64),
             is_read_only_mode: Some(seat.read_only),
-            operations: seat
-                .carries_operation
-                .then(|| seat.unit_record.pointer("/declared/operations"))
-                .flatten()
-                .and_then(Value::as_array)
-                .cloned(),
-            pin_inputs: if seat.carries_operation {
-                seat.unit_record
-                    .get("pinInputs")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            } else {
-                Vec::new()
-            },
             retry_id: admission_text("retryId"),
             predecessor_run_id: admission_text("predecessorRunId"),
             destination: admission_text("destination"),

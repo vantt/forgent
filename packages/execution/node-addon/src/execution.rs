@@ -293,20 +293,6 @@ pub fn is_read_only_assignment(request: Value) -> Result<bool> {
     ))
 }
 
-/// `stampDeclaredAssignment({ role, operation })`: `{ mutation, evidence: { required }, resultKind, onAdvance? }`.
-#[napi(namespace = "execution", js_name = "stampDeclaredAssignment")]
-pub fn stamp_declared_assignment(request: Value) -> Result<Value> {
-    check()?;
-    Ok(fgos_execution::declared_stamp::stamp_declared_assignment(
-        request.get("role").and_then(Value::as_str),
-        request
-            .get("operation")
-            .and_then(Value::as_str)
-            .unwrap_or_default(),
-    )
-    .to_json())
-}
-
 /// `resolveWorkerArtifactPath(runDir, roundPrefix, roundSuffix, legacyName)`: where a worker's claim or report is,
 /// outbox first and the highest round winning; the legacy flat path when no directory holds one.
 #[napi(namespace = "execution", js_name = "resolveWorkerArtifactPath")]
