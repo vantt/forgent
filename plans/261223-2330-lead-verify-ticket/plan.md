@@ -172,7 +172,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Wider trust boundary: a lead may start the project's `verify.checks` on a linked worktree's unlanded code outside the cage, with no question | pending |
+| Wider trust boundary: a lead may start the project's `verify.checks` on a linked worktree's unlanded code outside the cage, with no question | q-xvdh6hnq53 |
 
 ### Split
 One phase and one land: the row key, its reader and the run are one contract, and no part is useful alone. The change
@@ -180,7 +180,8 @@ stores nothing new, so a `git revert` is a real way back.
 
 ## Owner questions
 
-The approval question carries the Beyond-the-rule item.
+- `q-xvdh6hnq53`: Approve the plan that lets a lead start the pre-land checks itself, outside its sandbox? It carries the
+  Beyond-the-rule item.
 
 ## Reality check
 
