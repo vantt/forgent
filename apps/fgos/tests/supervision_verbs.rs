@@ -4425,3 +4425,192 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     let report = keep(&scene);
     assert!(!worktrees.join(&delivered).exists(), "{report}");
 }
+
+/// A stand-in for `scripts/git-addon.mjs`, driven by files under `stub/`: every run appends a line to `calls`,
+/// `--check` answers from `digest` and `stale`, and a build waits while `hold` exists, then ends as `outcome` says.
+const STUB_ADDON: &str = r#"// fgos:git-addon-flags
+import fs from 'node:fs';
+const read = (name, or) => { try { return fs.readFileSync(`stub/${name}`, 'utf8').trim(); } catch { return or; } };
+const flag = process.argv[2] || '';
+const digest = read('digest', 'a'.repeat(64));
+fs.appendFileSync('stub/calls', `${flag} ${digest}\n`);
+if (flag === '--check') {
+  console.log(`digest: ${digest}`);
+  process.exitCode = fs.existsSync('stub/stale') ? 3 : 0;
+} else {
+  const wait = () => {
+    if (fs.existsSync('stub/hold')) return setTimeout(wait, 50);
+    const outcome = read('outcome', 'built');
+    if (outcome === 'interrupted') return;
+    if (outcome === 'built') fs.rmSync('stub/stale', { force: true });
+    console.log(`git-addon: if-stale ended ${outcome} ${digest}`);
+  };
+  wait();
+}
+"#;
+
+/// Gives the scene's main checkout a stale stub addon script; with `fgos_source` it also looks like the fgOS source.
+fn stub_addon(scene: &Scene, script: &str, fgos_source: bool) {
+    let project = scene.project();
+    fs::create_dir_all(project.join("scripts")).unwrap();
+    fs::create_dir_all(project.join("stub")).unwrap();
+    fs::write(project.join("scripts/git-addon.mjs"), script).unwrap();
+    if fgos_source {
+        fs::write(project.join("scripts/fgos-shell-integration.sh"), "").unwrap();
+    }
+    fs::write(project.join("stub/stale"), "").unwrap();
+}
+
+fn addon_calls(scene: &Scene, flag: &str) -> usize {
+    fs::read_to_string(scene.project().join("stub/calls"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.starts_with(flag))
+        .count()
+}
+
+/// The process the keeper recorded for its build.
+fn recorded_build(scene: &Scene) -> fgos_process::facts::Record {
+    let path = scene
+        .project()
+        .join(".fgos/runtime/keeper/addon-build.json");
+    let record: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    fgos_process::facts::Record::from_json(&record["process"])
+}
+
+/// Waits until the detached build the keeper recorded has ended.
+fn wait_for_build(scene: &Scene) {
+    let record = recorded_build(scene);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while fgos_process::facts::judge_here(&record) == fgos_process::facts::Verdict::Alive {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build never ended"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// How many events say the build of the digest made of `letter` failed.
+fn build_failures(scene: &Scene, letter: &str) -> usize {
+    let reason = format!(
+        "disk-sweep failed: addon-build-failed-{}:",
+        letter.repeat(12)
+    );
+    queue_text(scene).matches(&reason).count()
+}
+
+// Why no existing test proves it: the keeper starting a build and not waiting for it is new.
+#[test]
+fn a_keeper_run_starts_one_detached_addon_build_and_a_run_during_it_starts_none() {
+    let scene = Scene::new("addon-one", WATCHER_CONFIG);
+    stub_addon(&scene, STUB_ADDON, true);
+    let hold = scene.project().join("stub/hold");
+    fs::write(&hold, "").unwrap();
+
+    // Returning while the build is held: it runs neither in the foreground nor under the keeper's lock.
+    let first = keep(&scene);
+    assert_eq!(first["errors"], 0, "{first}");
+    assert_eq!(
+        fgos_process::facts::judge_here(&recorded_build(&scene)),
+        fgos_process::facts::Verdict::Alive,
+        "{first}"
+    );
+    let second = keep(&scene);
+    assert_eq!(second["outcome"], first["outcome"], "{second}");
+    assert_eq!(addon_calls(&scene, "--check"), 2);
+
+    fs::remove_file(&hold).unwrap();
+    wait_for_build(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 1);
+    keep(&scene);
+    assert_eq!(
+        addon_calls(&scene, "--if-stale"),
+        1,
+        "a fresh stage is left alone"
+    );
+}
+
+// Why no existing test proves it: which failed sources are built again is this step's own record.
+#[test]
+fn a_failed_addon_build_is_raised_once_and_only_other_sources_are_built_again() {
+    let scene = Scene::new("addon-failed", WATCHER_CONFIG);
+    stub_addon(&scene, STUB_ADDON, true);
+    let project = scene.project();
+    fs::write(project.join("stub/outcome"), "failed").unwrap();
+    keep(&scene);
+    wait_for_build(&scene);
+    keep(&scene);
+    keep(&scene);
+    git(
+        &project,
+        &["commit", "-q", "--allow-empty", "-m", "same sources"],
+    );
+    keep(&scene);
+    assert_eq!(
+        addon_calls(&scene, "--if-stale"),
+        1,
+        "{}",
+        queue_text(&scene)
+    );
+    assert_eq!(build_failures(&scene, "a"), 1, "{}", queue_text(&scene));
+    assert!(
+        queue_text(&scene).contains("addon-build-aaaaaaaaaaaa.log"),
+        "{}",
+        queue_text(&scene)
+    );
+
+    fs::write(project.join("stub/digest"), "b".repeat(64)).unwrap();
+    keep(&scene);
+    wait_for_build(&scene);
+    keep(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 2);
+    assert_eq!(build_failures(&scene, "b"), 1, "{}", queue_text(&scene));
+}
+
+// Why no existing test proves it: a build that left no end line is told apart from a failed one only here.
+#[test]
+fn an_interrupted_addon_build_is_tried_once_more_and_then_is_a_failure() {
+    let scene = Scene::new("addon-interrupted", WATCHER_CONFIG);
+    stub_addon(&scene, STUB_ADDON, true);
+    fs::write(scene.project().join("stub/outcome"), "interrupted").unwrap();
+    keep(&scene);
+    wait_for_build(&scene);
+    keep(&scene);
+    wait_for_build(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 2);
+    assert_eq!(build_failures(&scene, "a"), 0, "{}", queue_text(&scene));
+    keep(&scene);
+    keep(&scene);
+    assert_eq!(addon_calls(&scene, "--if-stale"), 2);
+    assert_eq!(build_failures(&scene, "a"), 1, "{}", queue_text(&scene));
+}
+
+// Why no existing test proves it: the addon build is the one cleanup that needs disk instead of freeing it.
+#[test]
+fn a_keeper_run_below_the_disk_floor_builds_no_addon_and_says_so() {
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 1000000000\n");
+    let scene = Scene::new("addon-floor", &config);
+    stub_addon(&scene, STUB_ADDON, true);
+    let report = keep(&scene);
+    assert!(
+        kept_of(&report).contains(&("git-addon".to_owned(), "disk-floor".to_owned())),
+        "{report}"
+    );
+    assert_eq!(addon_calls(&scene, "--if-stale"), 0);
+}
+
+// Why no existing test proves it: running a project's own script unasked is new; only the fgOS source's marked one may.
+#[test]
+fn a_keeper_run_never_runs_an_unmarked_addon_script_or_another_projects() {
+    let unmarked = STUB_ADDON.replace("fgos:git-addon-flags", "no flags here");
+    for (tag, script, fgos_source) in [
+        ("addon-unmarked", unmarked.as_str(), true),
+        ("addon-other", STUB_ADDON, false),
+    ] {
+        let scene = Scene::new(tag, WATCHER_CONFIG);
+        stub_addon(&scene, script, fgos_source);
+        let report = keep(&scene);
+        assert_eq!(addon_calls(&scene, ""), 0, "{tag}: {report}");
+    }
+}

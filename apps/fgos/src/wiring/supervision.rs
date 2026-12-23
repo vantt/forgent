@@ -2653,6 +2653,7 @@ fn raise_tending_failure_with_detail(
 }
 
 /// The shortest time a delivered worktree must have been untouched before the sweep removes it.
+mod addon;
 mod cleanup;
 mod tidy;
 
@@ -2661,7 +2662,8 @@ const SWEEP_IDLE_FLOOR_SECS: u64 = 3600;
 type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
 
 /// The disk sweep of the tick. The trunk is caught up with origin and the cases of done plans are closed first
-/// (`tidy`; what they leave alone goes to `kept`). Finished and dead land candidates and leftover release-check checkouts are freed on
+/// (`tidy`; what they leave alone goes to `kept`), and in the fgOS source a stale Git addon starts a detached
+/// rebuild (`addon`). Finished and dead land candidates and leftover release-check checkouts are freed on
 /// every tick, since nothing uses them; the shared and head build targets are trimmed and delivered worktrees are
 /// removed only while free disk is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
 /// `disk-sweep` event naming the step and its code, and the next step still runs. The sweep owns no deletion of its
@@ -2674,6 +2676,7 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Ke
     let mut steps: Vec<SweepStep<'_>> = vec![
         ("catch-up", Box::new(|| tidy::catch_up(&main, kept))),
         ("cases", Box::new(|| tidy::cases(&main, kept))),
+        ("addon", Box::new(|| addon::addon(&main, kept))),
         ("candidates", Box::new(|| sweep_candidates(&main))),
         ("check-checkouts", Box::new(|| sweep_check_checkouts(&main))),
         (
