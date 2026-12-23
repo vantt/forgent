@@ -1,0 +1,18 @@
+{
+  "request": "The workspace format check passes on trunk again: apps/fgos/src/wiring/head_session/stop.rs is rustfmt-clean, with no behaviour change (row p-k3wbwxevmc).",
+  "slices": [
+    {
+      "id": "format-stop-rs",
+      "objective": "Phase 1 of plans/261223-0936-fast-p-k3wbwxevmc (row p-k3wbwxevmc, criterion 1). The format check cargo fmt --all --check fails on trunk only because one call in apps/fgos/src/wiring/head_session/stop.rs (signal_record_group, near line 127) is not in rustfmt's layout. Run cargo fmt --all: the result is a layout change of that call only (line breaks and the trailing comma rustfmt adds), with no other source file changed. packages/git/contracts/mutation-census.v1.json records the sha256 of stop.rs: regenerate it only through verify.regenerate.run of .fgos/config.yaml, never by hand; if your sandbox cannot run it, say so. Add no test: the format check itself is the owning proof of this behaviour. Write no changelog entry: users see no change. Verify: cargo fmt --all --check is clean and git diff touches only the two files. Run no --workspace cargo command and nothing with --release. The first line of your summary is the commit subject: style(session-host): format the stop door so the format check passes.",
+      "writes": [
+        "apps/fgos/src/wiring/head_session/stop.rs",
+        "packages/git/contracts/mutation-census.v1.json"
+      ],
+      "verify": "cargo fmt --all --check",
+      "inputs": [
+        "plans/261223-0936-fast-p-k3wbwxevmc/plan.md",
+        "plans/261223-0936-fast-p-k3wbwxevmc/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

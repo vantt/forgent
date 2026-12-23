@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-k3wbwxevmc
 
+Parked: the run door holds on low disk (floor 20 GiB). Lifts: supervisor. The fix is committed and reviewed at `1d34b75284` on `261223-0936-fast-p-k3wbwxevmc/plan`; what remains is a receipt for the affected tests, then the land. See `dispositions.md`.
+
 ## Inputs
 
 - `plans/261223-0936-fast-p-k3wbwxevmc/plan.md` (Outcome, Acceptance criteria, Non-goals).
