@@ -839,13 +839,14 @@ fn seats_reseat_only_the_generic_member_seats_of_a_shipped_council_and_leave_cur
 // ---- the guide each shipped workflow carries ------------------------------------------------------------------------
 
 /// The short coding workflows are written in guide form; every other shipped workflow is a playbook step form.
-const GUIDE_FORM: [&str; 7] = [
+const GUIDE_FORM: [&str; 8] = [
     "coding/cleanup",
     "coding/deliver",
     "coding/discover",
     "coding/investigate",
     "coding/plan",
     "coding/retro",
+    "coding/review",
     "coding/shape",
 ];
 
@@ -854,7 +855,7 @@ fn every_shipped_workflow_carries_a_guide_and_rebuilding_it_yields_the_same_guid
     let catalog = shipped();
     assert_eq!(
         catalog.len(),
-        15,
+        16,
         "{:?}",
         catalog.iter().map(|e| &e.id).collect::<Vec<_>>()
     );
@@ -1098,6 +1099,11 @@ fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() 
             "item:init@discover",
             "case:coding:investigate",
         ),
+        (
+            "coding/review",
+            "change:ready@execute",
+            "case:coding:review",
+        ),
         ("coding/shape", "discussion:open@exploring", "role:shaper"),
         ("coding/plan", "discussion:settled@plan", "role:planner"),
         ("coding/deliver", "plan:ready@execute", "role:lead"),
@@ -1153,6 +1159,18 @@ fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() 
             .iter()
             .all(|a| a["effects"] == "none")
     );
+    // A branch review writes nothing and owes the review contract delivery owes.
+    let review = shipped_workflow("coding/review");
+    assert_eq!(
+        review["steps"][0]["operations"][0]["taskSpec"],
+        "review-item"
+    );
+    assert!(review["guide"]["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|a| a["effects"] == "none"));
+    assert!(ids(&review["guide"]["must"]).contains(&"review-cites-diff-and-verify".to_string()));
     // Harvest row 14: a planner and a shaper start once per item; the lead has no cap of its own.
     assert_eq!(
         shipped_workflow("coding/plan")["runner"]["maxRounds"],
