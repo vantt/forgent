@@ -4851,16 +4851,23 @@ pub(crate) fn seam_items(
 pub(crate) fn coding_routes(
     root: &Path,
 ) -> Result<(Value, Vec<fgos_workflow::definition::CatalogEntry>), String> {
+    domain_routes(root, "coding")
+}
+
+/// The route table of `domain` and the catalog it routes into: the project's definitions over the running payload's.
+pub(crate) fn domain_routes(
+    root: &Path,
+    domain: &str,
+) -> Result<(Value, Vec<fgos_workflow::definition::CatalogEntry>), String> {
     let payload = crate::active_payload_root().unwrap_or_else(|_| root.to_path_buf());
     let catalog = fgos_workflow::definition::workflow_catalog(Some(root), &payload, None)
         .map_err(|e| e.message)?;
-    let domain = [root, payload.as_path()]
+    let dir = [root, payload.as_path()]
         .iter()
-        .map(|r| r.join("domains/coding"))
+        .map(|r| r.join("domains").join(domain))
         .find(|d| d.join("registry.yaml").is_file())
-        .ok_or("coding-registry-missing")?;
-    let routes =
-        fgos_workflow::definition::route_table(&domain, &catalog).map_err(|e| e.message)?;
+        .ok_or_else(|| format!("{domain}-registry-missing"))?;
+    let routes = fgos_workflow::definition::route_table(&dir, &catalog).map_err(|e| e.message)?;
     Ok((routes, catalog))
 }
 

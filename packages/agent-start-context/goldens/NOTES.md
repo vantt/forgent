@@ -56,3 +56,6 @@ Any other difference is a regression. A golden regenerated for one of these thre
   summary names the planning stage only. Only the description, the summary and the skill list differ.
 - 2026-12-23: the planner agent file and its four openings (5 goldens), because `core/agents/planner.yaml` now cites the
   discussion's decisions instead of the retired per-feature context file. Only the style and one escalation line differ.
+- 2026-12-23: the lead agent file and its four openings (5 goldens), because the lead skill was retired:
+  `core/agents/lead.yaml` loads the workflow doctrine, `on_wake` keeps only the obligation not to end a turn idle, and the
+  lead's first step (`head-first-step-lead`) says to find the workflow of the bound plan and follow it.

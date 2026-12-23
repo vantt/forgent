@@ -17,7 +17,7 @@ steps:
   - id: executing
     title: Executing
     phase: execute
-    skill: fgos-coding-implement
+    skill: fgos-coding-delivering
     operations:
       - id: judge-ambiguity
         taskSpec: judge-ambiguity

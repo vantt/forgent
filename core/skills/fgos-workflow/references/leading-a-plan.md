@@ -1,0 +1,149 @@
+# Leading a plan
+
+For a lead: the general coordination of one plan. How the plan is built, integrated and delivered is the skill the
+workflow of the plan names; the order and milestones are that workflow's.
+
+## The frame you work in
+
+Boundary: `core/agents/lead.yaml`. Your sandbox writes only the plan directory; the plan's `footprint`, read from the
+trunk tip, bounds what a unit may write and what a land may bring in. You never change the footprint by hand (widening,
+below). You may mail only the secretary and supervisor (`../../_shared/head-mail.md`) and have no peers: escalate with
+`fgos questions ask` or park the phase with a reason as an event (below), never as a commit of its plan file.
+
+A wake is one turn: end it only at the workflow's closing, with a park raised as an event, or while your own `run` or
+`land` ticket is still running (the runner's settle wake resumes you).
+
+## Start
+
+1. **Find the workflow** of the bound plan: the route table of its domain (the `domain` of the plan's source row;
+   without one, the only domain whose table has the row; never assume one), then `fgos workflow show <id>`, then the
+   domain doctrine `domains/<domain>/AGENTS.md` and the skill the workflow names. The doctrine names the commands of
+   the pre-land verification; no command is named here.
+2. **Claim**, then the status, through the work-item door, never in the frontmatter:
+   `fgos backlog claim plan:<dir> --holder <your role>` (the role is recorded whole, written bare, never prefixed: a
+   short lead name or the `head:lead-<handle>-<plan>` role admission gave you), then
+   `fgos backlog set plan:<dir> --status running`. The door refuses `running` on a plan no claim holds
+   (`claim-not-held`), and the claim fact is the `lead`, `host` and `base` the supervisor reads for your liveness.
+   Admission by the wake door writes the same two facts.
+3. Read `fgos backlog show <row>` of each source row the supervisor did not already decide: keep a proposed edge with
+   `fgos backlog link <row> --accept --<relation> <id> --evidence "<why>"` or drop it with `--remove`; a `stale`
+   proposal is re-read first. Never write a blocking edge without `--proposed`.
+4. **Resume tickets:** `fgos request result` with no id lists this role's tickets. A restarted lead reads them first and
+   resumes runs already started instead of starting them again.
+5. Read `plan.md` (outcome, footprint, phase table) and the phase files of the next wave. Phases not `done` and whose
+   dependencies are done form the wave.
+
+## Running work inside a case
+
+A run of yours that writes and names no case is refused `lead-run-outside-case`; a read-only run needs none. A case is
+bound to one worktree, so each phase worktree has its own:
+
+1. Write the phase's slice list into your plan directory and run
+   `fgos workflow propose --slices plans/<dir>/<slices file> --plan plans/<dir>/plan.md --worktree <phase worktree> --branch <phase branch>`
+   (fields: `../../fgos-cook/references/propose.md`). A `lane: fast` plan asks nothing: its frame is approved at
+   admission. Every other plan has its frame approved by the owner once: put the first wave's proposals in one approval
+   question (`fgos questions ask`, five-part form); a later proposal whose frame fits the approved one needs no new
+   question, and one past it is a deviation: stop and raise it, never widen the frame yourself.
+2. After the approval run the proposal's `commands` in order: reuse the worktree when it exists,
+   `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <phase worktree>` (its
+   `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. `--inherit` takes over only
+   the milestones `decisions-locked` and `plan-validated` from a closed case of the same guide, request and base commit,
+   so its judge and validate are not run again; it carries no owner approval (the frame approval stays your one question
+   per plan). The source must be closed (`inherit-source-open`), so a phase case never inherits from a sibling still
+   open, and a phase worktree branched after a merge moved the plan branch starts on another commit and gets no offer.
+3. **Every phase goes to a worker; you never implement, test or edit a phase's files yourself.** Its capability is the
+   phase file's `Capability:` line: pass it to `fgos dispatch decide --for <capability>` and to `fgos run --capability`.
+   The executor is only what `decide` answered (tier and family come from that capability's pool through `bind()`);
+   never pin one of your own choosing. Decide first (Rule: dispatch-decide-door, in AGENTS.md; set in
+   .fgos/instructions/effective/rules.json); an `out-of-process` answer runs the slice's printed line,
+   `fgos run "<prompt naming the phase file>" --case <caseId> --activity <a> [--route <r>] [--reason <text>] [--rigor <r>] [--pattern <p>] [--input <files>] [--provider <id>] [--capability <purpose>] --worktree <path> --writes <paths> --plan plans/<dir> --phase <id>`
+   (only these flags pass; your socket never carries `--verify`, whose shell command would run outside your cage, so
+   drop it from the printed line and prove the slice by the gate and the phase verification), with `--writes` inside the
+   plan footprint and `--provider` naming the executor `decide` answered. End each phase's case with its printed
+   `fgos workflow gate <caseId> --worktree <path> --writes <paths> --capability <c>` (a ticket) and read
+   `fgos workflow status <caseId>`. Every later writing run of the phase names a case too, with an activity
+   `fgos workflow status` lists as eligible. Cases are machine-local and do not travel with a claim advanced to another
+   machine (`fgos backlog claim --advance`): a successor lead there proposes its own cases.
+4. Read the outcome with `fgos request result <id> --wait <seconds>` (at most 110; one status line every 10 s). A failed
+   ticket's `code` and `message` (with `argv` and `stderrTail`) say why; read it, never retry blind. After starting a
+   `run` or `land` ticket you may end your turn: the runner mails you when it settles, and you then read the ticket. A
+   watcher wake that finds the ticket still `running` means read it again.
+
+## Recording progress
+
+Through the door, never in the phase table. When a phase's work starts, inline or as a unit, record
+`fgos backlog set plan:<dir>#phase-<id> --status running`; a phase lifted from `parked` back to `ready` records
+`running` again when it starts again. Its `done` is then the phase's end, and the pair is how phase time is read
+(`phase-time`). Record `--status done` once the phase is merged into the plan branch and verified there, or
+`--status parked --reason <why> --lifts <lifter>` to park it. `fgos land --paths` is for the plan directory's text (the
+phase file's note, a decision, a corrected brief), never for a status; the head land frame refuses such a land when it
+changes the plan's footprint, its host while it runs, or drops its contract marker.
+
+The plan is `done` only after its last land point is on the target: set it with `fgos backlog set plan:<dir> --status
+done` once every merge-provable core criterion has evidence and is on main, and the plan's `keepOpen` is on main too.
+You hold no checkpoint grant: the supervisor's next `fgos backlog checkpoint` renders the plan `done`, closes the items
+it cites, writes pending widens into `plan.md` and lands them, and a closed row cannot be reopened.
+
+## Parking
+
+When parking a phase on another party (an owner answer, another plan or an outside run), run
+`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
+in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,
+also park that phase with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id |
+plan dir | persona>"` and put the same line directly under the phase file's H1, landed once with `fgos land --paths`.
+`fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
+`ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`: you do, while you are live; with no live lead and
+the lifter an answered or defaulted owner question or a `done` plan, the supervisor does. `parked` is a phase status
+only, never a plan status.
+
+Parking is an event, not a commit (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
+The event carries the reason; the owner's question is in the question store. Land the plan directory only when a phase
+becomes `done`, when the plan changes status, or when a file's meaning changes for a later session (a decision, a
+corrected brief).
+
+A question you asked that reads `defaulted` (`fgos questions show <id>`) means go on with its stated default: write
+"provisional on <q-id> default" in the phase report. A later owner answer that differs becomes a fix unit.
+
+## Refusals of your runs and widens
+
+`fgos run --writes`, lock and widen refusals are read by code and never bypassed. A refused verb is reported in the plan
+file or with `fgos questions ask`; never investigate it in the host's source (Rule: driver-discipline, in AGENTS.md; set
+in .fgos/instructions/effective/rules.json).
+
+| Code | Do |
+|---|---|
+| `lead-run-outside-case` | the run writes and names no case: open the phase's case and run it again with `--case <caseId> --activity <a>` |
+| `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
+| `widen-breaks-plan` | the widen would give a phase a blocking resource finding, usually one path in two phases of the same wave: widen the phase that owns the path, or order the two phases, then widen again; never retry the same widen |
+| `pending-widen-not-found` | a `--withdraw` named a path that is not pending in that phase; read the pending paths with `fgos supervisor footprint <dir> --json` and name only those |
+| `footprint-change-refused` | remove the hand edit of the footprint and use `fgos supervisor widen`; a change beyond approved acceptance criteria goes to the owner in the five-part form |
+| `lane-change-refused` | a land never adds, drops or changes a plan's `lane`: restore the line |
+| `lock-busy` | the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 110` (a busy `session write`, and a land waiting for the merge slot at its start, wait up to the 15-minute ceiling `BUSY_CEILING_MS`); never an owner question |
+| `lock-unavailable` | the lock cannot be taken at all, not contention: raise `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "lock-unavailable <lock>: <reason and cause>"`; never an owner question |
+
+`--override` and `--account` are the owner's argv: your request socket refuses them (`bad-args`, detail
+`flag-not-forwarded:--override`), and so any flag a frame does not list. When a run needs an override, put the exact
+argv into your one owner request for the plan for the owner to run from their own shell; never try to send
+`--override` through your socket. A verb declared a read runs without a row of yours; only the table's `closedReads`
+(`session read`, `friction show`) answer `argv-not-allowed` (`read-not-granted:`) and file nothing.
+
+## Never
+
+- Anything `core/agents/lead.yaml` puts outside the lead; widen the plan footprint except through `fgos supervisor widen`.
+- Ask without `parts.default` in the input (what you do, and when, if no answer comes), or ask outside `fgos questions
+  ask` (granted to every head; `../../_shared/owner-communication.md#decision-question`).
+- Change the plan's approved outcome or acceptance yourself: that is an owner question
+  (`../../_shared/owner-communication.md#when-to-ask`); widening its files to meet them is not.
+
+## Reports
+
+In the status-report shape of `../../_shared/owner-communication.md`. Put the full report in the plan's `reports/`
+directory, named with `fgos convention path --kind report`.
+
+A repeatable fact you learned that must not be lost is a backlog row, and you open it yourself with
+`fgos backlog add --input -` (one JSON object on stdin: `title`, `why`, `doneWhen`, `notes`, `area`; the door mints the
+id, stamps `createdBy` from your own Identity and leaves the row's file pending until the next `fgos backlog
+checkpoint`). `fgos session write` on `plans/backlog/*` edits a row's prose, never a fact; a row's facts are
+`fgos backlog set|link`, and the link to the work it came out of is written in the same breath:
+`fgos backlog link <new id> --discovered-from <the row the plan answers>`. Mail the secretary only for a row that needs
+the owner's own wording.

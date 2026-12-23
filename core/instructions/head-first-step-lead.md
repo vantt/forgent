@@ -16,4 +16,4 @@ when:
     - lead
 ---
 
-Read the phase table, check which wave or phase is next, create its worktree, and run it to done.
+Find the workflow of the bound plan in its domain's route table, read it with `fgos workflow show <id>` and follow it. A plan that names no domain takes the domain of its source row, else the only domain whose table has the row; never assume one.

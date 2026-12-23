@@ -20,6 +20,10 @@ One doctrine about the workflow system, in three parts:
 | Operating a workflow by the engine | this file | any time you coordinate work |
 | Syntax of a workflow file and of the route table | [`references/definition-syntax.md`](references/definition-syntax.md) | you write or change either file, or you read a key or a refusal of the loader that this file does not explain |
 | Quality standard of a workflow file | [`references/quality-standard.md`](references/quality-standard.md) | you write, change or judge a workflow file |
+| Leading one plan | [`references/leading-a-plan.md`](references/leading-a-plan.md) | you are the lead of a plan: claim, tickets, cases and dispatch, progress, parking, widening, refusals of your runs, reports |
+
+A lead never implements a phase itself, never widens a footprint by hand, never changes an approved outcome or
+acceptance, and never ends a turn idle without the event that says why.
 
 A workflow states what is allowed and records progress; you choose the order. A sentence that stays true under another
 workflow belongs here; one that does not belongs in that workflow's file, its task-specs or its skill.

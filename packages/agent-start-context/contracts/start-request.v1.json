@@ -118,6 +118,11 @@
             "kind": {
               "const": "task"
             },
+            "workflow": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The workflow id the route table of the item's domain gives the item, when the head's persona runs it (`<domain>/<name>`); absent otherwise."
+            },
             "path": {
               "type": "string",
               "minLength": 1,

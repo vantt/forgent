@@ -201,8 +201,7 @@
         {
           "id": "cleanup",
           "title": "Cleanup",
-          "phase": "cleanup",
-          "skill": "fgos-lead"
+          "phase": "cleanup"
         }
       ],
       "kind": "guide",
@@ -285,7 +284,7 @@
           "id": "executing",
           "title": "Executing",
           "phase": "execute",
-          "skill": "fgos-coding-implement",
+          "skill": "fgos-coding-delivering",
           "operations": [
             {
               "id": "judge-ambiguity",

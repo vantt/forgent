@@ -378,7 +378,7 @@ None.
 
 - `plans/{dir}/plan.md` (Outcome, Acceptance criteria, Non-goals).
 - Backlog row `{id}` (`fgos backlog show {id} --json`).
-- `domains/coding/AGENTS.md` and `core/skills/fgos-lead/SKILL.md` (Fast lane section).
+- `domains/coding/AGENTS.md` and `domains/coding/skills/fgos-coding-delivering/references/fast-lane.md`.
 
 ## Files this phase may write
 

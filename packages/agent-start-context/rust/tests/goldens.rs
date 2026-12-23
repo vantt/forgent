@@ -278,6 +278,40 @@ fn a_head_opening_carrying_a_held_outside_unit_is_composed_byte_for_byte() {
 }
 
 #[test]
+fn a_task_with_a_workflow_tells_the_head_the_command_that_shows_it() {
+    let rules = HeadRules::read();
+    let compose_with = |task: Value| {
+        let request = StartRequest::from_json(&json!({
+            "facts": {"sessionType": "head", "persona": "lead", "project": "forgent", "agentCli": "claude", "agentLifecycle": "start", "domain": "coding"},
+            "payloads": [task],
+            "delivery": "opening"
+        }))
+        .unwrap();
+        let ports = Ports {
+            rules: &rules,
+            facts: &AnyFacts,
+            record: &NoRecord,
+            personas: Some(&RepoPersonas),
+            contributors: Vec::new(),
+            budget_bytes: None,
+            tools: None,
+            twins: None,
+        };
+        compose(&request, &ports).unwrap().text()
+    };
+    let bound = json!({"kind": "task", "path": "plans/x/plan.md", "itemKind": "plan"});
+    let mut routed = bound.clone();
+    routed["workflow"] = json!("coding/deliver");
+    let named =
+        "Its workflow is coding/deliver: read it with `fgos workflow show coding/deliver`.\n";
+    assert_eq!(
+        compose_with(routed).replacen(named, "", 1),
+        compose_with(bound),
+        "the workflow adds its one line and changes nothing else"
+    );
+}
+
+#[test]
 fn every_agent_file_golden_is_composed_byte_for_byte_with_no_rule_in_it() {
     let goldens = repo().join("packages/agent-start-context/goldens");
     let rules = HeadRules::read();
