@@ -4,7 +4,9 @@ Read on 2026-12-23 at `0ea3ddd1a8`. Criterion 6 (`debt-ok`).
 
 ## Result
 
-Confined seats are told to run `gh`, so `~/.config/gh` is used. Nothing is hidden and no code changes: not
+Confined seats are told to run `gh`, so `~/.config/gh` counts as used (no actual run was measured). The `ak-*` files
+cited below are installed on the machine and ignored by git; the `gh` ruling rests on the tracked rule file
+(`.fgos/instructions/outside/agentkit/development-rules.md`). Nothing is hidden and no code changes: not
 `~/.config/gh`, not `{xdgConfigHome}/gh`, not `~/.ssh` (phase step 3 keeps all of them when either is used).
 
 The list `MACHINE_PRIVATE_ROOTS` is compiled into the engine, so whatever it holds also reaches the confined heads and

@@ -164,7 +164,7 @@
         },
         "learning:recorded": {
           "should": "coding/cleanup",
-          "reason": "the delivered worktrees and branches go once the lesson is kept",
+          "reason": "the keeper removes delivered worktrees and branches without waiting for the lesson and this records what stays",
           "mayInstead": [
             "none"
           ]
@@ -217,7 +217,7 @@
         {
           "id": "cleaned",
           "subject": "the plan's worktrees and branches",
-          "evidence": "fgos worktree remove --delivered-to answers",
+          "evidence": "the keeper's record (fgos keeper run output and .fgos/runtime/keeper/cleanup-kept.json)",
           "acceptedBy": "runner"
         }
       ],

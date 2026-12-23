@@ -33,7 +33,9 @@ changes your work, and a failed recording is not your problem.
    `.fgos/observe/records/`; another project may not). Text that must stay private (the owner's words, a transcript
    excerpt, output that may hold a credential) goes with `--private-detail`: the record keeps only
    `fgos.friction.detail_ref` and the text goes to `.fgos/observe/private/<writerId>.jsonl`, a store that ignores
-   itself in git and is read back with `fgos friction show`. If the door refuses, write
+   itself in git. Only the coach reads that text back (`fgos friction show`, refused to every other head); any other
+   head reads records with `fgos friction list`, which prints the reference, not the text; run it from the main checkout
+   (from a linked worktree it finds no record), and read the records in `.data` of its answer. If the door refuses, write
    the same facts into your own working file (the discussion or the plan report) and record it once the door works;
    never lost, never blocking.
 

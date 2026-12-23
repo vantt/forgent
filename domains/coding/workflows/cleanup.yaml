@@ -1,6 +1,7 @@
 # domains/coding/workflows/cleanup.yaml: optional (D20). The keeper removes a done plan's delivered worktrees and
-# merged branches on its own runs, and nobody is asked for it. This workflow only records what was removed and lists
-# what stays (unmerged branches, dirty worktrees) for the closing report, which the plan's lead writes.
+# merged branches on its own runs, and nobody is asked for it. This workflow only records the result and lists
+# what stays (unmerged branches, dirty worktrees) for the closing report, which the plan's lead writes. The result is
+# read from `fgos keeper run` output and `.fgos/runtime/keeper/cleanup-kept.json` of the main checkout.
 
 id: coding/cleanup
 title: Clean up after a done coding plan
@@ -20,7 +21,7 @@ kind: guide
 purpose: Record which of a done coding plan's delivered worktrees and merged branches the keeper removed, and list what stays (unmerged branches, dirty worktrees) for the closing report the plan's lead writes.
 milestones:
   - { id: plan-done, subject: the done plan, evidence: plan status done on main, acceptedBy: runner }
-  - { id: cleaned, subject: the plan's worktrees and branches, evidence: fgos worktree remove --delivered-to answers, acceptedBy: runner }
+  - { id: cleaned, subject: the plan's worktrees and branches, evidence: the keeper's record (fgos keeper run output and .fgos/runtime/keeper/cleanup-kept.json), acceptedBy: runner }
 activities:
   - { id: remove-delivered, operation: none, entry: [plan-done], produces: [cleaned], effects: writes }
 decisions:

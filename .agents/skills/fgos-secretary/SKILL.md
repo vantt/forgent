@@ -161,7 +161,9 @@ The head permission table is the one source and the full verb list: `packages/se
 compiled into `packages/session-host/rust/src/permissions.rs` and read by the run supervisor with the persona of your
 envelope. Your verbs are the rows of the `secretary` persona, which inherits `head` and `supervisor`; read it when this
 skill and the table disagree. An `allow` row runs, an `ask` row files one owner question carrying the exact argv, and a
-`deny` row is refused `argv-not-allowed` (or `verb-not-granted` for a read verb your persona does not hold). The cage
+`deny` row is refused `argv-not-allowed`. A verb declared a read runs without a row of yours, except the table's
+`closedReads` (refused `argv-not-allowed`, detail `read-not-granted:`, nothing asked); a read of `cageReads`, or one no persona has a row for, runs
+in your own sandbox. The cage
 this table also gives you (which paths your sandbox writes, the mailbox, peers) is `head_cage` in
 `packages/session-host/rust/src/permissions.rs`.
 The table below lists only the rows with a live result from a run inside the secretary sandbox (head generation 16),

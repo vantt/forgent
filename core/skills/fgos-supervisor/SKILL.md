@@ -25,7 +25,7 @@ the `supervisor` persona of the head permission table
 (`packages/session-host/contracts/head-permissions.v1.json`, compiled into `packages/session-host/rust/src/permissions.rs`):
 an `allow` row runs, an `ask` row files one owner question carrying the exact argv, a `deny` row is refused
 `argv-not-allowed`. A verb declared a read runs without a row of yours, except the table's `closedReads` (refused
-`read-not-granted`, nothing asked); a read of `cageReads`, or one no persona has a row for, runs in your own sandbox. The
+`argv-not-allowed`, detail `read-not-granted:`, nothing asked); a read of `cageReads`, or one no persona has a row for, runs in your own sandbox. The
 cage the same table gives you is `head_cage` in `packages/session-host/rust/src/permissions.rs`.
 
 You record **coordination facts only**: the phase statuses you park or set back to `ready`, a plan or discussion claim,
