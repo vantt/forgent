@@ -1,0 +1,16 @@
+{
+  "request": "The herdr driver descriptor test passes when the process that runs it has a soft open-files limit of 1024 and a higher hard limit (row p-4p463ojp5j).",
+  "slices": [
+    {
+      "id": "descriptor-test-raises-its-soft-limit",
+      "objective": "Phase 1 of plans/261223-0841-fast-p-4p463ojp5j (row p-4p463ojp5j, criterion 1). In packages/terminal-control/rust/tests/herdr_driver_fake.rs the test commands_do_not_inherit_the_callers_descriptors duplicates a pipe end to a descriptor at or above 2048 and panics when the soft RLIMIT_NOFILE is lower. Cause: a head's run supervisor starts with a soft open-files limit of 1024 and a hard limit of 524288, and a release run started from it hands 1024 to its tests. Change only that test (a small helper next to it is fine): before the F_DUPFD calls read RLIMIT_NOFILE with getrlimit; when the soft limit is below what the test needs, raise the soft limit up to the hard limit with setrlimit, never lowering anything and never touching the hard limit; assert each libc call succeeds with the OS error in the message. Descriptor 2048 needs a limit of at least 2049. Only when the hard limit itself is below 2049, print one line to stderr naming the reason and the hard limit and return; no other condition may skip. Keep every existing assertion, including the one that no descriptor leaks and the one on the descriptor numbers. The limit is process wide and other tests of this binary run in parallel: raising the soft limit is harmless to them, so do not restore it, and say why in one short comment that states the invariant. No env switch, no new dependency, no production code change, no plan or row ids in code or comments. Check it under three limits, each in a subshell: (ulimit -Sn 1024; cargo test -p fgos-terminal-control --test all commands_do_not_inherit_the_callers_descriptors -- --nocapture) passes and really runs the assertions; the same with ulimit -n 1024 (soft and hard) prints the named skip; the default limit passes. Confirm that before the change the first one fails. Then run cargo fmt and cargo clippy -p fgos-terminal-control --tests; no --workspace command and no release build. The first line of your summary is the commit subject (conventional, test(terminal-control): ...).",
+      "writes": ["packages/terminal-control/rust/tests/herdr_driver_fake.rs"],
+      "verify": "bash -c 'ulimit -Sn 1024 && cargo test -p fgos-terminal-control --test all commands_do_not_inherit_the_callers_descriptors -- --nocapture'",
+      "inputs": [
+        "plans/261223-0841-fast-p-4p463ojp5j/plan.md",
+        "plans/261223-0841-fast-p-4p463ojp5j/phase-01-fast-lane.md",
+        "plans/261223-0841-fast-p-4p463ojp5j/dispositions.md"
+      ]
+    }
+  ]
+}

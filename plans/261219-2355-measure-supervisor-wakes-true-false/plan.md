@@ -68,7 +68,12 @@ After this plan:
    zero"). For `lead-turn-ended` and `session-idle` it means at least one false wake per trigger, the same bar,
    because the child row sets no other.
 
-What the plan found while planning (2026-12-19, on fg-server):
+State on 2026-12-23: phase 1 is on main and in the release active on fg-server (digest `sha256:eb6435b1...`, activated
+2026-12-21T14:01:57Z). The first watcher tick there is 2026-12-22T03:25:48Z, so the 24-hour window is
+2026-12-22T03:25:48Z to 2026-12-23T03:25:48Z, and it has closed. The supervisor counted 1337 ticks in it on fg-server and
+set phase 2 `ready` (row p-br2dm27rgg). fg-server is therefore the measuring machine.
+
+What the plan found while planning (2026-12-19, on fg-server; the first point is superseded by the state above):
 
 - This machine recorded 18 `fgos.supervisor.wake` records in 7 days, all with trigger `manual`, and no
   `fgos.watcher.tick` records. Observe records are local to the machine that writes them. The wakes to judge live
@@ -165,12 +170,8 @@ What the plan found while planning (2026-12-19, on fg-server):
 supervisor therefore runs phase 2 steps 1-6: the lead asks for it once with
 `fgos supervisor raise --kind coordination-help --ref plan:261219-2355-measure-supervisor-wakes-true-false --reason "run the wake measure"`
 and carries the report into its closing report. `metrics query` matches no row today, so a confined head is
-asked; phase 1 adds the supervisor's read row (q-2uhe2ybncd, answered A). Phase 2 runs after phase 1 has landed, a release carrying it is activated on the measuring machine, and 24 hours have
-passed. This plan does not cut or activate that release; it goes out through the project's normal release. Until
-then phase 2 is `parked` (`lifts: supervisor`). A running plan whose open phases are all parked is not restarted, so
-the lead ends its session after it parks phase 2 and holds no lane while it waits. The supervisor lifts the phase
-(`fgos backlog set plan:261219-2355-measure-supervisor-wakes-true-false#phase-02 --status ready`) once the window has
-closed, and a lead is started for it again. Criteria 5 and 6 are proven by the report on main, so they are not
+asked; phase 1 adds the supervisor's read row (q-2uhe2ybncd, answered A). Phase 2 waited, parked, for a release carrying phase 1 and a full window. Both are met and the supervisor lifted it
+on 2026-12-23, so nothing in phase 2 waits on a release any more. Criteria 5 and 6 are proven by the report on main, so they are not
 `live-proof`, and the source rows close only when the plan is `done` with the measure in hand.
 
 ### Cleanup
@@ -193,17 +194,16 @@ the one measure, as the parent row asks, so they are not split per row.
   Answered A on 2026-12-20: add one read-only `metrics query` row for the supervisor persona (the secretary inherits
   it), and no write row, no other persona, and no change to the request-socket record prefix.
 
-The row p-3b7h4nmbvs also says to keep this plan `draft` and never set it `ready`, because the fg-server supervisor
-would admit it. The plan lands as `draft`. Whoever sets it `ready` should do so on the machine meant to run it.
+- q-el4ix6uduj (open, asked 2026-12-23): May this plan be set `ready` so fg-server runs phase 2? The row p-3b7h4nmbvs
+  says to keep the plan `draft` and never set it `ready`, because the fg-server supervisor would admit it. fg-server is
+  now the measuring machine, but no record lifts that instruction. Until the owner answers A the plan stays `draft`;
+  after A, `fgos backlog set plan:261219-2355-measure-supervisor-wakes-true-false --status ready` is all that is left.
 
 ## Risks and rollback
 
-- **The release on the measuring machine predates phase 1.** Then the kind is refused and no live verdict is
-  written. Phase 2 stays parked until the supervisor sees a release carrying phase 1 activated there.
 - **The window's wakes are on another machine.** Phase 2, step 3 parks the phase, naming the machine that holds
   watcher ticks.
-- **The plan waits a long time** for a release and a 24-hour window. Phase 2 is parked meanwhile and holds no lead
-  or lane. The wait is visible in `fgos supervisor plans` as a parked plan with its lifter.
+- **The measure starts late.** The records are kept 30 days, so the window stays countable until about 2027-01-21.
 - **Many wakes are unjudged** because the supervisor was not the one that handled them, or forgot the step. That is itself the finding. The report counts
   them, and the follow-up row names the missing record, not a guess.
 - **Rollback.** Revert the phase 1 commit, which removes the kind, the doc section, the skill step and the permission

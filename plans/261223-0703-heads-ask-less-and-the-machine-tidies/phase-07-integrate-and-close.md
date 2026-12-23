@@ -12,6 +12,16 @@ Capability: code:implement
    edit a generated file by hand. If the start-context goldens changed, re-record them the way their `NOTES.md` says.
 2. Add the changelog fragment: reads ask nobody, and the keeper does the cleanup.
 3. Read phases 1, 3 and 6 against each other: the verbs, step names and file paths in the skills are the ones in the code.
+   Then close what the code review left, edited at the source before regenerating:
+   - `docs/platform/agent-confinement/spec.md` sections 3.2 and 9.3: loaded text tells confined seats to run `gh` and `ssh`;
+     no actual run was measured. In `reports/research-261223-0904-git-credential-use.md`: the `ak-*` files are installed on
+     the machine and ignored by git; the `gh` ruling rests on the tracked rule file.
+   - `catchup-self-recovery.md` and `friction-capture.md`: `fgos friction list` finds no record from a linked worktree, so
+     it runs from the main checkout, and the records are in `.data`.
+   - `domains/coding/workflows/cleanup.yaml`: name `fgos keeper run` and `cleanup-kept.json` as the place the result is
+     read, and let the `cleaned` evidence be that record. `domains/coding/registry.yaml` line 119: the keeper does not wait
+     for the lesson. Recompile `compiled.json`.
+   - `core/skills/fgos-lead/SKILL.md`, section "Runs that need an override": only a closed read answers `read-not-granted:`.
 4. Run `fgos coding verify --base main`, then the closing gate `fgos release check --worktree <path>`.
 5. Write the closing report: evidence for each criterion, the outcome of phase 5, and criterion 7 as one follow-up for
    `lead:SUPERVISOR`, due one week after the release that carries the plan. Its two measures are the questions whose ref
