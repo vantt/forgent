@@ -156,11 +156,58 @@ pub struct Input {
     pub actor: ActorState,
 }
 
+/// The hold of a start no seat or worker lane is free for.
+pub const RESOURCE_HELD: &str = "resource-held";
+/// The hold of a start the run's budget no longer covers.
+pub const START_CAP: &str = "start-cap";
+/// The host's code of a start the seat pool refused, and the hold recorded after that start.
+pub const POOL_FULL: &str = "lane-pool-full";
+
+/// What a start takes from the machine's seat pool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Seat {
+    /// A head seat, for this lead or planner role.
+    Head(String),
+    Worker,
+}
+
+/// How many starts one keeper run may still make.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Starts {
+    /// The machine has no level: one number every start counts against.
+    Shared(usize),
+    /// The machine has a level: a start counts against the seats of its kind, one that takes no seat is free.
+    Seats { heads: usize, workers: usize },
+}
+
+impl From<usize> for Starts {
+    fn from(starts: usize) -> Self {
+        Self::Shared(starts)
+    }
+}
+
+impl Starts {
+    /// Counts one start; `false` when the budget it falls under is used up.
+    fn take(&mut self, seat: Option<&Seat>) -> bool {
+        let left = match (self, seat) {
+            (Self::Shared(left), _) => left,
+            (Self::Seats { heads, .. }, Some(Seat::Head(_))) => heads,
+            (Self::Seats { workers, .. }, Some(Seat::Worker)) => workers,
+            (Self::Seats { .. }, None) => return true,
+        };
+        let free = *left > 0;
+        *left = left.saturating_sub(1);
+        free
+    }
+}
+
 /// Remaining start budget after admission, and per-step holds from the existing cap/referee doors.
 /// A hold's value is the owning door's reason code (for example `resource-held`).
 #[derive(Debug, Clone)]
 pub struct Caps {
-    pub starts: usize,
+    pub starts: Starts,
+    /// The seat each step's start would take; a step without one takes none.
+    pub takes: BTreeMap<Key, Seat>,
     pub held: BTreeMap<Key, String>,
     /// The queue ids of the open `due` events: a timed wait is released by its event, never by the clock.
     pub due: BTreeSet<String>,
@@ -239,10 +286,51 @@ pub fn wait_holds(record: &Record, due: &BTreeSet<String>) -> bool {
     }
 }
 
+/// The rounds a step has used: its recorded starts, less those the seat pool refused.
+pub fn rounds(past: &[Decision], item: &str, step: &str) -> usize {
+    let mut rounds: usize = 0;
+    let mut open = false;
+    for d in past.iter().filter(|d| d.item == item && d.step == step) {
+        match d.action {
+            Action::Start => {
+                rounds += 1;
+                open = true;
+            }
+            Action::Hold if open && d.reason == POOL_FULL => {
+                rounds -= 1;
+                open = false;
+            }
+            _ => {}
+        }
+    }
+    rounds
+}
+
 /// Decide for all sources together. This never changes or closes a domain record. A wait whose `due` event is
 /// open (`caps.due`) no longer holds its record, so a not-live actor gets `Start` like any actionable record;
 /// caps block starts, not delivery to an already-live actor.
 pub fn decide(records: &[Input], past: &[Decision], caps: &Caps) -> Vec<Decision> {
+    changed(judge(records, past, caps), past)
+}
+
+/// The decisions that need an event or effect. Starts consume rounds; unchanged open holds, alarms and live-player
+/// delivery need none until the step's recorded decision changes.
+pub(crate) fn changed(decisions: Vec<Decision>, past: &[Decision]) -> Vec<Decision> {
+    decisions
+        .into_iter()
+        .filter(|decision| {
+            decision.action == Action::Start
+                || past
+                    .iter()
+                    .rev()
+                    .find(|d| d.item == decision.item && d.step == decision.step)
+                    != Some(decision)
+        })
+        .collect()
+}
+
+/// [`decide`] with the unchanged decisions still in, so every hold in force can be read.
+pub(crate) fn judge(records: &[Input], past: &[Decision], caps: &Caps) -> Vec<Decision> {
     let mut decisions = Vec::new();
     let mut remaining = caps.starts;
     let mut seen = BTreeSet::new();
@@ -260,11 +348,8 @@ pub fn decide(records: &[Input], past: &[Decision], caps: &Caps) -> Vec<Decision
         } else if wait_holds(r, &caps.due) {
             continue;
         } else if let Some(need) = &r.needs {
-            let rounds = past
-                .iter()
-                .filter(|d| d.item == r.item && d.step == r.step && d.action == Action::Start)
-                .count();
-            if need.max_rounds.is_some_and(|cap| rounds >= cap as usize) {
+            let used = rounds(past, &r.item, &r.step);
+            if need.max_rounds.is_some_and(|cap| used >= cap as usize) {
                 (judgement("round-cap"), "round-cap".into())
             } else if input.actor == ActorState::Live {
                 (Action::Wake, "actor-live".into())
@@ -272,10 +357,9 @@ pub fn decide(records: &[Input], past: &[Decision], caps: &Caps) -> Vec<Decision
                 (Action::Hold, "identity-unknown".into())
             } else if let Some(reason) = caps.held.get(&r.key()) {
                 (Action::Hold, reason.clone())
-            } else if remaining == 0 {
-                (Action::Hold, "start-cap".into())
+            } else if !remaining.take(caps.takes.get(&r.key())) {
+                (Action::Hold, START_CAP.into())
             } else {
-                remaining -= 1;
                 (Action::Start, "actionable".into())
             }
         } else if let Some(why) = &r.hold {
@@ -283,24 +367,12 @@ pub fn decide(records: &[Input], past: &[Decision], caps: &Caps) -> Vec<Decision
         } else {
             (judgement("needs-missing"), "needs-missing".into())
         };
-        let decision = Decision {
+        decisions.push(Decision {
             item: r.item.clone(),
             step: r.step.clone(),
             action,
             reason,
-        };
-        // Starts consume rounds; unchanged open holds, alarms and live-player delivery do not
-        // need another event or effect until this step's recorded decision changes.
-        if decision.action != Action::Start
-            && past
-                .iter()
-                .rev()
-                .find(|d| d.item == r.item && d.step == r.step)
-                == Some(&decision)
-        {
-            continue;
-        }
-        decisions.push(decision);
+        });
     }
     decisions
 }

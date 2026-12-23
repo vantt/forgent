@@ -2047,7 +2047,7 @@
     {
       "name": "slots",
       "invoke": "fgos slots",
-      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
+      "description": "Read-only view of the machine's agent seats, served natively by the Rust host. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}, heads: {stranded}, pool: {mode, level, changedAt, measuredAt, thresholds: {low, high}, held: {workers, heads}, byProject: {<project>: {workers, heads}}, waiting: [<project>]}}. `lanes` is the worker pool alone; `ceiling` and `free` are null while workerSlots.ceiling is unset. `pool.mode` is `measured` while the machine's parallel level bounds the seats, else `fixed`; times are epoch seconds; a fact that cannot be read is null, never 0. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: its rows grow with the seats and projects of one machine, never a row set to page through.",
       "parameters": {
         "type": "object",
         "properties": {},

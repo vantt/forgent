@@ -2318,6 +2318,131 @@ fn slots_answers_the_lane_view_of_the_standard_pool_of_four() {
     assert_eq!(lanes["free"], 4, "{view}");
     assert_eq!(lanes["live"], 0, "{view}");
     assert!(lanes["seats"].is_array(), "{view}");
+    let pool = &view["pool"];
+    assert_eq!(pool["mode"], "fixed", "{view}");
+    assert!(pool["level"].is_null(), "{view}");
+    assert_eq!(pool["thresholds"]["low"], 30.0, "{view}");
+    assert_eq!(pool["held"]["heads"], 0, "{view}");
+    assert!(pool["waiting"].as_array().unwrap().is_empty(), "{view}");
+
+    write_level(&scene, 6);
+    let pool = scene.data(&["slots", "--json"])["pool"].clone();
+    assert_eq!(pool["mode"], "measured", "{pool}");
+    assert_eq!(pool["level"], 6, "{pool}");
+    assert!(pool["changedAt"].as_u64().is_some(), "{pool}");
+    assert!(pool["measuredAt"].as_u64().is_some(), "{pool}");
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// Puts the scene's machine in measured mode at `level`, measured now.
+fn write_level(scene: &Scene, level: u64) {
+    let now = epoch_ms() / 1000;
+    fgos_run_supervisor::machine_capacity::write_level(
+        &scene.root.join("state"),
+        &fgos_run_supervisor::machine_capacity::LevelRecord {
+            level,
+            changed_at: now,
+            measured_at: now,
+            unreadable_since: None,
+        },
+    )
+    .unwrap();
+}
+
+// No other test joins the wake door to the machine's seat pool: the order between projects is owned by
+// `packages/run-supervisor/rust/tests/lanes.rs`, the marker rules by the host's `head_marker_tests`.
+#[test]
+fn seat_admission_holds_the_project_behind_in_the_order_and_its_marker_keeps_the_seat_for_it() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: seat_admission_holds_the_project_behind_in_the_order_and_its_marker_keeps_the_seat_for_it: running under the fgOS gate");
+        return;
+    }
+    use fgos_run_supervisor::lanes;
+    let scene = Scene::new("seat-order", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    seed_ready_plan(&scene);
+    let state = scene.root.join("state");
+    let locks = state.join("locks");
+    write_level(&scene, 2);
+    fn request(project: &'static str) -> lanes::SeatRequest<'static> {
+        lanes::SeatRequest {
+            project,
+            kind: lanes::WORKER_KIND,
+            role: None,
+            attempt_id: project,
+            ceiling: 4,
+            replaces: false,
+        }
+    }
+    // One seat is left. This project holds the other one; the other project holds none and waits for a lead.
+    let ours = lanes::take_seat(&locks, &state, &request(PROJECT_ID), 0).unwrap();
+    let their_lead = lanes::waiter_id("p-other", "head:lead-other");
+    lanes::write_waiter(
+        &locks,
+        &their_lead,
+        &lanes::Waiter {
+            project: "p-other".into(),
+            kind: "lead".into(),
+            role: Some("head:lead-other".into()),
+            attempt_id: "theirs".into(),
+            since: 1,
+            fresh_until: epoch_ms() + 600_000,
+            refused_by: lanes::RefusedBy::Level,
+        },
+    )
+    .unwrap();
+    let marker = || {
+        lanes::read_waiters(&locks)
+            .into_iter()
+            .map(|(_, w)| w)
+            .find(|w| w.project == PROJECT_ID && w.kind == "lead")
+    };
+
+    let lead_starts = || {
+        let mut starts = scene.head_starts();
+        starts.retain(|head| head.starts_with("head-lead-"));
+        starts
+    };
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert!(lead_starts().is_empty(), "no lead starts");
+    let first = marker().expect("a marker on disk");
+    assert_eq!(
+        first.role.as_deref(),
+        Some("head:lead-demo-260101-0000-demo")
+    );
+    assert_eq!(first.refused_by, lanes::RefusedBy::Order);
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(marker().expect("the marker survives").since, first.since);
+
+    // The seats change hands: the other project now holds more, so its waiting worker is behind this lead.
+    lanes::remove_waiter(&locks, &their_lead);
+    drop(ours);
+    let _theirs = lanes::take_seat(&locks, &state, &request("p-other"), 0).unwrap();
+    let refused = lanes::ask_seat(&locks, &state, &request("p-other")).unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            lanes::SeatError::Refused {
+                by: Some(lanes::RefusedBy::Order),
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(
+        lead_starts(),
+        ["head-lead-demo-260101-0000-demo-1"],
+        "the lead takes the seat kept for it"
+    );
+    assert!(marker().is_none(), "a seated lead has no marker");
 }
 
 #[test]
