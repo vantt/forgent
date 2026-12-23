@@ -8,13 +8,12 @@ Capability: code:implement
 - What plan `261222-1805` landed: the `Reality check` section, its rule in `domains/coding/rust/src/plan/rules.rs`, and the
   plan path in the planning and validating skills.
 - `plan.yaml`, `deliver.yaml`; `activity_roles_of` and the command builder in `packages/workflow/rust/src/propose/mod.rs`;
-  `packages/execution/rust/src/declared_stamp.rs` and `run_result/evidence.rs`; `evidence_gaps_of` and `pinned_plan` in
+  `packages/execution/rust/src/run_result/evidence.rs`; the key `proof` of phase 13; `evidence_gaps_of` and `pinned_plan` in
   `packages/workflow/rust/src/admission/port.rs`; `settle` in `projection.rs`.
 
 What the code does today, and what follows from it:
 
-- The receipt shape and the pin that makes a verdict stale when `plan.md` changes hang on the operation **name**, through
-  `RESULT_KIND_BY_OPERATION`. An unlisted operation loses both without a word.
+- After phase 13 the receipt shape and the pin that makes a verdict stale when `plan.md` changes hang on the activity's `proof`.
 - A milestone that is not a delivery milestone is reached on `pass` **and on `findings`**, and any claim with status `done`
   becomes one of the two. Only a claim with status `blocked` leaves it unreached.
 - `propose` writes the objective "Judge whether the request is clear" and the capability `advise` for a solo read-only first
@@ -36,8 +35,8 @@ updates the spec paragraph on `propose`.
    again. The claim is `done` when the plan
    holds, and **`blocked`**, naming what no longer holds, when it goes back to `plan`; never `done` with findings. A `lane: fast` plan was reviewed by nobody, so here it
    gets the criteria of `validate-plan` once.
-   In the stamp tables `check-plan` is read-only and `reported`, with a result kind of its own, `plan-check`, and its expected
-   outputs in `builder.rs`. Its evidence shape in `evidence.rs` is two answers, "still needed" and "still true", each with a
+   It declares `effects: none` and a proof kind of its own, `plan-check`, added to the kinds of `evidence.rs`. This is new code because it
+   is a new check. Its evidence shape is two answers, "still needed" and "still true", each with a
    concrete citation; the citation helper is the one the reality gate uses. Not `gate-verdict`: that kind demands all six gate
    scores and a row per risk, which is the full review again. In `admission/port.rs` the pin on `plan.md` covers both kinds.
 3. `deliver.yaml`: the first activity is `check-plan`, role reviewer, pattern solo, from `request-received`, and it produces
@@ -58,7 +57,7 @@ updates the spec paragraph on `propose`.
 
 ## Verify
 
-`cargo test -p fgos-workflow -p fgos-supervision -p fgos-execution`, `cargo test -p fgos-execution-engine --test all assignment`, `cargo test -p fgos-coding --test all plan_check`, then
+`cargo test -p fgos-workflow -p fgos-supervision -p fgos-execution`, `cargo test -p fgos-coding --test all plan_check`, then
 `fgos coding test run --base <branch point>`. Green except rendered copies and `compiled.json`.
 
 ## Rollback

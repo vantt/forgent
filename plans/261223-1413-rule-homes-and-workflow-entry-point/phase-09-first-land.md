@@ -19,7 +19,7 @@ The footprint of phase 9 in `plan.md`.
 2. A unit runs `verify.regenerate.run`, commits what changed and then runs `fgos coding verify --base main` in its own seat. The lead
    does not call that verb: the permission table has no row for it, so its call would go to the owner. If the seat cannot run
    it, the closing report says so, and the closing gate is the proof.
-3. Add the changelog fragment, in what a user sees: one stage name `shape`; no `fgos-lead` or `fgos-coding-exploring`; do not
+3. Add the changelog fragment, in what a user sees: a project's own workflow file must declare `proof` on each activity that names an operation; one stage name `shape`; no `fgos-lead` or `fgos-coding-exploring`; do not
    set the ceiling `shape` before every machine has this release.
 4. The lead runs the pre-land verification, the closing gate and the first land, and raises `coordination-help` for a row
    about the ceiling on machines with an older release.

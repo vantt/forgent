@@ -24,9 +24,7 @@ The footprint of phase 4 in `plan.md`.
 3. `shape.yaml`: stage, step and phase `shape`; skill `fgos-coding-shaping`; operation `shape-discussion`; evidence is the
    discussion `settled` on that answer. `registry.yaml`: rename the `exploring` edges to `shape`. `plan.yaml`: the evidence of
    `decisions-locked` is the settled discussion. Run `npm run build:domains`.
-4. Rename the operation in the stamp tables: in `packages/execution/rust/src/declared_stamp.rs` (`READ_ONLY_OPS`) and
-   `packages/execution/contracts/assignment/normalizer.json`, `shape-discussion` takes the place of `lock-decisions`. Without
-   it the new operation is stamped as mutating, against `effects: none`.
+4. `shape-discussion` keeps `effects: none` and declares `proof: none` in `shape.yaml` (phase 13). No Rust file is touched.
 5. `fgos-coding-discovering`: where plan `261222-1720` has already changed its text, keep that text. Otherwise only remove
    the instruction to write `CONTEXT.md`; the owner question in its step 5 belongs to that plan.
 6. `fgos-shaping`: the step that creates a discussion opens or names the source row first (`fgos backlog add`, then `source`).
@@ -38,7 +36,7 @@ The footprint of phase 4 in `plan.md`.
 ## Verify
 
 `node --test test/setup/packaged-definitions.test.mjs test/skills/*.test.mjs test/scripts/build-domain-registry.test.mjs`,
-`cargo test -p fgos-agent-start-context -p fgos-workflow -p fgos-execution`, `cargo test -p fgos-execution-engine --test all assignment`, then `fgos coding test run --base <commit before this phase>`. Green except
+`cargo test -p fgos-agent-start-context -p fgos-workflow`, then `fgos coding test run --base <commit before this phase>`. Green except
 rendered copies. `git grep -nE 'fgos-coding-exploring|lock-decisions' -- core domains packages apps` finds only recorded vectors.
 The commit body holds the removal table.
 
