@@ -4825,6 +4825,11 @@ if (flag === '--check') {
 }
 "#;
 
+/// The default cleanup floor (20 GiB) would hold the build on a machine with little free disk.
+fn no_disk_floor() -> String {
+    format!("{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 0\n")
+}
+
 /// Gives the scene's main checkout a stale stub addon script; with `fgos_source` it also looks like the fgOS source.
 fn stub_addon(scene: &Scene, script: &str, fgos_source: bool) {
     let project = scene.project();
@@ -4879,7 +4884,7 @@ fn build_failures(scene: &Scene, letter: &str) -> usize {
 // Why no existing test proves it: the keeper starting a build and not waiting for it is new.
 #[test]
 fn a_keeper_run_starts_one_detached_addon_build_and_a_run_during_it_starts_none() {
-    let scene = Scene::new("addon-one", WATCHER_CONFIG);
+    let scene = Scene::new("addon-one", &no_disk_floor());
     stub_addon(&scene, STUB_ADDON, true);
     let hold = scene.project().join("stub/hold");
     fs::write(&hold, "").unwrap();
@@ -4910,7 +4915,7 @@ fn a_keeper_run_starts_one_detached_addon_build_and_a_run_during_it_starts_none(
 // Why no existing test proves it: which failed sources are built again is this step's own record.
 #[test]
 fn a_failed_addon_build_is_raised_once_and_only_other_sources_are_built_again() {
-    let scene = Scene::new("addon-failed", WATCHER_CONFIG);
+    let scene = Scene::new("addon-failed", &no_disk_floor());
     stub_addon(&scene, STUB_ADDON, true);
     let project = scene.project();
     fs::write(project.join("stub/outcome"), "failed").unwrap();
@@ -4947,7 +4952,7 @@ fn a_failed_addon_build_is_raised_once_and_only_other_sources_are_built_again() 
 // Why no existing test proves it: a build that left no end line is told apart from a failed one only here.
 #[test]
 fn an_interrupted_addon_build_is_tried_once_more_and_then_is_a_failure() {
-    let scene = Scene::new("addon-interrupted", WATCHER_CONFIG);
+    let scene = Scene::new("addon-interrupted", &no_disk_floor());
     stub_addon(&scene, STUB_ADDON, true);
     fs::write(scene.project().join("stub/outcome"), "interrupted").unwrap();
     keep(&scene);
