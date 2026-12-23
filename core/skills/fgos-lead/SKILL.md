@@ -122,10 +122,10 @@ plan included) needs no separate plan branch: that phase's branch is the plan br
    phase branch never refreshes itself: it forks from the already refreshed tip). After a successful land the clean
    worktree is automatically removed (`worktreesRemoved`). Removal also accepts a tip whose tree equals a commit on the
    target that the tip does not contain, so a squash land's clean worktree is removed; content that never reached the
-   target is refused as `worktree-delivery-unproven`. Hand any worktree the land kept (`worktreesKept`) to the
-   supervisor by name (raise an event with `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason
-   "worktree kept: <path> (<refusal code>)"`). Never run a hand-made land script and never edit the mutation census by
-   hand.
+   target is refused as `worktree-delivery-unproven`. Ask nobody about a worktree the land kept
+   (`worktreesKept`): the keeper retries it on its own runs, and the `fgos keeper run` output and
+   `.fgos/runtime/keeper/cleanup-kept.json` of the main checkout name what stays, with the refusal code. Never run a
+   hand-made land script and never edit the mutation census by hand.
    Before the final land, the domain doctrine's pre-land verification ends with the closing gate
    `fgos release check --worktree <path>`; it checks the worktree's committed tip (the ticket's `result.tip`), so commit first: uncommitted edits are not checked. The gate proves no new red against the target at the branch point, not target-wide green; red you did not cause goes to a trunk-red owner, and each `[live-proof]` criterion becomes one named follow-up row; the closing report names its owner persona and its due instant (default: 24 hours after the release that carries the plan is activated), which the secretary writes on the row as `notBefore` and `waitingOn: owner:<persona>`. At close, follow the cleanup,
    debt-recording and done steps of the unit `ready-plan-runs-unattended` (Rule: in AGENTS.md; set in
