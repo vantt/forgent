@@ -356,10 +356,7 @@ pub fn render(shown: &Value) -> String {
         out.push(format!("runner: {}", pairs(&declared["runner"])));
     }
     section(&mut out, "steps", step_lines(workflow));
-    let roles = list(&guide["roles"])
-        .iter()
-        .map(|role| pairs(role))
-        .collect();
+    let roles = list(&guide["roles"]).iter().map(pairs).collect();
     section(&mut out, "roles", roles);
     let milestones = list(&guide["milestones"])
         .iter()
