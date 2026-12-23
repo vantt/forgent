@@ -15,7 +15,7 @@ In the seven days to 2026-12-23 the permission window filed 43 owner questions: 
 
 # Done when
 
-A read verb never files an owner question, private stores stay closed; the keeper runs the listed cleanup through the existing doors; a head refused a cleanup raises it to the supervisor; one week after release the window files under 5 questions.
+A read verb never files an owner question, private stores stay closed; the keeper runs the listed cleanup through the existing doors; no head asks anyone for one of these cleanups; one week after release the window files under 5 questions.
 
 # Notes
 

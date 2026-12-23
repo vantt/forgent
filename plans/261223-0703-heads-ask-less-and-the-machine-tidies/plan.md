@@ -42,7 +42,8 @@ only the host writes git, and the head sandbox stays as it is.
    delivered worktrees, leaving a dirty or undelivered one and saying so; rebuilds the git addon when it is missing or
    stale.
 4. [core] Each cleanup step is harmless when run twice, and one failing step does not stop the others.
-5. [core] A head refused a cleanup raises it to the supervisor and does not ask the owner; the rule and the skills say so.
+5. [core] No head asks anyone for one of these cleanups: not the owner, not the supervisor, not another head. The skills say
+   the machine does it. What the keeper leaves alone (a dirty or undelivered worktree) it records where it can be read.
 6. [debt-ok] `~/.ssh` and `~/.config/gh` are hidden from heads if no head uses them; if one does, the use is recorded and
    nothing is hidden.
 7. [core][live-proof: lead:SUPERVISOR] One week after release the permission window has filed under 5 questions (43 before)
