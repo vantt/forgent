@@ -338,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-120 rows, in the order the doctor runs them.
+121 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -458,6 +458,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-common-dir-identity` |
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
 | `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |
+| `workflow-compiled` | every core/domain directory with workflow sources has the compiled.json the engine reads (missing fails, and the fix compiles it); a file behind its source warns and names fgos workflow compile, never repaired | `fgos doctor --fix --only workflow-compiled` |
 | `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |
 | `semantic-search-model` | semantic-search: the embedding model every search space reads (fgos doc locate, the rules check, the backlog near-duplicate check) is complete under the machine model folder, every file at its pinned size and sha256; missing or corrupt files warn (a space still answers from text alone) and fgos doctor --fix fetches them from semanticSearch.modelSource | `fgos doctor --fix --only semantic-search-model-fetch` |
 | `semantic-search-index` | semantic-search: the state of the search index of every declared search space in this project; a pointer to fgos search-space status that warns with the number of spaces whose index exists and is not ready, and never fails | none registered |

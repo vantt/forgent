@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
+import { compileWorkflows } from '../helpers/compile-workflows.mjs';
 import { writeTrivialWorkflow } from '../helpers/trivial-workflow.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 
@@ -20,6 +21,7 @@ test('workflow start repeats context-ref into one persisted field and refuses ma
   fs.writeFileSync(path.join(tmp, 'core', 'workflows', 'context.json'), JSON.stringify({
     id: 'context', steps: [{ id: 'entry', gate: { kind: 'human', question: 'Start?' } }],
   }));
+  compileWorkflows(tmp);
   const invoke = (refs) => spawnFgos(['workflow', 'start', 'context', '--foreground', '--dir', tmp, ...refs], { cwd: tmp, encoding: 'utf8' });
   const result = invoke(['--context-ref', 'owner.txt', '--context-ref', 'unit-run:unit-1/producer']);
   assert.equal(result.status, 0, result.stderr);

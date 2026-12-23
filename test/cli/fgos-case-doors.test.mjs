@@ -14,6 +14,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { readProjectConfig, writeProjectConfig } from '../helpers/config-fixture.mjs';
 import { appendAll, conductorDefinition, emptyTreeDigest, eventsOf, openCase, settle, verifyReceipt } from '../helpers/workflow-case-fixture.mjs';
 import { fgosProcess, spawnFgos } from '../helpers/cli-entry.mjs';
+import { compileWorkflows } from '../helpers/compile-workflows.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -52,6 +53,7 @@ test('fgos run --writes into a worktree a case binds, naming no case, is refused
   // A conductor case binds the worktree it opens in.
   fs.mkdirSync(path.join(tmp, 'core', 'workflows'), { recursive: true });
   fs.writeFileSync(path.join(tmp, 'core', 'workflows', 'case-fixture.json'), JSON.stringify(conductorDefinition()));
+  compileWorkflows(tmp);
   const opened = fgos(tmp, 'workflow', 'start', 'case-fixture', '--worktree', wt, '--foreground');
   assert.equal(opened.status, 0, opened.stderr);
   const owner = JSON.parse(opened.stdout).data.workflowRunId;
@@ -67,6 +69,7 @@ test('fgos workflow start --case: a Playbook parent is refused by name, a missin
   const define = (id) => fs.writeFileSync(path.join(tmp, 'core', 'workflows', `${id}.json`), JSON.stringify({ id, steps: [{ id: 'entry', gate: { kind: 'human', question: 'Start?' } }] }));
   define('parked-one');
   define('child-one');
+  compileWorkflows(tmp);
   const parked = fgos(tmp, 'workflow', 'start', 'parked-one', '--foreground');
   assert.equal(parked.status, 0, parked.stderr);
   const parentId = JSON.parse(parked.stdout).data.workflowRunId;

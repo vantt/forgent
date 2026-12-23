@@ -1,0 +1,1 @@
+- Fixed: on macOS and Windows, the doctor row for the Git repository identity now says `info: not a Git repository` outside a repository, not that the identity is judged on Linux only.

@@ -1394,6 +1394,7 @@ pub(crate) mod patterns {
         fn an_activity_default_beyond_its_loop_bounds_warns_naming_the_workflow() {
             let world = World::new();
             world.payload.write("core/workflows/guide.yaml", "id: guide\nsteps:\n  - id: s\n    units:\n      - id: u\n        template: { capability: fixture:draft, objective: o }\nactivities:\n  - id: act\n    effects: none\n    unit:\n      pattern: reviewed\n      params:\n        maxRounds: 9\n");
+            fgos_workflow::definition::compile::compile_fixture(&world.payload.0).unwrap();
             world.project(json!({ "runner": { "loops": { "reviewed": { "bounds": { "maxRounds": { "max": 4 } } } }, "patterns": { "seatBinding": { "schema": 2 } } } }));
             let (passed, message) = world.judge();
             assert!(passed);

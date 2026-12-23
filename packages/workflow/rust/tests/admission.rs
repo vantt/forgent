@@ -736,3 +736,91 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
     validate("u4", "ur-4");
     admit_reservation(&port, "wf-p", "follow", "u5", worktree.path());
 }
+
+/// A ready plan's short check is the milestone the writing activity waits for: a `blocked` claim leaves it unreached,
+/// a claim without both cited answers is no receipt, a cited `done` reaches it, and an edit of plan.md makes it
+/// stale.
+#[test]
+fn a_plan_check_reaches_its_milestone_only_on_two_cited_answers_and_an_edit_of_the_plan_makes_it_stale(
+) {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    let built = validate_workflow(
+        &json!({
+            "id": "t/short",
+            "steps": [{ "id": "s", "operations": [
+                { "id": "check", "taskSpec": "check-plan", "role": "reviewer" },
+                { "id": "build", "taskSpec": "build", "role": "implementer" },
+            ] }],
+            "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
+            "activities": [
+                { "id": "check", "operation": "s/check", "proof": "plan-check", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none" },
+                { "id": "build", "operation": "s/build", "proof": "none", "entry": ["plan-validated"], "produces": [], "effects": "writes" },
+            ],
+        }),
+        Source::Registered,
+    )
+    .unwrap();
+    write_case_with(root, "wf-s", "guide", built["guide"].clone());
+    let port = CasePort::new(root, Machine::default());
+    let plan = worktree.path().join("plans/261217-0000-p/plan.md");
+    std::fs::create_dir_all(plan.parent().unwrap()).unwrap();
+    std::fs::write(&plan, "# p\n").unwrap();
+    let check = |unit: &str, unit_run_id: &str, claim: Value, outcome: &str| {
+        write_unit_plan(root, unit_run_id, "261217-0000-p", worktree.path());
+        let reservation = admit_reservation(&port, "wf-s", "check", unit, worktree.path());
+        let mut settle = verdict_settle("wf-s", unit_run_id, json!({ "agentClaim": claim }));
+        if outcome == "blocked" {
+            settle["outcome"] = json!("blocked");
+            settle["results"][0]["outcome"] = json!("blocked");
+            settle["evaluations"] = json!([]);
+        }
+        port.settle(&reservation, &settle).unwrap();
+        last_settle(root, "wf-s")
+    };
+    let build = |unit: &str| {
+        port.admit(&proposal(
+            "wf-s",
+            "build",
+            unit,
+            &["a.txt"],
+            worktree.path(),
+        ))
+        .unwrap()
+    };
+
+    let settled = check(
+        "u1",
+        "ur-1",
+        json!({ "summary": "the file it names is gone" }),
+        "blocked",
+    );
+    assert_eq!(settled["achieved"], json!([]), "{settled}");
+    assert_eq!(refused_code(build("b1")), "entry-milestone-unmet");
+
+    let one = json!({ "planCheck": {
+        "stillNeeded": "yes, verify:the-row-is-open", "stillTrue": "yes, looks fine",
+    } });
+    let settled = check("u2", "ur-2", one, "pass");
+    assert_eq!(
+        settled["refused"][0]["reason"], "receipt-evidence-missing",
+        "{settled}"
+    );
+    let gaps = settled["refused"][0]["evidenceGaps"].to_string();
+    assert!(
+        gaps.contains("still true") && !gaps.contains("still needed"),
+        "{gaps}"
+    );
+
+    let both = json!({ "planCheck": {
+        "stillNeeded": "yes, verify:the-row-is-open", "stillTrue": "yes, plans/261217-0000-p/plan.md",
+    } });
+    let settled = check("u3", "ur-3", both, "pass");
+    assert_eq!(
+        settled["achieved"][0]["milestone"], "plan-validated",
+        "{settled}"
+    );
+    std::fs::write(&plan, "# p, edited\n").unwrap();
+    assert_eq!(refused_code(build("b2")), "entry-milestone-stale");
+}

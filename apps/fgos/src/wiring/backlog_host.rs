@@ -423,7 +423,7 @@ pub(super) fn owner_questions(main: &Path) -> Result<Fold, String> {
 
 /// The owner chose `Approve` on `question`, in person: not through an agent's or a shaper's record of the owner's
 /// word, and not by free text or a default.
-fn approves(question: &Question) -> bool {
+pub(super) fn approves(question: &Question) -> bool {
     let Some(answer) = &question.answer else {
         return false;
     };

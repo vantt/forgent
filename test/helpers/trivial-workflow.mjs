@@ -3,6 +3,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { compileWorkflows } from './compile-workflows.mjs';
 
 export const TRIVIAL_WORKFLOW_ID = 'trivial-cli';
 
@@ -14,5 +15,6 @@ export function writeTrivialWorkflow(repoRoot) {
     path.join(dir, `${TRIVIAL_WORKFLOW_ID}.yaml`),
     `id: ${TRIVIAL_WORKFLOW_ID}\nsteps:\n  - id: only-step\n    title: Only step\n`,
   );
+  compileWorkflows(repoRoot);
   return TRIVIAL_WORKFLOW_ID;
 }

@@ -30,8 +30,10 @@ workflow belongs here; one that does not belongs in that workflow's file, its ta
 1. **Route table.** `workflowFor` in `domains/<domain>/registry.yaml`, keyed by work type, then by
    `<artifact>:<status>`: the latest artifact the item reached. The work type's own row wins over the `*` row. A row
    gives `should` (the default), `mayInstead` and a `reason`; `none` means no next workflow.
-2. **Workflow file**, `<domain>/<name>` naming `domains/<domain>/workflows/` (or `core/workflows/`). A definition of
-   the project wins over one the installed release ships.
+2. **Workflow**, `<domain>/<name>`: `fgos workflow show <id>` prints the one in force, its route rows included. A
+   definition of the project wins over one the installed release ships. Follow what it prints; only whoever changes a
+   workflow opens its YAML, and compiles it. A confined unit seat can run `show` and `compile --loosened-by` itself, so
+   a unit's brief names the workflow id and need not carry its text.
 3. **What it names.** Each operation names a task-spec (`domains/<domain>/task-specs/` or `core/task-specs/`: what goes
    in, what comes out, the gates), skills (how to do it well) and a role; `runner` says who runs the workflow: a head
    persona (`kind: role`) or units on the case engine (`kind: case`). Read the task-spec and the skill before the

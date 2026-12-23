@@ -206,6 +206,7 @@ impl Project {
         let dir = self.root.join("core/workflows");
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(format!("{id}.json")), definition.to_string()).unwrap();
+        compile(&self.root);
     }
 
     /// The host in the project, as the program of `command` (the host itself unless a wrapper is given).
@@ -545,6 +546,70 @@ fn git_in(dir: &Path, args: &[&str]) -> String {
 
 // From units-runner.test.mjs "invalid --timeout or --account" and "effort level outside the canonical ones", through
 // the CLI door: each value is refused by name and no run is recorded.
+#[test]
+fn compile_puts_an_edit_in_force_and_refuses_a_loosening_that_names_no_approved_question() {
+    let p = Project::new("wf_compile");
+    let file = |text: &str| {
+        let dir = p.root.join("core/workflows");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("kept.yaml"), text).unwrap();
+    };
+    file("id: kept\nmilestones:\n  - id: done\nsteps:\n  - id: s\nmust:\n  - { id: row, guard: milestone-reached, subject: done, reason: r }\n");
+    let root = p.root.to_str().unwrap();
+    let compile = |more: &[&str]| {
+        let mut args = vec!["workflow", "compile", "--dir", root];
+        args.extend(more);
+        p.fgos(&args)
+    };
+    assert!(compile(&[]).stdout.contains("wrote core/compiled.json"));
+    file("id: kept\nmilestones:\n  - id: done\nsteps:\n  - id: s\n");
+    let said = compile(&["--check"]).refused(4).to_owned();
+    assert!(
+        said.contains("core/compiled.json is behind its source"),
+        "{said}"
+    );
+    let said = compile(&[]).refused(4).to_owned();
+    assert!(said.contains("must row \"row\" is removed"), "{said}");
+    let said = compile(&["--loosened-by", "q-none"]).refused(4).to_owned();
+    assert!(said.contains("q-none"), "{said}");
+}
+
+#[test]
+fn show_answers_the_one_workflow_in_force_warns_on_an_uncompiled_edit_and_names_the_known_ids() {
+    let p = Project::new("wf_show");
+    p.workflow(
+        "kept",
+        serde_json::json!({ "id": "kept", "title": "In force", "steps": [{ "id": "s" }] }),
+    );
+    let said = p.fgos(&["workflow", "show", "kept"]).stdout;
+    assert!(
+        said.starts_with("kept — In force\nproject definition: "),
+        "{said}"
+    );
+    assert!(!said.contains("WARNING"), "{said}");
+    fs::write(
+        p.root.join("core/workflows/kept.json"),
+        r#"{ "id": "kept", "title": "Edited", "steps": [{ "id": "s" }] }"#,
+    )
+    .unwrap();
+    let said = p.fgos(&["workflow", "show", "kept"]).stdout;
+    assert!(said.starts_with("kept — In force\n"), "{said}");
+    assert!(
+        said.contains("WARNING: core/workflows/kept.json was edited and not compiled"),
+        "{said}"
+    );
+    let said = p.fgos(&["workflow", "show", "nope"]).refused(4).to_owned();
+    assert!(
+        said.contains("Known workflows: [") && said.contains("kept"),
+        "{said}"
+    );
+}
+
+/// Puts the workflow files a test wrote under `root` in force.
+fn compile(root: &Path) {
+    fgos_workflow::definition::compile::compile_fixture(root).expect("the fixture compiles");
+}
+
 #[test]
 fn start_refuses_a_bad_timeout_effort_or_account_before_any_run_exists() {
     let p = Project::new("wf_bad_options");
@@ -2209,6 +2274,7 @@ fn propose_asks_the_covering_packs_plan_check_and_carries_its_broken_rules_or_it
         "slices.json",
         r#"{ "slices": [{ "id": "read", "objective": "Read the demo plan.", "writes": [] }] }"#,
     );
+    compile(&project);
     let propose = || {
         let out = scene.host(&[
             "workflow",
@@ -2346,6 +2412,7 @@ fn propose_with_no_guide_takes_it_from_the_route_table_of_the_plans_source_row()
         "slices.json",
         r#"{ "slices": [{ "id": "read", "objective": "Read the demo.", "writes": [] }] }"#,
     );
+    compile(&p.root);
     let propose = |plan: &[&str]| {
         let mut args = vec!["workflow", "propose", "--slices", "slices.json", "--json"];
         args.extend(plan);

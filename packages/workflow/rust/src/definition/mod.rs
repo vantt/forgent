@@ -1,8 +1,8 @@
 //! The Workflow definition kernel: the contract a definition file follows and the one validator that turns a raw
 //! definition into the normalized form every reader uses (`validate`), the guide model read out of it (`guide`), the
 //! step helpers (`steps`), the checks that need Execution's seat vocabulary (`checked`), the `--seats` panel
-//! specialisation (`seats`), the one-off definition a units file stands for (`units`) and the catalog of the
-//! definitions a project and the running payload ship (`catalog`).
+//! specialisation (`seats`), the one-off definition a units file stands for (`units`), the compiled form the
+//! engine reads (`compile`), the one definition a follower reads (`show`) and the catalog of the definitions a project and the running payload ship (`catalog`).
 //!
 //! A normalized definition is JSON in the key order Node writes, because `guideSha256` and the seat expansion's base
 //! digest hash that text; every refusal is the sentence Node's kernel wrote, so a caller sees one answer whichever
@@ -10,8 +10,10 @@
 
 pub mod catalog;
 pub mod checked;
+pub mod compile;
 pub mod guide;
 pub mod seats;
+pub mod show;
 pub mod steps;
 pub mod units;
 pub mod validate;

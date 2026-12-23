@@ -662,7 +662,7 @@
         }
       ],
       "kind": "guide",
-      "purpose": "Judge in one machine pass whether a coding request is clear enough to plan, and say why.",
+      "purpose": "Judge in one machine pass whether a coding request is clear enough to plan, and say why: the discussion is settled when the decisions are clear, open when the owner is needed.",
       "milestones": [
         {
           "id": "request-received",
@@ -770,7 +770,7 @@
         }
       ],
       "kind": "guide",
-      "purpose": "Reproduce one bug and prove the cause its fix must remove, without changing the code.",
+      "purpose": "Reproduce one bug and prove the cause its fix must remove, without changing the code: the discussion is settled when one fix is evident, open when the fixes trade off and the owner is needed.",
       "milestones": [
         {
           "id": "request-received",
@@ -1290,6 +1290,40 @@
       "closure": [
         "decisions-locked"
       ]
+    }
+  },
+  "sources": {
+    "cleanup": {
+      "path": "domains/coding/workflows/cleanup.yaml",
+      "sha256": "2dc429ff02fa5854c2fe7e12a2d89b042d14d754366072ba9bfc0c0761e679a4"
+    },
+    "deliver": {
+      "path": "domains/coding/workflows/deliver.yaml",
+      "sha256": "845d970d908adb129cf5966013b7f07a876ada64e7e12fb6cd59199d70fa4550"
+    },
+    "discover": {
+      "path": "domains/coding/workflows/discover.yaml",
+      "sha256": "18e23e7e7d28ea3b059e24c6f0f76f82445ba1711e0c535fab54d89df88ad99b"
+    },
+    "investigate": {
+      "path": "domains/coding/workflows/investigate.yaml",
+      "sha256": "d8eb40429450c52e33146c54d95886fbc58d85cfd966d93e481e299e7daf9cd4"
+    },
+    "plan": {
+      "path": "domains/coding/workflows/plan.yaml",
+      "sha256": "83cc3c67fef08824307c0242688faa9ed2a9d8ebd6c5d45ed83ecd4cb97c077f"
+    },
+    "retro": {
+      "path": "domains/coding/workflows/retro.yaml",
+      "sha256": "2a69c42f79c7c807cfca58fea91ff7fd214b40829e7ec291b27c9fd40812f9d0"
+    },
+    "review": {
+      "path": "domains/coding/workflows/review.yaml",
+      "sha256": "b737b30f8d2b5169748b11cee0b1063502cf76d951729f8120071be27d4db919"
+    },
+    "shape": {
+      "path": "domains/coding/workflows/shape.yaml",
+      "sha256": "e79f4d5945a288e7ab9d82fc92d2eb1cd2735d60c5f2269dec66967f89fe1cd5"
     }
   }
 }

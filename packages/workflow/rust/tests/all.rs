@@ -7,6 +7,9 @@
 #[path = "admission.rs"]
 mod admission;
 
+#[path = "compile.rs"]
+mod compile;
+
 #[path = "definition.rs"]
 mod definition;
 
@@ -24,3 +27,6 @@ mod propose;
 
 #[path = "proposer.rs"]
 mod proposer;
+
+#[path = "show.rs"]
+mod show;

@@ -1,6 +1,5 @@
 # Every tracked .mjs file under src/ and scripts/ on 2026-12-01, one repo-relative path per line.
 # This list only shrinks: new code is Rust, and a path is added only with a `# reason: ...` comment on its line.
-scripts/build-domain-registry.mjs
 scripts/build-rust-distribution.mjs
 scripts/build-skill-wrappers.mjs
 scripts/check-backlog-reconciliation.mjs

@@ -1,0 +1,328 @@
+{
+  "contract": {
+    "id": "domain-compiled",
+    "version": 1
+  },
+  "registry": {
+    "workflowFor": {
+      "*": {
+        "item:init": {
+          "should": "sample/discover",
+          "reason": "a raw item is looked at first"
+        },
+        "discussion:open": {
+          "should": "sample/shape",
+          "reason": "an open discussion is shaped"
+        },
+        "discussion:settled": {
+          "should": "sample/plan",
+          "reason": "a settled discussion is planned"
+        },
+        "plan:ready": {
+          "should": "sample/deliver",
+          "reason": "a ready plan is delivered"
+        },
+        "plan:done": {
+          "should": "sample/retro",
+          "mayInstead": [
+            "sample/cleanup",
+            "none"
+          ],
+          "reason": "a delivered plan is looked back on"
+        }
+      },
+      "bug": {
+        "item:init": {
+          "should": "sample/shape",
+          "reason": "a bug is talked through first"
+        }
+      }
+    }
+  },
+  "workflows": {
+    "cleanup": {
+      "id": "sample/cleanup",
+      "input": {
+        "artifact": "plan",
+        "status": "done",
+        "stage": "cleanup"
+      },
+      "output": [
+        {
+          "artifact": "plan",
+          "status": "cleaned"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "sample:cleanup"
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "deliver": {
+      "id": "sample/deliver",
+      "input": {
+        "artifact": "plan",
+        "status": "ready",
+        "stage": "execute"
+      },
+      "output": [
+        {
+          "artifact": "plan",
+          "status": "done"
+        },
+        {
+          "items": "discoveredFrom"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "lead"
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ],
+      "kind": "guide",
+      "purpose": "Take a checked plan to an integrated change.",
+      "milestones": [
+        {
+          "id": "request-received",
+          "subject": "the request",
+          "evidence": "intake record",
+          "acceptedBy": "runner"
+        },
+        {
+          "id": "frame-agreed",
+          "subject": "the plan",
+          "evidence": "check verdict",
+          "acceptedBy": "reviewer"
+        },
+        {
+          "id": "child-verified",
+          "subject": "the tested paths",
+          "evidence": "verify receipt",
+          "acceptedBy": "harness"
+        },
+        {
+          "id": "integrated",
+          "subject": "the integrated tree",
+          "evidence": "verify receipt",
+          "acceptedBy": "harness"
+        }
+      ],
+      "activities": [
+        {
+          "id": "check-frame",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [
+            "frame-agreed"
+          ],
+          "effects": "none",
+          "unit": {
+            "pattern": "reviewed"
+          }
+        },
+        {
+          "id": "build-child",
+          "entry": [
+            "frame-agreed"
+          ],
+          "produces": [
+            "child-verified"
+          ],
+          "effects": "writes",
+          "unit": {
+            "pattern": "reviewed"
+          }
+        },
+        {
+          "id": "read-child",
+          "entry": [
+            "frame-agreed"
+          ],
+          "produces": [],
+          "effects": "none"
+        },
+        {
+          "id": "join-children",
+          "operation": "none",
+          "entry": [
+            "child-verified"
+          ],
+          "produces": [
+            "integrated"
+          ],
+          "effects": "writes",
+          "unit": {
+            "kind": "integrate"
+          }
+        }
+      ],
+      "decisions": [
+        {
+          "at": "frame-agreed",
+          "should": "build-child for each child",
+          "reason": "the children run under the agreed frame",
+          "mayInstead": [
+            "read-child"
+          ]
+        }
+      ],
+      "must": [
+        {
+          "id": "child-receipt",
+          "guard": "verify-receipt",
+          "subject": "child-verified",
+          "reason": "a claim of passing tests is not a receipt"
+        }
+      ],
+      "frameDefaults": {
+        "dispatches": "set-at-approval",
+        "mutatingDispatches": "set-at-approval",
+        "seatLaunchesPerDispatch": "set-at-approval",
+        "fallbackPerSeat": 2,
+        "deviationsBeforeAsk": 2,
+        "rigorFloor": "set-at-approval"
+      },
+      "closure": [
+        "integrated"
+      ]
+    },
+    "discover": {
+      "id": "sample/discover",
+      "input": {
+        "artifact": "item",
+        "status": "init",
+        "stage": "discover"
+      },
+      "output": [
+        {
+          "artifact": "discussion",
+          "status": "settled"
+        },
+        {
+          "artifact": "discussion",
+          "status": "open"
+        },
+        {
+          "items": "discoveredFrom"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "sample:discover",
+        "maxRounds": 3
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "plan": {
+      "id": "sample/plan",
+      "input": {
+        "artifact": "discussion",
+        "status": "settled",
+        "stage": "plan"
+      },
+      "output": [
+        {
+          "artifact": "plan",
+          "status": "ready"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "planner",
+        "maxRounds": 1
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "retro": {
+      "id": "sample/retro",
+      "input": {
+        "artifact": "plan",
+        "status": "done",
+        "stage": "retrospective"
+      },
+      "output": [
+        {
+          "artifact": "learning",
+          "status": "recorded"
+        }
+      ],
+      "runner": {
+        "kind": "case",
+        "ref": "sample:retro"
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    },
+    "shape": {
+      "id": "sample/shape",
+      "input": {
+        "artifact": "discussion",
+        "status": "open",
+        "stage": "shape"
+      },
+      "output": [
+        {
+          "artifact": "discussion",
+          "status": "settled"
+        }
+      ],
+      "runner": {
+        "kind": "role",
+        "ref": "shaper",
+        "maxRounds": 1
+      },
+      "steps": [
+        {
+          "id": "work"
+        }
+      ]
+    }
+  },
+  "sources": {
+    "cleanup": {
+      "path": "domains/sample/workflows/cleanup.yaml",
+      "sha256": "8b09de6b9826e344bc04381d7422887cc670bec462d3d81f5b089cdfbf5096e7"
+    },
+    "deliver": {
+      "path": "domains/sample/workflows/deliver.yaml",
+      "sha256": "8caf9097f1043c90cf3fff7a54877a0ceb8d40da0c275c426d65209c76bd8a6c"
+    },
+    "discover": {
+      "path": "domains/sample/workflows/discover.yaml",
+      "sha256": "e37deee10e8fc2acc24df25cfb480d19ca6d896389d18b6433b633f04d834225"
+    },
+    "plan": {
+      "path": "domains/sample/workflows/plan.yaml",
+      "sha256": "939679872a08f24c1a5677dd43926ce16a0904732df56a1e6c894199a069ca0d"
+    },
+    "retro": {
+      "path": "domains/sample/workflows/retro.yaml",
+      "sha256": "e6e5b637b0ad8adc0f5ebfedceb4a355489d13d7d9100a516935a66b1ae5a2c5"
+    },
+    "shape": {
+      "path": "domains/sample/workflows/shape.yaml",
+      "sha256": "575a8a09a2102ccb8a77186af5fa8b3af4483123a9b92cef781efa867de3defc"
+    }
+  }
+}

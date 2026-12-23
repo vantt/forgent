@@ -644,6 +644,12 @@
       "scope": "project"
     },
     {
+      "id": "workflow-compiled",
+      "description": "every core/domain directory with workflow sources has the compiled.json the engine reads (missing fails, and the fix compiles it); a file behind its source warns and names fgos workflow compile, never repaired",
+      "owner": "rust:workflow",
+      "scope": "project"
+    },
+    {
       "id": "workflow-case-bindings",
       "description": "read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure)",
       "owner": "rust:workflow",
@@ -757,6 +763,10 @@
     },
     {
       "id": "workflow-case-binding-sentinel",
+      "owner": "rust:workflow"
+    },
+    {
+      "id": "workflow-compiled",
       "owner": "rust:workflow"
     },
     {

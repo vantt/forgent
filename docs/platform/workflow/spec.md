@@ -106,7 +106,7 @@ N1 ràng **hai cửa thi hành** (`fgos run`, `fgos workflow start`). Nó **khô
 | Tên trong spec | Nghĩa | Chỗ ở hôm nay (tham khảo, không khoá) |
 |---|---|---|
 | **Workflow** (component) | sở hữu hai thực thể *guide* và *case*, và phép admission | `src/workflow/**` |
-| **Workflow guide** | định nghĩa có phiên bản mà tác giả domain/core sửa | `domains/<d>/workflows/*.yaml` (các hội đồng ở `domains/council/workflows/*.yaml`), `core/workflows/*.yaml` ở cấp dự án; schema `definition.mjs`, `steps.mjs`, `loader.mjs` |
+| **Workflow guide** | định nghĩa có phiên bản mà tác giả domain/core sửa, đọc từ bản biên dịch (RUL-WF-45) | `domains/<d>/workflows/*.yaml` (các hội đồng ở `domains/council/workflows/*.yaml`), `core/workflows/*.yaml` ở cấp dự án; schema `definition.mjs`, `steps.mjs`, `loader.mjs` |
 | **Workflow case** | một lần chạy một guide; là ledger | `.fgos/workflow-runs/<id>/events.jsonl`, `store.mjs`, `ref-digests.mjs` |
 | **Admission** | một *phép* của Workflow (không phải component): activity được đề xuất có hợp lệ ngay lúc này | chưa có |
 | **AdmissionPort** | giao diện do Execution Core khai, Workflow cài, entry tiêm vào | chưa có |
@@ -372,17 +372,21 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 - **RUL-WF-43 (a review or validate verdict carries its evidence shape, or it is no receipt).** At the settle of a
   conductor case, the `proof` of the reservation's activity, in the case's stored guide, names the result kind it owes
-  (`review-verdict`, `gate-verdict` or `none`). Every activity that names an operation declares one, and the load refuses
+  (`review-verdict`, `gate-verdict`, `plan-check` or `none`). Every activity that names an operation declares one, and the load refuses
   a missing or unknown value, an `<step>/<operation>` its `steps` do not hold, and `effects: writes` under a read-only
   role (`declared_stamp::READ_ONLY_ROLES`); no operation name is known to the check. A stored guide with no `proof` (a
   case opened by a build that did not read the key) is still read by the two old names, `review-item` and
-  `validate-plan`. For `review-verdict` and `gate-verdict` the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
+  `validate-plan`. For `review-verdict`, `gate-verdict` and `plan-check` the port reads each seat's `agentClaim` and its report (`handoff_reports::report_ref_of`) and asks
   `run_result::evidence::evidence_gaps`: a review names a candidate diff and a verify result in `evidenceRefs`, and
   carries a finding table its verdict agrees with (below); a validation scores the six reality-gate dimensions (mode fit, repo fit, assumptions, smaller path, proof surface,
   impact-analysis posture) PASS or FAIL, each with a concrete citation (an existing file, a URL, an `evidence:` /
   `diff:` / `verify:` / `test:` ref, a command), and backs every medium+ risk of the plan its Unit serves (risk table or
   `- name: level` list of `plans/<unit.plan.dir>/plan.md`, read in the Unit run's worktree) with a cited feasibility
-  row, from claim keys (`realityGate`, `feasibilityMatrix`) or report lines. When no seat has the shape, every
+  row, from claim keys (`realityGate`, `feasibilityMatrix`) or report lines. A `plan-check`, the short check that a
+  ready plan still holds, answers two things, "still needed" and "still true", each with the same kind of concrete
+  citation, from the claim key `planCheck` (`stillNeeded`, `stillTrue`) or report lines; it asks no gate score and no
+  risk row. A plan that no longer holds is a `blocked` claim, which judges nothing and leaves the milestone unreached.
+  When no seat has the shape, every
   verdict receipt of the settle carries `passed: false` and `evidenceGaps`, and every milestone the activity produces
   is refused `receipt-evidence-missing` with the gaps. The check is shape only: it never resolves a ref against a
   branch and is no proof; claims and reports are untrusted data, matched and never run. The rules are the Node
@@ -401,7 +405,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   reviewer's verdict: the receipt's `passed` still comes from the outcome, and nothing derives a second verdict from
   the table. A `blocked` review judged nothing, so its run has no verdict evaluation and its settle carries no receipt.
 
-- **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` activity (`proof: gate-verdict`)
+- **RUL-WF-44 (a validation is pinned to the plan it judged).** When a `gate-verdict` or `plan-check` activity
   settles and its Unit run's record names a plan (`unit.plan.dir`) whose `plan.md` can be read in the run's tree (the
   Unit run's worktree, else the reservation's, else the main checkout), every non-delivery milestone it produces takes
   that file as its subject: the achieved entry carries `subjectFiles: ["plans/<dir>/plan.md"]`, `subjectRoot` (the
@@ -411,6 +415,8 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   after its validation marks the milestone `stale` (RUL-WF-13) and admission refuses an activity that needs it
   `entry-milestone-stale` until a new validation pins the new bytes. The rule is the Node runner's validate pin
   (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+
+- **RUL-WF-45 (engine đọc bản đã biên dịch).** YAML là nguồn; engine, propose, keeper, doctor và cửa backlog chỉ đọc `compiled.json` (một file cho mỗi domain, và một file cho thư mục core khi core có workflow riêng). `fgos workflow compile [--check] [--dir <root>]` đọc `registry.yaml` và mọi workflow, chạy mọi kiểm tra lúc nạp (guide, `proof`, role, route table, id định nghĩa hai lần) và chỉ ghi khi tất cả qua; một lỗi thì không ghi gì và gọi tên mọi file hỏng. File giữ contract `domain-compiled` 1 và khoá `registry`, `workflows`, thêm `sources` (đường dẫn, sha256, thư mục của workflow đóng gói) và `loosened`. File không có `sources` là chưa biên dịch: workflow của nó bị từ chối theo tên kèm lệnh cần chạy. Workflow mà binary không đọc được vẫn ở trong catalog theo id kèm lý do: start bị từ chối, route table vẫn nạp, item của nó nhận hold `workflow-unreadable:<id>`. **Nới lỏng** (activity mất `proof`, thêm `effects: writes`, bị xoá khi đang nợ proof, role thôi chỉ đọc, hoặc mất một hàng `must`) so với bản đang hiệu lực (file của main checkout, kể cả khi đứng ở worktree liên kết) bị từ chối, trừ khi `--loosened-by <question id>` gọi một câu hỏi owner trả `Approve` có ref là plan hoặc một case của workflow; bản ghi `{activity, change, question}` nằm trong file và mất khi siết lại. Lần biên dịch đầu của một project so với bản phát hành, chỉ báo, không từ chối. Doctor: thiếu bản biên dịch là hàng fail (`--fix` biên dịch), bản chậm hơn nguồn chỉ cảnh báo. **Đọc một workflow:** `fgos workflow show <id> [--json]` (chỉ đọc) trả đúng một definition đang hiệu lực: mục đích, input/output, mỗi activity (role, skills, task-spec, entry, produces, effects, proof), decision kèm lý do, must, closure, và các hàng route dẫn tới và rời khỏi nó; nói definition là của project hay của bản phát hành, cảnh báo khi nguồn đã sửa mà chưa biên dịch, và từ chối id lạ kèm danh sách id đã biết. Người làm theo workflow đọc lệnh này; chỉ người sửa workflow mở YAML.
 
 ## 7. Luồng (Behaviors)
 
@@ -458,7 +464,7 @@ Trước `workflow start`, conductor (ví dụ `fgos-cook`) chạy `fgos workflo
 - **Bảng loại mảnh là dữ liệu có phiên bản**: `domains/coding/slice-kinds.yaml` (đường ghi sang loại, capability, pattern, rigor, cùng ngưỡng của `--request`). Mỗi đường ghi lấy luật khớp có rigor cao nhất, mảnh lấy rigor cao nhất trong các đường của nó. Mảnh chạm hợp đồng, luật khoá, crate Rust, lock file, danh tính hay cửa ghi không bao giờ dưới `high`. Agent chỉ được nâng rigor của một mảnh ghi, kèm lý do, không bao giờ hạ dưới bảng. Mảnh thuộc loại không đảo được (dữ liệu, di trú, trạng thái `.fgos`) có rigor `critical`, **không được dispatch**: owner được hỏi trước từng mảnh, và mảnh phụ thuộc vào nó bị đậu phía sau.
 - **Guide khi không nêu `--guide`.** Là tuyến `should` của dòng `plan:ready` trong bảng tuyến (`workflowFor`) của miền. Miền là fact `domain` của dòng backlog mà `source` của plan nêu (dòng cùng workType thì đọc dòng riêng của workType đó, không thì dòng `*`); không có dòng nào thì là miền duy nhất có dòng `plan:ready`. Không miền nào, nhiều miền, hoặc tuyến `should` không đúng một workflow: từ chối `guide-not-named`, câu từ chối nêu `--guide`. `--request` lấy miền theo cùng luật.
 - **Khung được tính**, không đoán: số lượt ghi, lượt đọc, trần seat launch mỗi dispatch (đọc từ catalog pattern qua đúng bộ giải mà cửa `fgos run` dùng, nên khung đủ để cửa đó admit) và `rigorFloor`. Chừa sẵn lượt sửa cho mảnh `high`, một lượt dự phòng và lượt đọc; hằng số hiệu chỉnh nằm trong `src/workflow/propose-frame.mjs` (retired; last at `e12649b6f1`), không chép ở đây. Khi tìm được một case đã đóng cùng plan và commit gốc đã đạt cả `decisions-locked` và `plan-validated`, đề xuất kèm `--inherit` (RUL-WF-31) và bỏ lượt khoá quyết định và validate.
-- **Miền và vai activity đọc từ case.** `propose` lấy bảng loại mảnh của miền (đoạn đầu của id guide) qua `domainCatalog` trường `sliceKindsPath`, và lấy activity theo vai (`implement`, ...) từ chính guide. Từ chối có tên: `slice-table-missing` (miền không khai bảng), `guide-activity-missing` (guide không khai activity của vai cần), `guide-activity-ambiguous` (guide khai nhiều hơn một activity của vai, nên lệnh không biết gọi cái nào).
+- **Miền và vai activity đọc từ case.** `propose` lấy bảng loại mảnh của miền (đoạn đầu của id guide) qua `domainCatalog` trường `sliceKindsPath`, và lấy activity theo vai (`implement`, ...) từ chính guide. Hai lượt đọc trước các mảnh (một lượt `solo` từ milestone đầu, một lượt `reviewed`) là tuỳ chọn: guide có lượt nào thì lệnh đó được phát, guide không có lượt `reviewed` vẫn hợp lệ; `implement` và `review` là bắt buộc. Capability của lượt đọc theo role của operation (`reviewer` thì `review`, còn lại `advise`), mục tiêu theo task-spec của operation (`judge-ambiguity` và `validate-plan` giữ câu riêng, task-spec khác được gọi tên). Phép nối tiếp case (`--inherit`) đòi đúng các milestone mà những lượt đọc đó sinh ra. Từ chối có tên: `slice-table-missing` (miền không khai bảng), `guide-activity-missing` (guide không khai activity của vai cần), `guide-activity-ambiguous` (guide khai nhiều hơn một activity của vai, nên lệnh không biết gọi cái nào).
 - **Kiểm với thực tế**, từ chối có mã lỗi chứ không sửa ngầm: đường ghi tồn tại hoặc là file mới hợp lệ, hai mảnh không ghi chồng, test chạm code đổi được thêm hiện ra trong `expansions` (từ 2026-12-22: quá 30 test cần thêm cho một mảnh thì mục đó là `{slice, wide: true, count, trees: [{path, count}], terms}`, không có `add`; các test đó được chạy chứ không ghi, không vào phạm vi ghi, kiểm chồng hay lệnh, và câu hỏi khung nêu số lượng — trước đó cả danh sách được lặp lại trong đề xuất, vượt giới hạn đọc của relay), capability có trong catalog, rigor không dưới sàn khung. Đề xuất có từ chối thì `frame` rỗng và không có lệnh nào được đưa ra.
 - **Đầu ra.** Văn bản (câu hỏi quyết định năm phần bằng tiếng Việt, rồi các lệnh) hoặc, với `--json`, `data` gồm `ok`, `frame`, `breakdown`, `slices`, `ownerFirst`, `parked`, `expansions`, `refusals`, `questions`, `commands`. Sau khi owner duyệt, conductor chạy `commands` theo thứ tự: tạo worktree, `workflow start` với `--frame` (RUL-WF-30), mỗi mảnh một `fgos run` gọi tên case, rồi `workflow gate` (RUL-WF-32). Với `--request`, kết quả chỉ là cỡ việc: `single-run` (một `fgos run`, không case), `manifest-needed` (viết bản kê mảnh), hoặc `shape-plan-first` (chưa đường nào được nêu: lập plan trước).
 - **Plan contract check at takeover (2026-12-18).** With `--plan`, `propose` first asks the plan check of the pack that covers the plan (`backlog_host::plan_check`, the same door the land guard and `ready` use; for a coding plan `fgos coding plan check`) through the read port `ProposePorts::plan_contract`. A plan that breaks its contract, or that the check cannot judge, is refused `plan-contract-broken`, naming each rule the check reported; a plan no shipped pack covers is not checked. A passing plan's proposal carries `intent: { outcome, nonGoals }`, the text of its Outcome and Non-goals sections as the pack's check reads them, and the "what is happening" part of the owner's frame question shows it, so the approved frame holds the intended outcome and non-goals (§2.2).
@@ -753,6 +759,11 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 | R1-relay | panelist 2, 3 | relay ghi lồng về host | owner chọn từ chối; relay là F16 |
 
 ## 17. Lịch sử quyết định
+
+### Engine đọc bản biên dịch (owner 2026-12-23, chat)
+
+- **Trạng thái:** Settled.
+- **Quyết định:** nguồn là YAML, bản chạy và bản agent đọc là file biên dịch nằm trong repo cạnh nguồn, nên đưa một sửa đổi vào hiệu lực là compile rồi land, và mọi máy nhận qua git. Loại: bản riêng từng máy dưới `.fgos` (hai máy chạy hai workflow khác nhau). Một thay đổi nới lỏng cần `Approve` của owner. Thay thế phần đọc YAML lúc nạp của quyết định "Một catalog định nghĩa Workflow" bên dưới; thứ tự project trước, payload sau giữ nguyên (RUL-WF-45).
 
 ### Một catalog định nghĩa Workflow (owner 2026-11-09 18:17, quyết định 83 của kế hoạch HARDEN, AU-21 a)
 
