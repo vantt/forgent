@@ -20,6 +20,7 @@ import { runAsOwner } from '../helpers/owner-and-agent-callers.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { macosGap } from '../helpers/macos-gaps.mjs';
 import { windowsGap } from '../cli/helpers/windows-gaps.mjs';
+import { compileWorkflows } from '../helpers/compile-workflows.mjs';
 
 seedFileLocalBwrapRegistry();
 
@@ -54,6 +55,7 @@ function workflow(dir, args) {
 function register(dir, definition) {
   fs.mkdirSync(path.join(dir, 'core', 'workflows'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'core', 'workflows', `${definition.id}.json`), JSON.stringify(definition));
+  compileWorkflows(dir);
   return definition.id;
 }
 

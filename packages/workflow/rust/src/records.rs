@@ -291,6 +291,19 @@ pub fn records_of_item(facts: &ItemFacts, routes: &Value, catalog: &[CatalogEntr
             Next::StoppedAtCeiling
         };
     }
+    // A workflow this binary cannot use has no stage or runner to judge: its item is held by name, never read as
+    // stopped at its ceiling.
+    let unreadable = |route: &&str| {
+        catalog
+            .iter()
+            .any(|e| e.id == **route && e.refusal.is_some())
+    };
+    if open.iter().all(unreadable) {
+        let id = open[0];
+        return Next::Record(json!({
+            "item": facts.item, "step": id, "hold": format!("workflow-unreadable:{id}")
+        }));
+    }
     let should = items(row.get("should"));
     if should.len() != 1 || !items(row.get("mayInstead")).is_empty() || open.len() != 1 {
         return judgement(NEXT_WORKFLOW);

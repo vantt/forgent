@@ -62,7 +62,8 @@ pub const OPERATION_ID: &str = "workflow.read";
 
 /// The sub-commands of `workflow`, all the host's.
 pub const SUBCOMMANDS: &[&str] = &[
-    "answer", "close", "gate", "propose", "prune", "records", "resume", "start", "status",
+    "answer", "close", "compile", "gate", "propose", "prune", "records", "resume", "start",
+    "status",
 ];
 
 pub const DESCRIPTOR: ProviderDescriptor = ProviderDescriptor {
@@ -92,6 +93,7 @@ pub enum WorkflowRead {
         root: PathBuf,
     },
     Propose(Box<ProposeAsk>),
+    Compile(Box<CompileAsk>),
     Answer(Box<AnswerAsk>),
     Close {
         root: PathBuf,
@@ -106,6 +108,16 @@ pub enum WorkflowRead {
     },
     Start(Box<StartAsk>),
     Resume(Box<ResumeAsk>),
+}
+
+/// The flags of one `workflow compile`, and where it was asked from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CompileAsk {
+    pub cwd: PathBuf,
+    pub dir: Option<PathBuf>,
+    pub check: bool,
+    pub loosened_by: Option<String>,
+    pub json: bool,
 }
 
 /// One `workflow answer`: the gate, the answer, and how the case goes on.
@@ -187,6 +199,23 @@ pub fn project_request(
             verify: flag("verify")?,
             worktree: flag("worktree")?,
             branch: flag("branch")?,
+            json: call.switch("json").map_err(validation)?,
+        })));
+    }
+    if call.sub_word() == Some("compile") {
+        let cwd = std::env::current_dir()
+            .map_err(|e| CategorisedRefusal::new("precondition", e.to_string()))?;
+        let dir = match dir {
+            Some(dir) => Some(
+                std::path::absolute(&dir).map_err(|e| validation(format!("--dir {dir}: {e}")))?,
+            ),
+            None => None,
+        };
+        return Ok(WorkflowRead::Compile(Box::new(CompileAsk {
+            cwd,
+            dir,
+            check: call.switch("check").map_err(validation)?,
+            loosened_by: call.value("loosened-by").map_err(validation)?,
             json: call.switch("json").map_err(validation)?,
         })));
     }
@@ -455,6 +484,7 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
         }
         WorkflowRead::Records { root } => records(root)?,
         WorkflowRead::Propose(ask) => return propose(ask),
+        WorkflowRead::Compile(ask) => return compile(ask),
         WorkflowRead::Answer(ask) => answer_case(ask).map_err(refused_by)?,
         WorkflowRead::Close {
             root,
@@ -723,6 +753,116 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let exit = i32::from(data["ok"] != Value::Bool(true));
     let text = (!ask.json).then(|| render_proposal_text(&data));
     Ok(VerbAnswer { data, exit, text })
+}
+
+// ---- compile ----------------------------------------------------------------------------------------------------
+
+/// Whether `question` is the owner's `Approve`, asked about a plan or about a case of `workflow`.
+fn loosening_approval(main_root: &Path, question: &str, workflow: &str) -> Result<(), String> {
+    let fold = super::backlog_host::owner_questions(main_root)
+        .map_err(|why| format!("the question store cannot be read: {why}"))?;
+    approval_of(&fold, main_root, question, workflow)
+}
+
+fn approval_of(
+    fold: &fgos_questions::store::Fold,
+    main_root: &Path,
+    question: &str,
+    workflow: &str,
+) -> Result<(), String> {
+    let asked = fold
+        .questions()
+        .find(|q| q.asked.id == question)
+        .ok_or_else(|| format!("there is no owner question {question}"))?;
+    if asked.state == fgos_questions::store::State::Cancelled
+        || !super::backlog_host::approves(asked)
+    {
+        return Err(format!(
+            "question {question} is not answered \"Approve\" by the owner"
+        ));
+    }
+    let origin = asked.asked.origin.value.as_str();
+    let about_the_workflow = origin.strip_prefix("case:").is_some_and(|rest| {
+        let case = rest.split('#').next().unwrap_or_default();
+        read_case_projection(main_root, case, true)
+            .is_ok_and(|read| read.state["workflow"]["id"] == workflow)
+    });
+    if origin.starts_with("plan:") || about_the_workflow {
+        Ok(())
+    } else {
+        Err(format!(
+            "question {question} is about {origin}, not a plan or a case of {workflow}"
+        ))
+    }
+}
+
+/// `workflow compile`: checks every source of the root and writes the compiled form, or with `--check` judges it.
+fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
+    let repo = fgos_git::GitDriver::topology_at(ask.dir.as_deref().unwrap_or(&ask.cwd))
+        .ok()
+        .flatten();
+    let work_tree = repo
+        .as_ref()
+        .and_then(|r| r.work_tree().map(Path::to_path_buf));
+    let root = match &ask.dir {
+        Some(dir) => dir.clone(),
+        None => work_tree.clone().ok_or_else(|| {
+            validation(format!(
+                "{} is not inside a git working tree; name the root with --dir",
+                ask.cwd.display()
+            ))
+        })?,
+    };
+    // Only a root that is a checkout has a main checkout other than itself.
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    let main_root = match (&repo, &work_tree) {
+        (Some(repo), Some(tree)) if same(tree, &root) => repo.trusted_main_root().to_path_buf(),
+        _ => root.clone(),
+    };
+    let payload = crate::active_payload_root().ok();
+    let done =
+        fgos_workflow::definition::compile::compile(&fgos_workflow::definition::compile::Compile {
+            root: &root,
+            main_root: &main_root,
+            payload: payload.as_deref(),
+            check: ask.check,
+            loosened_by: ask.loosened_by.as_deref(),
+            approve: &|question, workflow| loosening_approval(&main_root, question, workflow),
+            only: None,
+        })
+        .map_err(|problems| {
+            validation(format!(
+                "workflow compile wrote nothing:\n{}",
+                problems.join("\n")
+            ))
+        })?;
+    if !done.stale.is_empty() {
+        return Err(validation(format!(
+            "the compiled form is not in step with its source; run `{}`:\n{}",
+            fgos_workflow::definition::compile::COMPILE_COMMAND,
+            done.stale.join("\n")
+        )));
+    }
+    let data = json!({
+        "ok": true,
+        "written": done.written,
+        "changed": done.changed,
+        "loosened": done.loosened,
+    });
+    let text = (!ask.json).then(|| {
+        let mut lines: Vec<String> = done.changed.clone();
+        lines.extend(done.loosened.iter().map(|l| format!("loosened: {l}")));
+        lines.extend(done.written.iter().map(|w| format!("wrote {w}")));
+        if lines.is_empty() {
+            lines.push("the compiled form is in step".to_string());
+        }
+        lines.join("\n") + "\n"
+    });
+    Ok(VerbAnswer {
+        data,
+        exit: 0,
+        text,
+    })
 }
 
 // ---- the writers: answer, close, prune ------------------------------------------------------------------------
@@ -1382,6 +1522,100 @@ impl OperationProvider for WorkflowProvider {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_owners_approve_about_a_plan_allows_a_loosening() {
+        use fgos_questions::record::{
+            Answered, Asked, Asker, Parts, QuestionOption, Ref, Scope, ANSWERED, ASKED,
+        };
+        use fgos_questions::store::{fold, LoggedEvent};
+        let at = "2026-01-01T00:00:00Z";
+        let option = |label: &str| QuestionOption {
+            label: label.into(),
+            does: "d".into(),
+            gain: "g".into(),
+            harm: "h".into(),
+            cost: "c".into(),
+            recommended: None,
+        };
+        let asked = |id: &str, about: &str| LoggedEvent {
+            event_type: ASKED.into(),
+            payload: serde_json::to_value(Asked {
+                id: id.into(),
+                to: None,
+                asked_at: at.into(),
+                asker: Asker {
+                    session_id: "m/s".into(),
+                    handle: "s".into(),
+                    roles: Vec::new(),
+                    persona: None,
+                    pane: None,
+                    machine: "m".into(),
+                },
+                stage: "approve-end-state".into(),
+                origin: Ref {
+                    value: about.into(),
+                    branch: "main".into(),
+                    commit: "0".repeat(40),
+                },
+                headline: "h".into(),
+                blocks: "b".into(),
+                parts: Parts {
+                    what: "w".into(),
+                    cause: "c".into(),
+                    options: vec![option("Approve"), option("Change")],
+                    recommendation: "Approve".into(),
+                    default: None,
+                    scope: Scope {
+                        allows: "a".into(),
+                        forbids: "f".into(),
+                    },
+                },
+                migrated: false,
+                supersedes: None,
+                deadline: None,
+                boundary: None,
+            })
+            .unwrap(),
+        };
+        let answered = |id: &str, chosen: &str| LoggedEvent {
+            event_type: ANSWERED.into(),
+            payload: serde_json::to_value(Answered {
+                id: id.into(),
+                option: Some(chosen.into()),
+                text: None,
+                by: "owner".into(),
+                via: None,
+                answered_at: at.into(),
+                answerer: None,
+                channel: None,
+                untrusted: false,
+                writer: None,
+                on_word_of: None,
+            })
+            .unwrap(),
+        };
+        let fold = fold(&[
+            asked("q-plan", "plan:261201-0000-demo"),
+            answered("q-plan", "Approve"),
+            asked("q-change", "plan:261201-0000-demo"),
+            answered("q-change", "Change"),
+            asked("q-work", "work:p-abc"),
+            answered("q-work", "Approve"),
+            asked("q-open", "plan:261201-0000-demo"),
+        ]);
+        let judge = |id: &str| approval_of(&fold, Path::new("."), id, "coding/deliver");
+        assert_eq!(judge("q-plan"), Ok(()));
+        for (id, why) in [
+            ("q-change", "is not answered"),
+            ("q-open", "is not answered"),
+            ("q-work", "not a plan or a case of coding/deliver"),
+            ("q-none", "there is no owner question"),
+        ] {
+            let refused = judge(id).unwrap_err();
+            assert!(refused.contains(why), "{id}: {refused}");
+        }
+    }
+
     use super::*;
 
     fn os(args: &[&str]) -> Vec<OsString> {

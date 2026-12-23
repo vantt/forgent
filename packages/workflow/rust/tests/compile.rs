@@ -1,0 +1,327 @@
+//! The compiled form the engine reads: what puts a YAML edit in force, what stays in force when it cannot, and what
+//! a compile refuses without the owner.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use fgos_workflow::definition::compile::{compile, compile_fixture, Compile, Compiled};
+use fgos_workflow::definition::{load_workflow, route_table, workflow_catalog};
+use fgos_workflow::records::{records_of_item, ItemFacts, Next};
+use serde_json::{json, Value};
+
+/// A root with one domain `demo`, removed when dropped.
+struct Root(tempfile::TempDir);
+
+impl Root {
+    fn new() -> Self {
+        Root(tempfile::tempdir().unwrap())
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+
+    fn write(&self, rel: &str, text: &str) -> &Self {
+        let file = self.path().join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+        self
+    }
+
+    fn read(&self, rel: &str) -> String {
+        fs::read_to_string(self.path().join(rel)).unwrap()
+    }
+
+    fn compiled(&self) -> Value {
+        serde_json::from_str(&self.read("domains/demo/compiled.json")).unwrap()
+    }
+}
+
+const ONE: &str = "domains/demo/workflows/one.yaml";
+const TWO: &str = "domains/demo/workflows/two.yaml";
+const FILE: &str = "domains/demo/compiled.json";
+
+/// A guide of `demo` whose one activity is run by `role`, with `tail` lines of the activity and `must` rows.
+fn guide(role: &str, activity: &str, must: &str) -> String {
+    format!(
+        "milestones:\n  - id: done\nsteps:\n  - id: s\n    operations:\n      - id: op\n        role: {role}\n\
+         activities:\n  - id: act\n    produces: [done]\n    operation: s/op\n{activity}must:\n{must}"
+    )
+}
+
+const ROW: &str = "  - { id: row, guard: milestone-reached, subject: done, reason: r }\n";
+
+fn tight() -> String {
+    guide(
+        "reviewer",
+        "    effects: none\n    proof: gate-verdict\n",
+        ROW,
+    )
+}
+
+/// A compile of `root` against its own file, as in a main checkout; `q-yes` is the one approval.
+fn against_itself(root: &Root, loosened_by: Option<&str>, check: bool) -> Result<Compiled, String> {
+    compile(&Compile {
+        root: root.path(),
+        main_root: root.path(),
+        payload: None,
+        check,
+        loosened_by,
+        approve: &|question, _| match question {
+            "q-yes" => Ok(()),
+            other => Err(format!("question {other} is not answered Approve")),
+        },
+        only: None,
+    })
+    .map_err(|problems| problems.join("\n"))
+}
+
+#[test]
+fn an_edited_workflow_is_in_force_only_once_it_compiles_and_a_failed_compile_keeps_the_old_form() {
+    let root = Root::new();
+    root.write(ONE, "title: before\nsteps:\n  - id: s\n");
+    compile_fixture(root.path()).unwrap();
+    let title = || load_workflow("demo/one", None, root.path()).unwrap().raw["title"].clone();
+    root.write(ONE, "title: after\nsteps:\n  - id: s\n");
+    assert_eq!(title(), json!("before"));
+    let stale = against_itself(&root, None, true).unwrap().stale;
+    assert_eq!(stale, [format!("{FILE} is behind its source")]);
+
+    let old = root.read(FILE);
+    root.write(TWO, "steps: [\n").write(
+        "domains/demo/workflows/three.yaml",
+        "id: demo/one\nsteps:\n  - id: s\n",
+    );
+    let refused = compile_fixture(root.path()).unwrap_err().join("\n");
+    assert!(
+        refused.contains("domains/demo/workflows/two.yaml: cannot be parsed")
+            && refused.contains("is defined twice"),
+        "every bad file is named: {refused}"
+    );
+    assert_eq!(root.read(FILE), old);
+
+    fs::remove_file(root.path().join(TWO)).unwrap();
+    fs::remove_file(root.path().join("domains/demo/workflows/three.yaml")).unwrap();
+    compile_fixture(root.path()).unwrap();
+    assert_eq!(title(), json!("after"));
+    assert!(against_itself(&root, None, true).unwrap().stale.is_empty());
+}
+
+#[test]
+fn an_uncompiled_source_is_refused_by_name_with_the_command_that_compiles_it() {
+    let root = Root::new();
+    root.write(ONE, "steps:\n  - id: s\n")
+        .write("domains/demo/registry.yaml", "domain: demo\n")
+        // What a plain copy of the sources wrote: no source digests, so not a compiled form.
+        .write(
+            FILE,
+            r#"{"contract":{"id":"domain-compiled","version":1},"registry":{},"workflows":{}}"#,
+        );
+    let refused = load_workflow("demo/one", None, root.path())
+        .unwrap_err()
+        .message;
+    assert!(
+        refused.contains("demo/one")
+            && refused.contains("carries no source digests")
+            && refused.contains("fgos workflow compile"),
+        "{refused}"
+    );
+    let table = route_table(&root.path().join("domains/demo"), &[])
+        .unwrap_err()
+        .message;
+    assert!(table.contains("is not compiled"), "{table}");
+    compile_fixture(root.path()).unwrap();
+    assert_eq!(
+        root.compiled()["registry"],
+        json!({ "domain": "demo" }),
+        "the registry key the work-item door reads stays"
+    );
+    root.write(TWO, "steps:\n  - id: s\n");
+    let new = load_workflow("demo/two", None, root.path())
+        .unwrap_err()
+        .message;
+    assert!(new.contains("\"demo/two\" is not compiled"), "{new}");
+}
+
+#[test]
+fn one_unreadable_workflow_leaves_the_others_and_holds_its_items_by_name() {
+    let root = Root::new();
+    root.write(
+        ONE,
+        "runner: { kind: role, ref: lead }\nsteps:\n  - id: s\n",
+    )
+    .write(TWO, "steps:\n  - id: s\n")
+    .write(
+        "domains/demo/registry.yaml",
+        "workflowFor:\n  \"*\":\n    \"item:init\": { should: demo/two, reason: r }\n",
+    );
+    compile_fixture(root.path()).unwrap();
+    // A compiled form written by a newer binary: a proof kind this one has no check for.
+    let mut doc = root.compiled();
+    doc["workflows"]["two"] = serde_yaml_like(&guide(
+        "reviewer",
+        "    effects: none\n    proof: a-new-kind\n",
+        ROW,
+    ));
+    root.write(FILE, &doc.to_string());
+
+    let mut unreadable = Vec::new();
+    let catalog = workflow_catalog(None, root.path(), Some(&mut unreadable)).unwrap();
+    assert!(load_workflow("demo/one", None, root.path()).is_ok());
+    let refused = load_workflow("demo/two", None, root.path())
+        .unwrap_err()
+        .message;
+    assert!(refused.contains("proof must be one of"), "{refused}");
+    assert_eq!(unreadable.len(), 1, "{unreadable:?}");
+    let routes = route_table(&root.path().join("domains/demo"), &catalog).unwrap();
+    let facts = ItemFacts {
+        item: "x".into(),
+        artifact: "item".into(),
+        status: "init".into(),
+        ceiling: Some("discovery".into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        records_of_item(&facts, &routes, &catalog),
+        Next::Record(
+            json!({ "item": "x", "step": "demo/two", "hold": "workflow-unreadable:demo/two" })
+        )
+    );
+}
+
+/// The guide text as the value a compiled file holds for it.
+fn serde_yaml_like(text: &str) -> Value {
+    let root = Root::new();
+    let readable = text.replace("a-new-kind", "gate-verdict");
+    root.write(ONE, &readable);
+    compile_fixture(root.path()).unwrap();
+    let mut value = root.compiled()["workflows"]["one"].clone();
+    value["activities"][0]["proof"] = json!("a-new-kind");
+    value
+}
+
+#[test]
+fn a_change_that_loosens_is_refused_without_an_approved_question_and_is_recorded_with_one() {
+    let loosened = [
+        (
+            guide("reviewer", "    effects: none\n    proof: none\n", ROW),
+            "loses its proof gate-verdict",
+        ),
+        (
+            guide(
+                "implementer",
+                "    effects: none\n    proof: gate-verdict\n",
+                ROW,
+            ),
+            "no longer has a read-only role",
+        ),
+        (
+            guide(
+                "implementer",
+                "    effects: writes\n    proof: gate-verdict\n",
+                ROW,
+            ),
+            "gains effects: writes",
+        ),
+        (
+            "milestones:\n  - id: done\nsteps:\n  - id: s\nactivities: []\n".to_string()
+                + "must:\n"
+                + ROW,
+            "which owed a proof, is removed",
+        ),
+        (
+            guide(
+                "reviewer",
+                "    effects: none\n    proof: gate-verdict\n",
+                "  []\n",
+            ),
+            "must row \"row\" is removed",
+        ),
+    ];
+    for (source, named) in loosened {
+        let root = Root::new();
+        root.write(ONE, &tight());
+        against_itself(&root, None, false).unwrap();
+        let old = root.read(FILE);
+        root.write(ONE, &source);
+
+        let refused = against_itself(&root, None, false).unwrap_err();
+        assert!(
+            refused.contains(named) && refused.contains("refresh it first"),
+            "{named}: {refused}"
+        );
+        let refused = against_itself(&root, Some("q-no"), false).unwrap_err();
+        assert!(refused.contains("q-no is not answered"), "{refused}");
+        assert_eq!(root.read(FILE), old, "{named}");
+
+        let done = against_itself(&root, Some("q-yes"), false).unwrap();
+        assert!(!done.loosened.is_empty(), "{named}");
+        assert_eq!(
+            root.compiled()["loosened"]["demo/one"][0]["question"],
+            json!("q-yes")
+        );
+        // A branch whose main checkout still holds the tight form does not ask again.
+        let main = Root::new();
+        main.write(FILE, &old);
+        compile(&Compile {
+            root: root.path(),
+            main_root: main.path(),
+            payload: None,
+            check: false,
+            loosened_by: None,
+            approve: &|_, _| Err("asked again".into()),
+            only: None,
+        })
+        .unwrap_or_else(|problems| panic!("{named}: {problems:?}"));
+        assert!(against_itself(&root, None, true).unwrap().stale.is_empty());
+
+        // Tightening again drops the record, so the same loosening asks again.
+        root.write(ONE, &tight());
+        against_itself(&root, None, false).unwrap();
+        assert_eq!(root.compiled().get("loosened"), None, "{named}");
+    }
+}
+
+#[test]
+fn the_first_compile_of_a_project_reports_loosenings_against_the_release_and_refuses_none() {
+    let release = Root::new();
+    release.write(ONE, &tight());
+    compile_fixture(release.path()).unwrap();
+    let project = Root::new();
+    project.write(
+        ONE,
+        &guide("reviewer", "    effects: none\n    proof: none\n", ROW),
+    );
+    let payload: PathBuf = release.path().into();
+    let done = compile(&Compile {
+        root: project.path(),
+        main_root: project.path(),
+        payload: Some(&payload),
+        check: false,
+        loosened_by: None,
+        approve: &|_, _| Err("never asked".into()),
+        only: None,
+    })
+    .unwrap();
+    assert_eq!(
+        done.loosened,
+        ["demo/one: activity \"act\" loses its proof gate-verdict"]
+    );
+    assert_eq!(done.changed, ["changed demo/one"]);
+}
+
+#[test]
+fn the_sample_fixture_is_compiled_from_its_sources() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let done = compile(&Compile {
+        root: &root,
+        main_root: &root,
+        payload: None,
+        check: true,
+        loosened_by: None,
+        approve: &|_, _| Ok(()),
+        only: None,
+    })
+    .unwrap();
+    assert_eq!(done.stale, Vec::<String>::new());
+}

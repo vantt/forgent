@@ -106,7 +106,7 @@ N1 ràng **hai cửa thi hành** (`fgos run`, `fgos workflow start`). Nó **khô
 | Tên trong spec | Nghĩa | Chỗ ở hôm nay (tham khảo, không khoá) |
 |---|---|---|
 | **Workflow** (component) | sở hữu hai thực thể *guide* và *case*, và phép admission | `src/workflow/**` |
-| **Workflow guide** | định nghĩa có phiên bản mà tác giả domain/core sửa | `domains/<d>/workflows/*.yaml` (các hội đồng ở `domains/council/workflows/*.yaml`), `core/workflows/*.yaml` ở cấp dự án; schema `definition.mjs`, `steps.mjs`, `loader.mjs` |
+| **Workflow guide** | định nghĩa có phiên bản mà tác giả domain/core sửa, đọc từ bản biên dịch (RUL-WF-45) | `domains/<d>/workflows/*.yaml` (các hội đồng ở `domains/council/workflows/*.yaml`), `core/workflows/*.yaml` ở cấp dự án; schema `definition.mjs`, `steps.mjs`, `loader.mjs` |
 | **Workflow case** | một lần chạy một guide; là ledger | `.fgos/workflow-runs/<id>/events.jsonl`, `store.mjs`, `ref-digests.mjs` |
 | **Admission** | một *phép* của Workflow (không phải component): activity được đề xuất có hợp lệ ngay lúc này | chưa có |
 | **AdmissionPort** | giao diện do Execution Core khai, Workflow cài, entry tiêm vào | chưa có |
@@ -411,6 +411,8 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
   after its validation marks the milestone `stale` (RUL-WF-13) and admission refuses an activity that needs it
   `entry-milestone-stale` until a new validation pins the new bytes. The rule is the Node runner's validate pin
   (`src/runner/operation-choice.mjs`, deleted in `471aa547aa`).
+
+- **RUL-WF-45 (engine đọc bản đã biên dịch).** YAML là nguồn; engine, propose, keeper, doctor và cửa backlog chỉ đọc `compiled.json` (một file cho mỗi domain, và một file cho thư mục core khi core có workflow riêng). `fgos workflow compile [--check] [--dir <root>]` đọc `registry.yaml` và mọi workflow, chạy mọi kiểm tra lúc nạp (guide, `proof`, role, route table, id định nghĩa hai lần) và chỉ ghi khi tất cả qua; một lỗi thì không ghi gì và gọi tên mọi file hỏng. File giữ contract `domain-compiled` 1 và khoá `registry`, `workflows`, thêm `sources` (đường dẫn, sha256, thư mục của workflow đóng gói) và `loosened`. File không có `sources` là chưa biên dịch: workflow của nó bị từ chối theo tên kèm lệnh cần chạy. Workflow mà binary không đọc được vẫn ở trong catalog theo id kèm lý do: start bị từ chối, route table vẫn nạp, item của nó nhận hold `workflow-unreadable:<id>`. **Nới lỏng** (activity mất `proof`, thêm `effects: writes`, bị xoá khi đang nợ proof, role thôi chỉ đọc, hoặc mất một hàng `must`) so với bản đang hiệu lực (file của main checkout, kể cả khi đứng ở worktree liên kết) bị từ chối, trừ khi `--loosened-by <question id>` gọi một câu hỏi owner trả `Approve` có ref là plan hoặc một case của workflow; bản ghi `{activity, change, question}` nằm trong file và mất khi siết lại. Lần biên dịch đầu của một project so với bản phát hành, chỉ báo, không từ chối. Doctor: thiếu bản biên dịch là hàng fail (`--fix` biên dịch), bản chậm hơn nguồn chỉ cảnh báo.
 
 ## 7. Luồng (Behaviors)
 
@@ -753,6 +755,11 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 | R1-relay | panelist 2, 3 | relay ghi lồng về host | owner chọn từ chối; relay là F16 |
 
 ## 17. Lịch sử quyết định
+
+### Engine đọc bản biên dịch (owner 2026-12-23, chat)
+
+- **Trạng thái:** Settled.
+- **Quyết định:** nguồn là YAML, bản chạy và bản agent đọc là file biên dịch nằm trong repo cạnh nguồn, nên đưa một sửa đổi vào hiệu lực là compile rồi land, và mọi máy nhận qua git. Loại: bản riêng từng máy dưới `.fgos` (hai máy chạy hai workflow khác nhau). Một thay đổi nới lỏng cần `Approve` của owner. Thay thế phần đọc YAML lúc nạp của quyết định "Một catalog định nghĩa Workflow" bên dưới; thứ tự project trước, payload sau giữ nguyên (RUL-WF-45).
 
 ### Một catalog định nghĩa Workflow (owner 2026-11-09 18:17, quyết định 83 của kế hoạch HARDEN, AU-21 a)
 
