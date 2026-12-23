@@ -375,7 +375,10 @@ pub fn record_row(
                 priority: row.priority.clone(),
                 area: row.area.clone(),
                 domain: DEFAULT_DOMAIN.to_owned(),
-                work_type: ADD_WORK_TYPE.to_owned(),
+                work_type: row
+                    .work_type
+                    .clone()
+                    .unwrap_or_else(|| ADD_WORK_TYPE.to_owned()),
                 path: row.path.clone(),
                 prose: row.prose.clone(),
                 discovered_from: row.discovered_from.clone(),
