@@ -8127,10 +8127,15 @@ mod tests {
     fn each_cache_kept_over_budget_raises_one_event_that_names_it() {
         let (reasons, ids) = over_budget_raised(&two_over_budget(), "m-1", 0);
         assert_eq!(ids.len(), 2, "{ids:?}");
+        let release =
+            Path::new("/repo").join(fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET);
         assert_eq!(
             reasons[0],
-            "disk-sweep failed: over-budget-kept-release-m-1-1970-01-01: \
-             /repo/.fgos/runtime/release/cargo-target holds 3.0 GiB, budget 1.0 GiB, kept: no CACHEDIR.TAG"
+            format!(
+                "disk-sweep failed: over-budget-kept-release-m-1-1970-01-01: \
+                 {} holds 3.0 GiB, budget 1.0 GiB, kept: no CACHEDIR.TAG",
+                release.display()
+            )
         );
         assert!(
             reasons[1].contains("over-budget-kept-seat-")
