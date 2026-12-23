@@ -51,7 +51,7 @@ Then two more checks, in order:
 
 If either answer is yes she takes over: she wakes or starts the supervisor (`fgos supervisor wake`, `fgos session start`). If
 it still does not come up, she handles the waiting help events herself through the window (the supervisor's own steps in
-`fgos-supervisor`, "Help queue"), then reports to the owner in one batch. She stops when the supervisor is live and the
+`fgos-supervisor/references/answers-and-help.md`, "Help queue"), then reports to the owner in one batch. She stops when the supervisor is live and the
 help queue has nothing past the threshold; then the supervisor owns the queue again.
 
 ## Procedure for each owner request

@@ -66,9 +66,7 @@ these five rules:
      out to be missing, ambiguous, or outside your boundary. Never leave
      this bare — the text after it is what lets your caller act on it
      without re-deriving your reasoning from scratch.
-   "Exiting is not signaling" (the same discipline
-   `../_shared/executor-dispatch-fallback.md`'s own Precedent section
-   cites from upstream bee): printing your work and then just stopping,
+   "Exiting is not signaling": printing your work and then just stopping,
    with neither token anywhere in the output, is not a valid end state —
    your caller has nothing mechanical to read.
 5. **Reuse before you add; retire what you replace:** Rule: design-principles, in AGENTS.md; set in .fgos/instructions/effective/rules.json (principles 1-2).

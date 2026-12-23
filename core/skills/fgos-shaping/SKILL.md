@@ -94,8 +94,11 @@ the hand-off block are required.
 
 Ask the owner only with `fgos questions ask --input <file|-> --ref <origin>` (five-part form of `../_shared/owner-communication.md#decision-question`). Inside a head the
 CLI goes through the request socket, which carries `questions ask`, `questions ack` and `questions cancel` for every
-head and `questions answer` for the secretary only. Every question with options carries `parts.default` in the input file: what you do, and when, if no answer comes. A shaper never answers; the owner does, through the secretary or
-S04.
+head; `questions answer` is the secretary's, and yours for a question of your own discussion only. Every question with
+options carries `parts.default` in the input file: what you do, and when, if no answer comes. You never decide an answer;
+the owner does, in your chat, through the secretary or S04. When the owner says it to you, record it with
+`fgos questions answer <id> --option <letter>` (or `--text`): the owner's word, written down; any other discussion's
+question is refused.
 
 - Write the `q-` id into the origin (the §1 open list and the §3 row it belongs to), then keep shaping whatever the
   question does not block.

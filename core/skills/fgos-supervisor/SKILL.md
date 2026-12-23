@@ -70,8 +70,8 @@ A wake is one turn: never end it before your done step (`fgos supervisor done`).
 | The wake holds | Open |
 |---|---|
 | `plan-became-ready`, `lane-freed`, `pull-jump`, `owner-notice`, `discussion-settled`, a standing-order step, a planner or shaper to start by hand or found idle | [`references/admission-and-planners.md`](references/admission-and-planners.md) |
-| any running plan, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `plan-done`, a land that still needs a release | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
-| `question-answered`, `question-defaulted`, `coach-due`, `coordination-help`, `coordination-handoff`, `coordination-chore`, any session to read or type into | [`references/answers-and-help.md`](references/answers-and-help.md) |
+| any running plan, `head-gone`, `session-idle`, `plan-no-progress`, `lead-turn-ended`, `lead-ended`, `plan-done`, a land that still needs a release, a held-widen warning from the checkpoint | [`references/plans-and-releases.md`](references/plans-and-releases.md) |
+| `question-answered`, `question-defaulted`, `coach-due`, `coordination-help`, `coordination-handoff`, `coordination-chore`, any session to read or type into, a command your confinement refuses | [`references/answers-and-help.md`](references/answers-and-help.md) |
 
 Open each one the queue or a running plan calls for, before you act on it.
 

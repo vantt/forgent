@@ -282,8 +282,8 @@ The guide is about 10 KB for a `SKILL.md`. Three stay above 10,240 bytes, each a
 
 | Skill | Bytes | Why it stays |
 |---|---|---|
-| `fgos-secretary` | 10785 | every owner request runs the start ritual, the row step and the route table |
-| `fgos-shaping` | 10732 | the hard rules of the conversation and the file shape hold on every round |
+| `fgos-secretary` | 10816 | every owner request runs the start ritual, the row step and the route table |
+| `fgos-shaping` | 10981 | the hard rules of the conversation and the file shape hold on every round |
 | `fgos-advise` | 10394 | the request kinds and routes are already a reference; what stays is read on every request |
 
 ## Unattended run
