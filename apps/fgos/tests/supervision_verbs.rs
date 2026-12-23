@@ -5405,27 +5405,65 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
         }
         git(&scene.project(), &["push", "-q", "origin", "main"]);
-        scene.data(&["supervisor", "wake", "--json"]);
-        let records = scene.data(&["supervisor", "records", "--json"]);
-        let found: Vec<(String, String, String)> = records["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(|r| r["step"] == "coding/discover")
-            .map(|r| {
-                (
-                    r["item"].as_str().unwrap().to_owned(),
-                    r["decision"]["action"]["kind"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                    r["decision"]["reason"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                )
-            })
-            .collect();
+        let wake = || {
+            scene.data(&["supervisor", "wake", "--json"]);
+            let records = scene.data(&["supervisor", "records", "--json"]);
+            let found: Vec<(String, String, String)> = records["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|r| r["step"] == "coding/discover")
+                .map(|r| {
+                    (
+                        r["item"].as_str().unwrap().to_owned(),
+                        r["decision"]["action"]["kind"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        r["decision"]["reason"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    )
+                })
+                .collect();
+            (found, records)
+        };
+        // Another project holds the only worker seat: every discovery is held for room and claims no place
+        // (a claim would name the cap on the rows behind), and a cap that refuses too is named first.
+        let state = scene.root.join("state");
+        write_level(&scene, 1);
+        let seat = fgos_run_supervisor::lanes::take_seat(
+            &state.join("locks"),
+            &state,
+            &fgos_run_supervisor::lanes::SeatRequest {
+                project: "p-other",
+                kind: fgos_run_supervisor::lanes::WORKER_KIND,
+                role: None,
+                attempt_id: "theirs",
+                ceiling: 4,
+                replaces: false,
+            },
+            0,
+        )
+        .unwrap();
+        let (held, records) = wake();
+        let refusal = if limit == Some(0) {
+            "discover-cap"
+        } else {
+            "resource-held"
+        };
+        assert_eq!(held.len(), rows.len(), "{records}");
+        for (item, action, reason) in &held {
+            assert_eq!(
+                (action.as_str(), reason.as_str()),
+                ("hold", refusal),
+                "{item}: {records}"
+            );
+        }
+        drop(seat);
+        write_level(&scene, 4);
+        let (found, records) = wake();
         // The seam lists bare items in pull order, which the first two places follow.
         let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
         assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
@@ -5442,5 +5480,28 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             );
         }
         assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
+        // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        for item in rows.iter().take(started) {
+            let named = format!("\"work:{item}\"");
+            loop {
+                let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|case| fs::read_to_string(case.path().join("events.jsonl")).ok())
+                    .collect();
+                if cases.contains(&named) {
+                    break;
+                }
+                let log = fs::read_to_string(scene.project().join(".fgos/runtime/keeper/runs.log"))
+                    .unwrap_or_default();
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{item} has no case: {cases}\n{log}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
     }
 }
