@@ -598,6 +598,33 @@ fn show_answers_the_one_workflow_in_force_warns_on_an_uncompiled_edit_and_names_
         said.contains("WARNING: core/workflows/kept.json was edited and not compiled"),
         "{said}"
     );
+    // A linked worktree with its own compiled edit still reads the main checkout's form.
+    let linked = p.root.with_extension("linked");
+    git_in(
+        &p.root,
+        &["worktree", "add", "-q", linked.to_str().unwrap()],
+    );
+    fs::create_dir_all(linked.join(".fgos")).unwrap();
+    fs::create_dir_all(linked.join("core/workflows")).unwrap();
+    fs::write(
+        linked.join("core/workflows/kept.json"),
+        r#"{ "id": "kept", "title": "Only here", "steps": [{ "id": "s" }] }"#,
+    )
+    .unwrap();
+    compile(&linked);
+    let mut command = Command::new(env!("CARGO_BIN_EXE_fgos"));
+    p.prepare(&mut command);
+    let out = command
+        .current_dir(&linked)
+        .args(["workflow", "show", "kept"])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        said.starts_with("kept — In force\n"),
+        "{said}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let said = p.fgos(&["workflow", "show", "nope"]).refused(4).to_owned();
     assert!(
         said.contains("Known workflows: [") && said.contains("kept"),
