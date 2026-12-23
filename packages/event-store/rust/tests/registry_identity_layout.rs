@@ -246,6 +246,141 @@ fn a_clone_moved_to_another_path_keeps_its_store_id() {
     });
     assert_eq!(opened.store_id, id.store_id);
 }
+#[cfg(target_os = "linux")]
+fn append_one(layout: &Layout) -> Result<(), fgos_event_store::errors::Error> {
+    use fgos_event_store::append::{append, AppendRequest, EventInput, Positions};
+
+    let mut registry = Registry::default();
+    registry
+        .register(contract("work.add", "work", "project"))
+        .unwrap();
+    let stream = StreamId::parse("project").unwrap();
+    // What setup does: private directories, which also keeps `<common dir>/fgos` private for the record.
+    fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
+    append(
+        layout,
+        &registry,
+        AppendRequest {
+            stream: &stream,
+            events: &[EventInput {
+                event_type: "work.add".into(),
+                schema_version: 1,
+                payload: json!({"id": 1}),
+                ts: "2026-10-18T05:00:00.000Z".into(),
+            }],
+            cursor: &Positions::new(),
+            writer: "writer-one",
+            machine: "machine-1",
+            held_ranks: &[],
+        },
+    )
+    .map(drop)
+}
+
+/// The same store as after a renumbering: `store.json` holds `<device>:<inode>` with a device that is not the
+/// present one. Only a counting record that lists that name makes it the same directory.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_renumbered_device_is_accepted_only_through_the_record_of_this_directory() {
+    use fgos_git::common_dir_identity as common;
+    use std::os::unix::fs::MetadataExt;
+
+    let repo = Repo::new();
+    let layout = repo.layout();
+    append_one(&layout).unwrap();
+    let record = layout.common_dir.join("fgos/identity.json");
+    let mut stored = StoreIdentity::recorded(&layout).unwrap().unwrap();
+    assert_eq!(
+        stored.common_dir_dev_ino,
+        common::of_path(&layout.common_dir).unwrap()
+    );
+    let inode = fs::metadata(&layout.common_dir).unwrap().ino();
+    stored.common_dir_dev_ino = format!("999999999:{inode}");
+    let bytes = serde_json::to_vec(&stored).unwrap();
+    fs::write(layout.store(), &bytes).unwrap();
+    fs::remove_file(&record).unwrap();
+
+    let refused = StoreIdentity::open(&layout, "machine-1").unwrap_err();
+    assert_eq!(refused.code.as_str(), "event-store-store-moved");
+    assert!(
+        refused.detail.contains("disk was renumbered")
+            && refused
+                .detail
+                .contains("fgos doctor --fix --only git-common-dir-identity"),
+        "{}",
+        refused.detail
+    );
+    assert_eq!(
+        append_one(&layout).unwrap_err().code.as_str(),
+        "event-store-store-moved"
+    );
+    assert!(!record.exists(), "a refused store records nothing");
+    // The doctor reads both values of a store that is refused.
+    assert_eq!(StoreIdentity::recorded(&layout).unwrap().unwrap(), stored);
+
+    common::repair(
+        &layout.common_dir,
+        &repo.0.join(".fgos"),
+        std::slice::from_ref(&stored.common_dir_dev_ino),
+    )
+    .unwrap();
+    assert_eq!(StoreIdentity::open(&layout, "machine-1").unwrap(), stored);
+    append_one(&layout).unwrap();
+    assert_eq!(fs::read(layout.store()).unwrap(), bytes);
+
+    let copy = Repo::new();
+    let target = copy.layout();
+    append_one(&target).unwrap();
+    fs::write(target.store(), &bytes).unwrap();
+    fs::copy(&record, target.common_dir.join("fgos/identity.json")).unwrap();
+    let refused = StoreIdentity::open(&target, "machine-1").unwrap_err();
+    assert_eq!(refused.code.as_str(), "event-store-store-moved");
+    assert!(refused.detail.contains("is a copy"), "{}", refused.detail);
+
+    // A record that cannot be read refuses; nothing replaces it and nothing is accepted on the side.
+    fs::write(&record, b"broken").unwrap();
+    assert_eq!(
+        StoreIdentity::open(&layout, "machine-1")
+            .unwrap_err()
+            .code
+            .as_str(),
+        "event-store-integrity"
+    );
+    assert_eq!(
+        append_one(&layout).unwrap_err().code.as_str(),
+        "event-store-integrity"
+    );
+    assert_eq!(fs::read(&record).unwrap(), b"broken");
+}
+
+/// A store written before the record existed: the read path leaves it so, the next append records the identity.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_old_store_gains_the_record_at_its_next_append_and_not_on_a_read() {
+    use fgos_git::common_dir_identity as common;
+    use std::os::unix::fs::MetadataExt;
+
+    let repo = Repo::new();
+    let layout = repo.layout();
+    append_one(&layout).unwrap();
+    let record = layout.common_dir.join("fgos/identity.json");
+    let meta = fs::metadata(&layout.common_dir).unwrap();
+    let mut stored = StoreIdentity::recorded(&layout).unwrap().unwrap();
+    stored.common_dir_dev_ino = format!("{}:{}", meta.dev(), meta.ino());
+    let bytes = serde_json::to_vec(&stored).unwrap();
+    fs::write(layout.store(), &bytes).unwrap();
+    fs::remove_file(&record).unwrap();
+
+    StoreIdentity::open(&layout, "machine-1").unwrap();
+    assert!(!record.exists(), "a read writes nothing");
+
+    StoreIdentity::initialize_under_append_lock(&layout, "machine-1", "2026-10-19T00:00:00.000Z")
+        .unwrap();
+    let written = common::load(&layout.common_dir).unwrap().unwrap();
+    assert!(written.aliases.contains(&stored.common_dir_dev_ino));
+    assert_eq!(fs::read(layout.store()).unwrap(), bytes);
+}
+
 #[test]
 fn layouts_and_linked_worktrees_share_common_root() {
     let repo = Repo::new();

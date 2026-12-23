@@ -25,12 +25,12 @@ The footprint of phase 6 in `plan.md`.
 2. `fgos-coding-delivering/SKILL.md` stays near 10 KB: the per-wave work in the file, "Land refusals" and "Fast lane" in
    `references/`, each with a line that says when to open it. The prohibitions stay in `SKILL.md`.
 3. `deliver.yaml`: the step skill is `fgos-coding-delivering`; the implement operations keep `fgos-coding-implement`. Run
-   `npm run build:domains`.
+   `npm run fgos:dev -- workflow compile`.
 4. `lead.yaml`: skill `fgos-workflow`; `on_wake` keeps only the obligation not to end the turn idle, with no step order and
    no `done` written into a plan file. The first-step unit says: find the workflow of the bound plan in the domain's route
-   table, read it, follow it. A plan that names no domain is resolved as `propose` does (phase 2), never assumed coding.
+   table, read it with `fgos workflow show`, follow it. A plan that names no domain is resolved as `propose` does (phase 2), never assumed coding.
 5. The head opening names its workflow: when the bound artifact has a route, the start request carries the workflow id and the
-   opening says which file to read. Without a route the opening is as today. Extend the start-request contract, not a
+   opening gives the command `fgos workflow show <id>`. Without a route the opening is as today. Extend the start-request contract, not a
    second channel. One composer test, one wiring test.
 6. Delete `fgos-lead`. Update `fast_lane.rs`, its fixtures, the observe README and query, the specs and the reading map.
 7. `domains/coding/task-specs/fix-verify-red.md`: remove `land --test`; the land door refuses that flag.

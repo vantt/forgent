@@ -607,6 +607,12 @@
       "pointer": true
     },
     {
+      "id": "git-common-dir-identity",
+      "description": "The names the event store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only)",
+      "owner": "rust:git",
+      "scope": "machine"
+    },
+    {
       "id": "git-component-compatible",
       "description": "Combined addon contracts and Git feature floor, with the repository layout and measured durability",
       "owner": "rust:git",
@@ -756,6 +762,15 @@
     {
       "id": "git-driver-directories",
       "owner": "rust:git"
+    },
+    {
+      "id": "git-common-dir-identity",
+      "owner": "rust:git",
+      "repairs": [
+        "git-common-dir-identity",
+        "git-operation-journal",
+        "git-repository-config"
+      ]
     },
     {
       "id": "git-wal-dir",

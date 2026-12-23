@@ -14,7 +14,7 @@ Capability: code:implement
 
 ## Files it may write
 
-The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuilt in phase 12.
+The footprint of phase 11 in `plan.md`. Compile the changed workflows with `npm run fgos:dev -- workflow compile`.
 
 ## Steps
 
@@ -22,7 +22,7 @@ The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuil
 2. In one function, give a decision's row for a work type: the variant when the decision has one for it, else the row itself.
    `route_points` and the gate lookup in `runtime.rs` use it, so admission follows. It is a lookup by key; no product code
    names a work type. Test with a sample workflow and an invented work type.
-3. `shape.yaml`: milestone `cause-proven`, activity `investigate-cause` (the existing task-spec), and on the first decision a
+3. `shape.yaml`: milestone `cause-proven`, activity `investigate-cause` (the existing task-spec, `effects: none`, `proof: none`), and on the first decision a
    variant `bug` that points to it. Only a report whose verdict is `rooted` counts as having reached it, whether it comes
    with the discussion or from the activity; `refuted` and `inconclusive` do not, and that claim is `blocked`, because a
    `done` claim with findings also reaches such a milestone (`settle` in `projection.rs`). The same holds in `investigate.yaml`.
@@ -44,7 +44,7 @@ The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuil
 
 `cargo test -p fgos-workflow`, `cargo test -p fgos --test all workflow_verbs`,
 `cargo test -p fgos --test supervision_verbs`, then `fgos coding test run --base <branch point>`.
-Green except rendered copies and `compiled.json`. `git diff <base> -- packages/workflow/rust/src apps/fgos/src` adds no `"bug"`.
+Green except rendered copies. `git diff <base> -- packages/workflow/rust/src apps/fgos/src` adds no `"bug"`.
 
 ## Rollback
 
