@@ -22,6 +22,8 @@ Capability: code:implement
      read, and let the `cleaned` evidence be that record. `domains/coding/registry.yaml` line 119: the keeper does not wait
      for the lesson. Recompile `compiled.json`.
    - `core/skills/fgos-lead/SKILL.md`, section "Runs that need an override": only a closed read answers `read-not-granted:`.
+     `core/skills/fgos-supervisor/SKILL.md` lines 23 to 28 still say a read without a row is refused; say it as
+     `core/skills/fgos-secretary/SKILL.md` does under "What your grant covers".
 4. Run `fgos coding verify --base main`, then the closing gate `fgos release check --worktree <path>`.
 5. Write the closing report: evidence for each criterion, the outcome of phase 5, and criterion 7 as one follow-up for
    `lead:SUPERVISOR`, due one week after the release that carries the plan. Its two measures are the questions whose ref

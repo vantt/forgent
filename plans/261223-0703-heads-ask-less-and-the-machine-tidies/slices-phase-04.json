@@ -6,6 +6,7 @@
       "objective": "Phase 4: follow phase-04-keeper-rebuilds-addon.md steps 1 to 8. Acceptance criteria 3 and 4 of plan.md. Run upstream impact on every symbol before editing it. Do not land.",
       "writes": [
         "scripts/git-addon.mjs",
+        "scripts/lib/git-addon-stage.mjs",
         "test/distribution/git-addon-if-stale.test.mjs",
         "apps/fgos/src/wiring/supervision.rs",
         "apps/fgos/src/wiring/supervision",
