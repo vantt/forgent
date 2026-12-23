@@ -10,6 +10,9 @@ Capability: code:implement
 
 1. Refresh the plan branch against main, then run the project's `verify.regenerate.run` and commit what it changed. Never
    edit a generated file by hand. If the start-context goldens changed, re-record them the way their `NOTES.md` says.
+   Do step 3 first, so one regeneration covers it. The command may write any file in `verify.regenerate.files`; only the
+   ones it really changes are committed, and one outside this plan's footprint is widened first. `compiled.json` comes from
+   `npm run build:domains`.
 2. Add the changelog fragment: reads ask nobody, and the keeper does the cleanup.
 3. Read phases 1, 3 and 6 against each other: the verbs, step names and file paths in the skills are the ones in the code.
    Then close what the code review left, edited at the source before regenerating:
@@ -25,7 +28,9 @@ Capability: code:implement
 5. Write the closing report: evidence for each criterion, the outcome of phase 5, and criterion 7 as one follow-up for
    `lead:SUPERVISOR`, due one week after the release that carries the plan. Its two measures are the questions whose ref
    starts with `case:head-window-`, and the mails that ask for one of the cleanups. The full question list is too large for
-   a head's relay, so the count is taken on the host.
+   a head's relay, so the count is taken on the host. Ask the secretary for rows: the debt of phase 5; the retirement of
+   `catchup-self-recovery.md`, which describes the removed verbs `fgos catchup` and `fgos approve`; and row `p-7pgk2ppji2`,
+   which the keeper's case step may already answer.
 6. Before the land, check `date -u`: the wake measure of plan `261219-2355-measure-supervisor-wakes-true-false` is open until
    2026-12-23T03:25Z and this plan changes what the keeper raises. Land after it.
 
