@@ -54,6 +54,9 @@ footprint:
   - core/skills/_shared/friction-capture.md
   - domains/coding/workflows/cleanup.yaml
   - domains/coding/compiled.json
+  - apps/fgos/src/routing.rs
+  - packages/run-supervisor/contracts/head-request.v1.json
+  - core/skills/fgos-secretary/SKILL.md
 source:
   - p-3attbwpqby
   - p-4hrd4znxmj
@@ -112,7 +115,7 @@ No new component, door or config key.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md, `domains/coding/pack.yaml`, `apps/fgos/src/pack_exec.rs`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `packages/run-supervisor/rust/tests/head_request.rs` | 1 | running |
+| 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md, `domains/coding/pack.yaml`, `apps/fgos/src/pack_exec.rs`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `apps/fgos/src/routing.rs`, `packages/run-supervisor/contracts/head-request.v1.json`, `core/skills/fgos-secretary/SKILL.md` | 1 | running |
 | 2 | [Catch-up takes no slot when nothing is new](phase-02-catch-up-looks-first.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md | 1 | running |
 | 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | ready |
 | 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md | 3 | ready |
