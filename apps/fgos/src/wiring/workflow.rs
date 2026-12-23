@@ -1118,6 +1118,49 @@ fn answer_case(ask: &AnswerAsk) -> Result<Value, LedgerError> {
     Ok(attach_warning(answered, warning))
 }
 
+/// An open case and the worktree root of every binding its ledger ever recorded, held now or since released (a
+/// settled attempt releases its binding). `None` is a binding event that names no worktree.
+pub(super) struct OpenCase {
+    pub(super) case_id: String,
+    pub(super) worktrees: Vec<Option<String>>,
+}
+
+/// Every open case of the project, and the ids of the cases whose ledger cannot be read, each with its code.
+pub(super) fn open_cases(root: &Path) -> (Vec<OpenCase>, Vec<(String, &'static str)>) {
+    let runs = fgos_execution::case_paths::runs_root(&fgos_workflow::ledger::fgos_dir(root));
+    let mut ids: Vec<String> = std::fs::read_dir(runs)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|id| fgos_execution::case_paths::is_case_id(id))
+        .collect();
+    ids.sort();
+    let (mut open, mut unreadable) = (Vec::new(), Vec::new());
+    for case_id in ids {
+        let read = match read_case_projection(root, &case_id, true) {
+            Ok(read) => read,
+            Err(e) => {
+                unreadable.push((case_id, e.code));
+                continue;
+            }
+        };
+        if read.projection["open"] != Value::Bool(true) {
+            continue;
+        }
+        let mut worktrees: Vec<Option<String>> = read
+            .events
+            .iter()
+            .filter(|e| e["type"] == "binding")
+            .map(|e| e["payload"]["worktreeRoot"].as_str().map(str::to_owned))
+            .collect();
+        worktrees.sort();
+        worktrees.dedup();
+        open.push(OpenCase { case_id, worktrees });
+    }
+    (open, unreadable)
+}
+
 /// A conductor case has nothing to run: its state with the case block is the answer.
 pub(crate) fn conductor_result(read: CaseRead, case_id: &str) -> Value {
     let mut state = read.state;
@@ -1146,7 +1189,11 @@ pub(crate) fn prune_quietly(root: &Path, now_ms: i64) {
 
 /// `workflow close`: refused while a closure milestone is stale or a consent gate is parked, and while another
 /// process holds `advance`. Closing with an attempt still alive keeps its binding, named.
-fn close_case(root: &Path, case_id: &str, reason: Option<&str>) -> Result<Value, LedgerError> {
+pub(super) fn close_case(
+    root: &Path,
+    case_id: &str,
+    reason: Option<&str>,
+) -> Result<Value, LedgerError> {
     let consent = HostConsent(root);
     let hold = acquire_advance(root, case_id, Some(&consent))?;
     read_case(root, case_id)?;

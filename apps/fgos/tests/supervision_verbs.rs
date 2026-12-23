@@ -691,19 +691,31 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     let project = scene.project();
     let worktrees = scene.root.join("project-worktrees");
     fs::create_dir_all(&worktrees).unwrap();
-    for name in ["idle", "fresh", "used", "undelivered"] {
+    // `running` is a phase worktree of the seed plan, which is not done.
+    let running = format!("{PLAN}-p01");
+    for name in [
+        "idle",
+        "fresh",
+        "used",
+        "undelivered",
+        "dirty",
+        running.as_str(),
+    ] {
         let path = worktrees.join(name);
         git(
             &project,
             &["worktree", "add", "-q", "-b", name, path.to_str().unwrap()],
         );
     }
+    fs::write(worktrees.join("dirty/scratch.txt"), "not committed\n").unwrap();
+    // The seed plan's merged phase branch carries the plan's slug and no date.
+    git(&project, &["branch", "demo/p02"]);
     let undelivered = worktrees.join("undelivered");
     fs::write(undelivered.join("work.txt"), "unmerged\n").unwrap();
     git(&undelivered, &["add", "work.txt"]);
     git(&undelivered, &["commit", "-q", "-m", "unmerged work"]);
     // Everything but the fresh one has been untouched for two days; a process keeps its directory as its own.
-    for name in ["idle", "used", "undelivered"] {
+    for name in ["idle", "used", "undelivered", "dirty", running.as_str()] {
         age_worktree(&project, &worktrees.join(name), name);
     }
     let mut user = Command::new("sleep")
@@ -765,18 +777,48 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         kinds.contains("worktree-abandoned") && kinds.contains("branch-unmerged"),
         "the undelivered worktree and the old branch are reported, not removed: {queue}"
     );
-    // The acted findings are closed; the delivered worktree a process uses stays open for the next run.
+    // The acted findings are closed; the delivered worktrees the door keeps (one a process uses, one dirty) stay
+    // open for the next run.
     let text = queue.to_string();
     assert!(
         !kinds.contains("branch-merged")
-            && text.matches("worktree-delivered").count() == 1
-            && text.contains("project-worktrees/used"),
-        "{queue}"
+            && text.matches("worktree-delivered").count() == 2
+            && text.contains("project-worktrees/used")
+            && text.contains("project-worktrees/dirty")
+            && !text.contains(&running),
+        "the running plan's worktree is not offered: {queue}"
     );
     assert!(
         !kinds.contains("needs-judgement"),
         "no step failed: {queue}"
     );
+    let branch_there = |name: &str| {
+        git(&project, &["branch", "--format=%(refname:short)"])
+            .lines()
+            .any(|b| b == name)
+    };
+    assert!(
+        alive("dirty") && alive(&running) && branch_there("demo/p02"),
+        "{report}"
+    );
+    let kept = kept_of(&report);
+    let named = |name: &str, code: &str| {
+        kept.iter()
+            .any(|(subject, c)| subject.ends_with(name) && c == code)
+    };
+    assert!(
+        named("/dirty", "worktree-dirty-preserved")
+            && named("/undelivered", "worktree-delivery-unreachable")
+            && !kept.iter().any(|(subject, _)| subject.ends_with(&running)),
+        "{report}"
+    );
+
+    // Once the plan is done the next scan offers its worktree and branch again.
+    add_plans(&scene, &[(PLAN, "done")]);
+    fs::remove_file(project.join(".fgos/runtime/watcher/cleanup-scan.json")).unwrap();
+    first_tick(&scene);
+    let report = keep(&scene);
+    assert!(!alive(&running) && !branch_there("demo/p02"), "{report}");
     user.kill().unwrap();
     user.wait().unwrap();
 }
@@ -3984,4 +4026,402 @@ fn a_refused_fast_lane_lead_start_leaves_the_plan_ready_in_the_record_with_no_le
     let claims = git(&remote, &["for-each-ref", "refs/fgos/claims"]);
     assert!(!claims.contains(dir), "{claims}");
     assert!(scene.head_starts().is_empty());
+}
+
+fn queue_text(scene: &Scene) -> String {
+    scene.data(&["supervisor", "queue", "--json"]).to_string()
+}
+
+/// What a keeper run says it left alone, as `(subject, code)`.
+fn kept_of(report: &Value) -> Vec<(String, String)> {
+    report["kept"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no kept list: {report}"))
+        .iter()
+        .map(|k| {
+            (
+                k["subject"].as_str().unwrap().to_owned(),
+                k["code"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn trunk_code(report: &Value) -> Option<String> {
+    kept_of(report)
+        .into_iter()
+        .find(|(subject, _)| subject == "main")
+        .map(|(_, code)| code)
+}
+
+// Why no existing test proves it: `land --catch-up` is the verb a caller asks for; the keeper's own look at origin,
+// its quiet states and that they raise nothing are new. The merge slot and the looks-first rule are the Land crate's.
+#[test]
+fn a_keeper_run_moves_main_to_origin_once_and_the_states_that_need_nobody_raise_no_event() {
+    let first = Scene::new("keeper-pull-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-pull-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    let push_from_other = |name: &str| {
+        fs::write(other.join(name), "ahead\n").unwrap();
+        git(&other, &["add", name]);
+        git(&other, &["commit", "-q", "-m", name]);
+        git(&other, &["push", "-q", "origin", "main"]);
+        git(&other, &["rev-parse", "HEAD"])
+    };
+    let head = || git(&project, &["rev-parse", "HEAD"]);
+    let quiet = |report: &Value| {
+        assert_eq!(report["errors"], 0, "{report}");
+        let queue = queue_text(&first);
+        assert!(!queue.contains("catch-up"), "{queue}");
+    };
+
+    let tip = push_from_other("one.txt");
+    let report = keep(&first);
+    assert_eq!(head(), tip, "{report}");
+    assert_eq!(trunk_code(&report), None, "{report}");
+    let again = keep(&first);
+    assert_eq!(head(), tip, "{again}");
+    assert_eq!(trunk_code(&again), None, "{again}");
+
+    // Local main holds a commit origin lacks.
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    let local = head();
+    let report = keep(&first);
+    assert_eq!(head(), local);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-target-ahead"),
+        "{report}"
+    );
+    quiet(&report);
+    let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
+    assert!(saved.contains("land-target-ahead"), "{saved}");
+
+    // The main checkout is on another branch.
+    git(&project, &["checkout", "-q", "-b", "side"]);
+    let report = keep(&first);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-target-not-checked-out"),
+        "{report}"
+    );
+    quiet(&report);
+    git(&project, &["checkout", "-q", "main"]);
+
+    // Origin cannot be read now.
+    let url = git(&project, &["remote", "get-url", "origin"]);
+    git(
+        &project,
+        &["remote", "set-url", "origin", "/nonexistent/fgos.git"],
+    );
+    let report = keep(&first);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("remote-advertisement-failed"),
+        "{report}"
+    );
+    quiet(&report);
+    git(&project, &["remote", "set-url", "origin", &url]);
+
+    // No origin at all.
+    git(&project, &["remote", "remove", "origin"]);
+    let report = keep(&first);
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("write-remote-unreadable"),
+        "{report}"
+    );
+    quiet(&report);
+}
+
+// Why no existing test proves it: only the keeper takes no wait for the slot and treats a held one as nothing.
+#[test]
+fn a_keeper_run_beside_a_land_holding_the_merge_slot_leaves_main_and_raises_no_event() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_beside_a_land_holding_the_merge_slot_leaves_main_and_raises_no_event: running under the fgOS gate");
+        return;
+    }
+    let first = Scene::new("keeper-busy-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-busy-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    let (started, release_file) = (
+        first.root.join("commit-started"),
+        first.root.join("commit-release"),
+    );
+    fs::write(project.join("note.txt"), "note\n").unwrap();
+    // The paths land holds the merge slot through its commit: a pre-commit hook waits for the test's word.
+    let hook = project.join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fgos_process::test_support::install_script(
+        &hook,
+        format!(
+            "#!/bin/sh\ntouch '{}'\nn=0\nwhile [ ! -e '{}' ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n+1)); done\n",
+            started.display(),
+            release_file.display()
+        )
+        .as_bytes(),
+    );
+    let holder = first
+        .command(&[
+            "land",
+            "--paths",
+            "note.txt",
+            "--message",
+            "docs: note",
+            "--json",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !started.exists() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the commit never started"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    let report = keep(&first);
+    let after = git(&project, &["rev-parse", "HEAD"]);
+    fs::write(&release_file, "").unwrap();
+    holder.wait_with_output().unwrap();
+    assert_eq!(after, before, "{report}");
+    assert_eq!(trunk_code(&report), None, "{report}");
+    let queue = queue_text(&first);
+    assert!(!queue.contains("catch-up"), "{queue}");
+}
+
+/// Commits one plan per directory on the trunk and records its status.
+fn add_plans(scene: &Scene, plans: &[(&str, &str)]) {
+    let project = scene.project();
+    for (dir, status) in plans {
+        fs::create_dir_all(project.join(format!("plans/{dir}"))).unwrap();
+        fs::write(
+            project.join(format!("plans/{dir}/plan.md")),
+            format!("---\ncontract: plan-v1\ntitle: {dir}\nstatus: {status}\npriority: P2\nfootprint:\n  - {dir}/**\ncreated: 2026-01-01\n---\n\n# {dir}\n"),
+        )
+        .unwrap();
+    }
+    git(&project, &["add", "-f", "plans"]);
+    git(&project, &["commit", "-q", "-m", "plans"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    for (dir, status) in plans {
+        scene.data(&["backlog", "set", &format!("plan:{dir}"), "--status", status]);
+    }
+}
+
+fn claim_plan(scene: &Scene, dir: &str) {
+    let base = git(&scene.project(), &["rev-parse", "main"]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{dir}"),
+        "--holder",
+        "lead:S6A",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+}
+
+/// A case ledger as `workflow` writes it, one `(type, payload)` per line.
+fn write_case(scene: &Scene, id: &str, events: &[(&str, Value)]) {
+    let dir = scene.project().join(".fgos/workflow-runs").join(id);
+    fs::create_dir_all(&dir).unwrap();
+    let lines: String = events
+        .iter()
+        .enumerate()
+        .map(|(at, (kind, payload))| {
+            let line = serde_json::json!({
+                "seq": at + 1, "ts": "2026-01-01T00:00:00.000Z", "type": kind, "payload": payload,
+            });
+            format!("{line}\n")
+        })
+        .collect();
+    fs::write(dir.join("events.jsonl"), lines).unwrap();
+}
+
+/// A binding of `case` to the worktree named `name`, or its release.
+fn binding(scene: &Scene, case: &str, name: &str, state: &str) -> (&'static str, Value) {
+    let root = scene.root.join("bound").join(name);
+    (
+        "binding",
+        serde_json::json!({
+            "caseId": case, "generation": 1, "key": name,
+            "worktreeRoot": root.to_str().unwrap(), "state": state,
+        }),
+    )
+}
+
+fn closes(scene: &Scene, id: &str) -> Vec<Value> {
+    let ledger = scene
+        .project()
+        .join(".fgos/workflow-runs")
+        .join(id)
+        .join("events.jsonl");
+    fs::read_to_string(ledger)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|event| event["type"] == "case.closed")
+        .collect()
+}
+
+// Why no existing test proves it: closing a case without being asked is new, and a closed case cannot be reopened.
+#[test]
+fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_other_case_open() {
+    let scene = Scene::new("keeper-cases", WATCHER_CONFIG);
+    let (done, claimed, running) = (
+        "260101-0001-done",
+        "260101-0002-claimed",
+        "260101-0003-running",
+    );
+    add_plans(
+        &scene,
+        &[(done, "done"), (claimed, "done"), (running, "running")],
+    );
+    claim_plan(&scene, claimed);
+    let bound = |case: &str, name: String| vec![binding(&scene, case, &name, "bound")];
+    // Its attempt has settled: the binding it held is released.
+    write_case(
+        &scene,
+        "case-done",
+        &[
+            binding(&scene, "case-done", &format!("{done}-p01"), "bound"),
+            binding(&scene, "case-done", &format!("{done}-p01"), "unbound"),
+        ],
+    );
+    write_case(
+        &scene,
+        "case-running",
+        &bound("case-running", format!("{running}-plan")),
+    );
+    write_case(
+        &scene,
+        "case-claimed",
+        &bound("case-claimed", format!("{claimed}-p01")),
+    );
+    write_case(&scene, "case-unbound", &[("note", serde_json::json!({}))]);
+    write_case(
+        &scene,
+        "case-unknown",
+        &bound("case-unknown", "260101-0009-gone-plan".to_owned()),
+    );
+    write_case(
+        &scene,
+        "case-mixed",
+        &[
+            binding(&scene, "case-mixed", &format!("{done}-plan"), "bound"),
+            binding(&scene, "case-mixed", "scratch", "bound"),
+        ],
+    );
+
+    let report = keep(&scene);
+    let closed = closes(&scene, "case-done");
+    assert_eq!(closed.len(), 1, "{report} {}", queue_text(&scene));
+    assert_eq!(closed[0]["payload"]["reason"], "plan done", "{closed:?}");
+    keep(&scene);
+    assert_eq!(closes(&scene, "case-done").len(), 1);
+    for open in [
+        "case-running",
+        "case-claimed",
+        "case-unbound",
+        "case-unknown",
+        "case-mixed",
+    ] {
+        assert!(
+            closes(&scene, open).is_empty(),
+            "{open} was closed: {report}"
+        );
+    }
+}
+
+// Why no existing test proves it: the scan's proof covers what is offered; this owns the hold asked again at removal,
+// the unreadable hold list and the record the run leaves of what it did not touch.
+#[test]
+fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_list_covers_and_records_it(
+) {
+    let scene = Scene::new("keeper-holds", WATCHER_CONFIG);
+    let project = scene.project();
+    let done = "260101-0001-done";
+    add_plans(&scene, &[(done, "done")]);
+    let worktrees = scene.root.join("project-worktrees");
+    fs::create_dir_all(&worktrees).unwrap();
+    let (delivered, undelivered) = (format!("{done}-p01"), format!("{done}-p02"));
+    for (name, branch) in [(&delivered, "done/p01"), (&undelivered, "done/p02")] {
+        let path = worktrees.join(name);
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                path.to_str().unwrap(),
+            ],
+        );
+    }
+    let work = worktrees.join(&undelivered);
+    fs::write(work.join("work.txt"), "unmerged\n").unwrap();
+    git(&work, &["add", "work.txt"]);
+    git(&work, &["commit", "-q", "-m", "unmerged work"]);
+    age_worktree(&project, &worktrees.join(&delivered), &delivered);
+    // The finding is raised while nothing holds the worktree.
+    first_tick(&scene);
+    assert!(queue_text(&scene).contains("worktree-delivered"));
+
+    let code_of = |report: &Value, name: &str| {
+        kept_of(report)
+            .into_iter()
+            .find(|(subject, _)| subject.ends_with(name))
+            .map(|(_, code)| code)
+    };
+    claim_plan(&scene, done);
+    let report = keep(&scene);
+    assert!(worktrees.join(&delivered).is_dir(), "{report}");
+    assert_eq!(
+        code_of(&report, &delivered).as_deref(),
+        Some("worktree-held"),
+        "{report}"
+    );
+    assert_eq!(
+        code_of(&report, &undelivered).as_deref(),
+        Some("worktree-delivery-unreachable"),
+        "{report}"
+    );
+    let saved = fs::read_to_string(project.join(".fgos/runtime/keeper/cleanup-kept.json")).unwrap();
+    assert!(saved.contains(&undelivered), "{saved}");
+
+    scene.data(&[
+        "backlog",
+        "claim",
+        &format!("plan:{done}"),
+        "--release",
+        "--holder",
+        "lead:S6A",
+        "--reason",
+        "closed",
+    ]);
+    // A file where a plan's pending-widen directory belongs: the portfolio, so the hold list, cannot be read.
+    let pending = project.join(".fgos/runtime/pending-widens");
+    fs::create_dir_all(&pending).unwrap();
+    fs::write(pending.join(done), "not a directory").unwrap();
+    let report = keep(&scene);
+    assert!(worktrees.join(&delivered).is_dir(), "{report}");
+    assert_eq!(
+        code_of(&report, &delivered).as_deref(),
+        Some("holds-unreadable"),
+        "{report}"
+    );
+
+    fs::remove_file(pending.join(done)).unwrap();
+    let report = keep(&scene);
+    assert!(!worktrees.join(&delivered).exists(), "{report}");
 }
