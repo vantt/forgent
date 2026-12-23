@@ -8,6 +8,7 @@ source:
   - p-3b7h4nmbvs
   - p-kaukxf2xwf
   - p-ib5ar6pqxj
+base: 3d9baa8f12f2a50edeee2a95894df6b4d3207f8e
 footprint:
   - plans/261219-2355-measure-supervisor-wakes-true-false/**
   - packages/supervision/rust/observe-kinds.json
@@ -68,18 +69,29 @@ After this plan:
    zero"). For `lead-turn-ended` and `session-idle` it means at least one false wake per trigger, the same bar,
    because the child row sets no other.
 
-State on 2026-12-23: phase 1 is on main and in the release active on fg-server (digest `sha256:eb6435b1...`, activated
-2026-12-21T14:01:57Z). The first watcher tick there is 2026-12-22T03:25:48Z, so the 24-hour window is
-2026-12-22T03:25:48Z to 2026-12-23T03:25:48Z, and it has closed. The supervisor counted 1337 ticks in it on fg-server and
-set phase 2 `ready` (row p-br2dm27rgg). fg-server is therefore the measuring machine.
+State on 2026-12-23: phase 1 is on main and was in the release active on fg-server for the whole window (digest
+`sha256:eb6435b1...`, activated 2026-12-21T14:01:57Z; the next release was activated at 2026-12-23T04:05:10Z, after the
+window closed). The first watcher tick there is 2026-12-22T03:25:48Z, so the 24-hour window is 2026-12-22T03:25:48Z to
+2026-12-23T03:25:48Z. fg-server is the measuring machine. The supervisor took the measure there and landed a first
+`reports/wake-measure.md` (commit 25b799dec3). It is not yet the answer, for four reasons that phase 2 now corrects:
+
+- **Its 535 "wakes" are records, not wakes.** One `wake()` call writes one `fgos.supervisor.wake` record for the wake
+  itself, and further records of the same kind for each plan it holds or admits and each head it stops
+  (`packages/supervision/rust/src/wake.rs`, `admit_ready`, `close_finished`, `stop_stuck`). Those have no true or
+  false, so the 405 unjudged and the 76 percent rest on a mixed population. This was read from the code; the planner
+  may not query the records, so how many of the 535 are not wakes is unknown until phase 2, step 2.
+- **`session-no-result` was left unjudged for a wrong reason.** The report says `core/watcher/README.md` has no rule for
+  it. The section "`session-no-result`" there defines both the true and the false wake.
+- **Only 130 wakes found one of the 419 live verdicts.** The report allowed 30 minutes between a verdict's `wakeAt` and the
+  wake. `wakeAt` is the event's instant, and an event can wait in the queue longer than that.
+- **The table per trigger and outcome is missing, and no follow-up row was opened,** although false wakes were found.
 
 What the plan found while planning (2026-12-19, on fg-server; the first point is superseded by the state above):
 
 - This machine recorded 18 `fgos.supervisor.wake` records in 7 days, all with trigger `manual`, and no
   `fgos.watcher.tick` records. Observe records are local to the machine that writes them. The wakes to judge live
   on the machine whose watcher runs, which the open questions name as fg-server2. The plan names no `host`, because
-  neither the row nor the owner named one. Phase 2 checks the machine first and parks if it holds no watcher ticks
-  (phase 2, step 3).
+  neither the row nor the owner named one. The window did run on fg-server, which holds the watcher ticks.
 - A verdict on `lead-turn-ended` or `session-idle` cannot be made after the fact, because no record keeps what the
   lead was doing at the time. `fgos.head.state` had 26 records in 7 days, one current state per head and no busy or
   idle history. `fgos.coordination.act` had 62 records, none saying what the supervisor found. Judged afterwards,
@@ -116,8 +128,9 @@ What the plan found while planning (2026-12-19, on fg-server; the first point is
    release carrying phase 1 (so it also carries e5833f6a2e, at `watcher.sessionIdleLimit: 2`), every `fgos.supervisor.wake` record
    of the window has a verdict, written live or in phase 2. `reports/wake-measure.md` names the machine, the window, the
    release digest, the count per trigger and outcome, and per trigger the true, false and unjudged counts, with one
-   reason line per false or unjudged wake. Proof: the report, and the `wake-judged` query above, whose numbers match
-   it.
+   reason line per false or unjudged wake. Proof: the report, and the `wake-judged` query above, whose numbers the
+   report reconciles (phase 2, step 5). The report counts the records that are wakes apart from those that are not (phase 2, step 2), and gives the false
+   share over the wakes only.
 6. [core] For each of p-kaukxf2xwf (all triggers), and `lead-turn-ended` and `session-idle`
    of p-ib5ar6pqxj: when it has at least one false wake, a follow-up row is opened. It is opened with
    `fgos backlog add --input -`, linked `--discovered-from` the child row, and names the count and the false-wake
@@ -152,7 +165,7 @@ What the plan found while planning (2026-12-19, on fg-server; the first point is
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
 | 1 | [Declare the judged-wake kind and write the measurement door](phase-01-judged-wake-kind-and-door.md) | - | packages/supervision/rust/observe-kinds.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/tests/supervision_verbs.rs, core/watcher/README.md, docs/platform/observe/spec.md, changelog.d/261219-2355-supervisor-wake-judged-records.md, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md | done |
-| 2 | [Measure one 24-hour window, report, open follow-ups](phase-02-measure-and-report.md) | 1 | plans/261219-2355-measure-supervisor-wakes-true-false/reports/ | draft |
+| 2 | [Correct the measure of the 24-hour window, open follow-ups](phase-02-measure-and-report.md) | 1 | plans/261219-2355-measure-supervisor-wakes-true-false/reports/ | draft |
 
 ## Unattended run
 
@@ -167,12 +180,12 @@ What the plan found while planning (2026-12-19, on fg-server; the first point is
 | land the plan branch | fgos land <plan branch> | lead |
 
 `metrics record` is `allow` for the supervisor persona and not for the lead (no row, so a lead is asked). The
-supervisor therefore runs phase 2 steps 1-6: the lead asks for it once with
-`fgos supervisor raise --kind coordination-help --ref plan:261219-2355-measure-supervisor-wakes-true-false --reason "run the wake measure"`
-and carries the report into its closing report. `metrics query` matches no row today, so a confined head is
-asked; phase 1 adds the supervisor's read row (q-2uhe2ybncd, answered A). Phase 2 waited, parked, for a release carrying phase 1 and a full window. Both are met and the supervisor lifted it
-on 2026-12-23, so nothing in phase 2 waits on a release any more. Criteria 5 and 6 are proven by the report on main, so they are not
-`live-proof`, and the source rows close only when the plan is `done` with the measure in hand.
+supervisor therefore runs phase 2 steps 1-5: the lead asks for it once with
+`fgos supervisor raise --kind coordination-help --ref plan:261219-2355-measure-supervisor-wakes-true-false --reason "correct the wake measure"`
+and carries the report into its closing report. Phase 1 added the supervisor's
+`metrics query` read row (q-2uhe2ybncd, answered A). Phase 2 waits on no release and no window any more. Criteria 5 and
+6 are proven by the report on main, so they are not `live-proof`, and the source rows close only when the plan is `done`
+with the corrected measure in hand.
 
 ### Cleanup
 Standing rule.
@@ -194,16 +207,16 @@ the one measure, as the parent row asks, so they are not split per row.
   Answered A on 2026-12-20: add one read-only `metrics query` row for the supervisor persona (the secretary inherits
   it), and no write row, no other persona, and no change to the request-socket record prefix.
 
-- q-el4ix6uduj (open, asked 2026-12-23): May this plan be set `ready` so fg-server runs phase 2? The row p-3b7h4nmbvs
-  says to keep the plan `draft` and never set it `ready`, because the fg-server supervisor would admit it. fg-server is
-  now the measuring machine, but no record lifts that instruction. Until the owner answers A the plan stays `draft`;
-  after A, `fgos backlog set plan:261219-2355-measure-supervisor-wakes-true-false --status ready` is all that is left.
+- q-soau4vwqlk (asked 2026-12-23; replaces q-lji3a3ht7b and q-el4ix6uduj, whose facts were out of date or wrong): May
+  this plan be set `ready` so fg-server corrects the count and closes the plan, although row p-3b7h4nmbvs says to keep it
+  `draft`? Answered A on 2026-12-23 (04:48Z): the instruction is lifted for this plan only. The answer does not allow
+  fixing the cause of a false wake, changing a watcher limit, or setting another plan `ready`. The plan is pinned to
+  fg-server (`fg-server-sqs7es`), because the records are only there.
 
 ## Risks and rollback
 
-- **The window's wakes are on another machine.** Phase 2, step 3 parks the phase, naming the machine that holds
-  watcher ticks.
-- **The measure starts late.** The records are kept 30 days, so the window stays countable until about 2027-01-21.
+- **The correction starts late.** The wake records are not prunable, but `wake-judged` records may be pruned after 30
+  days (`packages/supervision/rust/observe-kinds.json`), so correct the measure before about 2027-01-21.
 - **Many wakes are unjudged** because the supervisor was not the one that handled them, or forgot the step. That is itself the finding. The report counts
   them, and the follow-up row names the missing record, not a guess.
 - **Rollback.** Revert the phase 1 commit, which removes the kind, the doc section, the skill step and the permission

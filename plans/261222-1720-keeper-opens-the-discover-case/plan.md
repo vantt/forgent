@@ -191,6 +191,10 @@ One land of four serial phases, because no part is useful or safe alone; the way
 
 None open. O1 and O2 were answered in chat on 2026-12-22.
 
+`q-fehn5s65kr`, answered by the owner on 2026-12-23 (option A): after plan `261222-1138` is done, one case may be opened for
+the repair in `reports/slices.json`, with at most 8 runs, 3 of them writing, at rigor `high`. It writes only in this plan's
+worktree and footprint. Past that frame, or for a change of outcome or acceptance, stop and ask again.
+
 ## Risks and rollback
 
 - **Ordering.** `261222-1138` changes what the judge returns, and phase 2 reads that result, so this plan waits for it.
