@@ -69,10 +69,10 @@ The rule of the phase file was checked on sample records of the groups it remove
 | plan-drafted | 11 | 3 | 3 | 1 | 7 |
 | plan-ready-waiting | 8 | 2 | 2 | 3 | 3 |
 | manual | 8 | 4 | 0 | 0 | 8 |
-| plan-no-progress | 5 | 2 | 0 | 4 | 1 |
-| main-notes-outrun-code | 5 | 2 | 0 | 5 | 0 |
+| plan-no-progress | 5 | 2 | 0 | 2 | 3 |
+| main-notes-outrun-code | 5 | 2 | 0 | 4 | 1 |
 | lead-turn-ended | 4 | 3 | 1 | 2 | 1 |
-| holder-presence-unknown | 3 | 2 | 0 | 3 | 0 |
+| holder-presence-unknown | 3 | 2 | 0 | 2 | 1 |
 | lead-ended | 3 | 1 | 0 | 1 | 2 |
 | session-gone | 2 | 1 | 0 | 2 | 0 |
 | discussion-settled | 2 | 2 | 0 | 2 | 0 |
