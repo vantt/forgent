@@ -56,12 +56,12 @@ help queue has nothing past the threshold; then the supervisor owns the queue ag
 
 ## Procedure for each owner request
 
-1. **Clarify the domain.** Call `fgos-clarifying` (verdict only; it creates no item). If the verdict is
-   unsure (`domainUnsure`), ask the owner one line and wait; park nothing else behind it.
-2. **Backlog row.** For an actionable request, open one row with `fgos backlog add --input -` (supervision spec §4.3):
-   put one JSON object on stdin carrying `title` (one line, at most 200 characters), `why`, `doneWhen`, `notes`,
-   `area` (and `priority: "P0"` only for an owner expedite; P1-P3 are retired and refused `priority-retired`). `area` is a free label; for a code row, pick the component with
-   `fgos coding authority locate "<sentence>"`. The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
+1. **Intake.** First judge that the request is actionable; only then call `fgos-clarifying` with the request text,
+   the row's `area` and, for an owner expedite only, `priority: "P0"` (P1-P3 are retired and refused `priority-retired`).
+   `area` is a free label; for a code row, pick the component with `fgos coding authority locate "<sentence>"`. It opens
+   the row and returns its id and domain. When it returns a `question` (unclear intent, or `domainUnsure`), ask the
+   owner that one line and wait; park nothing else behind it.
+2. **The row** (supervision spec §4.3). The door mints the id (Rule: id-minting, in AGENTS.md; set in .fgos/instructions/effective/rules.json),
    stamps `created: <today>` and `createdBy: secretary:<your handle>` from your own Identity, records the row's facts as
    one `created` event and the row's prose file as a pending portfolio file: nothing is committed and
    `plans/backlog.md` is untouched until the next `fgos backlog checkpoint` renders and lands it, while the view shows
@@ -110,7 +110,7 @@ undone by a later event, not by an edit.
 
 | Fact | Who records it | The call |
 |---|---|---|
-| a new row | her, on an actionable request | `fgos backlog add --input -` (step 2) |
+| a new row | her, on an actionable request | `fgos backlog add --input -`, sent by `fgos-clarifying` (step 1) |
 | drop it | her | `fgos backlog set <id> --status wontfix --reason "<why>"` |
 | merge two rows | her | `fgos backlog link <dup> --merged-into <kept>`, then `fgos backlog set <dup> --status wontfix --reason "merged into <kept>"` |
 | pause it | her | `fgos backlog set <id> --status paused`, allowed only from `todo`, `awaiting-human`, `awaiting-approval` or `blocked`; any other source refuses `transition-not-allowed` |

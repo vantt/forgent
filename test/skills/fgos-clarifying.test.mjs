@@ -45,3 +45,19 @@ test('the unsure verdict the clarifying skill returns is the one its task spec n
   assert.ok(named?.length > 0, 'the skill no longer names the `domains/` directories it classifies against');
   assert.deepEqual([...named].sort(), [...vocab].sort(), 'the skill names exactly the domain directories of the payload');
 });
+
+// No other test reads who opens the row at intake: the door's own tests prove `backlog add`, not which skill sends it.
+test('intake opens the row itself, with mission and tier, only once intent and domain are settled, and the secretary only calls it', () => {
+  const spec = read(path.join('core', 'task-specs', 'fgos-clarifying.md'));
+  const skill = read(path.join('core', 'skills', 'fgos-clarifying', 'SKILL.md'));
+  const secretary = read(path.join('core', 'skills', 'fgos-secretary', 'SKILL.md'));
+
+  for (const [side, text] of [['task spec', spec], ['skill', skill]]) {
+    assert.ok(text.includes('one `fgos backlog add'), `${side} does not open the row through one add`);
+    assert.match(text, /`value` block with `?mission`? and `?tier`?/, `${side} does not record mission and tier with the row`);
+  }
+  assert.match(skill, /No row is opened until the intent is clear and the domain is known/);
+  assert.ok(skill.includes('../_shared/value-facts.md'), 'the skill does not cite the shared value-facts fragment');
+  assert.match(secretary, /First judge that the request is actionable; only then call `fgos-clarifying`/);
+  assert.ok(!secretary.includes('verdict only'), 'the secretary still carries a clarifying verdict');
+});

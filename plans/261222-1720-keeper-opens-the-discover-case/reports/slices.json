@@ -1,0 +1,5 @@
+{"request":"Finish plan 261222-1720 on its plan branch after plan 261222-1138 is on main: repair the accepted review findings of phases 1 to 3 and align the discovery verdict with the landed value facts.",
+"slices":[{"id":"finish-phases-1-to-3",
+"objective":"Phases 1 to 3 of the plan are already committed on the plan branch. Repair every finding marked accepted in the review dispositions report, and align the judge's verdict, the prompt, the skill and the task spec with core/skills/_shared/value-facts.md as plan 261222-1138 landed it (its decision D10). Keep plan decisions 1 to 8 and owner decisions O1 and O2.",
+"writes":["apps/fgos/src/wiring/item_discovery.rs","apps/fgos/src/wiring/supervision.rs","apps/fgos/src/wiring/workflow_start.rs","apps/fgos/src/wiring/run.rs","apps/fgos/tests/workflow_verbs.rs","apps/fgos/tests/supervision_verbs.rs","packages/workflow/rust/tests/definition.rs","domains/coding/task-specs/judge-ambiguity.md","domains/coding/skills/fgos-coding-discovering/SKILL.md","docs/platform/supervision/spec.md","docs/platform/workflow/spec.md"],
+"verify":"cargo test -p fgos --test all workflow_verbs"}]}
