@@ -19,7 +19,8 @@ Capability: code:implement
 
 ## Steps
 
-1. Add row `git-common-dir-identity` (owner `rust:git`, scope `machine`) before the other git rows. It reads the names
+1. Add row `git-common-dir-identity` (owner `rust:git`, scope `machine`: a changed disk number is the machine's environment, and no release
+   causes or repairs it) before the other git rows. It reads the names
    directly and must not need the repository inspection, which fails in exactly this state. It passes when store and
    journal names are accepted, and otherwise names the recorded and the present identity and the fix.
 2. Add the fix of the same id, listed after `git-driver-directories` and before `git-wal-dir`, so one `doctor --fix` can go
@@ -31,10 +32,18 @@ Capability: code:implement
    mapping fix judges old facts.
 5. Tests beside the existing doctor tests: a renumbered repository fails the row, one `doctor --fix` repairs it and a second
    changes nothing; a copy, another machine id and a missing `store.json` are each left alone with their reason.
-6. When every name is accepted but no record counts (for example because `<common dir>/fgos` is group-writable, so `ensure`
-   writes none), the row passes and its message says that the next renumbering would refuse the repository, and why. When
-   `identity.json` is unsafe or cannot be read, the row fails and names the path and what to correct (owner, mode or link);
-   the fix does not replace such a file. Test both.
+6. The row says when the repository is not protected yet, and never claims more than it read. Linux only: elsewhere no
+   record exists by design and nothing is said about one.
+   - No record counts and the journal's names were read and accepted: the row passes. Its message says that a renumbering
+     now would refuse the repository, that the next write records the identity, and that a journal which holds only
+     compacted receipts gets no record.
+   - The journal's names cannot be read (for example `<common dir>/fgos` is group-writable, which `journal_names` refuses):
+     the row judges the store's name alone. When it is accepted the row passes, and its message says that the journal's
+     names were not checked, gives the read error, says that no record is written until that is corrected, and points to the
+     directory fix or to what to correct. When the store's name is not accepted, the row fails as in step 1.
+   - `identity.json` is unsafe or cannot be read: the row fails and names the path and what to correct (owner, mode or
+     link); the fix does not replace such a file. A malformed record does not count and `repair` replaces it.
+   Test each of the three. No change in `packages/git` is needed: `load`, `accepts` and `journal_names` answer all of it.
 7. Update the row and fix tables, counts and lists in the three documents; the git spec now says four registered fixes.
 
 ## Verify

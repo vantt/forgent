@@ -6,7 +6,8 @@ Capability: code:test
 
 - `plan.md`, all acceptance criteria; the merged plan branch.
 - `apps/fgos/tests/supervision_verbs.rs`: `land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config`, for the
-  land fixture; `apps/fgos/tests/all.rs`, for how a test file is registered.
+  land fixture (private to that test binary, so build a small fixture of your own in the new file after its pattern and
+  leave that file alone); `apps/fgos/tests/all.rs`, for how a test file is registered.
 
 ## Files
 
