@@ -1,7 +1,7 @@
 # Dispositions of the case wf-run-1797924328244-ca9091d5
 
 The owner approved the frame (12 dispatches, 4 writing) in chat on 2026-12-22 14:25 (+07); the validateApprove grant is
-recorded for `work:p-7ow6cecyge`. The answer to q-gk5z62jbdz itself is not in the question store yet.
+recorded for `work:p-7ow6cecyge`. q-gk5z62jbdz is answered in the question store.
 
 ## judge-ambiguity (unit-run-1797924332147-8151ddd7): clear
 
