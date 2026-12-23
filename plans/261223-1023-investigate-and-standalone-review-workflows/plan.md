@@ -16,6 +16,8 @@ footprint:
   - apps/fgos/src/wiring/portfolio.rs
   - apps/fgos/src/wiring/backlog_door.rs
   - apps/fgos/tests/backlog_add.rs
+  - apps/fgos/tests/backlog_checkpoint.rs
+  - packages/git/contracts/mutation-census.v1.json
   - packages/work-item/contracts/backlog-door.v1.json
   - .agents/skills/**
   - .claude/skills/**

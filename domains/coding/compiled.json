@@ -1072,8 +1072,8 @@
       },
       "steps": [
         {
-          "id": "reviewing",
-          "title": "Reviewing",
+          "id": "executing",
+          "title": "Executing",
           "phase": "execute",
           "skill": "fgos-coding-validating",
           "operations": [
@@ -1109,7 +1109,7 @@
       "activities": [
         {
           "id": "review-item",
-          "operation": "reviewing/review-item",
+          "operation": "executing/review-item",
           "entry": [
             "request-received"
           ],
