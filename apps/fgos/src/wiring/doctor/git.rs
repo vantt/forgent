@@ -11,7 +11,10 @@ use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status}
 use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
 use fgos_git::wal::writer_process_live;
-use fgos_git::{granted_fetch_mappings, GitDriver, RepositoryConfig, ResolveRepo};
+use fgos_git::{
+    granted_fetch_mappings, publication_fetch_mappings, GitDriver, Inspect, RepositoryConfig,
+    ResolveRepo,
+};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -205,6 +208,54 @@ fn origin_obsolete(context: &Context) -> Result<bool, String> {
     }
 }
 
+/// What the recorded approval of the configured remote's mirror fetch mappings says about that remote now.
+#[derive(Debug, PartialEq)]
+enum MappingRecord {
+    /// It names the remote's URL and every wanted mapping.
+    Current,
+    /// There is none, or it lacks a wanted mapping: the fix records it again.
+    Incomplete,
+    /// It names another URL, whatever else it lacks: a person decides, and the fix never approves it.
+    RemoteChanged,
+}
+
+/// Judges the record from the Git journal and the remote as they are now. The URL is compared before the mappings,
+/// so an incomplete record of another URL is never taken for one the fix may write again.
+fn mapping_record(context: &Context) -> Result<MappingRecord, String> {
+    let ResolveRepo::Repository(repo) = context
+        .driver
+        .resolve_repo(&context.root, &context.root)
+        .map_err(|e| describe(&e))?
+    else {
+        return Ok(MappingRecord::Current);
+    };
+    let Some(record) = context
+        .driver
+        .fetch_mapping_provenance(&repo, &context.remote)
+        .map_err(|e| describe(&e))?
+    else {
+        return Ok(MappingRecord::Incomplete);
+    };
+    let url = context
+        .driver
+        .remote_url(&repo, &context.remote)
+        .map_err(|e| describe(&e))?;
+    if record.remote_url != url {
+        return Ok(MappingRecord::RemoteChanged);
+    }
+    let complete = publication_fetch_mappings(&context.remote)
+        .map_err(|e| describe(&e))?
+        .iter()
+        .all(|wanted| record.refspecs.contains(wanted));
+    Ok(if complete {
+        MappingRecord::Current
+    } else {
+        MappingRecord::Incomplete
+    })
+}
+
+const REMOTE_CHANGED: &str = "event-store-remote-changed: the fetch mapping provenance records another remote URL than the remote has now";
+
 /// What is wrong with the Event Store's Git mappings: an unsafe publication refspec, a missing mapping provenance,
 /// a remote that moved since setup. Facts that cannot be read are the Event Store rows' own failure.
 fn event_store_mapping_problems(run: &Run) -> Vec<String> {
@@ -249,24 +300,14 @@ fn event_store_mapping_problems(run: &Run) -> Vec<String> {
     if !context.remote_configured() {
         return Vec::new();
     }
-    let provenance = &facts["provenance"];
-    let provenance_refspecs: Vec<&str> = provenance["refspecs"]
-        .as_array()
-        .map(|all| all.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    if provenance.is_null()
-        || strings("expectedFetchRefspecs")
-            .iter()
-            .any(|r| !provenance_refspecs.contains(r))
-    {
-        return vec![
+    match run.git().map_err(str::to_owned).and_then(mapping_record) {
+        Ok(MappingRecord::Current) => Vec::new(),
+        Ok(MappingRecord::Incomplete) => vec![
             "event-store-refspec-missing: the mirror fetch mappings are not recorded for this remote: the recorded mappings are missing or differ from the wanted set".into(),
-        ];
+        ],
+        Ok(MappingRecord::RemoteChanged) => vec![REMOTE_CHANGED.into()],
+        Err(message) => vec![message],
     }
-    if provenance["url"] != facts["remoteFact"]["url"] {
-        return vec!["event-store-remote-changed: the fetch mapping provenance records another remote URL than the remote has now".into()];
-    }
-    Vec::new()
 }
 
 fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> RowResult {
@@ -726,7 +767,16 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         .map_err(|e| describe(&e))?
         .iter()
         .all(|wanted| facts.fetch_refspecs.contains(wanted));
-    if has_remote && (!mapped || facts.obsolete_fetch_mapping) {
+    // Any change of the configured remote's mappings records an approval of its URL, so a moved remote gets none.
+    let record = if has_remote {
+        mapping_record(&context)?
+    } else {
+        MappingRecord::Current
+    };
+    let moved = record == MappingRecord::RemoteChanged;
+    let rewrite = has_remote && (!mapped || facts.obsolete_fetch_mapping);
+    let record_only = !rewrite && record == MappingRecord::Incomplete;
+    if !moved && (rewrite || record_only) {
         repairs.push(remote);
     }
     if origin_obsolete(&context)? {
@@ -766,21 +816,40 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         }
     });
     mapped_all?;
-    let message = if !repairs.is_empty() {
-        let mut said = format!(
+    let installed: Vec<&str> = repairs
+        .iter()
+        .copied()
+        .filter(|target| !(record_only && *target == remote.as_str()))
+        .collect();
+    let mut said = Vec::new();
+    if moved {
+        said.push(format!(
+            "warning: left the fetch mappings of {remote} as they are; {REMOTE_CHANGED}"
+        ));
+    }
+    if record_only {
+        said.push(format!("recorded the fetch mappings again: {remote}"));
+    }
+    if !installed.is_empty() {
+        let mut text = format!(
             "installed fgOS fetch mappings and repaired obsolete legacy mapping: {}",
-            repairs.join(", ")
+            installed.join(", ")
         );
         if let Some(copy) = kept {
-            said.push_str(&format!("; the old .git/config kept as {}", copy.display()));
+            text.push_str(&format!("; the old .git/config kept as {}", copy.display()));
         }
-        said
-    } else if has_remote {
-        "no fetch mapping change needed".to_owned()
-    } else {
-        format!("no Git remote \"{remote}\" configured, so there is no fetch mapping to install")
-    };
-    Ok((!repairs.is_empty(), message))
+        said.push(text);
+    }
+    if said.is_empty() {
+        said.push(if has_remote {
+            "no fetch mapping change needed".to_owned()
+        } else {
+            format!(
+                "no Git remote \"{remote}\" configured, so there is no fetch mapping to install"
+            )
+        });
+    }
+    Ok((!repairs.is_empty(), said.join("; ")))
 }
 
 /// Whether the configured remote exists; facts that cannot be read count as configured, so the rows keep judging.
@@ -1235,6 +1304,95 @@ mod tests {
         assert!(
             message(&row_of(&f, "git-repository-config")).contains("event-store-remote-changed")
         );
+    }
+
+    /// The config's bytes and the count of copies the fix kept beside it.
+    #[cfg(target_os = "linux")]
+    fn config_state(f: &Fixture) -> (Vec<u8>, usize) {
+        let copies = std::fs::read_dir(f.repo.join(".git"))
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().contains(".fgos-backup-")
+            })
+            .count();
+        (std::fs::read(f.repo.join(".git/config")).unwrap(), copies)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mappings_in_the_config_with_no_recorded_approval_are_recorded_again_without_touching_the_config(
+    ) {
+        let f = Fixture::new("unrecorded");
+        f.with_remote();
+        for mapping in granted_fetch_mappings("origin").unwrap() {
+            f.git(&["config", "--add", "remote.origin.fetch", &mapping]);
+        }
+        let row = row_of(&f, "git-repository-config");
+        assert!(!row.passed);
+        assert!(
+            message(&row).contains("event-store-refspec-missing"),
+            "{}",
+            message(&row)
+        );
+        let before = config_state(&f);
+        let outcome = fixed(&f, "git-publication-refspecs");
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        assert_eq!(
+            outcome.message.as_deref(),
+            Some("recorded the fetch mappings again: origin")
+        );
+        assert_eq!(config_state(&f), before);
+        let row = row_of(&f, "git-repository-config");
+        assert!(row.passed, "{}", message(&row));
+        let again = fixed(&f, "git-publication-refspecs");
+        assert_eq!(again.changed, Some(false), "{:?}", again.message);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_fetch_mapping_fix_never_approves_a_moved_remote_even_when_the_record_or_the_config_is_incomplete(
+    ) {
+        let f = Fixture::new("movedincomplete");
+        f.with_remote();
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let first = publication_fetch_mappings("origin").unwrap()[..1].to_vec();
+            context
+                .driver
+                .ensure_fetch_mapping(&repo, "origin", &first, "partial-approval")
+                .unwrap();
+        }
+        let moved = f.temp.join("other");
+        f.git(&["remote", "set-url", "origin", moved.to_str().unwrap()]);
+        // The record is incomplete and the config lacks mappings; then the config lacks all of them.
+        for unset in [false, true] {
+            if unset {
+                f.git(&["config", "--unset-all", "remote.origin.fetch"]);
+            }
+            let before = config_state(&f);
+            let outcome = fixed(&f, "git-publication-refspecs");
+            assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+            let said = outcome.message.unwrap();
+            assert!(said.contains("event-store-remote-changed"), "{said}");
+            assert_eq!(config_state(&f), before);
+            let row = row_of(&f, "git-repository-config");
+            assert!(!row.passed);
+            let text = message(&row);
+            assert!(
+                text.contains("event-store-remote-changed")
+                    && !text.contains("event-store-refspec-missing"),
+                "{text}"
+            );
+        }
     }
 
     #[cfg(target_os = "linux")]
