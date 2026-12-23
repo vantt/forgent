@@ -188,7 +188,7 @@ impl GitDriver {
         }?;
         for chain in wal
             .active(crate::wal::WAL_SCAN_BOUND)
-            .map_err(|_| recovery("git-wal-unreadable"))?
+            .map_err(crate::unreadable)?
         {
             if let OperationKind::ConfigChange(change) = &chain.intent().kind {
                 authority.validate_publication_borrow(chain.intent())?;
@@ -718,8 +718,8 @@ impl GitDriver {
     fn hooks_provenance(&self, repo: &RepoHandle, path: &str) -> Result<Option<String>> {
         let mut latest = None;
         let mut ambiguous = false;
-        for (stamp, operation_id, change) in crate::driver::approved_config_changes(repo)
-            .map_err(|_| recovery("git-wal-unreadable"))?
+        for (stamp, operation_id, change) in
+            crate::driver::approved_config_changes(repo).map_err(crate::unreadable)?
         {
             if let Some(h) = &change.hooks {
                 if h.owner_path == path {

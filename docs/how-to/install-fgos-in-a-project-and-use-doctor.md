@@ -320,6 +320,7 @@ This table is selective for the Event Store: it lists the one row a project owne
 |---|---|---|---|---|
 | `agent-type-names-unique` | Agent type names are unique within each tier the project supplies (`fgos/agents`, and `core/agents` when it ships one) | names the duplicate | you | Rename one. Tiers read from the installed release are judged by `npm test` |
 | `event-store-legacy-layout` | No tracked event file (`.fgos/events.jsonl`, `.fgos/events/`) is left in the main checkout | `event-store-migration-required: run fgos events migrate in the main checkout with writers stopped` | you | `fgos events migrate --check`, then `fgos events migrate`, with every writer stopped |
+| `git-common-dir-identity` | The names the event store and the git journal recorded for the Git common directory still name it (Linux only). Passing text also says when no identity record counts yet, or when the journal's names could not be read | `repository identity mismatch at <dir>: recorded <old>, present <new>; run fgos doctor --fix --only git-common-dir-identity` | you | Run that command. It repairs only when the machine id and the inode match. For a copy, another machine id, a missing `store.json`, an unsafe `identity.json` or unfinished operations under two names it changes nothing, and the row's `fix` names the manual step. The catalog below names this fix for `git-operation-journal` and `git-repository-config` too: use it when this row fails; otherwise `--only git-wal-dir` and `--only git-publication-refspecs` repair those two rows |
 | `git-incidents` | Pointer: open Git incidents (pending operations, native locks, a merge in progress) | `warning: 1 pending Git operation(s); run \`fgos git status\` ...` | you | Never fails. `fgos git status` lists every incident; `fgos git recover` settles interrupted operations; for a stuck merge review `git status`, then `fgos main-checkout-reset --sha <sha> --confirm` |
 | `operation-prompt-templates-valid` | Operation prompt templates in `.fgos/prompt-templates` validate | names the template | you | Fix the named template. The release's own templates are judged by `npm test` |
 | `observe-dir-writable` | `.fgos/observe` is writable | names the path | you | Fix directory permissions |
@@ -337,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-119 rows, in the order the doctor runs them.
+120 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -451,9 +452,10 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `event-store-machine-id` | Event Store machine-id | none registered |
 | `event-store-legacy-layout` | Event Store legacy-layout | none registered |
 | `event-store-incidents` | Event Store incidents | none registered |
+| `git-common-dir-identity` | The names the event store and the git journal recorded for the common directory still name it (a renumbered disk changes them; judged on Linux only) | `fgos doctor --fix --only git-common-dir-identity` |
 | `git-component-compatible` | Combined addon contracts and Git feature floor, with the repository layout and measured durability | none registered |
-| `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings | `fgos doctor --fix --only git-publication-refspecs` |
-| `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-wal-dir` |
+| `git-repository-config` | Repository transport settings refused by Publication/Remote, and the Event Store mirror fetch mappings | `fgos doctor --fix --only git-common-dir-identity` |
+| `git-operation-journal` | Readable Git WAL under the controller activation fence (`git-fence-missing` when the fence is gone); open operations are `git-incidents`; warns on a pending chain whose writer nothing can prove dead | `fgos doctor --fix --only git-common-dir-identity` |
 | `git-incidents` | read-only pointer: open Git incidents, read and recovered through fgos git status / fgos git recover | none registered |
 | `workflow-case-binding-sentinel` | the worktree binding directory carries the host sentinel that tells a reader it is not a masked view | `fgos doctor --fix --only workflow-case-binding-sentinel` |
 | `workflow-case-bindings` | read-only pointer: binding records that disagree with their case ledgers (a record its ledger does not show, an unsettled record, a closed case still held, a bound open case with no record), named and pointed at fgos workflow status <case>; the owning case's hold settles them (a warning, never a failure) | none registered |

@@ -55,6 +55,8 @@ mod pack_route;
 mod plan_lint;
 #[path = "portfolio_check.rs"]
 mod portfolio_check;
+#[path = "renumbered_device.rs"]
+mod renumbered_device;
 #[path = "start_context.rs"]
 mod start_context;
 #[path = "windows_doctor_lock_rows.rs"]
