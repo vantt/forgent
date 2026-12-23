@@ -229,11 +229,15 @@ fn mapping_record(context: &Context) -> Result<MappingRecord, String> {
     else {
         return Ok(MappingRecord::Current);
     };
-    let Some(record) = context
+    // Records nothing can order name no current approval, so no URL either: recording an ordered one is the repair.
+    let record = match context
         .driver
         .fetch_mapping_provenance(&repo, &context.remote)
-        .map_err(|e| describe(&e))?
-    else {
+    {
+        Err(e) if e.cause == "fetch-provenance-order-unknown" => None,
+        other => other.map_err(|e| describe(&e))?,
+    };
+    let Some(record) = record else {
         return Ok(MappingRecord::Incomplete);
     };
     let url = context
@@ -1347,6 +1351,72 @@ mod tests {
         assert!(row.passed, "{}", message(&row));
         let again = fixed(&f, "git-publication-refspecs");
         assert_eq!(again.changed, Some(false), "{:?}", again.message);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn approvals_that_predate_the_config_sequence_and_cannot_be_ordered_are_recorded_again() {
+        use fgos_git::wal::{
+            Begin, Intent, OperationKind, Outcome, Phase, PublicationAuthority, Wal, WalResult,
+        };
+        struct Seed;
+        impl PublicationAuthority for Seed {
+            fn validate_publication_borrow(&self, _: &Intent) -> WalResult<()> {
+                Ok(())
+            }
+        }
+        let f = Fixture::new("unordered");
+        f.with_remote();
+        fixed(&f, "git-publication-refspecs");
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let first = context
+                .driver
+                .fetch_mapping_provenance(&repo, "origin")
+                .unwrap()
+                .unwrap()
+                .operation_id;
+            let journal = Wal::open(&repo).unwrap();
+            let mut intent = journal.inspect(&first).unwrap().intent().clone();
+            std::fs::remove_dir_all(repo.common_dir().join("fgos/git/operations").join(&first))
+                .unwrap();
+            let OperationKind::ConfigChange(change) = &mut intent.kind else {
+                panic!("the fix records a config change");
+            };
+            change.config_sequence = None;
+            for id in ["historical-a", "historical-b"] {
+                let Begin::Created(chain) = journal.begin(id, intent.clone(), &Seed).unwrap()
+                else {
+                    panic!("{id} is new");
+                };
+                journal
+                    .append(&chain, Phase::Outcome(Outcome::ConfigApproved))
+                    .unwrap();
+            }
+        }
+        let row = row_of(&f, "git-repository-config");
+        assert!(
+            message(&row).contains("event-store-refspec-missing"),
+            "{}",
+            message(&row)
+        );
+        let before = config_state(&f);
+        let outcome = fixed(&f, "git-publication-refspecs");
+        assert_eq!(
+            outcome.message.as_deref(),
+            Some("recorded the fetch mappings again: origin")
+        );
+        assert_eq!(config_state(&f), before);
+        let row = row_of(&f, "git-repository-config");
+        assert!(row.passed, "{}", message(&row));
     }
 
     #[cfg(target_os = "linux")]
