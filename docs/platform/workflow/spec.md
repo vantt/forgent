@@ -557,15 +557,17 @@ hạ tầng trong `runner`; workflow không khai chúng vẫn hợp lệ.
 | Workflow | input (artifact:status @ stage) | runner | output |
 |---|---|---|---|
 | `coding/discover` | `item:init` @ discover | case `coding:discover` | `discussion:settled` hoặc `discussion:open`; item `discoveredFrom` |
+| `coding/investigate` | `item:init` @ discover, chỉ loại `bug` | case `coding:investigate` | `discussion:settled` hoặc `discussion:open`, mang nguyên nhân và bằng chứng; item `discoveredFrom` |
+| `coding/review` | `change:ready` @ execute, mở tay, không có dòng route | case `coding:review` | `review:recorded` (cùng task-spec `review-item` với `coding/deliver`) |
 | `coding/shape` | `discussion:open` @ exploring | role `shaper`, 1 vòng | `discussion:settled` |
 | `coding/plan` | `discussion:settled` @ plan | role `planner`, 1 vòng | `plan:ready` |
 | `coding/deliver` | `plan:ready` @ execute | role `lead` | `plan:done` (conductor guide: milestones tới `merged`, các `must` cũ của feature) |
 | `coding/retro` | `plan:done` @ retrospective | case `coding:retro` | `learning:recorded` |
 | `coding/cleanup` | `plan:done` @ cleanup | case `coding:cleanup` | worktree đã giao được dỡ (`must: platform:worktree-mutation-gate`) |
 
-Khác biệt bugfix nằm trong `variants` theo workType (DB7): một decision có `variants: {bug: {should, mayInstead,
-reason}}`, phần đầu có `variants: {bug: {purpose}}`; `coding/plan` mang biến thể `bug` ("nguyên nhân phải được chỉ ra
-trước khi sửa"). `fgos workflow propose` mặc định `coding/deliver`.
+Bug khác feature ở chặng đầu: bảng route đưa `bug` tại `item:init` vào `coding/investigate` (tái hiện và chứng minh
+nguyên nhân, không sửa mã) thay cho `coding/discover`; các chặng sau giống nhau. Kernel vẫn nhận `variants` theo
+workType trong một guide, hiện không workflow nào khai. `fgos workflow propose` mặc định `coding/deliver`.
 
 **Bảng route** (`workflowFor` trong `domains/coding/registry.yaml`, DB3): khoá `artifact:status`, mỗi dòng theo workType
 (`*` là mọi loại; dòng của đúng workType thắng dòng `*`) có `should`, `mayInstead`, `reason` bắt buộc; route là `none`
@@ -603,7 +605,7 @@ chưa plan nào gọi tên.
 12. **Không hồi quy playbook**: `council-lite` sinh cùng Unit, ghế blind, thứ tự như tám run đã lưu; bốn ghế launch dưới trần 4 × `fallbackPerSeat`.
 13. **Cạn seat launch**: ghế giữ provider-limit với `fallbackExhausted`; settle ghi `frame-exhausted` một lần; bộ đếm khớp ledger; không ghi ledger giữa chừng.
 14. **Một proposer**: resume/answer đồng thời cho đúng một proposer; `answer` lúc proposer sống không append ledger; event `gate.answer` xuất hiện trên ledger trước khi proposer hành động theo câu trả lời; câu trả lời lúc proposer đậu không bị bỏ rơi.
-15. **Sáu workflow coding ngắn**: mỗi file khai `input`/`output`/`runner` và qua kernel; bảng route nạp được, dòng `bug` thắng dòng `*`; seam dừng một item ở ceiling mà không ra bản ghi (`packages/workflow/rust/tests/definition.rs`, `projection.rs`).
+15. **Các workflow coding ngắn**: mỗi file khai `input`/`output`/`runner` và qua kernel; bảng route nạp được, dòng `bug` thắng dòng `*`; seam dừng một item ở ceiling mà không ra bản ghi (`packages/workflow/rust/tests/definition.rs`, `projection.rs`).
 16. **Hai case ràng một worktree** (kể cả qua hai cách viết đường dẫn): case thứ hai bị `worktree-already-bound`.
 17. **Crash giữa các bước binding** (sau `pending`, sau event, trước đổi tên): không bao giờ ra `unbound`; dọn trễ không xoá binding thế hệ mới.
 18. **Case lồng** không mở được: khung cha được hoàn, không bao giờ hai `advance` trong một scope.

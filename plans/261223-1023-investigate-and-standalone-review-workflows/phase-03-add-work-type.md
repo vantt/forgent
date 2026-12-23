@@ -9,7 +9,7 @@ The four files above.
 
 ## Steps
 1. Add the failing cases to `apps/fgos/tests/backlog_add.rs`: `workType: bug` is kept; an unknown type refuses with no row.
-2. Read `workType` in the add input, check it with the door's classification check, default to `feature`.
+2. Read `workType` in the add input, check it with the door's classification check, keep `task` as the default.
 3. Name the field and its refusal in the contract.
 
 ## Verify
