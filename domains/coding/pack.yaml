@@ -3,7 +3,8 @@
 # its `permissions` rows (none: a head runs these verbs in its own cage), the land door `generatedFiles` (the config key
 # that lists the files a branch regenerates before land), the plan-file guard and the host's plan content check
 # `planModel` (which files are coding plans, the `contract:` id they carry and the verb that checks them), and the
-# pack's binary embeds this file as its own flag table.
+# pack's binary embeds this file as its own flag table. Each leaf says its `effect`: a `read` leaf cannot write under
+# any flag and runs for every head.
 # Hand-edited data; `fgos --help coding authority` renders it.
 contract: domain-pack.v1
 name: coding
@@ -42,6 +43,7 @@ verbs:
   - fgos coding authority check --diff origin/main
   subcommands:
     locate:
+      effect: write
       description: 'Rank the model rows that match a sentence: an exact canonical name first, then an alias, then overlap with the row''s meaning. Vietnamese diacritics are folded.'
       parameters:
         type: object
@@ -60,6 +62,7 @@ verbs:
       - fgos coding authority locate "atomic file write" --json
       - fgos coding authority locate "ghi file nguyên tử" --limit 3
     model:
+      effect: read
       description: 'Print the loaded, validated component authority model: layers, components, doors with their slugs, and contracts. Read-only; the way Node code reads the model. Answers {"authority": "inactive"} where the project has no model.'
       parameters:
         type: object
@@ -68,6 +71,7 @@ verbs:
       examples:
       - fgos coding authority model --json
     declare:
+      effect: write
       description: Add a row to the model of the project, or update a component row. The row is checked against the model schema, against every row already there (canonical names and aliases, parents, owners, providers, consumers, one provider per contract path) and against the files it names. A new component needs --approved-by naming an answered owner question, or a decision of a settled discussion written discussion:<ds-id>#<D-ID>; a component row may carry decisions, where its decision narrative lives. The first declare in a project without a model creates it. Nothing is written when any check refuses.
       parameters:
         type: object
@@ -96,6 +100,7 @@ verbs:
       - fgos coding authority declare --kind component --row component.json --approved-by discussion:ds-abc123#D1
       - fgos coding authority declare --kind component --update --row <file>
     render:
+      effect: write
       description: Render the generated ownership views (component table, owner table, holder table, area map, shared entities, architecture map) from the model into the platform docs. With no flag it writes the views; --check writes nothing and fails on drift; --preview-holder writes only the holder-view preview report.
       parameters:
         type: object
@@ -112,6 +117,7 @@ verbs:
       - fgos coding authority render --check
       - fgos coding authority render --preview-holder .fgos/runtime/tmp/holder-preview.md
     check:
+      effect: write
       description: 'Judge the layering rules of the model (order-downward, isolation, port-wiring) over dependency edges, and model coverage. --all reads every covered file of the working tree and reports without failing on violations (a file with no single owner fails); --all --record also appends the counts (by rule, by component, exceptions, unchecked, unowned) to the project''s event store as an authority.score-measured event, prints every count that rose since the previous one and the five components with most violations, and exits 0 whatever the counts, failing only when the scan or the write cannot run; --diff <base> reads the working tree and the tree at <base> and refuses a violation the change adds, reports an old one on a touched file, and refuses a new exceptions line that has no reason or names no existing backlog row (p-...), printing each valid one as a land-report line; --plan judges the placement rows {path, component?, layerings?, uses?} of a plan (from --input <file>, or stdin) for a layering value the model does not list, one that contradicts ring against stack, a path no component owns, and an expected edge that breaks a rule. Answers authority: inactive where the project has no model.'
       parameters:
         type: object
@@ -169,6 +175,7 @@ verbs:
   - fgos coding plan check --all
   subcommands:
     check:
+      effect: read
       description: 'Judge the named plans (a plan directory, its plan.md or a phase file), the plans whose plan.md or phase files changed since the merge base with --diff <base> (none changed: exit 0 with no other read), or every plan under plans/ with --all. A blocking finding of another plan is a warning. --as judges one plan as if its status were that word, since the status fact lives in the record and the file may still say draft. --only fast-lane judges the fast-lane rules of one plan alone, from --input or its plan.md, and asks the host nothing.'
       parameters:
         type: object
@@ -232,6 +239,7 @@ verbs:
   - fgos coding test report --json
   subcommands:
     plan:
+      effect: read
       description: 'Print what a change selects against the base: the changed paths, each selected test file with its reason, the heavy files deferred, and the Rust crates reached; --json answers the same in an envelope.'
       parameters:
         type: object
@@ -246,6 +254,7 @@ verbs:
       examples:
       - fgos coding test plan --base origin/main --json
     run:
+      effect: write
       description: Run the plan. The Node runner gets the chosen files then the arguments after --; cargo test gets the reached crates. --record also records what each chosen file reads and replaces the map entries of the files that passed.
       parameters:
         type: object
@@ -270,6 +279,7 @@ verbs:
       - fgos coding test run --base origin/main
       - fgos coding test run --only node -- --test-name-pattern=parser
     refresh:
+      effect: write
       description: Run the whole Node suite with every file recording what it reads, audit the old map against the record, and rebuild the map at HEAD. Waits for the machine-wide full-suite queue.
       parameters:
         type: object
@@ -278,6 +288,7 @@ verbs:
       examples:
       - fgos coding test refresh
     report:
+      effect: read
       description: 'Summarise the recorded runs: how often the whole suite ran and why, wall time per run, the selected share of the suite and the heavy files deferred.'
       parameters:
         type: object
@@ -298,6 +309,7 @@ verbs:
   externalEffect: true
   paginated: false
 - name: verify
+  effect: write
   invoke: fgos coding verify [--base <ref>]
   description: 'Run the project''s declared checks (verify.checks) in this worktree, in order, with no shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence.'
   parameters:

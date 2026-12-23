@@ -20,7 +20,7 @@
       "pattern": "^[a-z][a-z0-9-]*$"
     },
     "verbs": {
-      "description": "One entry per verb, in the shape of a command-manifest.json entry: name, invoke, description, parameters, examples, subcommands (each with description, parameters and examples) and guide (changes, prerequisites, exitCodes, next). A sub-command's flags are the keys of its parameters.properties.",
+      "description": "One entry per verb, in the shape of a command-manifest.json entry: name, invoke, description, parameters, examples, subcommands (each with description, parameters and examples) and guide (changes, prerequisites, exitCodes, next). A sub-command's flags are the keys of its parameters.properties. Every leaf (a sub-command, or a verb without sub-commands) may carry `effect`: `read` when it cannot write under any flag or word, else `write`; a leaf without it counts as `write` and any other value is refused.",
       "type": "array",
       "minItems": 1,
       "items": {
@@ -30,11 +30,16 @@
           "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$" },
           "invoke": { "type": "string" },
           "description": { "type": "string" },
+          "effect": { "enum": ["read", "write"] },
           "parameters": { "type": "object" },
           "examples": { "type": "array", "items": { "type": "string" } },
           "subcommands": {
             "type": "object",
-            "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" }
+            "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+            "additionalProperties": {
+              "type": "object",
+              "properties": { "effect": { "enum": ["read", "write"] } }
+            }
           },
           "guide": { "type": "object" }
         }

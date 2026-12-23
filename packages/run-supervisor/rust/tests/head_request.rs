@@ -3729,12 +3729,11 @@ fn a_forwarded_refusal_longer_than_the_bound_is_cut_to_1024_characters_without_d
 }
 
 #[test]
-fn a_ticket_read_through_git_status_reaches_the_host_for_lead_and_supervisor_and_is_refused_to_a_head_without_the_row(
-) {
-    for (persona, role, code) in [
-        ("lead", "head:lead-x", "done"),
-        ("supervisor", "head:supervisor-x", "done"),
-        ("shaper", "head:shaper-x", "argv-not-allowed"),
+fn a_ticket_read_through_git_status_reaches_the_host_for_every_head() {
+    for (persona, role) in [
+        ("lead", "head:lead-x"),
+        ("supervisor", "head:supervisor-x"),
+        ("shaper", "head:shaper-x"),
     ] {
         let served = serve_config(
             "ticket-read",
@@ -3750,24 +3749,13 @@ fn a_ticket_read_through_git_status_reaches_the_host_for_lead_and_supervisor_and
             },
         );
         let reply = ask_argv(&served.socket, &["git", "status", "t1"]);
-        if code == "done" {
-            assert_eq!(reply["result"], "done", "{persona}: {reply}");
-            assert_eq!(reply["data"]["ticket"]["record"]["id"], "t1");
-            assert_eq!(
-                fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
-                "git status t1 --json",
-                "{persona}"
-            );
-        } else {
-            assert_eq!(reply["code"], code, "{persona}: {reply}");
-            assert!(
-                reply["detail"]
-                    .as_str()
-                    .is_some_and(|d| d.contains("read-not-granted")),
-                "{persona}: {reply}"
-            );
-            assert!(!served.dir.join("argv").exists(), "{persona}: the host ran");
-        }
+        assert_eq!(reply["result"], "done", "{persona}: {reply}");
+        assert_eq!(reply["data"]["ticket"]["record"]["id"], "t1");
+        assert_eq!(
+            fs::read_to_string(served.dir.join("argv")).unwrap().trim(),
+            "git status t1 --json",
+            "{persona}"
+        );
     }
 }
 

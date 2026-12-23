@@ -142,12 +142,18 @@ fn an_argv_no_row_matches_is_asked_with_the_callers_own_words() {
 }
 
 #[test]
-fn a_read_verb_the_persona_lacks_is_refused_locally_and_never_asked() {
+fn a_read_runs_for_a_persona_without_its_row_and_a_closed_read_is_refused_and_never_asked() {
     for persona in ["shaper", "lead"] {
-        let why = run(persona, json!(["supervisor", "queue"]), Path::new("/p")).unwrap_err();
+        let planned = run(persona, json!(["supervisor", "queue"]), Path::new("/p")).unwrap();
+        assert_eq!(
+            planned,
+            Planned::Run(["supervisor", "queue", "--json"].map(String::from).to_vec()),
+            "{persona}"
+        );
+        let why = run(persona, json!(["friction", "show", "x"]), Path::new("/p")).unwrap_err();
         assert!(why.starts_with("read-not-granted:"), "{persona}: {why}");
     }
-    // A verb that is not a read row is still asked.
+    // A verb that is not a read is still asked.
     assert!(matches!(
         run(
             "lead",
@@ -156,6 +162,45 @@ fn a_read_verb_the_persona_lacks_is_refused_locally_and_never_asked() {
         ),
         Ok(Planned::Ask(_))
     ));
+}
+
+#[test]
+fn a_read_no_persona_has_a_row_for_is_never_run_on_the_host() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    // No other test sends the window such a read: the table's tests stop at the decision, which is `allow`.
+    let argv = json!(["plan-lint", "--path", "/home/someone/private"]);
+    assert_eq!(can_i("lead", &argv, Path::new("/p")).0, Decision::Allow);
+    let why = run("lead", argv, Path::new("/p")).unwrap_err();
+    assert!(why.contains("runs in your own session"), "{why}");
+}
+
+#[test]
+fn a_read_that_opens_a_named_file_runs_on_the_host_only_for_a_persona_that_holds_its_row() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    // The case above has no row anywhere; here another persona holds the row, so the argv does reach the window.
+    for argv in [
+        json!(["metrics", "query", "--query", "/some/path"]),
+        json!(["workflow", "propose", "--slices", "/some/path"]),
+    ] {
+        let (decision, why) = can_i("shaper", &argv, Path::new("/p"));
+        assert_eq!(decision, Decision::Allow, "{why}");
+        assert!(why.contains("runs in your own session"), "{why}");
+        let refused = run("shaper", argv, Path::new("/p")).unwrap_err();
+        assert!(refused.contains("runs in your own session"), "{refused}");
+    }
+    for (persona, argv) in [
+        ("supervisor", json!(["metrics", "query", "--query", "q"])),
+        ("lead", json!(["workflow", "propose", "--slices", "s"])),
+    ] {
+        let why = can_i(persona, &argv, Path::new("/p")).1;
+        assert!(!why.contains("own session"), "{why}");
+        assert!(
+            matches!(run(persona, argv, Path::new("/p")), Ok(Planned::Run(_))),
+            "{persona}"
+        );
+    }
 }
 
 #[test]
