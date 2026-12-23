@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A reboot that renumbers block devices no longer locks the event store and the git journal"
-status: running
+status: done
 priority: P0
 blockedBy: []
 footprint:
@@ -22,9 +22,6 @@ footprint:
 source:
   - p-nbczrxpzlt
 created: 2026-12-23
-lead: head:lead-forgent-261223-0017-reboot-7e845
-host: fg-server2-jdp2bv
-base: 4f24b1115763488688c34d077bf426068898c373
 ---
 
 # A reboot that renumbers block devices no longer locks the event store and the git journal
@@ -117,7 +114,7 @@ The other uses found (`restore.rs`, `driver.rs`, `inspect.rs`, `mailbox`, `run-s
 | 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | done |
 | 3 | [The event store uses the same identity](phase-03-event-store-identity.md) | 1 | packages/event-store/rust/**, docs/platform/event-store/spec.md | 2 | done |
 | 4 | [Doctor reports and repairs an identity mismatch](phase-04-doctor-identity-row.md) | 1, 2, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, test/setup/doctor-registry.test.mjs, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | done |
-| 5 | [Whole-path proof, integration and close](phase-05-integration-and-close.md) | 4 | apps/fgos/tests/all.rs, apps/fgos/tests/renumbered_device.rs, packages/git/contracts/mutation-census.v1.json, changelog.d/261223-0017-reboot-keeps-repository-identity.md, plans/261223-0017-reboot-keeps-repository-identity/reports/** | 4 | running |
+| 5 | [Whole-path proof, integration and close](phase-05-integration-and-close.md) | 4 | apps/fgos/tests/all.rs, apps/fgos/tests/renumbered_device.rs, packages/git/contracts/mutation-census.v1.json, changelog.d/261223-0017-reboot-keeps-repository-identity.md, plans/261223-0017-reboot-keeps-repository-identity/reports/** | 4 | done |
 
 ## Unattended run
 

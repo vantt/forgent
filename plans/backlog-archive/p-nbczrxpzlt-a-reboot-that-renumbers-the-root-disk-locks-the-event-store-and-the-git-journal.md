@@ -1,7 +1,8 @@
 ---
 id: p-nbczrxpzlt
 title: A reboot that renumbers the root disk locks the event store and the git journal
-status: proposed
+status: done
+statusC: done
 area: platform
 workType: task
 ceiling: execute

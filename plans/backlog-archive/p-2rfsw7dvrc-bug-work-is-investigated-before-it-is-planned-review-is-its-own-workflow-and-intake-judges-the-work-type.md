@@ -1,7 +1,8 @@
 ---
 id: p-2rfsw7dvrc
 title: Bug work is investigated before it is planned, review is its own workflow, and intake judges the work type
-status: proposed
+status: done
+statusC: done
 area: workflow
 workType: task
 created: 2026-12-23
