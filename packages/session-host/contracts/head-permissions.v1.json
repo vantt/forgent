@@ -74,6 +74,7 @@
       "peers": false,
       "rules": [
         { "prefix": "mailbox send", "decision": "allow", "args": { "--to": ["head:secretary-*", "head:supervisor-*"] } },
+        { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "request result", "decision": "allow", "policy": "node" }
       ]
@@ -86,6 +87,7 @@
       "rules": [
         { "prefix": "mailbox send", "decision": "allow" },
         { "prefix": "session save", "decision": "allow", "policy": "native" },
+        { "prefix": "session finish", "decision": "allow", "policy": "node" },
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "land", "decision": "allow", "policy": "node" },
         { "prefix": "request result", "decision": "allow", "policy": "node" }

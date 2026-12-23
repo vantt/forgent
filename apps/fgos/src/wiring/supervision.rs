@@ -63,7 +63,7 @@ pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
 ];
 /// The sub-commands of `fgos session`, every one served by the host itself.
 pub const SESSION_SUBCOMMANDS: &[&str] = &[
-    "start", "rotate", "stop", "list", "write", "save", "read", "type",
+    "start", "rotate", "stop", "finish", "list", "write", "save", "read", "type",
 ];
 
 /// The pace definition: any row means the project has live work (`core/watcher/pace`).
@@ -468,7 +468,7 @@ fn session_verb(call: &Call) -> Result<Verb, CategorisedRefusal> {
         }
         return Ok(Verb::SessionList);
     }
-    if let Some(verb @ ("start" | "rotate" | "stop" | "write" | "save")) = sub {
+    if let Some(verb @ ("start" | "rotate" | "stop" | "finish" | "write" | "save")) = sub {
         return head_session_verb(call, verb, &words);
     }
     let [target] = words.as_slice() else {
@@ -537,7 +537,11 @@ fn head_session_verb(
         "save" if call.value("message").map_err(validation)?.is_none() => {
             return Err(validation("session save requires --message <text>"))
         }
-        "write" | "save" => return Err(no_socket()),
+        "finish" if !words.is_empty() => {
+            return Err(validation("session finish takes no argument"))
+        }
+        // `finish` ends the calling head, so it too exists only behind a head's request socket.
+        "write" | "save" | "finish" => return Err(no_socket()),
         _ => {}
     }
     let optional = |name: &str| -> Result<Option<String>, CategorisedRefusal> {
@@ -6982,6 +6986,7 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
     // `session write` and `save` publish a commit (fetch, gates, push), which waits on the merge slot and the network.
     let session = call.verb.starts_with("session ");
     let commits = matches!(call.verb, "session write" | "session save");
+    let finishes = call.verb == "session finish";
     // A rotation that started nothing is the caller's refusal, by the reason the request answered.
     let rotates = call.verb == "session rotate";
     let rotated = format!(
@@ -7021,6 +7026,8 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
                         said("detail")
                     ),
                 ));
+            } else if let Some(line) = data["line"].as_str().filter(|_| finishes && !json_out) {
+                println!("{line}");
             } else if commits && !json_out {
                 println!("committed {}", data["commit"].as_str().unwrap_or_default());
             } else {

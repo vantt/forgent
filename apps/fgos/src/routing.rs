@@ -654,6 +654,7 @@ const BUILT_FRAMES: &[&str] = &[
     "session start",
     "session rotate",
     "session stop",
+    "session finish",
     "session write",
     "session save",
     "release run",
@@ -1079,6 +1080,11 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                     .value("message")?
                     .ok_or("bad-args: session save requires --message <text>")?;
                 args.insert("message".to_owned(), json!(message));
+            }
+            "session finish" => {
+                if !words.is_empty() {
+                    return Err("bad-args: session finish takes no argument".to_owned());
+                }
             }
             "session stop" => {
                 let [persona] = words.as_slice() else {
