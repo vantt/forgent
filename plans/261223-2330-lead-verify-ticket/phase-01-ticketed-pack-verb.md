@@ -33,9 +33,11 @@ The footprint in `plan.md`.
    `recipe_command` a way to keep stdout, and give the step its private `TMPDIR` through `extra_env`, removed by a guard
    when the step ends. Take the host from the resolution `run_verb` uses, moved into a small function. The ticket's `verb` is
    the row's prefix, so `is_release_ticket` stays false and no reaper touches the worktree; it also
-   carries `gate: true` and `tmpDir`. `settle_dead_runner` stops the runner's session for a release ticket or one with
-   `gate`, and removes `tmpDir` when it lies directly under the fixed parent. The reap at gate start settles dead `gate`
-   tickets too, with no checkout.
+   carries `gate: true` and `tmpDir`. `settle_dead_runner` handles it as
+   the plan's **When the supervisor dies** says, `tmpDir` guards included. `read_release_ticket` drops this ticket and
+   `checkout_dir_name` gives it no name, so the reap at gate start needs its own pass over dead `gate` tickets, in the
+   project and its linked worktrees. Move the keeper's `close_dead_runner_tickets` to `settle_dead_runner`; the function
+   needs a counterpart in `head_request_unsupported.rs`, which only writes the ticket.
 5. **Settling.** Exit 0 or 1 with an envelope: `done`, `result` = `data`, `exit` = the exit. Otherwise `failed`, with the
    code and message `fgos_session_host::forwarder::read_answer` gives for the step's stdout and its part of the log, or
    `verb-timeout`.
@@ -55,10 +57,10 @@ The footprint in `plan.md`.
    - every other persona, the main checkout, an unregistered path, a missing `--worktree`, an unknown flag and a repeated
      flag are refused with no ticket and no question;
    - the step holds the gate seat, and its `TMPDIR` is gone afterwards;
-   - a ticket whose supervisor is dead settles `runner-gone` on read and at the next gate start, with its check stopped,
+   - a ticket whose supervisor is dead settles `runner-gone` on read, at the next gate start and by the keeper, with its check stopped,
      its `TMPDIR` gone and the worktree untouched.
 
-   `packs.rs` tests own the shape of the key and the rows of the shipped coding pack; `permissions_packs.rs` owns how the
+   The keeper's case extends the existing ticket tests in `apps/fgos/src/wiring/supervision.rs`. `packs.rs` tests own the shape of the key and the rows of the shipped coding pack; `permissions_packs.rs` owns how the
    row is decided and inherited.
 8. **Documents.** `head-request.v1.json` (the `fgos` verb: a ticket row answers `{ticket, state}`),
    `head-permissions.v1.json` (matching text), session-host spec (the permission table), run-supervisor spec (section
