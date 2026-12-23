@@ -211,6 +211,9 @@ pub trait Followups {
     fn deliver(&self, persona: &str, text: &str) -> NotifyOutcome;
 }
 
+/// What [`Cleanup`] answers for a worktree or branch that no longer exists: its event is handled, nothing is kept.
+pub const NOTHING_LEFT: &str = "gone";
+
 /// The persona a project falls back to when the named owner's head cannot be mailed.
 pub const FOLLOWUP_FALLBACK: &str = "secretary";
 
@@ -417,14 +420,17 @@ fn clean_up(ports: &Ports, event: &RaisedEvent, r: &mut Report) {
         BRANCH_MERGED_KIND => ports.cleanup.delete_branch(&event.subject),
         _ => return,
     };
-    if let Err(code) = removed {
-        r.kept.push(Kept {
-            subject: event.subject.clone(),
-            code,
-        });
-        return;
+    match removed {
+        Ok(()) => r.cleaned += 1,
+        Err(code) if code == NOTHING_LEFT => {}
+        Err(code) => {
+            r.kept.push(Kept {
+                subject: event.subject.clone(),
+                code,
+            });
+            return;
+        }
     }
-    r.cleaned += 1;
     if let Err(e) = ports
         .events
         .mark_handled(std::slice::from_ref(&event.id), "keeper-cleanup")

@@ -4123,7 +4123,21 @@ fn a_keeper_run_moves_main_to_origin_once_and_the_states_that_need_nobody_raise_
     quiet(&report);
     git(&project, &["remote", "set-url", "origin", &url]);
 
-    // No origin at all.
+    // A bad origin configuration is a failure, named in `kept` on every run.
+    let bad = "http://example.invalid/fgos.git";
+    git(&project, &["remote", "set-url", "origin", bad]);
+    for _ in 0..2 {
+        let report = keep(&first);
+        assert_eq!(
+            trunk_code(&report).as_deref(),
+            Some("remote-protocol-not-supported"),
+            "{report}"
+        );
+    }
+    let queue = queue_text(&first);
+    assert!(queue.contains("catch-up"), "{queue}");
+
+    // No origin at all. The failure's event is still open, so the queue is not asserted again.
     git(&project, &["remote", "remove", "origin"]);
     let report = keep(&first);
     assert_eq!(
@@ -4131,7 +4145,35 @@ fn a_keeper_run_moves_main_to_origin_once_and_the_states_that_need_nobody_raise_
         Some("write-remote-unreadable"),
         "{report}"
     );
-    quiet(&report);
+    assert_eq!(report["errors"], 0, "{report}");
+}
+
+// Why no existing test proves it: a fetch that origin drops after answering the look reaches Land as a refused ref
+// move; only the keeper must tell it from a real one.
+#[test]
+fn a_keeper_run_whose_fetch_origin_drops_raises_no_event() {
+    let first = Scene::new("keeper-drop-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-drop-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    // Origin still lists its refs, but cannot send the new file.
+    let blob = git(&other, &["rev-parse", "HEAD:ahead.txt"]);
+    let (fan, rest) = blob.split_at(2);
+    fs::remove_file(first.root.join("remote.git/objects").join(fan).join(rest)).unwrap();
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    let report = keep(&first);
+    assert_eq!(git(&project, &["rev-parse", "HEAD"]), before, "{report}");
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-remote-diverged"),
+        "{report}"
+    );
+    assert_eq!(report["errors"], 0, "{report}");
+    let queue = queue_text(&first);
+    assert!(!queue.contains("catch-up"), "{queue}");
 }
 
 // Why no existing test proves it: only the keeper takes no wait for the slot and treats a held one as nothing.
@@ -4322,7 +4364,33 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
         ],
     );
 
+    write_case(
+        &scene,
+        "case-suffixed",
+        &bound("case-suffixed", format!("{done}-p01-close")),
+    );
+    write_case(
+        &scene,
+        "case-suffixed-running",
+        &bound("case-suffixed-running", format!("{running}-p02b")),
+    );
+    for broken in ["case-broken-a", "case-broken-b"] {
+        let dir = scene.project().join(".fgos/workflow-runs").join(broken);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("events.jsonl"), "not json\nnot json\n").unwrap();
+    }
+
     let report = keep(&scene);
+    let named: Vec<String> = kept_of(&report)
+        .into_iter()
+        .map(|(subject, _)| subject)
+        .filter(|subject| subject.starts_with("case-"))
+        .collect();
+    assert_eq!(
+        named,
+        ["case-broken-a", "case-broken-b", "case-suffixed"],
+        "{report}"
+    );
     let closed = closes(&scene, "case-done");
     assert_eq!(closed.len(), 1, "{report} {}", queue_text(&scene));
     assert_eq!(closed[0]["payload"]["reason"], "plan done", "{closed:?}");
@@ -4350,7 +4418,17 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     let scene = Scene::new("keeper-holds", WATCHER_CONFIG);
     let project = scene.project();
     let done = "260101-0001-done";
-    add_plans(&scene, &[(done, "done")]);
+    let (open, huge) = ("260101-0002-open", "260101-0003-huge");
+    add_plans(&scene, &[(done, "done"), (open, "running")]);
+    // A plan.md past the portfolio's read limit: a plan on trunk that cannot be read.
+    fs::create_dir_all(project.join(format!("plans/{huge}"))).unwrap();
+    fs::write(
+        project.join(format!("plans/{huge}/plan.md")),
+        "x".repeat(300 * 1024),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "plans"]);
+    git(&project, &["commit", "-q", "-m", "huge plan"]);
     let worktrees = scene.root.join("project-worktrees");
     fs::create_dir_all(&worktrees).unwrap();
     let (delivered, undelivered) = (format!("{done}-p01"), format!("{done}-p02"));
@@ -4373,9 +4451,42 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     git(&work, &["add", "work.txt"]);
     git(&work, &["commit", "-q", "-m", "unmerged work"]);
     age_worktree(&project, &worktrees.join(&delivered), &delivered);
-    // The finding is raised while nothing holds the worktree.
+    // Held by the branch alone (the unfinished plan's slug), and by the unreadable plan's name.
+    let by_branch = [("elsewhere", "open"), ("260101-0003-huge-p01", "huge/p01")];
+    for (name, branch) in by_branch {
+        let path = worktrees.join(name);
+        git(
+            &project,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                branch,
+                path.to_str().unwrap(),
+            ],
+        );
+        age_worktree(&project, &path, name);
+    }
+    // A merged phase branch with no worktree: the trunk moves past it.
+    git(&project, &["branch", "done/p03"]);
+    git(
+        &project,
+        &["commit", "-q", "--allow-empty", "-m", "past p03"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    let branch_there = || {
+        git(&project, &["branch", "--format=%(refname:short)"])
+            .lines()
+            .any(|b| b == "done/p03")
+    };
+    // The findings are raised while nothing holds them.
     first_tick(&scene);
-    assert!(queue_text(&scene).contains("worktree-delivered"));
+    let queue = queue_text(&scene);
+    assert!(
+        queue.contains("worktree-delivered") && queue.contains("branch-merged"),
+        "{queue}"
+    );
 
     let code_of = |report: &Value, name: &str| {
         kept_of(report)
@@ -4389,6 +4500,12 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
     assert_eq!(
         code_of(&report, &delivered).as_deref(),
         Some("worktree-held"),
+        "{report}"
+    );
+    assert!(branch_there(), "{report}");
+    assert_eq!(
+        code_of(&report, "done/p03").as_deref(),
+        Some("branch-held"),
         "{report}"
     );
     assert_eq!(
@@ -4420,8 +4537,12 @@ fn a_keeper_run_removes_no_worktree_a_plan_claimed_since_or_an_unreadable_hold_l
         Some("holds-unreadable"),
         "{report}"
     );
+    assert!(branch_there(), "{report}");
 
     fs::remove_file(pending.join(done)).unwrap();
     let report = keep(&scene);
     assert!(!worktrees.join(&delivered).exists(), "{report}");
+    for (name, _) in by_branch {
+        assert!(worktrees.join(name).is_dir(), "{name}: {report}");
+    }
 }

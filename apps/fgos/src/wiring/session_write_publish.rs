@@ -476,7 +476,12 @@ pub fn catch_up_trunk_if_behind(root: &Path, writer: &str) -> Result<TrunkCatchU
         }
         Err(why) => return Err(why),
     };
-    let origin_unreadable = why.at == Some("read origin")
+    // At the look only an origin that cannot be reached is quiet: a bad origin configuration is a failure.
+    let unreachable = matches!(
+        why.code.as_str(),
+        "remote-advertisement-failed" | "git-timeout"
+    );
+    let origin_unreadable = (why.at == Some("read origin") && unreachable)
         || (why.at == Some("fetch")
             && (why.code.starts_with("remote-") || why.code == "git-timeout"))
         || why.code == "land-remote-outcome-unknown";
@@ -486,9 +491,36 @@ pub fn catch_up_trunk_if_behind(root: &Path, writer: &str) -> Result<TrunkCatchU
     );
     match () {
         () if origin_unreadable || needs_nobody => Ok(TrunkCatchUp::Left(why.code)),
+        // A fetch that did not complete is refused like a rejected push; only a trunk with a commit to push
+        // can have met the latter.
+        () if why.code == "land-remote-diverged" && nothing_to_push(&checkout) => {
+            Ok(TrunkCatchUp::Left(why.code))
+        }
         () if why.retryable => Ok(TrunkCatchUp::Busy),
         () => Err(refusal(&why.code, why.detail)),
     }
+}
+
+/// Whether the checked-out branch holds no commit that origin's tracking ref of it lacks.
+fn nothing_to_push(checkout: &Checkout) -> bool {
+    let Ok(branch) = checked_out_branch(checkout) else {
+        return false;
+    };
+    let tip = |name: String| {
+        checkout
+            .driver
+            .resolve_commit_ref(&checkout.repo, &name)
+            .ok()
+            .flatten()
+    };
+    let local = tip(format!("refs/heads/{branch}"));
+    let tracked = tip(format!("refs/remotes/{REMOTE}/{branch}"));
+    local.zip(tracked).is_some_and(|(local, tracked)| {
+        checkout
+            .driver
+            .ancestry(&checkout.repo, &local, &tracked)
+            .unwrap_or(false)
+    })
 }
 
 /// The land ports of the main checkout `checkout` for `writer`: the merge slot is waited for up to `slot_wait_ms` and

@@ -6,10 +6,11 @@
 use super::{
     config_value, live_session_clones, now_secs, read_json, run_worktree_verb, state_dir,
     worktree_is_idle_and_unheld, worktree_last_activity, worktree_removal_refusal_code, write_json,
-    HostPortfolio, SWEEP_IDLE_FLOOR_SECS,
+    DoorRecord, HostPortfolio, SWEEP_IDLE_FLOOR_SECS,
 };
 use fgos_git::{GitDriver, Ignored, Oid, RepoHandle, Submodules, TrunkFact, Untracked};
 use fgos_supervision::keep::Kept;
+use fgos_supervision::portfolio::ArtifactRecord;
 use fgos_supervision::queue::{
     BRANCH_MERGED_KIND, BRANCH_REMOTE_KIND, BRANCH_UNMERGED_KIND, TIMER_LEFTOVER_KIND,
     WORKTREE_ABANDONED_KIND, WORKTREE_DELIVERED_KIND,
@@ -17,6 +18,7 @@ use fgos_supervision::queue::{
 use fgos_supervision::watcher::CleanupFinding;
 use fgos_supervision::{keep, portfolio};
 use serde_json::{json, Value};
+use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -30,10 +32,45 @@ const HOLDS_UNREADABLE: &str = "holds-unreadable";
 
 /// The removal door for the keeper's cleanup rules: `fgos worktree remove` in process, from the main checkout.
 pub(super) struct HostCleanup {
-    pub(super) main: PathBuf,
+    main: PathBuf,
+    holds: Holds,
+}
+
+type HoldRead<'a> = &'a dyn Fn() -> Result<Vec<String>, String>;
+
+/// The hold list of one keeper run, built at the first cleanup event that asks for it, so any number of kept
+/// items costs one build.
+#[derive(Default)]
+struct Holds(OnceCell<Option<Vec<String>>>);
+
+impl Holds {
+    /// Whether no hold names one of `candidates`: by the run's list first, then, for an item that list calls free,
+    /// by `again`, read right before the removal. A hold list that cannot be read counts as held.
+    fn unheld(
+        &self,
+        candidates: &[Option<&str>],
+        code: &str,
+        all: HoldRead,
+        again: HoldRead,
+    ) -> Result<(), String> {
+        let judge = |held: Option<&[String]>| match held {
+            None => Err(HOLDS_UNREADABLE.to_owned()),
+            Some(held) if is_held(held, candidates) => Err(code.to_owned()),
+            Some(_) => Ok(()),
+        };
+        judge(self.0.get_or_init(|| all().ok()).as_deref())?;
+        judge(again().ok().as_deref())
+    }
 }
 
 impl HostCleanup {
+    pub(super) fn new(main: PathBuf) -> Self {
+        Self {
+            main,
+            holds: Holds::default(),
+        }
+    }
+
     fn trunk(&self) -> Result<String, String> {
         let (driver, repo) = GitDriver::open_at(&self.main)
             .map_err(|e| e.cause)?
@@ -45,13 +82,25 @@ impl HostCleanup {
     }
 
     /// Asks again at removal, since an event raised earlier stays open: whether a hold now names one of
-    /// `candidates`. A hold list that cannot be read counts as held.
+    /// `candidates`.
     fn unheld(&self, candidates: &[Option<&str>], code: &str) -> Result<(), String> {
-        let held = held_names(&self.main).map_err(|_| HOLDS_UNREADABLE.to_owned())?;
-        if is_held(&held, candidates) {
-            return Err(code.to_owned());
-        }
-        Ok(())
+        self.holds
+            .unheld(candidates, code, &|| held_names(&self.main), &|| {
+                recorded_holds(&self.main)
+            })
+    }
+
+    /// Whether git answers that there is no local branch `name` any more.
+    fn branch_gone(&self, name: &str) -> bool {
+        GitDriver::open_at(&self.main)
+            .ok()
+            .flatten()
+            .is_some_and(|(driver, repo)| {
+                matches!(
+                    driver.resolve_commit_ref(&repo, &format!("refs/heads/{name}")),
+                    Ok(None)
+                )
+            })
     }
 
     /// The branch the worktree at `path` has checked out.
@@ -76,6 +125,10 @@ impl HostCleanup {
 
 impl keep::Cleanup for HostCleanup {
     fn free_worktree(&self, path: &str) -> Result<(), String> {
+        if std::fs::symlink_metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+        {
+            return Err(keep::NOTHING_LEFT.to_owned());
+        }
         let branch = self.branch_of(path)?;
         let name = Path::new(path).file_name().and_then(|n| n.to_str());
         self.unheld(&[name, branch.as_deref()], "worktree-held")?;
@@ -92,6 +145,9 @@ impl keep::Cleanup for HostCleanup {
     }
 
     fn delete_branch(&self, name: &str) -> Result<(), String> {
+        if self.branch_gone(name) {
+            return Err(keep::NOTHING_LEFT.to_owned());
+        }
         self.unheld(&[Some(name)], "branch-held")?;
         let trunk = self.trunk()?;
         self.remove(&[
@@ -413,7 +469,6 @@ fn held_names(main: &Path) -> Result<Vec<String>, String> {
         root: main.to_path_buf(),
     }
     .read_with_refusals()?;
-    let ended = |status: &str| status == "done" || status == "withdrawn";
     let unreadable: Vec<String> = refused
         .iter()
         .filter_map(|r| r["dir"].as_str())
@@ -436,14 +491,41 @@ fn held_names(main: &Path) -> Result<Vec<String>, String> {
             .map(|p| p.dir),
     );
     names.extend(unreadable);
-    Ok(names
+    Ok(hold_names(names))
+}
+
+/// The holds the record alone carries, without reading any plan on trunk: every claim, and every plan it calls
+/// unfinished.
+fn recorded_holds(main: &Path) -> Result<Vec<String>, String> {
+    let record = DoorRecord::reader(main).artifacts()?;
+    let unfinished = |address: &str, status: Option<&str>| {
+        address.starts_with("plan:") && !address.contains('#') && status.is_some_and(|s| !ended(s))
+    };
+    Ok(hold_names(
+        record
+            .into_iter()
+            .filter(|(address, facts)| {
+                facts.holder.is_some() || unfinished(address, facts.status.as_deref())
+            })
+            .map(|(address, _)| address)
+            .collect(),
+    ))
+}
+
+fn ended(status: &str) -> bool {
+    status == "done" || status == "withdrawn"
+}
+
+/// The plan or discussion name of each address or directory.
+fn hold_names(names: Vec<String>) -> Vec<String> {
+    names
         .into_iter()
         .map(|n| {
             let n = n.split_once(':').map_or(n.as_str(), |(_, rest)| rest);
             n.split('#').next().unwrap_or(n).to_owned()
         })
         .filter(|n| n.len() >= 4)
-        .collect())
+        .collect()
 }
 
 /// A plan directory without its `<date>-<time>-` prefix: what the plan's `<slug>/plan` and `<slug>/pNN` branches
@@ -457,12 +539,50 @@ fn plan_slug(dir: &str) -> Option<&str> {
 
 fn is_held(held: &[String], candidates: &[Option<&str>]) -> bool {
     candidates.iter().flatten().any(|c| {
-        let branch = c.strip_prefix("refs/heads/").unwrap_or(c);
-        let slug = branch.split_once('/').map(|(slug, _)| slug);
+        let c = c.strip_prefix("refs/heads/").unwrap_or(c);
+        let slug = c.split_once('/').map(|(slug, _)| slug);
         held.iter().any(|h| {
             c.contains(h.as_str())
                 || (c.len() >= 4 && h.contains(c))
                 || (slug.is_some() && plan_slug(h) == slug)
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    // Why no existing test proves it: the scan's proofs own what is held; how often a run reads the hold list, and
+    // that a free item is judged again, show only at this level.
+    #[test]
+    fn kept_items_cost_one_build_of_the_hold_list_and_a_free_one_is_judged_again() {
+        let (holds, built, asked) = (Holds::default(), Cell::new(0), Cell::new(0));
+        let all = || {
+            built.set(built.get() + 1);
+            Ok(vec!["260101-0001-demo".to_owned()])
+        };
+        let again = || {
+            asked.set(asked.get() + 1);
+            Ok(vec!["260101-0002-late".to_owned()])
+        };
+        let judge = |name: &str| holds.unheld(&[Some(name)], "held", &all, &again);
+        for _ in 0..30 {
+            assert_eq!(judge("260101-0001-demo-p01"), Err("held".to_owned()));
+        }
+        assert_eq!((built.get(), asked.get()), (1, 0));
+        assert_eq!(judge("260101-0002-late-p01"), Err("held".to_owned()));
+        assert_eq!(judge("scratch"), Ok(()));
+        assert_eq!((built.get(), asked.get()), (1, 2));
+    }
+
+    // Why no existing test proves it: the worktree scan passes the full ref, and no case had a branch that is
+    // only the slug.
+    #[test]
+    fn a_full_ref_named_by_a_plan_slug_is_held_whatever_its_worktree_is_called() {
+        let held = vec!["260101-0001-demo".to_owned()];
+        let names = [Some("unrelated"), Some("refs/heads/demo")];
+        assert!(is_held(&held, &names));
+    }
 }
