@@ -19,6 +19,7 @@ footprint:
   - apps/fgos/tests/backlog_checkpoint.rs
   - packages/git/contracts/mutation-census.v1.json
   - packages/work-item/contracts/backlog-door.v1.json
+  - packages/host-runtime/contracts/command-manifest.json
   - .agents/skills/**
   - .claude/skills/**
   - plugins/fgOS/skills/**
