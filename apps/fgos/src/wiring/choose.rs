@@ -7,8 +7,6 @@
 //! must not open it, so `choose` reads no input path. `fgos choose --job <name> --text <text> --kind <kind>...` asks
 //! each kind about the text (the question id is the kind); `fgos choose settle <decisionId> --question <id>
 //! --pick <option id> --by <role>` records the caller's final pick against the model's record.
-use super::backlog_classify;
-use super::portfolio::{AddCaller, AddRefusal, DoorCall};
 use crate::routing::Call;
 use fgos_choice::kinds::Kinds;
 use fgos_choice::{Answered, ChoiceModel, ChooseRequest as ChoiceRequest, DecisionLog};
@@ -214,37 +212,6 @@ pub fn sure_domain(root: &Path, state: Value) -> Option<String> {
         fgos_choice::Outcome::Chose { choice, .. } => Some(choice),
         _ => None,
     }
-}
-
-/// `fgos backlog classify`: the pass of `value_classify.rs` over the project's open rows, with the bound model, the
-/// release's kinds and the Event Store log. A dry run needs none of them.
-pub fn classify(
-    root: &Path,
-    payload_root: fn() -> Result<PathBuf, String>,
-    call: &DoorCall,
-    caller: &AddCaller,
-) -> Result<Value, AddRefusal> {
-    if call.dry_run {
-        return backlog_classify::dry_run(root, call, caller);
-    }
-    let kinds = kinds().map_err(|detail| AddRefusal {
-        code: "classify-kinds-unreadable".to_owned(),
-        detail,
-    })?;
-    let log = EventLog::open(root, &caller.writer).map_err(|e| AddRefusal {
-        code: "classify-log-unreadable".to_owned(),
-        detail: e.to_string(),
-    })?;
-    let model = adapter(root);
-    backlog_classify::run_with(
-        root,
-        payload_root,
-        call,
-        caller,
-        model.as_deref(),
-        &kinds,
-        &log,
-    )
 }
 
 fn answer(request: &ChooseRequest) -> Result<Value, CategorisedRefusal> {

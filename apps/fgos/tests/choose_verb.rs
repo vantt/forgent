@@ -358,15 +358,14 @@ fn a_call_with_no_kind_is_a_validation_refusal() {
 }
 
 #[test]
-fn backlog_classify_is_served_by_the_host_and_a_dry_run_asks_no_model() {
-    if fgos_identity::confined_by_os() == Some(true) {
-        eprintln!("skip: running under the fgOS gate");
-        return;
-    }
-    let scene = Scene::new("classify", None);
-    let out = scene.run(&["backlog", "classify", "--dry-run", "--json"], false);
-    assert!(out.status.success(), "classify: {out:?}");
-    let answered = json_of(&out);
-    assert_eq!(answered["dryRun"], true, "{answered}");
-    assert_eq!(answered["pending"], 0, "{answered}");
+fn the_retired_backlog_classify_verb_is_refused_as_an_unknown_subcommand() {
+    let scene = Scene::new("retired", None);
+    let out = scene.run(&["backlog", "classify"], false);
+    assert_eq!(out.status.code(), Some(4), "{out:?}");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(text.contains("unknown backlog subcommand"), "{text}");
 }

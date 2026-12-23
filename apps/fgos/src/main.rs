@@ -661,9 +661,6 @@ fn main() {
                 if call.sub == "checkpoint" {
                     return wiring::backlog_checkpoint::run(root, caller);
                 }
-                if call.sub == "classify" {
-                    return wiring::choose::classify(root, active_payload_root, call, caller);
-                }
                 wiring::backlog_host::run_call(root, active_payload_root, call, caller)
             })),
         ));
