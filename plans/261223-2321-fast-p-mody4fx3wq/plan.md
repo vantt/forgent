@@ -2,9 +2,10 @@
 contract: plan-v1
 title: "A confined lead runs fgos coding verify through the supervisor, so pre-land verification records evidence"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: 14539ae30a32bf6b7f45bcc2795b0370df028e0c
+base: 67ccbbc67c4ef51bd72bcd7f09ee29009e9ccff2
+lead: head:lead-forgent-261223-2321-fast-p-0c999
 host: fg-server2-jdp2bv
 source:
   - p-mody4fx3wq
