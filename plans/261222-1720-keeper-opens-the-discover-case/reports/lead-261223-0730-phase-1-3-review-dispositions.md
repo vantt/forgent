@@ -43,6 +43,6 @@ defects are open and the tests that run a judge have not run outside a sandbox.
 ## Order when 261222-1138 is on main
 
 1. Rebase the plan branch onto main.
-2. Frame approved (`q-fehn5s65kr`: at most 8 runs, 3 writing, rigor `high`; not before `261222-1138` is done): one unit for the accepted findings and the D10 alignment (`reports/slices.json`; widen
+2. Frame approved (`q-fehn5s65kr`: at most 8 runs, 3 writing, rigor `high`; started before `261222-1138` is done by `q-fvkoe5mo2v`): one unit for the accepted findings and the D10 alignment (`reports/slices.json`; widen
    to `packages/supervision/rust/src/sources.rs` if B1 is repaired there), the focused tests, an independent review.
 3. Phase 4. Land not before 2026-12-23T03:25Z.

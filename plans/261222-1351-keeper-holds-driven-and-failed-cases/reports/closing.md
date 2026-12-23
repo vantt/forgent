@@ -1,52 +1,56 @@
 # Closing evidence: the keeper holds driven and failed cases
 
-State on 2026-12-22 15:10 (+07): built, reviewed and gated on branch `keeper-holds-driven-and-failed-cases/plan`, commit
-`3747a02b3f`, base `457d6eb251`. **Not landed**: the land waits until 2026-12-23T03:25Z.
+Closed on 2026-12-23. The change is on main as `0ae6985637` (landed 2026-12-23T03:55Z, after the wake measure's window
+ended at 03:25Z); the implementation commit is `3747a02b3f`, the refreshed tip `9205739ab6`.
 
 ## Criteria
 
 | # | Evidence | State |
 |---|---|---|
-| 1 to 4 | five new tests in `packages/workflow/rust/tests/projection.rs`; the 18 projection tests pass, `fold.v1.json` unedited | met |
-| 5 | fg-server2 only, see below | open: needs fg-server |
+| 1 to 4 | five new tests in `packages/workflow/rust/tests/projection.rs`; the 18 projection tests pass on the refreshed tip, `fold.v1.json` unedited | met |
+| 5 | measured on both machines, see below | met |
 | 6 | RUL-WF-42, both decision histories and the changelog fragment | met |
-| 7 (live proof, supervisor) | follow-up row to open at close; due 24 hours after the release that carries the plan is activated | later |
+| 7 (live proof, supervisor) | row p-3k2y4ommph, owner supervisor, due 2026-12-24T06:00Z | follow-up |
 
 ## Criterion 5
 
-The branch's own binary read the main checkout's ledgers on fg-server2 (`workflow records --json --dir <main>`). The
-`npm run fgos:dev` wrapper could not: the lead's sandbox refuses `.fgos/runtime/dev-host`.
+`fgos workflow records` over the `wf-run-*` ids. "Bare" is a record with none of `needs`, `hold`, `waitingOn` and
+`outcome`.
 
-| `wf-run-*` records | Installed release | Branch |
+| | fg-server | fg-server2 |
 |---|---|---|
-| none of `needs`, `hold`, `waitingOn`, `outcome` | 34 | 0 |
-| `hold: case-driver:conductor` | 0 | 40 |
-| `outcome` | 10 | 12 |
+| When (2026-12-23, +07) and code | about 14:28, main checkout through `npm run fgos:dev` | 14:17, installed release activated 12:43 |
+| Records | 185 | 196 |
+| Bare | 0 | 0 |
+| With `needs` | 0 | 0 |
+| `hold: case-driver:conductor` | 125 | 147 |
+| `hold: case-driver:proposer` | 1 | 0 |
+| `hold: case-failed:execution-failure` | 5 | 0 |
+| `hold: case-failed:policy-refusal` | 3 | 0 |
 
-The totals differ (44 and 52) because this plan's own case opened in between. No record here has `needs`, so the
-Playbook and failed-run half is proven by tests only until the same command runs on fg-server's ledgers.
+The owner ran the command on fg-server and pasted its output into the lead's chat; the lead did not run it there. The
+exception the criterion allows, step `close` of `wf-run-1792602194116-9d30a980`, was not needed.
 
 ## Review and gate
 
-- Implementation unit `unit-run-1797924879176-097a189b`: reviewer and red-team seats passed it, no findings on the code.
-- It still settled `execution-failure`: the runner's `cargo test --workspace` runs in the sandbox, where
-  `cargo test -p fgos --bin fgos` has 13 red tests. Eight are the ones of row p-o6jwhzcwkp; the other five are one in
-  `execution_routes` (confinement), three in `mailbox_identity` and one in `session_rotation_hook`. The whole Rust
-  suite passes outside the sandbox, so the case's `child-verified` receipt is unreached for an environment reason.
-- `fgos release check --worktree` (ticket c-29267-1797925645789): `noNewRed: true`. Rust tests, authority and format pass;
-  the Node check is red with origin `inherited`: the mutation census test, "a supervisor killed midway" and "a pane
-  that sits idle after omp gave up on a provider wait".
-- Plan contract, authority diff and citation drift pass. `fgos coding verify` itself cannot run in the lead's sandbox
-  (`verify-evidence-unwritable`), so these were run one by one.
+- Implementation unit `unit-run-1797924879176-097a189b`: three review seats passed it. The fourth, the second round of
+  the red team, ended `infra-no-report`. An extra read-only adversarial review, `unit-run-1797952836694-fc6ec235`,
+  replaced it: pass, no findings. It read the source and ran no tests.
+- The implementation unit settled `execution-failure`: the runner's `cargo test --workspace` runs in the sandbox, where
+  13 tests of the `fgos` binary are red for an environment reason (row p-o6jwhzcwkp).
+- Refresh on main: `unit-run-1797996222441-397178bc`, pass. One conflict, in the decision history of
+  `docs/platform/supervision/spec.md`; both sides were kept.
+- Closing gate on the refreshed tip, `fgos release check --worktree` (ticket c-7756-1797996320852): `green: true`,
+  `noNewRed: true`.
 
 ## Deviation to know
 
 Criterion 4 is read more narrowly than its words: a prose-only gate of a case that has **failed** keeps
 `case-failed:<outcome>`. Reason in `dispositions.md`.
 
-## Left, in order
+## Follow-ups
 
-1. After 2026-12-23T03:25Z (check `date -u`): refresh the branch on origin/main and regenerate, as a unit in case
-   `wf-run-1797924328244-ca9091d5` (9 dispatches left, 3 writing).
-2. Repeat the release check on the new tip, then `fgos land keeper-holds-driven-and-failed-cases/plan`.
-3. Criterion 5 on fg-server; the follow-up row of criterion 7; then the plan is `done`.
+- p-3k2y4ommph: the live proof of criterion 7. Its instant counts from the fg-server2 activation at
+  2026-12-23T05:43Z. If fg-server activates a release carrying `0ae6985637` later, its 24 hours count from then.
+- p-6iycmpub6m: who starts discovery, split from p-5qreqhts4k (Decisions, item 6).
+- p-vagdbjhtcp: a sleeping lead looks like a lead that is gone; found while this plan waited.

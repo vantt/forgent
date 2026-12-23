@@ -161,7 +161,6 @@
         { "prefix": "questions answer", "decision": "allow", "policy": "node" },
         { "prefix": "choose", "decision": "allow" },
         { "prefix": "choose settle", "decision": "allow" },
-        { "prefix": "backlog classify", "decision": "allow" },
         { "prefix": "land --catch-up", "decision": "deny" },
         { "prefix": "supervisor done", "decision": "deny", "policy": "node" }
       ]

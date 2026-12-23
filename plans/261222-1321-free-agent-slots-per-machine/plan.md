@@ -334,7 +334,7 @@ staged releases would buy nothing.
 | A waiter that cannot use the seat blocks those who can | only waiters able to take a free seat now are ranked | phase 1 test |
 | A lead or planner cannot rotate on a full machine | the successor takes a seat above L | phase 1 test |
 | Heads that hold no seat (shaper, supervisor) stop starting when the pool is full | the keeper's start cap counts only starts that take a seat | phase 5 test |
-| An old release on the machine holds worker seats without naming a project | counted for the project its sidecar last named, or none, until it ends; only the order is affected | phase 1 test |
+| An old release on the machine holds worker seats without naming a project | the new release counts its workers (for the project the sidecar last named, or none), so new takers wait for them. The old release itself knows only its own ceiling and can start workers past L; a transitional exception to criterion 1 until every project runs the new release, said in the release note | phase 1 test |
 | Leads and planners already running at activation hold no seat | a transitional exception to criterion 1: they are not counted until they end or rotate | said in the release note |
 | A worker floods or forges the inbox | one file per run, 16 KiB each, at most 200 regular files per pass, anything else skipped, numbers range-checked | phase 2 test |
 | A freed seat wakes nobody, or a project loses its turn while its lead is launching | design choice 7 | phase 5 tests |
@@ -343,7 +343,7 @@ staged releases would buy nothing.
 | Another active plan touches `command-manifest.json` and `command-routes.json` | conflicts are met at land; refresh between waves | `fgos resource-check --portfolio` |
 
 **Rollback.** Revert the plan branch's merge commit. State outside git is machine-local under `<stateRoot>/capacity/` and
-`<stateRoot>/locks/` (`head-seat/`, `lane-door.lock`, sidecars and markers), plus the project's
+`<stateRoot>/locks/` (`head-seat/`, `seat-waiting/`, `lane-door.lock` and the sidecars), plus the project's
 `.fgos/runtime/capacity/`; the old code reads none of it, so nothing has to be deleted. A
 presence record with the extra field is replaced by the next heartbeat of the reverted release, at most T/6 later.
 Without a revert, deleting `<stateRoot>/capacity/level.json` returns a machine to today's rule until the next

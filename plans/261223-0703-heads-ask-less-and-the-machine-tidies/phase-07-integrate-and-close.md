@@ -1,5 +1,11 @@
 # Phase 7: Integrate and close
 
+> Last run (owner answer q-etiexpazye, A): steps 1 and 2 are done in 4cbc56d5e7, on branch
+> `heads-ask-less-and-the-machine-tidies/close`, which contains the whole plan branch and is the branch that lands. What
+> remains is one worker run started with `--sync main` in the `-close` worktree: check that the merged manifest has an
+> `effect` on every leaf, run step 3, and leave `.fgos/instructions/effective/rules.json` equal to a fresh render. The git
+> mark that hid that file from the commit is cleared there. Then the lead does steps 4 to 6.
+
 Capability: code:implement
 
 ## Inputs

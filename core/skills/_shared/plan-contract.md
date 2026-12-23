@@ -95,7 +95,8 @@ Headings (any level) for each, in this order:
 7. **Owner questions**: only what the owner alone can answer per `owner-communication.md#when-to-ask`. Ask each with `fgos questions ask`
    (five-part form of [owner-communication.md](owner-communication.md)) (every question with options carries `parts.default`: what the asker does, and when, if no answer comes) and list the `q-` ids here,
    each with its headline. Decide whatever the evidence settles (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json, priority 2).
-8. **Risks and rollback**: failure modes and the single revert path.
+8. **Reality check**: the section below.
+9. **Risks and rollback**: failure modes and the single revert path.
 
 A closing report (`reports/*closing*.md` in the plan directory) lists debt the plan leaves under a `## Named debt`
 heading, one list item per debt, each naming the source row by its backlog id. Every source row so named belongs in
@@ -127,7 +128,27 @@ number or bullet; a core criterion provable only on the activated release is wri
 (what it means: `core/instructions/ready-plan-runs-unattended.md`, Done means others can rely on it). Required for a plan going `ready` that was created on or after 2026-11-28; earlier plans are
 not failed.
 
-A `lane: fast` plan carries the same sections as a normal plan but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
+### Reality check section
+
+```markdown
+## Reality check
+
+Reader: <who read it, and that they did not write the plan>
+Worst case: <the worst result of the plan's rules on real data, or why there is no formula or threshold>
+Not checked: <what the reader could not check, or None.>
+
+| finding | disposition |
+|---|---|
+| <finding> | accepted: <change made> / rejected: <evidence> / deferred: <where it is recorded> |
+```
+
+`None.`, as a paragraph of its own, replaces the table when nothing was found. All three lines have text, and each
+disposition starts with `accepted:`, `rejected:` or `deferred:` and says more. Required for a plan going `ready` that
+was created on or after 2026-12-23; a `lane: fast` plan is not asked for it, and earlier plans are not failed. How the
+reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, No claimed item:
+the plan path).
+
+A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
 
 ## 4. Organize for parallel work
 
@@ -197,6 +218,9 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 
 ## 5. Rules
 
+- A normal plan reaches `ready` in this order: the text lands as `draft`; the reality check, by a reader that did
+  not write the plan, whose findings each get a disposition in the plan; the owner's approval; `ready`. A
+  `lane: fast` plan takes neither the reality check nor the approval.
 - `ready` is set last, and only after the check passes with no error; `fgos backlog set ... --status ready` asks the
   check itself and refuses a plan that fails it. It is a fact, so it is written through the door —
   `fgos backlog set plan:<dir> --status ready` — after the plan text has landed as `draft`: never a second land of the

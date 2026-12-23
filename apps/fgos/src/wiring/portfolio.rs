@@ -1398,7 +1398,6 @@ pub const BACKLOG_SUBCOMMANDS: &[&str] = &[
     "import",
     "claim",
     "checkpoint",
-    "classify",
 ];
 
 /// The sub-commands that only read; the others write, and only a write needs write authority.
@@ -2354,12 +2353,6 @@ pub struct DoorCall {
     pub claim_base: Option<String>,
     pub release: bool,
     pub advance: bool,
-    /// `classify --backfill`: ask about every open row, not only the rows lacking a fact; `--limit`: at most this
-    /// many rows; `--dry-run`: list the rows and ask nothing.
-    pub backfill: bool,
-    pub limit: Option<u64>,
-    pub dry_run: bool,
-
     /// `claim --handoff --to <machine>`: give the held claim to another machine. `claim --take-over`: take the claim
     /// of a holder whose presence is stale or retired.
     pub handoff: bool,
@@ -2467,26 +2460,6 @@ pub fn project_backlog_request(
             stdin,
             door: Some(DoorCall {
                 sub,
-                ..DoorCall::default()
-            }),
-        });
-    }
-    // `classify` takes flags only: the pass reads the whole record.
-    if sub == "classify" {
-        if !positional.is_empty() {
-            return Err(refuse(
-                "bad-args: backlog classify takes no argument".to_owned(),
-            ));
-        }
-        return Ok(BacklogRequest {
-            root,
-            input: None,
-            stdin,
-            door: Some(DoorCall {
-                sub: sub.clone(),
-                backfill: switch("backfill")?,
-                limit: number("limit")?,
-                dry_run: switch("dry-run")?,
                 ..DoorCall::default()
             }),
         });

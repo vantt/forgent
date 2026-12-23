@@ -1,0 +1,18 @@
+{
+  "request": "The fgos:dev help test and the three-candidate fallback test finish within their unchanged limits when the disk is loaded, asserting the same behaviour (row p-clt7rgpmur).",
+  "slices": [
+    {
+      "id": "two-tests-inside-limits",
+      "objective": "Phase 1 of plans/261223-1159-fast-p-clt7rgpmur (row p-clt7rgpmur, criterion 1). Two Node tests run past 60 s limits when the disk is loaded. Change only the two test files named in writes; change no production code and raise no time limit.\n(1) test/rust-host/help-routes.test.mjs, stubCargo(): the launcher calls cargo twice, and the stub copies the real debug host (346 MB) and addon (102 MB) each time; the launcher then copies both twice more, all inside the 60 s spawn of the fgos:dev case (measured in cause.md). Make the stub link its two outputs into the target directory instead (remove the old entry, then symlinkSync), as the stub cargo of test/rust-host/dev-host.test.mjs does. The host it links is a small sh script in the stub's directory that does `exec <the real FGOS_HOST_BIN> \"$@\"`, with the path quoted safely for sh; the addon it links is the real one. So the real launcher still starts the real host, with the launcher's own environment and staged manifest, and the output is still compared byte for byte with the committed manifest. That the launcher stages the host's bytes unchanged is already proved with stub bytes by the concurrent case of dev-host.test.mjs (hashFile of the run directory's host against the host cargo produced). Update the header comment and say in one or two lines why the host is a script. Keep the 60 s timeout and every assertion.\n(2) test/run-supervisor/terminal-fallback.test.mjs, finishHealthyAttempt(): one 60 s wait for the brief covers every launch before the healthy candidate, so the three-candidate case charges three launches to one limit. Give it the number of the healthy candidate's launch (an option such as launches, default 1) and, before waiting for the brief, wait for each earlier step in turn: for n = 2..launches, waitUntil(project.paneRuns().length >= n) with a `what` that names the candidate. Each wait keeps the harness default of 60 s and the case limits (240 s, 300 s) stay. Pass 2 in the three two-candidate cases and 3 in the chain case; keep skipBriefs as it is. Every existing assertion stays, unchanged.\nAdd no new test: the two files own these behaviours. Write no changelog entry: users see no change. The pane cases skip where a nested bwrap is not allowed; say in your report which cases ran and which skipped. Run no cargo command with --release or --workspace. The first line of your summary is the commit subject: test(release): stage a script host in the dev door case and wait per candidate launch (p-clt7rgpmur).",
+      "writes": [
+        "test/rust-host/help-routes.test.mjs",
+        "test/run-supervisor/terminal-fallback.test.mjs"
+      ],
+      "verify": "node scripts/run-tests.mjs test/rust-host/help-routes.test.mjs test/run-supervisor/terminal-fallback.test.mjs",
+      "inputs": [
+        "plans/261223-1159-fast-p-clt7rgpmur/plan.md",
+        "plans/261223-1159-fast-p-clt7rgpmur/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

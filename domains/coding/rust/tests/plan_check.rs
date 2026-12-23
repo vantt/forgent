@@ -11,7 +11,7 @@ use fgos_coding::plan::port::{
 use fgos_coding::plan::rules::{
     resolve_legacy_status, Checker, PlanResult, AUTHORITY_MAP_REQUIRED_FROM,
     BACKLOG_SOURCE_REQUIRED_FROM, FOOTPRINT_REQUIRED_FROM, KEEP_OPEN_REQUIRED_FROM,
-    ROW_BY_SOURCE_REQUIRED_FROM, UNATTENDED_RUN_REQUIRED_FROM,
+    REALITY_CHECK_REQUIRED_FROM, ROW_BY_SOURCE_REQUIRED_FROM, UNATTENDED_RUN_REQUIRED_FROM,
 };
 use fgos_coding::plan::{run, Answer, Request, Selection};
 use std::cell::RefCell;
@@ -1703,6 +1703,99 @@ fn a_beyond_the_rule_row_names_an_answered_question_and_fails_closed_when_the_st
             .any(|e| e.contains("q-abc123")
                 && e.contains("cannot read the question store: host down"))
     );
+}
+
+// The Reality check section of a ready plan.
+
+const READER: &str = "Reader: a fresh agent that did not write the plan,\nby reading the code.\n";
+const WORST: &str = "**Worst case:** one seat waits.\n";
+const UNCHECKED: &str = "Not checked: None.\n";
+const FINDINGS: &str = "| finding | disposition |\n|---|---|\n| a gap | accepted: phase 1 closes it |\n| a doubt | rejected: the test shows it |\n| a wish | deferred: backlog |\n";
+
+fn checked_plan(extra: &[(&str, Option<&str>)], section: &str) -> String {
+    let tail = SECTIONS.replace("## Acceptance criteria\nx\n", ACCEPTANCE)
+        + &unattended(HOST_TABLE, "None.")
+        + section;
+    let mut fm = vec![
+        ("created", Some(REALITY_CHECK_REQUIRED_FROM)),
+        ("source", Some("[DISCUSSION.md, p-abcdef2345]")),
+    ];
+    fm.extend_from_slice(extra);
+    plan_with(&fm, &ROWS, &tail)
+}
+
+fn section(parts: &[&str]) -> String {
+    format!("## Reality check\n\n{}", parts.join("\n"))
+}
+
+#[test]
+fn a_ready_plan_with_a_complete_reality_check_passes_with_findings_or_none() {
+    for findings in [FINDINGS, "None.\n", "`None.` The reader found nothing.\n"] {
+        let text = checked_plan(&[], &section(&[READER, WORST, UNCHECKED, findings]));
+        assert_eq!(errors_of(&text), Vec::<String>::new(), "{findings}");
+    }
+}
+
+#[test]
+fn each_missing_part_of_a_reality_check_fails_the_ready_plan_by_name() {
+    let without = |parts: &[&str]| errors_of(&checked_plan(&[], &section(parts)));
+    assert_eq!(
+        errors_of(&checked_plan(&[], "")),
+        vec!["reality check: missing section \"Reality check\""]
+    );
+    for (errors, needle) in [
+        (
+            without(&[WORST, UNCHECKED, FINDINGS]),
+            "no \"Reader:\" line",
+        ),
+        (
+            without(&["Reader:\n", WORST, UNCHECKED, FINDINGS]),
+            "no \"Reader:\" line",
+        ),
+        (
+            without(&[READER, UNCHECKED, FINDINGS]),
+            "no \"Worst case:\" line",
+        ),
+        (
+            without(&[READER, WORST, FINDINGS]),
+            "no \"Not checked:\" line",
+        ),
+        (
+            without(&[READER, WORST, UNCHECKED]),
+            "neither `None.` nor a table",
+        ),
+        (
+            without(&[
+                READER,
+                WORST,
+                UNCHECKED,
+                "| finding | disposition |\n|---|---|\n| a gap | will fix |\n",
+            ]),
+            "finding \"a gap\" has no disposition",
+        ),
+        (
+            without(&[
+                READER,
+                WORST,
+                UNCHECKED,
+                "| finding | disposition |\n|---|---|\n| a gap | accepted: |\n",
+            ]),
+            "finding \"a gap\" has no disposition",
+        ),
+    ] {
+        assert_eq!(errors.len(), 1, "{needle}: {errors:?}");
+        assert!(has(&errors, needle), "{needle}: {errors:?}");
+    }
+}
+
+#[test]
+fn a_fast_an_older_and_a_draft_plan_are_not_asked_for_a_reality_check() {
+    let asked =
+        |fm: &[(&str, Option<&str>)]| has(&errors_of(&checked_plan(fm, "")), "reality check");
+    assert!(asked(&[]));
+    assert!(!asked(&[("lane", Some("fast"))]));
+    assert!(!asked(&[("created", Some("2026-12-22"))]));
+    assert!(!asked(&[("status", Some("draft"))]));
 }
 
 // The fast lane.
