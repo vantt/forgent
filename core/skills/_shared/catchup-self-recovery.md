@@ -24,10 +24,11 @@ Any reason not listed here (e.g. `fgos-write-rejected`, plain `verify-fail`) has
   ```bash
   fgos decision --id <id> \
     --text "<skill-name>: attempting the <reason> playbook for <id>" \
-    --rationale "<the signal actually read from the envelope and friction detail>" \
+    --rationale "<the signal actually read from the envelope and friction record>" \
     --relation none
   ```
   A playbook run that skipped this is a defect in the run, not a clean self-resolve.
+- **Finding `<id>`'s friction record**: run `fgos friction list --kind work` from the main checkout (from a linked worktree it finds no record: a read verb reads the store of the checkout it runs in, and records are written to the main checkout's). The records are the array in `.data` of its answer, oldest first. In each record `subject` is an object, not the text `work:<id>`: take the last record whose `subject.kind` is `work` and whose `subject.id` is `<id>`. Its `errorClass` is always there. When it has a `detailRef` and an empty `detail`, the text is private: only the coach may read it back, so use the other source the playbook names, never `fgos friction show`.
 - **Verified-not-blind evidence bar**: Retrying a `verify-fail-post-merge` or `verify-timeout-post-merge` park blindly is forbidden. A session MUST meet the verified evidence bar (isolating failing test file, verifying if in diff, running isolated test, fixing pre-existing bug on `main` if reproducible, or confirming flake) before retrying or moving an item back to `awaiting-approval`.
 - **Reading `fgos catchup <id>`'s outcome**:
   The playbooks that recover through `catchup` all end here:
@@ -55,21 +56,21 @@ One per block reason. Read `<id>`'s merge target from the envelope's `target` fi
 
 ### Playbook: verify-timeout-post-merge
 
-- **Signal**: `{picked: <id>, approve: {blocked, reason: "verify-timeout-post-merge"}}`. Confirm `timedOut: true` on the same envelope. `fgos friction show work:<id>`'s friction detail reads "goal-check timed out on staged merge ... after `<ms>`ms — not a verify failure; merge aborted, `<target>` unchanged, rerun catchup", and its `errorClass` is `verify-timeout`, never `verify-miss`.
-- **What the machine tries**: `fgos catchup <id> --timeout <2× the budget that timed out>`, reading the timed-out budget from friction detail. The doubled budget applies to this one call only. **Never change `runner.timeoutMs` in the config (`fgos config set`)**.
+- **Signal**: `{picked: <id>, approve: {blocked, reason: "verify-timeout-post-merge"}}`. Confirm `timedOut: true` on the same envelope. Find the friction record as the universal rules say (`subject.kind` is `work`, `subject.id` is `<id>`): its `detail`, when present, reads "goal-check timed out on staged merge ... after `<ms>`ms — not a verify failure; merge aborted, `<target>` unchanged, rerun catchup", and its `errorClass` is `verify-timeout`, never `verify-miss`.
+- **What the machine tries**: `fgos catchup <id> --timeout <2× the budget that timed out>`, reading the timed-out budget from the record's `detail` (`<ms>` above). When the record carries only a `detailRef`, the budget is the `--timeout` given to the call that blocked or, when it had none, the configured default: `fgos config show --path runner.timeoutMs`, in milliseconds. The doubled budget applies to this one call only. **Never change `runner.timeoutMs` in the config (`fgos config set`)**.
 - **Stop condition**: The governing ceiling above, and a second timeout at the doubled budget stops immediately regardless.
 - **Reported on failure**: The id, both budgets tried, that `<target>` is unchanged, output from catchup, and that the configured default timeout was left untouched.
 
 ### Playbook: integration-drift
 
-- **Signal**: `{picked: <id>, approve: {blocked, reason: "integration-drift"}}`. Produced only for a root that HAS children merging into trunk, on either a conflict or non-timeout verify failure. Tell flavours apart via friction `errorClass`: `merge-conflict` vs `verify-miss`. Confirm the root has gathered all of its children first (no open descendants) — if any remain open, escalate without running this playbook; that carve-out is never this playbook's to skip.
+- **Signal**: `{picked: <id>, approve: {blocked, reason: "integration-drift"}}`. Produced only for a root that HAS children merging into trunk, on either a conflict or non-timeout verify failure. Tell flavours apart via the friction record's `errorClass` (found as the universal rules say): `merge-conflict` vs `verify-miss`. Confirm the root has gathered all of its children first (no open descendants) — if any remain open, escalate without running this playbook; that carve-out is never this playbook's to skip.
 - **What the machine tries**: One `fgos catchup <id>`. Merges current trunk INTO the root's own branch and re-verifies in an ephemeral worktree.
 - **Stop condition**: The governing ceiling above.
 - **Reported on failure**: The id, friction `errorClass`, `conflictedFiles` list or failing lines from `output`, and target unchanged.
 
 ### Playbook: merge-failed-unclassified
 
-- **Signal**: `{picked: <id>, approve: {blocked, reason: "merge-failed-unclassified"}}` — the trial merge exited non-zero without staging a real conflict. Stderr is carried in friction detail.
+- **Signal**: `{picked: <id>, approve: {blocked, reason: "merge-failed-unclassified"}}` — the trial merge exited non-zero without staging a real conflict. Stderr is in the same envelope's `error.stderr` (`error.message` when git wrote none; `detail` when the block came from the inbound catchup), and in the friction record's `detail` unless that record carries only a `detailRef`.
 - **What the machine tries**:
   1. Read stderr first. If it names a condition a retry cannot change (missing ref, "not a git repository", no space left on device, permission error), **stop without retrying** and report stderr.
   2. Otherwise, one `fgos catchup <id>`.

@@ -160,9 +160,10 @@ becomes a direction question. There is no separate report channel.
 ### Not owner questions
 
 - **Missing hands:** a confined head cannot run a host step. Raise it for the supervisor when it holds the grant
-  (`git recover`, `worktree remove --delivered-to main`, `config patch`, landing plan files such as a footprint
-  widen). Release activation stays the owner's by design. A step no session can run (today: full `npm test` and
-  `cargo test --workspace` from a head) is an infrastructure gap, not a decision.
+  (`git recover`, `config patch`, landing plan files such as a footprint widen). Never raise a cleanup the machine does
+  by itself (Rule: ready-plan-runs-unattended, "Cleanup is fixed", in AGENTS.md; set in
+  .fgos/instructions/effective/rules.json). Release activation stays the owner's by design. A step no session can run
+  (today: full `npm test` and `cargo test --workspace` from a head) is an infrastructure gap, not a decision.
 - **Precedent:** turning a run of identical owner answers into a rule is the coach's job, not each agent's memory.
 
 ### Quick table

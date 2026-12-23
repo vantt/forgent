@@ -23,7 +23,7 @@ const COMMANDS = commandManifest().commands.map((command) => {
 test('every manifest command has touchesState, externalEffect, paginated booleans, a store mode and the required keys', () => {
   const baseKeys = ['deprecated', 'description', 'examples', 'externalEffect', 'invoke', 'name', 'paginated', 'parameters', 'touchesState'];
   for (const { command: entry, route } of COMMANDS) {
-    const expectedKeys = [...baseKeys, ...(entry.subcommands !== undefined ? ['subcommands'] : []), ...(entry.guide !== undefined ? ['guide'] : [])].sort();
+    const expectedKeys = [...baseKeys, ...(entry.subcommands !== undefined ? ['subcommands'] : ['effect']), ...(entry.guide !== undefined ? ['guide'] : [])].sort();
     assert.deepEqual(
       Object.keys(entry).sort(),
       expectedKeys,
@@ -49,6 +49,18 @@ test('every manifest command has touchesState, externalEffect, paginated boolean
     assert.equal(entry.parameters?.type, 'object');
     assert.ok(Array.isArray(entry.examples));
     assert.ok(entry.examples.length > 0);
+  }
+});
+
+test('every leaf of the manifest, a sub-command or a command without them, says whether it reads or writes', () => {
+  // Why no existing test proves it: the key-set test above does not look inside sub-commands.
+  for (const { command: entry } of COMMANDS) {
+    const leaves = entry.subcommands
+      ? Object.entries(entry.subcommands).map(([sub, node]) => [`${entry.name} ${sub}`, node])
+      : [[entry.name, entry]];
+    for (const [name, leaf] of leaves) {
+      assert.ok(['read', 'write'].includes(leaf.effect), `"${name}" has invalid effect "${leaf.effect}"`);
+    }
   }
 });
 
