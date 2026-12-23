@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Heads stop asking to run read verbs, and the keeper does the cleanup no agent should have to request"
-status: running
+status: done
 blockedBy: []
 footprint:
   - packages/host-runtime/contracts/command-manifest.json
@@ -64,9 +64,6 @@ footprint:
 source:
   - p-3attbwpqby
   - p-4hrd4znxmj
-lead: head:lead-forgent-261223-0703-heads-5d911
-host: fg-server2-jdp2bv
-base: ad9732d2913e8a75f419b8c1b1168a0dd8a2756f
 created: 2026-12-23
 ---
 
@@ -120,12 +117,12 @@ No new component, door or config key.
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md, `domains/coding/pack.yaml`, `apps/fgos/src/pack_exec.rs`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `packages/run-supervisor/rust/tests/head_request.rs`, `apps/fgos/src/routing.rs`, `packages/run-supervisor/contracts/head-request.v1.json`, `core/skills/fgos-secretary/SKILL.md` | 1 | done |
-| 2 | [Catch-up takes no slot when nothing is new](phase-02-catch-up-looks-first.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md | 1 | running |
-| 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | running |
-| 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md, `scripts/lib/git-addon-stage.mjs` | 3 | running |
+| 2 | [Catch-up takes no slot when nothing is new](phase-02-catch-up-looks-first.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md | 1 | done |
+| 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | done |
+| 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md, `scripts/lib/git-addon-stage.mjs` | 3 | done |
 | 5 | [Hide the owner's git credentials, or record who uses them](phase-05-hide-git-credentials.md) | - | packages/execution/engine/src/confinement/policy/roots.rs, packages/execution/engine/tests/**, packages/execution/contracts/confinement-policy/**, packages/execution/contracts/confinement-cleanup/**, docs/platform/agent-confinement/spec.md | 1 | done |
 | 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, `core/skills/_shared/catchup-self-recovery.md`, `core/skills/_shared/friction-capture.md`, `domains/coding/workflows/cleanup.yaml`, `domains/coding/compiled.json` | 1 | done |
-| 7 | [Integrate and close](phase-07-integrate-and-close.md) | 1, 3, 4, 5, 6 | packages/git/contracts/mutation-census.v1.json, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, packages/agent-start-context/goldens/**, docs/platform/architecture-map.md, changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md, `domains/coding/registry.yaml`, `packages/component-authority/model/doors/render-cli-help-from-the-manifest.yaml`, `docs/platform/component-boundary.md` | 4 | running |
+| 7 | [Integrate and close](phase-07-integrate-and-close.md) | 1, 3, 4, 5, 6 | packages/git/contracts/mutation-census.v1.json, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, packages/agent-start-context/goldens/**, docs/platform/architecture-map.md, changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md, `domains/coding/registry.yaml`, `packages/component-authority/model/doors/render-cli-help-from-the-manifest.yaml`, `docs/platform/component-boundary.md` | 4 | done |
 
 ## Unattended run
 

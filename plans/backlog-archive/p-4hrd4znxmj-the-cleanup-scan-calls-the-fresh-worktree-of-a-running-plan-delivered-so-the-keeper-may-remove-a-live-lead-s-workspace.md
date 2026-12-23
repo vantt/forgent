@@ -1,7 +1,8 @@
 ---
 id: p-4hrd4znxmj
 title: The cleanup scan calls the fresh worktree of a running plan delivered, so the keeper may remove a live lead's workspace
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-22

@@ -1,7 +1,8 @@
 ---
 id: p-3attbwpqby
 title: Heads stop asking to run read verbs, and the keeper does the cleanup no agent should have to request
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 ceiling: execute
