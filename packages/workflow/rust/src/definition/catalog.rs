@@ -219,7 +219,11 @@ impl Walk<'_> {
         let mut found = Vec::new();
         for (key, raw) in doc["workflows"].as_object().into_iter().flatten() {
             let source = &doc["sources"][key.as_str()];
-            let at = |field: &str| source[field].as_str().map(|rel| self.root.join(rel));
+            // The compiled file writes `/`; rebuild from components so the path has the host's separators.
+            let at = |field: &str| {
+                let rel = Path::new(source[field].as_str()?);
+                Some(self.root.join(rel.components().collect::<PathBuf>()))
+            };
             let path = at("path").unwrap_or_else(|| unit.compiled_path());
             let workflow_dir = at("dir");
             let raw = with_id(raw.clone(), domain, key);
