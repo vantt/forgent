@@ -197,6 +197,23 @@ Ownership rows owned by `workflow`: each thing a component declares it owns, wit
 
 ## 5. Ranh giới component và authority
 
+### 5.0 Ba hệ điều phối
+
+Một chỗ nêu ranh giới này; spec của supervision và work-state trỏ về đây.
+
+| | Triage | Orchestrator (keeper, watcher, supervisor) | Workflow |
+|---|---|---|---|
+| Trả lời | việc nào đáng làm nhất kế tiếp | có đủ chỗ và điều kiện không, rồi mở phiên | việc này làm gì tiếp theo |
+| Giữ | cách tính outcome và impact, adapter theo domain nếu cần | sức chứa, claim, mở và dừng phiên, phát hiện kẹt, dọn dẹp | chặng, mốc, điểm rẽ, ai làm, thế nào là xong |
+| Không giữ | chặng, sức chứa | giá trị của việc, chặng nào sau chặng nào | thứ tự giữa các việc, sức chứa |
+
+Orchestrator chỉ biết hai câu hỏi và các câu trả lời, không biết tên chặng hay loại việc; mọi lối vào đi qua hai câu hỏi
+đó. Mã chưa khớp ở những chỗ sau, thuộc row `p-ccrjnfiha7`: chuỗi item, thảo luận, plan và cách nhận ra item đang ở đâu
+nằm trong mã supervision (`preparation` trong `pull_order.rs`, cùng chỗ với lọc theo ceiling); điều kiện đầu vào của
+planner (`PLANNER_INPUTS`) và việc lead phải chờ duyệt (`keeper_form`) cũng vậy; row đã có `Done when`, làn nhanh và
+standing order tới planner hoặc lead mà không qua bảng tuyến. Triage đã có lõi (`owner_lens` của crate work-item) nhưng
+chưa là một component có tên và chưa có adapter theo domain.
+
 ### 5.1 Hàng của bảng ranh giới
 
 - Hàng **Workflow** của [component-boundary.md](../component-boundary.md) ghi authority guide, ledger case, admission và binding worktree; hàng **`work-item`** của cùng bảng (Must not own) là chỗ Work Lifecycle từ chối stage/sequencing; hàng **Execution Core**: authority cho ai làm/model/persona/cơ chế, cửa chạy duy nhất, posture confinement, cổng ghi kiểm chứng được.

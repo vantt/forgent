@@ -45,6 +45,9 @@ fgOS coordinates the plans of the project it runs on with no person sitting by. 
 - **Lane pool** (worker seats pooled per machine). A lane is a held machine-scope lock taken where a top-level worker seat starts.
 - **Landing** (`fgos land`). The door itself is the Land component ([land/spec.md](../land/spec.md)): it commits a verified change to the trunk and runs no command. This area decides when a plan lands and how a refusal is answered.
 
+Which work is worth most (triage), whether there is room to run it (this area) and what the work does next (Workflow)
+are three systems; their boundary is stated once, in the [workflow spec, section 5.0](../workflow/spec.md#50-ba-hệ-điều-phối).
+
 ### Owns
 - The portfolio reader: plans as read from frontmatter on the trunk tip (status, priority, blockedBy, footprint, source). Plan frontmatter itself is owned by the plan contract.
 - The event queue and its `handled` flag, over the Event Store.

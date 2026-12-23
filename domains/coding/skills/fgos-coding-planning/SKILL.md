@@ -90,7 +90,7 @@ One question per artifact, in the five-part form (`../_shared/owner-communicatio
 ## Gaps and other problems
 
 A settled discussion silent on something the plan needs is closed by the repair in
-[A gap found while planning](../fgos-shaping/SKILL.md#a-gap-found-while-planning) of `fgos-shaping`.
+[A gap found while planning](../fgos-shaping/references/gap-while-planning.md) of `fgos-shaping`.
 
 A real problem the plan must not absorb (outside its frame, and not such a gap) is a backlog row you open yourself with
 `fgos backlog add --input -`: one JSON object on stdin carrying `title`, `why`, `doneWhen`, `notes`, `area` and

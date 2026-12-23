@@ -36,6 +36,22 @@ A package install is the same kind of stop — it is a scope decision, not
 an implementation detail; park it the same way rather than installing on
 your own authority.
 
+## Practices while implementing
+
+**Failing test first.** Find the behaviour's owning proof (design principle 8) and extend it before the change; run
+it and see it fail for the reason the change addresses. Keep the failing line, and after the change the passing line,
+for the hand-back note. A test that never failed once has not shown it reaches the path it names.
+
+**A move proves before it moves.** A move or refactor that changes no behaviour has no failing test: first commit a
+test at the old place that proves the behaviour and passes on that commit alone, then move code and test together in
+the next commit, renames in a commit of their own; `git diff --color-moved=plain` shows every removed line return.
+
+**Compile loop.** Check while editing, test once when done: check after each edit, lint once before hand-over, run the behaviour's own tests only in the unit that owns the behaviour, and no whole-workspace or release build by hand. The commands come from the project's `verify.checks` or its toolchain defaults (`fgos coding verify`). The ladder: rule `coding-verification-discipline` (`domains/coding/instructions/coding-verification-discipline.md`); the Rust form: rule `coding-rust-compile-loop` (`domains/coding/instructions/coding-rust-compile-loop.md`).
+
+**Siblings of a new name.** After adding a verb, contract, lock owner, door, config key or test target, search for an
+existing sibling's name and update every list that holds them in the same change (help tests, manifests, schema
+enums, authority rows, `Cargo.toml` test targets).
+
 ## Collaboration
 
 Each interaction happens ONLY when its trigger actually matches; no

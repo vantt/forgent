@@ -19,6 +19,13 @@ syntax error, read
 `docs/knowledge/how-to-preserve-shell-escapes-when-transcribing-a-verify-com/preserve-shell-escapes-when-transcribing-a-verify-command.md` — a backslash-escaped backtick lost during an
 earlier hand-transcription is a common, quiet cause.
 
+## What the land runs
+
+Before hand-back, run `verify.regenerate.run` and commit what it changed, then
+`fgos coding verify --base <base>` (the checks the project's `verify.checks` names: authority diff, format, citation
+drift, affected tests). A new `exceptions` line names the backlog row that removes it. Do not commit an `AGENTS.md`
+that a linked worktree regenerated.
+
 ## Commit
 
 Commit the real implementation once its verify passes, one commit per

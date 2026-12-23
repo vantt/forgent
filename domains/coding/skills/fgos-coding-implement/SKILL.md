@@ -84,16 +84,13 @@ on how you got here:
 
 ## Flow
 
-A bold paragraph below answers a failure that recurred in the closing reports of 2026-12-11 to 2026-12-18; its
-`(F<n>)` names the finding in the evidence report of the plan of row `p-mi3rofswm7`.
-
 ### Step 1: Orient
 Read the item's facts (`fgos backlog show <id>`), the plan that carries the work, its phase file and the discussion
 it names as source. Full mechanics: `references/worker-contract-and-orient.md`.
 
 **Footprint first.** Before the first edit, list the files the change will write and compare them with the unit's
 footprint (or `--writes`). A file outside it is a widen request to the caller before the edit, never a note after it.
-At hand-back compare `git diff --name-only <base>` again and name every extra file. (F1)
+At hand-back compare `git diff --name-only <base>` again and name every extra file.
 
 ### Step 2: Implement
 Do the work yourself or dispatch it, as the decision says (Hard rule above). Apply
@@ -105,19 +102,9 @@ guessed past. Use the Collaboration interactions
 (`consult`/`assist`/`advise`) whenever their trigger actually matches.
 Full mechanics: `references/implement-and-collaboration.md`.
 
-**Failing test first.** Find the behaviour's owning proof (design principle 8) and extend it before the change; run
-it and see it fail for the reason the change addresses. Keep the failing line, and after the change the passing line,
-for the hand-back note. A test that never failed once has not shown it reaches the path it names. (F7)
-
-**A move proves before it moves.** A move or refactor that changes no behaviour has no failing test: first commit a
-test at the old place that proves the behaviour and passes on that commit alone, then move code and test together in
-the next commit, renames in a commit of their own; `git diff --color-moved=plain` shows every removed line return. (F8)
-
-**Compile loop.** Check while editing, test once when done: check after each edit, lint once before hand-over, run the behaviour's own tests only in the unit that owns the behaviour, and no whole-workspace or release build by hand. The commands come from the project's `verify.checks` or its toolchain defaults (`fgos coding verify`). The ladder: rule `coding-verification-discipline` (`domains/coding/instructions/coding-verification-discipline.md`); the Rust form: rule `coding-rust-compile-loop` (`domains/coding/instructions/coding-rust-compile-loop.md`).
-
-**Siblings of a new name.** After adding a verb, contract, lock owner, door, config key or test target, search for an
-existing sibling's name and update every list that holds them in the same change (help tests, manifests, schema
-enums, authority rows, `Cargo.toml` test targets). (F2)
+**While you write:** check while editing, test once when done. A failing test first, a move proves before it moves,
+the compile loop and the siblings of a new name are in `references/implement-and-collaboration.md`, "Practices while
+implementing"; open it before the first edit.
 
 ### Step 3: Verify — proof, not assertion
 Skip entirely when mechanism was `out-of-process` (the worker already
@@ -130,12 +117,8 @@ never weaken it. Where the diff touches a coverage root of a project with a comp
 **Commands as written.** Run each verify and acceptance command exactly as written. A target that does not exist, or
 a run that reports 0 tests passed or all filtered out, is red, not green: report the command to the caller to fix,
 never swap in another. A red you did not cause is re-run alone and at the branch point, with `TMPDIR` off a full
-tmpfs, before it is called environment; a known flake is named by its row (`p-gh6ihriifc`). (F3, F6)
-
-**What the land runs.** Before hand-back, run `verify.regenerate.run` and commit what it changed, then
-`fgos coding verify --base <base>` (the checks the project's `verify.checks` names: authority diff, format, citation
-drift, affected tests). A new `exceptions` line names the backlog row that removes it. Do not commit an `AGENTS.md`
-that a linked worktree regenerated (`p-aho4qjp3fl`). (F5)
+tmpfs, before it is called environment; a known flake is named by its row. What must run before hand-back:
+`references/verify-and-commit.md`, "What the land runs".
 
 ### Step 4: Hand back
 With Step 3 green on the final commit, `fgos land <branch>`: the land runs
@@ -146,7 +129,7 @@ sets `--status blocked --reason "<check>"` instead. When a plan's lead runs
 the plan, the lead lands: return the verified branch to it. The hand-back
 note carries the footprint comparison, the failing and passing lines, and
 for each check its command, exit code and pass count, or "not run", never
-"passed". (F4) Full mechanics: `references/return-mechanics.md`.
+"passed". Full mechanics: `references/return-mechanics.md`.
 
 ## Headless
 
