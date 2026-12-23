@@ -31,12 +31,10 @@ It is not the interview-driven `ak:advise` / advisor agent of another kit. That
 one interviews a person and returns one agent's advice; this one runs a
 multi-agent discussion and returns its synthesized result.
 
-This skill builds on the shared **Generic Driver Discipline**:
-[`../_shared/coordination-driver.md`](../_shared/coordination-driver.md). The
-Facade Hook Values table below fills its 9 hook slots, but governs **only**
-Route step 6's own generic path (observe and dispatch a run across turns). It
-does not govern the delegated architecture route, which keeps the hook table of
-[`fgos-architecture-panel`](../fgos-architecture-panel/SKILL.md), nor the
+How a run is observed, refused, gated and resumed is
+[`fgos-workflow`](../fgos-workflow/SKILL.md); it governs only Route step 6's own
+Workflow and pattern launches, not the delegated architecture route
+([`fgos-architecture-panel`](../fgos-architecture-panel/SKILL.md)) nor the
 `fgos-run` route.
 
 ## Route
@@ -107,12 +105,9 @@ does not govern the delegated architecture route, which keeps the hook table of
      coding decision, design review, or "plugin versus core" question is
      advisory and must not take this route.
    - Workflows: `fgos workflow start <workflowId> --request "<verbatim>" ...`
-     via `fgos-group-thinking`. `start`, `answer` and `resume` return at once
-     (the run continues detached); poll `fgos workflow status <workflowRunId>`
-     until it completes or parks at a gate. At a human gate (such as
-     `voting-ranking` in `nominal-group`), submit the person's answer with
-     `fgos workflow answer <workflowRunId> --step <stepId> --answer <text>`;
-     when the person is unattended, say the run parked there.
+     via `fgos-group-thinking`; the run continues detached. Follow it and answer
+     its human gates (such as `voting-ranking` in `nominal-group`) as
+     `fgos-workflow` says; when the person is unattended, say the run parked there.
    - Patterns (`rfc`, `consult`, `research-fan-out`): for example, `fgos run
      --pattern rfc --unit <file>` per `fgos-group-thinking` section 4. The Unit
      must omit `pattern` or name the same catalog pattern, else the door refuses
@@ -149,22 +144,11 @@ does not govern the delegated architecture route, which keeps the hook table of
   workflow, never simulate a gate or a round. If the unmet knob defeats the
   outcome, report that and offer the closest real alternative.
 
-## Facade Hook Values (Route Step 6's Generic Path Only)
-
-| Hook Slot | Value |
-|---|---|
-| `unit of iteration` | One dispatched Workflow case or one collaboration pattern execution for the route chosen in step 2. |
-| `open inputs` | (a) result kind: advisory, never work-product. (b) exactly one primary canonical capability, resolved from the selected route or task capability in `runner.capabilities` (e.g. `advise`), never a keyword-matched guess. (c) the subject, artifact, supplied options, and material scope/risk constraint (step 1). |
-| `evidence verification` | Read the advisory artifact and run state back through `fgos workflow status <workflowRunId>` or unit execution results; report only artifacts the real run produced. |
-| `disposition criteria` | None owned by this skill. The selected Workflow's steps, dependencies and unit patterns govern every finding. |
-| `adaptation bounds` | None owned by this skill. Bounded by the Workflow definition or the pattern's effective `maxRounds`. |
-| `human-escalation triggers` | The four questions in step 3 only. |
-| `close criteria` | The Workflow's completion status (`completed` with outcome `pass` or `findings`), or every human gate answered. |
-| `after-close action` | Return the advisory artifact and run id. Never turn an advisory panel into an implementation executor. |
-| `continuity artifact` | `fgos workflow status <workflowRunId>`, unmodified. |
-
 ## Boundaries
 
+- The run's one primary capability is resolved from the selected route or task
+  capability in `runner.capabilities` (e.g. `advise`), never a keyword-matched
+  guess. The result is advice, never a work product.
 - This is selection and request filling, not an execution engine. Workflow and
   CollaborationPattern definitions remain authoritative.
 - Never invent workflow semantics, actors, transitions, visibility, grants,
