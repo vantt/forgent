@@ -1255,6 +1255,14 @@ fn a_catch_up_that_looks_first_refreshes_a_stale_tracking_ref_under_the_merge_sl
     drop(holder);
     catch_up_if_behind_now(&f).unwrap();
     assert_eq!(git(&f.main, &["rev-parse", tracking]), f.remote_tip());
+
+    // The reverse staleness: a plain fetch moved the tracking ref and left the local branch behind.
+    f.move_remote("moved-again.txt", "again\n");
+    git(&f.main, &["fetch", "-q", "origin", &format!("trunk:{tracking}")]);
+    assert_eq!(git(&f.main, &["rev-parse", tracking]), f.remote_tip());
+    assert_ne!(f.local_tip(), f.remote_tip());
+    catch_up_if_behind_now(&f).unwrap();
+    assert_eq!(f.local_tip(), f.remote_tip());
 }
 
 #[test]
