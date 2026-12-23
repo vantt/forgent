@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "1f0f5ec0f9006a5466ddbe548ed6d8dc9bd9aca326d6a125f49dbcb0b0c7cf90",
+  "payloadDigest": "cda531c3b02fba4c97bb5448704f523972362252253ceb9f3d6b7a6d879fd8a9",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -34,7 +34,7 @@
     "apps/fgos/src/wiring/attempt_step.rs": "ff1bcfa466b8b0749d62d4dcf72667bace29aea12d98296de3485cd5317fbc79",
     "apps/fgos/src/wiring/backlog_checkpoint.rs": "b4883d740ebbf670f4f0e7ba654ab32afc01b72fdbd359da87fefcd5094a77f3",
     "apps/fgos/src/wiring/backlog_door.rs": "4775d8564d04e17848d89d2f8df41ba7c462fca315fddad651868f22e198b424",
-    "apps/fgos/src/wiring/backlog_host.rs": "66e2e9663f8d4f2551422202ce47e4f5441b18d2912234dcde6c992771ec78be",
+    "apps/fgos/src/wiring/backlog_host.rs": "d27e679574246b7ef4848040f2ec53ec0443b8be8fbab716aaf24db966d54446",
     "apps/fgos/src/wiring/broad_root.rs": "8223277bf8631348b81b886e67c3a2b0bda2bfaf7ed1680d5a2178e695ae1ce1",
     "apps/fgos/src/wiring/can_i.rs": "3eab93cc9e7348d772cf7027472e73b626d4882ec8ffbc6278d3273e58fc2da5",
     "apps/fgos/src/wiring/choose.rs": "3932c2756a4f29b57ae3be57c52bc40ff9c042d6ef5fd3029328b52e458c5d56",
@@ -144,7 +144,7 @@
     "apps/fgos/src/wiring/start_context/outside.rs": "d5a5a8a7b11ac68bd9c8b91db541845f3bb1cdd57938698a0683d5a7feca5779",
     "apps/fgos/src/wiring/start_context/table.rs": "2939b49101faa0eab3a362d6b19ef531ac20e21dacd0441ab07df5ee83a92686",
     "apps/fgos/src/wiring/strategic_themes.rs": "a4249d046e33bd87eb040a4ba845e81a94b1080f3a041c3decc260e443c21258",
-    "apps/fgos/src/wiring/supervision.rs": "b89128f48d047b4787fe7e9b1c088bca1134afbfef8e28ba76bd06fb5b99e78f",
+    "apps/fgos/src/wiring/supervision.rs": "947189138c4e465d241eb4b18d232cd857189cde890e2e75a491723ea2c9b6fb",
     "apps/fgos/src/wiring/supervision/cleanup.rs": "68c1bf0ff25fc052ed2372ab58940716f82e3c2063a96e580f9bcdebf4522a6b",
     "apps/fgos/src/wiring/terminal_route.rs": "e29a3ec670db995fbf7a3e00c70ed8bf3870fd772f298a01ebe9e4198096aed0",
     "apps/fgos/src/wiring/terminal_tabs.rs": "a519a4903b296a3f6bfd486f41ea93d1ceb1489c28a4e6dc6dcfe03223ce3130",
@@ -208,7 +208,7 @@
     "apps/fgos/tests/session_write_publish.rs": "95841daa13bf8f29ebe165baa71d1215a8983744d01294329ac7c05497cf2280",
     "apps/fgos/tests/sleeping_lead_worktree.rs": "293b2e7e53b6abd2418096089384789338195c07832d2279914ab94f404f342b",
     "apps/fgos/tests/start_context.rs": "4322e4e7ece09ac63359f7adf7356cbf5ad79c6400c0d2502308ef722975ce79",
-    "apps/fgos/tests/supervision_verbs.rs": "69809a79ba6d511e310cc3803dd56ca41ddbcdc88848dc2486edb4ba42387062",
+    "apps/fgos/tests/supervision_verbs.rs": "b6a49d7a2921a2b8ec7a89fb4995581254c1ca876c8870d9558f89e7d2cf00e3",
     "apps/fgos/tests/windows_borrow.rs": "deeb68f3b777b64c076bfd317baac95b11cff6c0bceede7eb3774a3d6d25f7bf",
     "apps/fgos/tests/windows_cwd_lease_owner.rs": "d4d9b74ffaccea926743611d7868eaaef789f28bb9be729ee7fbd047afe2d09b",
     "apps/fgos/tests/windows_doctor_lock_rows.rs": "8c986bebae23ab0f725678853f12025be3066faa4383a76501d9ca81a137bdcf",
@@ -1536,7 +1536,7 @@
     "packages/supervision/rust/src/sources.rs": "1e85adac920ea113edb77505b8ab01fc35280110fb57e3e9129b0b2078392b7d",
     "packages/supervision/rust/src/standing_order_source.rs": "bec8a563eac5e57cde73ed3240148965c070c5b56494d4803da1b5b471d426c2",
     "packages/supervision/rust/src/supervisor.rs": "26bfcbdbc29bf83ce626d9d5f79e32470bc571a719990566a824ff5e3439f698",
-    "packages/supervision/rust/src/wake.rs": "80d0a672e2161e46e7363a03ec37a03e5f46f5f277eee12927354651fa0b156a",
+    "packages/supervision/rust/src/wake.rs": "a4f779a3856c95d5833d8eb95eabbd08f7575f184fd20b4d6332f0267c6aff88",
     "packages/supervision/rust/src/watcher.rs": "bb7eb827bac66512a5e828acf864ea222b557583a917ba2b6c828819a8956870",
     "packages/supervision/rust/tests/all.rs": "dcfcff589e4a3269c5f12c95ea14dbeb7e714b687e8fd6e810504a8cb4ad905b",
     "packages/supervision/rust/tests/definitions.rs": "72cf2e3c0eccf0078ba834a8f2c155be83cc8dbd4a2c069087961d0287f518b5",
@@ -1550,7 +1550,7 @@
     "packages/supervision/rust/tests/queue.rs": "dc59d2e2e25a6638b64dd537face3a902bf0d8abb01e5526ba9b7b727986d5a3",
     "packages/supervision/rust/tests/sources.rs": "0136bf19a1ca6f047eb1cefd6b550f86f4df8d328e75604cab57d0faa16fd83b",
     "packages/supervision/rust/tests/standing_order_source.rs": "718ea94ce4e9531a79baa4cfddd362891c1bfbc4b9cecc9c64a38ef0889489a8",
-    "packages/supervision/rust/tests/wake.rs": "78f781060b299a7a85a0cb9bc91d2540be199a04d9062a64254a1c0501ebc5d5",
+    "packages/supervision/rust/tests/wake.rs": "1bdd48f7f48f38aafb92706cc34c17cd0cdc55823395da2e45e8230245b607f2",
     "packages/supervision/rust/tests/watcher.rs": "80792702a110ed660ba1c169894f2de7df0b5f1df7aef47478345eb9ca07025b",
     "packages/terminal-control/rust/src/core.rs": "17253b8e262098c960c117a120440644378b7f27315f23bc54eeb421fb50bd0b",
     "packages/terminal-control/rust/src/driver/herdr.rs": "73d5dd3a104929665fc1c6bd2f3267f30fab8f507d1ceb6b2dab87d4a85c8264",
@@ -2487,26 +2487,26 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:4833"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:4880"
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 5491,
+      "line": 5539,
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:5599"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:5647"
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 9272,
+      "line": 9320,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 9399,
+      "line": 9447,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4405,7 +4405,7 @@
       "spawn": "Command::new",
       "binary": "(self)",
       "class": "argv-runner",
-      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:5173"
+      "resolvedAt": "apps/fgos/src/wiring/supervision.rs:5221"
     },
     {
       "path": "packages/process/rust/src/mapped.rs",
