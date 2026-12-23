@@ -52,6 +52,8 @@ footprint:
   - packages/run-supervisor/rust/tests/head_request.rs
   - core/skills/_shared/catchup-self-recovery.md
   - core/skills/_shared/friction-capture.md
+  - domains/coding/workflows/cleanup.yaml
+  - domains/coding/compiled.json
 source:
   - p-3attbwpqby
   - p-4hrd4znxmj
@@ -115,7 +117,7 @@ No new component, door or config key.
 | 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | ready |
 | 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md | 3 | ready |
 | 5 | [Hide the owner's git credentials, or record who uses them](phase-05-hide-git-credentials.md) | - | packages/execution/engine/src/confinement/policy/roots.rs, packages/execution/engine/tests/**, packages/execution/contracts/confinement-policy/**, packages/execution/contracts/confinement-cleanup/**, docs/platform/agent-confinement/spec.md | 1 | running |
-| 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, `core/skills/_shared/catchup-self-recovery.md`, `core/skills/_shared/friction-capture.md` | 1 | running |
+| 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, `core/skills/_shared/catchup-self-recovery.md`, `core/skills/_shared/friction-capture.md`, `domains/coding/workflows/cleanup.yaml`, `domains/coding/compiled.json` | 1 | running |
 | 7 | [Integrate and close](phase-07-integrate-and-close.md) | 1, 3, 4, 5, 6 | packages/git/contracts/mutation-census.v1.json, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, packages/agent-start-context/goldens/**, docs/platform/architecture-map.md, changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md | 4 | ready |
 
 ## Unattended run
