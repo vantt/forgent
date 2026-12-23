@@ -189,3 +189,16 @@ Settled in `plans/discussions/ds-hdz2aqwonh-one-decision-component/DISCUSSION.md
 
 Planner decisions of the plan (log stream, secret install level, kinds location, config keys, doctor row) are in
 `plans/261220-2314-one-decision-component-choose/plan.md` Outcome table.
+
+Settled in plan `261222-1138-value-facts-intake-discover` (2026-12-22):
+
+- **Built-in options.** The four row kinds own their options (section 5), so `choose --kind row-mission` and the
+  others ask them directly. No caller has to build the options itself.
+- **`options-missing`.** A question that ends with no options answers `NoDecision{options-missing}`, not `malformed`,
+  so a caller can tell a missing option set from a bad model answer.
+- **Settle measure.** The model is a prior and the skill's own judgment is final. At intake, when the judgment differs
+  from the model's pick, or is made after `unsure`, the skill records it with `choose settle`. These records, set
+  against the answered records, measure the model. An agreement leaves no settle record.
+- **No caller for `row-effort` and `row-risk`.** For now nothing asks them: effort and risk are judged from discover's
+  evidence and the model is not asked (`docs/platform/work-state/spec.md`, decision history). The two kinds and their
+  options stay.
