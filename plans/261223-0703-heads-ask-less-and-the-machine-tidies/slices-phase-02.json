@@ -1,0 +1,19 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 2.",
+  "slices": [
+    {
+      "id": "catch-up-looks-first",
+      "objective": "Phase 2: follow phase-02-catch-up-looks-first.md steps 1 to 4. The catch-up part of acceptance criterion 3 of plan.md. Do not change the Git door. Run upstream impact on every symbol before editing it. Do not land.",
+      "writes": [
+        "packages/land/rust/src/land.rs",
+        "packages/land/rust/tests/land.rs",
+        "docs/platform/land/spec.md"
+      ],
+      "verify": "cargo test -p fgos-land",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-02-catch-up-looks-first.md"
+      ]
+    }
+  ]
+}

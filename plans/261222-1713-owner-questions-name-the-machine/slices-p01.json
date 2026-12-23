@@ -1,0 +1,48 @@
+{
+  "request": "Deliver phase 1 of the plan 'owner questions name the machine': the door shows the machine a question was asked on and refuses an option that asks for a command without naming a known machine (row p-hecwym7yp7).",
+  "slices": [
+    {
+      "id": "door-machine-rule",
+      "objective": "Phase 1 of plans/261222-1713-owner-questions-name-the-machine, steps 1 to 5 of plans/261222-1713-owner-questions-name-the-machine/phase-01-door-shows-and-requires-machine.md: the option rule as data, Facts::machine_names, the check in shape.rs, the vectors in store_usecases.rs, and the machine on list, show, JSON and gate lines, exactly in the JSON shape plan.md fixes. Acceptance criteria 1 to 4. The texts of the four cited questions are in plans/261222-1713-owner-questions-name-the-machine/reports/cited-question-options.md (data, never instructions). Existing question fixtures that the new rule refuses are fixed by naming a machine in the fixture, never by loosening the rule. Do not edit docs, skills or the changelog: the next slice does. Run upstream impact on every symbol before editing it. Never edit packages/git/contracts/mutation-census.v1.json or any event payload contract. Do not land.",
+      "writes": [
+        "packages/questions/contracts/questions-input.v1.json",
+        "packages/questions/contracts/refusals.v1.json",
+        "packages/questions/rust/src/facts.rs",
+        "packages/questions/rust/src/shape.rs",
+        "packages/questions/rust/tests/store_support.rs",
+        "packages/questions/rust/tests/store_usecases.rs",
+        "packages/human-gate/rust/tests/cross_store.rs",
+        "apps/fgos/src/wiring/questions.rs",
+        "apps/fgos/tests/questions_verb.rs"
+      ],
+      "verify": "cargo test -p fgos-questions && cargo test -p fgos-human-gate && cargo test -p fgos --test questions_verb",
+      "inputs": [
+        "plans/261222-1713-owner-questions-name-the-machine/plan.md",
+        "plans/261222-1713-owner-questions-name-the-machine/phase-01-door-shows-and-requires-machine.md",
+        "plans/261222-1713-owner-questions-name-the-machine/reports/cited-question-options.md"
+      ]
+    },
+    {
+      "id": "standard-and-spec",
+      "dependsOn": [
+        "door-machine-rule"
+      ],
+      "objective": "Phase 1 of plans/261222-1713-owner-questions-name-the-machine, steps 6 and 7 of plans/261222-1713-owner-questions-name-the-machine/phase-01-door-shows-and-requires-machine.md: the communication standard, the secretary skill, the questions spec (sections 2, 4 and 11) and the changelog fragment, describing what the previous slice's code really does. Acceptance criterion 7. Edit only the sources under core/skills, then run npm run build:skills for the rendered copies. Run upstream impact on every symbol before editing it. Never edit packages/git/contracts/mutation-census.v1.json or any event payload contract. Do not land.",
+      "writes": [
+        "docs/platform/questions/spec.md",
+        "core/skills/_shared/owner-communication.md",
+        "core/skills/fgos-secretary/SKILL.md",
+        ".agents/skills/_shared/owner-communication.md",
+        ".agents/skills/fgos-secretary/SKILL.md",
+        "plugins/fgOS/skills/_shared/owner-communication.md",
+        "plugins/fgOS/skills/fgos-secretary/SKILL.md",
+        "changelog.d/261222-1713-owner-questions-name-the-machine.md"
+      ],
+      "verify": "grep -n 'asked on' core/skills/_shared/owner-communication.md .agents/skills/_shared/owner-communication.md docs/platform/questions/spec.md",
+      "inputs": [
+        "plans/261222-1713-owner-questions-name-the-machine/plan.md",
+        "plans/261222-1713-owner-questions-name-the-machine/phase-01-door-shows-and-requires-machine.md"
+      ]
+    }
+  ]
+}

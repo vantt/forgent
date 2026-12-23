@@ -2,14 +2,13 @@
 contract: plan-v1
 title: "A session-rotation hook test fails in every linked worktree with: the project has no name"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: d5f76525990fff6e09162993c1daae616817307e
-host: fg-server2-jdp2bv
 source:
   - p-hajxjxbhzu
 footprint:
   - plans/261222-1633-fast-p-hajxjxbhzu/**
+  - apps/fgos/src/wiring/session_rotation_hook.rs
 created: 2026-12-22
 ---
 
@@ -39,7 +38,7 @@ The test wiring::session_rotation_hook::tests::a_session_opened_by_hand_gets_the
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-hajxjxbhzu](phase-01-fast-lane.md) | - | `plans/261222-1633-fast-p-hajxjxbhzu/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-hajxjxbhzu](phase-01-fast-lane.md) | - | `plans/261222-1633-fast-p-hajxjxbhzu/**`, `apps/fgos/src/wiring/session_rotation_hook.rs` | 1 | done |
 
 ## Unattended run
 

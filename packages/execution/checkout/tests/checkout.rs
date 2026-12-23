@@ -721,3 +721,37 @@ fn removing_a_checkout_reports_its_branch_so_the_caller_can_delete_it_once_merge
     fgos_checkout::delete_merged_branch(&branch_request(&f, "lane-branch")).unwrap();
     assert!(!branch_exists(&f, "lane-branch"));
 }
+
+// No other case reads which failed create names its path, the fact a caller reports as "the checkout was left in
+// place". The failure after `git worktree add` is real: the port reads the tracked `.fgos` names after the add and
+// refuses one that is not UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_failed_create_names_its_path_only_when_that_call_made_the_checkout() {
+    use std::os::unix::ffi::OsStrExt;
+    let f = Fixture::new();
+    let taken = f.request("taken", Provision::None);
+    fs::create_dir(&taken.path).unwrap();
+    fs::write(taken.path.join("mine"), "kept\n").unwrap();
+    let error = create(&taken).unwrap_err();
+    assert_eq!(error.worktree_path, None, "{error}");
+
+    let stale = f.request("stale", Provision::None);
+    create(&stale).unwrap();
+    fs::remove_dir_all(&stale.path).unwrap();
+    let error = create(&stale).unwrap_err();
+    assert_eq!(error.worktree_path, None, "{error}");
+
+    let name = std::ffi::OsStr::from_bytes(b"bad-\xff");
+    fs::write(f.repo.join(".fgos").join(name), "tracked\n").unwrap();
+    git(&f.repo, &["add", "-f", ":(glob).fgos/bad-*"]);
+    git(&f.repo, &["commit", "-qm", "unreadable state name"]);
+    let made = f.request("made", Provision::None);
+    let error = create(&made).unwrap_err();
+    assert_eq!(
+        error.worktree_path.as_deref(),
+        Some(made.path.as_path()),
+        "{error}"
+    );
+    assert!(f.registered(&made.path));
+}

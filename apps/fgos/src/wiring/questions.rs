@@ -405,6 +405,11 @@ fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The short name of a machine id, as the owner reads it.
+fn short_name(machine: &str) -> String {
+    fgos_identity::machine::handle(machine, None)
+}
+
 fn question_row(question: &Question, now: i64) -> Value {
     let asked = &question.asked;
     let state = display_state(question);
@@ -418,7 +423,12 @@ fn question_row(question: &Question, now: i64) -> Value {
         "ref": asked.origin.value,
         "askedAt": asked.asked_at,
         "age": age(&asked.asked_at, now),
-        "asker": { "handle": asked.asker.handle, "roles": asked.asker.roles },
+        "asker": {
+            "handle": asked.asker.handle,
+            "roles": asked.asker.roles,
+            "machine": asked.asker.machine,
+            "machineHandle": short_name(&asked.asker.machine),
+        },
         "recommended": recommended,
     });
     if let Some(to) = &asked.to {
@@ -451,9 +461,10 @@ fn question_row(question: &Question, now: i64) -> Value {
 fn question_line(question: &Question, now: i64) -> String {
     let asked = &question.asked;
     let mut line = format!(
-        "{}  {}  [recommended: {}]  blocks: {}  age: {}",
+        "{}  {}  asked on: {}  [recommended: {}]  blocks: {}  age: {}",
         asked.id,
         one_line(&asked.headline),
+        short_name(&asked.asker.machine),
         recommended(question).map_or_else(|| "none".to_owned(), |shown| shown_label(&shown)),
         one_line(&asked.blocks),
         age(&asked.asked_at, now),
@@ -517,8 +528,9 @@ fn show_text(question: &Question) -> String {
             one_line(&asked.blocks)
         ),
         format!(
-            "asked by {} ({}) at {}",
+            "asked by {} on {} ({}) at {}",
             asked.asker.handle,
+            short_name(&asked.asker.machine),
             if asked.asker.roles.is_empty() {
                 "no role".to_owned()
             } else {
@@ -627,7 +639,15 @@ pub fn read_work_section(root: &Path) -> WorkSection {
         Ok(None) => return Err("not inside a repository".to_owned()),
         Err(error) => return Err(one_line(&error.cause)),
     };
-    Ok(json!({ "gates": fgos_workflow::records::open_gate_questions(&main) }))
+    let mut gates = fgos_workflow::records::open_gate_questions(&main);
+    // A gate is read from this machine's own case directory and its answer command works only here.
+    if let Ok(machine) = fgos_identity::machine::read(&fgos_holder_lock::state_root().0) {
+        for gate in &mut gates {
+            gate["machine"] = json!(machine);
+            gate["machineHandle"] = json!(short_name(&machine));
+        }
+    }
+    Ok(json!({ "gates": gates }))
 }
 
 /// How many items of the Work section wait for the owner: the open gates of a case. A case whose ledger cannot be
@@ -651,7 +671,8 @@ fn clipped(text: &str, max: usize) -> String {
     format!("{head}...")
 }
 
-/// One line per open gate: its ref, its question (cut at [`WORK_QUESTION_WIDTH`]) and the command that answers it.
+/// One line per open gate: its ref, the machine it waits on, its question (cut at [`WORK_QUESTION_WIDTH`]) and the
+/// command that answers it.
 fn work_lines(section: &Value) -> Vec<String> {
     section["gates"]
         .as_array()
@@ -659,8 +680,12 @@ fn work_lines(section: &Value) -> Vec<String> {
         .flatten()
         .map(|gate| {
             let text = |field: &str| one_line(gate[field].as_str().unwrap_or(""));
+            let machine = match text("machineHandle") {
+                name if name.is_empty() => name,
+                name => format!("on {name}  "),
+            };
             format!(
-                "{}  {}  answer: {}",
+                "{}  {machine}{}  answer: {}",
                 text("ref"),
                 clipped(&text("question"), WORK_QUESTION_WIDTH),
                 text("answerDoor"),
@@ -1015,8 +1040,8 @@ impl OperationProvider for QuestionsProvider {
     }
 }
 
-/// The clock, id mint, role rule, checkout head and durable view write the verbs need, from Identity, Git and the
-/// durable-file primitive.
+/// The clock, id mint, role rule, machine names, checkout head and durable view write the verbs need, from
+/// Identity, Git and the durable-file primitive.
 pub struct HostFacts;
 
 impl fgos_questions::facts::Facts for HostFacts {
@@ -1030,6 +1055,25 @@ impl fgos_questions::facts::Facts for HostFacts {
 
     fn role_problem(&self, role: &str) -> Option<&'static str> {
         fgos_identity::directory::role_problem(role)
+    }
+
+    fn machine_names(&self) -> Vec<String> {
+        let root = fgos_holder_lock::state_root().0;
+        // Unreadable pins must not stop every question: this machine's own names remain.
+        let ids = fgos_identity::presence::known_machines(&root).unwrap_or_else(|_| {
+            fgos_identity::machine::read(&root)
+                .into_iter()
+                .collect::<Vec<_>>()
+        });
+        let mut names: Vec<String> = ids
+            .into_iter()
+            .flat_map(|id| {
+                let short = short_name(&id);
+                [id, short]
+            })
+            .collect();
+        names.extend(fgos_identity::machine::read_alias(&root).ok().flatten());
+        names
     }
 
     fn checkout_head(&self, root: &Path) -> Result<(String, String), String> {
@@ -1150,6 +1194,22 @@ mod tests {
     }
 
     #[test]
+    fn a_question_and_a_gate_show_the_short_name_of_their_machine() {
+        let q = question("q-abc", "plan:p", "2026-11-26T00:00:00Z");
+        let asker = &question_row(&q, 0)["asker"];
+        assert_eq!(asker["machine"], "far-box-abcdef");
+        assert_eq!(asker["machineHandle"], "far-box");
+        assert!(question_line(&q, 0).starts_with("q-abc  h  asked on: far-box  "));
+        assert!(show_text(&q).contains("asked by a on far-box (no role)"));
+
+        let section = json!({ "gates": [{ "ref": "workflow:r#s", "question": "q", "answerDoor": "d", "machineHandle": "far-box" }] });
+        assert_eq!(
+            work_lines(&section),
+            ["workflow:r#s  on far-box  q  answer: d"]
+        );
+    }
+
+    #[test]
     fn an_unreadable_case_is_listed_but_not_counted_as_waiting_for_the_owner() {
         let section = json!({
             "gates": [
@@ -1189,7 +1249,7 @@ mod tests {
         let asked = serde_json::from_value(json!({
             "id": id, "askedAt": asked_at, "stage": "s", "headline": "h", "blocks": "zzz free text",
             "ref": { "value": reference, "branch": "b", "commit": "c" },
-            "asker": { "sessionId": "s", "handle": "a", "roles": [], "machine": "m" },
+            "asker": { "sessionId": "s", "handle": "a", "roles": [], "machine": "far-box-abcdef" },
             "parts": {
                 "what": "w", "cause": "c", "options": [], "recommendation": "r",
                 "scope": { "allows": "a", "forbids": "f" }

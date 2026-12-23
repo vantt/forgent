@@ -1,0 +1,34 @@
+{
+ "stage": "execute",
+ "ref": "plan:261222-2218-native-addon-dev-host-small-fixtures#phase-01",
+ "boundary": "grant",
+ "headline": "Cho plan 261222-2218 (hai file test nặng) thêm một khung 7 lượt, 2 lượt ghi, để sửa một dòng cho macOS?",
+ "blocks": "Land plan 261222-2218 và đóng dòng p-fqka5xu435. Lượt chạy kiểm chứng trên Linux vẫn đang chạy trong lúc chờ.",
+ "parts": {
+  "what": "Phần sửa hai file test đã viết xong. Bước review tìm ra một rủi ro chỉ có trên macOS: test chạy hai host cùng lúc có thể báo đỏ. Sửa chỉ một dòng, nhưng 2 lượt ghi anh duyệt ở q-ldv7r454ff đã dùng hết.",
+  "cause": "Host thật được thay bằng một script sh nhỏ. Launcher biết một thư mục còn đang dùng nhờ đường dẫn file chạy, thư mục làm việc hoặc một biến môi trường của tiến trình; với script sh chỉ còn biến môi trường, mà macOS có thể giấu biến này với chương trình hệ thống. Em đã đối chiếu code và thấy đúng cơ chế đó, nhưng chưa thử được trên máy Mac. Lượt ghi thứ nhất viết code rồi hết giờ khi kiểm chứng; lượt thứ hai đang gộp main và kiểm chứng lại.",
+  "options": [
+   {
+    "label": "A. Thêm một khung và sửa trước khi land",
+    "recommended": true,
+    "does": "Em mở thêm một case tối đa 7 lượt, 2 lượt ghi, 12 lần khởi động ghế mỗi lượt. Lượt ghi đầu cho script đứng trong thư mục của nó, để cả ba hệ điều hành đều nhận ra; lượt còn lại dự phòng cho lỗi mà kiểm chứng tìm ra hoặc khi phải gộp main lần nữa.",
+    "gain": "Không đưa lên main một test có thể đỏ trên macOS, và không phải hỏi lại nếu main đổi.",
+    "harm": "Land chậm thêm khoảng một lượt chạy.",
+    "cost": "Một câu trả lời, không cần gõ lệnh. Khoảng 1 đến 5 dòng trong test/rust-host/dev-host.test.mjs."
+   },
+   {
+    "label": "B. Land bản hiện tại, để macOS thành việc sau",
+    "does": "Nếu kiểm chứng và cổng kiểm tra trên Linux xanh thì em land luôn, rồi mở một dòng backlog cho rủi ro macOS.",
+    "gain": "Hai file test nhẹ có mặt trên main sớm hơn, không tốn thêm lượt nào.",
+    "harm": "Bước CI trên macOS có thể đỏ cho tới khi có người sửa dòng đó.",
+    "cost": "Không tốn thêm bây giờ; sau này cần một plan nhỏ."
+   }
+  ],
+  "recommendation": "A: sửa rất nhỏ, chỉ trong file test đã duyệt, và rẻ hơn nhiều so với đi tìm nguyên nhân khi CI đỏ.",
+  "default": "Không có câu trả lời thì em không mở case mới và không land; nhánh giữ nguyên và phase 1 nằm chờ.",
+  "scope": {
+   "allows": "Một case coding/deliver nữa cho phase 1 của riêng plan này trong khung trên, chỉ ghi hai file test đã khai; sau đó land khi cổng kiểm tra không có lỗi mới.",
+   "forbids": "Sửa code sản phẩm hay scripts, tăng giới hạn thời gian của test, vượt khung, hoặc dùng khung này cho plan khác."
+  }
+ }
+}

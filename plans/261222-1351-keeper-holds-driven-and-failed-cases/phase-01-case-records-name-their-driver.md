@@ -1,7 +1,5 @@
 # Phase 01: Case records name their driver
 
-Parked: built and gated; the land waits until 2026-12-23T03:25Z, and criterion 5 needs fg-server's ledgers (`reports/closing.md`). Lifts: supervisor
-
 Capability: `code:implement`.
 
 ## Inputs

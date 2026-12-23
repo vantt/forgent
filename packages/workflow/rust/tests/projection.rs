@@ -203,6 +203,122 @@ fn records_list_each_open_activity_and_name_a_closed_case_once() {
     assert!(err.0.contains("without its newline"), "{err}");
 }
 
+/// A Playbook run of one step `one`, its unit's template binding a capability, followed by `after`.
+fn playbook(after: &[(&str, Value)]) -> Vec<Value> {
+    let steps =
+        json!([{ "id": "one", "units": [{ "id": "u", "template": { "capability": "review" } }] }]);
+    let mut events = vec![
+        json!({ "type": "workflow.start", "payload": { "workflowRunId": "wf-r", "workflowId": "t", "workflow": { "id": "t", "steps": steps } } }),
+    ];
+    events.extend(
+        after
+            .iter()
+            .map(|(kind, payload)| json!({ "type": kind, "payload": payload })),
+    );
+    events
+}
+
+/// The records of a project whose only case is `events`.
+fn records_of(events: &[Value]) -> Value {
+    let p = project();
+    write_ledger(&p.root, "wf-r", events, "");
+    workflow_records(&p.root, None).unwrap()["records"].clone()
+}
+
+// No existing proof: the conductor ledger of the other records test has only a step that binds a capability.
+#[test]
+fn a_conductor_step_that_binds_no_capability_is_held_for_its_conductor() {
+    let mut events = conductor("wf-r");
+    events[0]["payload"]["workflow"]["guide"]["activities"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({ "id": "bare", "entry": ["request-received"], "produces": ["plan-ready"], "effects": "none", "unit": { "role": "lead" } }));
+    assert_eq!(
+        records_of(&events),
+        json!([
+            { "item": "wf-r", "step": "left", "needs": { "kind": "capability", "ref": "review", "maxRounds": 4 } },
+            { "item": "wf-r", "step": "bare", "hold": "case-driver:conductor" },
+        ])
+    );
+}
+
+// No existing proof: the recorded vectors and the other records tests never ask who may start a Playbook step.
+#[test]
+fn an_open_playbook_step_is_held_for_its_proposer_though_its_unit_binds_a_capability() {
+    assert_eq!(
+        records_of(&playbook(&[])),
+        json!([{ "item": "wf-r", "step": "one", "hold": "case-driver:proposer" }])
+    );
+}
+
+// No existing proof: no records test has a ledger that ends in `workflow.fail`, or resumes one.
+#[test]
+fn a_failed_case_holds_its_step_with_the_outcome_until_a_resume_returns_it_to_the_proposer() {
+    let mut after = vec![
+        ("step.fail", json!({ "stepId": "one", "outcome": "fail" })),
+        ("workflow.fail", json!({ "outcome": "fail" })),
+    ];
+    assert_eq!(
+        records_of(&playbook(&after)),
+        json!([{ "item": "wf-r", "step": "one", "hold": "case-failed:fail" }])
+    );
+    after.push(("step.start", json!({ "stepId": "one" })));
+    assert_eq!(
+        records_of(&playbook(&after)),
+        json!([{ "item": "wf-r", "step": "one", "hold": "case-driver:proposer" }])
+    );
+}
+
+// No existing proof: no records test sets a hold beside what a step waits on or how it ended.
+#[test]
+fn a_held_step_keeps_what_it_waits_on_and_a_finished_step_keeps_only_its_outcome() {
+    let asked = playbook(&[(
+        "gate.park",
+        json!({ "stepId": "one", "question": "Ship it?", "questionId": "q-abc1" }),
+    )]);
+    assert_eq!(
+        records_of(&asked),
+        json!([{ "item": "wf-r", "step": "one", "hold": "case-driver:proposer", "waitingOn": { "kind": "person", "ref": "q-abc1" } }])
+    );
+    let running = playbook(&[(
+        "reservation",
+        json!({ "reservationId": "r1", "activity": "one", "unitRunId": "unit-run-1" }),
+    )]);
+    assert_eq!(
+        records_of(&running),
+        json!([{ "item": "wf-r", "step": "one", "hold": "case-driver:proposer", "waitingOn": { "kind": "actor", "ref": "unit-run-1" } }])
+    );
+    let finished = playbook(&[("step.complete", json!({ "stepId": "one" }))]);
+    assert_eq!(
+        records_of(&finished),
+        json!([{ "item": "wf-r", "step": "one", "outcome": "done" }])
+    );
+}
+
+// No existing proof: the gate test below reads the owner questions, never the scheduling record of a prose gate.
+#[test]
+fn a_prose_gate_has_no_need_and_no_hold_unless_its_case_failed() {
+    let mut after = vec![(
+        "gate.park",
+        json!({ "stepId": "one", "question": "Ship it?" }),
+    )];
+    assert_eq!(
+        records_of(&playbook(&after)),
+        json!([{ "item": "wf-r", "step": "one" }])
+    );
+    after.push(("step.fail", json!({ "stepId": "one", "outcome": "fail" })));
+    after.push(("workflow.fail", json!({ "outcome": "fail" })));
+    assert_eq!(
+        records_of(&playbook(&after)),
+        json!([{ "item": "wf-r", "step": "one", "hold": "case-failed:fail" }])
+    );
+    after.push(("step.start", json!({ "stepId": "one" })));
+    assert_eq!(
+        records_of(&playbook(&after)),
+        json!([{ "item": "wf-r", "step": "one" }])
+    );
+}
+
 #[test]
 fn status_carries_the_case_block_the_advance_report_and_the_bindings_judgment() {
     let p = project();

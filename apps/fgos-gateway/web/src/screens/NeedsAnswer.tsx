@@ -229,6 +229,7 @@ export function NeedsAnswer({ client, baseUrl }: NeedsAnswerProps) {
               <p data-testid={`recommended-${q.id}`} className="mt-1 text-xs text-ink-muted">
                 Recommended: {typeof q.recommended === 'string' ? letteredLabel('A', q.recommended) : 'none'} · blocks:{' '}
                 {q.blocks} · {q.age}
+                {q.asker.machineHandle && ` · asked on: ${q.asker.machineHandle}`}
               </p>
               <button
                 data-testid={`expand-${q.id}`}
@@ -313,6 +314,11 @@ export function NeedsAnswer({ client, baseUrl }: NeedsAnswerProps) {
               GATE
             </p>
             <p className="mt-1 text-sm text-ink">{gate.question}</p>
+            {gate.machineHandle && (
+              <p data-testid={`machine-${gate.ref}`} className="mt-1 text-xs text-ink-muted">
+                asked on: {gate.machineHandle}
+              </p>
+            )}
             <code data-testid={`door-${gate.ref}`} className="mt-1 block text-xs text-ink-muted">
               {gate.answerDoor}
             </code>

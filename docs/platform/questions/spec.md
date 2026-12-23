@@ -87,6 +87,14 @@ measurement (Observe); session identity or roles (Identity).
   exception (`question-unclear` naming the field). A question with `boundary` never defaults at its deadline.
 - Discovery exception: options and the recommendation may be empty when `stage` is `discovery` or `exploring`, when the
   ref is a `discussion:` ref and `stage` is `shaping`, or when the question is `--migrated`. Never on a caller flag.
+- **A requested command names its machine.** An option that asks the owner to run a command names a machine known
+  here, by id, short name or this machine's alias; otherwise `ask` refuses `question-unclear` on `parts.options[<i>]`,
+  and the rule lists the known names. An option asks for a command when its texts (`label`, `does`, `gain`, `harm`,
+  `cost`) hold an ask word followed later by a program word with an argument; words match whole, in any letter case.
+  The words, the rule text and what counts as an argument are data: `x-command-names-machine` on the option items of
+  the input contract. Known machines are this one and every machine whose key it pinned (Identity); when the pins
+  cannot be read, only this one. Only options are checked, on every question that has them, discovery included; a
+  `migrated` question is not. The directory is not checked.
 - `--ref` is one of `discussion:<topic>#Q<n>`, `plan:<dir>[#phase-<nn>]`, `case:<runId>[#<gate>]`, `work:<id>[#<gate>]`.
   A `work:` ref is checked on form only here; the human gate door, which asks with it, checks the item in the Work view
   first (`work-item-unknown`). It is checked in the
@@ -125,8 +133,8 @@ measurement (Observe); session identity or roles (Identity).
 
 | Verb | Effect |
 |---|---|
-| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). The open Workflow gates appear beside the store's questions, fail-open (`work-sources: unavailable <reason>`). `--open` is not accepted. |
-| `show <id>` | The five parts, each option's cost, the asker's handle and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
+| `fgos questions [list] [--all] [--answered] [--json]` | One line per question: headline, `asked on: <short name>` (the asker's recorded machine, never the reader's), recommended option, `blocks`, age, answer command (or for `defaulted` in `--all`: the default taken and `answer still accepted`, including after an ack with the ack shown beside it); a "needs you" count first (`open` owner questions only). `--json` adds `asker.machine` and `asker.machineHandle`. The open Workflow gates appear beside the store's questions, fail-open (`work-sources: unavailable <reason>`); each gate line reads `on <short name>` after its ref, and each gate in `--json` carries `machine` and `machineHandle`. A gate is read from this machine's own case directory, so that machine is this one; when its id cannot be read, the three are left out. `--open` is not accepted. |
+| `show <id>` | The five parts, each option's cost, the asker's handle, machine short name (`asked by <handle> on <short name>`) and role, any conflict. Options are shown recommended first, each prefixed `A.` to `D.`; the `Recommendation:` line names the recommended option by the letter of its place and its own words, and a line `Default if no answer: <default>` follows it. A `defaulted` question shows state `defaulted`, the default taken, its deadline, and `answer still accepted` until an answer arrives (including after an ack, with the ack shown as a separate field). |
 | `ask --ref <ref> --input <file\|-> [--migrated] [--supersedes <id>]` | Checks shape (including optional `deadline` and `boundary`) and ref, fills the asker, mints the id, appends `questions.asked`, returns the id. A decision question states `parts.default` (section 2), refused `question-unclear` naming the field when absent. `--supersedes` cancels the old question with reason `superseded:<new id>`. |
 | `answer <id> [--option <label\|letter>] [--text <t>] [--source <s>]` | Appends `questions.answered` once (from `open`, `defaulted`, or `acked` after a default). `--source` is the caller's route (`secretary`, `gateway:<caller>`) and is kept as `via`. The Claude hook's tool-result route records `via` `hook:claude` (section 8). It is the one verb that answers a gate's ask too (`fgos gate grant --ask` was removed, p-pdnsgsjkl7). Which `via` values count as a gate grant is the human gate door's rule (its spec, section 7). |
 | `ack <id>` | Appends `questions.acked` (from `answered` or `defaulted`). |
@@ -264,6 +272,7 @@ sync between machines.
 
 ## 11. Lịch sử quyết định
 
+- 2026-12-22 — `ask` refuses an option that asks for a command and names no known machine, instead of filling the machine in (plan `261222-1713-owner-questions-name-the-machine`). Why: the machine a command must run on is not always the asker's, and only the asker knows which one it means.
 - 2026-12-21 — The asker-machine filter is implemented in the supervisor's successor (discussion `ds-czb3fvckeo`: coordination events have an owner machine; plan `261221-1051-host-aware-claims` phase 06; no new D-ADR, no locked law changes).
 
 Settled in [DISCUSSION.md](../../../plans/discussions/ds-hme6khnird-owner-questions/DISCUSSION.md) section 4; planned in

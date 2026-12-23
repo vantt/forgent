@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "Owner questions name the machine they come from, and requested commands name the machine they must run on"
-status: draft
+status: done
 blockedBy: []
-base: 63c863ab11cc2a26c2dee50bae02bfb0f77967d0
 source:
   - p-hecwym7yp7
 footprint:

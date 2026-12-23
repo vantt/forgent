@@ -371,6 +371,28 @@ fn each_broken_cap_or_rule_is_refused_by_its_own_code_and_writes_nothing() {
     );
 }
 
+#[test]
+fn a_row_takes_the_work_type_the_input_names_and_an_unknown_one_records_nothing() {
+    let scene = Scene::new("work-type");
+    let mut unknown = row("A row of no known kind");
+    unknown["workType"] = json!("incident");
+    assert_eq!(refused(scene.add(&unknown, "lead")), "unknown-work-type");
+    assert!(scene.events().is_empty() && scene.pending().is_empty());
+
+    let mut bug = row("Saving a row twice loses the second save");
+    bug["workType"] = json!("bug");
+    scene.add(&bug, "lead").unwrap();
+    scene
+        .add(&row("Name the release on the dashboard header"), "lead")
+        .unwrap();
+    let types: Vec<Value> = scene
+        .events()
+        .iter()
+        .map(|e| e["workType"].clone())
+        .collect();
+    assert_eq!(types, [json!("bug"), json!("task")]);
+}
+
 // The area rule left the core (plan 261215-1236-coding-pack-and-authority): `area` is a free label, so a word that
 // names no component is recorded as any other (the refusals `area-not-a-component` and `area-model-unreadable` are
 // retired with it). Choosing a component for a code row is the coding pack's `fgos coding authority locate`.

@@ -1401,6 +1401,9 @@ pub fn land_reverse_loaded(
             if let Some(skipped) = answer.skipped.first() {
                 return Err(refusal(&skipped.code, skipped.detail.clone()));
             }
+            for note in &answer.notes {
+                eprintln!("warning: {note}");
+            }
             let landed = land_paths_held(command, ports, held).map_err(from_land)?;
             let settled = (port.settle)(&Settlement {
                 caller: port.caller,
@@ -1662,6 +1665,10 @@ pub struct OwnerQuestion {
     pub cause: String,
     pub store_value: String,
     pub file_value: String,
+    /// The short name of the machine the checkpoint ran on. Empty when the caller carries no machine id, and in a
+    /// question a pending file kept without it.
+    #[serde(default)]
+    pub machine_name: String,
 }
 
 /// What the checkpoint reads and writes: the door over the record, the main checkout (the ledger's home) and the way
@@ -2280,6 +2287,10 @@ pub fn checkpoint_load(
     let mut notes: Vec<String> = Vec::new();
     let mut applies: Vec<(String, Scope, String, String, String, Vec<Classified>)> = Vec::new();
     let mut questions = Vec::new();
+    let machine_name = match request.caller.machine.as_str() {
+        "" => String::new(),
+        id => fgos_identity::machine::handle(id, None),
+    };
     for (path, text) in candidates {
         let Some((target, scope)) = target_of(&path, &text) else {
             continue;
@@ -2564,6 +2575,7 @@ pub fn checkpoint_load(
                     cause: "Both sides changed the same rendered field after the last checkpoint, so neither can be taken without losing the other.".to_owned(),
                     store_value: stored_value(&view, &target, scope, &c.change.field),
                     file_value: c.change.now.as_ref().map(Field::display).unwrap_or_default(),
+                    machine_name: machine_name.clone(),
                     }))
                 }
                 Verdict::BothSides | Verdict::Import => {}
@@ -2628,7 +2640,7 @@ pub fn checkpoint_load(
     // A file skipped for its question keeps its other fields out too. (Every question of one file has the same ref,
     // so none of a skipped file's questions was filed above.)
     applies.retain(|(path, ..)| !skipped.iter().any(|s| &s.path == path));
-    for (_, scope, target, last_text, text, classified) in &applies {
+    for (path, scope, target, last_text, text, classified) in &applies {
         let imported = |c: &&Classified| {
             c.verdict == Verdict::Import
                 && stored_value(&view, target, *scope, &c.change.field)
@@ -2722,6 +2734,10 @@ pub fn checkpoint_load(
                 None if c.change.field == "status" => target.clone(),
                 None => continue,
             };
+            if let Some(note) = unapproved_landing(&view, path, &address, status) {
+                notes.push(note);
+                continue;
+            }
             door.set_artifact(&address, status, None, None, &WriteOpts::default())
                 .map_err(|e| from_record(&e))?;
             deferred.push(Deferred::SetArtifact {
@@ -2807,12 +2823,16 @@ pub fn checkpoint_load(
                     .get("status")
                     .and_then(Field::text)
                     .ok_or_else(|| refusal("invalid-field", &address))?;
-                door.set_artifact(&address, status, None, None, &WriteOpts::default())
-                    .map_err(|e| from_record(&e))?;
-                deferred.push(Deferred::SetArtifact {
-                    address,
-                    status: status.to_owned(),
-                });
+                if let Some(note) = unapproved_landing(&view, edit.path, &address, status) {
+                    notes.push(note);
+                } else {
+                    door.set_artifact(&address, status, None, None, &WriteOpts::default())
+                        .map_err(|e| from_record(&e))?;
+                    deferred.push(Deferred::SetArtifact {
+                        address,
+                        status: status.to_owned(),
+                    });
+                }
             }
         }
     }
@@ -3026,6 +3046,23 @@ pub fn checkpoint_load(
         unclosed: None,
         skipped,
     })
+}
+
+/// The warning for a landed file that would move a plan to `ready` or a discussion to `settled`, `None` for any
+/// other change. Those end states open downstream work and need the owner's approval, which only `fgos backlog set`
+/// checks, so the record never learns them from a file, whoever landed it; the render puts the file back.
+fn unapproved_landing(view: &View, path: &str, address: &str, status: &str) -> Option<String> {
+    let held = |(known, facts): (&String, &fgos_work_item::model::item::Artifact)| {
+        super::backlog_host::same_artifact(known, address)
+            && facts.status.as_deref() == Some(status)
+    };
+    if !super::backlog_host::needs_approval(address, status) || view.artifacts.iter().any(held) {
+        return None;
+    }
+    Some(format!(
+        "{path}: `status: {status}` of {address} is not taken from a landed file; set it with `fgos backlog set \
+         {address} --status {status}`"
+    ))
 }
 
 /// The deferred store writes as the opaque `after_publish` payload.
@@ -3396,6 +3433,10 @@ pub fn checkpoint_close_items(
 pub fn owner_question_input(q: &OwnerQuestion) -> Value {
     let keep = format!("keep {}", q.store_value);
     let take = format!("take {}", q.file_value);
+    let machine = match q.machine_name.as_str() {
+        "" => "the machine this question was asked on",
+        name => name,
+    };
     let clip = |text: &str, max: usize| text.chars().take(max).collect::<String>();
     serde_json::json!({
         "stage": "land",
@@ -3408,7 +3449,7 @@ pub fn owner_question_input(q: &OwnerQuestion) -> Value {
             "options": [
                 {
                     "label": clip(&keep, 60),
-                    "does": "Leaves the store's value; the next render writes it into the file.",
+                    "does": format!("Leaves the store's value on {machine}; the next render writes it into the file."),
                     "gain": "Nothing already recorded in the store is lost.",
                     "harm": "The hand edit is overwritten.",
                     "cost": "None; this is what the land already did.",
@@ -3416,7 +3457,7 @@ pub fn owner_question_input(q: &OwnerQuestion) -> Value {
                 },
                 {
                     "label": clip(&take, 60),
-                    "does": "Sets the store to the file's value with `fgos backlog set`.",
+                    "does": format!("Sets the store to the file's value: run `fgos backlog set` on {machine}."),
                     "gain": "The hand edit stands.",
                     "harm": "The store's change is replaced.",
                     "cost": "One command from the owner's side."

@@ -35,8 +35,14 @@ fn by_activity<'a>(list: &'a [Value], key: &str, id: &str) -> impl Iterator<Item
         .filter(move |r| r.get(&key).and_then(Value::as_str) == Some(id.as_str()))
 }
 
-/// The records of one case: one per open activity (eligible, gated or reserved), with what it needs, what it waits
-/// on, or how it ended.
+/// The records of one case: one per open activity (eligible, gated or reserved), with what it needs or why the keeper
+/// holds it, what it waits on, or how it ended.
+///
+/// An open activity carries the first of these that fits: `hold: case-failed:<outcome>` when the case's run failed;
+/// `hold: case-driver:proposer` when the case is a Playbook, whose steps only its proposer may start; `needs` when the
+/// activity binds exactly one capability; else `hold: case-driver:conductor`. A gate with only prose leaves neither
+/// `needs` nor `hold` (the keeper raises it for judgement), except that a failed case keeps its hold. An activity
+/// with an `outcome` carries no `hold`.
 pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
     let (events, state, p) = (&read.events, &read.state, &read.projection);
     if !truthy(p.get("open")) || state.get("status") == Some(&json!("completed")) {
@@ -60,6 +66,14 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
         .map(|v| key_of(Some(v)))
         .collect();
     let guide = p.get("guide").unwrap_or(&Value::Null);
+    let failed = state.get("status") == Some(&json!("failed"));
+    let case_hold = if failed {
+        Some(format!("case-failed:{}", key_of(state.get("outcome"))))
+    } else if p.get("kind") == Some(&json!("playbook")) {
+        Some("case-driver:proposer".to_string())
+    } else {
+        None
+    };
     let mut records = Vec::new();
     for a in items(guide.get("activities")) {
         let id = key_of(a.get("id"));
@@ -96,7 +110,9 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
                 unique.push(c);
             }
         }
-        if unique.len() == 1 {
+        if let Some(hold) = &case_hold {
+            record.insert("hold".into(), json!(hold));
+        } else if unique.len() == 1 {
             let mut needs = Map::new();
             needs.insert("kind".into(), json!("capability"));
             needs.insert("ref".into(), json!(unique[0]));
@@ -108,6 +124,8 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
                 needs.insert("maxRounds".into(), max.clone());
             }
             record.insert("needs".into(), Value::Object(needs));
+        } else {
+            record.insert("hold".into(), json!("case-driver:conductor"));
         }
         let gate = by_activity(gates, "stepId", &id).next();
         let held = by_activity(live, "activity", &id).next();
@@ -135,6 +153,9 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
                 // Only this legacy item needs judgement; never dispatch through its gate.
                 None => {
                     record.shift_remove("needs");
+                    if !failed {
+                        record.shift_remove("hold");
+                    }
                 }
             }
         } else if let Some(held) = held {
@@ -171,6 +192,9 @@ pub fn records_of_case(read: &CaseRead) -> Vec<Value> {
                 record.insert("outcome".into(), json!("done"));
             } else if let Some(o @ ("cancelled" | "withdrawn" | "wontfix")) = outcome {
                 record.insert("outcome".into(), json!(o));
+            }
+            if record.contains_key("outcome") {
+                record.shift_remove("hold");
             }
         }
         records.push(Value::Object(record));

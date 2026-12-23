@@ -226,7 +226,7 @@ mod load {
         CheckpointCaller {
             handle: "fixture".into(),
             roles: vec![],
-            machine: "m1".into(),
+            machine: "fg-server2-jdp2bv".into(),
             is_agent: true,
         }
     }
@@ -341,6 +341,7 @@ mod load {
                         path: PATH.into(),
                         prose: row_file(),
                         discovered_from: None,
+                        value: None,
                     },
                     &WriteOpts::default(),
                 )
@@ -677,6 +678,21 @@ mod load {
         let input = owner_question_input(&scene.asked.borrow()[0]);
         assert_eq!(input["parts"]["options"].as_array().unwrap().len(), 2);
         assert!(input["parts"]["default"].is_string());
+        // The question names the caller's machine, and both options do so in `does`: a label copies the field's free
+        // text, which may itself read as a command.
+        let mut commands = scene.asked.borrow()[0].clone();
+        assert_eq!(commands.machine_name, "fg-server2");
+        commands.store_value = "run `cargo test`".into();
+        commands.file_value = "run `cargo build`".into();
+        let input = owner_question_input(&commands);
+        assert_eq!(
+            input["parts"]["options"][0]["does"],
+            "Leaves the store's value on fg-server2; the next render writes it into the file."
+        );
+        assert_eq!(
+            input["parts"]["options"][1]["does"],
+            "Sets the store to the file's value: run `fgos backlog set` on fg-server2."
+        );
 
         // Discussion ordinals count per discussion, never across all questions on this machine.
         let set_waiting = |text: &str, val: &str| {
@@ -833,6 +849,49 @@ mod load {
         assert_eq!(scene.asked.borrow().len(), 1, "{:?}", scene.asked);
         assert_eq!(scene.asked.borrow()[0].reference, "plan:demo");
         assert!(scene.read(plan).contains("status: withdrawn"));
+    }
+
+    #[test]
+    fn a_landed_file_cannot_move_a_plan_to_ready_or_a_discussion_to_settled_and_is_put_back() {
+        let scene = rendered_row("unapproved-landing");
+        let plan = "plans/demo/plan.md";
+        let discussion = "plans/discussions/ds-aaaaaaaaaa-topic/DISCUSSION.md";
+        scene.write(plan, "---\nstatus: draft\n---\n\n# Demo\n");
+        scene.write(discussion, "---\nstatus: open\n---\n\n# Topic\n");
+        scene.with_door(|door, _| {
+            for (address, status) in [("plan:demo", "draft"), ("discussion:ds-aaaaaaaaaa", "open")]
+            {
+                door.set_artifact(address, status, None, None, &WriteOpts::default())
+                    .unwrap();
+            }
+        });
+        scene.land(&[plan, discussion]).unwrap();
+        let events = || scene.log.read_since(0).unwrap().len();
+        let before = events();
+
+        for (path, was, now) in [(plan, "draft", "ready"), (discussion, "open", "settled")] {
+            let text = scene.read(path);
+            scene.write(
+                path,
+                &text.replace(&format!("status: {was}"), &format!("status: {now}")),
+            );
+        }
+        let answer = scene.land(&[plan, discussion]).unwrap();
+
+        assert_eq!(events(), before, "nothing reaches the record");
+        assert!(scene.read(plan).contains("status: draft"));
+        assert!(scene.read(discussion).contains("status: open"));
+        assert_eq!(answer.notes.len(), 2, "{:?}", answer.notes);
+        for address in ["plan:demo", "discussion:ds-aaaaaaaaaa"] {
+            assert!(
+                answer
+                    .notes
+                    .iter()
+                    .any(|n| n.contains(&format!("fgos backlog set {address} --status"))),
+                "{:?}",
+                answer.notes
+            );
+        }
     }
 
     #[test]
@@ -1906,6 +1965,7 @@ mod load {
                         path: path.clone(),
                         prose: format!("---\nid: {id}\ntitle: Row {i}\n---\n\n# Why\n\nbecause\n"),
                         discovered_from: None,
+                        value: None,
                     },
                     &WriteOpts::default(),
                 )
@@ -2235,6 +2295,8 @@ mod verb {
                 path: path.clone(),
                 prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
                 discovered_from: None,
+                value: None,
+                work_type: None,
             };
             backlog_host::record_row(&self.project, Self::shipped, &row, &self.caller()).unwrap();
             path

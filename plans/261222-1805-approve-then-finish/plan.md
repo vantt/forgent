@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A planner or shaper asks before its end state, has its plan read by another reader, then finishes and closes itself"
-status: draft
+status: ready
 blockedBy:
   - 261222-1321-free-agent-slots-per-machine
 footprint:

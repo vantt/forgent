@@ -7,6 +7,8 @@
 //! Where targets live: `<worktrees>/targets/<lane>` and `<worktrees>/<lane>-target`, beside the linked worktrees.
 //! A lane is open while a registered worktree carries its name (one name containing the other counts: keeping a
 //! target by mistake costs disk, reaping an open lane's target by mistake costs a rebuild, so doubt keeps it).
+#[cfg(unix)]
+use fgos_process::facts::{scan, ProcView, Scan, ScanFilter};
 use std::path::{Path, PathBuf};
 
 /// What a listed directory is.
@@ -200,6 +202,19 @@ fn mark_head_dir(dir: &Path) -> Result<(), String> {
     if !(real_dir && named_head && under_targets) {
         return Err(format!("{}: not a head target directory", dir.display()));
     }
+    mark_real_dir(dir)
+}
+
+fn is_symlink(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink())
+}
+
+/// Writes the marker into `dir` when it is a real directory (never through a symlink, never creating it) that has
+/// none.
+fn mark_real_dir(dir: &Path) -> Result<(), String> {
+    if !std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) {
+        return Err(format!("{}: not a real directory", dir.display()));
+    }
     fgos_git::write_cachedir_tag(dir)
         .map_err(|error| format!("{}: {error}", dir.join("CACHEDIR.TAG").display()))
 }
@@ -290,7 +305,7 @@ pub fn trim_to_budget_and_floor(
     in_use: &dyn Fn(&Path) -> bool,
 ) -> Trim {
     let shortfall = free.map_or(0, |free| floor.saturating_sub(free));
-    if shortfall == 0 || !dir.join("CACHEDIR.TAG").is_file() {
+    if shortfall == 0 || is_symlink(dir) || !dir.join("CACHEDIR.TAG").is_file() {
         return trim_to_budget(dir, budget, in_use);
     }
     let size = match size_of(dir) {
@@ -302,6 +317,9 @@ pub fn trim_to_budget_and_floor(
 
 /// Trims several shared targets (`(dir, budget)` each) against one free-disk reading: what an earlier trim freed
 /// counts as free for the next, so the floor shortfall is covered once across the targets and not once per target.
+///
+/// Each real directory is given `CACHEDIR.TAG` before its trim, because a cache fgOS created before cargo did has
+/// none. Callers therefore pass only fgOS's own cargo caches: this function marks them as such.
 pub fn trim_shared_to_budget_and_floor(
     shared: &[(&Path, u64)],
     free: Option<u64>,
@@ -312,6 +330,8 @@ pub fn trim_shared_to_budget_and_floor(
     shared
         .iter()
         .map(|(dir, budget)| {
+            // A marker that cannot be written leaves the trim to answer `Unmarked`.
+            let _ = mark_real_dir(dir);
             let trim = trim_to_budget_and_floor(dir, *budget, free, floor, in_use);
             if let (Trim::Trimmed { before, after, .. }, Some(free)) = (&trim, free.as_mut()) {
                 *free = free.saturating_add(before.saturating_sub(*after));
@@ -326,9 +346,9 @@ pub fn trim_shared_to_budget_and_floor(
 pub enum Trim {
     /// The directory is absent or already within the budget; nothing was removed.
     WithinBudget { bytes: u64 },
-    /// The directory exists but has no `CACHEDIR.TAG`, so nothing in it is trimmed (it is not known to be a cargo
-    /// target); the size is not measured.
-    Unmarked,
+    /// The directory exists but has no `CACHEDIR.TAG` (it is not known to be a cargo target) or is itself a
+    /// symlink, so nothing in it is trimmed. `bytes` is its size; for a symlink, that of the directory it points to.
+    Unmarked { bytes: u64 },
     /// Over budget, but a process uses the directory: kept whole, so a build in flight never loses an output.
     InUse { bytes: u64 },
     /// Oldest build outputs were removed: `before` and `after` are the sizes, `removed` the entries gone.
@@ -346,7 +366,8 @@ pub enum Trim {
 /// unit whose output or fingerprint is missing, so a removal costs a rebuild and never correctness.
 const TRIMMED_PROFILE_DIRS: [&str; 4] = ["deps", "build", "incremental", ".fingerprint"];
 
-/// Total bytes of the regular files under `path`; a symlink counts as itself and is never followed.
+/// Total bytes of the regular files under `path`; a symlink counts as itself and is never followed. `path` itself
+/// must be readable; an entry below it that a running build removes during the walk counts as nothing.
 fn size_of(path: &Path) -> std::io::Result<u64> {
     let meta = std::fs::symlink_metadata(path)?;
     if !meta.is_dir() {
@@ -354,9 +375,17 @@ fn size_of(path: &Path) -> std::io::Result<u64> {
     }
     let mut total = 0;
     for entry in std::fs::read_dir(path)? {
-        total += size_of(&entry?.path())?;
+        total += size_of_listed(&entry?.path())?;
     }
     Ok(total)
+}
+
+/// The size of an entry found in a directory listing: one that is gone by the time it is read is 0 bytes.
+fn size_of_listed(path: &Path) -> std::io::Result<u64> {
+    match size_of(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        measured => measured,
+    }
 }
 
 /// Removes `path` as itself: a symlink is unlinked and its target is never touched.
@@ -372,13 +401,23 @@ fn remove_entry(path: &Path) -> std::io::Result<()> {
 /// and `in_use` says no process holds it. Only entries of the profile output directories are removed, and only from
 /// a directory that carries `CACHEDIR.TAG`, the same mark `cargo clean` requires, so a path that is not a cargo
 /// target is never touched. The caller serialises against builds (the land target branch's merge slot); this
-/// function takes no lock. The measure is taken from the files themselves, not from a stored figure.
+/// function takes no lock. The measure is taken from the files themselves, not from a stored figure. A `dir` that
+/// is itself a symlink is never trimmed.
 pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -> Trim {
-    if !dir.join("CACHEDIR.TAG").is_file() {
-        return if dir.is_dir() {
-            Trim::Unmarked
+    let linked = is_symlink(dir);
+    if linked || !dir.join("CACHEDIR.TAG").is_file() {
+        if !dir.is_dir() {
+            return Trim::WithinBudget { bytes: 0 };
+        }
+        // `size_of` on a link answers the link's own few bytes, so a linked cache is measured where it points.
+        let measured = if linked {
+            std::fs::canonicalize(dir).and_then(|real| size_of(&real))
         } else {
-            Trim::WithinBudget { bytes: 0 }
+            size_of(dir)
+        };
+        return match measured {
+            Ok(bytes) => Trim::Unmarked { bytes },
+            Err(error) => Trim::Failed(format!("{}: {error}", dir.display())),
         };
     }
     let before = match size_of(dir) {
@@ -438,8 +477,11 @@ pub fn trim_to_budget(dir: &Path, budget: u64, in_use: &dyn Fn(&Path) -> bool) -
     }
 }
 
-/// Whether a process holds `dir`: a descriptor on the directory itself or on a cargo build lock under it. A process
-/// list this platform cannot read counts as in use.
+/// Whether a process uses `dir`: it holds a descriptor on the directory itself or on a cargo build lock under it,
+/// it is a `cargo` whose target directory this is, or it runs an executable inside it. The lock is not enough on
+/// its own: cargo holds it while it builds and not while it runs the test binaries, between which it still needs
+/// them. A process that only has `CARGO_TARGET_DIR` set, such as an idle shell, does not count. A process list
+/// this platform cannot read counts as in use.
 ///
 /// A point-in-time process snapshot may authorize the deletion because the deletion is guarded and cheap to get
 /// wrong: `cargo clean` refuses a directory without `CACHEDIR.TAG`, so it cannot remove a directory that is not a
@@ -455,17 +497,180 @@ pub fn in_use_by_process(dir: &Path) -> bool {
                 .map(|entry| entry.path().join(".cargo-lock")),
         );
     }
-    probes.iter().any(|path| {
+    let held = probes.iter().any(|path| {
         let Ok(meta) = std::fs::metadata(path) else {
             return false;
         };
         fgos_process::facts::file_users(meta.dev(), meta.ino())
             .is_none_or(|users| !users.is_empty())
-    })
+    });
+    if held {
+        return true;
+    }
+    // A directory that does not exist is used by nothing; one that cannot be resolved for another reason may be.
+    let real = match std::fs::canonicalize(dir) {
+        Ok(real) => real,
+        Err(error) => return error.kind() != std::io::ErrorKind::NotFound,
+    };
+    match scan(&ScanFilter {
+        env_keys: vec![TARGET_DIR_ENV.to_owned()],
+        include_self: false,
+    }) {
+        Scan::Views(views) => views.iter().any(|view| process_uses(view, &real)),
+        Scan::Unsupported => true,
+    }
+}
+
+#[cfg(unix)]
+const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
+
+/// Whether the process seen as `view` uses the cache whose canonical path is `real`. An executable or environment
+/// that cannot be read says nothing about the process, as in `file_users`; a `cargo` whose target directory cannot
+/// be settled uses it.
+#[cfg(unix)]
+fn process_uses(view: &ProcView, real: &Path) -> bool {
+    let Some(exe) = &view.exe else {
+        return false;
+    };
+    if exe.starts_with(real) {
+        return true;
+    }
+    // Linux appends " (deleted)" to the name of an executable replaced while it runs.
+    if exe
+        .file_name()
+        .is_none_or(|name| name != "cargo" && name != "cargo (deleted)")
+        || view.unreadable.iter().any(|u| u.starts_with("environ:"))
+    {
+        return false;
+    }
+    let named = match view.env_subset.get(TARGET_DIR_ENV) {
+        Some(value) if Path::new(value).is_absolute() => PathBuf::from(value),
+        // Relative to the working directory of that cargo, never to this process's.
+        Some(value) => match &view.cwd {
+            Some(cwd) => cwd.join(value),
+            None => return true,
+        },
+        None => match &view.cwd {
+            Some(cwd) => match configured_target_dir(cwd) {
+                Ok(Some(named)) => named,
+                Ok(None) => return false,
+                Err(_) => return true,
+            },
+            None => return true,
+        },
+    };
+    match std::fs::canonicalize(named) {
+        Ok(named) => named == real,
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// The absolute `target-dir` of the nearest `.cargo/config.toml`, from `cwd` upwards, that names one. The line is
+/// read in the form fgOS writes it in a unit worktree, `target-dir = <JSON string>`. A `target-dir` value that does
+/// not parse as a JSON string is an error, because the directory it names is unknown; a relative one answers
+/// `None`. In both cases the files above are not read: the nearest file that sets the value hides them.
+#[cfg(unix)]
+fn configured_target_dir(cwd: &Path) -> std::io::Result<Option<PathBuf>> {
+    for base in cwd.ancestors() {
+        let text = match std::fs::read_to_string(base.join(".cargo/config.toml")) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        let value = text.lines().find_map(|line| {
+            let rest = line.trim().strip_prefix("target-dir")?;
+            Some(rest.trim_start().strip_prefix('=')?.trim())
+        });
+        if let Some(value) = value {
+            let path = PathBuf::from(serde_json::from_str::<String>(value)?);
+            return Ok(Some(path).filter(|path| path.is_absolute()));
+        }
+    }
+    Ok(None)
 }
 
 /// Without a process list nothing can be judged idle.
 #[cfg(not(unix))]
 pub fn in_use_by_process(_dir: &Path) -> bool {
     true
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A `cargo` whose working directory is needed to name its cache and cannot be read keeps the cache. No
+    /// process-level test can prove it: a live process cannot hide its working directory alone.
+    #[test]
+    fn a_cargo_whose_needed_working_directory_is_unreadable_uses_the_cache() {
+        let mut view = view_of("/usr/bin/cargo", None);
+        let cache = Path::new("/nowhere/cargo-target");
+        assert!(process_uses(&view, cache), "no variable: config unknown");
+        view.env_subset
+            .insert(TARGET_DIR_ENV.to_owned(), "cargo-target".to_owned());
+        assert!(
+            process_uses(&view, cache),
+            "relative variable: base unknown"
+        );
+    }
+
+    /// A process running `exe` with no variables set; without `cwd`, its working directory is unreadable.
+    fn view_of(exe: &str, cwd: Option<PathBuf>) -> ProcView {
+        let unreadable = match cwd {
+            Some(_) => Vec::new(),
+            None => vec!["cwd: permission denied".to_owned()],
+        };
+        ProcView {
+            effective_uid: None,
+            pid: fgos_process::ProcId(1),
+            tuple: None,
+            exe: Some(PathBuf::from(exe)),
+            cmdline: None,
+            cwd,
+            env_subset: Default::default(),
+            unreadable,
+        }
+    }
+
+    /// A `cargo` whose binary was replaced while it runs is still a `cargo`.
+    #[test]
+    fn a_cargo_whose_executable_was_replaced_still_counts_as_cargo() {
+        let view = view_of("/usr/bin/cargo (deleted)", None);
+        assert!(process_uses(&view, Path::new("/nowhere/cargo-target")));
+    }
+
+    /// A configured `target-dir` that cannot be read as a JSON string leaves the cargo's cache unknown, so it keeps
+    /// the cache; a relative one that can be read does not.
+    #[test]
+    fn a_cargo_whose_configured_target_dir_cannot_be_read_uses_the_cache() {
+        let root = std::env::temp_dir().join(format!("fgos-target-dir-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".cargo")).unwrap();
+        let view = view_of("/usr/bin/cargo", Some(root.clone()));
+        let cache = Path::new("/nowhere/cargo-target");
+        let judged = |value: &str| {
+            let config = format!("[build]\ntarget-dir = {value}\n");
+            std::fs::write(root.join(".cargo/config.toml"), config).unwrap();
+            (
+                configured_target_dir(&root).map_err(|error| error.kind()),
+                process_uses(&view, cache),
+            )
+        };
+        let single_quoted = judged("'/nowhere/cargo-target'");
+        let commented = judged("\"/nowhere/cargo-target\" # seat");
+        let relative = judged("\"cargo-target\"");
+        std::fs::remove_dir_all(&root).unwrap();
+        for (configured, used) in [single_quoted, commented] {
+            assert!(configured.is_err(), "{configured:?}");
+            assert!(used);
+        }
+        assert_eq!(relative, (Ok(None), false));
+    }
+
+    /// An entry a build removes between the listing and the read counts as nothing; the measured root does not.
+    #[test]
+    fn an_entry_gone_during_the_measure_counts_as_nothing() {
+        let gone = Path::new("/nowhere/cargo-target/debug/deps/gone");
+        assert_eq!(size_of_listed(gone).map_err(|error| error.kind()), Ok(0));
+        assert!(size_of(gone).is_err(), "the root must be readable");
+    }
 }

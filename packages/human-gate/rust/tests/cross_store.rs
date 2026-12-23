@@ -327,6 +327,9 @@ impl Facts for TestFacts {
     fn role_problem(&self, _role: &str) -> Option<&'static str> {
         None
     }
+    fn machine_names(&self) -> Vec<String> {
+        Vec::new()
+    }
     fn checkout_head(&self, _root: &Path) -> Result<(String, String), String> {
         Ok((
             "main".into(),

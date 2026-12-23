@@ -53,10 +53,9 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
   trong repo, tra ngoài) là việc của helper `fgos-researching` — gọi nó,
   không tự làm lại; nhưng việc ĐỌC LẠI những gì item đã có sẵn (title,
   `refs`, verdict cũ) là việc của chính skill này, làm trực tiếp.
-- Chỉ phán `tier`/`kind`/`risk` từ bằng chứng THẬT `fgos-researching` đã
-  trả về ở bước 3 (D12) — không phán từ suy đoán hợp lý, không tái research
-  một vòng mới chỉ để phán classification. Chỉ ghi lại khi giá trị phán ra
-  khác giá trị artifact đang mang — không ghi đè vô ích khi trùng.
+- Luôn chạy, và chỉ phán từ bằng chứng THẬT `fgos-researching` trả về ở
+  bước 3, không từ suy đoán hợp lý. Chỉ ghi lại khi giá trị phán ra
+  khác giá trị đang mang.
 - Không mở lại hay diễn giải khác một quyết định đã khoá ở `CONTEXT.md`
   (nếu item đã có, từ một vòng `exploring`/`discovery` trước) — trích D-ID,
   không bao giờ ghi đè ở đây.
@@ -93,10 +92,11 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
    `plans/discussions/ds-jy5wi6oh3s-discover-stage-graph-and-skill-layering/DISCUSSION.md`
    §5 vòng 1-3 — hỏi người một câu scout đã trả lời sẵn).
 
-3. **Gọi helper `fgos-researching`.** Với mỗi điểm mơ hồ ở bước 2, gọi
-   skill `fgos-researching` (bao nhiêu lần tuỳ nhu cầu — độc lập, không
-   dồn hết vào một lời gọi nếu các điểm không phụ thuộc nhau) với goal cụ
-   thể + mọi thứ item đã biết. Helper đó tự ghi
+3. **Gọi helper `fgos-researching`.** Luôn hỏi câu footprint, kể cả khi
+   không có gì mơ hồ: thay đổi này chạm những file và component nào, kèm
+   neo file:dòng. Ngoài câu đó, tự quyết bước 2 và 3 cần bao nhiêu: mỗi
+   điểm mơ hồ một lời gọi (độc lập, không dồn các điểm không phụ thuộc
+   nhau), với goal cụ thể + mọi thứ item đã biết. Helper đó tự ghi
    `docs/history/<feature>/RESEARCH.md` (tích luỹ, không đè) và trả về
    `{clear, verify?, question?}` cho TỪNG điểm — never tự đi research trực
    tiếp thay cho nó.
@@ -114,7 +114,8 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
      self-contained citations (`../_shared/citation-format.md`).
 
    **Chỉ khi `clear`: phán luôn `size`/`rigor`/`kind`/`risk`** (Phase 3) —
-   trên CÙNG bằng chứng vừa thu ở bước 3, không research thêm vòng mới.
+   trên CÙNG bằng chứng của bước 3: câu footprint cấp bằng chứng đó, không
+   cần vòng riêng cho classification.
    Tiêu chí phán `rigor`: độ nghiêm là hậu quả khi làm sai (blast radius,
    contract công khai, bảo mật, dữ liệu), **không phải** độ lớn việc.
    `size` là độ lớn, công sức (ước lượng, chia việc).
@@ -124,19 +125,29 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
    `low`/`standard`/`high`/`critical`. Một verdict `unclear` không phán
    classification — chưa đủ bằng chứng.
 
-5. **Trả verdict về.** Ngay sau bước 4, không dừng lại chờ gì thêm. Không hỏi
-   ai và không park item: `unclear` trả điểm còn thiếu và bằng chứng của nó cho
-   caller, và caller đưa item sang `exploring`.
+5. **Ghi verdict và trả về.** Ngay sau bước 4, không dừng lại chờ gì thêm.
+   Không hỏi ai và không park item: `unclear` trả điểm còn thiếu và bằng chứng
+   của nó cho caller, và caller đưa item sang `exploring`.
    - **Được host dispatch** (`fgos workflow start coding/discover --item <id>`,
      worker chỉ đọc): trả field `discovery` trong result JSON đúng như prompt
-     nêu; không ghi file, không gọi verb ghi nào. Host viết discussion và ghi
-     fact. Research chưa xong: `status: "blocked"`, `blocker` nói còn lại gì,
-     không có `discovery`.
+     nêu, cạnh `verdict` `clear`/`unclear`; không ghi file, không gọi verb ghi
+     nào. Host viết discussion và ghi fact. Với `clear`, `discovery` mang đủ
+     `decisions`, `verify`, `evidence`, `size`, `rigor`, `valueFacts` (dòng
+     `value-facts:` theo [`value-facts.md`](../_shared/value-facts.md)) và
+     `footprint` (các path thay đổi chạm, lấy từ câu footprint ở bước 3). Với
+     `unclear`: `missing` và `evidence`. Thiếu một phần hoặc dùng từ lạ là
+     chưa hoàn tất. Research chưa xong: `status: "blocked"`, `blocker` nói còn
+     lại gì, không có `discovery`.
    - **Chạy trong session ghi được:** ghi vào mục `## Discovery` của
      `docs/history/<feature>/CONTEXT.md` (tạo file nếu chưa có) một dòng
      verdict kèm lý do ngắn; với `clear` thêm `verify` và
      `size`/`rigor`/`kind`/`risk` vừa phán (bỏ qua giá trị trùng với giá trị đã
-     ghi). Rồi trả verdict về caller; khi item chạy như một Workflow case:
+     ghi).
+   - **`clear`:** kết bằng dòng `value-facts:` theo
+     [`value-facts.md`](../_shared/value-facts.md), hoặc tự ghi vào row theo
+     file đó khi session ghi được. `unclear` không có dòng, không ghi.
+   - Trả verdict về caller. Khi item chạy như một Workflow case
+     (`coding/discover`) trong session ghi được:
 
     ```bash
     fgos workflow answer "<runId>" --step discovery --answer "<clear|unclear>"
@@ -148,13 +159,10 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 
 - tự đi research trực tiếp (search repo, tra online) thay vì gọi helper
   `fgos-researching`
-- phán `size`/`rigor`/`kind`/`risk` từ suy đoán hợp lý thay vì từ finding thật
-  `fgos-researching` đã trả về, hoặc phán classification cho một verdict
-  `unclear`
+- phán khi chưa chạy câu footprint (nó cấp bằng chứng, kể cả khi không có
+  gì mơ hồ), hoặc phán classification cho một verdict `unclear`
 - hardcode mảng giá trị `kind`/`risk` thay vì đọc `classification` trong
   `domains/<domain>/registry.yaml`
-- ghi lại classification khi giá trị phán ra trùng giá trị đã ghi (ghi đè
-  vô ích)
 - mở lại một quyết định đã khoá ở `CONTEXT.md` thay vì trích D-ID
 - dừng lại chờ người trả lời, hoặc gọi `fgos gate check` — không có gate nào ở stage
   này, đây là pha máy một mình
@@ -163,7 +171,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 - gọi research chưa xong là `unclear`
 - trả về caller mà không tự phán trước — để caller tự phán mù (đúng thứ
   D7 tồn tại để tránh: helper không bao giờ ghi verdict, skill chủ luôn tự
-  ghi verdict ngay sau khi tự phán, không tách hai bước ra hai caller khác
+  phán rồi ghi hoặc trả verdict ngay, không tách hai bước ra hai caller khác
   nhau)
 - chèn thẳng `title`/`description` chưa quote vào lệnh shell
 

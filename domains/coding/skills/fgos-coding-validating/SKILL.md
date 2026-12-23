@@ -7,7 +7,8 @@ description: >-
   `plan.md` and the item's `planning` stage needs a feasibility check before
   the `planning`→`executing` edge is picked. Examples: "is this plan
   actually feasible", "check this plan against the real repo before
-  building", "does this hold up under proof, or is it just plausible".
+  building", "does this hold up under proof, or is it just plausible". Also the
+  reality check of a landed draft plan with no claimed item, before `ready`.
 ---
 
 # fgos-coding-validating
@@ -18,6 +19,9 @@ tail of a claimed item's `planning` stage, after `fgos-coding-planning`'s
 shape is written and approved. It is a judgment pass, not a rubber stamp:
 a plan that merely sounds plausible is not evidence, and this skill never
 fabricates a pass to keep the item moving.
+
+A plan with no claimed item takes only [No claimed item: the plan path](#no-claimed-item-the-plan-path);
+the Hard rules, the Flow and the Gate below are about a claimed item.
 
 ## Hard rules
 
@@ -43,7 +47,8 @@ fabricates a pass to keep the item moving.
   implementer runs, and the land gates that re-run it before a branch
   lands — this skill's job ends at the verdict; it never re-implements
   that proof path.
-- Do not dispatch a second reader or a review pass over this plan. This
+- For a claimed item, do not dispatch a second reader or a review pass over
+  this plan. This
   slice's validating is one session's own judgment, straight through — a
   scaled-up multi-pass review is out of scope for this induction's first
   slice; a later slice may widen it, not this one.
@@ -205,6 +210,41 @@ nothing. Then record the verdict in plan.md and return it to the caller
 mechanics (exact bash for every branch and both outcomes):
 `references/gate-auto-approve-mechanics.md`.
 
+## No claimed item: the plan path
+
+For a plan written without a claimed item (from a settled discussion or a
+backlog row), after its text landed as `draft` and before the owner is asked to
+approve it for `ready`. A `lane: fast` plan skips it. The human gate, child
+items and the Gate above do not apply.
+
+**The reader is a fresh agent that did not write the plan.** The planner starts
+it with the plan directory and this section, not its own reasoning. The reader
+reads the plan and the repo and writes no file: it returns findings, the worst
+case and what it could not check. The planner records them in the plan's
+`## Reality check` section (`../_shared/plan-contract.md` §3) and gives each
+finding `accepted:`, `rejected:` or `deferred:`.
+
+The reader does four checks:
+
+1. **Formulas and thresholds.** Replay each one on measurements that already
+   exist (logs, records, timestamps) and state the worst case. Where there is
+   none, say so.
+2. **Core criteria against the source.** Compare each `[core]` criterion with
+   the text in `source` word by word. Every exception or narrowing goes to
+   Beyond the rule, for the owner.
+3. **New writes.** For each, name where it runs (host, head, worker sandbox)
+   and prove that it can write there.
+4. **Phase size.** Judge whether each phase fits one lead, not only whether
+   phases overlap.
+
+Size it to the plan: a plan with one phase gets the four checks only. A plan with
+more phases also gets the [reality gate](#step-2-reality-gate) (impact-analysis
+posture included) and the [feasibility matrix](#step-3-feasibility-matrix).
+There is no Gate and no item to hand back: each failed row is a finding.
+
+The question that asks the owner for approval states the worst case and what was
+not checked.
+
 ## Handoff
 
 A READY or READY WITH CONSTRAINTS verdict, once granted at the Gate and
@@ -217,7 +257,7 @@ instead, with the matrix attached, never onward, and opens no child.
 
 - accepting plausibility language as a matrix row's evidence
 - continuing past a reality-gate FAIL by calling it a minor note
-- dispatching a second reader or a review pass over the plan
+- dispatching a second reader or a review pass over a claimed item's plan
 - re-planning or re-designing Execute's own verify instead of leaving it
   alone
 - trying to move the item's stage instead of returning the verdict to
