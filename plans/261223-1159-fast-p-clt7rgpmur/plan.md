@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Release checks on fg-server stay red: the dev-door help test and the three-candidate fallback test run past their 60 s limits"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: 63c8a4a24c397920a73563f8f43a1032e7e5065a
-host: fg-server-sqs7es
 source:
   - p-clt7rgpmur
 footprint:
@@ -39,7 +37,7 @@ Release checks on fg-server stay red: the dev-door help test and the three-candi
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-clt7rgpmur](phase-01-fast-lane.md) | - | `plans/261223-1159-fast-p-clt7rgpmur/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-clt7rgpmur](phase-01-fast-lane.md) | - | `plans/261223-1159-fast-p-clt7rgpmur/**` | 1 | done |
 
 ## Unattended run
 

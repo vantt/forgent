@@ -1,7 +1,8 @@
 ---
 id: p-xqje7x5kg3
 title: Keeper wakes the supervisor for optional steps of a running workflow case that its live lead is driving
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-22

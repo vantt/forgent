@@ -1,7 +1,8 @@
 ---
 id: p-7ow6cecyge
 title: "Settle the keeper's wrong raises and wakes in one planner pass (umbrella: p-4oqzqvx4nl, p-5qreqhts4k, p-vpaiwcp6fh, p-urjgorvo2f)"
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 notBefore: 2026-12-23T03:25:00Z

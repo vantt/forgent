@@ -1,7 +1,8 @@
 ---
 id: p-vpaiwcp6fh
 title: Keeper raises needs-missing for every leftover step of a fast-lane case run whose plan is already done or withdrawn
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: supervision
 workType: task

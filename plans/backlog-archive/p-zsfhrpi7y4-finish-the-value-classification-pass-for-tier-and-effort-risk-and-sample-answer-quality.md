@@ -1,7 +1,8 @@
 ---
 id: p-zsfhrpi7y4
 title: Finish the value classification pass for tier and effort/risk and sample answer quality
-status: proposed
+status: done
+statusC: done
 area: work-item
 workType: task
 ceiling: execute

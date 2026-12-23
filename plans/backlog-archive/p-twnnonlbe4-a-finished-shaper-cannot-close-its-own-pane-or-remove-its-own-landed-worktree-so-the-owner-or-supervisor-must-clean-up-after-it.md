@@ -1,7 +1,8 @@
 ---
 id: p-twnnonlbe4
 title: A finished shaper cannot close its own pane or remove its own landed worktree, so the owner or supervisor must clean up after it
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: session-host
 workType: task

@@ -1,7 +1,8 @@
 ---
 id: p-4oqzqvx4nl
 title: The keeper raises needs-missing for workflow records of plans already done, instead of orphan-record
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 parent: p-7ow6cecyge

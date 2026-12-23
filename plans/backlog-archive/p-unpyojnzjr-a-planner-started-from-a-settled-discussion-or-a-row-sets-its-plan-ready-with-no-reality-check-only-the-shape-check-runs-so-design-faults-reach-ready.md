@@ -1,7 +1,8 @@
 ---
 id: p-unpyojnzjr
 title: "A planner started from a settled discussion or a row sets its plan ready with no reality check: only the shape check runs, so design faults reach ready"
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: task
 source:

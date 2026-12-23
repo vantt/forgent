@@ -1,7 +1,8 @@
 ---
 id: p-kaukxf2xwf
 title: Count false supervisor wakes over 24 h on the installed release after fix e5833f6a2e
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: task

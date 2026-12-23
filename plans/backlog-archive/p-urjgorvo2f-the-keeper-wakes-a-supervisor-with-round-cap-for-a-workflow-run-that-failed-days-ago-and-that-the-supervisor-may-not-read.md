@@ -1,7 +1,8 @@
 ---
 id: p-urjgorvo2f
 title: The keeper wakes a supervisor with round-cap for a workflow run that failed days ago and that the supervisor may not read
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 parent: p-7ow6cecyge

@@ -1,7 +1,8 @@
 ---
 id: p-3b7h4nmbvs
 title: "Measure false and true supervisor wakes over 24 hours in one plan (supervision, priority P1; source: owner via Miu, 2026-12-19)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: supervision
 workType: task

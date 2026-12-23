@@ -1,7 +1,8 @@
 ---
 id: p-oz6lade6na
 title: A planner or shaper marks its own work ready or settled without asking the owner, and its pane does not close when the work is finished
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 ceiling: execute

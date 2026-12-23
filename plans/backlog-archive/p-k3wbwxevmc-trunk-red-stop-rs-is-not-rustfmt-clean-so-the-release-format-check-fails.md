@@ -1,7 +1,8 @@
 ---
 id: p-k3wbwxevmc
 title: "Trunk red: stop.rs is not rustfmt-clean, so the release format check fails"
-status: proposed
+status: done
+statusC: done
 area: session-host
 workType: task
 created: 2026-12-23

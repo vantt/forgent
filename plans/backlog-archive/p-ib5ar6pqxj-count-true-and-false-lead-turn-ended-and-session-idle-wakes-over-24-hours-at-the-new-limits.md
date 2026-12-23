@@ -1,7 +1,8 @@
 ---
 id: p-ib5ar6pqxj
 title: Count true and false lead-turn-ended and session-idle wakes over 24 hours at the new limits
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: supervision
 workType: task

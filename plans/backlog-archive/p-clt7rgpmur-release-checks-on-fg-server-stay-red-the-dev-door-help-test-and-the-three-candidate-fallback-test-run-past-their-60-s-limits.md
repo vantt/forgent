@@ -1,8 +1,10 @@
 ---
 id: p-clt7rgpmur
 title: "Release checks on fg-server stay red: the dev-door help test and the three-candidate fallback test run past their 60 s limits"
-status: proposed
+status: done
+statusC: done
 area: host-surface
+workType: task
 ceiling: execute
 created: 2026-12-23
 createdBy: supervisor:fgos-3vvi@fg-server
