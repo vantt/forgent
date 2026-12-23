@@ -8,6 +8,8 @@ source:
   - p-clt7rgpmur
 footprint:
   - plans/261223-1159-fast-p-clt7rgpmur/**
+  - test/rust-host/help-routes.test.mjs
+  - test/run-supervisor/terminal-fallback.test.mjs
 created: 2026-12-23
 ---
 
@@ -37,7 +39,7 @@ Release checks on fg-server stay red: the dev-door help test and the three-candi
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-clt7rgpmur](phase-01-fast-lane.md) | - | `plans/261223-1159-fast-p-clt7rgpmur/**` | 1 | done |
+| 1 | [Execute fast-lane row p-clt7rgpmur](phase-01-fast-lane.md) | - | `plans/261223-1159-fast-p-clt7rgpmur/**`, `test/rust-host/help-routes.test.mjs`, `test/run-supervisor/terminal-fallback.test.mjs` | 1 | done |
 
 ## Unattended run
 
