@@ -1,0 +1,12 @@
+{
+  "request": "Deliver backlog row p-cdrhrfqyco through plan 261224-0033-fast-p-cdrhrfqyco phase 1.",
+  "slices": [
+    {
+      "id": "chosen-run-stager-builds",
+      "objective": "Follow plans/261224-0033-fast-p-cdrhrfqyco/phase-01-fast-lane.md and plan.md, acceptance criterion 1. Cause: runChosenTests in scripts/run-tests.mjs builds the release artifacts only when readsReleaseOutputDir finds the identifier releaseOutputDir in a chosen file or a relative module it imports. test/rust-host/help-routes.test.mjs and test/rust-host/release-targets.test.mjs stage through buildRustDistribution and never name releaseOutputDir, so a stale release binary is packaged. Fix: extend that one predicate so an identifier read of buildRustDistribution also makes a file release-tree (same lexed shape, same transitive walk, same owner-module stop); rename the predicate and update its comments to match what it now detects. Add no second predicate or second pass. A test that only reaches buildRustDistribution through an imported script (test/scripts/release-packaging.test.mjs through package-release-assets.mjs) may also build: that is accepted as the safe side. Proof: extend the existing test 'a chosen run builds the release artifacts only when it names a release-tree test' in test/scripts/run-tests.test.mjs with a fixture that stages through buildRustDistribution without naming releaseOutputDir, and with the real files test/rust-host/help-routes.test.mjs and test/rust-host/release-targets.test.mjs selected (alone and with a plain file), using the injected artifacts and spawn so nothing is built or run; also assert the build happens before the spawn. A file that imports only listPayloadSourceFiles (test/rust-host/dev-host.test.mjs) must still build nothing. Do not edit help-routes.test.mjs or drop any assertion. Show the new assertions fail without the fix. Then run the verify.regenerate.run command of .fgos/config.yaml so the mutation census is current.",
+      "writes": ["scripts/run-tests.mjs", "test/scripts/run-tests.test.mjs"],
+      "verify": "node scripts/run-tests.mjs test/scripts/run-tests.test.mjs",
+      "inputs": ["plans/261224-0033-fast-p-cdrhrfqyco/phase-01-fast-lane.md"]
+    }
+  ]
+}
