@@ -230,8 +230,15 @@ the recipe is project data (`release.*` config), and the window runs it. Read th
 You do not start planners for settled discussions on your own account. A settled discussion with no plan naming it is a
 standing record the keeper computes each tick from the trunk: the workflow seam routes `discussion:settled` to
 `coding/plan`, and the keeper starts its one planner (one round; a second is raised as `round-cap`); a
-`discussion-settled` event in the queue is only a report, closed with `fgos supervisor handled`. The keeper also starts the planner of the standing order's next unplanned step (above). The wake close step stops a planner, when idle,
-once its plan has landed as `draft` or `ready`; stop it by hand only if the step left it (it was busy at the wake).
+`discussion-settled` event in the queue is only a report, closed with `fgos supervisor handled`. The keeper also starts the planner of the standing order's next unplanned step (above). No wake close step stops a planner: it ends itself
+with `fgos session finish` after the owner approves its plan.
+
+## Waiting planners and shapers
+
+A planner or shaper asks the owner before its plan goes `ready` or its discussion `settled`: a question at stage
+`approve-end-state`. An idle one whose role asked such a question that is still open, or defaulted and not yet answered,
+is waiting, not stuck: leave it alone (no type, stop or restart) and mark its `session-idle` event handled. The answer
+reaches it as any answered owner question does (below).
 
 When you do start one by hand, `fgos session start planner` claims the discussion on origin before anything is placed
 (supervision spec §1.2), and so does a rotation successor of that planner; a refusal places no session at all:

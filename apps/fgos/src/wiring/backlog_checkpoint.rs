@@ -1401,6 +1401,9 @@ pub fn land_reverse_loaded(
             if let Some(skipped) = answer.skipped.first() {
                 return Err(refusal(&skipped.code, skipped.detail.clone()));
             }
+            for note in &answer.notes {
+                eprintln!("warning: {note}");
+            }
             let landed = land_paths_held(command, ports, held).map_err(from_land)?;
             let settled = (port.settle)(&Settlement {
                 caller: port.caller,
@@ -2637,7 +2640,7 @@ pub fn checkpoint_load(
     // A file skipped for its question keeps its other fields out too. (Every question of one file has the same ref,
     // so none of a skipped file's questions was filed above.)
     applies.retain(|(path, ..)| !skipped.iter().any(|s| &s.path == path));
-    for (_, scope, target, last_text, text, classified) in &applies {
+    for (path, scope, target, last_text, text, classified) in &applies {
         let imported = |c: &&Classified| {
             c.verdict == Verdict::Import
                 && stored_value(&view, target, *scope, &c.change.field)
@@ -2731,6 +2734,10 @@ pub fn checkpoint_load(
                 None if c.change.field == "status" => target.clone(),
                 None => continue,
             };
+            if let Some(note) = unapproved_landing(&view, path, &address, status) {
+                notes.push(note);
+                continue;
+            }
             door.set_artifact(&address, status, None, None, &WriteOpts::default())
                 .map_err(|e| from_record(&e))?;
             deferred.push(Deferred::SetArtifact {
@@ -2816,12 +2823,16 @@ pub fn checkpoint_load(
                     .get("status")
                     .and_then(Field::text)
                     .ok_or_else(|| refusal("invalid-field", &address))?;
-                door.set_artifact(&address, status, None, None, &WriteOpts::default())
-                    .map_err(|e| from_record(&e))?;
-                deferred.push(Deferred::SetArtifact {
-                    address,
-                    status: status.to_owned(),
-                });
+                if let Some(note) = unapproved_landing(&view, edit.path, &address, status) {
+                    notes.push(note);
+                } else {
+                    door.set_artifact(&address, status, None, None, &WriteOpts::default())
+                        .map_err(|e| from_record(&e))?;
+                    deferred.push(Deferred::SetArtifact {
+                        address,
+                        status: status.to_owned(),
+                    });
+                }
             }
         }
     }
@@ -3035,6 +3046,23 @@ pub fn checkpoint_load(
         unclosed: None,
         skipped,
     })
+}
+
+/// The warning for a landed file that would move a plan to `ready` or a discussion to `settled`, `None` for any
+/// other change. Those end states open downstream work and need the owner's approval, which only `fgos backlog set`
+/// checks, so the record never learns them from a file, whoever landed it; the render puts the file back.
+fn unapproved_landing(view: &View, path: &str, address: &str, status: &str) -> Option<String> {
+    let held = |(known, facts): (&String, &fgos_work_item::model::item::Artifact)| {
+        super::backlog_host::same_artifact(known, address)
+            && facts.status.as_deref() == Some(status)
+    };
+    if !super::backlog_host::needs_approval(address, status) || view.artifacts.iter().any(held) {
+        return None;
+    }
+    Some(format!(
+        "{path}: `status: {status}` of {address} is not taken from a landed file; set it with `fgos backlog set \
+         {address} --status {status}`"
+    ))
 }
 
 /// The deferred store writes as the opaque `after_publish` payload.

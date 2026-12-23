@@ -50,7 +50,12 @@ async function waitForBrief(project, index) {
 }
 
 /** Play the healthy candidate: brief taken, work done, result claimed, agent leaves. */
-async function finishHealthyAttempt(project, { writes = false, skipBriefs = 0 } = {}) {
+async function finishHealthyAttempt(project, { writes = false, skipBriefs = 0, launches = 1 } = {}) {
+  // Each candidate launch starts a pane process and probes its protocol before typing a brief; wait per launch so
+  // fallback chains do not charge every earlier launch to the single 60 s brief wait.
+  for (let n = 2; n <= launches; n += 1) {
+    await waitUntil(() => project.paneRuns().length >= n, { what: `candidate ${n} pane launch` });
+  }
   // A candidate that was briefed and then stopped has typed its brief already: the healthy one is the next.
   const brief = skipBriefs ? await waitForBrief(project, skipBriefs) : await project.waitBriefTyped();
   project.briefTaken();
@@ -83,7 +88,7 @@ test('a limit screen moves the role to the next candidate in a new pane and clos
   const project = await newProject('fb2');
   limitOnRuns(project, [1]);
   const run = project.startFgosRun({ executorIds: ['alpha', 'beta'] });
-  await finishHealthyAttempt(project);
+  await finishHealthyAttempt(project, { launches: 2 });
   const exit = await run.exited;
   assert.equal(exit.code, 0, run.output().stderr.slice(-1500) + run.output().stdout.slice(-800));
   const answer = answerOf(run);
@@ -105,7 +110,7 @@ test('a pane that sits idle after omp gave up on a provider wait moves the role 
   const project = await newProject('fbgaveup');
   giveUpOnRun(project, 1);
   const run = project.startFgosRun({ executorIds: ['alpha', 'beta'] });
-  await finishHealthyAttempt(project, { skipBriefs: 1 });
+  await finishHealthyAttempt(project, { launches: 2, skipBriefs: 1 });
   const exit = await run.exited;
   assert.equal(exit.code, 0, run.output().stderr.slice(-1500) + run.output().stdout.slice(-800));
   const attempts = unitRecord(project, answerOf(run)).bindings['producer/1'];
@@ -117,7 +122,7 @@ test('a fallback runs along a chain of three candidates, one pane each', { skip:
   const project = await newProject('fb3');
   limitOnRuns(project, [1, 2]);
   const run = project.startFgosRun({ executorIds: ['alpha', 'beta', 'gamma'] });
-  await finishHealthyAttempt(project);
+  await finishHealthyAttempt(project, { launches: 3 });
   assert.equal((await run.exited).code, 0, run.output().stderr.slice(-1500));
   const answer = answerOf(run);
   const attempts = unitRecord(project, answer).bindings['producer/1'];
@@ -148,7 +153,7 @@ test('a writing unit whose first candidate hits a limit is committed through the
   project.addWorktree();
   limitOnRuns(project, [1]);
   const run = project.startFgosRun({ executorIds: ['alpha', 'beta'], unit: { writes: ['probe-worktree.txt'] }, worktree: project.worktreeDir });
-  await finishHealthyAttempt(project, { writes: true });
+  await finishHealthyAttempt(project, { launches: 2, writes: true });
   const exit = await run.exited;
   assert.equal(exit.code, 0, run.output().stderr.slice(-1500) + run.output().stdout.slice(-800));
   const answer = answerOf(run);

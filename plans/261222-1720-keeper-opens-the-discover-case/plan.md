@@ -2,8 +2,7 @@
 contract: plan-v1
 title: "The keeper opens the discovery case of a committed item, and at most two discoveries run at once"
 status: running
-blockedBy:
-  - 261222-1138-value-facts-intake-discover
+blockedBy: []
 footprint:
   - plans/261222-1720-keeper-opens-the-discover-case/**
   - domains/coding/workflows/discover.yaml
@@ -32,6 +31,7 @@ footprint:
   - packages/git/contracts/mutation-census.v1.json
   - apps/fgos/src/wiring/run.rs
   - packages/host-runtime/contracts/command-routes.json
+  - apps/fgos/src/wiring/backlog_host.rs
 source:
   - p-6iycmpub6m
 lead: head:lead-forgent-261222-1720-keeper-9eb11
@@ -161,10 +161,10 @@ Planner decisions:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The record asks for the discovery](phase-01-record-asks-for-discovery.md) | - | domains/coding/workflows/discover.yaml, domains/coding/compiled.json, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, packages/workflow/rust/tests/definition.rs, docs/platform/workflow/spec.md | 1 | parked |
-| 2 | [The host conducts a discovery for an item](phase-02-host-conducts-discovery.md) | 1 | apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/main.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/command-manifest.json, domains/coding/task-specs/judge-ambiguity.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, .agents/skills/fgos-coding-discovering/SKILL.md, plugins/fgOS/skills/fgos-coding-discovering/SKILL.md, `apps/fgos/src/wiring/run.rs`, `packages/host-runtime/contracts/command-routes.json` | 2 | parked |
-| 3 | [The keeper starts it within the limit](phase-03-keeper-starts-within-limit.md) | 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md, changelog.d/261222-1720-keeper-opens-the-discover-case.md | 3 | parked |
-| 4 | [Integration and close](phase-04-integration-and-close.md) | 3 | packages/git/contracts/mutation-census.v1.json, plans/261222-1720-keeper-opens-the-discover-case/reports/** | 4 | parked |
+| 1 | [The record asks for the discovery](phase-01-record-asks-for-discovery.md) | - | domains/coding/workflows/discover.yaml, domains/coding/compiled.json, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/projection.rs, packages/workflow/rust/tests/definition.rs, docs/platform/workflow/spec.md | 1 | running |
+| 2 | [The host conducts a discovery for an item](phase-02-host-conducts-discovery.md) | 1 | apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/main.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/command-manifest.json, domains/coding/task-specs/judge-ambiguity.md, domains/coding/skills/fgos-coding-discovering/SKILL.md, .agents/skills/fgos-coding-discovering/SKILL.md, plugins/fgOS/skills/fgos-coding-discovering/SKILL.md, `apps/fgos/src/wiring/run.rs`, `packages/host-runtime/contracts/command-routes.json`, `apps/fgos/src/wiring/backlog_host.rs` | 2 | running |
+| 3 | [The keeper starts it within the limit](phase-03-keeper-starts-within-limit.md) | 2 | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, core/config-standard/supervisor.yaml, core/config-schema/supervisor.schema.yaml, docs/platform/supervision/spec.md, changelog.d/261222-1720-keeper-opens-the-discover-case.md | 3 | running |
+| 4 | [Integration and close](phase-04-integration-and-close.md) | 3 | packages/git/contracts/mutation-census.v1.json, plans/261222-1720-keeper-opens-the-discover-case/reports/** | 4 | ready |
 
 The phases are serial because each uses the one before it: the record names the start, the start is a verb, the keeper
 calls the verb. They land together: phase 1 alone would make the keeper ask for a case that does not exist.
@@ -191,9 +191,17 @@ One land of four serial phases, because no part is useful or safe alone; the way
 
 None open. O1 and O2 were answered in chat on 2026-12-22.
 
+`q-fehn5s65kr`, answered by the owner on 2026-12-23 (option A): after plan `261222-1138` is done, one case may be opened for
+the repair in `reports/slices.json`, with at most 8 runs, 3 of them writing, at rigor `high`. It writes only in this plan's
+worktree and footprint. Past that frame, or for a change of outcome or acceptance, stop and ask again.
+
+`q-fvkoe5mo2v`, answered by the owner on 2026-12-23 (option A): the case starts now, before plan `261222-1138` is done. Only the
+start condition of `q-fehn5s65kr` changes. The code of that plan is on the trunk since `f550e5d586`.
+
 ## Risks and rollback
 
-- **Ordering.** `261222-1138` changes what the judge returns, and phase 2 reads that result, so this plan waits for it.
+- **Ordering.** `261222-1138` changes what the judge returns, and phase 2 reads that result. Its code is on the trunk
+  since `f550e5d586`; the branch is refreshed on that commit or later before the repair.
   `261222-1351` also edits `records.rs`, in another function: expect a small rebase.
 - **The wake measure.** The 24-hour measure of plan `261219-2355` runs until 2026-12-23T03:25Z, and this plan changes what
   the keeper does, so the lead checks `date -u` before the land.

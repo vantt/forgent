@@ -7,15 +7,13 @@
 //! must not open it, so `choose` reads no input path. `fgos choose --job <name> --text <text> --kind <kind>...` asks
 //! each kind about the text (the question id is the kind); `fgos choose settle <decisionId> --question <id>
 //! --pick <option id> --by <role>` records the caller's final pick against the model's record.
-use super::backlog_classify;
-use super::portfolio::{AddCaller, AddRefusal, DoorCall};
 use crate::routing::Call;
 use fgos_choice::kinds::Kinds;
 use fgos_choice::{Answered, ChoiceModel, ChooseRequest as ChoiceRequest, DecisionLog};
 use fgos_choice_clef::{Clef, Settings};
 use fgos_choice_event_log::EventLog;
 use fgos_git::invocation_root::{resolve_invocation_root, RootPolicy, RootRequest};
-use fgos_host_runtime::cli_args::{FlagScalar, FlagValue};
+use fgos_host_runtime::cli_args::{parse_args_repeating, FlagScalar, FlagValue, ParsedArgs};
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, JsonOutcome,
     OperationId, OperationProvider, OperationRequest, ProviderDescriptor, ProviderError,
@@ -81,9 +79,9 @@ fn text_flag(call: &Call, name: &str) -> Option<String> {
     }
 }
 
-fn many_flag(call: &Call, name: &str) -> Vec<String> {
-    match call.parsed().flag(name) {
-        Some(FlagValue::One(FlagScalar::Str(value))) => vec![value.clone()],
+/// Every use of `name`, a flag `parsed` was told repeats.
+fn many_flag(parsed: &ParsedArgs, name: &str) -> Vec<String> {
+    match parsed.flag(name) {
         Some(FlagValue::Many(values)) => values
             .iter()
             .filter_map(|v| match v {
@@ -95,7 +93,7 @@ fn many_flag(call: &Call, name: &str) -> Vec<String> {
     }
 }
 
-fn read_verb(call: &Call) -> Result<Verb, String> {
+fn read_verb(call: &Call, repeated: &ParsedArgs) -> Result<Verb, String> {
     let positional = &call.parsed().positional;
     let need = |name: &str| {
         text_flag(call, name)
@@ -113,7 +111,7 @@ fn read_verb(call: &Call) -> Result<Verb, String> {
             by: need("by")?,
         }),
         None => {
-            let kinds = many_flag(call, "kind");
+            let kinds = many_flag(repeated, "kind");
             if kinds.is_empty() {
                 return Err("choose needs at least one --kind".into());
             }
@@ -132,11 +130,19 @@ fn read_verb(call: &Call) -> Result<Verb, String> {
 /// Reads a call of `choose` (`args[0]` is the verb) through the shared parser.
 pub fn project_choose_request(args: &[OsString]) -> ChooseRequest {
     let call = Call::new(args);
+    // `--kind` repeats: the shared parser keeps only the last use unless told so. These are the tokens `call.parsed()`
+    // reads, decoded the same way, so none can fail to parse.
+    let tokens: Vec<OsString> = args
+        .iter()
+        .skip(1)
+        .map(|a| OsString::from(a.to_string_lossy().into_owned()))
+        .collect();
+    let repeated = parse_args_repeating(&tokens, &["--kind"]).unwrap_or_default();
     ChooseRequest {
         cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
         dir: call.named_dir(),
         home: fgos_config::machine::home_dir(|key| std::env::var(key).ok()),
-        verb: read_verb(&call),
+        verb: read_verb(&call, &repeated),
     }
 }
 
@@ -214,37 +220,6 @@ pub fn sure_domain(root: &Path, state: Value) -> Option<String> {
         fgos_choice::Outcome::Chose { choice, .. } => Some(choice),
         _ => None,
     }
-}
-
-/// `fgos backlog classify`: the pass of `value_classify.rs` over the project's open rows, with the bound model, the
-/// release's kinds and the Event Store log. A dry run needs none of them.
-pub fn classify(
-    root: &Path,
-    payload_root: fn() -> Result<PathBuf, String>,
-    call: &DoorCall,
-    caller: &AddCaller,
-) -> Result<Value, AddRefusal> {
-    if call.dry_run {
-        return backlog_classify::dry_run(root, call, caller);
-    }
-    let kinds = kinds().map_err(|detail| AddRefusal {
-        code: "classify-kinds-unreadable".to_owned(),
-        detail,
-    })?;
-    let log = EventLog::open(root, &caller.writer).map_err(|e| AddRefusal {
-        code: "classify-log-unreadable".to_owned(),
-        detail: e.to_string(),
-    })?;
-    let model = adapter(root);
-    backlog_classify::run_with(
-        root,
-        payload_root,
-        call,
-        caller,
-        model.as_deref(),
-        &kinds,
-        &log,
-    )
 }
 
 fn answer(request: &ChooseRequest) -> Result<Value, CategorisedRefusal> {

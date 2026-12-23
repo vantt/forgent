@@ -3954,6 +3954,183 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     assert_eq!(keys(&one), expected[..1], "{one}");
 }
 
+/// The approval question a planner asks about `reference`, asked by the session `session`; answers its id.
+fn ask_approval(scene: &Scene, reference: &str, session: &str, deadline: Option<&str>) -> String {
+    let mut question = serde_json::json!({
+        "stage": "approve-end-state",
+        "headline": "Move the plan to ready?",
+        "blocks": "plan demo",
+        "parts": {
+            "what": "approve the plan", "cause": "the draft landed",
+            "options": [
+                {"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true},
+                {"label": "Change it", "does": "d", "gain": "g", "harm": "h", "cost": "c"}
+            ],
+            "recommendation": "Approve", "default": "Change it",
+            "scope": {"allows": "ready", "forbids": "other plans"}
+        }
+    });
+    if let Some(deadline) = deadline {
+        question["deadline"] = deadline.into();
+    }
+    let mut child = scene
+        .command(&["questions", "ask", "--ref", reference, "--input", "-"])
+        .env_remove("FGOS_SESSION_ID")
+        .env("CLAUDE_CODE_SESSION_ID", session)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(question.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "ask: {}", text(&out));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+// The cap test above waits on a planner under another name; this one owns the planner of the item the order names,
+// which the cap leaves out and which must still not be started twice.
+#[test]
+fn a_waiting_planners_draft_plan_named_by_a_standing_order_gets_no_second_start() {
+    const DRAFT: &str = "260102-0000-next";
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    ) + "  maxLeads: 2\n";
+    let scene = Scene::new("waiting-draft", &config);
+    let project = scene.project();
+    let body = fs::read_to_string(project.join(format!("plans/{PLAN}/plan.md"))).unwrap();
+    fs::create_dir_all(project.join(format!("plans/{DRAFT}"))).unwrap();
+    fs::write(
+        project.join(format!("plans/{DRAFT}/plan.md")),
+        body.replace("status: ready\n", "status: draft\n"),
+    )
+    .unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        format!(
+            "# Standing owner orders\n\n## 2026-12-08 10:00: plan the next one\n\n1. Plan `{DRAFT}`.\n"
+        ),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "a draft and the order naming it"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    let started = || {
+        let data = scene.data(&["supervisor", "records", "--json"]);
+        data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["item"] == DRAFT)
+            .cloned()
+    };
+    let record = started().expect("with no planner the draft gets one");
+    let role = record["needs"]["ref"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{record}"))
+        .to_owned();
+    register_session(&scene, &role, "waiting-draft");
+    ask_approval(&scene, &format!("plan:{DRAFT}"), "waiting-draft", None);
+    assert_eq!(started(), None, "its own waiting planner is still live");
+}
+
+// No other test proves what the planner cap counts while a planner waits for the owner: which step the standing order
+// names and the cap's arithmetic are owned by the supervision crate's `standing_order_source` tests.
+#[test]
+fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    ) + "  maxLeads: 2\n";
+    let scene = Scene::new("waiting-planner", &config);
+    let project = scene.project();
+    // One lead and one planner fill the cap of two.
+    let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        body.replace(
+            "status: ready\n",
+            &format!("status: running\nlead: lead:S1\nhost: {machine}\n"),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "start plan and record the order"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&[
+        "backlog",
+        "set",
+        "discussion:ds-aaaaaaaaaa-demo",
+        "--status",
+        "settled",
+    ]);
+    register_session(&scene, "head:planner-demo-other", "waiting-planner");
+    let another_may_start = || {
+        let data = scene.data(&["supervisor", "records", "--json"]);
+        data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["item"] == "ds-aaaaaaaaaa-demo")
+    };
+    assert!(!another_may_start(), "a working planner holds the cap");
+
+    let now_secs = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let due_at = now_secs() + 5;
+    let id = ask_approval(
+        &scene,
+        &format!("plan:{PLAN}"),
+        "waiting-planner",
+        Some(&fgos_identity::text::iso_utc(due_at, 0)),
+    );
+    assert!(another_may_start(), "a waiting planner leaves the cap");
+
+    // The deadline passes and the keeper applies the default, which approves nothing.
+    while now_secs() <= due_at {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    scene.data(&["scheduler", "pulse", "--json"]);
+    keep(&scene);
+    assert_eq!(question_state(&scene, &id), "defaulted");
+    assert!(another_may_start(), "a defaulted question still waits");
+
+    let answered = scene.run(&[
+        "questions",
+        "answer",
+        &id,
+        "--option",
+        "Approve",
+        "--on-word-of",
+        "a chat",
+    ]);
+    assert!(answered.status.success(), "answer: {}", text(&answered));
+    assert!(!another_may_start(), "an answered planner counts again");
+}
+
 // The real-door proof of the refused lead start (phase 1 reported it missing; the fake-port case in the supervision
 // crate's fast_lane tests owns the sequence): with no head to start, the claim is given back and the plan stays `ready`.
 #[test]

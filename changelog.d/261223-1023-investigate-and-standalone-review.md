@@ -1,0 +1,1 @@
+- Added: a `bug` row is investigated first (`coding/investigate`: reproduce and prove the cause, no code change) before it is planned; `coding/review` reviews an existing branch under the delivery review contract; `fgos backlog add` takes an optional `workType`, and intake records bug reports as `bug`.

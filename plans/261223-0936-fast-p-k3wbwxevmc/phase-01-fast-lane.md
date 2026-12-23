@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-k3wbwxevmc
 
+Done: main carries the fix since `986600e38b`; the owner closed the phase on it (q-iyr2bjqgzo, A). See `dispositions.md`.
+
 ## Inputs
 
 - `plans/261223-0936-fast-p-k3wbwxevmc/plan.md` (Outcome, Acceptance criteria, Non-goals).

@@ -1,0 +1,39 @@
+# domains/coding/workflows/investigate.yaml: the first hop of a bug's chain, in place of discover.
+# It reproduces the failure and proves its cause; it changes no code. The result is a discussion that carries the
+# cause and its evidence: settled when one fix is evident, open when the fixes trade off and the owner is needed.
+
+id: coding/investigate
+title: Prove the cause of a bug before anything is planned
+
+input: { artifact: item, status: init, stage: discover }
+output:
+  - { artifact: discussion, status: settled }
+  - { artifact: discussion, status: open }
+  - { items: discoveredFrom }
+runner: { kind: case, ref: "coding:investigate" }
+
+steps:
+  - id: investigation
+    title: Investigation
+    phase: discover
+    skill: fgos-researching
+    operations:
+      - id: investigate-cause
+        primary: true
+        taskSpec: investigate-cause
+        role: researcher
+        skills: [fgos-researching]
+
+kind: guide
+purpose: Reproduce one bug and prove the cause its fix must remove, without changing the code.
+milestones:
+  - { id: request-received, subject: the bug report, evidence: intake record, acceptedBy: runner }
+  - { id: cause-proven, subject: the investigation report, evidence: a reproduction and a cause with evidence, acceptedBy: reviewer or owner }
+activities:
+  - { id: investigate-cause, operation: investigation/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, unit: { pattern: solo } }
+decisions:
+  - at: request-received
+    should: investigate-cause
+    reason: a fix planned before its cause is proven treats the symptom
+frameDefaults: { dispatches: set-at-approval, mutatingDispatches: 0, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+closure: [cause-proven]
