@@ -1,4 +1,4 @@
-# Phase 5: The lead follows the workflow it finds
+# Phase 6: The lead follows the workflow it finds
 
 Capability: code:implement
 
@@ -14,7 +14,7 @@ Capability: code:implement
 
 ## Files it may write
 
-The footprint of phase 5 in `plan.md`.
+The footprint of phase 6 in `plan.md`.
 
 ## Steps
 

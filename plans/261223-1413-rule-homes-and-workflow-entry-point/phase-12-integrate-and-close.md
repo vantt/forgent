@@ -1,22 +1,24 @@
-# Phase 10: Integrate, try a workflow edit, close
+# Phase 12: Integrate, try a workflow edit, close
 
 Capability: code:implement
 
 ## Inputs
 
-- The plan branch with phases 8 and 9 merged; the criteria in `plan.md`; the removal tables in the phase commits.
+- The plan branch with phases 10 and 11 merged; the criteria in `plan.md`; the removal tables in the phase commits.
 - `domains/coding/AGENTS.md`, pre-land verification.
 
 ## Files it may write
 
-The footprint of phase 10 in `plan.md`.
+The footprint of phase 12 in `plan.md`.
 
 ## Steps
 
-1. Run `npm run build:domains`, then `verify.regenerate.run` from `.fgos/config.yaml`; commit what changed.
+1. Run `npm run build:domains`, then `verify.regenerate.run` from `.fgos/config.yaml`; commit what changed. In the workflow spec
+   update the paragraph that says `propose` needs a judge and a validate activity.
 2. Workflow edit trial (criterion 14): on a scratch commit change the order and text of one real coding workflow and one route
-   row, rebuild the domain file, run `cargo test -p fgos-workflow -p fgos` and
-   `node --test test/setup/packaged-definitions.test.mjs test/workflow/*.test.mjs` side by side, and write the diff and the
+   row, rebuild the domain file, run `fgos coding test run --base <the commit before it>`, plus
+   `cargo test -p fgos-supervision -p fgos-coding` and `node --test test/cli/fgos-workflow-propose.test.mjs` where that run did
+   not select them, and write the diff and the
    output to `reports/workflow-edit-trial.md`. Then drop the scratch commit.
 3. Read `deliver.yaml`, `plan.yaml`, `shape.yaml` and `investigate.yaml` with `fgos-quality-check`, by a session that did not
    write them. Fix blocking findings through the phase that owns the file.

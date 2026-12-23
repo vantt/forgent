@@ -13,7 +13,8 @@ Capability: code:implement
 ## Files it may write
 
 `docs/knowledge/how-to-write-a-task-spec/**`, `core/skills/fgos-workflow/**` (new), `core/skills/_shared/coordination-driver.md`
-(delete), `core/skills/fgos-cook/**`, `core/skills/fgos-advise/**`, `core/skills/fgos-run/**`.
+(delete), `core/skills/fgos-cook/**`, `core/skills/fgos-advise/**`, `core/skills/fgos-run/**`,
+`packages/execution/rust/src/run_result/evidence.rs` (one comment that names the deleted fragment).
 
 ## Steps
 
@@ -29,13 +30,15 @@ Capability: code:implement
    `references/quality-standard.md`: what makes a workflow file good, the six-question table applied to it, and that a
    workflow which only runs commands leaves out `skill` and says so in a comment. `SKILL.md` says when to open each.
 4. Move the facade hook table to the skill or drop it if only `fgos-cook` and `fgos-advise` fill it; decide from their text.
-5. Point `fgos-cook`, `fgos-advise` and `fgos-run` to the new skill and delete what they repeat. Delete the fragment.
+5. Point `fgos-cook`, `fgos-advise` and `fgos-run` to the new skill and delete what they repeat, including the list of
+   `deliver` activities and milestones in `fgos-cook/references/case-and-doors.md`: the workflow file says it. Delete the
+   fragment and correct the comment in `evidence.rs`. Phase 2 corrects the pointers in the workflow spec.
 6. Write the removal table (sentence, new home or why it is dead) into the commit body.
 
 ## Verify
 
 `node --test test/docs/run-doors-doctrine.test.mjs test/setup/packaged-definitions.test.mjs`, then
-`fgos coding test run --base <branch point>`. Pass: green except drift of rendered copies; `git grep -n coordination-driver -- core domains`
+`fgos coding test run --base <branch point>`. Pass: green except drift of rendered copies; `git grep -n '_shared/coordination-driver' -- core domains packages/execution/rust`
 finds nothing; `SKILL.md` is at most about 10 KB; the total of `core/skills` is not above the base commit's 468,904 bytes
 by more than the new references.
 

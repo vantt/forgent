@@ -27,6 +27,11 @@ footprint:
   - docs/platform/herdr-web-dashboard/spec.md
   - docs/reading-map.md
   - packages/workflow/**
+  - packages/execution/rust/src/declared_stamp.rs
+  - packages/execution/rust/src/run_result/evidence.rs
+  - packages/execution/contracts/assignment/normalizer.json
+  - packages/execution/engine/src/assignment/builder.rs
+  - packages/execution/engine/tests/assignment.rs
   - packages/work-item/**
   - packages/questions/**
   - packages/human-gate/**
@@ -87,8 +92,8 @@ declared milestone. Every other file about how work is done points there and rep
 - Three tests of `packages/workflow/rust/tests/definition.rs` repeat the content of the shipped coding workflows, and
   `projection.rs` in the same directory runs on the shipped route table.
 - `exploring` is a root stage in `work-item-vocabulary.v2.json`, which the work-item and workflow crates both compile in.
-  An unknown ceiling is **ignored** by `query/ready.rs`, `query/value.rs` and `past_ceiling` in `records.rs`, so a
-  release that does not know a stage name would let an item pass its ceiling.
+  A release that does not know a ceiling's name treats it two ways: `query/ready.rs` and `past_ceiling` in `records.rs` let the
+  item pass, while `reaches` in `query/value.rs` never pulls it.
 - The question store relaxes its shape for stage `discovery` or `exploring`, and for `shaping` on a `discussion:` ref.
   The local question cache holds 100 questions with `shaping` and none with `exploring`.
 - `head-first-step-<persona>` units in `core/instructions/` are the text of a head's opening task.
@@ -102,11 +107,13 @@ what is allowed and records progress, the agent chooses the order.
 1. **Names.** The doctrine about the workflow system is the core skill `fgos-workflow`. The quality check is the core skill
    `fgos-quality-check`. The two new coding skills are `fgos-coding-investigating` and `fgos-coding-delivering`.
 2. **The end-of-plan review is reused, not built.** Plan `261222-1805-approve-then-finish` already adds an independent
-   reader and makes `fgos coding plan check --as ready` fail without its record. That is the plan half of D12, so phase 8
+   reader and makes `fgos coding plan check --as ready` fail without its record. That is the plan half of D12, so phase 10
    waits for it and adds only the red-team rule and the `deliver` half. Rejected: a second enforcement of the same rule.
 3. **One read at the start of `deliver`.** `judge-ambiguity` and `validate-plan` leave `deliver.yaml`; one activity
    `check-plan` answers "still needed, still true against the code". Its task-spec says that a `lane: fast` plan, which
    nobody has reviewed, gets the full `validate-plan` criteria in that same read. No code branches on the lane.
+   The new operation keeps the receipt shape and the pin on `plan.md` that `validate-plan` has, and "back to `plan`" is a
+   `blocked` claim, the only one that leaves the milestone unreached.
 4. **An old stage name is an alias in the vocabulary contract**, read in one place. Stored events are never rewritten (L3).
 5. **`shaping` as a question stage becomes `shape` too**, so one field does not carry two words for one stage. Both old
    words stay readable.
@@ -142,7 +149,7 @@ Numbered as in the discussion, where the owner approved the marks.
    by the engine; other skills point to it and do not repeat it. Check: `core/skills/fgos-workflow/`; the file
    `core/skills/_shared/coordination-driver.md` is gone.
 10. [core] Each coding workflow names its own expert skill in its file, and one that only runs commands says it needs none; no such
-    skill repeats the syntax or the commands of the engine. Check: read the eight files with the phase 6 skill.
+    skill repeats the syntax or the commands of the engine. Check: read the eight files with the phase 7 skill.
 11. [core] The total size of the core and coding skills is below 594,852 bytes. Check:
     `git ls-files core/skills domains/coding/skills | tr '\n' '\0' | xargs -0 cat | wc -c`.
 12. [core] The specs of supervision, work-item and workflow state the same boundary of the three systems, and no
@@ -184,22 +191,24 @@ Numbered as in the discussion, where the owner approved the marks.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Where a rule lives, and one doctrine for workflows](phase-01-rule-homes-and-workflow-doctrine.md) | - | docs/knowledge/how-to-write-a-task-spec/**, core/skills/fgos-workflow/**, core/skills/_shared/coordination-driver.md, core/skills/fgos-cook/**, core/skills/fgos-advise/**, core/skills/fgos-run/** | 1 | draft |
+| 1 | [Where a rule lives, and one doctrine for workflows](phase-01-rule-homes-and-workflow-doctrine.md) | - | docs/knowledge/how-to-write-a-task-spec/**, core/skills/fgos-workflow/**, core/skills/_shared/coordination-driver.md, core/skills/fgos-cook/**, core/skills/fgos-advise/**, core/skills/fgos-run/**, packages/execution/rust/src/run_result/evidence.rs | 1 | draft |
 | 2 | [The engine is proved with sample workflows](phase-02-engine-proved-with-samples.md) | - | packages/workflow/rust/src/propose/**, packages/workflow/rust/tests/**, packages/workflow/contracts/propose/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/workflow_verbs.rs, docs/platform/workflow/spec.md | 1 | draft |
-| 3 | [The code knows `shape`, and the context gate is gone](phase-03-stage-name-and-context-gate.md) | - | packages/work-item/**, packages/questions/**, packages/human-gate/**, packages/workflow/rust/src/definition/validate.rs, apps/fgos/src/wiring/human_gate.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/cli_tests.rs, packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, docs/platform/work-state/spec.md, docs/platform/questions/spec.md, docs/platform/human-gate/spec.md | 1 | draft |
-| 4 | [One `shape`, and the discussion replaces CONTEXT.md](phase-04-one-shape.md) | 1, 2, 3 | domains/coding/**, core/skills/fgos-shaping/**, core/skills/fgos-clarifying/**, core/skills/fgos-researching/**, core/skills/fgos-routing/**, core/skills/fgos-cook/references/case-and-doors.md, core/skills/_shared/**, core/task-specs/**, core/config-standard/runner.yaml, core/agents/planner.yaml, core/agents/shaper.yaml, core/agents/fgos-placeholder.yaml, core/instructions/head-first-step-planner.md, core/instructions/head-first-step-shaper.md, packages/agent-start-context/goldens/**, docs/platform/runner/spec.md, docs/platform/herdr-web-dashboard/spec.md, docs/reading-map.md, test/setup/gitignore-docs-history-not-excluded.test.mjs, test/skills/** | 2 | draft |
-| 5 | [The lead follows the workflow it finds](phase-05-lead-follows-the-workflow.md) | 4 | core/skills/fgos-lead/**, core/skills/fgos-workflow/**, domains/coding/**, core/agents/lead.yaml, core/instructions/head-first-step-lead.md, packages/agent-start-context/**, apps/fgos/src/wiring/head_session/**, apps/fgos/tests/outside_text.rs, packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/tests/**, test/scripts/fixtures/fast-lane-plan/phase-01-fast-lane.md, docs/platform/observe/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/terminal-control/spec.md, docs/platform/agent-start-context/spec.md, docs/reading-map.md | 3 | draft |
-| 6 | [Quality check, investigation, review and cleanup skills](phase-06-quality-check-and-stage-skills.md) | 5 | core/skills/fgos-quality-check/**, domains/coding/**, plans/261223-1413-rule-homes-and-workflow-entry-point/reports/** | 4 | draft |
-| 7 | [Three systems, smaller skills, first land](phase-07-three-systems-and-first-land.md) | 6 | core/skills/**, domains/coding/skills/**, docs/platform/supervision/spec.md, docs/platform/work-state/spec.md, docs/platform/workflow/spec.md, docs/reading-map.md, packages/git/contracts/mutation-census.v1.json, .agents/skills/**, .claude/skills/**, .claude/agents/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, test/setup/**, test/skills/**, test/docs/**, changelog.d/261223-1413-rule-homes-and-workflow-entry-point.md, plans/261223-1413-rule-homes-and-workflow-entry-point/** | 5 | draft |
-| 8 | [Two plan checks, two questions](phase-08-two-plan-checks.md) | 7 | domains/coding/workflows/plan.yaml, domains/coding/workflows/deliver.yaml, domains/coding/task-specs/check-plan.md, domains/coding/task-specs/validate-plan.md, domains/coding/task-specs/judge-ambiguity.md, domains/coding/skills/fgos-coding-planning/**, domains/coding/skills/fgos-coding-delivering/**, domains/coding/skills/fgos-coding-validating/**, packages/workflow/rust/src/propose/**, packages/workflow/rust/tests/propose.rs, packages/workflow/contracts/propose/**, packages/supervision/rust/src/fast_lane.rs | 6 | parked |
-| 9 | [The milestones of a bug](phase-09-bug-milestones.md) | 7 | domains/coding/workflows/shape.yaml, domains/coding/workflows/investigate.yaml, domains/coding/task-specs/investigate-cause.md, domains/coding/task-specs/shape-plan.md, domains/coding/task-specs/implement-item.md, domains/coding/skills/fgos-coding-investigating/**, packages/workflow/rust/src/projection.rs, packages/workflow/rust/src/runtime.rs, packages/workflow/rust/src/start.rs, packages/workflow/rust/src/records.rs, packages/workflow/rust/src/ledger/**, packages/workflow/rust/tests/projection.rs, packages/workflow/rust/tests/case_state.rs, apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/tests/workflow_verbs.rs, docs/platform/workflow/spec.md | 6 | parked |
-| 10 | [Integrate, try a workflow edit, close](phase-10-integrate-and-close.md) | 8, 9 | domains/coding/compiled.json, packages/git/contracts/mutation-census.v1.json, .agents/skills/**, .claude/skills/**, .claude/agents/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, changelog.d/261223-1413-rule-homes-and-workflow-entry-point.md, plans/261223-1413-rule-homes-and-workflow-entry-point/** | 7 | draft |
+| 3 | [The code knows `shape`, and the context gate is gone](phase-03-stage-name-and-context-gate.md) | 2 | packages/work-item/**, packages/questions/**, packages/human-gate/**, packages/workflow/rust/src/definition/validate.rs, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/**, packages/workflow/contracts/definition/**, apps/fgos/src/wiring/human_gate.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/cli_tests.rs, packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, docs/platform/work-state/spec.md, docs/platform/questions/spec.md, docs/platform/human-gate/spec.md | 2 | draft |
+| 4 | [One `shape`](phase-04-one-shape.md) | 1, 3 | domains/coding/**, core/skills/fgos-shaping/**, core/skills/fgos-clarifying/**, core/skills/fgos-researching/**, core/skills/fgos-routing/**, core/skills/fgos-cook/**, core/skills/_shared/**, core/task-specs/**, core/agents/planner.yaml, core/agents/shaper.yaml, core/agents/fgos-placeholder.yaml, core/instructions/head-first-step-planner.md, core/instructions/head-first-step-shaper.md, packages/agent-start-context/goldens/**, packages/execution/rust/src/declared_stamp.rs, packages/execution/contracts/assignment/normalizer.json, packages/execution/engine/tests/assignment.rs, docs/platform/runner/spec.md, docs/platform/herdr-web-dashboard/spec.md, docs/reading-map.md, test/setup/gitignore-docs-history-not-excluded.test.mjs, test/skills/** | 3 | draft |
+| 5 | [The discussion replaces CONTEXT.md](phase-05-discussion-replaces-context-file.md) | 4 | domains/coding/**, core/skills/_shared/**, core/skills/fgos-clarifying/**, core/skills/fgos-routing/**, core/config-standard/runner.yaml, core/agents/planner.yaml, packages/agent-start-context/goldens/**, test/skills/** | 4 | draft |
+| 6 | [The lead follows the workflow it finds](phase-06-lead-follows-the-workflow.md) | 5 | core/skills/fgos-lead/**, core/skills/fgos-workflow/**, domains/coding/**, core/agents/lead.yaml, core/instructions/head-first-step-lead.md, packages/agent-start-context/**, apps/fgos/src/wiring/head_session/**, apps/fgos/tests/outside_text.rs, packages/supervision/rust/src/fast_lane.rs, packages/supervision/rust/tests/**, test/scripts/fixtures/fast-lane-plan/phase-01-fast-lane.md, docs/platform/observe/spec.md, docs/platform/run-supervisor/spec.md, docs/platform/terminal-control/spec.md, docs/platform/agent-start-context/spec.md, docs/reading-map.md | 5 | draft |
+| 7 | [Quality check, investigation, review and cleanup skills](phase-07-quality-check-and-stage-skills.md) | 6 | core/skills/fgos-quality-check/**, domains/coding/**, core/agents/code-reviewer.yaml, packages/agent-start-context/goldens/**, plans/261223-1413-rule-homes-and-workflow-entry-point/reports/** | 6 | draft |
+| 8 | [Three systems, and smaller skills](phase-08-three-systems-and-smaller-skills.md) | 7 | core/skills/**, domains/coding/skills/**, docs/platform/supervision/spec.md, docs/platform/work-state/spec.md, docs/platform/workflow/spec.md, docs/reading-map.md, test/setup/**, test/skills/**, test/docs/**, plans/261223-1413-rule-homes-and-workflow-entry-point/plan.md | 7 | draft |
+| 9 | [First land](phase-09-first-land.md) | 8 | packages/git/contracts/mutation-census.v1.json, .agents/skills/**, .claude/skills/**, .claude/agents/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, changelog.d/261223-1413-rule-homes-and-workflow-entry-point.md, plans/261223-1413-rule-homes-and-workflow-entry-point/** | 8 | draft |
+| 10 | [Two plan checks, two questions](phase-10-two-plan-checks.md) | 9 | domains/coding/workflows/plan.yaml, domains/coding/workflows/deliver.yaml, domains/coding/task-specs/check-plan.md, domains/coding/task-specs/validate-plan.md, domains/coding/task-specs/judge-ambiguity.md, domains/coding/skills/fgos-coding-planning/**, domains/coding/skills/fgos-coding-delivering/**, domains/coding/skills/fgos-coding-validating/**, packages/workflow/rust/src/propose/**, packages/workflow/rust/tests/propose.rs, packages/workflow/rust/tests/admission.rs, packages/workflow/contracts/propose/**, packages/execution/rust/src/declared_stamp.rs, packages/execution/contracts/assignment/normalizer.json, packages/execution/engine/tests/assignment.rs, packages/execution/engine/src/assignment/builder.rs, packages/supervision/rust/src/fast_lane.rs | 9 | parked |
+| 11 | [The milestones of a bug](phase-11-bug-milestones.md) | 9 | domains/coding/workflows/shape.yaml, domains/coding/workflows/investigate.yaml, domains/coding/task-specs/investigate-cause.md, domains/coding/task-specs/shape-plan.md, domains/coding/task-specs/implement-item.md, domains/coding/skills/fgos-coding-investigating/**, packages/workflow/rust/src/projection.rs, packages/workflow/rust/src/runtime.rs, packages/workflow/rust/src/start.rs, packages/workflow/rust/src/records.rs, packages/workflow/rust/src/ledger/**, packages/workflow/rust/tests/projection.rs, packages/workflow/rust/tests/case_state.rs, apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/workflow_verbs.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/workflow/spec.md, docs/platform/supervision/spec.md | 9 | parked |
+| 12 | [Integrate, try a workflow edit, close](phase-12-integrate-and-close.md) | 10, 11 | domains/coding/compiled.json, docs/platform/workflow/spec.md, packages/git/contracts/mutation-census.v1.json, .agents/skills/**, .claude/skills/**, .claude/agents/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, changelog.d/261223-1413-rule-homes-and-workflow-entry-point.md, plans/261223-1413-rule-homes-and-workflow-entry-point/** | 10 | draft |
 
-**Two land points.** The plan branch lands after wave 5 (phase 7), because everything up to there is complete without the two
-parked phases, and again after wave 7.
+**Two land points.** The plan branch lands after phase 9, because everything up to there is complete without the two parked
+phases (`deliver` keeps today's two checks and `investigate` stays held, as now), and again after phase 12.
 
-**Generated copies.** Phases 1 to 6, 8 and 9 do not write the rendered skill copies, the census or the rules file.
-Until phase 7 or 10 regenerates them, drift of those files is the only red a phase may leave; phases 8 and 9 may also leave
+**Generated copies.** Phases 1 to 8, 10 and 11 do not write the rendered skill copies, the census or the rules file.
+Until phase 9 or 12 regenerates them, drift of those files is the only red a phase may leave; phases 10 and 11 may also leave
 `domains/coding/compiled.json` stale. Any other red blocks the phase.
 
 ## Unattended run
@@ -231,16 +240,47 @@ None. The owner approved the design and every criterion mark in the discussion o
 
 ## Risks and rollback
 
-- **A release that does not know `shape` ignores that ceiling** and could take an item past it. The machines share one
+- **A release that does not know `shape`** either lets an item pass that ceiling or never pulls it. The machines share one
   record. So `--ceiling shape` must not be written before every machine runs a release that carries phase 3. The
   changelog says so, and the lead asks for the row through `coordination-help` at the first land.
 - **Reverting the first land** leaves any `shape` value already written unreadable to the old code. Before a revert, look
   for such values and set them again under the old name.
 - **The lead's own procedure is replaced while leads run.** Running leads read the activated release, so nothing changes
-  for them until a release is activated. Phase 5 keeps every refusal code and fast-lane rule, and proves it with a table.
+  for them until a release is activated. Phase 6 keeps every refusal code and fast-lane rule, and proves it with a table.
 - **Overlap with running plans** `261223-0703` (lead, supervisor, secretary, `cleanup.yaml`), `261222-1805` (planning,
-  shaping, validating, plan contract) and `261222-1351` (`records.rs`). Overlap is met at refresh: whoever lands second
-  carries the other's new sentences into their new home. Phases 5 and 7 check that none was lost.
+  shaping, validating, plan contract), `261222-1351` (`records.rs`, `projection.rs`, the workflow spec) and `261222-1720`
+  (most files of phase 2). `261223-0703` also edits `workflow.rs`, `supervision.rs` and the command manifest. Overlap is met at refresh: whoever lands second
+  carries the other's new sentences into their new home. Phase 9 checks that none was lost.
 - **Cutting text can drop a rule.** Each phase that removes text writes a table: sentence removed, where it now lives, or why
   it is dead. The reviewer checks the table against the diff.
 - **The live proof needs a real bug** and an activated release; it becomes a follow-up row and does not hold the plan.
+
+## Reality check
+
+Reader: a fresh agent that did not write the plan, 2026-12-23, by reading the code at the base commit and the branch of
+`261222-1720`. The planner confirmed findings 1 to 5, 7, 9 to 11, 13 and 15 in the code.
+
+Worst case: before the findings were applied, the check at the start of `deliver` would have landed green and stopped
+nothing. After them, the worst case is a rule of `fgos-lead` lost in the split: a running lead then meets a refusal its
+procedure does not explain. The removal table and its review are the guard, and a revert of the first land the way back.
+
+Not checked: no test or build was run; what `261222-1805` will really land; whether the citation baseline needs an edit
+when quoted skill text goes; whether the removal tables catch every rule.
+
+| finding | disposition |
+|---|---|
+| 1. A `done` claim with findings also reaches `plan-validated`, so a stale plan would be built | accepted: "back to plan" is a `blocked` claim, with settle tests (phase 10) |
+| 2. A new operation name loses the receipt shape and the pin on `plan.md` | accepted: `check-plan` joins the stamp tables; files added to phase 10 |
+| 3. `propose` would ask the new check the wrong question | accepted: objective and capability come from the operation (phase 10) |
+| 4. Phase 3 lacked `records.rs`, the recorded refusals and the tests it turns red | accepted: added, and phase 3 now follows phase 2 |
+| 5. `lock-decisions` is also named in the stamp tables | accepted: added to phase 4 |
+| 6. A refuted or inconclusive report could count as a proven cause | accepted: only `rooted` counts (phase 11) |
+| 7. `discover` and `investigate` would each get the full limit | accepted: one shared limit, with a keeper test (phase 11) |
+| 8. No step took engine operation out of the stage skills | accepted: phase 7 step 5 |
+| 9. The reviewer persona kept the old skill | accepted: added to phase 7 |
+| 10. Texts about `deliver` would go stale | accepted: phase 1 removes the list, phase 12 updates the spec |
+| 11. The overlap with running plans was understated | accepted: Risks and phase 2 |
+| 12. Two phases were too large | accepted: split, twelve phases now |
+| 13. One claim about unknown ceilings was wrong | accepted: corrected |
+| 14. The workflow edit trial ran too few tests | accepted: phase 12 uses the affected-test run and names the rest |
+| 15. Pointers to the deleted fragment were left | accepted: phases 1 and 2 |

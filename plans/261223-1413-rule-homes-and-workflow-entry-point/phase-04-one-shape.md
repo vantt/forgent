@@ -1,4 +1,4 @@
-# Phase 4: One `shape`, and the discussion replaces CONTEXT.md
+# Phase 4: One `shape`
 
 Capability: code:implement
 
@@ -24,22 +24,21 @@ The footprint of phase 4 in `plan.md`.
 3. `shape.yaml`: stage, step and phase `shape`; skill `fgos-coding-shaping`; operation `shape-discussion`; evidence is the
    settled discussion. `registry.yaml`: rename the `exploring` edges to `shape`. `plan.yaml`: the evidence of
    `decisions-locked` is the settled discussion. Run `npm run build:domains`.
-4. Planning, validating, implement and their references and task-specs: the plan path through `plans/<dir>/` is the only
-   path; delete the item path that wrote `docs/history/<feature>/CONTEXT.md` and `plan.md`. Keep a rule of the item path
-   that still holds (split specs, capability names) by moving it to the plan path. Update `shape-plan.md` to match.
+4. Rename the operation in the stamp tables: in `packages/execution/rust/src/declared_stamp.rs` (`READ_ONLY_OPS`) and
+   `packages/execution/contracts/assignment/normalizer.json`, `shape-discussion` takes the place of `lock-decisions`. Without
+   it the new operation is stamped as mutating, against `effects: none`.
 5. `fgos-coding-discovering`: where plan `261222-1720` has already changed its text, keep that text. Otherwise only remove
    the instruction to write `CONTEXT.md`; the owner question in its step 5 belongs to that plan.
 6. `fgos-shaping`: the step that creates a discussion opens or names the source row first (`fgos backlog add`, then `source`).
-   `planner.yaml`: no `CONTEXT.md`, no exploring skill. Update the placeholder persona, clarifying, researching, routing,
+   `planner.yaml`: the exploring skill goes. Update the placeholder persona, clarifying, researching, routing,
    the shared fragments, `runner.yaml` comments, the test comment, the runner and dashboard specs and the reading map.
-7. In `fgos-coding-validating` remove the ban on a second reader; how many readers a plan has is the workflow's to say.
-8. Refresh the goldens of the changed personas by hand and name the change in `goldens/NOTES.md`.
+7. Refresh the goldens of the changed personas by hand and name the change in `goldens/NOTES.md`.
 
 ## Verify
 
 `node --test test/setup/packaged-definitions.test.mjs test/skills/*.test.mjs test/scripts/build-domain-registry.test.mjs`,
-`cargo test -p fgos-agent-start-context -p fgos-workflow`, then `fgos coding test run --base <commit before this phase>`. Green except
-rendered copies. `git grep -nE 'fgos-coding-exploring|lock-decisions|CONTEXT\.md' -- core domains` finds no live instruction.
+`cargo test -p fgos-agent-start-context -p fgos-workflow -p fgos-execution`, `cargo test -p fgos-execution-engine --test all assignment`, then `fgos coding test run --base <commit before this phase>`. Green except
+rendered copies. `git grep -nE 'fgos-coding-exploring|lock-decisions' -- core domains packages apps` finds only recorded vectors.
 The commit body holds the removal table.
 
 ## Rollback
