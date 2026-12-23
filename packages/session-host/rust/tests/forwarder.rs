@@ -165,6 +165,45 @@ fn a_read_runs_for_a_persona_without_its_row_and_a_closed_read_is_refused_and_ne
 }
 
 #[test]
+fn a_read_no_persona_has_a_row_for_is_never_run_on_the_host() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    // No other test sends the window such a read: the table's tests stop at the decision, which is `allow`.
+    let argv = json!(["plan-lint", "--path", "/home/someone/private"]);
+    assert_eq!(can_i("lead", &argv, Path::new("/p")).0, Decision::Allow);
+    let why = run("lead", argv, Path::new("/p")).unwrap_err();
+    assert!(why.contains("runs in your own session"), "{why}");
+}
+
+#[test]
+fn a_read_that_opens_a_named_file_runs_on_the_host_only_for_a_persona_that_holds_its_row() {
+    use fgos_session_host::forwarder::can_i;
+    use fgos_session_host::permissions::Decision;
+    // The case above has no row anywhere; here another persona holds the row, so the argv does reach the window.
+    for argv in [
+        json!(["metrics", "query", "--query", "/some/path"]),
+        json!(["workflow", "propose", "--slices", "/some/path"]),
+    ] {
+        let (decision, why) = can_i("shaper", &argv, Path::new("/p"));
+        assert_eq!(decision, Decision::Allow, "{why}");
+        assert!(why.contains("runs in your own session"), "{why}");
+        let refused = run("shaper", argv, Path::new("/p")).unwrap_err();
+        assert!(refused.contains("runs in your own session"), "{refused}");
+    }
+    for (persona, argv) in [
+        ("supervisor", json!(["metrics", "query", "--query", "q"])),
+        ("lead", json!(["workflow", "propose", "--slices", "s"])),
+    ] {
+        let why = can_i(persona, &argv, Path::new("/p")).1;
+        assert!(!why.contains("own session"), "{why}");
+        assert!(
+            matches!(run(persona, argv, Path::new("/p")), Ok(Planned::Run(_))),
+            "{persona}"
+        );
+    }
+}
+
+#[test]
 fn a_flag_that_changes_the_root_the_cwd_or_the_environment_is_refused() {
     for flag in [
         "-C",

@@ -43,7 +43,7 @@ verbs:
   - fgos coding authority check --diff origin/main
   subcommands:
     locate:
-      effect: read
+      effect: write
       description: 'Rank the model rows that match a sentence: an exact canonical name first, then an alias, then overlap with the row''s meaning. Vietnamese diacritics are folded.'
       parameters:
         type: object

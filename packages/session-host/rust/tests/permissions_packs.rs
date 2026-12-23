@@ -20,8 +20,9 @@ fn rows(pairs: &[(&str, serde_json::Value)]) -> BTreeMap<String, Vec<serde_json:
         .collect()
 }
 
-/// Three fixture packs: `demo` declares good rows; `session` declares a row that extends the compiled `session read`
-/// row; `broken` could not be read at all.
+/// Four fixture packs: `demo` declares good rows; `friction` declares a row that extends the compiled
+/// `friction record` row; `session` declares only a read verb that stands over a compiled row; `broken` could not be
+/// read at all.
 fn loader() -> Vec<(String, Result<PackRows, String>)> {
     vec![
         (
@@ -45,14 +46,22 @@ fn loader() -> Vec<(String, Result<PackRows, String>)> {
             }),
         ),
         (
-            "session".to_owned(),
+            "friction".to_owned(),
             Ok(PackRows {
-                pack: "session".to_owned(),
+                pack: "friction".to_owned(),
                 reads: Vec::new(),
                 rows: rows(&[(
                     "lead",
-                    json!([{ "prefix": "session read extra", "decision": "allow" }]),
+                    json!([{ "prefix": "friction record extra", "decision": "allow" }]),
                 )]),
+            }),
+        ),
+        (
+            "session".to_owned(),
+            Ok(PackRows {
+                pack: "session".to_owned(),
+                reads: vec![argv("session type")],
+                rows: BTreeMap::new(),
             }),
         ),
         (
@@ -112,19 +121,35 @@ fn a_pack_row_is_decided_like_a_table_row_and_inherited_by_every_persona_from_th
 fn a_pack_row_that_shadows_or_extends_a_compiled_row_or_a_failed_pack_denies_the_whole_pack_prefix()
 {
     permissions::install_pack_loader(loader);
-    // `session` stands over the compiled `session read` rows: none of its rows is taken, its prefix is denied, and
+    // `friction` stands over the compiled `friction record` row: none of its rows is taken, its prefix is denied, and
     // the deny names why; the compiled rows under it still win by length.
     let (decision, why) = can_i("lead", &json!(["broken", "verb"]), Path::new("/p"));
     assert_eq!(decision, Decision::Deny);
     assert!(why.contains("pack-rows-invalid: broken"), "{why}");
-    let extra = permissions::decide("lead", &argv("session read extra")).unwrap();
+    let extra = permissions::decide("lead", &argv("friction record extra")).unwrap();
     assert_ne!(
         extra.rule.as_ref().map(|rule| rule.prefix.join(" ")),
-        Some("session read extra".to_owned())
+        Some("friction record extra".to_owned())
     );
+    let denied = permissions::rows()
+        .find(|(_, rule)| rule.prefix == ["friction"])
+        .map(|(_, rule)| rule.reason.clone().unwrap_or_default())
+        .unwrap();
+    assert!(denied.contains("stands over the compiled row"), "{denied}");
+}
+
+#[test]
+fn a_pack_read_verb_cannot_allow_a_core_verb() {
+    permissions::install_pack_loader(loader);
+    // The case above is about rows; a read leaf alone would otherwise open `session type` to every head.
+    let typed = permissions::decide("lead", &argv("session type s1")).unwrap();
+    assert_ne!(typed.decision, Decision::Allow);
     let denied = permissions::rows()
         .find(|(_, rule)| rule.prefix == ["session"])
         .map(|(_, rule)| rule.reason.clone().unwrap_or_default())
         .unwrap();
-    assert!(denied.contains("stands over the compiled row"), "{denied}");
+    assert!(
+        denied.contains("read verb 'session type' stands over the compiled row"),
+        "{denied}"
+    );
 }

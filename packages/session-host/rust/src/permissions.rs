@@ -5,9 +5,10 @@
 //! sandbox cannot change the answer. Personas inherit (`head < supervisor < secretary`; lead, planner and shaper are
 //! `head` plus their own rows). The longest matching prefix wins and the strictest decision wins a tie. When the
 //! persona has no matching row, a read of the table's `closedReads` is refused, any other verb declared
-//! `effect: read` (command manifest or domain pack) is allowed, and everything else is `ask`. A domain pack adds its
-//! own rows and read verbs from its `pack.yaml` through [`install_pack_loader`]; they join the table when it is
-//! built and decide like its rows.
+//! `effect: read` (command manifest or domain pack) is allowed, and everything else is `ask`. An allowed read the
+//! persona has no row for runs in its own cage, never on the host, when no persona has a row for it or the table lists
+//! it in `cageReads` ([`runs_in_cage`]). A domain pack adds its own rows and read verbs from its `pack.yaml` through
+//! [`install_pack_loader`]; they join the table when it is built and decide like its rows.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -16,6 +17,7 @@ use serde_json::Value;
 
 const TABLE: &str = include_str!("../../contracts/head-permissions.v1.json");
 const MANIFEST: &str = include_str!("../../../host-runtime/contracts/command-manifest.json");
+const ROUTES: &str = include_str!("../../../host-runtime/contracts/command-routes.json");
 
 /// The reason of the rule [`decide`] makes for a declared read the persona has no row for.
 const READ_REASON: &str = "a declared read runs for every head";
@@ -101,6 +103,7 @@ struct Table {
     refused_flags: Vec<String>,
     protected_config_paths: Vec<String>,
     closed_reads: Vec<Vec<String>>,
+    cage_reads: Vec<Vec<String>>,
     /// Every leaf declared `effect: read`, as its words after `fgos`.
     reads: BTreeSet<Vec<String>>,
 }
@@ -181,6 +184,20 @@ pub fn install_pack_loader(loader: PackLoader) {
     let _ = PACK_LOADER.set(loader);
 }
 
+/// The first words of the core verbs: every command of the manifest but the lanes the packs are reached through.
+fn core_commands() -> BTreeSet<String> {
+    let manifest: Value = serde_json::from_str(MANIFEST).expect("command-manifest.json parses");
+    let routes: Value = serde_json::from_str(ROUTES).expect("command-routes.json parses");
+    manifest["commands"]
+        .as_array()
+        .expect("commands is an array")
+        .iter()
+        .filter_map(|command| command["name"].as_str())
+        .filter(|name| routes[*name]["pack"].is_null())
+        .map(String::from)
+        .collect()
+}
+
 /// Whether one prefix equals, extends or is extended by another: a pack row may never stand over a compiled row.
 fn prefixes_meet(a: &[String], b: &[String]) -> bool {
     let shorter = a.len().min(b.len());
@@ -188,9 +205,9 @@ fn prefixes_meet(a: &[String], b: &[String]) -> bool {
 }
 
 /// The rows the packs add, by persona. A pack row is always forwarded. A pack whose rows could not be read, name a
-/// persona the table lacks, or stand over a compiled row adds none of its rows: one denying row over its whole prefix
-/// takes their place on the base persona, so every persona inherits the deny. The read leaves of an accepted pack
-/// join `reads`.
+/// persona the table lacks, or stand over a compiled row, or whose read leaves stand over a compiled row or a core
+/// verb, adds none of its rows: one denying row over its whole prefix takes their place on the base persona, so every
+/// persona inherits the deny. The read leaves of an accepted pack join `reads`.
 fn pack_rules(
     raw: &serde_json::Map<String, Value>,
     reads: &mut BTreeSet<Vec<String>>,
@@ -203,6 +220,7 @@ fn pack_rules(
         .flat_map(|persona| persona["rules"].as_array().into_iter().flatten())
         .map(rule_of)
         .collect();
+    let core_commands = core_commands();
     let mut by_persona: BTreeMap<String, Vec<Rule>> = BTreeMap::new();
     for (pack, loaded) in loader() {
         let accepted = loaded.and_then(|loaded| {
@@ -241,6 +259,24 @@ fn pack_rules(
                     "read verb '{}' is outside the pack's prefix",
                     leaf.join(" ")
                 ));
+            }
+            for leaf in &loaded.reads {
+                if let Some(core) = compiled
+                    .iter()
+                    .find(|core| prefixes_meet(&core.prefix, leaf))
+                {
+                    return Err(format!(
+                        "read verb '{}' stands over the compiled row '{}'",
+                        leaf.join(" "),
+                        core.prefix.join(" ")
+                    ));
+                }
+                if let Some(core) = leaf.first().filter(|word| core_commands.contains(*word)) {
+                    return Err(format!(
+                        "read verb '{}' stands over the core verb '{core}'",
+                        leaf.join(" ")
+                    ));
+                }
             }
             Ok((rules, loaded.reads))
         });
@@ -329,16 +365,20 @@ fn table() -> &'static Table {
             }
             personas.insert(name.clone(), Persona { cage, rules });
         }
+        let listed = |key: &str| -> Vec<Vec<String>> {
+            doc[key]
+                .as_array()
+                .unwrap_or_else(|| panic!("{key} is an array"))
+                .iter()
+                .map(|row| rule_of(row).prefix)
+                .collect()
+        };
         Table {
             personas,
             refused_flags: strings(&doc["refusedFlags"]),
             protected_config_paths: strings(&doc["protectedConfigPaths"]),
-            closed_reads: doc["closedReads"]
-                .as_array()
-                .expect("closedReads is an array")
-                .iter()
-                .map(|row| rule_of(row).prefix)
-                .collect(),
+            closed_reads: listed("closedReads"),
+            cage_reads: listed("cageReads"),
             reads,
         }
     })
@@ -559,6 +599,26 @@ pub fn decide(persona: &str, argv: &[String]) -> Option<Verdict> {
     } else {
         unmatched(Decision::Ask)
     })
+}
+
+/// Whether `argv`, allowed to `persona`, runs in the persona's own cage and never on the host: a declared read it has
+/// no row for, which either no persona has a row for or the table lists in `cageReads` (it opens a file its caller
+/// names, so on the host it would read outside the cage). `false` for an unknown persona.
+pub fn runs_in_cage(persona: &str, argv: &[String]) -> bool {
+    let unrowed_read = decide(persona, argv).is_some_and(|verdict| {
+        verdict.decision == Decision::Allow
+            && verdict
+                .rule
+                .is_some_and(|rule| rule.reason.as_deref() == Some(READ_REASON))
+    });
+    unrowed_read
+        && (route_of(argv).is_none() || {
+            let positional = host_positionals(argv);
+            table()
+                .cage_reads
+                .iter()
+                .any(|words| positional.starts_with(words))
+        })
 }
 
 /// The verbs `persona` may run (rows decided `allow`), each as its words joined by a space. A projection of the
