@@ -9,6 +9,9 @@ scheduler:
     - name: presence
       argv: [fgos, presence, heartbeat]
       intervalSec: 60
+    - name: measure
+      argv: [fgos, presence, measure]
+      intervalSec: 60
     - name: mailbox-sync
       argv: [fgos, hook, mailbox-sync]
       intervalKey: eventStore.sync.intervalSec

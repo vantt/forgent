@@ -2290,16 +2290,17 @@
     },
     {
       "name": "presence",
-      "invoke": "fgos presence <heartbeat>",
-      "description": "This machine's presence on origin (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. Native Rust host command.",
+      "invoke": "fgos presence <heartbeat|measure>",
+      "description": "This machine as others see it (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. `measure` reads the machine (disk, memory and CPU pressure, free memory and disk, seats held), collects this project's test-run inbox, appends a sample and moves the machine's parallel level; the scheduler's `measure` job runs it every minute. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
           "sub": {
             "type": "string",
-            "description": "Sub-verb (positional); its own flags are under subcommands.heartbeat.parameters.",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "heartbeat"
+              "heartbeat",
+              "measure"
             ]
           }
         },
@@ -2312,9 +2313,22 @@
       },
       "examples": [
         "fgos presence heartbeat",
-        "fgos presence heartbeat --json"
+        "fgos presence heartbeat --json",
+        "fgos presence measure --json"
       ],
       "subcommands": {
+        "measure": {
+          "description": "Take one measurement of this machine, write its sample and level, and print the sample, the thresholds used, the level before and after and the reason.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos presence measure",
+            "fgos presence measure --json"
+          ]
+        },
         "heartbeat": {
           "description": "Publish this machine's presence heartbeat when due and print whether it published.",
           "parameters": {

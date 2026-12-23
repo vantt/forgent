@@ -11,8 +11,12 @@ use std::path::Path;
 pub const ROWS: &[&str] = &[
     "supervisor-events-unhandled",
     "supervision-pace",
+    "machine-pressure-readable",
     "worker-slots-ceiling-usable",
 ];
+
+/// A measurement older than this is stale: the `measure` job samples every minute.
+const STALE_SAMPLE_SECS: u64 = 600;
 
 fn no_fixes(_: &Path, ids: &[&str]) -> Vec<FixResult> {
     ids.iter()
@@ -35,6 +39,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
                 None => match *id {
                     "supervisor-events-unhandled" => events_unhandled(root),
                     "supervision-pace" => pace(root),
+                    "machine-pressure-readable" => machine_pressure(),
                     "worker-slots-ceiling-usable" => worker_slots_ceiling(root),
                     other => unreachable!("supervision group asked for row {other}"),
                 },
@@ -81,6 +86,49 @@ fn pace(root: &Path) -> RowOutcome {
     }
 }
 
+/// Pointer: whether the parallel level still follows the disk. Judged from the last sample, which every measure
+/// pass of the machine writes; `level.json` may be absent or old for other reasons.
+fn machine_pressure() -> RowOutcome {
+    let linux = cfg!(target_os = "linux");
+    let readable = fgos_process::facts::machine_pressure().disk.is_some();
+    let state = fgos_holder_lock::state_root().0;
+    let last = fgos_run_supervisor::machine_capacity::last_sample(&state)
+        .map(|sample| sample.map(|s| s.at))
+        .map_err(|why| why.to_string());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    judged(true, pressure_message(linux, readable, last, now))
+}
+
+/// The row's message; a `warning:` names what the machine does instead. `last` is the time of the newest sample.
+fn pressure_message(
+    linux: bool,
+    readable: bool,
+    last: Result<Option<u64>, String>,
+    now: u64,
+) -> String {
+    if !linux {
+        return "disk pressure is not measured on this platform: the machine uses the fixed seats"
+            .to_owned();
+    }
+    if !readable {
+        return "warning: the pressure files cannot be read, so the level does not follow the disk and after 10 minutes the machine uses the fixed seats; run `fgos presence measure`".to_owned();
+    }
+    let stale = match last {
+        Err(why) => format!("the samples cannot be read ({why})"),
+        Ok(None) => "this machine has no measurement yet".to_owned(),
+        Ok(Some(at)) if now.saturating_sub(at) > STALE_SAMPLE_SECS => format!(
+            "the last measurement is {} minutes old",
+            now.saturating_sub(at) / 60
+        ),
+        Ok(Some(_)) => return "disk pressure is read and was measured recently".to_owned(),
+    };
+    format!(
+        "warning: {stale}, so the level stays where it is (with none the machine uses the fixed seats); run `fgos presence measure`"
+    )
+}
+
 /// `workerSlots.ceiling`, the worker seats per machine, read through the config door: the door refuses a value its
 /// schema does not admit (an integer of at least 1) and the row names that refusal; a value the door hands over
 /// that is still no positive integer fails by name.
@@ -116,7 +164,7 @@ fn ceiling_verdict(
 
 #[cfg(test)]
 mod tests {
-    use super::ceiling_verdict;
+    use super::{ceiling_verdict, pressure_message};
     use fgos_config::snapshot::{SessionClass, SnapshotRequest};
     use std::path::PathBuf;
 
@@ -162,6 +210,19 @@ mod tests {
         let answer = ceiling_verdict(&ctx, &roots);
         let _ = std::fs::remove_dir_all(&base);
         answer
+    }
+
+    // No other test judges the pressure row: which facts make it warn and that it names the verb.
+    #[test]
+    fn the_pressure_row_warns_on_unreadable_files_or_a_measurement_older_than_ten_minutes() {
+        let warns = |message: String| {
+            message.starts_with("warning:") && message.contains("fgos presence measure")
+        };
+        assert!(warns(pressure_message(true, false, Ok(Some(1000)), 1000)));
+        assert!(warns(pressure_message(true, true, Ok(None), 1000)));
+        assert!(warns(pressure_message(true, true, Ok(Some(1000)), 1601)));
+        assert!(!warns(pressure_message(true, true, Ok(Some(1000)), 1600)));
+        assert!(pressure_message(false, false, Ok(None), 1000).contains("fixed seats"));
     }
 
     #[test]

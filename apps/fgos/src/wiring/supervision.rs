@@ -22,6 +22,11 @@ use fgos_host_runtime::{
 use fgos_land::land::LandCommand;
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
+use fgos_run_supervisor::lanes;
+use fgos_run_supervisor::machine_capacity::{self, LevelRecord, Sample, SamplePressure};
+use fgos_supervision::machine_level::{
+    self, Level, LevelInput, LevelReason, StandardRun, Thresholds,
+};
 use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
@@ -47,7 +52,7 @@ pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
 /// The sub-commands `fgos keeper` serves.
 pub const KEEPER_SUBCOMMANDS: &[&str] = &["run", "digest"];
 /// The sub-commands `fgos presence` serves.
-pub const PRESENCE_SUBCOMMANDS: &[&str] = &["heartbeat"];
+pub const PRESENCE_SUBCOMMANDS: &[&str] = &["heartbeat", "measure"];
 /// The sub-commands `fgos supervisor` serves.
 pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "wake",
@@ -129,6 +134,8 @@ pub enum Verb {
     Digest,
     /// `presence heartbeat`: this machine's presence on origin, published when due (the scheduler's `presence` job).
     Heartbeat,
+    /// `presence measure`: one reading of this machine into its capacity files (the scheduler's `measure` job).
+    Measure,
     Wake,
     Plans,
     Queue,
@@ -202,7 +209,9 @@ impl SupervisionRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
-            Verb::Tick | Verb::Keep | Verb::Digest | Verb::Heartbeat => TICK_OPERATION_ID,
+            Verb::Tick | Verb::Keep | Verb::Digest | Verb::Heartbeat | Verb::Measure => {
+                TICK_OPERATION_ID
+            }
             Verb::Wake
             | Verb::Handled { .. }
             | Verb::Raise(_)
@@ -300,6 +309,7 @@ pub fn project_request(
         },
         "presence" => match call.sub_word() {
             Some("heartbeat") => Verb::Heartbeat,
+            Some("measure") => Verb::Measure,
             other => {
                 return Err(validation(format!(
                     "unknown presence subcommand {}. Available: {}",
@@ -7127,6 +7137,324 @@ fn run_records(root: &Path, item: Option<&str>) -> Result<Value, CategorisedRefu
     Ok(json!({ "records": records, "sources": sources }))
 }
 
+// ---------------------------------------------------------------------------------------------
+// The machine measure (`presence measure`): one reading a minute moves the machine's parallel level
+
+/// Another project's sample younger than this ends the pass: the machine needs one sample a minute, not one per
+/// project.
+const SHARED_SAMPLE_SECS: u64 = 50;
+/// How long the machine's seat door is waited for. A taker waits as long and is then refused, so nothing slow runs
+/// under it.
+const MEASURE_DOOR_WAIT_MS: u64 = 5_000;
+
+/// What one level decision reads.
+struct LevelReading<'a> {
+    current: Option<LevelRecord>,
+    /// `workerSlots.ceiling`: the start level and the lowest one.
+    start_level: u64,
+    now_ms: u64,
+    /// `None` when disk pressure cannot be read: unknown, never 0.
+    disk_avg300: Option<f64>,
+    /// `None` when a seat pool cannot be read: unknown, never 0.
+    seats_held: Option<u64>,
+    waiters: &'a [(String, lanes::Waiter)],
+    thresholds: Thresholds,
+}
+
+/// The `level.json` to write after one reading (`None`: write none) and why the level is that.
+fn level_after(reading: &LevelReading) -> (Option<LevelRecord>, &'static str) {
+    let now = reading.now_ms / 1000;
+    let current = reading.current;
+    let disk_avg300 = reading.disk_avg300.filter(|p| p.is_finite());
+    let unreadable_since = match disk_avg300 {
+        Some(_) => None,
+        None => current.and_then(|c| c.unreadable_since).or(Some(now)),
+    };
+    let Some(seats_held) = reading.seats_held else {
+        let kept = current.map(|c| LevelRecord {
+            measured_at: now,
+            unreadable_since,
+            ..c
+        });
+        return (kept, "seats-unknown");
+    };
+    let decision = machine_level::next_level(&LevelInput {
+        current: current.map(|c| Level {
+            level: c.level,
+            changed_at: c.changed_at,
+        }),
+        start_level: reading.start_level,
+        now,
+        disk_avg300,
+        seats_held,
+        refused_fresh_waiter: reading.waiters.iter().any(|(_, w)| {
+            w.fresh_until > reading.now_ms && w.refused_by == lanes::RefusedBy::Level
+        }),
+        thresholds: reading.thresholds,
+    });
+    let record = decision.level.map(|level| LevelRecord {
+        level,
+        changed_at: match current {
+            Some(c) if !decision.changed => c.changed_at,
+            _ => now,
+        },
+        measured_at: now,
+        unreadable_since,
+    });
+    let reason = match decision.reason {
+        LevelReason::Unknown => "unknown",
+        LevelReason::Start => "start",
+        LevelReason::Lifted => "lifted",
+        LevelReason::Settling => "settling",
+        LevelReason::Raised => "raised",
+        LevelReason::Kept => "kept",
+        LevelReason::Lowered => "lowered",
+    };
+    (record, reason)
+}
+
+/// What one `presence measure` pass did: the `--json` data and the line a person reads.
+type Measured = (Value, String);
+
+/// A pass that ended before it measured, under `outcome`; it wrote no sample and no level.
+fn measure_left(outcome: &str, why: &str) -> Measured {
+    (
+        json!({ "outcome": outcome, "reason": why }),
+        format!("presence measure: {outcome} ({why})"),
+    )
+}
+
+/// `presence measure`, the scheduler's `measure` job. Under the job's own lock it reads the machine (pressure, free
+/// memory and disk, hardware, settings, thresholds from the runs as the last pass left them), then under the
+/// machine's seat door collects this project's inbox and, unless another project measured just now, appends a
+/// sample and writes the level. A busy job lock or door ends the pass with nothing written.
+fn run_measure(root: &Path) -> Result<Measured, CategorisedRefusal> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Wait};
+
+    let job = super::scheduler::job_lock(root, "measure");
+    if let Some(dir) = job.path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| refused("measure-lock-unavailable", e))?;
+    }
+    let _job = match acquire(&job, Mode::Ex, Wait::Try, 0) {
+        Acquire::Acquired(handle) => handle,
+        Acquire::Held { .. } | Acquire::Timeout { .. } => {
+            return Ok(measure_left("job-busy", "a measure job still runs"));
+        }
+        Acquire::Unavailable { reason, detail } => {
+            return Err(refused(
+                "measure-lock-unavailable",
+                format!("{}: {detail}", reason.as_str()),
+            ));
+        }
+    };
+
+    // Everything slow is read before the door.
+    let state = fgos_holder_lock::state_root().0;
+    let lock_root = fgos_holder_lock::state_root::lock_root();
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
+    let project = lanes::project_of(&main);
+    let pressure = fgos_process::facts::machine_pressure();
+    let memory_available = fgos_process::facts::memory_available_bytes();
+    let disk_free = fgos_process::facts::disk_space(&main).map(|d| d.free_bytes);
+    let hardware = fgos_process::facts::hardware(&main);
+    let config = |why: String| refused("measure-config-invalid", why);
+    let start_level = required_capacity(root, "workerSlots.ceiling").map_err(config)? as u64;
+    let configured = Thresholds {
+        low: config_count(root, "workerSlots.diskPressureLow").map_err(config)? as f64,
+        high: config_count(root, "workerSlots.diskPressureHigh").map_err(config)? as f64,
+    };
+    let capacity = |why: std::io::Error| refused("measure-capacity-unusable", why);
+    let runs: Vec<StandardRun> = machine_capacity::read_runs(&state)
+        .map_err(capacity)?
+        .into_iter()
+        .filter_map(|run| {
+            Some(StandardRun {
+                seconds: run.seconds,
+                cpu_seconds: run.cpu_seconds?,
+                disk_pressure: run.pressure.disk,
+                standard: run.standard,
+            })
+        })
+        .collect();
+    let thresholds = machine_level::learn_thresholds(&runs, configured);
+
+    let Some(_door) = lanes::door(&lock_root, MEASURE_DOOR_WAIT_MS)
+        .map_err(|why| refused("measure-door-unavailable", why))?
+    else {
+        return Ok(measure_left(
+            "door-busy",
+            "the machine's seat door stayed busy; the inbox waits for the next pass",
+        ));
+    };
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let now = now_ms / 1000;
+    // A refused inbox (a link put where a directory belongs) is said and does not stop the measurement.
+    let inbox = match machine_capacity::collect_runs(&state, &main, now) {
+        Ok(report) => {
+            if let Some(notice) = report.notice() {
+                eprintln!("{notice}");
+            }
+            json!({
+                "collected": report.collected,
+                "rejected": report.rejected,
+                "skipped": report.skipped,
+            })
+        }
+        Err(why) => {
+            eprintln!("capacity inbox: {why}");
+            json!({ "error": why.to_string() })
+        }
+    };
+    let last = machine_capacity::last_sample(&state).map_err(capacity)?;
+    if last.is_some_and(|s| s.project != project && s.at.abs_diff(now) < SHARED_SAMPLE_SECS) {
+        let (mut data, text) =
+            measure_left("sampled-by-other", "another project measured just now");
+        data["inbox"] = inbox;
+        return Ok((data, text));
+    }
+    machine_capacity::record_hardware(&state, &hardware).map_err(capacity)?;
+    let sampled = |reading: Option<fgos_process::facts::PressureReading>| {
+        reading.map(|r| SamplePressure {
+            avg300: r.avg300,
+            total_us: r.total_us,
+        })
+    };
+    let seats = machine_capacity::seats_held(&lock_root);
+    let sample = Sample {
+        at: now,
+        project,
+        disk: sampled(pressure.disk),
+        memory: sampled(pressure.memory),
+        cpu: sampled(pressure.cpu),
+        memory_available_bytes: memory_available,
+        disk_free_bytes: disk_free,
+        seats,
+    };
+    machine_capacity::append_sample(&state, &sample).map_err(capacity)?;
+    let current = machine_capacity::read_level(&state, now).map(|(record, _)| record);
+    let waiters = lanes::read_waiters(&lock_root);
+    let (record, reason) = level_after(&LevelReading {
+        current,
+        start_level,
+        now_ms,
+        disk_avg300: pressure.disk.map(|p| p.avg300),
+        seats_held: seats.total(),
+        waiters: &waiters,
+        thresholds,
+    });
+    if let Some(record) = &record {
+        machine_capacity::write_level(&state, record).map_err(capacity)?;
+    }
+    let before = current.map(|c| c.level);
+    let after = record.map(|r| r.level);
+    let shown = |level: Option<u64>| level.map_or_else(|| "none".to_owned(), |l| l.to_string());
+    let text = format!(
+        "presence measure: level {} -> {} ({reason})",
+        shown(before),
+        shown(after)
+    );
+    let data = json!({
+        "outcome": "measured",
+        "sample": sample,
+        "thresholds": {"low": thresholds.low, "high": thresholds.high},
+        "levelBefore": before,
+        "levelAfter": after,
+        "reason": reason,
+        "inbox": inbox,
+    });
+    Ok((data, text))
+}
+
+#[cfg(test)]
+mod measure_tests {
+    use super::*;
+
+    // The level rules are owned by `packages/supervision/rust/tests/machine_level.rs`; no test there proves which
+    // waiting marker counts as "refused by the level". This does, over a reading the host's load cannot change.
+    #[test]
+    fn presence_measure_raises_the_level_for_a_lead_the_level_refused_and_not_for_one_the_order_refused(
+    ) {
+        let after = |refused_by| {
+            let waiter = lanes::Waiter {
+                project: "other".to_owned(),
+                kind: "lead".to_owned(),
+                role: Some("head:lead".to_owned()),
+                attempt_id: "a3".to_owned(),
+                since: 1_000_000,
+                fresh_until: 2_000_000,
+                refused_by,
+            };
+            level_after(&LevelReading {
+                current: Some(LevelRecord {
+                    level: 4,
+                    changed_at: 0,
+                    measured_at: 0,
+                    unreadable_since: None,
+                }),
+                start_level: 4,
+                now_ms: 1_500_000,
+                disk_avg300: Some(1.0),
+                // Two leads and no worker: a seat is free.
+                seats_held: Some(2),
+                waiters: &[("w".to_owned(), waiter)],
+                thresholds: Thresholds {
+                    low: 30.0,
+                    high: 45.0,
+                },
+            })
+        };
+        let (raised, reason) = after(lanes::RefusedBy::Level);
+        assert_eq!(reason, "raised");
+        assert_eq!(
+            raised.map(|r| (r.level, r.changed_at, r.measured_at)),
+            Some((5, 1500, 1500))
+        );
+        let (kept, reason) = after(lanes::RefusedBy::Order);
+        assert_eq!(reason, "kept");
+        assert_eq!(
+            kept.map(|r| (r.level, r.changed_at, r.measured_at)),
+            Some((4, 0, 1500))
+        );
+    }
+
+    // No other test proves what the host records when a seat pool cannot be read: `next_level` is not asked then.
+    #[test]
+    fn presence_measure_keeps_the_level_when_a_seat_pool_cannot_be_read() {
+        let current = LevelRecord {
+            level: 6,
+            changed_at: 10,
+            measured_at: 20,
+            unreadable_since: None,
+        };
+        let (record, reason) = level_after(&LevelReading {
+            current: Some(current),
+            start_level: 4,
+            now_ms: 5_000_000,
+            disk_avg300: None,
+            seats_held: None,
+            waiters: &[],
+            thresholds: Thresholds {
+                low: 30.0,
+                high: 45.0,
+            },
+        });
+        assert_eq!(reason, "seats-unknown");
+        assert_eq!(
+            record,
+            Some(LevelRecord {
+                measured_at: 5000,
+                unreadable_since: Some(5000),
+                ..current
+            })
+        );
+    }
+}
+
 /// Runs one request and shapes the answer.
 pub fn answer(
     request: &SupervisionRequest,
@@ -7170,6 +7498,10 @@ pub fn answer(
                     if published { "published" } else { "not due" }
                 ),
             ))
+        }
+        Verb::Measure => {
+            let (data, text) = run_measure(root)?;
+            Ok(done(data, text))
         }
         Verb::Keep => {
             let report = run_keep(root, payload_root)?;

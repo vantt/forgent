@@ -419,6 +419,134 @@ fn the_presence_heartbeat_verb_is_served_and_a_machine_that_cannot_publish_is_re
     );
 }
 
+/// One finished test run in a project's inbox, waiting to be collected.
+fn drop_in_inbox(scene: &Scene) -> PathBuf {
+    let inbox = scene.project().join(".fgos/runtime/capacity/inbox");
+    fs::create_dir_all(&inbox).unwrap();
+    let file = inbox.join("run-1.json");
+    fs::write(&file, "{\"seconds\":10.0,\"standard\":true}").unwrap();
+    file
+}
+
+fn measure(scene: &Scene) -> Value {
+    scene.data(&["presence", "measure", "--json"])
+}
+
+/// The lines of one file of the machine's capacity directory.
+fn capacity_lines(scene: &Scene, name: &str) -> usize {
+    fs::read_to_string(scene.root.join("state/capacity").join(name))
+        .map_or(0, |text| text.lines().count())
+}
+
+fn level_file(scene: &Scene) -> Option<Value> {
+    let bytes = fs::read(scene.root.join("state/capacity/level.json")).ok()?;
+    Some(serde_json::from_slice(&bytes).unwrap())
+}
+
+// No other test runs the measure verb: the level rules, the capacity files and the seat count are owned by their
+// crates, and this proves the binary joins them.
+#[test]
+fn presence_measure_writes_one_sample_and_a_level_and_a_readable_pressure_clears_unreadable_since()
+{
+    let scene = Scene::new("measure", WATCHER_CONFIG);
+    let readable = fgos_process::facts::machine_pressure().disk.is_some();
+
+    let first = measure(&scene);
+
+    assert_eq!(first["outcome"], "measured", "{first}");
+    assert_eq!(capacity_lines(&scene, "samples.jsonl"), 1);
+    assert_eq!(first["sample"]["disk"].is_null(), !readable, "{first}");
+    assert_eq!(first["sample"]["seats"]["lane"], 0, "{first}");
+    assert_eq!(first["sample"]["seats"]["headSeat"], 0, "{first}");
+    assert_eq!(first["thresholds"]["low"], 30.0, "{first}");
+    assert_eq!(first["thresholds"]["high"], 45.0, "{first}");
+    assert!(first["levelBefore"].is_null(), "{first}");
+    if !readable {
+        assert!(level_file(&scene).is_none(), "no pressure, no level");
+        return;
+    }
+    assert_eq!(first["levelAfter"], 4, "{first}");
+    let mut level = level_file(&scene).expect("a level");
+    level["unreadableSince"] = serde_json::json!(1);
+    fs::write(
+        scene.root.join("state/capacity/level.json"),
+        level.to_string(),
+    )
+    .unwrap();
+    let second = measure(&scene);
+    assert_eq!(second["levelBefore"], 4, "{second}");
+    assert!(
+        level_file(&scene).unwrap()["unreadableSince"].is_null(),
+        "{second}"
+    );
+}
+
+// No other test proves two projects share one sample a minute while each still empties its own inbox.
+#[test]
+fn presence_measure_of_a_second_project_within_fifty_seconds_writes_no_sample_but_collects_its_inbox(
+) {
+    let first = Scene::new("measure-first", WATCHER_CONFIG);
+    let second = Scene::new("measure-second", WATCHER_CONFIG);
+    fs::write(
+        second.project().join(".fgos/project.json"),
+        "{\"v\":1,\"projectId\":\"fedcba9876543210fedcba9876543210\",\"handle\":\"other\",\"createdAt\":\"2026-01-01T00:00:00Z\"}\n",
+    )
+    .unwrap();
+    // One machine: the second project uses the first one's state root.
+    second.vars.borrow_mut().push((
+        "FGOS_STATE_ROOT".to_owned(),
+        first.root.join("state").display().to_string(),
+    ));
+    measure(&first);
+    let waiting = drop_in_inbox(&second);
+
+    let answer = measure(&second);
+
+    assert_eq!(answer["outcome"], "sampled-by-other", "{answer}");
+    assert_eq!(answer["inbox"]["collected"], 1, "{answer}");
+    assert!(!waiting.exists(), "{answer}");
+    assert_eq!(capacity_lines(&first, "samples.jsonl"), 1);
+    assert_eq!(capacity_lines(&first, "runs.jsonl"), 1);
+}
+
+// No other test proves the thresholds the job reads come from the machine's recorded runs.
+#[test]
+fn presence_measure_learns_its_thresholds_from_thirty_recorded_runs() {
+    let scene = Scene::new("measure-learn", WATCHER_CONFIG);
+    let run = |disk: u32, seconds: u32| {
+        format!(
+            "{{\"seconds\":{seconds},\"cpuSeconds\":50,\"pressure\":{{\"disk\":{disk}}},\"standard\":true}}\n"
+        )
+    };
+    let runs: String = std::iter::repeat_n(run(5, 100), 25)
+        .chain(std::iter::repeat_n(run(50, 300), 5))
+        .collect();
+    fs::create_dir_all(scene.root.join("state/capacity")).unwrap();
+    fs::write(scene.root.join("state/capacity/runs.jsonl"), runs).unwrap();
+
+    let answer = measure(&scene);
+
+    assert_eq!(answer["thresholds"]["low"], 5.0, "{answer}");
+    assert_eq!(answer["thresholds"]["high"], 20.0, "{answer}");
+}
+
+// No other test proves the job gives up on a busy seat door without losing what is in the inbox.
+#[test]
+fn presence_measure_leaves_the_inbox_and_writes_nothing_while_another_process_holds_the_door() {
+    let scene = Scene::new("measure-door", WATCHER_CONFIG);
+    let waiting = drop_in_inbox(&scene);
+    let _door = fgos_run_supervisor::lanes::door(&scene.root.join("state/locks"), 0)
+        .unwrap()
+        .expect("the test takes the door");
+
+    let answer = measure(&scene);
+
+    assert_eq!(answer["outcome"], "door-busy", "{answer}");
+    assert!(waiting.exists(), "{answer}");
+    assert_eq!(capacity_lines(&scene, "samples.jsonl"), 0);
+    assert!(level_file(&scene).is_none());
+}
+
 #[test]
 fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate() {
     let scene = Scene::new("tick", WATCHER_CONFIG);
