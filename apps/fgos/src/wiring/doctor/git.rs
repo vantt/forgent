@@ -1,13 +1,17 @@
-//! The Git rows of `fgos doctor`, the Node-and-Git floor row, the hooks row and the three Git fixes. Every fact
-//! comes from `fgos-git` (`repository_facts`, `incidents`, RepositoryConfig); this file only turns them into the
+//! The Git rows of `fgos doctor`, the Node-and-Git floor row, the hooks row and the four Git fixes. Every fact
+//! comes from `fgos-git` (`repository_facts`, `incidents`, RepositoryConfig, `common_dir_identity`) or, for the
+//! store's recorded identity and the machine id, from `fgos-event-store`; this file only turns them into the
 //! sentences a row says. Rows judge readiness: open incidents are `fgos git status` and `fgos git recover`, which
 //! `git-incidents` points to.
 
 use super::{Rows, Run};
+use crate::wiring::events::resolve_message;
 use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
 use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
+use fgos_event_store::{identity::StoreIdentity, layout::Layout, resolve};
+use fgos_git::common_dir_identity::{self, IdentityError};
 use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
 use fgos_git::wal::{
@@ -21,9 +25,13 @@ use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
+/// The row and the fix of the Git common directory's identity.
+const IDENTITY: &str = "git-common-dir-identity";
+
 pub const ROW_IDS: &[&str] = &[
     "node-version-and-git",
     "main-checkout-hook-wired",
+    IDENTITY,
     "git-component-compatible",
     "git-repository-config",
     "git-operation-journal",
@@ -31,6 +39,7 @@ pub const ROW_IDS: &[&str] = &[
 ];
 pub const FIX_IDS: &[&str] = &[
     "git-driver-directories",
+    IDENTITY,
     "git-wal-dir",
     "git-publication-refspecs",
 ];
@@ -711,6 +720,229 @@ fn now_ms() -> u64 {
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
+/// What the identity row and its fix both judge. The names are read directly, never through the repository
+/// inspection, which fails on exactly the state this reports.
+enum Identity {
+    /// Nothing to repair: the row's passing sentence.
+    Sound(String),
+    /// The fix can repair it: `repair` takes these names.
+    Repairable {
+        problem: String,
+        common: PathBuf,
+        fgos_dir: PathBuf,
+        names: Vec<String>,
+    },
+    /// The fix can change nothing: `step` is what a person does.
+    Blocked { problem: String, step: String },
+    /// The Git door did not open the repository, so nothing was read; the report names the repair as it does
+    /// for every Git row.
+    Unopened(String),
+}
+
+const IDENTITY_FIX: &str = "fgos doctor --fix --only git-common-dir-identity";
+const FRESH_CLONE: &str = "make a fresh clone of this repository and work there";
+
+fn blocked(problem: impl Into<String>, step: impl Into<String>) -> Identity {
+    Identity::Blocked {
+        problem: problem.into(),
+        step: step.into(),
+    }
+}
+
+fn unjudged(problem: String) -> Identity {
+    blocked(problem, "correct what the row names, then run fgos doctor")
+}
+
+fn common_dir_identity_of(run: &Run) -> Identity {
+    // Only Linux keeps a record and compares these names: a macOS store records a volume UUID.
+    if !cfg!(target_os = "linux") {
+        return Identity::Sound("the repository identity is judged on Linux only".to_owned());
+    }
+    let repo = match resolve::resolve_repo(run.root, &run.state_root, run.root, false) {
+        Ok((_, repo)) => repo,
+        Err(resolve::ResolveError::NoRepository) => {
+            return Identity::Sound("info: not a Git repository".to_owned())
+        }
+        Err(error) => return Identity::Unopened(resolve_message(&error)),
+    };
+    let common = repo.common_dir();
+    let record_path = common.join("fgos/identity.json");
+    let (counts, malformed) = match common_dir_identity::load(common) {
+        Ok(record) => (record.is_some(), None),
+        // The reader's text ends with the fix command, which does not help where the fix cannot act.
+        Err(IdentityError::Malformed(text)) => {
+            let why = text.split("; run:").next().unwrap_or(&text).to_owned();
+            (false, Some(why))
+        }
+        Err(error) => {
+            let path = record_path.display();
+            return blocked(
+                format!("the identity record {path} cannot be used: {error}"),
+                format!("correct the owner, mode or link of {path} by hand"),
+            );
+        }
+    };
+    let layout = match Layout::from_common_dir(Some(common)) {
+        Ok(layout) => layout,
+        Err(error) => return unjudged(error.to_string()),
+    };
+    let store = match StoreIdentity::recorded(&layout) {
+        Ok(store) => store,
+        Err(error) => {
+            return unjudged(format!(
+                "the store identity {} cannot be read: {error}",
+                layout.store().display()
+            ));
+        }
+    };
+    let journal = common_dir_identity::journal_names(common).map_err(|error| error.to_string());
+    let present = match common_dir_identity::of_path(common) {
+        Ok(present) => present,
+        Err(error) => return unjudged(format!("{}: {error}", common.display())),
+    };
+    let mut names: Vec<String> = Vec::new();
+    let stored = store.iter().map(|store| &store.common_dir_dev_ino);
+    for name in stored.chain(journal.iter().flatten()) {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let problem = match malformed {
+        Some(why) => {
+            let recorded = if names.is_empty() {
+                "nothing".to_owned()
+            } else {
+                names.join(", ")
+            };
+            format!("the identity record is malformed, so every write is refused: {why}; recorded {recorded}, present {present}")
+        }
+        None => {
+            let mut refused: Vec<&str> = Vec::new();
+            for name in &names {
+                match common_dir_identity::accepts(common, name) {
+                    Ok(true) => {}
+                    Ok(false) => refused.push(name),
+                    Err(error) => return unjudged(error.to_string()),
+                }
+            }
+            if refused.is_empty() {
+                return Identity::Sound(accepted(counts, journal.as_ref().err()));
+            }
+            format!(
+                "repository identity mismatch at {}: recorded {}, present {present}",
+                common.display(),
+                refused.join(", ")
+            )
+        }
+    };
+    if let Err(error) = &journal {
+        return blocked(
+            format!("{problem}; the journal's names cannot be read: {error}"),
+            format!("correct what this names: {error}; then run {IDENTITY_FIX}"),
+        );
+    }
+    // Every name, not only a refused one: the repair refuses them all together.
+    let inode = common_dir_identity::inode_of(&present);
+    if names
+        .iter()
+        .any(|name| common_dir_identity::inode_of(name) != inode)
+    {
+        return blocked(
+            format!("{problem}; the inode differs, so this is a copy or another filesystem, not a renumbered disk"),
+            FRESH_CLONE,
+        );
+    }
+    let Some(store) = store else {
+        return blocked(
+            format!("{problem}; there is no store.json to prove this is the machine that wrote these names"),
+            FRESH_CLONE,
+        );
+    };
+    let trusted_main = repo.trusted_main_root();
+    let machine = match resolve::resolve(run.root, &run.state_root, trusted_main, false) {
+        Ok(resolved) => resolved.machine,
+        Err(error) => {
+            let error = resolve_message(&error);
+            return blocked(
+                format!("{problem}; the present machine id cannot be read: {error}"),
+                format!("correct what this names: {error}; then run {IDENTITY_FIX}"),
+            );
+        }
+    };
+    let recorded = &store.machine_id;
+    if machine != *recorded {
+        return blocked(
+            format!("{problem}; the store belongs to machine {recorded}, and this is {machine}"),
+            format!("if this is the same machine, restore its id (git config fgos.machineid {recorded}) and run {IDENTITY_FIX}; otherwise {FRESH_CLONE}"),
+        );
+    }
+    Identity::Repairable {
+        problem,
+        common: common.to_path_buf(),
+        fgos_dir: trusted_main.join(".fgos"),
+        names,
+    }
+}
+
+/// The passing sentence: it says when nothing protects the repository yet, and claims no more than was read.
+fn accepted(counts: bool, journal_error: Option<&String>) -> String {
+    match (journal_error, counts) {
+        (None, true) => "the store and journal names are accepted for this repository".to_owned(),
+        (None, false) => "the store and journal names are accepted, but no identity record counts yet: a disk renumbering now would refuse this repository; the next write records the identity (a journal that holds only compacted receipts gets no record)".to_owned(),
+        (Some(error), true) => format!(
+            "warning: the store's name is accepted, but the journal's names were not checked: {error}; correct what this names"
+        ),
+        (Some(error), false) => format!(
+            "warning: the store's name is accepted, but the journal's names were not checked: {error}; no identity record counts, and none is written until that is corrected"
+        ),
+    }
+}
+
+fn identity_row(run: &Run) -> RowResult {
+    match common_dir_identity_of(run) {
+        Identity::Sound(message) => result(true, message, None),
+        Identity::Repairable { problem, .. } => {
+            result(false, format!("{problem}; run {IDENTITY_FIX}"), None)
+        }
+        Identity::Blocked { problem, step } => {
+            let mut row = result(false, format!("{problem}; {step}"), None);
+            row.fix_command = Some(step);
+            row
+        }
+        Identity::Unopened(message) => result(false, message, None),
+    }
+}
+
+/// Repairs from the files as they are and fills none of the run's remembered facts, so a later fix of the same
+/// run cannot judge what they said before the repair.
+fn repair_identity(run: &Run) -> Result<(bool, String), String> {
+    Ok(match common_dir_identity_of(run) {
+        Identity::Sound(message) => (false, message),
+        Identity::Blocked { problem, step } => (
+            false,
+            format!("warning: left the repository identity as it is: {problem}; {step}"),
+        ),
+        Identity::Unopened(message) => refused(&message),
+        Identity::Repairable {
+            problem,
+            common,
+            fgos_dir,
+            names,
+        } => {
+            let record = common_dir_identity::repair(&common, &fgos_dir, &names)
+                .map_err(|error| error.to_string())?;
+            (
+                true,
+                format!(
+                    "repaired the identity record ({problem}); {} is now recorded with the earlier names {}",
+                    record.identity,
+                    record.aliases.join(", ")
+                ),
+            )
+        }
+    })
+}
+
 /// Judges `id` when it is a Git row.
 pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
     if !ROW_IDS.contains(&id) {
@@ -719,6 +951,7 @@ pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
     match id {
         "node-version-and-git" => return Some(node_and_git(run)),
         "main-checkout-hook-wired" => return Some(hook_wired(run)),
+        IDENTITY => return Some(identity_row(run)),
         _ => {}
     }
     let context = match run.git() {
@@ -924,10 +1157,11 @@ pub fn fix(run: &Run, id: &str) -> Option<FixResult> {
     if id == "git-driver-directories" {
         return Some(FixResult::done(id, prepared_changed, prepared_message));
     }
-    let repair = if id == "git-wal-dir" {
-        initialize_wal(run)
-    } else {
-        install_fetch_mapping(run)
+    let repair = match id {
+        IDENTITY => repair_identity(run),
+        "git-wal-dir" => initialize_wal(run),
+        "git-publication-refspecs" => install_fetch_mapping(run),
+        other => unreachable!("{other} is listed in FIX_IDS with no repair"),
     };
     let (changed, message) = repair.unwrap_or_else(|error| refused(&error));
     Some(FixResult::done(id, prepared_changed || changed, message))
@@ -1203,6 +1437,7 @@ mod tests {
     fn the_repository_rows_report_information_not_a_failure_outside_a_git_repository() {
         let f = Fixture::plain("norepo");
         for id in [
+            IDENTITY,
             "git-repository-config",
             "git-operation-journal",
             "git-incidents",
@@ -1847,6 +2082,273 @@ mod tests {
         let below = component_compatible(&floor(false));
         assert!(!below.passed);
         assert!(message(&below).contains("do not match this release"));
+    }
+
+    /// The name a disk of another device number recorded for `dir`: the inode is the present one.
+    #[cfg(target_os = "linux")]
+    fn other_device(dir: &Path) -> String {
+        use std::os::unix::fs::MetadataExt;
+        format!("999999999:{}", std::fs::metadata(dir).unwrap().ino())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn record_path(f: &Fixture) -> PathBuf {
+        f.repo.join(".git/fgos/identity.json")
+    }
+
+    #[cfg(target_os = "linux")]
+    fn layout(f: &Fixture) -> Layout {
+        Layout::from_common_dir(Some(&f.repo.join(".git"))).unwrap()
+    }
+
+    /// The store write every event append starts with.
+    #[cfg(target_os = "linux")]
+    fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_event_store::errors::Error> {
+        StoreIdentity::initialize_under_append_lock(&layout(f), machine, "2026-01-01T00:00:00.000Z")
+            .map(drop)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn write_private(path: &Path, bytes: &[u8]) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, bytes).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_store_name(f: &Fixture, name: &str) {
+        let mut store = StoreIdentity::recorded(&layout(f)).unwrap().unwrap();
+        store.common_dir_dev_ino = name.to_owned();
+        std::fs::write(layout(f).store(), serde_json::to_vec(&store).unwrap()).unwrap();
+    }
+
+    /// A store and a journal written under another device number, with no record left. Answers that name.
+    #[cfg(target_os = "linux")]
+    fn renumber(f: &Fixture, machine: &str) -> String {
+        let common = f.repo.join(".git");
+        let old = other_device(&common);
+        let record = common_dir_identity::Record {
+            v: 1,
+            identity: common_dir_identity::of_path(&common).unwrap(),
+            journal_identity: old.clone(),
+            aliases: vec![old.clone()],
+        };
+        write_private(&record_path(f), &serde_json::to_vec(&record).unwrap());
+        f.with_remote();
+        let mapped = fixed(f, "git-publication-refspecs");
+        assert_eq!(mapped.changed, Some(true), "{:?}", mapped.message);
+        write_store(f, machine).unwrap();
+        set_store_name(f, &old);
+        std::fs::remove_file(record_path(f)).unwrap();
+        assert_eq!(
+            common_dir_identity::journal_names(&common).unwrap(),
+            std::slice::from_ref(&old)
+        );
+        old
+    }
+
+    // Renumbering is simulated on Linux, the only platform that keeps the record.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_renumbered_repository_fails_the_identity_row_and_one_fix_repairs_it() {
+        let f = Fixture::new("renumbered");
+        let old = renumber(&f, "fixture-machine");
+        let present = common_dir_identity::of_path(&f.repo.join(".git")).unwrap();
+        assert!(write_store(&f, "fixture-machine").is_err());
+        assert!(!row_of(&f, "git-operation-journal").passed);
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(
+            text.contains(&old) && text.contains(&present) && text.contains(IDENTITY_FIX),
+            "{text}"
+        );
+        // The engine names `fgos doctor --fix` for a failing row that carries no command of its own.
+        assert_eq!(row.fix_command, None);
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        let said = outcome.message.unwrap();
+        assert!(said.contains(&old) && said.contains(&present), "{said}");
+        let row = row_of(&f, IDENTITY);
+        assert!(row.passed, "{}", message(&row));
+        assert!(row_of(&f, "git-operation-journal").passed);
+        write_store(&f, "fixture-machine").unwrap();
+        let record = std::fs::read(record_path(&f)).unwrap();
+        let again = fixed(&f, IDENTITY);
+        assert_eq!(again.changed, Some(false), "{:?}", again.message);
+        assert_eq!(std::fs::read(record_path(&f)).unwrap(), record);
+    }
+
+    /// The row fails with a manual step, and the fix writes no record and says the same reason.
+    #[cfg(target_os = "linux")]
+    fn left_alone(f: &Fixture, old: &str, reason: &str) {
+        let present = common_dir_identity::of_path(&f.repo.join(".git")).unwrap();
+        let row = row_of(f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(text.contains(reason), "{text}");
+        let step = row.fix_command.expect("a manual step");
+        assert!(!step.starts_with("fgos doctor --fix"), "{step}");
+        let outcome = fixed(f, IDENTITY);
+        assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+        let said = outcome.message.unwrap();
+        assert!(
+            said.starts_with("warning: ")
+                && said.contains(reason)
+                && said.contains(old)
+                && said.contains(&present),
+            "{said}"
+        );
+        assert!(!record_path(f).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_copied_repository_another_machine_and_a_missing_store_are_each_left_alone_with_their_reason(
+    ) {
+        let copy = Fixture::new("copied");
+        let old = renumber(&copy, "fixture-machine");
+        std::fs::rename(copy.repo.join(".git"), copy.temp.join("original")).unwrap();
+        let status = std::process::Command::new("cp")
+            .arg("-a")
+            .args([copy.temp.join("original"), copy.repo.join(".git")])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        left_alone(&copy, &old, "the inode differs");
+
+        let machine = Fixture::new("othermachine");
+        let old = renumber(&machine, "fixture-machine");
+        machine.git(&["config", "fgos.machineId", "other-machine"]);
+        left_alone(
+            &machine,
+            &old,
+            "the store belongs to machine fixture-machine, and this is other-machine",
+        );
+
+        let storeless = Fixture::new("storeless");
+        let old = renumber(&storeless, "fixture-machine");
+        std::fs::remove_file(layout(&storeless).store()).unwrap();
+        left_alone(&storeless, &old, "there is no store.json");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_identity_row_passes_without_a_record_and_says_the_repository_is_not_protected_yet() {
+        let f = Fixture::new("unrecorded-identity");
+        write_store(&f, "fixture-machine").unwrap();
+        assert_eq!(
+            message(&row_of(&f, IDENTITY)),
+            "the store and journal names are accepted for this repository"
+        );
+        std::fs::remove_file(record_path(&f)).unwrap();
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(row.passed, "{text}");
+        assert!(
+            text.contains("a disk renumbering now would refuse this repository")
+                && text.contains("the next write records the identity")
+                && text.contains("only compacted receipts gets no record"),
+            "{text}"
+        );
+        assert!(!record_path(&f).exists(), "a row writes nothing");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unreadable_journal_names_leave_the_identity_row_to_judge_the_store_name_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fixture::new("journal-unread");
+        write_store(&f, "fixture-machine").unwrap();
+        std::fs::remove_file(record_path(&f)).unwrap();
+        std::fs::create_dir_all(f.repo.join(".git/fgos/git/operations")).unwrap();
+        std::fs::set_permissions(
+            f.repo.join(".git/fgos"),
+            std::fs::Permissions::from_mode(0o770),
+        )
+        .unwrap();
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(row.passed, "{text}");
+        assert!(
+            text.contains("the journal's names were not checked")
+                && text.contains("chmod go-w")
+                && text.contains("none is written until that is corrected"),
+            "{text}"
+        );
+        let old = other_device(&f.repo.join(".git"));
+        set_store_name(&f, &old);
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(text.contains(&old), "{text}");
+        let step = row.fix_command.expect("a manual step");
+        assert!(
+            step.contains("chmod go-w") && step.contains(IDENTITY_FIX),
+            "{step}"
+        );
+        assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
+        assert!(!record_path(&f).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unsafe_identity_record_fails_the_row_naming_it_and_the_fix_does_not_replace_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fixture::new("unsafe-record");
+        write_store(&f, "fixture-machine").unwrap();
+        let path = record_path(&f);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(text.contains("identity.json cannot be used"), "{text}");
+        let step = row.fix_command.expect("a manual step");
+        assert!(
+            step.contains("owner, mode or link") && step.contains("identity.json"),
+            "{step}"
+        );
+        assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o666
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_malformed_identity_record_fails_the_row_and_the_fix_replaces_it_so_a_write_succeeds() {
+        let f = Fixture::new("malformed-record");
+        write_store(&f, "fixture-machine").unwrap();
+        write_private(&record_path(&f), b"not a record");
+        assert!(write_store(&f, "fixture-machine").is_err());
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(
+            text.contains("malformed") && text.contains(IDENTITY_FIX),
+            "{text}"
+        );
+        assert_eq!(row.fix_command, None);
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        write_store(&f, "fixture-machine").unwrap();
+        assert!(row_of(&f, IDENTITY).passed);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_identity_fix_takes_the_machine_id_of_the_git_config_over_the_minted_file() {
+        let f = Fixture::new("configured-machine");
+        let (_, minted) = fgos_identity::machine::mint(&f.state, "minted-host").unwrap();
+        assert_ne!(minted, "clone-machine");
+        f.git(&["config", "fgos.machineid", "clone-machine"]);
+        renumber(&f, "clone-machine");
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        assert!(row_of(&f, IDENTITY).passed);
     }
 
     #[test]
