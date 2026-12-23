@@ -31,7 +31,11 @@ Capability: code:implement
    mapping fix judges old facts.
 5. Tests beside the existing doctor tests: a renumbered repository fails the row, one `doctor --fix` repairs it and a second
    changes nothing; a copy, another machine id and a missing `store.json` are each left alone with their reason.
-6. Update the row and fix tables, counts and lists in the three documents; the git spec now says four registered fixes.
+6. When every name is accepted but no record counts (for example because `<common dir>/fgos` is group-writable, so `ensure`
+   writes none), the row passes and its message says that the next renumbering would refuse the repository, and why. When
+   `identity.json` is unsafe or cannot be read, the row fails and names the path and what to correct (owner, mode or link);
+   the fix does not replace such a file. Test both.
+7. Update the row and fix tables, counts and lists in the three documents; the git spec now says four registered fixes.
 
 ## Verify
 

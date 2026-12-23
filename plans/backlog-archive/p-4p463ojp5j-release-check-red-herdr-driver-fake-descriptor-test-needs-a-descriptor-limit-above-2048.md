@@ -1,7 +1,8 @@
 ---
 id: p-4p463ojp5j
 title: "Release check red: herdr_driver_fake descriptor test needs a descriptor limit above 2048"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: terminal-control
 workType: task

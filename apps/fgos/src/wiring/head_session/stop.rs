@@ -124,7 +124,10 @@ impl StopPorts for HostStop<'_> {
             ..Default::default()
         };
         // Identity-checked: a reused pid or an already gone process is left alone.
-        let _ = fgos_process::control::signal_record_group(&record, fgos_process::control::Signal::Term);
+        let _ = fgos_process::control::signal_record_group(
+            &record,
+            fgos_process::control::Signal::Term,
+        );
     }
 }
 
