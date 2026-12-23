@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "d409acedb7c5206cb8c76f31770bfeea66dda14e1a390cc0d69b4e42849c307e",
+  "payloadDigest": "a2a93c5709eaf5be377976421a99c7cf1da62167644584a3fb80ece3cf814de6",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -84,8 +84,8 @@
     "apps/fgos/src/wiring/head_session/mod.rs": "82879e8cb0c6cc86979e6b5db0afd7cbb21d048de6dd95ab37a53b59cdbe0168",
     "apps/fgos/src/wiring/head_session/rotate.rs": "032dfe481b61f4f6779c0f6ed596ac94ecbc7fca7b5e0fc095cf5c7296fc65c2",
     "apps/fgos/src/wiring/head_session/start.rs": "691218b2696137d3af5dddbf628d0964ae48b84e1c36fc9f0e28229bb4ecd704",
-    "apps/fgos/src/wiring/head_session/stop.rs": "9cb8a040cfc957a747b7554d668a6bfafb25a776419f81e03d8a3fdc5a9aeeed",
-    "apps/fgos/src/wiring/head_session/vectors.rs": "00552cc8f71c09c9b972ad27dd9dff0093082ec600e580155a88a63c84ad51fe",
+    "apps/fgos/src/wiring/head_session/stop.rs": "d5edb4ae2e8c562dc0a698c17da5e738b98f151b74f23582e0de10a576d1e861",
+    "apps/fgos/src/wiring/head_session/vectors.rs": "fa1695757505c2c875b79ac5bb858a200e7df7e0c496333c38dcd9fcd87e69da",
     "apps/fgos/src/wiring/human_gate.rs": "e4398dbc727c1b70ea5edc5eb38bb76b8bf9a3ad6844784f344226543d163aa4",
     "apps/fgos/src/wiring/identity_log.rs": "ef5f9e6e821ee33495058fb38ec450e4a169c406765343d5d60bc8ba94b0a8b4",
     "apps/fgos/src/wiring/init.rs": "d1e49bf1d2813b8f133edc551b2b13297cd0d1af11621ffae247971f450b3f82",
