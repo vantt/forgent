@@ -419,7 +419,6 @@ fn the_presence_heartbeat_verb_is_served_and_a_machine_that_cannot_publish_is_re
     );
 }
 
-/// One finished test run in a project's inbox, waiting to be collected.
 /// Publishes a heartbeat that is due again and reads `freeLeads` of the record on origin.
 fn published_free_leads(scene: &Scene) -> Value {
     let _ = fs::remove_dir_all(scene.root.join("state/identity/presence-published.d"));
@@ -479,6 +478,7 @@ fn the_presence_heartbeat_publishes_how_many_more_leads_this_machine_would_take(
     assert_eq!(published_free_leads(&scene), 0, "at maxLeads");
 }
 
+/// One finished test run in a project's inbox, waiting to be collected.
 fn drop_in_inbox(scene: &Scene) -> PathBuf {
     let inbox = scene.project().join(".fgos/runtime/capacity/inbox");
     fs::create_dir_all(&inbox).unwrap();
