@@ -49,6 +49,9 @@ footprint:
   - packages/host-runtime/rust/src/packs.rs
   - packages/host-runtime/rust/tests/packs.rs
   - apps/fgos/src/wiring/session_write_publish.rs
+  - packages/run-supervisor/rust/tests/head_request.rs
+  - core/skills/_shared/catchup-self-recovery.md
+  - core/skills/_shared/friction-capture.md
 source:
   - p-3attbwpqby
   - p-4hrd4znxmj
@@ -107,12 +110,12 @@ No new component, door or config key.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md, `domains/coding/pack.yaml`, `apps/fgos/src/pack_exec.rs`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs` | 1 | running |
+| 1 | [Every read runs for every head](phase-01-reads-run-for-every-head.md) | - | packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/**, packages/run-supervisor/rust/src/head_request.rs, docs/platform/session-host/spec.md, `domains/coding/pack.yaml`, `apps/fgos/src/pack_exec.rs`, `packages/host-runtime/contracts/domain-pack.v1.json`, `packages/host-runtime/rust/src/packs.rs`, `packages/host-runtime/rust/tests/packs.rs`, `packages/run-supervisor/rust/tests/head_request.rs` | 1 | running |
 | 2 | [Catch-up takes no slot when nothing is new](phase-02-catch-up-looks-first.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md | 1 | running |
 | 3 | [The keeper catches up, closes cases, and says what it left](phase-03-keeper-catch-up-and-cases.md) | 2 | packages/supervision/rust/src/keep.rs, packages/supervision/rust/tests/keeper.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md, `apps/fgos/src/wiring/session_write_publish.rs` | 2 | ready |
 | 4 | [The keeper rebuilds a stale addon](phase-04-keeper-rebuilds-addon.md) | 3 | apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/supervision/**, apps/fgos/tests/supervision_verbs.rs, scripts/git-addon.mjs, test/distribution/git-addon-if-stale.test.mjs, docs/platform/supervision/spec.md | 3 | ready |
 | 5 | [Hide the owner's git credentials, or record who uses them](phase-05-hide-git-credentials.md) | - | packages/execution/engine/src/confinement/policy/roots.rs, packages/execution/engine/tests/**, packages/execution/contracts/confinement-policy/**, packages/execution/contracts/confinement-cleanup/**, docs/platform/agent-confinement/spec.md | 1 | running |
-| 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md | 1 | running |
+| 6 | [The skills say the machine cleans up](phase-06-skills-say-the-machine-does-it.md) | - | core/instructions/ready-plan-runs-unattended.md, core/skills/_shared/owner-communication.md, core/skills/fgos-lead/SKILL.md, core/skills/fgos-supervisor/SKILL.md, `core/skills/_shared/catchup-self-recovery.md`, `core/skills/_shared/friction-capture.md` | 1 | running |
 | 7 | [Integrate and close](phase-07-integrate-and-close.md) | 1, 3, 4, 5, 6 | packages/git/contracts/mutation-census.v1.json, AGENTS.md, .fgos/instructions/effective/rules.json, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, packages/agent-start-context/goldens/**, docs/platform/architecture-map.md, changelog.d/261223-0703-heads-ask-less-and-the-machine-tidies.md | 4 | ready |
 
 ## Unattended run
