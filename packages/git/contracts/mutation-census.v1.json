@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "13e9b06014d718d34c6a9fd015f8746adc6ddc6a819d400d4948719bf2a1da55",
+  "payloadDigest": "c83518f8cf779a98cadac642a2e352014b564a3e486efff722153380d4f41724",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -59,7 +59,7 @@
     "apps/fgos/src/wiring/doctor/confinement.rs": "1137fcd2d688ab2008d3489a898eb63f21206799042c35160ae3d62cc6375a26",
     "apps/fgos/src/wiring/doctor/event_store.rs": "bb30aec3ae99c40c0dc2fc012e39c87a979031bee17426a09ab1b4ca285894cd",
     "apps/fgos/src/wiring/doctor/execution.rs": "e8c1a480cef9d718b341b62772d4f2c6fbf61fb19c407b7105588f0f652138e2",
-    "apps/fgos/src/wiring/doctor/git.rs": "650d309d80098f29d79fa05b5c82289dd64d74209a379dbc0664b5eb930063b6",
+    "apps/fgos/src/wiring/doctor/git.rs": "0d88eeddcbd48ee06cdf4372d99e7b6356b416d837471e8b40ace85c38e306e3",
     "apps/fgos/src/wiring/doctor/holder_lock.rs": "e6a457f6ce720bff9b180a16d3bf196e930ac01ee8959dfb56837b2d0260d2ee",
     "apps/fgos/src/wiring/doctor/identity.rs": "9b84d43e02822b95ea5ae423a58cb3d5c848193dbe6bca526391283961d016c2",
     "apps/fgos/src/wiring/doctor/mailbox.rs": "baf6f4f93da27066f2ab3521fd81e88dab022107ca9de6ad540ddbb48bc896d6",
@@ -145,7 +145,7 @@
     "apps/fgos/src/wiring/start_context/outside.rs": "d5a5a8a7b11ac68bd9c8b91db541845f3bb1cdd57938698a0683d5a7feca5779",
     "apps/fgos/src/wiring/start_context/table.rs": "2939b49101faa0eab3a362d6b19ef531ac20e21dacd0441ab07df5ee83a92686",
     "apps/fgos/src/wiring/strategic_themes.rs": "a4249d046e33bd87eb040a4ba845e81a94b1080f3a041c3decc260e443c21258",
-    "apps/fgos/src/wiring/supervision.rs": "03df1b5914f448819e419e1355c5030b174b0accc37baa62a1be79e7ab55a752",
+    "apps/fgos/src/wiring/supervision.rs": "b0ce3c1b08aa94c9831c63ae7f5ede1ad6ea879e3a92ccccbf652005389ebd91",
     "apps/fgos/src/wiring/supervision/addon.rs": "96b66118642c4d37e90807a70e35cddd859d663a9d51b11e9e7a36c0556c78f9",
     "apps/fgos/src/wiring/supervision/cleanup.rs": "ee9b7b95470b17130df75f94d4e941f4edb016f06ddb27c528ad2fbdfb0e6486",
     "apps/fgos/src/wiring/supervision/tidy.rs": "453340cf37abdd98802f0521edbcdd80e835baf8c941e8776bda83954bc528a4",
@@ -183,7 +183,7 @@
     "apps/fgos/tests/backlog_door_schema.rs": "12e4d4c46f080b4f6c1ece870d97835825592e781b00099ad508acdc1262a4ca",
     "apps/fgos/tests/choose_verb.rs": "75251662d48d4ca877535be88e46a4792425b772920a42aef8df8160a8581a97",
     "apps/fgos/tests/cli_tests.rs": "651590d345426b2522a35a38e85419c10285197af0ef24b87c6a234df73a8990",
-    "apps/fgos/tests/context_engine.rs": "4cd45719c7b1605d6fae8331e00a7d7dce151e76eda57ffe96102486713bbe7d",
+    "apps/fgos/tests/context_engine.rs": "5b9dcc80c28e54825396f8df1b83f6b6e9ac7ead336d9cc0ab51a7a17edb6aea",
     "apps/fgos/tests/decision_question_hook.rs": "0af721431b688f4f59555728c3b2b530db6e7aa5d37d39c1c83375e06e2b8e9e",
     "apps/fgos/tests/delete_guard_hook.rs": "b397278ffe6c3fef6c3dc7a4dbe7e0f8d08a120c139cfb08f122968f866a205f",
     "apps/fgos/tests/doc_locate.rs": "78b62ee845913156b43436b60e1122b900c1440cbf4a2f6d227223df035b311e",
@@ -820,7 +820,7 @@
     "packages/execution/engine/tests/settlement.rs": "76d5449fbc7f912e9dd87de43a6b8d2f6988e235f11977c1200aa481009ae41d",
     "packages/execution/engine/tests/transport.rs": "7fadaf706a72bd2d1a20ff11017154960b6c430cc46e3b958af137bac0cdc468",
     "packages/execution/engine/tests/transport_round.rs": "778535ab8a18203d5b06d378a5416a41d0510891663c066330d18cf4fe496b87",
-    "packages/execution/engine/tests/unit_run.rs": "579af9e711e604d371be66075c73f9305688eb1a3d622afb6d101758a81171e7",
+    "packages/execution/engine/tests/unit_run.rs": "09237cdc9672670ae5e8670e9eb472b9b4209789bc48804026b926ccd0509249",
     "packages/execution/node-addon/build.rs": "fcbd1ff3f627a7553fa1704dc6f558998daff8bc256015c37aace62cc49ce584",
     "packages/execution/node-addon/examples/e3_fixture.rs": "f3a98f5c8de968be2109b9958a5a7d0efeca7fa5000493278277d7bba035a75a",
     "packages/execution/node-addon/src/agent_protocol.rs": "2ce97fafe42160657665c87ef6b5a4cdf657ab5d6ac83a8ee289c9b8fe2996fe",
@@ -2508,14 +2508,14 @@
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 9512,
+      "line": 9517,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
     },
     {
       "path": "apps/fgos/src/wiring/supervision.rs",
-      "line": 9639,
+      "line": 9644,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
