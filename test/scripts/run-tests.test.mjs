@@ -298,14 +298,16 @@ test('a positional path that is not a test file is refused by name before any ch
   assert.match(valued.stderr, /no such test file/, 'a flag value and a missing test file keep their own behaviour');
 });
 
+// The suite's own staged door, so a run given it never restages (and rebuilds) the checkout's addon mid-suite.
+const STAGED_ENV = { PATH: process.env.PATH, FGOS_HOST_BIN: process.env.FGOS_HOST_BIN, FGOS_ACTIVE_MANIFEST_PATH: process.env.FGOS_ACTIVE_MANIFEST_PATH };
+
 test('chosen test files run alone in the staged environment, and a path that is not a file fails by name before anything spawns', () => {
   const root = tmpFixtureRoot();
   const f = write(root, 'x.test.mjs');
   let captured = null;
   const ran = runChosenTests(['x.test.mjs'], {
-    // The suite's own staged door, so this run never restages (and rebuilds) the checkout's addon mid-suite.
     cwd: root, forwardedArgs: ['--test-reporter=tap'],
-    env: { PATH: process.env.PATH, FGOS_HOST_BIN: process.env.FGOS_HOST_BIN, FGOS_ACTIVE_MANIFEST_PATH: process.env.FGOS_ACTIVE_MANIFEST_PATH },
+    env: STAGED_ENV,
     spawn: (execPath, argv, opts) => { captured = { argv, env: opts.env }; return { status: 0 }; },
   });
   assert.equal(ran.status, 0);
@@ -353,7 +355,7 @@ test('a chosen run builds the release artifacts only when it names a release-tre
   }
   assert.equal(run([real('dev-host.test.mjs')]), 0, 'importing only the payload file list stages nothing');
   const order = [];
-  runChosenTests([real('help-routes.test.mjs')], { cwd: root, artifacts: () => order.push('build'), spawn: () => { order.push('spawn'); return { status: 0 }; } });
+  runChosenTests([real('help-routes.test.mjs')], { cwd: root, env: STAGED_ENV, artifacts: () => order.push('build'), spawn: () => { order.push('spawn'); return { status: 0 }; } });
   assert.deepEqual(order, ['build', 'spawn'], 'the artifacts are built before the files run');
 });
 
@@ -361,7 +363,6 @@ test('a heavy chosen run waits on the full-suite lock and a light one does not',
   const root = tmpFixtureRoot();
   const heavy = Array.from({ length: HEAVY_NODE_FILES }, (_, i) => path.relative(root, write(root, `chosen/heavy-${i}.test.mjs`)));
   const light = path.relative(root, write(root, 'light.test.mjs'));
-  const env = { PATH: process.env.PATH, FGOS_HOST_BIN: process.env.FGOS_HOST_BIN, FGOS_ACTIVE_MANIFEST_PATH: process.env.FGOS_ACTIVE_MANIFEST_PATH };
   const order = [];
   let childEnv = null;
   const queue = () => { order.push('queue'); return () => order.push('release'); };
@@ -369,7 +370,7 @@ test('a heavy chosen run waits on the full-suite lock and a light one does not',
     order.length = 0;
     const result = runChosenTests(files, {
       cwd: root,
-      env,
+      env: STAGED_ENV,
       queue,
       // Staging is a cargo build, so a run that never queues must never stage either.
       stage: () => order.push('stage'),
