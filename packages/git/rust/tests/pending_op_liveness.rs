@@ -49,6 +49,20 @@ fn remote(f: &Fixture) -> RemoteGrant {
         pinned_url: bare.to_str().unwrap().into(),
     }
 }
+/// Set on the child to park it inside a fetch instead of a push.
+const PARKED_FETCH: &str = "FGOS_TEST_PARKED_FETCH";
+fn pushed() -> RefMapping {
+    RefMapping {
+        source: name("refs/heads/ahead"),
+        destination: name("refs/heads/trunk"),
+    }
+}
+fn fetched() -> RefMapping {
+    RefMapping {
+        source: name("refs/heads/trunk"),
+        destination: name("refs/remotes/origin/fetched"),
+    }
+}
 #[test]
 #[ignore = "invoked as a child by the liveness test"]
 fn parked_child() {
@@ -56,25 +70,26 @@ fn parked_child() {
     let grant = remote(&f);
     println!("FIXTURE {}", serde_json::json!({ "temp": f.temp }));
     std::io::stdout().flush().unwrap();
-    let mapping = [RefMapping {
-        source: name("refs/heads/ahead"),
-        destination: name("refs/heads/trunk"),
-    }];
+    let push = std::env::var_os(PARKED_FETCH).is_none();
     let _ = f.driver.transfer_refs(
         &f.repo,
         vec![],
         &grant,
-        &mapping,
+        &[if push { pushed() } else { fetched() }],
         "fixture",
-        "pushing",
-        true,
+        if push { "pushing" } else { "fetching" },
+        push,
         &Park,
     );
     std::mem::forget(f);
 }
 #[allow(clippy::zombie_processes)] // the caller kills and waits for the child
-fn spawn_parked() -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
-    let mut c = Command::new(std::env::current_exe().unwrap())
+fn spawn_parked(fetch: bool) -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    if fetch {
+        command.env(PARKED_FETCH, "1");
+    }
+    let mut c = command
         .args([
             "--exact",
             &child_name("parked_child"),
@@ -100,14 +115,24 @@ fn spawn_parked() -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
         }
     }
 }
-/// A catch-up of trunk from this process, beside the child's pending push.
-fn second(temp: &Path) -> std::result::Result<(), OperationError> {
+/// An operation of `writer` from this process beside the child's pending one: a catch-up of trunk beside its
+/// push, or the next fetch beside its fetch.
+fn second(temp: &Path, writer: &str, fetch: bool) -> std::result::Result<(), OperationError> {
     let main = temp.join("repo");
     let driver = GitDriver::new(&temp.join("state")).unwrap();
     let repo = match driver.resolve_repo(&main, &main).unwrap() {
         ResolveRepo::Repository(r) => r,
         _ => panic!(),
     };
+    if fetch {
+        let grant = RemoteGrant {
+            name: "origin".into(),
+            pinned_url: temp.join("remote.git").to_str().unwrap().into(),
+        };
+        return driver
+            .fetch_refs(&repo, vec![], &grant, &[fetched()], writer, "second")
+            .map(|_| ());
+    }
     let old = Oid::parse(&git(&main, &["rev-parse", "trunk"]), repo.object_format()).unwrap();
     driver
         .catch_up_main_checkout_settling(
@@ -116,7 +141,7 @@ fn second(temp: &Path) -> std::result::Result<(), OperationError> {
             &name("refs/heads/trunk"),
             &old,
             &name("refs/remotes/origin/trunk"),
-            "other",
+            writer,
             "second",
             &wal::OsFileSystem,
             &|_| false,
@@ -125,31 +150,38 @@ fn second(temp: &Path) -> std::result::Result<(), OperationError> {
 }
 #[test]
 fn a_live_writers_pending_operation_answers_busy_and_a_killed_ones_chain_is_settled_on_meet() {
-    let (mut child, _out, temp) = spawn_parked();
-    let live = second(&temp).expect_err("a catch-up must not be admitted beside a live writer");
-    assert_eq!(
-        (live.code, live.cause.as_str(), live.retryable),
-        (ResultCode::Busy, "resource-busy", true),
-        "{live:?}"
-    );
-    assert_eq!(live.operation_id.as_deref(), Some("pushing"));
-    child.kill().unwrap();
-    child.wait().unwrap();
-    // The killed writer's chain is settled by the catch-up that meets it, and the catch-up goes through.
-    second(&temp)
-        .expect("a catch-up beside a killed writer's pending push settles it and proceeds");
-    let driver = GitDriver::new(&temp.join("state")).unwrap();
-    let main = temp.join("repo");
-    let repo = match driver.resolve_repo(&main, &main).unwrap() {
-        ResolveRepo::Repository(r) => r,
-        _ => panic!(),
-    };
-    let chain = wal::Wal::open(&repo).unwrap().inspect("pushing").unwrap();
-    assert!(
-        chain.outcome().is_some(),
-        "the killed writer's chain has an outcome"
-    );
-    fs::remove_dir_all(&temp).unwrap();
+    // "fixture" is the killed child's own writer: a session's next command keeps its writer id.
+    for (writer, fetch) in [("fixture", false), ("fixture", true), ("other", false)] {
+        let pending = if fetch { "fetching" } else { "pushing" };
+        let (mut child, _out, temp) = spawn_parked(fetch);
+        let live =
+            second(&temp, writer, fetch).expect_err("nothing is admitted beside a live writer");
+        assert_eq!(
+            (live.code, live.cause.as_str(), live.retryable),
+            (ResultCode::Busy, "resource-busy", true),
+            "{writer} {pending}: {live:?}"
+        );
+        assert_eq!(live.operation_id.as_deref(), Some(pending));
+        let driver = GitDriver::new(&temp.join("state")).unwrap();
+        let main = temp.join("repo");
+        let repo = match driver.resolve_repo(&main, &main).unwrap() {
+            ResolveRepo::Repository(r) => r,
+            _ => panic!(),
+        };
+        let settled = || {
+            let wal = wal::Wal::open(&repo).unwrap();
+            wal.inspect(pending).unwrap().outcome().is_some()
+        };
+        assert!(!settled(), "the live writer's chain is not settled");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        // The killed writer's chain is settled by the operation that meets it, which goes through.
+        second(&temp, writer, fetch).unwrap_or_else(|e| {
+            panic!("{writer} beside a killed writer's pending {pending}: {e:?}")
+        });
+        assert!(settled(), "the killed writer's chain has an outcome");
+        fs::remove_dir_all(&temp).unwrap();
+    }
 }
 /// A compaction caller with no candidate ref and an always-valid borrow.
 struct NoCandidate;

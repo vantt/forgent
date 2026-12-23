@@ -80,7 +80,7 @@ pub(crate) fn classify_ref_attempt(
     }
     Ok(false)
 }
-/// What a ref-admission door needs to settle another writer's dead chain before it refuses: the driver and repository
+/// What a ref-admission door needs to settle a dead writer's chain before it refuses: the driver and repository
 /// that run the recovery, the locks the door already holds (lent to the recovery), and the caller's own writer.
 pub(crate) struct Settle<'a, 'b> {
     pub driver: &'a GitDriver,
@@ -147,11 +147,15 @@ impl Settled {
             .map_err(|e| self.attach(e))
     }
 }
-/// The one step that settles another writer's unfinished chain on `resources` before admission answers
-/// `resource-recovery-required`: the chain's writer is another writer than the caller's, proven dead by the process
-/// facts the chain recorded (this door holds no Identity proof), the chain has no outcome, and its git-operation
-/// lock is not held. A Land chain (settled by a land's own catch-up), a publication CAS and a worktree chain are not
-/// settled here. Runs before the door takes worktree-admin, because the recovery takes it itself.
+/// The one step that settles a dead writer's unfinished chain on `resources` before admission answers
+/// `resource-recovery-required`: the chain's writer is proven dead by the process facts the chain recorded (this door
+/// holds no Identity proof), the chain has no outcome, and its git-operation lock is not held. That writer may be the
+/// caller's own (an earlier run of the same session) only for a fetch, a push or a main-checkout catch-up: recovering
+/// a transfer only observes refs; recovering a catch-up never repeats the CAS and may finish the main checkout tree.
+/// The same authority binding covers a cut-off undo of an unpublished land commit (`undo_unpublished_commit_with` in
+/// `land.rs`), which is therefore settled too, with the answer `fgos git recover` gives. A Land chain (settled by a
+/// land's own catch-up), a publication CAS and a worktree chain are not settled here. Runs before the door takes
+/// worktree-admin, because the recovery takes it itself.
 pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
     settle: &Settle<'_, '_>,
     wal: &Wal<F>,
@@ -160,11 +164,10 @@ pub(crate) fn settle_dead_writer_chains<F: wal::FileSystem>(
 ) -> Settled {
     settle_chains(
         settle,
-        dead_writer_chains(settle.repo, wal, settle.writer, id, resources),
+        due_chains(settle.repo, wal, settle.writer, id, resources, true),
     )
 }
-/// The chains (id, writer) whose settle is due on `resources`; one read of `wal.active`. Every settle door uses this
-/// filter: another writer than `writer`, an unfinished chain of a settleable kind, no live git-operation lock.
+/// The due chains of writers other than `writer`, for a door that settles its own writer's transfers by its own call.
 pub(crate) fn dead_writer_chains<F: wal::FileSystem>(
     repo: &RepoHandle,
     wal: &Wal<F>,
@@ -172,10 +175,25 @@ pub(crate) fn dead_writer_chains<F: wal::FileSystem>(
     id: &str,
     resources: &[String],
 ) -> Vec<(String, String)> {
+    due_chains(repo, wal, writer, id, resources, false)
+}
+/// The chains (id, writer) whose settle is due on `resources`; one read of `wal.active`. Every settle door uses this
+/// filter: an unfinished chain of a settleable kind, no live git-operation lock, a writer proven dead. A chain of
+/// `writer` itself is due only with `own`, and only when it is a transfer or a main-checkout catch-up.
+fn due_chains<F: wal::FileSystem>(
+    repo: &RepoHandle,
+    wal: &Wal<F>,
+    writer: &str,
+    id: &str,
+    resources: &[String],
+    own: bool,
+) -> Vec<(String, String)> {
     let mut due = Vec::new();
     let Ok(active) = wal.active(crate::wal::WAL_SCAN_BOUND) else {
         return due;
     };
+    // An unreadable binding matches no chain, so the own catch-up stays refused.
+    let catch_up = crate::land::catch_up_binding(wal.repository_identity(), repo).ok();
     for chain in active {
         let intent = chain.intent();
         let chain_id = &chain.last().operation_id;
@@ -192,7 +210,17 @@ pub(crate) fn dead_writer_chains<F: wal::FileSystem>(
                     | OperationKind::Restore(_)
             )
             || intent.writer_identity.is_empty()
-            || intent.writer_identity == writer
+            || (intent.writer_identity == writer
+                && !(own
+                    && match intent.kind {
+                        OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => {
+                            true
+                        }
+                        OperationKind::RefUpdate { .. } => {
+                            catch_up.as_deref() == Some(intent.authority_binding.as_str())
+                        }
+                        _ => false,
+                    }))
             || wal.operation_live(chain_id)
             || !crate::incidents::writer_proven_dead(
                 repo.common_dir(),
