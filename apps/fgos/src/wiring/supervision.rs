@@ -4847,13 +4847,6 @@ pub(crate) fn seam_items(
     ready.chain(prepared).collect()
 }
 
-/// The coding route table and the catalog it routes into: the project's definitions over the running payload's.
-pub(crate) fn coding_routes(
-    root: &Path,
-) -> Result<(Value, Vec<fgos_workflow::definition::CatalogEntry>), String> {
-    domain_routes(root, "coding")
-}
-
 /// The route table of `domain` and the catalog it routes into: the project's definitions over the running payload's.
 pub(crate) fn domain_routes(
     root: &Path,
@@ -4882,7 +4875,7 @@ pub(crate) fn project_workflow_records(root: &Path) -> Result<Value, String> {
         .read()?;
         let work = work_facts(root, &plans)?;
         let pull = preparation_pull(root, &plans, &work);
-        let (routes, catalog) = coding_routes(root)?;
+        let (routes, catalog) = domain_routes(root, "coding")?;
         Ok::<_, String>((seam_items(&plans, &work, &pull), routes, catalog))
     })();
     match inputs {
@@ -4926,7 +4919,7 @@ fn keeper_workflow_cases(
     seamed: &RefCell<BTreeSet<String>>,
     item_cases: &[super::item_discovery::ItemCase],
 ) -> Result<sources::WorkflowCases, sources::SourceError> {
-    let (routes, catalog) = coding_routes(root).map_err(sources::SourceError)?;
+    let (routes, catalog) = domain_routes(root, "coding").map_err(sources::SourceError)?;
     let work = work_facts(root, plans).map_err(sources::SourceError)?;
     let pull = preparation_pull(root, plans, &work);
     if report {

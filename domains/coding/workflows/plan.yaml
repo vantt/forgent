@@ -44,10 +44,10 @@ milestones:
   - { id: decisions-locked, subject: the settled discussion, evidence: the discussion settled, acceptedBy: reviewer or owner }
   - { id: plan-validated, subject: plan.md, evidence: validate-plan verdict plus the human gate door's validateApprove grant, acceptedBy: reviewer and owner }
 activities:
-  - { id: shape-plan, operation: planning/shape-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: solo } }
-  - { id: validate-plan, operation: planning/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: reviewed } }
-  - { id: scout-blast-radius, operation: planning/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none }
-  - { id: resolve-question, operation: planning/resolve-question, entry: [decisions-locked], produces: [], effects: none }
+  - { id: shape-plan, operation: planning/shape-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, proof: none, unit: { pattern: solo } }
+  - { id: validate-plan, operation: planning/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, proof: gate-verdict, unit: { pattern: reviewed } }
+  - { id: scout-blast-radius, operation: planning/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none, proof: none }
+  - { id: resolve-question, operation: planning/resolve-question, entry: [decisions-locked], produces: [], effects: none, proof: none }
 decisions:
   - at: decisions-locked
     should: [shape-plan, validate-plan]

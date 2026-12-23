@@ -1,7 +1,8 @@
 ---
 id: p-6iycmpub6m
 title: Nothing opens the coding/discover run of a committed item, so its preparation stops at a silent hold
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 discoveredFrom: p-5qreqhts4k

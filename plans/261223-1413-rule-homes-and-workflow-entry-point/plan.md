@@ -97,6 +97,7 @@ source:
   - plans/discussions/ds-36yq5wi7h7-rule-homes/DISCUSSION.md
   - p-ujgl4hfxm4
   - p-gjqhiupqk3
+  - p-qlbwhu5zwd
 base: c48ebb3c7965e6914b3a9e91fba022aa3a3f4d8f
 created: 2026-12-23
 ---

@@ -1,0 +1,1 @@
+- Changed: a Workflow activity that names an operation declares `proof` (`review-verdict`, `gate-verdict` or `none`), and the evidence check reads it instead of the operation's name; a definition without it, or with `effects: writes` under a read-only role, is refused at load.

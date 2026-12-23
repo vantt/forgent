@@ -57,7 +57,7 @@ The guide keys of the next sections sit at the top level, or together under `gui
 | `variants` | `{ <workType>: { purpose } }` |
 | `roles` | role id, or `{ id, consults }` |
 | `milestones` | `{ id, subject, evidence, acceptedBy, settledBy? }`; `settledBy` names a playbook step |
-| `activities` | `{ id, entry: [milestone], produces: [milestone], effects: none \| writes, operation?: "<step>/<operation>" \| none, unit? }` |
+| `activities` | `{ id, entry: [milestone], produces: [milestone], effects: none \| writes, operation?: "<step>/<operation>" \| none, proof?: review-verdict \| gate-verdict \| none, unit? }`. An activity that names an operation needs `proof`, the evidence shape its claim owes; the operation must be one its step holds, and one whose role is `reviewer`, `researcher` or `advisor` cannot have `effects: writes`. `operation: none` needs no `proof` |
 | `decisions` | `{ at: milestone, should, mayInstead?, reason, listedRoutesOnly?, gate?: consent \| input, variants? }`; `reason` is required with `should`; `listedRoutesOnly` defaults to true in a playbook |
 | `decisions[].variants` | `{ <workType>: { should, mayInstead, reason } }`, replacing those three fields for that work type. Checked at load; `fgos workflow status` does not apply them, so the reader does |
 | `must` | `{ id, guard, subject?, reason }` |

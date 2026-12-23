@@ -9,7 +9,7 @@ use fgos_execution::js::{locale_compare, truthy};
 use serde_json::{json, Map, Value};
 
 use crate::definition::catalog::{route_for, NO_ROUTE};
-use crate::definition::validate::root_stages;
+use crate::definition::validate::root_stage_position;
 use crate::definition::CatalogEntry;
 use crate::ledger::state::key_of;
 use crate::ledger::{event_type, fgos_dir, payload};
@@ -221,8 +221,7 @@ pub const NEXT_WORKFLOW: &str = "next-workflow";
 /// Whether `workflow` enters a root stage past `ceiling`. A ceiling or a stage the vocabulary does not hold never
 /// stops an item: an unknown word is not a ceiling.
 fn past_ceiling(workflow: &Value, ceiling: Option<&str>) -> bool {
-    let stages = root_stages();
-    let at = |stage: Option<&str>| stage.and_then(|s| stages.iter().position(|known| known == s));
+    let at = |stage: Option<&str>| stage.and_then(root_stage_position);
     match (at(workflow["input"]["stage"].as_str()), at(ceiling)) {
         (Some(stage), Some(ceiling)) => stage > ceiling,
         _ => false,

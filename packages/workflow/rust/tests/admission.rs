@@ -10,6 +10,7 @@ use fgos_workflow::admission::consent::{ConsentPort, ConsentRefusal};
 use fgos_workflow::admission::port::{reservation_id_of, AdmissionHost, CasePort};
 use fgos_workflow::admission::rules::{admit_proposal, recheck_reservation};
 use fgos_workflow::bindings::read_binding;
+use fgos_workflow::definition::{validate_workflow, Source};
 use fgos_workflow::ledger::read_events;
 use fgos_workflow::lock::acquire_advance;
 use serde_json::{json, Map, Value};
@@ -412,8 +413,8 @@ fn an_activity_s_unit_pattern_is_read_from_the_case_s_pinned_guide() {
 
 // ---- the evidence shape of review and validate verdicts (RUL-WF-43) ----
 
-/// A case whose `validate` activity runs `validate-plan` and produces `plan-validated`, whose `review` activity runs
-/// `review-item` and produces nothing, and whose `follow` activity needs `plan-validated`.
+/// A case whose `validate` activity owes a gate verdict and produces `plan-validated`, whose `review` activity owes a
+/// review verdict and produces nothing, and whose `follow` activity needs `plan-validated`.
 fn write_review_case(root: &Path, id: &str) {
     write_case_with(
         root,
@@ -423,8 +424,8 @@ fn write_review_case(root: &Path, id: &str) {
             "kind": "guide",
             "milestones": [{ "id": "request-received" }, { "id": "plan-validated" }],
             "activities": [
-                { "id": "validate", "operation": "executing/validate-plan", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none", "unit": { "pattern": "reviewed" } },
-                { "id": "review", "operation": "executing/review-item", "entry": ["request-received"], "produces": [], "effects": "none" },
+                { "id": "validate", "proof": "gate-verdict", "entry": ["request-received"], "produces": ["plan-validated"], "effects": "none", "unit": { "pattern": "reviewed" } },
+                { "id": "review", "proof": "review-verdict", "entry": ["request-received"], "produces": [], "effects": "none" },
                 { "id": "follow", "entry": ["plan-validated"], "produces": [], "effects": "none" }
             ],
             "decisions": [], "must": [], "closure": []
@@ -612,6 +613,78 @@ fn a_review_or_validate_verdict_without_its_evidence_shape_is_no_receipt() {
         settled["achieved"][0]["milestone"], "plan-validated",
         "{settled}"
     );
+}
+
+/// The proof comes from the activity, not from a known operation name: an operation no code names is held to the shape
+/// its `proof` declares, and under a writing role with no write effect it is given no writes.
+#[test]
+fn an_operation_no_code_names_owes_its_declared_proof_and_takes_no_write_without_the_effect() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    let built = validate_workflow(
+        &json!({
+            "id": "t/yard",
+            "steps": [{ "id": "yard", "operations": [{ "id": "count-pallets", "taskSpec": "count-pallets", "role": "implementer" }] }],
+            "milestones": [{ "id": "request-received" }],
+            "activities": [{ "id": "count", "operation": "yard/count-pallets", "proof": "review-verdict", "entry": ["request-received"], "produces": [], "effects": "none" }],
+        }),
+        Source::Registered,
+    )
+    .unwrap();
+    write_case_with(root, "wf-y", "guide", built["guide"].clone());
+    let port = CasePort::new(root, Machine::default());
+
+    let writing = port
+        .admit(&proposal(
+            "wf-y",
+            "count",
+            "u0",
+            &["a.txt"],
+            worktree.path(),
+        ))
+        .unwrap();
+    assert_eq!(refused_code(writing), "activity-has-no-write-effect");
+
+    let count = admit_reservation(&port, "wf-y", "count", "u1", worktree.path());
+    port.settle(
+        &count,
+        &verdict_settle("wf-y", "ur-y", json!({ "agentClaim": { "summary": "ok" } })),
+    )
+    .unwrap();
+    let settled = last_settle(root, "wf-y");
+    assert_eq!(settled["receipts"][0]["passed"], json!(false), "{settled}");
+    assert!(settled["receipts"][0]["evidenceGaps"]
+        .to_string()
+        .contains("finding table"));
+}
+
+/// A case opened before activities declared `proof` keeps the check its operation name owed.
+#[test]
+fn a_stored_guide_without_proof_is_still_checked_by_its_old_operation_name() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case_with(
+        root,
+        "wf-o",
+        "guide",
+        json!({
+            "kind": "guide",
+            "milestones": [{ "id": "request-received" }],
+            "activities": [{ "id": "review", "operation": "executing/review-item", "entry": ["request-received"], "produces": [], "effects": "none" }],
+            "decisions": [], "must": [], "closure": []
+        }),
+    );
+    let port = CasePort::new(root, Machine::default());
+    let review = admit_reservation(&port, "wf-o", "review", "u1", worktree.path());
+    port.settle(
+        &review,
+        &verdict_settle("wf-o", "ur-o", json!({ "agentClaim": { "summary": "ok" } })),
+    )
+    .unwrap();
+    let settled = last_settle(root, "wf-o");
+    assert_eq!(settled["receipts"][0]["passed"], json!(false), "{settled}");
 }
 
 // ---- a validation is pinned to the plan it judged (RUL-WF-44) ----

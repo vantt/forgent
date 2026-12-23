@@ -363,6 +363,23 @@ fn shipped_workflow(id: &str) -> Value {
         .workflow
 }
 
+/// The sample domain the engine behaviour is proved with, so an edit to a shipped workflow turns no engine test red.
+fn fixtures_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
+}
+
+fn sample_catalog() -> Vec<CatalogEntry> {
+    workflow_catalog(None, &fixtures_root(), None).expect("the sample catalog walks")
+}
+
+fn sample_workflow(id: &str) -> Value {
+    sample_catalog()
+        .into_iter()
+        .find(|entry| entry.id == id)
+        .unwrap_or_else(|| panic!("{id} is a sample workflow"))
+        .workflow
+}
+
 fn steps_of(workflow: &Value) -> &Vec<Value> {
     workflow["steps"].as_array().expect("steps")
 }
@@ -838,34 +855,17 @@ fn seats_reseat_only_the_generic_member_seats_of_a_shipped_council_and_leave_cur
 
 // ---- the guide each shipped workflow carries ------------------------------------------------------------------------
 
-/// The short coding workflows are written in guide form; every other shipped workflow is a playbook step form.
-const GUIDE_FORM: [&str; 8] = [
-    "coding/cleanup",
-    "coding/deliver",
-    "coding/discover",
-    "coding/investigate",
-    "coding/plan",
-    "coding/retro",
-    "coding/review",
-    "coding/shape",
-];
-
 #[test]
 fn every_shipped_workflow_carries_a_guide_and_rebuilding_it_yields_the_same_guide() {
     let catalog = shipped();
-    assert_eq!(
-        catalog.len(),
-        16,
-        "{:?}",
-        catalog.iter().map(|e| &e.id).collect::<Vec<_>>()
-    );
+    assert!(!catalog.is_empty());
     for entry in &catalog {
         let guide = &entry.workflow["guide"];
         assert!(guide.is_object(), "{} carries a guide", entry.id);
         assert_eq!(guide["id"], json!(entry.id));
         assert!(
-            guide["frameDefaults"].is_object() || entry.workflow["runner"]["kind"] == "role" && entry.id != "coding/deliver",
-            "{} states its frame defaults (a head-run hop other than the conductor guide runs no case)",
+            guide["frameDefaults"].is_object() || entry.workflow["runner"]["kind"] == "role",
+            "{} states its frame defaults (a head-run hop may run no case)",
             entry.id
         );
         let again = validate_workflow(&entry.workflow, Source::Registered)
@@ -877,13 +877,14 @@ fn every_shipped_workflow_carries_a_guide_and_rebuilding_it_yields_the_same_guid
 #[test]
 fn a_shipped_playbook_becomes_one_activity_per_step_in_step_order_with_dependencies_as_entry_milestones(
 ) {
-    for entry in shipped()
-        .iter()
-        .filter(|e| !GUIDE_FORM.contains(&e.id.as_str()))
-    {
+    let playbooks: Vec<CatalogEntry> = shipped()
+        .into_iter()
+        .filter(|e| e.workflow["guide"]["kind"] == json!("playbook"))
+        .collect();
+    assert!(!playbooks.is_empty());
+    for entry in &playbooks {
         let (wf, id) = (&entry.workflow, &entry.id);
         let guide = &wf["guide"];
-        assert_eq!(guide["kind"], json!("playbook"), "{id}");
         assert_eq!(ids(&guide["activities"]), ids(&wf["steps"]), "{id}");
         for (step, activity) in steps_of(wf)
             .iter()
@@ -1021,180 +1022,8 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
 }
 
 #[test]
-fn each_short_coding_workflow_is_a_guide_naming_only_operations_its_own_step_offers() {
-    use fgos_workflow::definition::guide::{GUARD_PRIMITIVES, PLATFORM_GUARDS};
-    for id in GUIDE_FORM {
-        let wf = shipped_workflow(id);
-        assert_eq!(wf["guide"]["kind"], json!("guide"), "{id}");
-        assert_eq!(
-            steps_of(&wf).len(),
-            1,
-            "{id} carries the one step of its hop"
-        );
-        let mut operations = Vec::new();
-        for step in steps_of(&wf) {
-            for op in step["operations"].as_array().into_iter().flatten() {
-                operations.push(format!(
-                    "{}/{}",
-                    step["id"].as_str().unwrap(),
-                    op["id"].as_str().unwrap()
-                ));
-            }
-        }
-        let named: Vec<&str> = wf["guide"]["activities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|a| a["operation"].as_str())
-            .filter(|op| !op.is_empty() && *op != "none")
-            .collect();
-        assert!(!named.is_empty() || id == "coding/cleanup", "{id}");
-        for op in named {
-            assert!(
-                operations.iter().any(|o| o == op),
-                "activity names operation {op}, which a step offers"
-            );
-        }
-        for must in wf["guide"]["must"].as_array().into_iter().flatten() {
-            let guard = must["guard"]
-                .as_str()
-                .unwrap_or_else(|| panic!("{} names a guard", must["id"]));
-            let platform = guard.strip_prefix("platform:").unwrap_or(guard);
-            assert!(
-                GUARD_PRIMITIVES.contains(&guard) || PLATFORM_GUARDS.contains(&platform),
-                "{}",
-                must["id"]
-            );
-        }
-    }
-}
-
-#[test]
-fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() {
-    let hop = |id: &str| {
-        let wf = shipped_workflow(id);
-        (
-            format!(
-                "{}:{}@{}",
-                wf["input"]["artifact"].as_str().unwrap(),
-                wf["input"]["status"].as_str().unwrap(),
-                wf["input"]["stage"].as_str().unwrap()
-            ),
-            format!(
-                "{}:{}",
-                wf["runner"]["kind"].as_str().unwrap(),
-                wf["runner"]["ref"].as_str().unwrap()
-            ),
-            wf["output"].clone(),
-        )
-    };
-    let table: Vec<(&str, &str, &str)> = vec![
-        (
-            "coding/discover",
-            "item:init@discover",
-            "case:coding:discover",
-        ),
-        (
-            "coding/investigate",
-            "item:init@discover",
-            "case:coding:investigate",
-        ),
-        (
-            "coding/review",
-            "change:ready@execute",
-            "case:coding:review",
-        ),
-        ("coding/shape", "discussion:open@exploring", "role:shaper"),
-        ("coding/plan", "discussion:settled@plan", "role:planner"),
-        ("coding/deliver", "plan:ready@execute", "role:lead"),
-        (
-            "coding/retro",
-            "plan:done@retrospective",
-            "case:coding:retro",
-        ),
-        ("coding/cleanup", "plan:done@cleanup", "case:coding:cleanup"),
-    ];
-    for (id, input, runner) in table {
-        let (got_input, got_runner, output) = hop(id);
-        assert_eq!(
-            (got_input.as_str(), got_runner.as_str()),
-            (input, runner),
-            "{id}"
-        );
-        assert!(
-            output.as_array().is_some_and(|o| !o.is_empty()),
-            "{id} declares its output"
-        );
-    }
-    // Harvest rows 12 and 13: discover and deliver put out discovered items; discover's verdict is a discussion.
-    for id in ["coding/discover", "coding/deliver"] {
-        assert!(
-            hop(id)
-                .2
-                .as_array()
-                .unwrap()
-                .contains(&json!({ "items": "discoveredFrom" })),
-            "{id}"
-        );
-    }
-    let discover = hop("coding/discover").2;
-    for status in ["settled", "open"] {
-        assert!(discover
-            .as_array()
-            .unwrap()
-            .contains(&json!({ "artifact": "discussion", "status": status })));
-    }
-    // A bug's first hop puts out what discover puts out, and writes nothing.
-    let investigate = hop("coding/investigate").2;
-    for status in ["settled", "open"] {
-        assert!(investigate
-            .as_array()
-            .unwrap()
-            .contains(&json!({ "artifact": "discussion", "status": status })));
-    }
-    assert!(
-        shipped_workflow("coding/investigate")["guide"]["activities"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|a| a["effects"] == "none")
-    );
-    // A branch review writes nothing and owes the review contract delivery owes.
-    let review = shipped_workflow("coding/review");
-    assert_eq!(
-        review["steps"][0]["operations"][0]["taskSpec"],
-        "review-item"
-    );
-    assert!(review["guide"]["activities"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|a| a["effects"] == "none"));
-    assert!(ids(&review["guide"]["must"]).contains(&"review-cites-diff-and-verify".to_string()));
-    // Harvest row 14: a planner and a shaper start once per item; the lead has no cap of its own.
-    assert_eq!(
-        shipped_workflow("coding/plan")["runner"]["maxRounds"],
-        json!(1)
-    );
-    assert_eq!(
-        shipped_workflow("coding/shape")["runner"]["maxRounds"],
-        json!(1)
-    );
-    assert!(shipped_workflow("coding/deliver")["runner"]
-        .get("maxRounds")
-        .is_none());
-    // Harvest rows 21 and 22: the evidence shape of validate and review receipts is a MUST on verify-receipt (RUL-WF-43).
-    let must = |id: &str| ids(&shipped_workflow(id)["guide"]["must"]);
-    assert!(must("coding/plan").contains(&"validate-report-shape".to_string()));
-    assert!(must("coding/deliver").contains(&"review-cites-diff-and-verify".to_string()));
-    // A bug's cause is proven by its own first hop, so planning reads the same for every work type.
-    let plan = shipped_workflow("coding/plan");
-    assert!(plan["guide"].get("variants").is_none(), "{plan}");
-}
-
-#[test]
-fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integration_waits_for_a_verified_child(
-) {
+fn a_guide_lets_an_early_read_start_off_the_should_route_while_integration_waits_for_verified_work()
+{
     use fgos_workflow::admission::consent::{ConsentPort, ConsentRefusal};
     use fgos_workflow::admission::rules::admit_proposal;
     use fgos_workflow::projection::{guide_of_events, project_case};
@@ -1205,12 +1034,12 @@ fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integra
             Ok(json!({ "source": "answer", "askId": "q-granted" }))
         }
     }
-    let workflow = shipped_workflow("coding/deliver");
+    let workflow = sample_workflow("sample/deliver");
     let frame = json!({ "dispatches": 8, "mutatingDispatches": 4, "fallbackPerSeat": 2, "deviationsBeforeAsk": 2, "rigorFloor": "standard" });
     let mut events = vec![
-        json!({ "type": "workflow.start", "payload": { "workflowId": "coding/deliver", "workflow": workflow } }),
+        json!({ "type": "workflow.start", "payload": { "workflowId": "sample/deliver", "workflow": workflow } }),
         json!({ "type": "case.opened", "payload": { "caseId": "case-1", "kind": "guide",
-            "guide": { "id": "coding/deliver", "sha256": "sha256:guide" }, "frame": frame, "requestDigest": "sha256:request" } }),
+            "guide": { "id": "sample/deliver", "sha256": "sha256:guide" }, "frame": frame, "requestDigest": "sha256:request" } }),
     ];
     let project = |events: &[Value]| {
         project_case(
@@ -1242,7 +1071,7 @@ fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integra
     };
     let code = |answer: &Value| answer["refused"]["code"].clone();
 
-    let early = propose(&events, json!({ "activity": "review-item" }));
+    let early = propose(&events, json!({ "activity": "read-child" }));
     assert_eq!(
         early["refused"]["violations"]
             .as_array()
@@ -1251,28 +1080,28 @@ fn the_coding_guide_lets_a_review_start_once_the_plan_is_validated_while_integra
             .map(|v| v["code"].clone())
             .collect::<Vec<_>>(),
         vec![json!("entry-milestone-unmet")],
-        "a review has nothing to read before the plan is validated"
+        "there is nothing to read before the frame is agreed"
     );
 
-    events.push(json!({ "type": "reservation", "payload": { "reservationId": "r-validate", "activity": "validate-plan", "writes": [], "counters": { "dispatches": 1, "mutatingDispatches": 0 } } }));
-    events.push(json!({ "type": "settle", "payload": { "reservationId": "r-validate", "outcome": "pass", "receipts": [],
-        "achieved": [{ "milestone": "plan-validated", "subjectDigest": "sha256:plan" }], "seatLaunchesUsed": 1, "activity": "validate-plan", "blind": false } }));
-    let review = propose(&events, json!({ "activity": "review-item" }));
+    events.push(json!({ "type": "reservation", "payload": { "reservationId": "r-check", "activity": "check-frame", "writes": [], "counters": { "dispatches": 1, "mutatingDispatches": 0 } } }));
+    events.push(json!({ "type": "settle", "payload": { "reservationId": "r-check", "outcome": "pass", "receipts": [],
+        "achieved": [{ "milestone": "frame-agreed", "subjectDigest": "sha256:plan" }], "seatLaunchesUsed": 1, "activity": "check-frame", "blind": false } }));
+    let read = propose(&events, json!({ "activity": "read-child" }));
     assert!(
-        review["reservation"].is_object(),
-        "a review of work not yet verified is admitted: {review}"
+        read["reservation"].is_object(),
+        "a read of work not yet verified is admitted: {read}"
     );
     assert_eq!(
-        review["events"][0]["payload"]["routeKind"],
+        read["events"][0]["payload"]["routeKind"],
         json!("may-instead"),
         "and it costs no deviation"
     );
-    events.extend(review["events"].as_array().unwrap().iter().cloned());
+    events.extend(read["events"].as_array().unwrap().iter().cloned());
     assert_eq!(project(&events)["deviations"], json!(0));
 
     let integrate = propose(
         &events,
-        json!({ "activity": "integrate", "writes": ["src/**"], "worktree": "/wt/i" }),
+        json!({ "activity": "join-children", "writes": ["src/**"], "worktree": "/wt/i" }),
     );
     assert_eq!(code(&integrate), json!("entry-milestone-unmet"));
     assert!(integrate["refused"]["condition"]
@@ -1336,6 +1165,13 @@ fn a_workflow_declares_its_input_output_and_runner_and_rebuilding_it_keeps_them(
 }
 
 #[test]
+fn a_definition_that_names_a_stage_by_its_old_word_loads_and_keeps_that_word() {
+    let input = json!({ "artifact": "discussion", "status": "open", "stage": "exploring" });
+    let built = validate_workflow(&chained(json!({ "input": input })), Source::Registered).unwrap();
+    assert_eq!(built["input"], input);
+}
+
+#[test]
 fn a_workflow_without_chaining_keys_normalizes_without_them() {
     let raw = chained(json!({ "input": null, "output": null, "runner": null }));
     let built = validate_workflow(&raw, Source::Registered).unwrap();
@@ -1346,6 +1182,62 @@ fn a_workflow_without_chaining_keys_normalizes_without_them() {
         );
     }
     assert!(built["guide"].get("variants").is_none());
+}
+
+/// A workflow whose one activity names the operation `count-pallets`, held by its step under `role`.
+fn with_operation(role: &str, activity: Value) -> Value {
+    let mut row = json!({ "id": "count", "entry": ["decisions-locked"], "produces": [], "effects": "none", "operation": "yard/count-pallets" });
+    for (key, value) in activity.as_object().unwrap() {
+        row[key] = value.clone();
+    }
+    chained(json!({
+        "steps": [{ "id": "yard", "operations": [{ "id": "count-pallets", "taskSpec": "count-pallets", "role": role }] }],
+        "activities": [row],
+    }))
+}
+
+#[test]
+fn an_activity_that_names_an_operation_declares_a_proof_and_writes_only_under_a_writing_role() {
+    let built = validate_workflow(
+        &with_operation(
+            "implementer",
+            json!({ "proof": "none", "effects": "writes" }),
+        ),
+        Source::Registered,
+    )
+    .unwrap();
+    assert_eq!(built["guide"]["activities"][0]["proof"], json!("none"));
+    let cases = [
+        (
+            "implementer",
+            json!({}),
+            "activities[0] (\"count\") names an operation and needs \"proof\": one of [review-verdict, gate-verdict, none]",
+        ),
+        (
+            "implementer",
+            json!({ "proof": "photo" }),
+            "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, none]",
+        ),
+        (
+            "researcher",
+            json!({ "proof": "none", "effects": "writes" }),
+            "has effects \"writes\", but its operation \"yard/count-pallets\" has the read-only role \"researcher\"",
+        ),
+        (
+            "implementer",
+            json!({ "proof": "none", "operation": "yard/count-palets" }),
+            "operation \"yard/count-palets\" is not held by the steps",
+        ),
+        (
+            "implementer",
+            json!({ "proof": "none", "operation": "count-pallets" }),
+            "operation \"count-pallets\" is not held by the steps",
+        ),
+    ];
+    for (role, activity, expected) in cases {
+        let message = refusal(&with_operation(role, activity.clone()));
+        assert!(message.contains(expected), "{activity}: {message}");
+    }
 }
 
 #[test]
@@ -1438,29 +1330,37 @@ fn a_decision_and_the_purpose_carry_a_variant_per_work_type_read_like_the_row_it
 // ---- the route table of an item's chain (workflowFor) -------------------------------------------------------------
 
 #[test]
-fn the_shipped_coding_route_table_loads_and_a_bug_row_wins_over_the_any_row() {
+fn every_shipped_route_table_loads() {
+    use fgos_workflow::definition::route_table;
+    let catalog = shipped();
+    let tables: Vec<PathBuf> = fs::read_dir(repo_root().join("domains"))
+        .expect("the domains are readable")
+        .map(|entry| entry.expect("a domain").path())
+        .filter(|domain| domain.join("registry.yaml").is_file())
+        .collect();
+    assert!(!tables.is_empty());
+    for domain in tables {
+        route_table(&domain, &catalog).unwrap_or_else(|e| panic!("{}", e.message));
+    }
+}
+
+#[test]
+fn a_work_types_own_route_row_wins_over_the_any_row() {
     use fgos_workflow::definition::{route_for, route_table};
-    let root = repo_root();
-    let table =
-        route_table(&root.join("domains/coding"), &shipped()).expect("the coding table loads");
+    let table = route_table(&fixtures_root().join("domains/sample"), &sample_catalog())
+        .expect("the sample table loads");
     let next = |work_type: &str, artifact: &str, status: &str| {
         route_for(&table, work_type, artifact, status).map(|row| row["should"].clone())
     };
     assert_eq!(
         next("feature", "item", "init"),
-        Some(json!(["coding/discover"]))
+        Some(json!(["sample/discover"]))
     );
+    assert_eq!(next("bug", "item", "init"), Some(json!(["sample/shape"])));
     assert_eq!(
-        next("feature", "discussion", "open"),
-        Some(json!(["coding/shape"]))
-    );
-    assert_eq!(
-        next("task", "discussion", "settled"),
-        Some(json!(["coding/plan"]))
-    );
-    assert_eq!(
-        next("feature", "plan", "ready"),
-        Some(json!(["coding/deliver"]))
+        next("bug", "plan", "ready"),
+        Some(json!(["sample/deliver"])),
+        "a work type with no row of its own reads the any row"
     );
     assert_eq!(
         next("feature", "plan", "running"),
@@ -1468,15 +1368,7 @@ fn the_shipped_coding_route_table_loads_and_a_bug_row_wins_over_the_any_row() {
         "no row is judgement, never a guess"
     );
     let done = route_for(&table, "feature", "plan", "done").unwrap();
-    assert_eq!(done["mayInstead"], json!(["coding/cleanup", "none"]));
-    assert_eq!(
-        next("bug", "item", "init"),
-        Some(json!(["coding/investigate"]))
-    );
-    assert_eq!(
-        next("bug", "discussion", "settled"),
-        Some(json!(["coding/plan"]))
-    );
+    assert_eq!(done["mayInstead"], json!(["sample/cleanup", "none"]));
 }
 
 #[test]

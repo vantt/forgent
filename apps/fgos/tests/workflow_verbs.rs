@@ -2202,6 +2202,10 @@ fn propose_asks_the_covering_packs_plan_check_and_carries_its_broken_rules_or_it
         &fs::read_to_string(repo_root().join("domains/coding/workflows/deliver.yaml")).unwrap(),
     );
     put(
+        "domains/coding/registry.yaml",
+        "workflowFor:\n  \"*\":\n    \"plan:ready\": { should: coding/deliver, reason: r }\n",
+    );
+    put(
         "slices.json",
         r#"{ "slices": [{ "id": "read", "objective": "Read the demo plan.", "writes": [] }] }"#,
     );
@@ -2318,6 +2322,64 @@ fn propose_for_a_crate_with_800_matching_tests_answers_whole_to_the_forwarder() 
     .unwrap_or_else(|(code, message)| panic!("{code}: {message}"));
     assert_eq!(data["expansions"][0]["count"], 800, "{data}");
     assert!(out.stdout.len() < 60_000, "{} bytes", out.stdout.len());
+}
+
+/// The wiring of a proposal with no `--guide`: every domain's route table is read, and the plan's source row picks the
+/// domain. Which table and row win is owned by `packages/workflow/rust/tests/propose.rs`.
+#[test]
+fn propose_with_no_guide_takes_it_from_the_route_table_of_the_plans_source_row() {
+    let p = Project::new("fgos_wf_route");
+    let put = |rel: &str, text: &str| {
+        let file = p.root.join(rel);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    put(
+        "domains/sample/registry.yaml",
+        "workflowFor:\n  \"*\":\n    \"plan:ready\": { should: sample/deliver, reason: r }\n",
+    );
+    put(
+        "domains/sample/workflows/deliver.yaml",
+        "id: sample/deliver\nsteps:\n  - id: work\n",
+    );
+    put(
+        "slices.json",
+        r#"{ "slices": [{ "id": "read", "objective": "Read the demo.", "writes": [] }] }"#,
+    );
+    let propose = |plan: &[&str]| {
+        let mut args = vec!["workflow", "propose", "--slices", "slices.json", "--json"];
+        args.extend(plan);
+        p.fgos(&args)
+    };
+    let refused = propose(&[]);
+    let said = refused.refused(4);
+    assert!(
+        said.contains("(coding, sample)") && said.contains("--guide"),
+        "{said}"
+    );
+
+    let row = p.home.join("row.json");
+    fs::write(
+        &row,
+        serde_json::json!({ "title": "Demo", "why": "w", "doneWhen": "d", "notes": "n", "area": "workflow" })
+            .to_string(),
+    )
+    .unwrap();
+    let added = p
+        .fgos(&["backlog", "add", "--input", row.to_str().unwrap(), "--json"])
+        .data();
+    let item = added["id"].as_str().expect("a row id");
+    put(
+        "plans/demo/plan.md",
+        &format!("---\ntitle: demo\nsource:\n  - {item}\n---\n# Demo\n"),
+    );
+    let out = propose(&["--plan", "plans/demo/plan.md"]);
+    let envelope: Value = serde_json::from_str(&out.stdout)
+        .unwrap_or_else(|_| panic!("{}{}", out.stdout, out.stderr));
+    assert_eq!(
+        envelope["data"]["guide"]["id"], "coding/deliver",
+        "{envelope}"
+    );
 }
 
 // ---- a case conducted for a backlog item ------------------------------------------------------------------------

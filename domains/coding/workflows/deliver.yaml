@@ -71,15 +71,15 @@ milestones:
   - { id: approved, subject: the digest of the integrated tree, evidence: consent bound to that tree, acceptedBy: owner }
   - { id: merged, subject: the merged commit, evidence: approve door with mergedSha, acceptedBy: approve door }
 activities:
-  - { id: judge-ambiguity, operation: executing/judge-ambiguity, entry: [request-received], produces: [decisions-locked], effects: none, unit: { pattern: solo } }
-  - { id: validate-plan, operation: executing/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, unit: { pattern: reviewed } }
-  - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, unit: { pattern: reviewed } }
-  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none }
-  - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes }
+  - { id: judge-ambiguity, operation: executing/judge-ambiguity, entry: [request-received], produces: [decisions-locked], effects: none, proof: none, unit: { pattern: solo } }
+  - { id: validate-plan, operation: executing/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, proof: gate-verdict, unit: { pattern: reviewed } }
+  - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { pattern: reviewed } }
+  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict }
+  - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none }
   - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate } }
-  - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none }
-  - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none }
-  - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes }
+  - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none, proof: none }
+  - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none, proof: none }
+  - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes, proof: none }
 decisions:
   - at: request-received
     should: judge-ambiguity
