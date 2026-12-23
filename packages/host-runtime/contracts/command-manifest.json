@@ -1941,12 +1941,12 @@
         ]
       },
       "examples": [
-        "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
+        "fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --cost REVERSIBLE",
         "fgos gate show --pending"
       ],
       "subcommands": {
         "check": {
-          "description": "Whether one of the 2 skill-embedded Gates (contextApprove/validateApprove) may auto-approve at the project's gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the gated artifact, and (validateApprove) any cost verdict but REVERSIBLE; denies when the item's facts cannot be read. Never reads the item's words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.",
+          "description": "Whether the skill-embedded Gate validateApprove may auto-approve at the project's gate-bypass level. Asks on a written path of a riskPaths class above low, a size the level does not cover, an open item in the plan, and any cost verdict but REVERSIBLE; denies when the item's facts cannot be read. Never reads the item's words. An auto answer is recorded as a policy grant (human-gate.auto). Answers {decision: auto|ask|deny, reasons}; an unknown item is refused work-item-unknown. With --subject instead of <id> --gate: the consent of a merge about to run, on the facts of its real diff and its digest (git patch-id --stable). It runs when the policy lets it (only high facts ask), when a grant for the same digest exists, or when the caller is the owner on a terminal (the call is the consent, recorded as a grant); otherwise the door asks once and refuses merge-consent-missing naming the q- id. Answers {consent: {by: policy|grant|caller, ...}}.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -1956,11 +1956,7 @@
               },
               "gate": {
                 "type": "string",
-                "description": "Which Gate to check: \"contextApprove\" (fgos-coding-exploring) or \"validateApprove\" (fgos-coding-validating)."
-              },
-              "artifact": {
-                "type": "string",
-                "description": "--gate contextApprove only: path to the CONTEXT.md artifact to check."
+                "description": "Which Gate to check: \"validateApprove\" (fgos-coding-validating)."
               },
               "plan": {
                 "type": "string",
@@ -1985,14 +1981,13 @@
             "required": []
           },
           "examples": [
-            "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
             "fgos gate check --subject merge-subject.json",
             "fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children \"[]\" --cost REVERSIBLE"
           ],
           "effect": "write"
         },
         "ask": {
-          "description": "Asks the owner about a subject through the owner-question store and records the ask (human-gate.asked). The subject is {kind: context|plan|merge|workflow-step, ref: work:<id>[#<gate>]|case:<run>#<step>, facts, digest?, raise?}; the input is a questions-input.v1.json question whose first option is the approving one. With both --subject - and --input -, stdin is {\"subject\": ..., \"input\": ...}. Refuses ask-pending when the same subject already waits with the same frame. Prints the q- id and where to answer.",
+          "description": "Asks the owner about a subject through the owner-question store and records the ask (human-gate.asked). The subject is {kind: plan|merge|workflow-step, ref: work:<id>[#<gate>]|case:<run>#<step>, facts, digest?, raise?}; the input is a questions-input.v1.json question whose first option is the approving one. With both --subject - and --input -, stdin is {\"subject\": ..., \"input\": ...}. Refuses ask-pending when the same subject already waits with the same frame. Prints the q- id and where to answer.",
           "parameters": {
             "type": "object",
             "properties": {

@@ -13,7 +13,7 @@ use serde_json::Value;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum SubjectKind {
-    /// Accepting an item's context artifact (`contextApprove`).
+    /// The retired context gate. Read from grants already recorded; no new subject takes it.
     Context,
     /// Accepting an item's plan before it is materialized (`validateApprove`).
     Plan,
@@ -26,11 +26,7 @@ pub enum SubjectKind {
 impl SubjectKind {
     /// The kind a skill gate name stands for, if it names one.
     pub fn from_gate(gate: &str) -> Option<Self> {
-        match gate {
-            "contextApprove" => Some(Self::Context),
-            "validateApprove" => Some(Self::Plan),
-            _ => None,
-        }
+        (gate == "validateApprove").then_some(Self::Plan)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -101,13 +97,11 @@ pub struct ApprovedScope {
     pub source: String,
 }
 
-/// What the policy reads besides the facts: the Work item's size, the gated artifact, the session's cost verdict
+/// What the policy reads besides the facts: the Work item's size, the plan, the session's cost verdict
 /// and, for a merge, the approved scope. Never recorded.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Hint {
     pub work: Option<WorkFacts>,
-    /// The context artifact's text (`Context`).
-    pub artifact_text: Option<String>,
     /// The plan's text (`Plan`).
     pub plan_text: Option<String>,
     /// The session's own cost verdict (`Plan`): only exactly `REVERSIBLE` lets the gate pass.
@@ -152,6 +146,12 @@ impl Subject {
     pub fn parse(value: &Value) -> Result<Self, Refusal> {
         let subject: Self = serde_json::from_value(value.clone())
             .map_err(|e| Refusal::new("subject-invalid", e.to_string()))?;
+        if subject.kind == SubjectKind::Context {
+            return Err(Refusal::new(
+                "subject-invalid",
+                "kind \"context\" is retired: there is no context gate",
+            ));
+        }
         if !ref_form(&subject.reference) {
             return Err(Refusal::new(
                 "subject-invalid",

@@ -110,15 +110,13 @@ pub fn decide(subject: &Subject, level: &str, classes: &[PathClass]) -> Decision
     if !size_covered(work.size.as_deref(), level) {
         reasons.push("size-not-covered".to_owned());
     }
-    let gated = match subject.kind {
-        SubjectKind::Plan => hint.plan_text.as_deref(),
-        _ => hint.artifact_text.as_deref(),
-    };
-    if has_open_items(gated) {
-        reasons.push("open-items".to_owned());
-    }
-    if subject.kind == SubjectKind::Plan && hint.cost.as_deref() != Some(COST_REVERSIBLE) {
-        reasons.push("cost-not-reversible".to_owned());
+    if subject.kind == SubjectKind::Plan {
+        if has_open_items(hint.plan_text.as_deref()) {
+            reasons.push("open-items".to_owned());
+        }
+        if hint.cost.as_deref() != Some(COST_REVERSIBLE) {
+            reasons.push("cost-not-reversible".to_owned());
+        }
     }
     reasons.extend(raised());
     ask(reasons)

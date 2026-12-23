@@ -732,21 +732,6 @@ fn gate_check_answers_natively_with_no_node_child() {
             .output()
             .expect("failed to execute fgos")
     };
-    let context = check(&["--gate", "contextApprove", "--artifact", "CONTEXT.md"]);
-    assert_eq!(
-        context.status.code(),
-        Some(0),
-        "stderr={}",
-        String::from_utf8_lossy(&context.stderr)
-    );
-    // A backlog row carries no size, so no level covers it and the context gate asks a person.
-    let parsed: serde_json::Value = serde_json::from_slice(&context.stdout).unwrap();
-    assert_eq!(parsed["data"]["decision"], "ask");
-    assert_eq!(
-        parsed["data"]["reasons"],
-        serde_json::json!(["size-not-covered"])
-    );
-
     let plan = check(&[
         "--gate",
         "validateApprove",
@@ -785,20 +770,22 @@ fn gate_check_refuses_an_unknown_item_or_gate_and_missing_inputs() {
             &[
                 "tsk-none",
                 "--gate",
-                "contextApprove",
-                "--artifact",
+                "validateApprove",
+                "--plan",
                 "CONTEXT.md",
+                "--cost",
+                "REVERSIBLE",
             ],
             "no work item \"tsk-none\" (work-item-unknown)",
         ),
         (
-            &["tsk-gate", "--gate", "planApprove"],
-            "--gate must be \"contextApprove\" or \"validateApprove\"",
-        ),
-        (&["--gate", "contextApprove"], "an item id is required"),
-        (
             &["tsk-gate", "--gate", "contextApprove"],
-            "requires --artifact",
+            "--gate must be \"validateApprove\"",
+        ),
+        (&["--gate", "validateApprove"], "an item id is required"),
+        (
+            &["tsk-gate", "--gate", "validateApprove"],
+            "requires --plan",
         ),
         (
             &[
