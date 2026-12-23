@@ -4,8 +4,7 @@ user-invocable: false
 description: >-
   Turn a retrospective item into claims: add each claim as evidence to the
   knowledge unit that already carries it, or hand it to an admission request.
-  Use at a delivered item's Retrospective stage — the `retrospective` step of
-  its Workflow (`coding/retro`) dispatches it.
+  Use at a delivered item's Retrospective stage.
 ---
 
 This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.

@@ -6,7 +6,7 @@ description: >-
   đã clarify, gọi helper `fgos-researching` bao nhiêu lần tuỳ nhu cầu, rồi
   tự phán clear/unclear rồi ghi verdict và trả về caller. Use when
   a claimed item's stage is `discovery` and needs the machine-alone pass
-  before either skipping straight to `planning` or falling to `exploring`
+  before either skipping straight to `planning` or falling to `shape`
   for a person. Examples: "item vừa qua clarify, còn gì mơ hồ không", "chạy
   pha discovery cho item này", "tự phán rồi tự chuyển stage, không cần hỏi
   người ở bước này".
