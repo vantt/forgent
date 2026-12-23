@@ -8,6 +8,7 @@ source:
   - p-3b7h4nmbvs
   - p-kaukxf2xwf
   - p-ib5ar6pqxj
+base: 3d9baa8f12f2a50edeee2a95894df6b4d3207f8e
 footprint:
   - plans/261219-2355-measure-supervisor-wakes-true-false/**
   - packages/supervision/rust/observe-kinds.json
@@ -206,16 +207,11 @@ the one measure, as the parent row asks, so they are not split per row.
   Answered A on 2026-12-20: add one read-only `metrics query` row for the supervisor persona (the secretary inherits
   it), and no write row, no other persona, and no change to the request-socket record prefix.
 
-- q-soau4vwqlk (open, asked 2026-12-23; replaces q-lji3a3ht7b and q-el4ix6uduj, whose facts were out of date or wrong): May this
-  plan be set `ready` so fg-server corrects the count and closes the plan? The row p-3b7h4nmbvs says to keep the plan
-  `draft` and never set it `ready`, because the fg-server supervisor would admit it. fg-server is now the measuring
-  machine, but no record lifts that instruction. Until the owner answers A the plan stays `draft`; after A,
-  pin the plan first, because the records are only on fg-server and the answer names that machine:
-  `fgos backlog set plan:261219-2355-measure-supervisor-wakes-true-false --host fg-server-sqs7es`. Then
-  `fgos backlog set plan:261219-2355-measure-supervisor-wakes-true-false --status ready` is the next step. On 2026-12-23
-  `fgos coding plan check --as ready` from this confined head failed on two points: no `base`, and "unknown state null"
-  for the acknowledged question q-2uhe2ybncd, which is the reader defect of row p-tnzd2tweod. If the door refuses
-  `ready` for the second reason, the supervisor is asked to run the same argv outside a confined head.
+- q-soau4vwqlk (asked 2026-12-23; replaces q-lji3a3ht7b and q-el4ix6uduj, whose facts were out of date or wrong): May
+  this plan be set `ready` so fg-server corrects the count and closes the plan, although row p-3b7h4nmbvs says to keep it
+  `draft`? Answered A on 2026-12-23 (04:48Z): the instruction is lifted for this plan only. The answer does not allow
+  fixing the cause of a false wake, changing a watcher limit, or setting another plan `ready`. The plan is pinned to
+  fg-server (`fg-server-sqs7es`), because the records are only there.
 
 ## Risks and rollback
 
