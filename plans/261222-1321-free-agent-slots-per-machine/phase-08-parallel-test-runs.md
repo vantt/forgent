@@ -10,32 +10,53 @@ Criterion 8 (`debt-ok`). Decision D1; `DISCUSSION.md` section 3, "Phép thử". 
 
 ## Files this phase may write
 
-`reports/parallel-test-runs.sh` and `reports/phase-08-parallel-test-runs.md` in this plan directory; and, only when the
-result calls for it, `domains/coding/rust/src/test/run.rs` and `domains/coding/rust/tests/test_run.rs`.
+`reports/parallel-test-runs.sh` and `reports/phase-08-parallel-test-runs.md` in this plan directory. Only when the result
+calls for another constant: `domains/coding/rust/src/test/run.rs`, `domains/coding/rust/tests/test_run.rs`, the lines of
+`docs/how-to/use-fast-test-feedback-commands.md` that state the number, and `changelog.d/261222-1321-cargo-slots.md`.
+
+## Who does what
+
+A worker writes the script (writing run 1). The lead runs it: a worker seat is capped at 8 GiB of memory and 35 minutes,
+which would bend the higher levels, and the lead's session has no memory cap. The lead writes the report from the
+script's output. Writing run 2 is used only for a change of the constant. The four level runs of the first draft fall away.
 
 ## Steps
 
-1. Check the machine is fg-server (`fgos identity machine`). On another machine, stop: write in the report that the
-   measurement was not made and why; the lead records criterion 8 as named debt.
-2. Write the script: for N in 1, 2, 3, 4, twice each, start N copies of one fixed `cargo test -p <crate set>` at the
-   same time, each with its own target directory under the run's temp directory and with the job count `CARGO_SLOTS = N`
-   would give; record wall time, CPU seconds, disk pressure and exit code of each copy. Pick the crate set so one
-   copy alone takes 3 to 6 minutes. A sandbox builds offline, so use only crates already in the cargo cache, and the same
-   commit throughout. Run each N as its own unit, so none passes the project's 35-minute limit; five units in all.
-3. Before each level, wait until disk pressure is below 20 %, at most 15 minutes; note the level as disturbed when it
-   never is, or when the seats held changed during it. Never start a level while RAM or disk is below the floors of
-   `supervisor.*`. Stop after 2 hours in all, keeping finished levels.
-4. Remove only the target directories the script itself created, by their exact recorded paths.
-5. Write the report: the table, finished runs per hour at each N, the slowest copy against N = 1 (D1's limit is 1.5
-   times), what was disturbed, and one conclusion.
-6. Change `CARGO_SLOTS` only when another N gives at least 10 % more runs per hour in both repeats and stays within the
-   1.5 limit; otherwise keep 3 and say so.
+1. The script stops on a machine other than fg-server (`fgos identity machine`). The lead then records criterion 8 as
+   named debt.
+2. One command, `parallel-test-runs.sh level <N> <repeat> --work <dir> --out <jsonl file> --copy-gib <G> -- <cargo test args>`,
+   does one repeat of one level: N copies started together of the same `cargo test --offline --no-fail-fast <args>` in the
+   same checkout, each with `CARGO_BUILD_JOBS` = cores / N (at least 1), `CARGO_INCREMENTAL=0`, and its own new, empty
+   `CARGO_TARGET_DIR` and `TMPDIR` made by `mktemp -d` under `--work`. A repeat never reuses a directory. This stands for
+   the N builds the queue admits at once; the queue itself is not run, because it would hold a fourth copy back.
+3. Before the copies start it waits, at most 15 minutes, for `some avg60` of `/proc/pressure/io` below 20 and a 1-minute
+   load below 6; past that it goes on and marks the repeat disturbed. It refuses to start (own exit code, one line saying
+   why) unless the disk under `--work` has 20 GiB plus N times `--copy-gib` free and `MemAvailable` is at least 4 GiB.
+   While copies run it checks every 5 seconds and stops them all when free disk goes below 20 GiB; that repeat is failed.
+4. It appends one JSON line per repeat: commit, args, N, repeat, jobs, start, wall seconds of each copy, exit code of each
+   copy, CPU seconds of all copies (user + system of the children), machine CPU seconds in the same window
+   (`/proc/stat`, busy fields), stalled share of the window for io, cpu and memory (delta of `some total` over wall), the
+   largest size of one target directory, free disk before and at its lowest, `memory.max` of its own cgroup, waited
+   seconds, and `disturbed` with reasons. Disturbed also when CPU used by others is above 20 % of the machine CPU seconds.
+5. It removes only the directories it made, by the exact paths it recorded when it made them, also on failure or signal,
+   and leaves no child running.
+6. `parallel-test-runs.sh table <jsonl file>` prints the report's table. Finished runs per hour = 3600 x N / wall of the
+   slowest copy. Slowdown = slowest copy / mean slowest copy of N = 1.
+7. The lead picks a crate set whose copy alone takes 3 to 6 minutes cold, or the nearest that fits the disk, and measures
+   its size with N = 1. Order: 1, 2, 3, 4, then 4, 3, 2, 1. At most 2 hours in all, keeping finished levels. A level the
+   disk cannot hold is reported as not measured.
+8. `CARGO_SLOTS` changes only to a value of 2 or more (`build_seat` has no seats at 1) that gives at least 10 % more runs
+   per hour than N = 3 in both repeats, undisturbed, with slowdown at most 1.5; of two such values take the one with
+   more runs per hour. Otherwise it stays 3 and the report says so.
+9. The report: the table, what was disturbed or not measured, the crate set and why, that raw `cargo` was measured and not
+   the queue, and one conclusion.
 
 ## Verify
 
 ```bash
-cargo test -p fgos-coding test_run
-fgos coding test run --base <branch point>
+bash -n plans/261222-1321-free-agent-slots-per-machine/reports/parallel-test-runs.sh
+parallel-test-runs.sh level 2 1 ... -- -p fgos-process   # a small crate, to prove one line, clean-up and exit codes
+cargo test -p fgos-coding test_run                         # only when the constant changed
 ```
 
 Pass: green, and the report has a row for every N measured. A missing or disturbed level is stated, never filled in.
