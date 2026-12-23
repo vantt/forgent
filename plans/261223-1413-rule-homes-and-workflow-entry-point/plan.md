@@ -13,6 +13,7 @@ footprint:
   - core/task-specs/**
   - core/config-standard/runner.yaml
   - domains/council/compiled.json
+  - domains/council/AGENTS.md
   - domains/marketing/compiled.json
   - package.json
   - scripts/build-domain-registry.mjs
@@ -57,8 +58,6 @@ footprint:
   - packages/supervision/rust/src/fast_lane.rs
   - packages/supervision/rust/tests/**
   - packages/host-runtime/contracts/**
-  - packages/session-host/contracts/head-permissions.v1.json
-  - packages/session-host/rust/**
   - packages/distribution/contracts/doctor-registry.v1.json
   - packages/component-authority/model/**
   - packages/git/contracts/mutation-census.v1.json
@@ -81,6 +80,9 @@ footprint:
   - test/architecture.test.mjs
   - test/cli/fgos-manifest.test.mjs
   - test/scripts/**
+  - test/cli/fgos-workflow.test.mjs
+  - test/cli/fgos-case-doors.test.mjs
+  - test/git/e2e-consumer-noncoding.test.mjs
   - test/helpers/**
   - test/node-files-baseline.txt
   - test/suite-baseline.json
@@ -167,7 +169,7 @@ what is allowed and records progress, the agent chooses the order.
 9. **The YAML is the source, the compiled form is what runs and what agents read** (owner, chat, 2026-12-23). `fgos workflow compile` checks everything
    and writes a data file; the engine reads only that; an agent gets one workflow with `fgos workflow show <id>`, and skills name the command, never the
    file. The form stays in the repository beside its source, so putting an edit in force is a compile and a land, and every machine gets it by git. Rejected: a
-   form kept per machine under `.fgos`, which lets two machines run different workflows. A change that loosens needs an answered owner question.
+   form kept per machine under `.fgos`, which lets two machines run different workflows. A change that loosens needs the owner's `Approve`.
    From phase 4 on, "read the workflow" in any text this plan writes means that command.
 
 ## Acceptance criteria
@@ -214,7 +216,7 @@ Numbered as in the discussion, where the owner approved the marks.
     longer needed, or no longer matches the code, goes back to `plan`. A fast-lane plan is reviewed once, at `deliver`.
     Check: `cargo test -p fgos-coding --test all plan_check` and `cargo test -p fgos-workflow propose`.
 18. [core] An edited workflow file changes nothing until `fgos workflow compile` passes; a failed compile leaves the form in force as it was; a
-    change that loosens is refused without an answered owner question. Check: `cargo test -p fgos-workflow`.
+    change that loosens (phase 16 step 4 lists how) is refused without the owner's `Approve`. Check: `cargo test -p fgos-workflow`.
 19. [core] An agent reads exactly one workflow, the one in force, with `fgos workflow show <id>`, and no skill, persona or opening sends a
     follower to a YAML path or to `compiled.json`. Check: `cargo test -p fgos --test all workflow_verbs`, and the grep of phase 17.
 
@@ -251,8 +253,8 @@ Numbered as in the discussion, where the owner approved the marks.
 | 2 | [The engine is proved with sample workflows](phase-02-engine-proved-with-samples.md) | - | packages/workflow/rust/src/propose/**, packages/workflow/rust/tests/**, packages/workflow/contracts/propose/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/workflow_verbs.rs, docs/platform/workflow/spec.md | 1 | draft |
 | 3 | [The code knows `shape`, and the context gate is gone](phase-03-stage-name-and-context-gate.md) | 2 | packages/work-item/**, packages/questions/**, packages/human-gate/**, packages/workflow/rust/src/definition/validate.rs, packages/workflow/rust/src/records.rs, packages/workflow/rust/tests/**, packages/workflow/contracts/definition/**, apps/fgos/src/wiring/human_gate.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/cli_tests.rs, packages/host-runtime/contracts/command-manifest.json, test/cli/fgos-manifest.test.mjs, docs/platform/work-state/spec.md, docs/platform/questions/spec.md, docs/platform/human-gate/spec.md | 2 | draft |
 | 13 | [The workflow file declares what an operation writes and proves](phase-13-operations-declared-in-the-workflow-file.md) | 3 | packages/workflow/rust/src/definition/guide.rs, packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/src/propose/**, packages/workflow/rust/tests/**, packages/workflow/contracts/**, packages/execution/rust/src/declared_stamp.rs, packages/execution/rust/src/lib.rs, packages/execution/rust/src/run_unit_contract.rs, packages/execution/rust/src/run_result/evidence.rs, packages/execution/rust/tests/**, packages/execution/contracts/**, packages/execution/engine/src/assignment/**, packages/execution/engine/src/assignment_runner/**, packages/execution/engine/src/unit_run/**, packages/execution/engine/tests/**, packages/execution/node-addon/src/execution.rs, apps/fgos/src/wiring/unit_run_host/**, apps/fgos/tests/workflow_verbs.rs, domains/coding/workflows/**, domains/coding/compiled.json, core/skills/fgos-workflow/references/definition-syntax.md, docs/platform/workflow/spec.md, docs/platform/runner/spec.md, docs/platform/runner/subcomponents/h-6979005beaf7/spec.md, apps/fgos/src/wiring/execution_routes.rs, test/architecture.test.mjs | 3 | draft |
-| 16 | [The engine reads a compiled form](phase-16-engine-reads-the-compiled-form.md) | 13 | packages/workflow/rust/src/definition/**, packages/workflow/rust/tests/**, packages/workflow/contracts/**, packages/workflow/rust/src/propose/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/doctor/**, apps/fgos/src/help.rs, apps/fgos/tests/**, packages/host-runtime/contracts/**, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/**, domains/coding/compiled.json, domains/council/compiled.json, domains/marketing/compiled.json, package.json, scripts/build-domain-registry.mjs, scripts/lib/domain-dirs.mjs, test/scripts/**, test/helpers/**, test/setup/**, test/cli/fgos-manifest.test.mjs, test/node-files-baseline.txt, test/suite-baseline.json, core/skills/fgos-workflow/references/quality-standard.md, docs/platform/workflow/spec.md, docs/platform/packaging-distribution/**, docs/platform/domainization/architecture/domainization.md | 4 | draft |
-| 17 | [An agent reads one workflow with one command](phase-17-show-one-workflow.md) | 1, 16 | packages/workflow/rust/src/definition/**, packages/workflow/rust/tests/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/help.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/**, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/**, core/skills/fgos-workflow/**, core/skills/fgos-advise/**, core/skills/fgos-group-thinking/**, core/skills/fgos-routing/**, domains/coding/workflows/**, domains/coding/compiled.json, test/cli/fgos-manifest.test.mjs, test/skills/**, docs/platform/workflow/spec.md | 5 | draft |
+| 16 | [The engine reads a compiled form](phase-16-engine-reads-the-compiled-form.md) | 13 | packages/workflow/rust/src/definition/**, packages/workflow/rust/tests/**, packages/workflow/contracts/**, packages/workflow/rust/src/propose/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/wiring/workflow_start.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/doctor/**, apps/fgos/src/help.rs, apps/fgos/tests/**, packages/host-runtime/contracts/**, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/**, domains/coding/compiled.json, domains/council/compiled.json, domains/marketing/compiled.json, package.json, scripts/build-domain-registry.mjs, scripts/lib/domain-dirs.mjs, test/scripts/**, test/helpers/**, test/setup/**, test/workflow/**, test/cli/fgos-workflow.test.mjs, test/cli/fgos-case-doors.test.mjs, test/git/e2e-consumer-noncoding.test.mjs, packages/workflow/rust/src/records.rs, domains/council/AGENTS.md, test/cli/fgos-manifest.test.mjs, test/node-files-baseline.txt, test/suite-baseline.json, core/skills/fgos-workflow/references/quality-standard.md, docs/platform/workflow/spec.md, docs/platform/packaging-distribution/**, docs/platform/domainization/architecture/domainization.md | 4 | draft |
+| 17 | [An agent reads one workflow with one command](phase-17-show-one-workflow.md) | 1, 16 | packages/workflow/rust/src/definition/**, packages/workflow/rust/tests/**, apps/fgos/src/wiring/workflow.rs, apps/fgos/src/help.rs, apps/fgos/tests/workflow_verbs.rs, packages/host-runtime/contracts/**, core/skills/fgos-workflow/**, core/skills/fgos-advise/**, core/skills/fgos-group-thinking/**, core/skills/fgos-routing/**, domains/coding/workflows/**, domains/coding/compiled.json, test/cli/fgos-manifest.test.mjs, test/skills/**, docs/platform/workflow/spec.md | 5 | draft |
 | 14 | [The engine is ready for the short plan check](phase-14-engine-ready-for-the-short-check.md) | 17 | packages/execution/rust/src/run_result/evidence.rs, packages/execution/rust/tests/**, packages/workflow/rust/src/admission/port.rs, packages/workflow/rust/src/propose/**, packages/workflow/rust/tests/**, packages/workflow/contracts/**, apps/fgos/tests/workflow_verbs.rs, docs/platform/workflow/spec.md | 6 | draft |
 | 15 | [Land the engine first](phase-15-engine-land.md) | 1, 14 | domains/coding/compiled.json, packages/git/contracts/mutation-census.v1.json, .agents/skills/**, .claude/skills/**, .claude/agents/**, plugins/fgOS/skills/**, .fgos/instructions/effective/rules.json, AGENTS.md, changelog.d/261223-1413-rule-homes-and-workflow-entry-point.md, plans/261223-1413-rule-homes-and-workflow-entry-point/**, docs/platform/component-boundary.md, docs/platform/README.md | 7 | draft |
 | 4 | [One `shape`](phase-04-one-shape.md) | 1, 15 | domains/coding/**, core/skills/fgos-shaping/**, core/skills/fgos-clarifying/**, core/skills/fgos-researching/**, core/skills/fgos-routing/**, core/skills/fgos-cook/**, core/skills/_shared/**, core/task-specs/**, core/agents/planner.yaml, core/agents/shaper.yaml, core/agents/fgos-placeholder.yaml, core/instructions/head-first-step-planner.md, core/instructions/head-first-step-shaper.md, packages/agent-start-context/goldens/**, docs/platform/runner/spec.md, docs/platform/workflow/spec.md, docs/platform/herdr-web-dashboard/spec.md, docs/reading-map.md, test/setup/gitignore-docs-history-not-excluded.test.mjs, test/skills/** | 8 | draft |
@@ -291,8 +293,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| New grant: every head persona may run the read-only `fgos workflow show` | pending |
-| New guard: a workflow change that loosens (drops a proof, adds a write right, frees a role from read-only) needs an answered owner question. The approval of this plan is that answer for `validate-plan` leaving `deliver` | pending |
+| New guard: a workflow change that loosens (drops a proof, adds a write right, frees a role from read-only) needs an owner question answered `Approve`. The approval of this plan is that answer for `validate-plan` leaving `deliver` | pending |
 
 ### Split
 
@@ -305,7 +306,7 @@ the change is whole: every caller moves and the old path is deleted in the same 
 
 - `q-cnuynahl7t`, answered 2026-12-23: keep D9 in full, change the plan, ask again.
 - `q-avun7mnkd4`, cancelled 2026-12-23: the owner chose in chat to have the compiled form and `fgos workflow show` in this plan (row `p-gjqhiupqk3`).
-- The approval of this plan as it now stands carries the two items under Beyond the rule and criteria 18 and 19.
+- The approval of this plan as it now stands carries the item under Beyond the rule and criteria 18 and 19.
 
 The owner approved the design and every criterion mark in the discussion on 2026-12-23.
 
@@ -327,7 +328,11 @@ confirmed that nothing in product code starts a unit run with `declared`, and th
 confirmed finding 27 in the code. Worst case it found: a new proof kind lands before the running binary knows it, and no workflow loads
 in this repository until a release. The engine land is the answer; that split was written after this reading.
 
-Not checked: no test or build was run; no trial merge with the two running plans; whether the citation baseline needs an edit
+Fourth reader: another fresh agent, 2026-12-23, on `70029e6446`; it read decision 9, phases 16 and 17 and the three lands. The planner confirmed findings
+35 and 37 in the code. Worst case it found: a workflow the binary cannot read shows its items as stopped at their ceiling, and nothing starts and nothing
+says why. The fixes made after it were not read again.
+
+Not checked: whether a confined unit seat can run `show` or `compile` (phase 17 checks it); no test or build was run; no trial merge with the two running plans; whether the citation baseline needs an edit
 when quoted skill text goes; whether the removal tables catch every rule; how many stored records hold `exploring`; whether the
 skills end below the size limit.
 
@@ -366,7 +371,14 @@ skills end below the size limit.
 | 31. Phase 11 adds an activity without `proof` | accepted: phase 11 step 3 |
 | 32. RUL94, `pinInputs` and recorded vectors were not named | accepted: phase 13 steps 6 and 7 |
 | 33. "Never from the worktree" was too strong | accepted: `--dir` named |
-| 34. A file can say `proof: none` and drop a check | accepted: named under Risks |
+| 34. A file can say `proof: none` and drop a check | accepted: named under Risks, and compile now refuses it without the owner |
+| 35. An unreadable workflow would hide its items or refuse the route table | accepted: named hold (phase 16 step 3) |
+| 36. The guard on loosening would block phases 11 and 12, and had no place for its record | accepted: a kept list (phase 16 step 4) |
+| 37. A permission row would give heads JSON only | accepted: no row, and no new grant (phase 17) |
+| 38. Test files and one deleted test were missed | accepted: phases 4 and 16 |
+| 39. A new release on an old checkout, and a first compile that overrides a shipped workflow | accepted: phase 9 step 1, phase 16 steps 3 and 4 |
+| 40. Any answered question would pass, and `must` rows were not covered | accepted: phase 16 step 4. `entry` and `closure` are left to the review |
+| 41. Small text and path errors | accepted |
 
 ## Risks and rollback
 

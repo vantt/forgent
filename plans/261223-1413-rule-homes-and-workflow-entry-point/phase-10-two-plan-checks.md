@@ -14,7 +14,7 @@ A milestone is reached on any `done` claim, with findings or without; only a `bl
 ## Files it may write
 
 The footprint of phase 10 in `plan.md`. Compile the changed workflows with `npm run fgos:dev -- workflow compile`. It
-reports a loosening, because `deliver` loses `validate-plan`: pass `--loosened-by` with the id of the question in which the owner approved this plan.
+reports a loosening, because `deliver` loses `validate-plan`: pass `--loosened-by` with the id of the question in which the owner approved this plan. The file keeps it, so phases 11 and 12 are not asked again.
 
 ## Steps
 

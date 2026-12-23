@@ -35,7 +35,7 @@ The footprint of phase 4 in `plan.md`.
 
 ## Verify
 
-`node --test test/setup/packaged-definitions.test.mjs test/skills/*.test.mjs test/scripts/build-domain-registry.test.mjs`,
+`node --test test/setup/packaged-definitions.test.mjs test/skills/*.test.mjs`, `npm run fgos:dev -- workflow compile --check`,
 `cargo test -p fgos-agent-start-context -p fgos-workflow`, then `fgos coding test run --base <commit before this phase>`. Green except
 rendered copies. `git grep -nE 'fgos-coding-exploring|lock-decisions' -- core domains packages apps` finds only recorded vectors.
 The commit body holds the removal table.
