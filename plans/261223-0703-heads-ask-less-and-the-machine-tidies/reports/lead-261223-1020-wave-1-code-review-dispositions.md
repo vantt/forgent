@@ -20,3 +20,12 @@ Code correct. Accepted: one more test, for a tracking ref that moved while the l
 Ruling holds. Accepted: say the `ak-*` files are machine-installed and untracked; say "told to use", not "using, measured".
 The uncommitted edit of `supervision_verbs.rs` is outside the phase; kept as `lead-261223-1020-supervision-verbs-guard.patch`
 for phase 3, which owns the file.
+
+Those two corrections go to phase 7: the producer's provider reached its usage limit, and they block nothing.
+
+## Phase 6 (8a403aa9c8, bc3af6f4d1)
+
+No blocking defect. To phase 7: the friction lookup from a linked worktree, the `cleaned` evidence text, the registry reason.
+The 14 red `fgos-workflow` tests are also red on the base commit inside a cage.
+Not taken: `catchup-self-recovery.md` describes `fgos catchup` and `fgos approve`, verbs that no longer exist. That is older
+than this plan; the closing report asks for a backlog row.
