@@ -18,4 +18,4 @@ On two machines sharing origin, a row added or a plan landed on one reaches the 
 
 # Notes
 
-Gather into one plan rather than separate fast lanes (RUL11). Extends the keeper steps of plan 261223-0703; no second mechanism. Overlaps the three rows named in Why.
+Gather into one plan rather than separate fast lanes, under RUL11 (gather a mess inside the scope of the work at hand). Extends the keeper steps of plan 261223-0703; no second mechanism. Overlaps the three rows named in Why.
