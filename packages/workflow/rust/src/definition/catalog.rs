@@ -1,19 +1,23 @@
 //! The one answer to "which definition does a Workflow id name": every definition of the project, then every
 //! definition the running payload ships, a project definition winning an id the payload also ships.
 //!
-//! Each root is walked in discovery order: `core/workflows/`, then each domain's `workflows/` by name. A directory
-//! holds flat `<file>.{yaml,yml,json}` files and packaged workflows, a directory `<name>/` holding `wf.<name>.yaml`
+//! The engine reads the compiled form of each root (`compile`): `core/`, then each domain by name. The sources it
+//! is compiled from are the `workflows/` directories: a directory holds flat `<file>.{yaml,yml,json}` files and packaged workflows, a directory `<name>/` holding `wf.<name>.yaml`
 //! (Convention owns that file name) beside its own personas.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use fgos_execution::js::locale_compare;
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::checked::validate_workflow_checked;
+use super::compile::{
+    id_of, key_of_file, parse_workflow_text, read_compiled, source_units, with_id, CompiledFile,
+    Unit, COMPILE_COMMAND,
+};
 use super::guide::normalize_route_row;
-use super::units::{describe_yaml_refusal, parse_yaml, resolve};
+use super::units::resolve;
 use super::validate::Source;
 use super::{DefinitionError, Result};
 
@@ -45,6 +49,9 @@ pub struct CatalogSource {
 
 /// One definition of the catalog: its validated form, the raw document it was read from (a domain file without an
 /// id carries the id it was given), its source, and whether a project definition wins over a shipped one.
+///
+/// A definition this binary cannot use stays in the catalog under its id with the reason in `refusal`: `workflow`
+/// then holds the id alone and `raw` nothing, so it is refused by name instead of hiding its items.
 #[derive(Debug, Clone)]
 pub struct CatalogEntry {
     pub id: String,
@@ -52,43 +59,7 @@ pub struct CatalogEntry {
     pub raw: Value,
     pub source: CatalogSource,
     pub overrides_shipped: bool,
-}
-
-#[derive(Clone, Copy)]
-enum Problem {
-    Read,
-    Parse,
-    Validate,
-}
-
-impl Problem {
-    fn words(self) -> &'static str {
-        match self {
-            Problem::Read => "cannot be read",
-            Problem::Parse => "cannot be parsed",
-            Problem::Validate => "cannot be validated",
-        }
-    }
-}
-
-/// The `workflows/` directories of one root in discovery order, with the domain each belongs to (`None` for core).
-pub fn workflow_dirs(root: &Path) -> Vec<(PathBuf, Option<String>)> {
-    let mut dirs = Vec::new();
-    let core = root.join("core").join("workflows");
-    if core.exists() {
-        dirs.push((core, None));
-    }
-    for domain in sorted_entries(&root.join("domains"))
-        .into_iter()
-        .filter(|(_, is_dir)| *is_dir)
-        .map(|(name, _)| name)
-    {
-        let dir = root.join("domains").join(&domain).join("workflows");
-        if dir.exists() {
-            dirs.push((dir, Some(domain)));
-        }
-    }
-    dirs
+    pub refusal: Option<String>,
 }
 
 /// The names in `dir` sorted as `localeCompare` sorts them, each with whether it is a directory (a link is not); an
@@ -108,11 +79,20 @@ fn sorted_entries(dir: &Path) -> Vec<(String, bool)> {
     names
 }
 
+/// The domain directories under `domains`, by name.
+pub(crate) fn domain_names(domains: &Path) -> Vec<String> {
+    sorted_entries(domains)
+        .into_iter()
+        .filter(|(_, is_dir)| *is_dir)
+        .map(|(name, _)| name)
+        .collect()
+}
+
 /// A workflow file of a directory: its path, its packaged directory, and its file name.
-struct WorkflowFile {
-    path: PathBuf,
-    workflow_dir: Option<PathBuf>,
-    file_name: String,
+pub(crate) struct WorkflowFile {
+    pub(crate) path: PathBuf,
+    pub(crate) workflow_dir: Option<PathBuf>,
+    pub(crate) file_name: String,
 }
 
 fn has_definition_extension(name: &str) -> bool {
@@ -131,7 +111,7 @@ fn packaged_name(file_name: &str) -> Option<&str> {
 }
 
 /// The workflow files of one `workflows/` directory, in a stable order.
-fn workflow_files_in(dir: &Path) -> Vec<WorkflowFile> {
+pub(crate) fn workflow_files_in(dir: &Path) -> Vec<WorkflowFile> {
     let mut found = Vec::new();
     for (name, is_dir) in sorted_entries(dir) {
         if is_dir {
@@ -155,24 +135,6 @@ fn workflow_files_in(dir: &Path) -> Vec<WorkflowFile> {
     found
 }
 
-/// The raw definition a workflow file's text holds: JSON for `.json`, the YAML door otherwise; the refusal is the
-/// one-line reason a doctor names.
-fn parse_workflow_text(text: &str, path: &Path) -> std::result::Result<Value, String> {
-    let shown = path.display().to_string();
-    if shown.ends_with(".json") {
-        serde_json::from_str(text).map_err(|error| error.to_string())
-    } else {
-        parse_yaml(text, &shown).map_err(|refusal| describe_yaml_refusal(&refusal))
-    }
-}
-
-fn file_stem(name: &str) -> &str {
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => &name[..dot],
-        _ => name,
-    }
-}
-
 struct Walk<'a> {
     root: &'a Path,
     label: RootLabel,
@@ -181,138 +143,133 @@ struct Walk<'a> {
 }
 
 impl Walk<'_> {
-    /// Name a file that cannot be read, parsed or validated (or an id defined twice): a refusal when the caller
-    /// collects nothing, a line in its list otherwise.
-    fn problem(
-        &mut self,
-        kind: Option<Problem>,
-        path: &Path,
-        message: String,
-        tier: &str,
-    ) -> Result<()> {
+    /// Name a definition that cannot be used, for the reader that collects them.
+    fn problem(&mut self, path: &Path, why: &str) {
         let Some(unreadable) = self.unreadable.as_deref_mut() else {
-            return Err(DefinitionError::config(match kind {
-                None => message,
-                Some(_) => format!(
-                    "Failed to load {tier} workflow from \"{}\": {message}",
-                    path.display()
-                ),
-            }));
+            return;
         };
-        match kind {
-            None => unreadable.push(message),
-            Some(kind) => {
-                let named = path
-                    .strip_prefix(self.root)
-                    .map(|rel| {
-                        rel.components()
-                            .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                            .collect::<Vec<_>>()
-                            .join("/")
-                    })
-                    .unwrap_or_else(|_| path.display().to_string());
-                let prefix = if self.many_roots {
-                    format!("{}: ", self.label.name())
-                } else {
-                    String::new()
-                };
-                unreadable.push(format!("{prefix}{named}: {}: {message}", kind.words()));
-            }
-        }
-        Ok(())
+        let named = path
+            .strip_prefix(self.root)
+            .map(|rel| {
+                rel.components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .join("/")
+            })
+            .unwrap_or_else(|_| path.display().to_string());
+        let prefix = if self.many_roots {
+            format!("{}: ", self.label.name())
+        } else {
+            String::new()
+        };
+        unreadable.push(format!("{prefix}{named}: {why}"));
     }
 
-    /// The definitions of one root by id, in the order they were first found. A core file replaces an earlier file
-    /// of its id; a domain file yields to one already found; one id both packaged and flat is a mistake to name.
-    fn scan(&mut self) -> Result<Vec<CatalogEntry>> {
-        let mut found: Vec<CatalogEntry> = Vec::new();
-        for (dir, owning_domain) in workflow_dirs(self.root) {
-            let tier = if owning_domain.is_none() {
-                "core"
-            } else {
-                "domain"
-            };
-            for file in workflow_files_in(&dir) {
-                let text = match fs::read_to_string(&file.path) {
-                    Ok(text) => text,
-                    Err(error) => {
-                        self.problem(Some(Problem::Read), &file.path, error.to_string(), tier)?;
-                        continue;
-                    }
+    fn refused(&mut self, id: String, path: PathBuf, unit: &Unit, why: String) -> CatalogEntry {
+        self.problem(&path, &why);
+        CatalogEntry {
+            workflow: json!({ "id": id }),
+            raw: Value::Null,
+            source: CatalogSource {
+                root: self.label,
+                source_path: path,
+                workflow_dir: None,
+                owning_domain: unit.domain.clone(),
+            },
+            overrides_shipped: false,
+            refusal: Some(why),
+            id,
+        }
+    }
+
+    /// The definitions a unit's compiled file holds; its source files, refused by name, when it is not compiled.
+    fn unit_entries(&mut self, unit: &Unit) -> Vec<CatalogEntry> {
+        let domain = unit.domain.as_deref();
+        let doc = match read_compiled(&unit.dir) {
+            CompiledFile::Compiled(doc) => doc,
+            other => {
+                let why = match other {
+                    CompiledFile::Uncompiled(why) => why,
+                    _ => "no compiled.json".to_string(),
                 };
-                let mut raw = match parse_workflow_text(&text, &file.path) {
-                    Ok(raw) => raw,
-                    Err(message) => {
-                        self.problem(Some(Problem::Parse), &file.path, message, tier)?;
-                        continue;
-                    }
-                };
-                // A domain file without an id takes the domain's prefix.
-                if let (Some(domain), Some(map)) = (&owning_domain, raw.as_object_mut()) {
-                    if !fgos_execution::js::truthy(map.get("id")) {
-                        let name = match &file.workflow_dir {
-                            None => file_stem(&file.file_name).to_string(),
-                            Some(dir) => dir
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default(),
-                        };
-                        map.insert("id".into(), Value::String(format!("{domain}/{name}")));
-                    }
+                let why = format!("not compiled ({why}); run `{COMPILE_COMMAND}`");
+                let files = unit.files();
+                if files.is_empty() && unit.compiled_path().is_file() {
+                    self.problem(&unit.compiled_path(), &why);
                 }
-                let workflow = match validate_workflow_checked(&raw, Source::Registered) {
-                    Ok(workflow) => workflow,
-                    Err(error) => {
-                        self.problem(Some(Problem::Validate), &file.path, error.message, tier)?;
-                        continue;
-                    }
-                };
-                let id = workflow["id"].as_str().unwrap_or_default().to_string();
-                let entry = CatalogEntry {
-                    id: id.clone(),
+                return files
+                    .into_iter()
+                    .map(|file| {
+                        let key = key_of_file(&file);
+                        // A file that does not parse says so first: compiling is not yet what fixes it.
+                        let (raw, why) = match fs::read_to_string(&file.path)
+                            .map_err(|e| format!("cannot be read: {e}"))
+                            .and_then(|text| {
+                                parse_workflow_text(&text, &file.path)
+                                    .map_err(|e| format!("cannot be parsed: {e}"))
+                            }) {
+                            Ok(raw) => (raw, why.clone()),
+                            Err(broken) => (Value::Null, format!("{broken}; {why}")),
+                        };
+                        self.refused(id_of(&raw, domain, &key), file.path, unit, why)
+                    })
+                    .collect();
+            }
+        };
+        let mut found = Vec::new();
+        for (key, raw) in doc["workflows"].as_object().into_iter().flatten() {
+            let source = &doc["sources"][key.as_str()];
+            let at = |field: &str| source[field].as_str().map(|rel| self.root.join(rel));
+            let path = at("path").unwrap_or_else(|| unit.compiled_path());
+            let workflow_dir = at("dir");
+            let raw = with_id(raw.clone(), domain, key);
+            match validate_workflow_checked(&raw, Source::Registered) {
+                Ok(workflow) => found.push(CatalogEntry {
+                    id: workflow["id"].as_str().unwrap_or_default().to_string(),
                     workflow,
                     raw,
                     source: CatalogSource {
                         root: self.label,
-                        source_path: file.path,
-                        workflow_dir: file.workflow_dir,
-                        owning_domain: owning_domain.clone(),
+                        source_path: path,
+                        workflow_dir,
+                        owning_domain: unit.domain.clone(),
                     },
                     overrides_shipped: false,
-                };
-                let replace = owning_domain.is_none();
-                match found.iter_mut().find(|known| known.id == id) {
-                    Some(existing)
-                        if existing.source.workflow_dir.is_none()
-                            != entry.source.workflow_dir.is_none() =>
-                    {
-                        let message = format!(
-                            "workflow \"{id}\" is defined twice, packaged and flat: \"{}\" and \"{}\"; keep one",
-                            existing.source.source_path.display(),
-                            entry.source.source_path.display()
-                        );
-                        let path = entry.source.source_path.clone();
-                        self.problem(None, &path, message, tier)?;
-                    }
-                    Some(existing) => {
-                        if replace {
-                            *existing = entry;
-                        }
-                    }
+                    refusal: None,
+                }),
+                Err(error) => {
+                    let why = format!("cannot be validated: {}", error.message);
+                    let entry = self.refused(id_of(&raw, domain, key), path, unit, why);
+                    found.push(entry);
+                }
+            }
+        }
+        found
+    }
+
+    /// The definitions of one root by id, in the order they were first found. A core file replaces an earlier file
+    /// of its id; a domain file yields to one already found (the compiler refuses an id defined twice).
+    fn scan(&mut self) -> Vec<CatalogEntry> {
+        let mut found: Vec<CatalogEntry> = Vec::new();
+        for unit in source_units(self.root) {
+            for entry in self.unit_entries(&unit) {
+                match found.iter_mut().find(|known| known.id == entry.id) {
+                    Some(existing) if unit.domain.is_none() => *existing = entry,
+                    Some(_) => {}
                     None => found.push(entry),
                 }
             }
         }
-        Ok(found)
+        found
     }
 }
 
-/// The catalog: the definitions of `project_root` (when given), then those `payload_root` ships, in the order found,
+/// The catalog, read from the compiled files: the definitions of `project_root` (when given), then those `payload_root` ships, in the order found,
 /// a project definition winning an id the payload also ships (and marked `overrides_shipped`). When both roots are
 /// one folder it is the project.
 ///
-/// Without `unreadable` a file that cannot be read, parsed or validated stops the walk with a config refusal. With
-/// it (the doctor's reader) the file is skipped and named there, so one bad file does not hide the rest.
+/// One definition that cannot be used never stops the walk: it stays by id with its reason ([`CatalogEntry`]), and
+/// `unreadable` (the doctor's reader) is given a line naming it.
 pub fn workflow_catalog(
     project_root: Option<&Path>,
     payload_root: &Path,
@@ -335,7 +292,7 @@ pub fn workflow_catalog(
             many_roots,
             unreadable: unreadable.as_deref_mut(),
         };
-        for entry in walk.scan()? {
+        for entry in walk.scan() {
             if label == RootLabel::Payload {
                 shipped.push(entry.id.clone());
             }
@@ -371,11 +328,46 @@ pub fn load_workflow(
         known.join(", ")
     };
     match catalog.iter().position(|entry| entry.id == id) {
-        Some(index) => Ok(catalog.into_iter().nth(index).expect("the index was found")),
-        None => Err(DefinitionError::config(format!(
-            "Workflow \"{id}\" not found. Known workflows: [{shown}]"
-        ))),
+        Some(index) => {
+            let entry = catalog.into_iter().nth(index).expect("the index was found");
+            match &entry.refusal {
+                Some(why) => Err(DefinitionError::config(format!(
+                    "Workflow \"{id}\" cannot be used: {}: {why}",
+                    entry.source.source_path.display()
+                ))),
+                None => Ok(entry),
+            }
+        }
+        None => Err(DefinitionError::config(
+            match uncompiled_source(id, project_root, payload_root) {
+                Some(path) => format!(
+                    "Workflow \"{id}\" is not compiled: {}; run `{COMPILE_COMMAND}`",
+                    path.display()
+                ),
+                None => format!("Workflow \"{id}\" not found. Known workflows: [{shown}]"),
+            },
+        )),
     }
+}
+
+/// The source file that defines `id` and is in no compiled file yet.
+fn uncompiled_source(
+    id: &str,
+    project_root: Option<&Path>,
+    payload_root: &Path,
+) -> Option<PathBuf> {
+    project_root
+        .into_iter()
+        .chain([payload_root])
+        .flat_map(source_units)
+        .find_map(|unit| {
+            unit.files().into_iter().find_map(|file| {
+                let text = fs::read_to_string(&file.path).ok()?;
+                let raw = parse_workflow_text(&text, &file.path).ok()?;
+                (id_of(&raw, unit.domain.as_deref(), &key_of_file(&file)) == id)
+                    .then_some(file.path)
+            })
+        })
 }
 
 /// Where the persona lookup starts for a registered workflow (`workflowDir`, `owningDomain`), or `None` when the id
@@ -395,36 +387,51 @@ pub const NO_ROUTE: &str = "none";
 /// The work-type key of the route table's rows for every work type.
 pub const ANY_WORK_TYPE: &str = "*";
 
-/// A domain's route table (DB3): `registry.yaml`'s `workflowFor`, `{ <workType | "*">: { "<artifact>:<status>": row } }`,
-/// each row a decision in the guide vocabulary (`should` with its `reason`, `mayInstead`, `listedRoutesOnly`) whose
-/// routes name a workflow of that domain in `catalog`, or `none`. A bad row is refused by name here, when the table
-/// loads, never when a route is taken. A registry without `workflowFor` has an empty table.
+/// A domain's route table (DB3), from the `registry` of its compiled file: `workflowFor`,
+/// `{ <workType | "*">: { "<artifact>:<status>": row } }`, each row a decision in the guide vocabulary (`should`
+/// with its `reason`, `mayInstead`, `listedRoutesOnly`) whose routes name a workflow of that domain in `catalog`, or
+/// `none`. A bad row is refused by name here, when the table loads, never when a route is taken. A registry without
+/// `workflowFor` has an empty table.
 pub fn route_table(domain_dir: &Path, catalog: &[CatalogEntry]) -> Result<Value> {
     let path = domain_dir.join("registry.yaml");
     let shown = path.display().to_string();
-    let text = fs::read_to_string(&path)
-        .map_err(|e| DefinitionError::config(format!("{shown} cannot be read: {e}")))?;
-    let registry = parse_yaml(&text, &shown).map_err(|refusal| {
-        DefinitionError::config(format!(
-            "{shown} cannot be parsed: {}",
-            describe_yaml_refusal(&refusal)
-        ))
-    })?;
+    let registry = match read_compiled(domain_dir) {
+        CompiledFile::Compiled(mut doc) => doc["registry"].take(),
+        other => {
+            let why = match other {
+                CompiledFile::Uncompiled(why) => why,
+                _ => "no compiled.json".to_string(),
+            };
+            return Err(DefinitionError::config(format!(
+                "{shown} is not compiled ({why}); run `{COMPILE_COMMAND}`"
+            )));
+        }
+    };
     let domain = domain_dir
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let refuse = |message: String| DefinitionError::config(format!("{shown} workflowFor{message}"));
-    let raw = match registry.get("workflowFor") {
-        None | Some(Value::Null) => return Ok(Value::Object(Map::new())),
-        Some(Value::Object(map)) => map,
-        Some(_) => return Err(refuse(" must be an object keyed by work type".into())),
-    };
     let declared = |route: &str| {
         route == NO_ROUTE
             || catalog.iter().any(|entry| {
                 entry.id == route && entry.source.owning_domain.as_deref() == Some(domain.as_str())
             })
+    };
+    routes_of(&registry, &shown, &domain, &declared)
+}
+
+/// The route table of a domain's parsed registry, each route judged by `declared`.
+pub(crate) fn routes_of(
+    registry: &Value,
+    shown: &str,
+    domain: &str,
+    declared: &dyn Fn(&str) -> bool,
+) -> Result<Value> {
+    let refuse = |message: String| DefinitionError::config(format!("{shown} workflowFor{message}"));
+    let raw = match registry.get("workflowFor") {
+        None | Some(Value::Null) => return Ok(Value::Object(Map::new())),
+        Some(Value::Object(map)) => map,
+        Some(_) => return Err(refuse(" must be an object keyed by work type".into())),
     };
     let mut table = Map::new();
     for (work_type, rows) in raw {

@@ -1841,6 +1841,13 @@
         "id",
         "reason"
       ],
+      "compile": [
+        "dir",
+        "json",
+        "help",
+        "check",
+        "loosened-by"
+      ],
       "gate": [
         "dir",
         "json",
@@ -1890,6 +1897,12 @@
         "account",
         "foreground",
         "worktree"
+      ],
+      "show": [
+        "dir",
+        "json",
+        "help",
+        "id"
       ],
       "start": [
         "dir",

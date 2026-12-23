@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import { eventsOf } from '../helpers/workflow-case-fixture.mjs';
 import { spawnFgos } from '../helpers/cli-entry.mjs';
 import { makeFixtureDir } from '../helpers/fixture-dir.mjs';
+import { compileWorkflows } from '../helpers/compile-workflows.mjs';
 
 const ROOT = path.resolve('.');
 const made = [];
@@ -69,6 +70,7 @@ test('a run records the normalised guide in its start snapshot', async () => {
   };
   fs.mkdirSync(path.join(repo, 'core', 'workflows'), { recursive: true });
   fs.writeFileSync(path.join(repo, 'core', 'workflows', 'snapshot-test.json'), JSON.stringify(raw));
+  compileWorkflows(repo);
   const started = spawnFgos(['workflow', 'start', 'snapshot-test', '--foreground', '--json', '--dir', repo], { cwd: repo, encoding: 'utf8' });
   assert.equal(started.status, 0, started.stderr);
   const state = JSON.parse(started.stdout).data;

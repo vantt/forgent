@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fgos_execution::js;
+use fgos_workflow::definition::compile::compile_fixture;
 use fgos_workflow::definition::seats::{
     expand_workflow_seats, normalize_seats, seated_panel_units, SeatOptions,
 };
@@ -229,107 +230,6 @@ fn every_units_file_translates_as_the_node_kernel_did() {
     mismatches.assert_none("units", cases(&file).len());
 }
 
-/// Lay out the files a recorded root held: a name ending in `/` is a directory, a file names its text's digest.
-fn materialize(snap: &Value, files: &Value) -> tempfile::TempDir {
-    let dir = tempfile::tempdir().expect("a temporary root");
-    let mut names: Vec<(&String, &Value)> = snap.as_object().expect("a snapshot").iter().collect();
-    names.sort_by_key(|(name, _)| name.len());
-    for (name, digest) in names {
-        let path = dir.path().join(name.trim_end_matches('/'));
-        if name.ends_with('/') {
-            fs::create_dir_all(&path).expect("a directory");
-        } else {
-            fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
-            let text = files[digest.as_str().expect("a digest")]
-                .as_str()
-                .expect("a recorded text");
-            fs::write(&path, text).expect("a file");
-        }
-    }
-    dir
-}
-
-/// A `.json` definition that does not parse is named by the JSON parser's own reason, which V8 and serde word
-/// differently; everything up to the reason must agree.
-fn json_parse_reason_cut(answer: &Value) -> Value {
-    let mut answer = answer.clone();
-    if let Some(lines) = answer["ok"]["unreadable"].as_array_mut() {
-        for line in lines {
-            let text = line.as_str().unwrap_or_default();
-            const MARK: &str = ".json: cannot be parsed: ";
-            if let Some(at) = text.find(MARK) {
-                *line = Value::String(text[..at + MARK.len()].to_string());
-            }
-        }
-    }
-    answer
-}
-
-fn shown(path: Option<&PathBuf>) -> Value {
-    path.map_or(Value::Null, |p| Value::String(p.display().to_string()))
-}
-
-fn entry_json(entry: &CatalogEntry) -> Value {
-    json!({
-        "id": entry.id,
-        "source": {
-            "root": entry.source.root.name(),
-            "sourcePath": entry.source.source_path.display().to_string(),
-            "workflowDir": shown(entry.source.workflow_dir.as_ref()),
-            "owningDomain": entry.source.owning_domain,
-        },
-        "overridesShipped": entry.overrides_shipped,
-        "workflowSha256": json_sha256(&entry.workflow),
-        "rawSha256": json_sha256(&entry.raw),
-    })
-}
-
-#[test]
-fn every_catalog_the_node_loader_walked_lists_the_same_definitions_and_problems() {
-    let file = vectors("catalog.v1.json");
-    let files = &file["files"];
-    let mut mismatches = Mismatches(Vec::new());
-    for (index, case) in cases(&file).iter().enumerate() {
-        let snap = &case["snap"];
-        let project = snap["project"]
-            .is_object()
-            .then(|| materialize(&snap["project"], files));
-        let payload = snap["payload"]
-            .is_object()
-            .then(|| materialize(&snap["payload"], files));
-        let project_root = project.as_ref().map(|d| d.path().to_path_buf());
-        let payload_root = match (&payload, &project_root) {
-            (Some(p), _) => p.path().to_path_buf(),
-            (None, Some(project)) => project.clone(),
-            (None, None) => panic!("case {index} has no root"),
-        };
-        let mut unreadable = Vec::new();
-        let collect = case["collect"] == true;
-        let result = workflow_catalog(
-            project_root.as_deref(),
-            &payload_root,
-            collect.then_some(&mut unreadable),
-        );
-        let mut actual = match result {
-            Ok(entries) => json!({ "ok": {
-                "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
-                "unreadable": if collect { json!(unreadable) } else { Value::Null },
-            } }),
-            Err(error) => json!({ "error": error_json(&error) }),
-        };
-        if let Some(project) = &project_root {
-            actual = with_placeholder(&actual, project, "<project>");
-        }
-        actual = with_placeholder(&actual, &payload_root, "<payload>");
-        mismatches.check(
-            index,
-            &json_parse_reason_cut(&expected_answer(case)),
-            &json_parse_reason_cut(&actual),
-        );
-    }
-    mismatches.assert_none("catalog", cases(&file).len());
-}
-
 // ---- the shipped definitions ---------------------------------------------------------------------------------------
 //
 // The vectors above freeze answers; the tests below read the live catalog of this repository, so an edit to a shipped
@@ -343,7 +243,7 @@ fn repo_root() -> PathBuf {
         .expect("the repository root resolves")
 }
 
-/// The live catalog, every file of it read, parsed and validated with no problem.
+/// The live catalog, every compiled definition of it validated with no problem.
 fn shipped() -> Vec<CatalogEntry> {
     let root = repo_root();
     let mut unreadable = Vec::new();
@@ -1211,12 +1111,12 @@ fn an_activity_that_names_an_operation_declares_a_proof_and_writes_only_under_a_
         (
             "implementer",
             json!({}),
-            "activities[0] (\"count\") names an operation and needs \"proof\": one of [review-verdict, gate-verdict, none]",
+            "activities[0] (\"count\") names an operation and needs \"proof\": one of [review-verdict, gate-verdict, plan-check, none]",
         ),
         (
             "implementer",
             json!({ "proof": "photo" }),
-            "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, none]",
+            "activities[0] (\"count\") proof must be one of [review-verdict, gate-verdict, plan-check, none]",
         ),
         (
             "researcher",
@@ -1382,14 +1282,15 @@ fn a_route_row_without_a_reason_or_to_an_undeclared_workflow_is_refused_when_the
         "id: demo/one\nsteps:\n  - id: s\n",
     )
     .unwrap();
-    let catalog = workflow_catalog(Some(tmp.path()), tmp.path(), None).unwrap();
     let load = |rows: &str| {
         fs::write(
             domain.join("registry.yaml"),
             format!("domain: demo\n{rows}"),
         )
         .unwrap();
-        route_table(&domain, &catalog)
+        compile_fixture(tmp.path()).map_err(|problems| problems.join("\n"))?;
+        let catalog = workflow_catalog(Some(tmp.path()), tmp.path(), None).unwrap();
+        route_table(&domain, &catalog).map_err(|e| e.message)
     };
     assert_eq!(load("").unwrap(), json!({}), "no table is an empty table");
     let ok = load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one, reason: r, mayInstead: [none] }\n").unwrap();
@@ -1397,46 +1298,33 @@ fn a_route_row_without_a_reason_or_to_an_undeclared_workflow_is_refused_when_the
     let no_reason =
         load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one }\n").unwrap_err();
     assert!(
-        no_reason
-            .message
-            .contains("has a SHOULD route and needs a \"reason\""),
-        "{}",
-        no_reason.message
+        no_reason.contains("has a SHOULD route and needs a \"reason\""),
+        "{no_reason}"
     );
     let undeclared =
         load("workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/two, reason: r }\n")
             .unwrap_err();
     assert!(
-        undeclared
-            .message
-            .contains("routes to \"demo/two\", which is not a workflow of domain \"demo\""),
-        "{}",
-        undeclared.message
+        undeclared.contains("routes to \"demo/two\", which is not a workflow of domain \"demo\""),
+        "{undeclared}"
     );
     let other_domain =
         load("workflowFor:\n  bug:\n    \"plan:ready\": { should: coding/plan, reason: r }\n")
             .unwrap_err();
     assert!(
-        other_domain.message.contains("routes to \"coding/plan\""),
+        other_domain.contains("routes to \"coding/plan\""),
         "{}",
-        other_domain.message
+        other_domain
     );
     let bad_key =
         load("workflowFor:\n  \"*\":\n    plan: { should: demo/one, reason: r }\n").unwrap_err();
     assert!(
-        bad_key
-            .message
-            .contains("must be keyed \"<artifact>:<status>\""),
-        "{}",
-        bad_key.message
+        bad_key.contains("must be keyed \"<artifact>:<status>\""),
+        "{bad_key}"
     );
     let expression = load(
         "workflowFor:\n  \"*\":\n    \"plan:ready\": { should: demo/one, reason: r, when: x }\n",
     )
     .unwrap_err();
-    assert!(
-        expression.message.contains("unknown key \"when\""),
-        "{}",
-        expression.message
-    );
+    assert!(expression.contains("unknown key \"when\""), "{expression}");
 }

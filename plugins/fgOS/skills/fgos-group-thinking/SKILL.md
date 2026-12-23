@@ -25,7 +25,7 @@ kind, and routes to a named Workflow or collaboration pattern. Never ask a perso
 this lower layer executes named definitions.
 
 Discussion patterns in fgOS are represented as:
-1. **Discussion Workflows** in `domains/council/workflows/*.yaml`, executed by the
+1. **Discussion Workflows** of the `council` domain (read one with `fgos workflow show <id>`), executed by the
    Workflow proposer (`packages/workflow/rust/src/proposer.rs`) and CLI (`fgos workflow`):
    - `council-lite`: One blind panel with three analytic postures and a split-first verdict, no gate (judges options the person already has)
    - `delphi`: Multi-round Delphi deliberation (blind proposals -> feedback synthesis -> second round -> final consensus)
@@ -55,8 +55,8 @@ cross-provider review.
 
 ## 1. Discover available Workflows & Patterns
 
-Workflows are declared in `domains/council/workflows/*.yaml` and validated by
-the Workflow catalog (`packages/workflow/rust/src/definition/`). To see how to start one:
+Read one Workflow with `fgos workflow show <id>`; an unknown id is refused with the
+known ids. To see how to start one:
 
 ```bash
 fgos workflow start --help
@@ -172,7 +172,7 @@ or name the same catalog pattern, else the door refuses `selector-conflict`.
 ## The gate, and why it holds
 This gate forwards requests directly to the Workflow Runner or unit execution
 subsystem. It guarantees that:
-1. Workflow IDs are validated against discovered YAML definitions in `domains/<domain>/workflows/*.yaml` or a project `core/workflows/*.yaml`.
+1. Workflow IDs are validated against the definitions in force (the project's, else the release's).
 2. All steps and units satisfy G2 constraints (no infrastructure leaks such as hardcoded executors, models, or tiers in workflow definitions).
 3. Human gates park deterministically until explicitly answered via `fgos workflow answer`.
 4. Completed runs emit structured artifacts and events for replay and verification.

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A confined lead runs fgos coding verify through the supervisor, so pre-land verification records evidence"
-status: draft
+status: ready
 base: b163c4f9911b516af195f031ef14ef7857af54c7
 blockedBy: []
 footprint:
@@ -156,7 +156,7 @@ personas its rows use (`head`, `lead`), and so must the three tests that parse t
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The coding pack grants the lead a ticketed verify](phase-01-ticketed-pack-verb.md) | - | domains/coding/pack.yaml, domains/coding/AGENTS.md, domains/coding/rust/src/cli.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/test/run.rs, domains/coding/rust/src/test/node.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/**, apps/fgos/src/help.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/supervision.rs, packages/host-runtime/contracts/domain-pack.v1.json, packages/host-runtime/rust/src/packs.rs, packages/host-runtime/rust/tests/packs.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/permissions_packs.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/head_request_unsupported.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/tests/**, packages/git/contracts/mutation-census.v1.json, docs/platform/run-supervisor/spec.md, docs/platform/session-host/spec.md, changelog.d/261223-2330-lead-verify-ticket.md, plans/261223-2330-lead-verify-ticket/** | 1 | draft |
+| 1 | [The coding pack grants the lead a ticketed verify](phase-01-ticketed-pack-verb.md) | - | domains/coding/pack.yaml, domains/coding/AGENTS.md, domains/coding/rust/src/cli.rs, domains/coding/rust/src/verify.rs, domains/coding/rust/src/test/run.rs, domains/coding/rust/src/test/node.rs, domains/coding/rust/src/test/cargo.rs, domains/coding/rust/tests/**, apps/fgos/src/help.rs, apps/fgos/src/wiring/head_relay.rs, apps/fgos/src/wiring/supervision.rs, packages/host-runtime/contracts/domain-pack.v1.json, packages/host-runtime/rust/src/packs.rs, packages/host-runtime/rust/tests/packs.rs, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/src/permissions.rs, packages/session-host/rust/src/forwarder.rs, packages/session-host/rust/tests/permissions_packs.rs, packages/run-supervisor/contracts/head-request.v1.json, packages/run-supervisor/rust/Cargo.toml, packages/run-supervisor/rust/src/head_request.rs, packages/run-supervisor/rust/src/head_request_unsupported.rs, packages/run-supervisor/rust/src/head_ticket.rs, packages/run-supervisor/rust/tests/**, packages/git/contracts/mutation-census.v1.json, docs/platform/run-supervisor/spec.md, docs/platform/session-host/spec.md, changelog.d/261223-2330-lead-verify-ticket.md, plans/261223-2330-lead-verify-ticket/** | 1 | ready |
 
 ## Unattended run
 
@@ -172,7 +172,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Wider trust boundary: a lead may start the project's `verify.checks` on a linked worktree's unlanded code outside the cage, with no question | pending |
+| Wider trust boundary: a lead may start the project's `verify.checks` on a linked worktree's unlanded code outside the cage, with no question | q-xvdh6hnq53 |
 
 ### Split
 One phase and one land: the row key, its reader and the run are one contract, and no part is useful alone. The change
@@ -180,7 +180,8 @@ stores nothing new, so a `git revert` is a real way back.
 
 ## Owner questions
 
-The approval question carries the Beyond-the-rule item.
+- `q-xvdh6hnq53`: Approve the plan that lets a lead start the pre-land checks itself, outside its sandbox? It carries the
+  Beyond-the-rule item.
 
 ## Reality check
 

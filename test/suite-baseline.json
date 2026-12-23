@@ -133,7 +133,6 @@
     "test/rust-host/release-targets.test.mjs": 41.4,
     "test/rust-host/release-tree.test.mjs": 58.7,
     "test/rust-host/resource-check-door.test.mjs": 0.1,
-    "test/scripts/build-domain-registry.test.mjs": 0.9,
     "test/scripts/check-decision-citation-drift.test.mjs": 4.2,
     "test/scripts/check-decision-codes.test.mjs": 0.4,
     "test/scripts/check-decision-supersession.test.mjs": 0.5,

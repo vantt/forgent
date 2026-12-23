@@ -334,12 +334,10 @@ section 3.1; this section holds only what is about domain data and doctrine.
   `src/state/domain-registry.mjs` (deleted after e7cb13c089), owned by Work and filed as backlog item
   `p-bxahsop7em`. Filters that belong to one caller (a dot name, a `skills/` subdirectory)
   stay with that caller.
-- **`compiled.json` equals its compile.** `checkCompiledDomains`
-  (`scripts/build-domain-registry.mjs`) is the one judge behind
-  `npm run build:domains -- --check`, the `domain-registry-compiled` doctor row and
-  their test: every `compiled.json` has a `registry.yaml` (no orphan), equals the
-  compile of its YAML byte for byte, and no two workflow files of one domain define
-  the same key (`x.yaml` and `x.yml` make the build fail naming both).
+- **`compiled.json` equals its compile.** `fgos workflow compile --check` is the one
+  judge (`packages/workflow/rust/src/definition/compile.rs`), run over the shipped domains by
+  `test/setup/packaged-definitions.test.mjs`; the `workflow-compiled` doctor row reads the same
+  one. The compiled form, its contract and its refusals are the Workflow spec's (RUL-WF-45).
 - **Skill names in task-specs resolve to owned skills.** A `requires-skill` claim
   passes `checkAgentClaimsResolve` (judged by `npm test`) only when an agent provides the skill and the name is
   an owned skill source; the retired name `fgos-coding-compounding` is gone from skill

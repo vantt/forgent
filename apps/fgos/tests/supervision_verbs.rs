@@ -5086,7 +5086,9 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
         let domain = scene.project().join("domains/coding");
         fs::create_dir_all(domain.join("workflows")).unwrap();
-        fs::copy(shipped.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
+        for file in ["registry.yaml", "compiled.json"] {
+            fs::copy(shipped.join(file), domain.join(file)).unwrap();
+        }
         for file in fs::read_dir(shipped.join("workflows")).unwrap().flatten() {
             fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
         }

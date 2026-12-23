@@ -618,8 +618,8 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 120);
-        assert_eq!(registry.fixes.len(), 32);
+        assert_eq!(registry.rows.len(), 121);
+        assert_eq!(registry.fixes.len(), 33);
     }
 
     #[test]
