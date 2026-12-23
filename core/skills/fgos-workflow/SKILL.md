@@ -83,13 +83,15 @@ on infrastructure (execution-failure, not started, no settled seat verdict) once
 resume refuses it by name, `nothing-to-resume: step <id> ended <outcome>`, and an answer never reopens a step. There is
 no automatic retry beyond the Execution Core's one lost-brief retry.
 
-**Detached runs.** `fgos workflow start`, `answer` and `resume` return at once with a detached run; that output is
-not the result. Poll `fgos workflow status <workflowRunId>` until the run is completed, failed or parked at a gate
+**Planned work (a Playbook or `--units`) is detached.** `fgos workflow start`, `answer` and `resume` return at once; that
+output is not the result. A conductor case returns its state instead: there is nothing to wait for, you dispatch the next
+activity. Poll `fgos workflow status <workflowRunId>` until the run is completed, failed or parked at a gate
 (Rule: run-door-contract); `--foreground` waits in place instead.
 
 **Close or continue.** Closing is your decision, never automatic for a conductor case: `fgos workflow close <caseId>`
 when every declared step has settled, its closure milestones hold, every finding has a disposition and each accepted
-one is rechecked, and no consent gate is parked. A Playbook case closes itself when it completes with a
+one is rechecked, and no consent gate is parked. The door refuses (`close-refused`) only a closed case, a stale closure
+milestone and a parked consent gate; the rest it does not check, so you do, and you never call it as a probe. A Playbook case closes itself when it completes with a
 pass; a failed, blocked or parked case stays open.
 
 **Record** the case id, verified run ids, dispositions, deferred items and why the case closed in the continuity artifact
@@ -108,6 +110,7 @@ code and condition, observe again, then change the proposal or stop.
 | `consent-missing` | the gate has no grant for this subject at its current digest; only the owner gives it |
 | `case-advance-busy` | another writer holds the case: retryable, run the same call again after it |
 | `case-closed` | nothing more is admitted to this case |
+| `close-refused` | the reasons name the stale closure milestone, the parked gate or the earlier close: resolve that one |
 
 ## 4. Case boundaries
 
@@ -123,7 +126,7 @@ code and condition, observe again, then change the proposal or stop.
 A step with a human gate parks the run with its question. Gather every open question of every parked step into one
 batch, each as the decision question of `../_shared/owner-communication.md#decision-question`. Record each answer with
 `fgos workflow answer <workflowRunId> --step <stepId> --answer "<text>"`; a consent gate releases only with
-`--approve`. The runner then resumes by itself.
+`--approve`. A Playbook or `--units` run then resumes by itself; in a conductor case you dispatch the next activity.
 
 Otherwise ask only when the case cannot go on without a person: a consent gate the guide marks human, an ambiguity about
 the request itself, a change to the approved goal (`../_shared/owner-communication.md#when-to-ask`), or repeated
