@@ -11,13 +11,26 @@ one (D7/D27). They are the
 work is, not how to do it. A-lite (D6): read-first material a soul reads
 via `refs`, not yet enforced by the engine.
 
-## Litmus test: does this content belong in the task-spec?
+## Litmus test: where does a sentence belong?
 
-- Changes if you swap **who does the work** → belongs in the **skill**.
-- Names **input/output/gates/verify** — true no matter who does it →
-  belongs in the **task-spec**.
-- Is a fact about **this repo/brand/project** → belongs in **context**
-  (`refs`/`docs/`), cited from the spec, never duplicated into it.
+Ask of each sentence about how work is done, from the top, and stop at the first
+yes.
+
+| Is the sentence about | Its home |
+|---|---|
+| 1. a boundary that must never be wrong: permission, an irreversible act, deterministic correctness, data safety? | code |
+| 2. something true for many kinds of work? | general rule |
+| 3. the flow of the work: order, steps, loops, branches? | workflow |
+| 4. what one task must produce and the standard it meets (input, output, gates, verify), whoever does it? | task-spec |
+| 5. how to do it well: method, experience, knowledge, judgment, so it changes if you swap who does the work? | skill |
+| 6. voice and attitude? | persona |
+
+- A sentence in the wrong place is deleted and replaced by a pointer to its home.
+- There is no ranking between files. Of two sentences in the same place, the
+  later decision wins.
+- A fact about this repo, brand or project is not a rule about how work is done:
+  it lives in **context** (`refs`/`docs/`), cited from the spec, never copied
+  into it.
 
 ## Required sections
 
@@ -37,24 +50,20 @@ via `refs`, not yet enforced by the engine.
 
 ## Position header
 
-Every spec names, right under the title, the domain and either a
-`stage:` (for the five task-specs a workflow stage owns directly, see
-`taskSpecMap` in `src/state/workflow-stage-graphs.mjs` — corrected count,
-tsk-2t9c D16: `taskSpecMap` has always had five entries, one per
-`discovery`/`exploring`/`planning`/`executing`/`retrospective`) or a
-`position: <role> | reason: <call-reason>` pair (for a task-spec reached
-only via a call). A spec may also carry `authority: <name>` when only
-some agent-types/roles may exercise it (e.g. `hard-gate` for
-`approve-merge`).
+Every spec names, right under the title, one line of `|`-separated fields: the
+domain; either `stage:` (a task a workflow stage owns) or `role:` and `reason:`
+(a task reached by a call); and `requires-skill:`. A spec may also carry
+`authority: <name>` when only some agent-types/roles may exercise it (e.g.
+`hard-gate` for `approve-merge`).
 
 ## Registering a new one
 
 1. Write the file at `domains/<domain>/task-specs/<id>.md` (or
    `core/task-specs/<id>.md` for a domain-agnostic spec).
-2. If the task owns a stage directly, add it to that domain's
-   `taskSpecMap` in `src/state/workflow-stage-graphs.mjs`.
-3. Run `npm test` — `test/setup/packaged-definitions.test.mjs` confirms every
-   `taskSpecMap` entry resolves to a real file and every packaged task-spec
+2. Name it from the workflow that uses it: an operation's `taskSpec` in
+   `domains/<domain>/workflows/`.
+3. Run `npm test`: `test/setup/packaged-definitions.test.mjs` confirms every
+   operation's task-spec resolves to a real file and every packaged task-spec
    names agents and skills that exist. In a project, `fgos doctor`'s
    `agent-claims-resolve` judges the task-specs that project supplies.
 
