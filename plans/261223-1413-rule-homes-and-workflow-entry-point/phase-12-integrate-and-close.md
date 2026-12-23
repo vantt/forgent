@@ -13,7 +13,8 @@ The footprint of phase 12 in `plan.md`.
 
 ## Steps
 
-1. Run `npm run build:domains`, then `verify.regenerate.run` from `.fgos/config.yaml`; commit what changed. In the workflow spec
+1. Run `npm run build:domains`, then `verify.regenerate.run` from `.fgos/config.yaml`; commit what changed. The same unit runs
+   `fgos coding verify --base main` in its seat, under the rule of phase 9 step 2. In the workflow spec
    update the paragraph that says `propose` needs a judge and a validate activity.
 2. Workflow edit trial (criterion 14): on a scratch commit change the order and text of one real coding workflow and one route
    row, rebuild the domain file, run `fgos coding test run --base <the commit before it>`, plus
@@ -30,7 +31,7 @@ The footprint of phase 12 in `plan.md`.
 
 ## Verify
 
-`fgos coding verify --base main`, then `fgos release check --worktree <path>`: green, `noNewRed` true.
+The verify of step 1, then `fgos release check --worktree <path>`: green, `noNewRed` true.
 
 ## Rollback
 

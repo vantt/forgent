@@ -31,7 +31,8 @@ The footprint of phase 4 in `plan.md`.
    the instruction to write `CONTEXT.md`; the owner question in its step 5 belongs to that plan.
 6. `fgos-shaping`: the step that creates a discussion opens or names the source row first (`fgos backlog add`, then `source`).
    `planner.yaml`: the exploring skill goes. Update the placeholder persona, clarifying, researching, routing,
-   the shared fragments, `runner.yaml` comments, the test comment, the runner and dashboard specs and the reading map.
+   the shared fragments, the test comment, the runner and dashboard specs, the reading map, and the row of `coding/shape` in
+   the table of `docs/platform/workflow/spec.md` (its stage is `shape`).
 7. Refresh the goldens of the changed personas by hand and name the change in `goldens/NOTES.md`.
 
 ## Verify

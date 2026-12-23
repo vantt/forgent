@@ -26,12 +26,14 @@ The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuil
    variant `bug` that points to it. Only a report whose verdict is `rooted` counts as having reached it, whether it comes
    with the discussion or from the activity; `refuted` and `inconclusive` do not, and that claim is `blocked`, because a
    `done` claim with findings also reaches such a milestone (`settle` in `projection.rs`). The same holds in `investigate.yaml`.
-4. `investigate.yaml`: `maxRounds: 3`. Generalize the item conductor so that the verdict decides `settled` or `open` as data of
+4. `investigate.yaml`: `maxRounds: 3`, and the same numbers `261222-1720` gives `discover.yaml` in `frameDefaults` (`dispatches: 12`,
+   `mutatingDispatches: 0`, `rigorFloor: low`): nobody approves a case the keeper opens, so nothing may wait for an approval. Generalize the item conductor so that the verdict decides `settled` or `open` as data of
    the result, not by the name of a workflow. `rooted` with one evident fix is `settled`; everything else is `open`, with
    the evidence and what is missing. Update `investigate-cause.md` accordingly: the host closes no row and asks no question.
    A `blocked` claim that carries a verdict still writes its discussion; a claim with no verdict is a failed run.
    `supervisor.maxDiscoveries` is one limit for all cases that enter root stage `discover`, so `discover` and `investigate`
-   share its places: count by the stage the workflow declares, not by its id.
+   share its places: count by the stage the workflow declares, not by its id. Its text in the config schema and standard, and
+   the `--item` help in the command manifest, name both.
 5. `shape-plan.md`: a discussion with a cause report gives the plan an acceptance criterion made of the reproduction, red
    before the fix and green after. `implement-item.md`: run it before and after, and show both results.
 6. Tests: a bug item yields a record that needs `coding:investigate`; each verdict gives its discussion; a failed run writes
