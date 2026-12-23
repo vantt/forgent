@@ -1,0 +1,34 @@
+{
+ "stage": "planning",
+ "ref": "plan:261223-2330-lead-verify-ticket",
+ "boundary": "grant",
+ "headline": "Approve the run limits for the plan that lets a lead start the pre-land checks itself?",
+ "blocks": "The whole plan 261223-2330-lead-verify-ticket (row p-mody4fx3wq). No code is written yet; the worktree and the work list are ready.",
+ "parts": {
+  "what": "You approved this plan's goal and criteria (q-xvdh6hnq53). Before a worker writes code, the workflow also needs your limit on the number of runs, and a grant for the plan validation step. This is the only question about run limits for this plan.",
+  "cause": "The plan is not in the fast lane, so its run limits are yours to approve, and a lead cannot give itself the grant. The command fgos workflow propose computed the limits for its one phase. It changes contracts and Rust code, so every run is reviewed at the high level.",
+  "options": [
+   {
+    "label": "A. Approve these limits",
+    "recommended": true,
+    "does": "One case of at most 8 runs, 3 of them writing. Choose A, then run in a terminal on machine fg-server2, in /home/vantt/projects/forgent: fgos gate grant --subject plans/261223-2330-lead-verify-ticket/reports/validate-approve-subject.json",
+    "gain": "The phase can be built, reviewed and fixed once, with one spare writing run.",
+    "harm": "If more than one round of fixes is needed beyond the spare run, I stop and ask again.",
+    "cost": "One answer and one command. At most 8 runs, each starting at most 12 agent seats."
+   },
+   {
+    "label": "B. Do not run yet",
+    "does": "The plan waits and I open no case.",
+    "gain": "No runs are spent.",
+    "harm": "Leads keep checking by hand before a merge, with no saved evidence.",
+    "cost": "Nothing now; the same approval is needed later."
+   }
+  ],
+  "recommendation": "A: it serves the goal you already approved, and the change lands as one merge that one revert undoes.",
+  "default": "With no answer the plan waits; I open no case and write no code.",
+  "scope": {
+   "allows": "One coding/deliver case within these limits, writing only inside the plan's file list, and landing the branch once the checks and review pass.",
+   "forbids": "Writing outside the plan's file list, going over the limits, skipping review, activating a release, or using this approval for another plan."
+  }
+ }
+}

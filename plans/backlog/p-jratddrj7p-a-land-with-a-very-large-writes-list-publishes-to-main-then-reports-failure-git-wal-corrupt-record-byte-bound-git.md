@@ -22,3 +22,4 @@ A land whose record would exceed the bound is refused before it publishes, or th
 # Notes
 
 fgos git recover right after answered nothing interrupted, and later lands (5ac4e6cedb, 1d1a46344a) worked, so the journal itself is not damaged. An earlier git-wal-corrupt from land/gate-door-two-levels at 2026-12-15T03:41Z may share the cause; not checked.
+Seen again 2026-12-24 on plan 261222-1321 (coordination-help 38f63e8a9e8591d9): a sync changing about 450 or more files fails with the same record byte bound and leaves the merge open with a pending Sync. The fix and its test should cover sync as well as land.
