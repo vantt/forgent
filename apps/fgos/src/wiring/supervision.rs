@@ -4453,7 +4453,8 @@ fn row_status(text: &str) -> Option<String> {
         .map(|v| v.trim().trim_matches(['"', '\'']).to_owned())
 }
 
-/// The planner roles with an open approval question. A question store that cannot be read answers none, so every
+/// The planner roles whose approval question is unanswered: open, or defaulted (a default approves nothing, so the
+/// planner still waits). A question store that cannot be read answers none, so every
 /// planner is counted and the cap never grows by mistake.
 fn planners_waiting_for_approval(root: &Path) -> BTreeSet<String> {
     let Ok(fold) = super::backlog_host::owner_questions(root) else {
@@ -4462,7 +4463,10 @@ fn planners_waiting_for_approval(root: &Path) -> BTreeSet<String> {
     fold.questions()
         .filter(|q| {
             q.asked.stage == super::backlog_host::APPROVAL_STAGE
-                && q.state == fgos_questions::store::State::Open
+                && matches!(
+                    q.state,
+                    fgos_questions::store::State::Open | fgos_questions::store::State::Defaulted
+                )
         })
         .flat_map(|q| q.asked.asker.head_roles())
         .filter(|r| r.starts_with("head:planner-"))

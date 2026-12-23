@@ -3955,8 +3955,8 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
 }
 
 /// The approval question a planner asks about `reference`, asked by the session `session`; answers its id.
-fn ask_approval(scene: &Scene, reference: &str, session: &str) -> String {
-    let question = serde_json::json!({
+fn ask_approval(scene: &Scene, reference: &str, session: &str, deadline: Option<&str>) -> String {
+    let mut question = serde_json::json!({
         "stage": "approve-end-state",
         "headline": "Move the plan to ready?",
         "blocks": "plan demo",
@@ -3970,6 +3970,9 @@ fn ask_approval(scene: &Scene, reference: &str, session: &str) -> String {
             "scope": {"allows": "ready", "forbids": "other plans"}
         }
     });
+    if let Some(deadline) = deadline {
+        question["deadline"] = deadline.into();
+    }
     let mut child = scene
         .command(&["questions", "ask", "--ref", reference, "--input", "-"])
         .env_remove("FGOS_SESSION_ID")
@@ -4036,7 +4039,7 @@ fn a_waiting_planners_draft_plan_named_by_a_standing_order_gets_no_second_start(
         .unwrap_or_else(|| panic!("{record}"))
         .to_owned();
     register_session(&scene, &role, "waiting-draft");
-    ask_approval(&scene, &format!("plan:{DRAFT}"), "waiting-draft");
+    ask_approval(&scene, &format!("plan:{DRAFT}"), "waiting-draft", None);
     assert_eq!(started(), None, "its own waiting planner is still live");
 }
 
@@ -4091,8 +4094,29 @@ fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
     };
     assert!(!another_may_start(), "a working planner holds the cap");
 
-    let id = ask_approval(&scene, &format!("plan:{PLAN}"), "waiting-planner");
+    let now_secs = || {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    };
+    let due_at = now_secs() + 5;
+    let id = ask_approval(
+        &scene,
+        &format!("plan:{PLAN}"),
+        "waiting-planner",
+        Some(&fgos_identity::text::iso_utc(due_at, 0)),
+    );
     assert!(another_may_start(), "a waiting planner leaves the cap");
+
+    // The deadline passes and the keeper applies the default, which approves nothing.
+    while now_secs() <= due_at {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    scene.data(&["scheduler", "pulse", "--json"]);
+    keep(&scene);
+    assert_eq!(question_state(&scene, &id), "defaulted");
+    assert!(another_may_start(), "a defaulted question still waits");
 
     let answered = scene.run(&[
         "questions",
