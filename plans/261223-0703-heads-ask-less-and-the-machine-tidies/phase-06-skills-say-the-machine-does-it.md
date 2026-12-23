@@ -1,7 +1,5 @@
 # Phase 6: The skills say the machine cleans up
 
-Parked: the run frame and the validateApprove grant need the owner's answer to q-xa6uyitb4b. Lifts: q-xa6uyitb4b.
-
 Capability: docs:write
 
 ## Inputs
@@ -18,7 +16,9 @@ Capability: docs:write
    `.fgos/runtime/keeper/cleanup-kept.json` name what stays. The lead still removes its own merged phase worktrees.
 3. `fgos-supervisor`: these cleanups are not its chores. It keeps `git recover` and `fgos land --catch-up` for a stuck main.
 4. `owner-communication.md`, "Missing hands": take the worktree removal out of the list of things to raise.
-5. Fix any other text the search finds that asks someone for one of these cleanups. A file outside the footprint needs
+5. Phase 1 closes `friction show` to every head but the coach. In `_shared/catchup-self-recovery.md` read the record with
+   `fgos friction list` instead, and in `_shared/friction-capture.md` say that only the coach reads private detail back.
+6. Fix any other text the search finds that asks someone for one of these cleanups. A file outside the footprint needs
    `fgos supervisor widen` first.
 
 Edit the sources only; phase 7 regenerates the rendered copies.

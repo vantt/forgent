@@ -14,7 +14,13 @@
         "packages/session-host/rust/tests/permissions_packs.rs",
         "packages/session-host/rust/tests/forwarder.rs",
         "packages/run-supervisor/rust/src/head_request.rs",
-        "docs/platform/session-host/spec.md"
+        "docs/platform/session-host/spec.md",
+        "packages/run-supervisor/rust/tests/head_request.rs",
+        "domains/coding/pack.yaml",
+        "apps/fgos/src/pack_exec.rs",
+        "packages/host-runtime/contracts/domain-pack.v1.json",
+        "packages/host-runtime/rust/src/packs.rs",
+        "packages/host-runtime/rust/tests/packs.rs"
       ],
       "verify": "cargo test -p fgos-session-host && node scripts/run-tests.mjs test/cli/fgos-manifest.test.mjs",
       "inputs": [
