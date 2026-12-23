@@ -1,0 +1,7 @@
+id: sample/cleanup
+input: { artifact: plan, status: done, stage: cleanup }
+output:
+  - { artifact: plan, status: cleaned }
+runner: { kind: case, ref: "sample:cleanup" }
+steps:
+  - id: work

@@ -44,8 +44,8 @@ use fgos_workflow::propose::classify::{slice_table_for, SliceTable};
 use fgos_workflow::propose::frame::PatternCatalog;
 use fgos_workflow::propose::validate::{FsRepo, RepoReads};
 use fgos_workflow::propose::{
-    propose_from_request, propose_from_slices, render_proposal_text, PlanContract, ProposePorts,
-    Refused, SliceProposal, DEFAULT_GUIDE,
+    propose_from_request, propose_from_slices, render_proposal_text, routed_domain, routed_guide,
+    PlanContract, ProposePorts, Refused, SliceProposal,
 };
 use fgos_workflow::runtime::{
     drain_case_inbox, gate_mode_of_step, record_gate_answer_round, GateAnswer,
@@ -552,6 +552,52 @@ fn refused(e: Refused) -> CategorisedRefusal {
     validation(e.message)
 }
 
+/// The route table of every domain that keeps a registry, in the project or in the running payload.
+fn route_tables(
+    main_root: &Path,
+    payload_root: &Path,
+) -> Result<Vec<(String, Value)>, CategorisedRefusal> {
+    let domains: std::collections::BTreeSet<String> = [main_root, payload_root]
+        .iter()
+        .filter_map(|root| std::fs::read_dir(root.join("domains")).ok())
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().join("registry.yaml").is_file())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    domains
+        .into_iter()
+        .map(|domain| {
+            let (table, _) =
+                super::supervision::domain_routes(main_root, &domain).map_err(validation)?;
+            Ok((domain, table))
+        })
+        .collect()
+}
+
+/// `(domain, workType)` of each work item the plan's `source` names; none with no plan, no readable plan or no such row.
+fn source_rows(
+    main_root: &Path,
+    checkout_root: &Path,
+    plan: Option<&str>,
+) -> Result<Vec<(String, String)>, CategorisedRefusal> {
+    let Some(cited) = plan
+        .and_then(|plan| std::fs::read_to_string(checkout_root.join(plan)).ok())
+        .and_then(|text| super::portfolio::citing_plan_of_text("", &text))
+        .filter(|cited| !cited.source.is_empty())
+    else {
+        return Ok(Vec::new());
+    };
+    let view = super::backlog_host::view(main_root, "workflow-propose")
+        .map_err(|r| validation(format!("the work-item record cannot be read: {}", r.code)))?;
+    Ok(cited
+        .source
+        .iter()
+        .filter_map(|id| view.items.get(id))
+        .map(|item| (item.domain.clone(), item.work_type.clone()))
+        .collect())
+}
+
 /// `workflow propose`: the proposal for a slice list or a request. Writes nothing.
 fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let (main_root, checkout_root) = match &ask.dir {
@@ -608,8 +654,9 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             .filter(|w| !w.is_empty())
             .map(str::to_string)
             .collect();
-        let domain = DEFAULT_GUIDE.split('/').next().unwrap_or_default();
-        let table = ports.slice_table(domain).map_err(refused)?;
+        let domain =
+            routed_domain(&route_tables(&main_root, &ports.payload_root)?, &[]).map_err(refused)?;
+        let table = ports.slice_table(&domain).map_err(refused)?;
         propose_from_request(
             request,
             &writes,
@@ -629,14 +676,34 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
                     "the slice list {slices} cannot be read as JSON: {e}"
                 ))
             })?;
-        let id = ask.guide.as_deref().unwrap_or(DEFAULT_GUIDE);
+        let id = match &ask.guide {
+            Some(id) => id.clone(),
+            None => {
+                let tables = route_tables(&main_root, &ports.payload_root)?;
+                let rows = source_rows(&main_root, &checkout_root, ask.plan.as_deref())?;
+                let domains: Vec<&str> = rows.iter().map(|(domain, _)| domain.as_str()).collect();
+                let domain = routed_domain(&tables, &domains).map_err(refused)?;
+                // Rows of different work types read the row every work type takes.
+                let work_type = match rows.split_first() {
+                    Some(((_, first), rest)) if rest.iter().all(|(_, t)| t == first) => first,
+                    _ => "*",
+                };
+                routed_guide(&tables, &domain, work_type).map_err(refused)?
+            }
+        };
+        let id = id.as_str();
         let entry = load_workflow(id, Some(&main_root), &ports.payload_root)
             .map_err(|e| validation(e.message))?;
-        let mut guide = entry.workflow.get("guide").filter(|g| g.is_object()).cloned().ok_or_else(|| {
-            validation(format!(
-                "\"{id}\" has no guide part: propose needs a conductor guide such as {DEFAULT_GUIDE}"
-            ))
-        })?;
+        let mut guide = entry
+            .workflow
+            .get("guide")
+            .filter(|g| g.is_object())
+            .cloned()
+            .ok_or_else(|| {
+                validation(format!(
+                    "\"{id}\" has no guide part: propose needs a conductor guide"
+                ))
+            })?;
         guide["id"] = Value::String(id.to_string());
         let shipped = shipped_catalog();
         let catalog = PatternCatalog {

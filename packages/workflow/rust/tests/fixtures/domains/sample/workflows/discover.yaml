@@ -1,0 +1,9 @@
+id: sample/discover
+input: { artifact: item, status: init, stage: discover }
+output:
+  - { artifact: discussion, status: settled }
+  - { artifact: discussion, status: open }
+  - { items: discoveredFrom }
+runner: { kind: case, ref: "sample:discover", maxRounds: 3 }
+steps:
+  - id: work

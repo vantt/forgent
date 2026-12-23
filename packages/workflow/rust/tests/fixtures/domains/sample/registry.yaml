@@ -1,0 +1,10 @@
+# The sample route table the engine tests read.
+workflowFor:
+  "*":
+    "item:init": { should: sample/discover, reason: a raw item is looked at first }
+    "discussion:open": { should: sample/shape, reason: an open discussion is shaped }
+    "discussion:settled": { should: sample/plan, reason: a settled discussion is planned }
+    "plan:ready": { should: sample/deliver, reason: a ready plan is delivered }
+    "plan:done": { should: sample/retro, mayInstead: [sample/cleanup, none], reason: a delivered plan is looked back on }
+  bug:
+    "item:init": { should: sample/shape, reason: a bug is talked through first }

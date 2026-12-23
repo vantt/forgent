@@ -1,0 +1,7 @@
+id: sample/plan
+input: { artifact: discussion, status: settled, stage: plan }
+output:
+  - { artifact: plan, status: ready }
+runner: { kind: role, ref: planner, maxRounds: 1 }
+steps:
+  - id: work

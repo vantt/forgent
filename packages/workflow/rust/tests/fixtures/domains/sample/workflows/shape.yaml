@@ -1,0 +1,7 @@
+id: sample/shape
+input: { artifact: discussion, status: open, stage: exploring }
+output:
+  - { artifact: discussion, status: settled }
+runner: { kind: role, ref: shaper, maxRounds: 1 }
+steps:
+  - id: work

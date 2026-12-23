@@ -1,0 +1,31 @@
+# A conductor guide: a check of the plan, the writing work under it, a review that may start early and an integration
+# that waits for verified work.
+id: sample/deliver
+input: { artifact: plan, status: ready, stage: execute }
+output:
+  - { artifact: plan, status: done }
+  - { items: discoveredFrom }
+runner: { kind: role, ref: lead }
+steps:
+  - id: work
+kind: guide
+purpose: Take a checked plan to an integrated change.
+milestones:
+  - { id: request-received, subject: the request, evidence: intake record, acceptedBy: runner }
+  - { id: frame-agreed, subject: the plan, evidence: check verdict, acceptedBy: reviewer }
+  - { id: child-verified, subject: the tested paths, evidence: verify receipt, acceptedBy: harness }
+  - { id: integrated, subject: the integrated tree, evidence: verify receipt, acceptedBy: harness }
+activities:
+  - { id: check-frame, entry: [request-received], produces: [frame-agreed], effects: none, unit: { pattern: reviewed } }
+  - { id: build-child, entry: [frame-agreed], produces: [child-verified], effects: writes, unit: { pattern: reviewed } }
+  - { id: read-child, entry: [frame-agreed], produces: [], effects: none }
+  - { id: join-children, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate } }
+decisions:
+  - at: frame-agreed
+    should: build-child for each child
+    reason: the children run under the agreed frame
+    mayInstead: [read-child]
+must:
+  - { id: child-receipt, guard: verify-receipt, subject: child-verified, reason: a claim of passing tests is not a receipt }
+frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, seatLaunchesPerDispatch: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+closure: [integrated]
