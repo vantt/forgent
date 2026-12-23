@@ -174,3 +174,31 @@ fn a_pack_manifest_loads_its_verbs_and_rows_and_each_malformed_one_is_refused_by
         "pack-manifest-invalid"
     );
 }
+
+#[test]
+fn a_leaf_is_a_read_only_when_it_says_so_and_every_leaf_of_the_coding_pack_says_which_it_is() {
+    // No other test reads `effect`: the manifest reader owns it.
+    let marked = GOOD.replace(
+        "        description: Show it.\n",
+        "        description: Show it.\n        effect: read\n",
+    );
+    let manifest = packs::parse(&marked, "demo", PERSONAS).unwrap();
+    // `run` declares no effect, so it counts as a write.
+    assert_eq!(manifest.read_leaves(), [["demo", "tool", "show"]]);
+    for bad in ["reads", "true", "''"] {
+        let text = marked.replace("effect: read", &format!("effect: {bad}"));
+        assert_eq!(refused(&text), "pack-manifest-invalid", "{bad}");
+    }
+
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let coding = packs::load(&checkout, "coding", &[]).unwrap();
+    for entry in &coding.verbs {
+        let leaves: Vec<_> = match entry["subcommands"].as_object() {
+            Some(subs) => subs.values().collect(),
+            None => vec![entry],
+        };
+        for leaf in leaves {
+            assert!(leaf["effect"].is_string(), "{}: {leaf}", entry["name"]);
+        }
+    }
+}

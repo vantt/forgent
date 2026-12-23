@@ -28,6 +28,7 @@ fn loader() -> Vec<(String, Result<PackRows, String>)> {
             "demo".to_owned(),
             Ok(PackRows {
                 pack: "demo".to_owned(),
+                reads: vec![argv("demo tool list")],
                 rows: rows(&[
                     (
                         "head",
@@ -47,6 +48,7 @@ fn loader() -> Vec<(String, Result<PackRows, String>)> {
             "session".to_owned(),
             Ok(PackRows {
                 pack: "session".to_owned(),
+                reads: Vec::new(),
                 rows: rows(&[(
                     "lead",
                     json!([{ "prefix": "session read extra", "decision": "allow" }]),
@@ -83,6 +85,12 @@ fn a_pack_row_is_decided_like_a_table_row_and_inherited_by_every_persona_from_th
     let run = permissions::decide("planner", &argv("demo tool run")).unwrap();
     assert_eq!(run.decision, Decision::Allow);
     assert_eq!(run.rule.unwrap().refuse_flags, ["--force"]);
+    // A pack's read leaf with no row runs for every head.
+    for persona in permissions::personas() {
+        let list = permissions::decide(persona, &argv("demo tool list")).unwrap();
+        assert_eq!(list.decision, Decision::Allow, "{persona}");
+        assert!(list.rule.unwrap().read, "{persona}");
+    }
     // An argv of the pack no row names is asked, as any unmatched argv; the route sees the pack rows.
     assert_eq!(
         permissions::decide("lead", &argv("demo other"))

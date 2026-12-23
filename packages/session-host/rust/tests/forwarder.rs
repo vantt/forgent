@@ -142,12 +142,18 @@ fn an_argv_no_row_matches_is_asked_with_the_callers_own_words() {
 }
 
 #[test]
-fn a_read_verb_the_persona_lacks_is_refused_locally_and_never_asked() {
+fn a_read_runs_for_a_persona_without_its_row_and_a_closed_read_is_refused_and_never_asked() {
     for persona in ["shaper", "lead"] {
-        let why = run(persona, json!(["supervisor", "queue"]), Path::new("/p")).unwrap_err();
+        let planned = run(persona, json!(["supervisor", "queue"]), Path::new("/p")).unwrap();
+        assert_eq!(
+            planned,
+            Planned::Run(["supervisor", "queue", "--json"].map(String::from).to_vec()),
+            "{persona}"
+        );
+        let why = run(persona, json!(["friction", "show", "x"]), Path::new("/p")).unwrap_err();
         assert!(why.starts_with("read-not-granted:"), "{persona}: {why}");
     }
-    // A verb that is not a read row is still asked.
+    // A verb that is not a read is still asked.
     assert!(matches!(
         run(
             "lead",

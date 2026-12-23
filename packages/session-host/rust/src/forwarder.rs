@@ -367,9 +367,10 @@ pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
             }
             let line = words.join(" ");
             let why = match (verdict.decision, &verdict.rule) {
-                (Decision::Allow, Some(rule)) => {
-                    format!("{line}: allowed by the row {:?}", rule.prefix.join(" "))
-                }
+                (Decision::Allow, Some(rule)) => match &rule.reason {
+                    Some(reason) => format!("{line}: allowed: {reason}"),
+                    None => format!("{line}: allowed by the row {:?}", rule.prefix.join(" ")),
+                },
                 (Decision::Deny, Some(rule)) => match &rule.reason {
                     Some(reason) => {
                         format!("{line}: denied by the row {:?}: {reason}", rule.prefix.join(" "))
@@ -380,7 +381,7 @@ pub fn can_i(persona: &str, argv: &Value, root: &Path) -> (Decision, String) {
                     format!("{line}: the row {:?} asks the owner", rule.prefix.join(" "))
                 }
                 (Decision::Deny, None) => format!(
-                    "{line}: read-not-granted: no row of {persona} holds this read verb, so nothing is asked"
+                    "{line}: read-not-granted: a closed read no row of {persona} holds, so nothing is asked"
                 ),
                 (_, None) => format!("{line}: no row matches, so the owner is asked"),
             };
@@ -402,7 +403,7 @@ pub fn plan(
     let (mut words, verdict, patch) = screen(persona, argv, root)?;
     match verdict.decision {
         Decision::Deny if verdict.rule.is_none() => refuse(format!(
-            "read-not-granted: {} is a read verb {persona} does not hold; nothing is asked",
+            "read-not-granted: {} is a closed read {persona} does not hold; nothing is asked",
             words.join(" ")
         )),
         Decision::Deny => refuse(format!("{} is denied to {persona}", words.join(" "))),

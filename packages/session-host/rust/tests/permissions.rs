@@ -2,7 +2,7 @@
 //! the successor `read` flag, and that the table reproduces what the persona grants held before it.
 
 use fgos_session_host::permissions::{
-    allowed_verbs, decide, head_cage, persona_of_role, Decision, Policy,
+    allowed_verbs, decide, head_cage, persona_of_role, personas, route_of, rows, Decision, Policy,
 };
 
 fn argv(line: &str) -> Vec<String> {
@@ -144,47 +144,94 @@ fn an_argv_no_row_matches_is_ask() {
 }
 
 #[test]
-fn only_the_lead_and_supervisor_read_a_stuck_ticket_through_git_status() {
-    for persona in ["lead", "supervisor"] {
+fn every_head_reads_a_stuck_ticket_through_git_status() {
+    for persona in [
+        "head",
+        "lead",
+        "planner",
+        "shaper",
+        "supervisor",
+        "secretary",
+    ] {
         let verdict = decide(persona, &argv("git status t-1")).unwrap();
         assert_eq!(verdict.decision, Decision::Allow, "{persona}");
         let rule = verdict.rule.unwrap();
         assert!(rule.read && rule.policy == Policy::Forward, "{persona}");
     }
-    // A persona without the row is refused as a read it lacks, and nothing is asked.
-    for persona in ["head", "planner", "shaper"] {
-        let verdict = decide(persona, &argv("git status t-1")).unwrap();
-        assert_eq!(verdict.decision, Decision::Deny, "{persona}");
-        assert!(verdict.rule.is_none(), "{persona}");
-    }
-    // The secretary inherits the supervisor's rows but is not granted this one until the owner says so.
-    assert_eq!(decision("secretary", "git status t-1"), Decision::Deny);
 }
 
 #[test]
-fn a_read_verb_the_persona_lacks_is_denied_with_no_row_not_asked() {
+fn a_read_runs_for_every_head_and_a_closed_read_is_refused_with_no_row() {
     for persona in ["shaper", "lead"] {
-        for line in [
-            "supervisor queue",
-            "supervisor plans",
-            "slots",
-            "session read s1",
-        ] {
+        for line in ["supervisor queue", "supervisor plans", "slots"] {
+            let verdict = decide(persona, &argv(line)).unwrap();
+            assert_eq!(verdict.decision, Decision::Allow, "{persona} {line}");
+            assert!(verdict.rule.unwrap().read, "{persona} {line}");
+        }
+        for line in ["session read s1", "friction show --subject plan:x"] {
             let verdict = decide(persona, &argv(line)).unwrap();
             assert_eq!(verdict.decision, Decision::Deny, "{persona} {line}");
             assert!(verdict.rule.is_none(), "{persona} {line}");
         }
     }
-    // A verb no persona holds as a read row, and a non-read row the caller lacks, are still asked.
+    // A write no row allows is still asked, and a flag before the verb words of a read stays denied.
     assert_eq!(decision("lead", "worktree remove ../w"), Decision::Ask);
     assert_eq!(decision("lead", "deploy production"), Decision::Ask);
-    for line in [
-        "supervisor queue",
-        "supervisor plans",
-        "slots",
-        "session read s1",
-    ] {
-        assert_eq!(decision("supervisor", line), Decision::Allow, "{line}");
+    assert_eq!(decision("lead", "gate check t-1"), Decision::Ask);
+    assert_eq!(decision("lead", "metrics snapshot"), Decision::Ask);
+    assert_eq!(decision("lead", "--x 1 gate show"), Decision::Deny);
+}
+
+#[test]
+fn friction_show_reaches_the_host_and_only_the_coach_is_allowed_it() {
+    let line = argv("friction show --subject plan:x");
+    assert_eq!(route_of(&line).unwrap().policy, Policy::Forward);
+    let verdict = decide("coach", &line).unwrap();
+    assert_eq!(verdict.decision, Decision::Allow);
+    assert!(verdict.rule.unwrap().read);
+    assert_eq!(decide("lead", &line).unwrap().decision, Decision::Deny);
+}
+
+#[test]
+fn no_read_of_the_command_manifest_is_asked_of_any_persona() {
+    let manifest: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../host-runtime/contracts/command-manifest.json"
+    ))
+    .unwrap();
+    let mut leaves = Vec::new();
+    for command in manifest["commands"].as_array().unwrap() {
+        let name = command["name"].as_str().unwrap();
+        match command["subcommands"].as_object() {
+            Some(subs) => leaves.extend(
+                subs.iter()
+                    .filter(|(_, node)| node["effect"] == "read")
+                    .map(|(sub, _)| format!("{name} {sub}")),
+            ),
+            None if command["effect"] == "read" => leaves.push(name.to_owned()),
+            None => {}
+        }
+    }
+    assert!(!leaves.is_empty());
+    let own_denies: std::collections::BTreeSet<(&str, String)> = rows()
+        .filter(|(_, rule)| rule.decision == Decision::Deny)
+        .map(|(persona, rule)| (persona, rule.prefix.join(" ")))
+        .collect();
+    for persona in personas().into_iter().chain(["head"]) {
+        for line in &leaves {
+            let closed = line == "session read" || line == "friction show";
+            let verdict = decide(persona, &argv(line)).unwrap();
+            match verdict.decision {
+                Decision::Allow => {}
+                Decision::Deny => assert!(
+                    (closed && verdict.rule.is_none())
+                        || verdict.rule.as_ref().is_some_and(|rule| {
+                            own_denies.contains(&(persona, rule.prefix.join(" ")))
+                        }),
+                    "{persona} {line}"
+                ),
+                Decision::Ask => panic!("{persona} {line} is asked"),
+            }
+        }
     }
 }
 
@@ -221,16 +268,12 @@ fn a_persona_the_table_does_not_name_has_no_verdict() {
 }
 
 #[test]
-fn only_the_supervisor_and_the_secretary_query_observe_records_and_no_other_persona_does() {
-    for persona in ["supervisor", "secretary"] {
+fn every_persona_queries_observe_records_since_the_query_is_a_read() {
+    for persona in ["lead", "supervisor", "secretary"] {
         let verdict = decide(persona, &argv("metrics query --kind fgos.supervisor.wake")).unwrap();
         assert_eq!(verdict.decision, Decision::Allow, "{persona}");
+        assert!(verdict.rule.unwrap().read, "{persona}");
     }
-    // A lead holds no `metrics query` row and no persona holds it as a read row, so it is asked, as before.
-    assert_eq!(
-        decision("lead", "metrics query --kind fgos.supervisor.wake"),
-        Decision::Ask
-    );
 }
 
 #[test]
@@ -272,12 +315,15 @@ fn only_the_read_rows_may_be_used_before_a_rotation_successor_holds_the_role() {
             "backlog query",
             "backlog show",
             "git status",
+            "metrics query",
             "questions",
             "session list",
             "session read",
             "slots",
             "supervisor plans",
-            "supervisor queue"
+            "supervisor queue",
+            "workflow propose",
+            "workflow status"
         ]
         .map(String::from)
         .into_iter()
@@ -297,13 +343,13 @@ fn the_policy_verbs_are_node_rows_and_the_supervisors_own_are_native() {
     assert_eq!(policy("planner", "session bind session"), Policy::Native);
     assert_eq!(policy("supervisor", "supervisor raise"), Policy::Forward);
     // The lead's one harness (q-x6m4ptz4po): it opens and gates its cases through the relay and reads the proposal
-    // and the case status as read rows, which no other persona holds.
+    // and the case status as read rows; being reads, they run for the other heads too.
     assert_eq!(policy("lead", "workflow start"), Policy::Node);
     assert_eq!(policy("lead", "workflow gate"), Policy::Node);
     for line in ["workflow propose", "workflow status c1"] {
         let rule = decide("lead", &argv(line)).unwrap().rule.unwrap();
         assert!(rule.read && rule.policy == Policy::Forward, "{line}");
-        assert_eq!(decision("planner", line), Decision::Deny, "{line}");
+        assert_eq!(decision("planner", line), Decision::Allow, "{line}");
     }
 }
 
@@ -757,7 +803,7 @@ fn the_coach_settles_frictions_lands_only_by_paths_and_adds_and_links_a_row_but_
 
 // No other test proves the transcripts grant: it is new (plan 261218-1003-coach-transcript-read-grant, criterion 3).
 // Only the coach's cage reads the project's transcripts, with drafts named after it, and the coach reads its own
-// budget key through `config explain`, a read row no other persona holds.
+// budget key through `config explain`, a read, so it runs for the other heads too.
 #[test]
 fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_config() {
     assert_eq!(
@@ -781,7 +827,7 @@ fn only_the_coachs_cage_reads_the_project_transcripts_and_it_may_explain_its_con
     assert!(explain.rule.unwrap().read);
     assert_eq!(
         decision("lead", "config explain coach.maxTranscriptsPerRun"),
-        Decision::Deny
+        Decision::Allow
     );
 }
 
