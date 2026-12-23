@@ -14,7 +14,7 @@ Capability: code:implement
 
 ## Files it may write
 
-The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuilt in phase 12.
+The footprint of phase 11 in `plan.md`. Compile the changed workflows with `npm run fgos:dev -- workflow compile`.
 
 ## Steps
 
@@ -44,7 +44,7 @@ The footprint of phase 11 in `plan.md`. `domains/coding/compiled.json` is rebuil
 
 `cargo test -p fgos-workflow`, `cargo test -p fgos --test all workflow_verbs`,
 `cargo test -p fgos --test supervision_verbs`, then `fgos coding test run --base <branch point>`.
-Green except rendered copies and `compiled.json`. `git diff <base> -- packages/workflow/rust/src apps/fgos/src` adds no `"bug"`.
+Green except rendered copies. `git diff <base> -- packages/workflow/rust/src apps/fgos/src` adds no `"bug"`.
 
 ## Rollback
 

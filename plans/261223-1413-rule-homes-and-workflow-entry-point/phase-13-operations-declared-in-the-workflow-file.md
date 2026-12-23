@@ -2,7 +2,7 @@
 
 Capability: code:implement
 
-Runs between phases 3 and 4. Its number is last only because phase 1 was already recorded as done when it was added.
+Runs after phase 3. Phases 13 to 17 run before phase 4; their numbers are last only because phase 1 was already recorded as done when it was added.
 
 ## Inputs
 

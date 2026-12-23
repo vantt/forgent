@@ -13,8 +13,8 @@ A milestone is reached on any `done` claim, with findings or without; only a `bl
 
 ## Files it may write
 
-The footprint of phase 10 in `plan.md`. `domains/coding/compiled.json` is rebuilt in phase 12, which also
-updates the spec paragraph on `propose`.
+The footprint of phase 10 in `plan.md`. Compile the changed workflows with `npm run fgos:dev -- workflow compile`. It
+reports a loosening, because `deliver` loses `validate-plan`: pass `--loosened-by` with the id of the question in which the owner approved this plan.
 
 ## Steps
 
@@ -43,7 +43,7 @@ updates the spec paragraph on `propose`.
 ## Verify
 
 `cargo test -p fgos-workflow -p fgos-supervision`, `cargo test -p fgos-coding --test all plan_check`, then
-`fgos coding test run --base <branch point>`. Green except rendered copies and `compiled.json`.
+`fgos coding test run --base <branch point>`. Green except rendered copies.
 
 ## Rollback
 

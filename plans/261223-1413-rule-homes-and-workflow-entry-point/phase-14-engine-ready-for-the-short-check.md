@@ -2,7 +2,7 @@
 
 Capability: code:implement
 
-Runs after phase 13, so that a release already understands what the workflow files of phase 10 will say.
+Runs after phase 17, so that a release already understands what the workflow files of phase 10 will say.
 
 ## Inputs
 

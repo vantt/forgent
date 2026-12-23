@@ -23,7 +23,7 @@ The footprint of phase 4 in `plan.md`.
    `Approve` to the question at stage `approve-end-state` is the acceptance; there is no other gate.
 3. `shape.yaml`: stage, step and phase `shape`; skill `fgos-coding-shaping`; operation `shape-discussion`; evidence is the
    discussion `settled` on that answer. `registry.yaml`: rename the `exploring` edges to `shape`. `plan.yaml`: the evidence of
-   `decisions-locked` is the settled discussion. Run `npm run build:domains`.
+   `decisions-locked` is the settled discussion. Run `npm run fgos:dev -- workflow compile`.
 4. `shape-discussion` keeps `effects: none` and declares `proof: none` in `shape.yaml` (phase 13). No Rust file is touched.
 5. `fgos-coding-discovering`: where plan `261222-1720` has already changed its text, keep that text. Otherwise only remove
    the instruction to write `CONTEXT.md`; the owner question in its step 5 belongs to that plan.

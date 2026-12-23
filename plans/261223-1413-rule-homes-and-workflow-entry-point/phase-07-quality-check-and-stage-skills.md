@@ -26,7 +26,7 @@ Capability: code:implement
    `fgos-researching`, which stays available through `consult`.
 4. `review.yaml` and the `review-item` operation of `deliver.yaml` name `fgos-quality-check`; so do `review-item.md` and the
    persona `code-reviewer.yaml`, whose goldens, if any, change with it.
-   `cleanup.yaml` names no skill and says why: it records what was removed and what stays, by running commands. Run `npm run build:domains`.
+   `cleanup.yaml` names no skill and says why: it records what was removed and what stays, by running commands. Run `npm run fgos:dev -- workflow compile`.
 5. Take the operation of the engine out of every skill a coding workflow names (`fgos-coding-validating`, `-knowledge`,
    `-discovering`, `-planning`, `-implement`, `-delivering`): the commands and the syntax are in `fgos-workflow`, the skill
    keeps the judgement of its trade and a pointer. Test for a sentence: is it still true in another workflow? Then it moves.
