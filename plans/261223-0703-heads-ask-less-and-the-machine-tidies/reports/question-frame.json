@@ -1,0 +1,41 @@
+{
+ "stage": "planning",
+ "ref": "plan:261223-0703-heads-ask-less-and-the-machine-tidies",
+ "boundary": "grant",
+ "headline": "Duyệt khung chạy cho plan 'phiên agent bớt hỏi khi chỉ đọc, máy tự dọn dẹp'?",
+ "blocks": "Cả plan 261223-0703-heads-ask-less-and-the-machine-tidies (row p-3attbwpqby, p-4hrd4znxmj). Chưa có dòng code nào được viết; worktree và danh sách việc đã sẵn sàng.",
+ "parts": {
+  "what": "Anh đã duyệt mục tiêu và tiêu chí của plan này. Trước khi giao worker viết code, em cần anh duyệt trần số lượt chạy và cấp một grant (giấy phép cho bước duyệt plan). Đây là câu hỏi khung duy nhất cho cả 7 phase.",
+  "cause": "Plan không thuộc làn nhanh nên khung phải do anh duyệt, và lead không tự cấp grant được. Lệnh fgos workflow propose đã tính cho phase 1 đến 6: mỗi phase tối đa 8 lượt, 3 lượt ghi (riêng phase 6, chỉ sửa tài liệu, là 7 lượt, 2 lượt ghi). Phase 7 và phần gộp nhánh là em ước lượng. Phase 1, 2, 5, 6 chạy song song nên mỗi phase cần một case (hồ sơ chạy) riêng.",
+  "options": [
+   {
+    "label": "A. Duyệt khung, có phần gộp nhánh và gộp main",
+    "recommended": true,
+    "does": "Phase 1 đến 5 và phase 7: mỗi phase tối đa 8 lượt, 3 lượt ghi. Phase 6: 7 lượt, 2 lượt ghi. Thêm một case tối đa 8 lượt, 4 lượt ghi để gộp các nhánh song song và gộp lại main khi main đổi. Anh chọn A, rồi chạy trong terminal trên máy fg-server2, tại thư mục /home/vantt/projects/forgent: fgos gate grant --subject plans/261223-0703-heads-ask-less-and-the-machine-tidies/reports/validate-approve-subject.json",
+    "gain": "Bốn phase chạy cùng lúc, và plan đi tới land mà khó phải hỏi lại.",
+    "harm": "Trần cao vì mỗi phase có lượt đọc và lượt dự phòng riêng; lượt không dùng thì không tốn.",
+    "cost": "Một câu trả lời và một lệnh. Trần cả plan: 63 lượt, 24 lượt ghi."
+   },
+   {
+    "label": "B. Chạy lần lượt trong ít case hơn",
+    "does": "Em chia lại để các phase nối nhau trong một worktree, dùng chung bước duyệt plan, rồi gửi anh khung mới để duyệt. Chưa cần chạy lệnh nào.",
+    "gain": "Ít lượt đọc trùng nhau hơn.",
+    "harm": "Xong chậm hơn vì không còn chạy song song, và anh phải trả lời thêm một lần.",
+    "cost": "Một vòng đề xuất lại; em chưa tính con số mới."
+   },
+   {
+    "label": "C. Chưa chạy",
+    "does": "Plan nằm chờ, em không mở case nào.",
+    "gain": "Không tốn lượt chạy nào.",
+    "harm": "Các phiên agent tiếp tục gửi anh câu hỏi xin chạy lệnh đọc, và việc dọn dẹp vẫn phải có người yêu cầu.",
+    "cost": "Không tốn thêm."
+   }
+  ],
+  "recommendation": "A: đúng mục tiêu anh đã duyệt, chạy nhanh nhất, và cả thay đổi nằm trong một lần land nên một lệnh revert là lùi được.",
+  "default": "Không có câu trả lời thì cả plan nằm chờ; em không mở case và không ghi code.",
+  "scope": {
+   "allows": "Mở các case coding/deliver trong khung đã chọn, tối đa 12 lần khởi động ghế mỗi lượt, rigor tối thiểu high (phase 6: standard); ghi trong footprint của plan; land nhánh heads-ask-less-and-the-machine-tidies/plan khi đã kiểm tra xanh.",
+   "forbids": "Ghi ngoài footprint, vượt khung, bỏ review, mở kho riêng tư cho các phiên agent, kích hoạt release, trả lời thay câu q-q2u77u7leb, hoặc áp dụng cho plan khác."
+  }
+ }
+}

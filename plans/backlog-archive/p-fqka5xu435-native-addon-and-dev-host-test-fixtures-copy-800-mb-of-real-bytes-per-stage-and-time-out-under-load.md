@@ -1,7 +1,8 @@
 ---
 id: p-fqka5xu435
 title: native-addon and dev-host test fixtures copy ~800 MB of real bytes per stage and time out under load
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: distribution
 workType: task

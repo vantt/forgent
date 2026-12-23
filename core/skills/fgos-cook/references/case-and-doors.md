@@ -108,6 +108,9 @@ when that needs `--reason` and what the result's pin records are set once in
 - Read `--json`: `data.results[-1].runResult.agentClaim.summary` and
   `data.results[-1].commit`. The outcome is one of `pass`, `findings`,
   `execution-failure`, `policy-refusal`, `provider-limit`, `blocked`.
+- A `value-facts:` line in a `judge-ambiguity` or `lock-decisions` result: before anything
+  else with the verdict, check it and write it to the row
+  ([`value-facts.md`](../../_shared/value-facts.md), "Who writes"); a plan subject writes nothing.
 
 A refused dispatch prints a code and a condition (`entry-milestone-unmet`,
 `writes-overlap`, `frame-exhausted`, `seat-launch-ceiling`, `consent-missing` ...).

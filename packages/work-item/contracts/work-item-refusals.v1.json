@@ -179,15 +179,15 @@
     {
       "code": "value-fact-unknown",
       "category": "validation",
-      "verbs": ["set"],
+      "verbs": ["add", "set"],
       "when": "A mission, tier, effort or risk value is outside its set, or --fact-source is not set or decide.",
       "carries": ["field", "value"]
     },
     {
       "code": "value-fact-evidence-required",
       "category": "validation",
-      "verbs": ["set"],
-      "when": "A mission, tier, effort or risk is set without --evidence.",
+      "verbs": ["add", "set"],
+      "when": "A mission, tier, effort or risk is set without --evidence, or carries none in the value block of add.",
       "carries": ["field"]
     },
     {

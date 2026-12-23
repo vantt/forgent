@@ -1,0 +1,22 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 4.",
+  "slices": [
+    {
+      "id": "keeper-rebuilds-addon",
+      "objective": "Phase 4: follow phase-04-keeper-rebuilds-addon.md steps 1 to 8. Acceptance criteria 3 and 4 of plan.md. Run upstream impact on every symbol before editing it. Do not land.",
+      "writes": [
+        "scripts/git-addon.mjs",
+        "test/distribution/git-addon-if-stale.test.mjs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/src/wiring/supervision",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "docs/platform/supervision/spec.md"
+      ],
+      "verify": "node scripts/run-tests.mjs test/distribution/git-addon-if-stale.test.mjs && cargo test -p fgos --test supervision_verbs",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-04-keeper-rebuilds-addon.md"
+      ]
+    }
+  ]
+}

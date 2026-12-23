@@ -1,6 +1,6 @@
 # Phase 7: Retire the sweep verb
 
-Delete `fgos backlog classify` and everything that only it used (decision D6). Starts only after phase 6 reports its coverage.
+Delete `fgos backlog classify` and everything that only it used (decision D6). The code may be written on the plan branch while phase 6 waits for a release; it lands only after phase 6 has reported its result (owner, in chat, 2026-12-23).
 
 ## Inputs
 

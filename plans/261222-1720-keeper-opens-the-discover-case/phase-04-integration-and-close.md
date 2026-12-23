@@ -1,5 +1,7 @@
 # Phase 4: Integration and close
 
+Parked: waits for plan 261222-1138-value-facts-intake-discover to be done, because phase 2 reads what it delivers; lifts: 261222-1138-value-facts-intake-discover
+
 Capability: code:test
 
 ## Inputs

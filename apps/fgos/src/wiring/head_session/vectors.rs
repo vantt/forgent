@@ -191,6 +191,7 @@ impl StopPorts for World {
     fn retire(&self, _: &str, _: Option<&Path>) -> Result<(), String> {
         self.text("retire").map_or(Ok(()), |c| Err(c.to_owned()))
     }
+    fn end_cli(&self, _: &Value) {}
 }
 
 impl RotatePorts for World {
