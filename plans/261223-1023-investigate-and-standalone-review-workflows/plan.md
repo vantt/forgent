@@ -25,7 +25,6 @@ footprint:
   - plugins/fgOS/skills/**
   - docs/platform/workflow/spec.md
   - changelog.d/261223-1023-investigate-and-standalone-review.md
-base: e7574543b4b7628818905cb50a6c92c108ac3f88
 source:
   - p-2rfsw7dvrc
 created: 2026-12-23
