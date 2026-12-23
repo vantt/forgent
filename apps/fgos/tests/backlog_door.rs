@@ -2217,6 +2217,7 @@ fn a_read_verb_folds_the_stream_once_so_show_starts_no_more_git_children_than_qu
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
         discovered_from: None,
         value: None,
+        work_type: None,
     };
     backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
 
@@ -2312,6 +2313,7 @@ fn show_reports_unrendered_sha_for_a_foreign_push_with_an_empty_ledger_and_impor
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
         discovered_from: None,
         value: None,
+        work_type: None,
     };
     backlog_host::record_row(&scene.project, shipped, &new_row, &caller).unwrap();
 
@@ -2685,6 +2687,7 @@ fn the_host_closes_a_row_through_the_plan_files_of_the_checkout_and_refuses_with
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
         discovered_from: None,
         value: None,
+        work_type: None,
     };
     backlog_host::record_row(&scene.project, shipped_payload_root, &new_row, &caller).unwrap();
     let set_done = portfolio::DoorCall {
@@ -2806,6 +2809,7 @@ fn the_host_reads_the_closing_plan_from_the_main_checkout_not_a_linked_worktree(
             prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
             discovered_from: None,
             value: None,
+            work_type: None,
         };
         backlog_host::record_row(&scene.project, shipped_payload_root, &row, &caller).unwrap();
     }
@@ -2897,6 +2901,7 @@ fn a_project_without_its_own_registry_still_reads_the_shipped_one() {
         prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
         discovered_from: None,
         value: None,
+        work_type: None,
     };
 
     // The add names `coding`/`task`, which only the shipped registry classifies here: the door answers the row.

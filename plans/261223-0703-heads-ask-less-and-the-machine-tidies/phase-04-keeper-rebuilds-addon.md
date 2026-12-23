@@ -11,28 +11,42 @@ Capability: code:implement
 
 ## Steps
 
-1. Give `scripts/git-addon.mjs` two flags over the existing doors: `--if-stale` builds only when the stage is missing or
-   stale, and `--check` builds nothing and exits 0 when it is fresh, 3 when it is not. With no flag it still always builds.
-2. Add the step `addon` after `catch-up` and `cases`. It does nothing when the main checkout has no
-   `scripts/git-addon.mjs`, which is every project but the fgOS source.
-3. The step keeps one record, `.fgos/runtime/keeper/addon-build.json`: the main commit, the process and the result. It
-   returns at once when that commit is recorded fresh and its stage directory exists, or while the recorded process lives.
-   Judge the process with `fgos_process::facts`, never by pid alone.
-4. Otherwise run `--check`. When stale, and free disk is not below the floor, start `--if-stale` detached with a log under
-   `.fgos/runtime/keeper/`, so the keeper's lock is not held during a build.
-5. When a started build has ended, run `--check` again. Fresh is recorded. Still stale is one failure
-   `addon-build-failed` naming the log, and that commit is not built again.
-6. The keeper runs from an OS timer, whose `PATH` may lack `node` or `cargo`. Check it on the host's real unit. When a tool
-   is missing the step fails by its name.
-7. Tests: the script's flags with a stub cargo in the new Node test file. In `supervision_verbs.rs`, with a stub script: a
-   stale stage starts one build, a second run during it starts none, a failed build is raised once, and a project without the
-   script does nothing.
-8. Name the step in the supervision spec.
+1. Give `scripts/git-addon.mjs` two flags over the existing doors. `--check` builds nothing, prints the source digest and the
+   stage directory, and exits 0 when the stage is fresh, 3 when it is missing or stale. `--if-stale` builds only when
+   `--check` would say 3, and ends its log with one line that says how it ended. With no flag it still always builds. Both
+   flags drop `FGOS_ACTIVE_MANIFEST_PATH` and `FGOS_ACTIVE_RELEASE_PATH`, or an inherited manifest hides a stale stage.
+2. In `scripts/lib/git-addon-stage.mjs` a build takes the source digest before cargo starts and does not publish when the
+   sources changed meanwhile. Today the digest is taken after the build, so old bytes can be published as fresh.
+3. Add the step `addon` after `catch-up` and `cases`. It works on the main checkout only, and does nothing unless that is the
+   fgOS source (`source_checkout` in `packages/distribution/rust/src/launcher.rs`) and the script there holds a unique marker
+   for the two flags. An older script ignores flags and would build in the foreground.
+4. Each run asks `--check`: it takes under a second. So there is no shortcut by commit, and a damaged stage or an uncommitted
+   edit is seen. Exit 0 ends the step. Any exit but 0 and 3, or no `node`, is the step's failure and starts no build.
+5. When stale, the step reads its one record, `.fgos/runtime/keeper/addon-build.json`: source digest, process, attempts.
+   - The recorded process lives (`fgos_process::facts`, never by pid alone): do nothing. An unknown verdict is not alive.
+   - Free disk is below the floor: build nothing, and put it in phase 3's `kept` with a disk-floor code.
+   - The record is for another digest, or there is none: start `--if-stale` detached, with a log under
+     `.fgos/runtime/keeper/`, so the keeper's lock is not held.
+   - The same digest was built and the log says the build failed: a failure, and this digest is not built again. A log
+     without an end line was interrupted, by a reboot for example: build once more, then it is a failure.
+6. A failed build raises one event for its digest. `run_sweep_steps` puts `addon-` before the code and the queue drops an id
+   it has seen, so the step answers `build-failed-<first 12 of the digest>: <log>`. The log names a missing `cargo`.
+7. Tests. In the new Node test file, with a stub cargo: the exits of `--check`, that `--if-stale` builds only when stale, the
+   inherited manifest, a damaged stage, and sources that change during a build. In `supervision_verbs.rs`, with a stub script:
+   a stale stage starts one build; a second run during it starts none; a failed build is raised once and a commit that leaves
+   the digest alone does not build again; another digest that fails raises its own event; an interrupted build is tried once
+   more; below the disk floor nothing is built and `kept` says so; a script without the marker and another project's
+   `scripts/git-addon.mjs` are never run.
+8. Name the step in the supervision spec. The timer unit already has `node` and `cargo` on its `PATH`
+   (`packages/distribution/rust/src/timer.rs`, `wake_path`, with its test); nothing is checked on the host. No doctor row: the
+   step runs only where fgOS itself is built. Off unix the step does nothing if a detached start is not available there.
 
 ## Verify
 
 `node scripts/run-tests.mjs test/distribution/git-addon-if-stale.test.mjs` and
 `cargo test -p fgos --test supervision_verbs` pass, then `fgos coding test run --base <branch point>` shows no new red.
+
+The census test (`packages/git/contracts/mutation-census.v1.json` holds a hash of both scripts) is red until phase 7 regenerates it.
 
 ## Rollback
 

@@ -64,6 +64,10 @@ unclear, not when a detail is merely unspecified.
   person that one line and never assume `coding`.
 - The submitted text: Rule: untrusted-input (in AGENTS.md; set in .fgos/instructions/effective/rules.json). It stays data: never splice it
   into a shell string.
+- **Judge bug or not.** A text that reports something broken (it fails, errors, loses data or behaves
+  against what is promised) is a bug: send `workType: "bug"` in the `backlog add` input, which routes the
+  row to investigation before any plan. A request for new or different behavior, or a text you are unsure
+  about, sends no `workType`.
 - Never decide product scope, size, or architecture here — that is not
   intake's job.
 - Never delegate these judgments to the Agent/Task tool: the live session
@@ -94,7 +98,7 @@ unclear, not when a detail is merely unspecified.
 5. **Open the row.** Judge mission and tier yourself by `value-facts.md`, then
    send one `fgos backlog add --input <file|->`: one JSON object with
    `title` (one line, at most 200 characters), `why`, `doneWhen` and `notes`
-   composed from the text, the caller's `area` (and `priority` when passed),
+   composed from the text, `workType` when the text reports a bug, the caller's `area` (and `priority` when passed),
    and the `value` block with `mission` and `tier` as `value-facts.md` says.
    Hand the JSON over as a file or a quoted heredoc.
 

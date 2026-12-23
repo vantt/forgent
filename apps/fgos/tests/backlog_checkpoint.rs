@@ -2253,6 +2253,7 @@ mod verb {
                 prose: "# Why\n\nbecause\n\n# Done when\n\ndone\n\n# Notes\n\nnone\n".into(),
                 discovered_from: None,
                 value: None,
+                work_type: None,
             };
             backlog_host::record_row(&self.project, Self::shipped, &row, &self.caller()).unwrap();
             path

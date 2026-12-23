@@ -838,13 +838,15 @@ fn seats_reseat_only_the_generic_member_seats_of_a_shipped_council_and_leave_cur
 
 // ---- the guide each shipped workflow carries ------------------------------------------------------------------------
 
-/// The six short coding workflows are written in guide form; every other shipped workflow is a playbook step form.
-const GUIDE_FORM: [&str; 6] = [
+/// The short coding workflows are written in guide form; every other shipped workflow is a playbook step form.
+const GUIDE_FORM: [&str; 8] = [
     "coding/cleanup",
     "coding/deliver",
     "coding/discover",
+    "coding/investigate",
     "coding/plan",
     "coding/retro",
+    "coding/review",
     "coding/shape",
 ];
 
@@ -853,7 +855,7 @@ fn every_shipped_workflow_carries_a_guide_and_rebuilding_it_yields_the_same_guid
     let catalog = shipped();
     assert_eq!(
         catalog.len(),
-        14,
+        16,
         "{:?}",
         catalog.iter().map(|e| &e.id).collect::<Vec<_>>()
     );
@@ -1092,6 +1094,16 @@ fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() 
             "item:init@discover",
             "case:coding:discover",
         ),
+        (
+            "coding/investigate",
+            "item:init@discover",
+            "case:coding:investigate",
+        ),
+        (
+            "coding/review",
+            "change:ready@execute",
+            "case:coding:review",
+        ),
         ("coding/shape", "discussion:open@exploring", "role:shaper"),
         ("coding/plan", "discussion:settled@plan", "role:planner"),
         ("coding/deliver", "plan:ready@execute", "role:lead"),
@@ -1132,6 +1144,33 @@ fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() 
             .unwrap()
             .contains(&json!({ "artifact": "discussion", "status": status })));
     }
+    // A bug's first hop puts out what discover puts out, and writes nothing.
+    let investigate = hop("coding/investigate").2;
+    for status in ["settled", "open"] {
+        assert!(investigate
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "artifact": "discussion", "status": status })));
+    }
+    assert!(
+        shipped_workflow("coding/investigate")["guide"]["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a["effects"] == "none")
+    );
+    // A branch review writes nothing and owes the review contract delivery owes.
+    let review = shipped_workflow("coding/review");
+    assert_eq!(
+        review["steps"][0]["operations"][0]["taskSpec"],
+        "review-item"
+    );
+    assert!(review["guide"]["activities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|a| a["effects"] == "none"));
+    assert!(ids(&review["guide"]["must"]).contains(&"review-cites-diff-and-verify".to_string()));
     // Harvest row 14: a planner and a shaper start once per item; the lead has no cap of its own.
     assert_eq!(
         shipped_workflow("coding/plan")["runner"]["maxRounds"],
@@ -1148,18 +1187,9 @@ fn each_short_coding_workflow_declares_its_hop_and_carries_the_harvested_rows() 
     let must = |id: &str| ids(&shipped_workflow(id)["guide"]["must"]);
     assert!(must("coding/plan").contains(&"validate-report-shape".to_string()));
     assert!(must("coding/deliver").contains(&"review-cites-diff-and-verify".to_string()));
-    // The supervisor relay: a bug plans with validate first and reads a purpose that shows the cause.
+    // A bug's cause is proven by its own first hop, so planning reads the same for every work type.
     let plan = shipped_workflow("coding/plan");
-    let bug = &plan["guide"]["decisions"][0]["variants"]["bug"];
-    assert_eq!(bug["should"], json!(["validate-plan"]));
-    assert_eq!(
-        bug["mayInstead"],
-        json!(["scout-blast-radius", "shape-plan"])
-    );
-    assert!(plan["guide"]["variants"]["bug"]["purpose"]
-        .as_str()
-        .unwrap()
-        .contains("cause shown before the edit"));
+    assert!(plan["guide"].get("variants").is_none(), "{plan}");
 }
 
 #[test]
@@ -1439,16 +1469,13 @@ fn the_shipped_coding_route_table_loads_and_a_bug_row_wins_over_the_any_row() {
     );
     let done = route_for(&table, "feature", "plan", "done").unwrap();
     assert_eq!(done["mayInstead"], json!(["coding/cleanup", "none"]));
-    let bug = route_for(&table, "bug", "discussion", "settled").unwrap();
-    assert!(
-        bug["reason"].as_str().unwrap().contains("cause shown"),
-        "{bug}"
+    assert_eq!(
+        next("bug", "item", "init"),
+        Some(json!(["coding/investigate"]))
     );
-    assert!(
-        !route_for(&table, "feature", "discussion", "settled").unwrap()["reason"]
-            .as_str()
-            .unwrap()
-            .contains("cause shown")
+    assert_eq!(
+        next("bug", "discussion", "settled"),
+        Some(json!(["coding/plan"]))
     );
 }
 

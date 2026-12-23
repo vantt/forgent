@@ -1,0 +1,39 @@
+# domains/coding/workflows/review.yaml: review of a branch that already exists, started by hand. No route row leads
+# here. It reads and judges only, under the same review-item contract delivery uses.
+
+id: coding/review
+title: Review an existing branch
+
+input: { artifact: change, status: ready, stage: execute }
+output:
+  - { artifact: review, status: recorded }
+runner: { kind: case, ref: "coding:review" }
+
+steps:
+  - id: executing
+    title: Executing
+    phase: execute
+    skill: fgos-coding-validating
+    operations:
+      - id: review-item
+        primary: true
+        taskSpec: review-item
+        role: reviewer
+        reason: review
+        skills: [fgos-coding-validating]
+
+kind: guide
+purpose: Judge one existing branch against its verify result and hand back a finding table, changing nothing.
+milestones:
+  - { id: request-received, subject: the branch to review, evidence: intake record, acceptedBy: runner }
+  - { id: reviewed, subject: the branch diff, evidence: finding table that cites the diff and a verify result, acceptedBy: reviewer }
+activities:
+  - { id: review-item, operation: executing/review-item, entry: [request-received], produces: [reviewed], effects: none, unit: { pattern: solo } }
+decisions:
+  - at: request-received
+    should: review-item
+    reason: a change that did not walk the chain still gets the same review
+must:
+  - { id: review-cites-diff-and-verify, guard: verify-receipt, subject: reviewed, reason: a verdict that names no diff and no verify result is not a receipt (RUL-WF-43) }
+frameDefaults: { dispatches: set-at-approval, mutatingDispatches: 0, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
+closure: [reviewed]

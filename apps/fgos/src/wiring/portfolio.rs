@@ -1666,6 +1666,8 @@ pub struct NewBacklogRow {
     pub discovered_from: Option<String>,
     /// The value facts of the input's `value` block, recorded with the row.
     pub value: Option<ValueFacts>,
+    /// The work type the input named; none leaves the recorder's own.
+    pub work_type: Option<String>,
 }
 
 /// Records one new row through the backlog door (one `created` event and a pending portfolio file); answers what
@@ -1694,6 +1696,7 @@ struct RowText {
     notes: String,
     area: String,
     priority: String,
+    work_type: Option<String>,
     value: Option<ValueFacts>,
 }
 
@@ -1738,7 +1741,7 @@ fn read_value_block(block: Option<&serde_json::Value>) -> Result<Option<ValueFac
 
 /// Reads and checks the input: one JSON object whose `title` (one line, 1-200 characters), `why`, `doneWhen` and
 /// `notes` (1 byte to 8 KiB after trimming) are strings, whose `status` is absent or `proposed`, and whose rendered
-/// row is at most 24 KiB; `value` is absent or a value block. `id`, `created` and `createdBy` are dropped unread.
+/// row is at most 24 KiB; `workType` is absent or a string the door checks; `value` is absent or a value block. `id`, `created` and `createdBy` are dropped unread.
 fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
     let value: serde_json::Value = serde_json::from_slice(input)
         .map_err(|e| AddRefusal::new("input-invalid", format!("the input is not JSON ({e})")))?;
@@ -1808,6 +1811,7 @@ fn read_row_text(input: &[u8]) -> Result<RowText, AddRefusal> {
         notes,
         area: text("area")?.unwrap_or_default(),
         priority: text("priority")?.unwrap_or_default(),
+        work_type: text("workType")?,
         value: read_value_block(object.get("value"))?,
     };
     if row.area.is_empty() {
@@ -2201,6 +2205,7 @@ fn add_row(
             prose: created.content.clone(),
             discovered_from: discovered_from.map(str::to_owned),
             value: row.value,
+            work_type: row.work_type,
         },
         &caller,
     )?;
