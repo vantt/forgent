@@ -22,12 +22,26 @@ Capability: code:implement
    `.fgos/runtime/keeper/`, so the keeper's lock is not held during a build.
 5. When a started build has ended, run `--check` again. Fresh is recorded. Still stale is one failure
    `addon-build-failed` naming the log, and that commit is not built again.
-6. The keeper runs from an OS timer, whose `PATH` may lack `node` or `cargo`. Check it on the host's real unit. When a tool
-   is missing the step fails by its name.
+6. The keeper runs from an OS timer. The timer code already puts the folders of `node` and `cargo` on the unit's `PATH`
+   (`packages/distribution/rust/src/timer.rs`, `wake_path`); prove that by its existing test, not on the host. A unit
+   rendered before that may lack them: a missing tool fails the step by its name.
 7. Tests: the script's flags with a stub cargo in the new Node test file. In `supervision_verbs.rs`, with a stub script: a
    stale stage starts one build, a second run during it starts none, a failed build is raised once, and a project without the
    script does nothing.
 8. Name the step in the supervision spec.
+
+## Decided
+
+- Main moved while a build ran: compare the source digest that was built with the present one. When it changed, start over
+  and raise nothing; only a build whose own sources are still stale is `addon-build-failed`.
+- `--check` prints the digest and the stage directory, and the record stores both. An uncommitted edit of the sources in the
+  main checkout is not rechecked until the commit changes; say so in the spec.
+- `--check` exits 0 for fresh and 3 for not fresh. Any other exit, or no `node`, is the step's failure and starts no build.
+- The script of today ignores unknown flags and builds. The step first makes sure the script knows `--check`, for example by
+  a marker in its text, and does nothing when it does not, so it never builds in the foreground.
+- Below the disk floor a stale stage is not built. It goes in phase 3's `kept` with a disk-floor code.
+- Only the main checkout is rebuilt. A linked worktree has its own stage and is not the keeper's.
+- No doctor row: the step runs only in the fgOS source checkout, which already needs `node` and `cargo` to build at all.
 
 ## Verify
 
