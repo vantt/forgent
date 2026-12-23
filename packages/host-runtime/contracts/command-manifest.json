@@ -2320,18 +2320,6 @@
         "fgos presence measure --json"
       ],
       "subcommands": {
-        "measure": {
-          "description": "Take one measurement of this machine, write its sample and level, and print the sample, the thresholds used, the level before and after and the reason.",
-          "parameters": {
-            "type": "object",
-            "properties": {},
-            "required": []
-          },
-          "examples": [
-            "fgos presence measure",
-            "fgos presence measure --json"
-          ]
-        },
         "heartbeat": {
           "description": "Publish this machine's presence heartbeat when due and print whether it published.",
           "parameters": {
@@ -2342,6 +2330,18 @@
           "examples": [
             "fgos presence heartbeat",
             "fgos presence heartbeat --json"
+          ]
+        },
+        "measure": {
+          "description": "Take one measurement of this machine, write its sample and level, and print the sample, the thresholds used, the level before and after and the reason.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos presence measure",
+            "fgos presence measure --json"
           ]
         }
       },
