@@ -611,9 +611,18 @@ mod seam {
             )
         };
         assert_eq!(
-            at("exploring"),
+            at("shape"),
             None,
-            "sample/plan enters stage plan, past an exploring ceiling"
+            "sample/plan enters stage plan, past a shape ceiling"
+        );
+        assert_eq!(
+            fgos_workflow::records::records_of_item(
+                &facts("feature", "discussion", "settled", Some("shape")),
+                &routes,
+                &catalog
+            ),
+            Next::StoppedAtCeiling,
+            "no error and no question: the item is shown stopped at its ceiling"
         );
         assert_eq!(
             fgos_workflow::records::records_of_item(
@@ -622,7 +631,7 @@ mod seam {
                 &catalog
             ),
             Next::StoppedAtCeiling,
-            "no error and no question: the item is shown stopped at its ceiling"
+            "a ceiling recorded under the old name still holds the item back"
         );
         assert!(at("plan").is_some(), "the ceiling is inclusive");
         assert!(

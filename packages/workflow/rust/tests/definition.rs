@@ -1196,6 +1196,13 @@ fn a_workflow_declares_its_input_output_and_runner_and_rebuilding_it_keeps_them(
 }
 
 #[test]
+fn a_definition_that_names_a_stage_by_its_old_word_loads_and_keeps_that_word() {
+    let input = json!({ "artifact": "discussion", "status": "open", "stage": "exploring" });
+    let built = validate_workflow(&chained(json!({ "input": input })), Source::Registered).unwrap();
+    assert_eq!(built["input"], input);
+}
+
+#[test]
 fn a_workflow_without_chaining_keys_normalizes_without_them() {
     let raw = chained(json!({ "input": null, "output": null, "runner": null }));
     let built = validate_workflow(&raw, Source::Registered).unwrap();
