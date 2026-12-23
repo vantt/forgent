@@ -8,7 +8,7 @@
 use fgos_choice::kinds::Kinds;
 use fgos_choice::{ChoiceModel, ChooseRequest, DecisionLog, Outcome};
 use fgos_work_item::model::item::Item;
-use fgos_work_item::model::value::{Fact, ValueFacts, EFFORTS, MISSIONS, RISKS, TIERS};
+use fgos_work_item::model::value::{Fact, ValueFacts};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -42,86 +42,6 @@ pub struct Report {
     pub refused: Vec<(String, String)>,
 }
 
-fn meanings(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
-    pairs
-        .iter()
-        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-        .collect()
-}
-
-fn mission_options() -> BTreeMap<String, String> {
-    debug_assert_eq!(MISSIONS, ["project", "workflow", "self"]);
-    meanings(&[
-        (
-            "project",
-            "Builds a capability that another project uses through fgOS (mission 1).",
-        ),
-        (
-            "workflow",
-            "Serves a business workflow that fgOS runs for someone (mission 2).",
-        ),
-        (
-            "self",
-            "Only helps the fgOS team develop fgOS itself (mission 3).",
-        ),
-    ])
-}
-
-fn tier_options() -> BTreeMap<String, String> {
-    debug_assert_eq!(TIERS, ["ship-faster", "release-humans", "dod", "polish"]);
-    meanings(&[
-        (
-            "ship-faster",
-            "Lets a project that uses fgOS ship faster: less guessing, friction or waiting.",
-        ),
-        (
-            "release-humans",
-            "Frees a person from watching or answering: the system judges and runs itself.",
-        ),
-        (
-            "dod",
-            "Makes a result reproducibly verifiable or documents it with evidence.",
-        ),
-        (
-            "polish",
-            "Improves something already past its bar without opening new scope.",
-        ),
-    ])
-}
-
-fn size(effort: &str) -> &'static str {
-    match effort {
-        "S" => "small, hours",
-        "M" => "medium, a day or two",
-        _ => "large, several days",
-    }
-}
-
-fn danger(risk: &str) -> &'static str {
-    match risk {
-        "low" => "low risk, easy to reverse",
-        "medium" => "medium risk, touches shared code",
-        _ => "high risk, touches a locked law, state or many readers",
-    }
-}
-
-/// One option per effort size, id the fact value (`S`, `M`, `L`): three options keep the model's probability
-/// concentrated; the nine-option pair of the first version never reached the threshold (p-zsfhrpi7y4).
-fn effort_options() -> BTreeMap<String, String> {
-    EFFORTS
-        .iter()
-        .map(|e| ((*e).to_owned(), format!("{}.", size(e))))
-        .collect()
-}
-
-/// One option per risk level, id the fact value (`low`, `medium`, `high`).
-fn risk_options() -> BTreeMap<String, String> {
-    RISKS
-        .iter()
-        .map(|r| ((*r).to_owned(), format!("{}.", danger(r))))
-        .collect()
-}
-
 fn name_of(kind: &str) -> &'static str {
     match kind {
         KIND_MISSION => "mission",
@@ -131,8 +51,8 @@ fn name_of(kind: &str) -> &'static str {
     }
 }
 
-fn question(kind: &str, options: BTreeMap<String, String>) -> serde_json::Value {
-    json!({"kind": kind, "options": options})
+fn question(kind: &str) -> serde_json::Value {
+    json!({"kind": kind})
 }
 
 /// The rows a pass judges: open, not a goal, and (unless `backfill`) lacking at least one fact.
@@ -230,23 +150,15 @@ pub fn classify(
     for (row, have) in rows {
         let want = |held: &Option<Fact>| backfill || held.is_none();
         let mut questions = BTreeMap::new();
-        if want(&have.mission) {
-            questions.insert(
-                KIND_MISSION.to_owned(),
-                question(KIND_MISSION, mission_options()),
-            );
-        }
-        if want(&have.tier) {
-            questions.insert(KIND_TIER.to_owned(), question(KIND_TIER, tier_options()));
-        }
-        if want(&have.effort) {
-            questions.insert(
-                KIND_EFFORT.to_owned(),
-                question(KIND_EFFORT, effort_options()),
-            );
-        }
-        if want(&have.risk) {
-            questions.insert(KIND_RISK.to_owned(), question(KIND_RISK, risk_options()));
+        for (held, kind) in [
+            (&have.mission, KIND_MISSION),
+            (&have.tier, KIND_TIER),
+            (&have.effort, KIND_EFFORT),
+            (&have.risk, KIND_RISK),
+        ] {
+            if want(held) {
+                questions.insert(kind.to_owned(), question(kind));
+            }
         }
         if questions.is_empty() {
             continue;

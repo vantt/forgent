@@ -19,6 +19,66 @@ const INTENT_OPTIONS: [(&str, &str); 2] = [
     ),
 ];
 
+// The options of the four row kinds. An id is the value fact it writes; `apps/fgos/tests/choose_verb.rs` pins
+// the ids to the sets of the work-item value model, which this crate does not depend on.
+const MISSION_OPTIONS: [(&str, &str); 3] = [
+    (
+        "project",
+        "Builds a capability that another project uses through fgOS (mission 1).",
+    ),
+    (
+        "workflow",
+        "Serves a business workflow that fgOS runs for someone (mission 2).",
+    ),
+    (
+        "self",
+        "Only helps the fgOS team develop fgOS itself (mission 3).",
+    ),
+];
+
+const TIER_OPTIONS: [(&str, &str); 4] = [
+    (
+        "ship-faster",
+        "Lets a project that uses fgOS ship faster: less guessing, friction or waiting.",
+    ),
+    (
+        "release-humans",
+        "Frees a person from watching or answering: the system judges and runs itself.",
+    ),
+    (
+        "dod",
+        "Makes a result reproducibly verifiable or documents it with evidence.",
+    ),
+    (
+        "polish",
+        "Improves something already past its bar without opening new scope.",
+    ),
+];
+
+/// One option per effort size: three options keep the model's probability concentrated; the nine-option
+/// effort-risk pair of the first version never reached the threshold (p-zsfhrpi7y4).
+const EFFORT_OPTIONS: [(&str, &str); 3] = [
+    ("S", "small, hours."),
+    ("M", "medium, a day or two."),
+    ("L", "large, several days."),
+];
+
+const RISK_OPTIONS: [(&str, &str); 3] = [
+    ("low", "low risk, easy to reverse."),
+    ("medium", "medium risk, touches shared code."),
+    (
+        "high",
+        "high risk, touches a locked law, state or many readers.",
+    ),
+];
+
+fn fixed_options(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(id, meaning)| ((*id).to_owned(), (*meaning).to_owned()))
+        .collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Kind {
     pub name: String,
@@ -139,12 +199,11 @@ impl Kinds {
     pub fn options_for(&self, kind: &Kind) -> Result<Option<BTreeMap<String, String>>, KindsError> {
         match kind.name.as_str() {
             "domain" => domain_options(&self.payload).map(Some),
-            "intent" => Ok(Some(
-                INTENT_OPTIONS
-                    .iter()
-                    .map(|(id, meaning)| ((*id).to_owned(), (*meaning).to_owned()))
-                    .collect(),
-            )),
+            "intent" => Ok(Some(fixed_options(&INTENT_OPTIONS))),
+            "row-mission" => Ok(Some(fixed_options(&MISSION_OPTIONS))),
+            "row-tier" => Ok(Some(fixed_options(&TIER_OPTIONS))),
+            "row-effort" => Ok(Some(fixed_options(&EFFORT_OPTIONS))),
+            "row-risk" => Ok(Some(fixed_options(&RISK_OPTIONS))),
             _ => Ok(None),
         }
     }

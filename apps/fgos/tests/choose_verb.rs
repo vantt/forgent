@@ -5,6 +5,7 @@
 //! wiring of the binary over them.
 #![cfg(target_os = "linux")]
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -33,8 +34,9 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(out.status.success(), "git {args:?}: {out:?}");
 }
 
-/// A server that answers one request with the model's answer: option `k2` at 0.9. It returns what it was sent.
-fn fake_model() -> (u16, thread::JoinHandle<String>) {
+/// A server that answers one request with the model's answer to `question`: of its `options`, `k2` at 0.9. It
+/// returns what it was sent.
+fn fake_model(question: &'static str, options: usize) -> (u16, thread::JoinHandle<String>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = thread::spawn(move || {
@@ -62,7 +64,20 @@ fn fake_model() -> (u16, thread::JoinHandle<String>) {
                 break;
             }
         }
-        let body = r#"{"success":true,"result":{"answers":{"domain":{"type":"choice","choice":"k2","probabilities":{"k1":0.05,"k2":0.9,"k3":0.05}}}}}"#;
+        let probabilities: serde_json::Map<String, serde_json::Value> = (1..=options)
+            .map(|i| {
+                let p = if i == 2 {
+                    0.9
+                } else {
+                    0.1 / (options - 1) as f64
+                };
+                (format!("k{i}"), p.into())
+            })
+            .collect();
+        let body = serde_json::json!({"success": true, "result": {"answers": {question: {
+            "type": "choice", "choice": "k2", "probabilities": probabilities
+        }}}})
+        .to_string();
         let _ = write!(
             stream,
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -200,7 +215,7 @@ fn a_choose_call_records_the_models_answer_and_a_settle_records_the_final_pick()
         eprintln!("skip: running under the fgOS gate");
         return;
     }
-    let (port, server) = fake_model();
+    let (port, server) = fake_model("domain", 3);
     let scene = Scene::new("answer", Some(format!("http://127.0.0.1:{port}")));
     let asked = scene.run(
         &[
@@ -254,6 +269,59 @@ fn a_choose_call_records_the_models_answer_and_a_settle_records_the_final_pick()
         .filter_map(|e| e.event_type.strip_prefix("choice."))
         .collect();
     assert_eq!(types, ["answered", "settled"], "one record per call");
+}
+
+#[test]
+fn a_row_kind_is_asked_with_its_own_options_and_no_others_passed() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: running under the fgOS gate");
+        return;
+    }
+    let (port, server) = fake_model("row-tier", 4);
+    let scene = Scene::new("row-tier", Some(format!("http://127.0.0.1:{port}")));
+    let asked = scene.run(
+        &[
+            "choose",
+            "--job",
+            "verb-test",
+            "--text",
+            "cut the wait at land",
+            "--kind",
+            "row-tier",
+            "--json",
+        ],
+        true,
+    );
+    assert!(asked.status.success(), "choose: {asked:?}");
+    let answered = json_of(&asked);
+    let tier = &answered["answers"]["row-tier"];
+    assert_eq!(tier["outcome"], "chose", "{answered}");
+    assert_eq!(
+        tier["choice"], "polish",
+        "the second option of the built-in set, sorted by id"
+    );
+    server.join().unwrap();
+}
+
+/// The choice crate keeps the row kinds' option ids itself; they are the values the backlog door accepts.
+#[test]
+fn the_row_kinds_offer_exactly_the_value_sets_of_the_work_item_model() {
+    use fgos_work_item::model::value::{EFFORTS, MISSIONS, RISKS, TIERS};
+    let payload = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let kinds = fgos_choice::kinds::Kinds::load(&payload).unwrap();
+    for (name, values) in [
+        ("row-mission", &MISSIONS[..]),
+        ("row-tier", &TIERS[..]),
+        ("row-effort", &EFFORTS[..]),
+        ("row-risk", &RISKS[..]),
+    ] {
+        let options = kinds
+            .options_for(kinds.get(name).unwrap())
+            .unwrap()
+            .unwrap();
+        let ids: BTreeSet<&str> = options.keys().map(String::as_str).collect();
+        assert_eq!(ids, values.iter().copied().collect(), "{name}");
+    }
 }
 
 #[test]
