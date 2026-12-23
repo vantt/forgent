@@ -2,8 +2,7 @@
 contract: plan-v1
 title: "The keeper opens the discovery case of a committed item, and at most two discoveries run at once"
 status: running
-blockedBy:
-  - 261222-1138-value-facts-intake-discover
+blockedBy: []
 footprint:
   - plans/261222-1720-keeper-opens-the-discover-case/**
   - domains/coding/workflows/discover.yaml
@@ -195,9 +194,13 @@ None open. O1 and O2 were answered in chat on 2026-12-22.
 the repair in `reports/slices.json`, with at most 8 runs, 3 of them writing, at rigor `high`. It writes only in this plan's
 worktree and footprint. Past that frame, or for a change of outcome or acceptance, stop and ask again.
 
+`q-fvkoe5mo2v`, answered by the owner on 2026-12-23 (option A): the case starts now, before plan `261222-1138` is done. Only the
+start condition of `q-fehn5s65kr` changes. The code of that plan is on the trunk since `f550e5d586`.
+
 ## Risks and rollback
 
-- **Ordering.** `261222-1138` changes what the judge returns, and phase 2 reads that result, so this plan waits for it.
+- **Ordering.** `261222-1138` changes what the judge returns, and phase 2 reads that result. Its code is on the trunk
+  since `f550e5d586`; the branch is refreshed on that commit or later before the repair.
   `261222-1351` also edits `records.rs`, in another function: expect a small rebase.
 - **The wake measure.** The 24-hour measure of plan `261219-2355` runs until 2026-12-23T03:25Z, and this plan changes what
   the keeper does, so the lead checks `date -u` before the land.
