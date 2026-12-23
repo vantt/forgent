@@ -154,6 +154,9 @@ None. The owner approved the outline on 2026-12-23.
   until the next renumbering. A journal or store created by the new release carries the `fsid:` form, and an older release
   refuses it. A worktree move or remove that the new release left unfinished carries the `fsid:` form too, so finish or
   recover those before going back.
+- **A journal with only compacted receipts.** It cannot show its old name, so after a renumbering its next operation takes
+  the present one, as today. A retry of an operation id from before is then refused as a conflict.
+- **A changed filesystem UUID** (`tune2fs -U`) looks like a renumbering and needs the same repair.
 - Rollback: `git revert` of the land. `identity.json` is then unused and may stay.
 
 ## Facts
