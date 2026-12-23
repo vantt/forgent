@@ -4176,6 +4176,33 @@ fn a_keeper_run_whose_fetch_origin_drops_raises_no_event() {
     assert!(!queue.contains("catch-up"), "{queue}");
 }
 
+// Why no existing test proves it: the drop above has nothing to push; only a local commit makes the same refusal
+// a real divergence, which the keeper must not quiet.
+#[test]
+fn a_keeper_run_whose_refused_ref_move_leaves_a_local_commit_unpushed_reports_the_failure() {
+    let first = Scene::new("keeper-diverged-a", WATCHER_CONFIG);
+    let second = Scene::clone_of(&first, "keeper-diverged-b", WATCHER_CONFIG);
+    let (project, other) = (first.project(), second.project());
+    fs::write(other.join("ahead.txt"), "ahead\n").unwrap();
+    git(&other, &["add", "ahead.txt"]);
+    git(&other, &["commit", "-q", "-m", "ahead"]);
+    git(&other, &["push", "-q", "origin", "main"]);
+    let blob = git(&other, &["rev-parse", "HEAD:ahead.txt"]);
+    let (fan, rest) = blob.split_at(2);
+    fs::remove_file(first.root.join("remote.git/objects").join(fan).join(rest)).unwrap();
+    git(&project, &["commit", "-q", "--allow-empty", "-m", "local"]);
+    let before = git(&project, &["rev-parse", "HEAD"]);
+    let report = keep(&first);
+    assert_eq!(git(&project, &["rev-parse", "HEAD"]), before, "{report}");
+    assert_eq!(
+        trunk_code(&report).as_deref(),
+        Some("land-remote-diverged"),
+        "{report}"
+    );
+    let queue = queue_text(&first);
+    assert!(queue.contains("catch-up"), "{queue}");
+}
+
 // Why no existing test proves it: only the keeper takes no wait for the slot and treats a held one as nothing.
 #[test]
 fn a_keeper_run_beside_a_land_holding_the_merge_slot_leaves_main_and_raises_no_event() {
@@ -4374,6 +4401,7 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
         "case-suffixed-running",
         &bound("case-suffixed-running", format!("{running}-p02b")),
     );
+    write_case(&scene, "case-bare", &bound("case-bare", done.to_owned()));
     for broken in ["case-broken-a", "case-broken-b"] {
         let dir = scene.project().join(".fgos/workflow-runs").join(broken);
         fs::create_dir_all(&dir).unwrap();
@@ -4388,7 +4416,12 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
         .collect();
     assert_eq!(
         named,
-        ["case-broken-a", "case-broken-b", "case-suffixed"],
+        [
+            "case-bare",
+            "case-broken-a",
+            "case-broken-b",
+            "case-suffixed"
+        ],
         "{report}"
     );
     let closed = closes(&scene, "case-done");

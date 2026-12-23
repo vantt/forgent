@@ -540,11 +540,9 @@ fn plan_slug(dir: &str) -> Option<&str> {
 fn is_held(held: &[String], candidates: &[Option<&str>]) -> bool {
     candidates.iter().flatten().any(|c| {
         let c = c.strip_prefix("refs/heads/").unwrap_or(c);
-        let slug = c.split_once('/').map(|(slug, _)| slug);
+        let slug = c.split_once('/').map_or(c, |(slug, _)| slug);
         held.iter().any(|h| {
-            c.contains(h.as_str())
-                || (c.len() >= 4 && h.contains(c))
-                || (slug.is_some() && plan_slug(h) == slug)
+            c.contains(h.as_str()) || (c.len() >= 4 && h.contains(c)) || plan_slug(h) == Some(slug)
         })
     })
 }
@@ -584,5 +582,9 @@ mod tests {
         let held = vec!["260101-0001-demo".to_owned()];
         let names = [Some("unrelated"), Some("refs/heads/demo")];
         assert!(is_held(&held, &names));
+        let held = vec!["260101-0001-fix".to_owned()];
+        let named = |branch| is_held(&held, &[Some("unrelated"), Some(branch)]);
+        assert!(named("refs/heads/fix"));
+        assert!(!named("refs/heads/ui"));
     }
 }

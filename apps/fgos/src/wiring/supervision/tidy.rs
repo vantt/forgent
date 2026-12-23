@@ -158,7 +158,7 @@ fn judge<'a>(
         let owner = name.and_then(|name| {
             plans
                 .iter()
-                .filter(|dir| name.starts_with(&format!("{dir}-")))
+                .filter(|dir| name == **dir || name.starts_with(&format!("{dir}-")))
                 .max_by_key(|dir| dir.len())
         });
         if !owner.is_some_and(|dir| done_and_unclaimed(record, dir)) {
