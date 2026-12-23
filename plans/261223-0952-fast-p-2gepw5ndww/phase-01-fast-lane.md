@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-2gepw5ndww
 
+Parked: duplicate of plan 261223-0936-fast-p-k3wbwxevmc (row p-k3wbwxevmc), running on fg-server since 02:36Z: same rustfmt fix of apps/fgos/src/wiring/head_session/stop.rs, and its footprint also carries the mutation census. Lifts: 261223-0936-fast-p-k3wbwxevmc. When it is done, check `cargo fmt --all --check` on main: if it exits 0, there is nothing left to implement here.
+
 ## Inputs
 
 - `plans/261223-0952-fast-p-2gepw5ndww/plan.md` (Outcome, Acceptance criteria, Non-goals).
