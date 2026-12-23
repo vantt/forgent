@@ -169,7 +169,7 @@ fn relative(root: &Path, path: &Path) -> String {
         .join("/")
 }
 
-fn hex_sha256(bytes: &[u8]) -> String {
+pub(crate) fn hex_sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))

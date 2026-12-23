@@ -1898,6 +1898,12 @@
         "foreground",
         "worktree"
       ],
+      "show": [
+        "dir",
+        "json",
+        "help",
+        "id"
+      ],
       "start": [
         "dir",
         "json",

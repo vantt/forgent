@@ -115,8 +115,8 @@ session) is at.
 Every item carries a stage, derived by the door from its facts and never
 written by a skill, and a `domain` (an item with none folds to `coding`).
 Read both with `fgos backlog show <id>`, then resolve the skill to load from
-the step's `skill` field in the domain's workflow,
-`domains/<domain>/workflows/<workflow>.yaml` in the fgOS payload — never a
+the step's `skill` in the domain's workflow, as
+`fgos workflow show <domain>/<workflow>` prints it — never a
 name hardcoded here.
 
 The table below shows what that field names for the `coding` domain today —

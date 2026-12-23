@@ -27,3 +27,6 @@ mod propose;
 
 #[path = "proposer.rs"]
 mod proposer;
+
+#[path = "show.rs"]
+mod show;
