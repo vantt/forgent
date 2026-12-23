@@ -298,6 +298,65 @@ pub fn unattended_run(body: &str) -> Option<UnattendedRun<'_>> {
     })
 }
 
+/// The Reality check section: what each labelled line says (with the lines that continue it), the rows of the
+/// finding table and whether a paragraph of its own says `None.`.
+#[derive(Debug, Default)]
+pub struct RealityCheck {
+    pub reader: String,
+    pub worst_case: String,
+    pub not_checked: String,
+    pub findings: Vec<Vec<String>>,
+    pub none_found: bool,
+}
+
+/// The Reality check section of `body` (the heading of exactly that name, outside a fence); `None` when absent.
+pub fn reality_check(body: &str) -> Option<RealityCheck> {
+    let lines = without_fences(body);
+    let start = lines
+        .iter()
+        .position(|l| heading_named(l, "Reality check"))?;
+    let inside = body_under(&lines, start);
+    let mut out = RealityCheck {
+        findings: table_and_prose(&inside).0,
+        ..RealityCheck::default()
+    };
+    // The label whose paragraph is being read, and whether the line starts a paragraph.
+    let (mut label, mut opens) = (None, true);
+    for line in inside {
+        let text = plain(line);
+        if text.is_empty() || text.starts_with('|') || heading_level(line) > 0 {
+            (label, opens) = (None, true);
+            continue;
+        }
+        let labelled = ["Reader:", "Worst case:", "Not checked:"]
+            .iter()
+            .enumerate()
+            .find_map(|(at, name)| text.strip_prefix(name).map(|rest| (at, rest)));
+        let said = match labelled {
+            Some((at, rest)) => {
+                label = Some(at);
+                rest
+            }
+            None => {
+                if label.is_none() && opens {
+                    out.none_found |= starts_with_none(std::slice::from_ref(&text));
+                }
+                text.as_str()
+            }
+        };
+        opens = false;
+        let field = match label {
+            Some(0) => &mut out.reader,
+            Some(1) => &mut out.worst_case,
+            Some(2) => &mut out.not_checked,
+            _ => continue,
+        };
+        let joined = format!("{field} {}", said.trim());
+        *field = joined.trim().to_owned();
+    }
+    Some(out)
+}
+
 /// The lines of the Authority map section of `body`: from its heading to the next heading; `None` when absent.
 pub fn authority_map_lines(body: &str) -> Option<Vec<&str>> {
     let lines = lines(body);
