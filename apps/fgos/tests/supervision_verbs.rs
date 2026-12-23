@@ -4451,6 +4451,43 @@ fn a_keeper_run_closes_the_case_of_a_done_unclaimed_plan_once_and_leaves_every_o
     }
 }
 
+// Why no existing test proves it: keeping a done plan's case for an unsettled attempt is new, and a closed case is
+// never scanned again.
+#[test]
+fn a_keeper_run_keeps_the_case_of_a_done_plan_open_until_its_attempt_settles() {
+    let scene = Scene::new("keeper-cases-live", WATCHER_CONFIG);
+    let done = "260101-0001-done";
+    add_plans(&scene, &[(done, "done")]);
+    let name = format!("{done}-p01");
+    let mut events = vec![
+        binding(&scene, "case-live", &name, "bound"),
+        ("reservation", serde_json::json!({ "reservationId": "r1" })),
+    ];
+    write_case(&scene, "case-live", &events);
+
+    let entry = serde_json::json!({ "subject": "case-live", "code": "reservation-live" });
+    for run in 1..=2 {
+        let report = keep(&scene);
+        assert!(closes(&scene, "case-live").is_empty(), "{run}: {report}");
+        let path = scene
+            .project()
+            .join(".fgos/runtime/keeper/cleanup-kept.json");
+        let saved: Value = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+        assert!(
+            saved["kept"].as_array().unwrap().contains(&entry),
+            "{run}: {saved}"
+        );
+    }
+
+    events.push((
+        "settle",
+        serde_json::json!({ "reservationId": "r1", "outcome": "pass" }),
+    ));
+    write_case(&scene, "case-live", &events);
+    let report = keep(&scene);
+    assert_eq!(closes(&scene, "case-live").len(), 1, "{report}");
+}
+
 // Why no existing test proves it: the scan's proof covers what is offered; this owns the hold asked again at removal,
 // the unreadable hold list and the record the run leaves of what it did not touch.
 #[test]

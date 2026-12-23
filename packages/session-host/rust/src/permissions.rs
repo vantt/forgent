@@ -186,7 +186,7 @@ pub fn install_pack_loader(loader: PackLoader) {
 
 /// The first words of the core verbs: every command of the manifest but the lanes the packs are reached through.
 fn core_commands() -> BTreeSet<String> {
-    let manifest: Value = serde_json::from_str(MANIFEST).expect("command-manifest.json parses");
+    let manifest: Value = serde_json::from_str(MANIFEST).expect("the command manifest parses");
     let routes: Value = serde_json::from_str(ROUTES).expect("command-routes.json parses");
     manifest["commands"]
         .as_array()
@@ -306,7 +306,7 @@ fn pack_rules(
 
 /// The leaves the command manifest declares `effect: read`, each as its words after `fgos`.
 fn manifest_reads() -> BTreeSet<Vec<String>> {
-    let doc: Value = serde_json::from_str(MANIFEST).expect("command-manifest.json parses");
+    let doc: Value = serde_json::from_str(MANIFEST).expect("the command manifest parses");
     let read = |node: &Value| node["effect"].as_str() == Some("read");
     let mut reads = BTreeSet::new();
     for command in doc["commands"].as_array().expect("commands is an array") {

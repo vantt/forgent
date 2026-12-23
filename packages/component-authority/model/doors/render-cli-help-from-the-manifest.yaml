@@ -6,5 +6,7 @@ patterns:
 allowed:
   - path: apps/fgos/src/help.rs
     count: 3
+  - path: packages/session-host/rust/src/permissions.rs
+    count: 1
 debt: []
-reason: the host renders every help form from the one hand-edited manifest, which host-runtime owns
+reason: the host renders every help form from the one hand-edited manifest, which host-runtime owns; the session-host permission table only reads verb names and effect from it and renders no help

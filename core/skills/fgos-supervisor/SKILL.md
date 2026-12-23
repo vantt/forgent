@@ -210,8 +210,11 @@ names its own code (`section-missing`, `text-over-cap`, `status-not-proposed`, `
 written with `fgos backlog set|link` and read with `show|query`, and never by editing the index `plans/backlog.md`. The wake close step already stops an idle lead of a `done` plan, under either role shape (`head:lead-*` or `lead:<LANE>`); it leaves a busy or unknown lead and a lane session that still leads another plan. Stop by hand only what it left: a lead that was busy at the wake (`fgos session stop lead --name <headName> --reason "plan done"`). A lead started by hand has no run supervisor, so `session stop --role lead:<LANE>` answers `no-supervisor` (the wake records `stop-failed`); close that one by hand.
 
 Cleanup is not your chore. The keeper removes delivered worktrees and merged local branches, closes the cases of `done`
-plans, catches the main checkout up with origin and rebuilds a missing or stale git addon; what it leaves alone it names
-in `.fgos/runtime/keeper/cleanup-kept.json`. Do none of these yourself and ask nobody for them. You keep two doors for a
+plans, catches the main checkout up with origin and rebuilds a missing or stale git addon of the main checkout
+only; what it leaves alone it names in `.fgos/runtime/keeper/cleanup-kept.json`. A linked worktree has its own stage under its `.fgos/runtime/git-addon/`, built when `node scripts/run-tests.mjs` or
+`node scripts/git-addon.mjs` runs in that worktree outside a cage; a confined head cannot write it, so a test that finds
+it missing or stale runs in the closing gate on the host (`fgos release check --worktree <path>`). Do none of the cleanup
+yourself and ask nobody for it. You keep two doors for a
 main checkout that is stuck: `fgos git recover` and `fgos land --catch-up`.
 
 ## Release

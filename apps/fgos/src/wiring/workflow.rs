@@ -458,7 +458,7 @@ pub fn answer(read: &WorkflowRead, now_ms: i64) -> Result<VerbAnswer, Categorise
             root,
             case_id,
             reason,
-        } => close_case(root, case_id, reason.as_deref()).map_err(refused_by)?,
+        } => close_case(root, case_id, reason.as_deref(), false).map_err(refused_by)?,
         WorkflowRead::Gate(ask) => {
             // A gate that ran is a settled answer; it exits with the canonical code of its outcome, as `fgos run` does.
             let data = gate_case(ask)?;
@@ -1188,15 +1188,26 @@ pub(crate) fn prune_quietly(root: &Path, now_ms: i64) {
 }
 
 /// `workflow close`: refused while a closure milestone is stale or a consent gate is parked, and while another
-/// process holds `advance`. Closing with an attempt still alive keeps its binding, named.
+/// process holds `advance`. Closing with an attempt still alive keeps its binding, named; with `keep_live` it is
+/// refused `reservation-live` instead and the case stays open.
 pub(super) fn close_case(
     root: &Path,
     case_id: &str,
     reason: Option<&str>,
+    keep_live: bool,
 ) -> Result<Value, LedgerError> {
     let consent = HostConsent(root);
     let hold = acquire_advance(root, case_id, Some(&consent))?;
-    read_case(root, case_id)?;
+    let projection = read_case(root, case_id)?.projection;
+    let live = projection["liveReservations"]
+        .as_array()
+        .is_some_and(|live| !live.is_empty());
+    if keep_live && live && projection["open"] == Value::Bool(true) {
+        return Err(refusal(
+            "reservation-live",
+            format!("Workflow case \"{case_id}\" has an attempt that has not settled"),
+        ));
+    }
     let closed = close_case_under_hold(root, &hold, reason)?;
     hold.release();
     let (unbound, kept) = match closed {

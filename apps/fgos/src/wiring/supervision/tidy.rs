@@ -50,7 +50,8 @@ fn failed(kept: &RefCell<Vec<Kept>>, subject: &str, failure: String) -> String {
 
 /// Closes, with the reason `plan done`, each open case whose every binding names a plan of the portfolio that is
 /// `done` in the record with no claim on it or a phase of it. A closed case cannot be reopened, so anything less
-/// keeps it open. A case that cannot be read or closed does not stop the others; the first failure is the answer.
+/// keeps it open, and so does an attempt that has not settled (`reservation-live`). A case that cannot be read or
+/// closed does not stop the others; the first failure is the answer.
 pub(super) fn cases(main: &Path, kept: &RefCell<Vec<Kept>>) -> Result<(), String> {
     let (open, unreadable) = workflow::open_cases(main);
     for (case_id, code) in &unreadable {
@@ -85,7 +86,7 @@ pub(super) fn cases(main: &Path, kept: &RefCell<Vec<Kept>>) -> Result<(), String
         let read = close_while_done(
             &candidates,
             &read_record,
-            &mut |id| match workflow::close_case(main, id, Some("plan done")) {
+            &mut |id| match workflow::close_case(main, id, Some("plan done"), true) {
                 Ok(closed) => closed["kept"]
                     .as_array()
                     .into_iter()
@@ -95,7 +96,10 @@ pub(super) fn cases(main: &Path, kept: &RefCell<Vec<Kept>>) -> Result<(), String
                 Err(e) if e.code == "case-closed" => {}
                 Err(e) => {
                     keep_in(kept, id, e.code);
-                    if !matches!(e.code, "close-refused" | "case-advance-busy") {
+                    if !matches!(
+                        e.code,
+                        "close-refused" | "case-advance-busy" | "reservation-live"
+                    ) {
                         failure.get_or_insert(format!("{}: {id}: {}", e.code, e.message));
                     }
                 }
