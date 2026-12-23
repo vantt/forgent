@@ -623,6 +623,7 @@ fn door_busy() -> SeatError {
     }
 }
 
+/// Writes a refused asker's marker; a marker that exists never gets less fresh.
 fn mark(
     lock_root: &Path,
     request: &SeatRequest,
@@ -634,16 +635,18 @@ fn mark(
     } else {
         WORKER_FRESH_MS
     };
+    let id = request.id();
+    let kept = read_record::<Waiter>(&marker_path(lock_root, &id)).map_or(0, |old| old.fresh_until);
     let waiter = Waiter {
         project: request.project.to_string(),
         kind: request.kind.to_string(),
         role: request.role.map(str::to_string),
         attempt_id: request.attempt_id.to_string(),
         since,
-        fresh_until: now_ms().saturating_add(fresh),
+        fresh_until: now_ms().saturating_add(fresh).max(kept),
         refused_by: by,
     };
-    write_waiter(lock_root, &request.id(), &waiter)
+    write_waiter(lock_root, &id, &waiter)
         .map_err(|why| SeatError::Unavailable(format!("waiting marker: {why}")))
 }
 

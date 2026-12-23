@@ -501,6 +501,32 @@ fn a_marker_past_its_time_or_refused_by_a_floor_or_of_a_head_the_half_rule_block
         3,
         "none was deleted by another project: {left:?}"
     );
+
+    // A head's refused ask never makes its own marker, fresh for longer, less fresh.
+    let id = lanes::waiter_id("a", "head:lead-a");
+    let kept = Waiter {
+        project: "a".into(),
+        kind: "lead".into(),
+        role: Some("head:lead-a".into()),
+        attempt_id: "other".into(),
+        since: now - 30_000,
+        fresh_until: now + 900_000,
+        refused_by: RefusedBy::Order,
+    };
+    lanes::write_waiter(&lock_root(&root), &id, &kept).unwrap();
+    assert_eq!(
+        refused_by(ask(&root, &lead("a", "head:lead-a"))),
+        RefusedBy::Level
+    );
+    let after = lanes::read_waiters(&lock_root(&root))
+        .into_iter()
+        .find(|(other, _)| *other == id)
+        .map(|(_, waiter)| waiter)
+        .expect("the marker");
+    assert_eq!(
+        (after.since, after.fresh_until, after.refused_by),
+        (kept.since, kept.fresh_until, RefusedBy::Level)
+    );
 }
 
 #[test]
