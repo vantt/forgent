@@ -316,7 +316,7 @@ pub fn plan_check(
 const NAMED_ERRORS: usize = 5;
 
 /// The stage of the question that asks the owner to approve an end state, and the one option label that approves.
-const APPROVAL_STAGE: &str = "approve-end-state";
+pub(super) const APPROVAL_STAGE: &str = "approve-end-state";
 const APPROVE: &str = "Approve";
 
 /// Whether `status` on `address` is an end state only the owner's approval opens for a planner or a shaper: a plan
@@ -404,7 +404,7 @@ fn discussion_names(main: &Path, address: &str) -> (String, Vec<String>) {
 }
 
 /// The owner questions of the clone `main`, folded from their stream.
-fn owner_questions(main: &Path) -> Result<Fold, String> {
+pub(super) fn owner_questions(main: &Path) -> Result<Fold, String> {
     let read = |e: fgos_identity::Refusal| format!("{}: {}", e.reason, e.detail);
     let log = StoreLogDoor
         .open_stream(main, "questions-reader", fgos_questions::record::STREAM)

@@ -464,10 +464,10 @@ pub fn is_short_lead_role(role: &str) -> bool {
     })
 }
 
-/// Stop the planners and leads whose work is finished: the planner of a discussion whose plan has
-/// landed (`draft` or `ready`), and the lead of a `done` plan. Only a live head of this project
-/// that is `Idle` (or whose socket the host confirmed dead) is stopped; `Busy`, `Unknown` and a failed stop leave it for the next wake. Never
-/// blocks the start decision.
+/// Stop the leads whose work is finished: the lead of a `done` plan. A planner is never stopped here, since a landed
+/// plan may still wait for the owner's approval; it ends itself or a coordinator stops it. Only a live head of this
+/// project that is `Idle` (or whose socket the host confirmed dead) is stopped; `Busy`, `Unknown` and a failed stop
+/// leave it for the next wake. Never blocks the start decision.
 fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[String]) {
     let Some(project) = ports.project.project() else {
         return;
@@ -486,16 +486,6 @@ fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[Strin
                 if let Some((persona, name)) = lead_target(role) {
                     targets.push((role.clone(), persona.to_owned(), name.to_owned()));
                 }
-            }
-        }
-        if plan.status == "draft" || plan.status == "ready" {
-            for dir in plan
-                .source
-                .iter()
-                .filter_map(|s| crate::discussion_source::discussion_dir(s))
-            {
-                let name = head_name(&project.handle, dir);
-                targets.push((format!("head:planner-{name}"), "planner".to_owned(), name));
             }
         }
     }

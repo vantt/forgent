@@ -4746,8 +4746,8 @@
     },
     {
       "name": "session",
-      "invoke": "fgos session <start|rotate|stop|list|write|save|read|type>",
-      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
+      "invoke": "fgos session <start|rotate|stop|finish|list|write|save|read|type>",
+      "description": "Agent head sessions: \"read\" shows the last lines of a session's screen and \"type\" types into a stuck session's pane; \"list\" reads live, sleeping and retired heads without writing; \"start\" opens the long-lived interactive head of a persona, or fronts the one that already holds the role; \"rotate\" asks for its replacement by a successor that reads a redacted handoff; \"stop\" ends a head on purpose; \"finish\" lets a planner or shaper head end its own session once nothing is outstanding; \"write\" replaces a file of a confined head's grant (the secretary's backlog items) through its supervisor. Every sub-verb is served natively by the Rust host. From inside a confined head these verbs go through its request socket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -4758,6 +4758,7 @@
               "start",
               "rotate",
               "stop",
+              "finish",
               "list",
               "write",
               "save",
@@ -4883,6 +4884,18 @@
           "examples": [
             "fgos session stop shaper --name <slug> --reason \"answer received\"",
             "fgos session stop --role lead:<LANE> --reason \"plan done\""
+          ]
+        },
+        "finish": {
+          "description": "From inside a confined planner or shaper head: end this session, and no other, when nothing is outstanding. Refused finish-outstanding, naming each thing: a shaper's discussion neither settled nor paused; no plan naming the planner's discussion or backlog row, or that plan still draft; a question this role asked that is open (allowed for a paused discussion, and for a settled one whose hand-off block lists it) or answered but not acked; a running ticket; uncommitted changes or commits not in the trunk in the session's linked worktree; a fact that cannot be read. Otherwise it prints one line, FINISHED <role>: <artifact> is <state>, nothing outstanding (--json: {finished, line, stopping}); after the answer the host stops the head with reason finished and removes its delivered linked worktree and merged branch.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "positional": [],
+            "required": []
+          },
+          "examples": [
+            "fgos session finish"
           ]
         },
         "list": {

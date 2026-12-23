@@ -3954,6 +3954,111 @@ fn records_lists_every_source_with_the_keepers_latest_decision_and_a_failed_sour
     assert_eq!(keys(&one), expected[..1], "{one}");
 }
 
+// No other test proves what the planner cap counts while a planner waits for the owner: which step the standing order
+// names and the cap's arithmetic are owned by the supervision crate's `standing_order_source` tests.
+#[test]
+fn a_planner_waiting_for_the_owners_approval_does_not_hold_the_planner_cap() {
+    let config = WATCHER_CONFIG.replace(
+        "  defaultAction: none\n",
+        "  defaultAction: none\n  schedulingSources: [standing-orders]\n",
+    ) + "  maxLeads: 2\n";
+    let scene = Scene::new("waiting-planner", &config);
+    let project = scene.project();
+    // One lead and one planner fill the cap of two.
+    let machine = fgos_identity::machine::read(&scene.root.join("state")).unwrap();
+    let plan = project.join(format!("plans/{PLAN}/plan.md"));
+    let body = fs::read_to_string(&plan).unwrap();
+    fs::write(
+        &plan,
+        body.replace(
+            "status: ready\n",
+            &format!("status: running\nlead: lead:S1\nhost: {machine}\n"),
+        ),
+    )
+    .unwrap();
+    fs::write(
+        project.join("plans/standing-orders.md"),
+        "# Standing owner orders\n\n## 2026-12-08 10:00: plan the demo\n\n1. Plan `ds-aaaaaaaaaa`.\n",
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(
+        &project,
+        &["commit", "-q", "-m", "start plan and record the order"],
+    );
+    git(&project, &["push", "-q", "origin", "main"]);
+    scene.data(&[
+        "backlog",
+        "set",
+        "discussion:ds-aaaaaaaaaa-demo",
+        "--status",
+        "settled",
+    ]);
+    register_session(&scene, "head:planner-demo-other", "waiting-planner");
+    let another_may_start = || {
+        let data = scene.data(&["supervisor", "records", "--json"]);
+        data["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["item"] == "ds-aaaaaaaaaa-demo")
+    };
+    assert!(!another_may_start(), "a working planner holds the cap");
+
+    let question = serde_json::json!({
+        "stage": "approve-end-state",
+        "headline": "Move the plan to ready?",
+        "blocks": "plan demo",
+        "parts": {
+            "what": "approve the plan", "cause": "the draft landed",
+            "options": [
+                {"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c", "recommended": true},
+                {"label": "Change it", "does": "d", "gain": "g", "harm": "h", "cost": "c"}
+            ],
+            "recommendation": "Approve", "default": "Change it",
+            "scope": {"allows": "ready", "forbids": "other plans"}
+        }
+    });
+    let mut child = scene
+        .command(&[
+            "questions",
+            "ask",
+            "--ref",
+            &format!("plan:{PLAN}"),
+            "--input",
+            "-",
+        ])
+        .env_remove("FGOS_SESSION_ID")
+        .env("CLAUDE_CODE_SESSION_ID", "waiting-planner")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(question.to_string().as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "ask: {}", text(&out));
+    let id = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+    assert!(another_may_start(), "a waiting planner leaves the cap");
+
+    let answered = scene.run(&[
+        "questions",
+        "answer",
+        &id,
+        "--option",
+        "Approve",
+        "--on-word-of",
+        "a chat",
+    ]);
+    assert!(answered.status.success(), "answer: {}", text(&answered));
+    assert!(!another_may_start(), "an answered planner counts again");
+}
+
 // The real-door proof of the refused lead start (phase 1 reported it missing; the fake-port case in the supervision
 // crate's fast_lane tests owns the sequence): with no head to start, the claim is given back and the plan stays `ready`.
 #[test]

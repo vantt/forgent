@@ -217,6 +217,7 @@ fn a_malformed_session_call_is_refused_as_validation_naming_the_cause_and_a_head
             &["session", "bogus", "secretary", "--name", "miu"][..],
             "unknown session subcommand",
         ),
+        (&["session", "finish", "other"][..], "takes no argument"),
         (&["session", "write"][..], "requires a path"),
         (&["session", "save"][..], "at least one path"),
         (&["session", "save", "docs/backlog.md"][..], "--message"),
@@ -226,6 +227,13 @@ fn a_malformed_session_call_is_refused_as_validation_naming_the_cause_and_a_head
         assert_eq!(out.status.code(), Some(4), "{args:?}: {stderr}");
         assert!(stderr.contains(why), "{args:?}: {stderr}");
     }
+    // `finish` ends the calling head, so outside a head there is no session for it to end.
+    let out = fgos(&project, &state, &["session", "finish"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("no-request-socket"),
+        "{stderr}"
+    );
     let out = fgos(
         &project,
         &state,
