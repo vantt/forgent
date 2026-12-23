@@ -19,3 +19,6 @@ createdBy: agent:claude-6he6@fg-server
 # Notes
 
 Open question: why rotation generation 27 never completed. Code: apps/fgos/src/wiring/head_session/stop.rs (end_head, retire), start.rs (front on live holder), packages/supervision/rust/src/wake.rs (decide).
+
+Evidence 2 (2026-12-22): a second orphan (gen 30's claude) held the role the same way and was killed by hand. Related closed row p-7ug5z2ekpr (a head that stays live after its wake) is the earlier face of the same gap: it fixed the logged-out and idle cases but not a holder whose run already closed.
+Fix landed d08530e804: `session stop` now ends the agent process Identity recorded for the stopped head, by pid and start time, after the pane is retired. This covers done-when 1 and, through it, 3. Done-when 2 (an ended older generation refusing `supervisor done`) is not addressed and stays open, as is the root cause of why the run closed without ending its agent.

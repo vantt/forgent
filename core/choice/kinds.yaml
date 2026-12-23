@@ -15,8 +15,8 @@ kinds:
       still clear; a goal that cannot be told from the text is unclear.
     threshold: 0.6
     enabled: true
-  # The row classification pass (VO-D12, `apps/fgos/src/wiring/value_classify.rs`): the caller passes the options of
-  # each kind, so none has a builder. A row's mission, product tier and effort-with-risk, judged from its title and text.
+  # The value facts of a work item (VO-D12): its mission, product tier, effort and risk, one kind each, judged from
+  # its title and text. Each has its builder, so `fgos choose` asks them with no options passed.
   row-mission:
     instructions: >-
       Whom does the work item in the submitted text serve? Pick project when it builds a capability other projects

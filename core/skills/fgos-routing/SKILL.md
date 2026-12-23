@@ -136,8 +136,7 @@ table:
 instead, not on this stage-routing table.
 
 `clarify` is not in that table because it is not a stage: the intent check
-runs at Init, in `fgos-clarifying`, before `fgos backlog add` ever creates
-an item. `discovery` is the domain's entry point — the first step of its
+runs at Init, in `fgos-clarifying`, which then runs `fgos backlog add`. `discovery` is the domain's entry point — the first step of its
 Workflow.
 
 `planning` is one step in the data, not two — "shaping" and "proving"

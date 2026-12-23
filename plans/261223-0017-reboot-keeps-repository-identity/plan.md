@@ -114,7 +114,7 @@ The other uses found (`restore.rs`, `driver.rs`, `inspect.rs`, `mailbox`, `run-s
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [One identity that survives a renumbering, used by the git journal](phase-01-git-identity-and-journal.md) | - | packages/git/rust/**, docs/platform/git/spec.md | 1 | running |
-| 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | draft |
+| 2 | [Doctor records a missing mapping provenance again](phase-02-mapping-provenance-fix.md) | - | apps/fgos/src/wiring/doctor/git.rs | 1 | running |
 | 3 | [The event store uses the same identity](phase-03-event-store-identity.md) | 1 | packages/event-store/rust/**, docs/platform/event-store/spec.md | 2 | draft |
 | 4 | [Doctor reports and repairs an identity mismatch](phase-04-doctor-identity-row.md) | 1, 2, 3 | apps/fgos/src/wiring/doctor/git.rs, apps/fgos/tests/cli_tests.rs, packages/distribution/contracts/doctor-registry.v1.json, test/setup/doctor-registry.test.mjs, docs/platform/git/spec.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, docs/how-to/install-fgos-in-a-project-and-use-doctor.md | 3 | draft |
 | 5 | [Whole-path proof, integration and close](phase-05-integration-and-close.md) | 4 | apps/fgos/tests/all.rs, apps/fgos/tests/renumbered_device.rs, packages/git/contracts/mutation-census.v1.json, changelog.d/261223-0017-reboot-keeps-repository-identity.md, plans/261223-0017-reboot-keeps-repository-identity/reports/** | 4 | draft |
@@ -154,6 +154,9 @@ None. The owner approved the outline on 2026-12-23.
   until the next renumbering. A journal or store created by the new release carries the `fsid:` form, and an older release
   refuses it. A worktree move or remove that the new release left unfinished carries the `fsid:` form too, so finish or
   recover those before going back.
+- **A journal with only compacted receipts.** It cannot show its old name, so after a renumbering its next operation takes
+  the present one, as today. A retry of an operation id from before is then refused as a conflict.
+- **A changed filesystem UUID** (`tune2fs -U`) looks like a renumbering and needs the same repair.
 - Rollback: `git revert` of the land. `identity.json` is then unused and may stay.
 
 ## Facts
