@@ -175,6 +175,14 @@ pub fn parse(text: &str, name: &str, personas: &[&str]) -> Result<PackManifest, 
                 return Err(invalid(format!("verb '{verb_name}' has no '{key}'")));
             }
         }
+        let effect = |node: &Value, leaf: &str| match node.get("effect") {
+            None => Ok(()),
+            Some(Value::String(effect)) if effect == "read" || effect == "write" => Ok(()),
+            Some(_) => Err(invalid(format!(
+                "verb '{leaf}': 'effect' must be 'read' or 'write'"
+            ))),
+        };
+        effect(verb, verb_name)?;
         if let Some(subs) = verb.get("subcommands") {
             let Some(subs) = subs.as_object() else {
                 return Err(invalid(format!(
@@ -185,6 +193,9 @@ pub fn parse(text: &str, name: &str, personas: &[&str]) -> Result<PackManifest, 
                 return Err(invalid(format!(
                     "verb '{verb_name}': sub-command '{bad}' is not a lowercase word"
                 )));
+            }
+            for (sub, node) in subs {
+                effect(node, &format!("{verb_name} {sub}"))?;
             }
         }
     }
@@ -352,6 +363,31 @@ impl PackManifest {
     /// Whether `verb` declares sub-command `sub`.
     pub fn has(&self, verb: &str, sub: &str) -> bool {
         self.subs(verb).contains(&sub)
+    }
+
+    /// The leaves declared `effect: read`, each as the words after `fgos`: the pack's name, the verb and, when the
+    /// verb has sub-commands, one of them. A leaf without `effect` counts as `write`.
+    pub fn read_leaves(&self) -> Vec<Vec<String>> {
+        let reads = |node: &Value| node.get("effect").and_then(Value::as_str) == Some("read");
+        let mut leaves = Vec::new();
+        for entry in &self.verbs {
+            let Some(verb) = entry.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let words = [self.name.clone(), verb.to_owned()];
+            match entry.get("subcommands").and_then(Value::as_object) {
+                Some(subs) => {
+                    leaves.extend(subs.iter().filter(|(_, node)| reads(node)).map(|(sub, _)| {
+                        let mut leaf = words.to_vec();
+                        leaf.push(sub.clone());
+                        leaf
+                    }))
+                }
+                None if reads(entry) => leaves.push(words.to_vec()),
+                None => {}
+            }
+        }
+        leaves
     }
 
     /// The flags `verb sub` accepts: the global ones, then every parameter the sub-command (or, with `sub` `None`,

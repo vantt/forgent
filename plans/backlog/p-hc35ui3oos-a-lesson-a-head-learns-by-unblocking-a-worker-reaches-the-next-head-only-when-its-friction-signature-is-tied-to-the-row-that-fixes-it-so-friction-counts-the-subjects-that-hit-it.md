@@ -20,3 +20,5 @@ A shaper discussion has settled: (1) how a signature and the row that fixes it a
 # Notes
 
 Evidence: plans/reports/coach-2612*.md; value.rs friction field; head tickets under .fgos/runtime/head-tickets. Measurement of heads doing work on fg-server (this machine) found only 2 lead transcripts, too few to judge; fg-server2 holds the autonomous heads transcripts.
+
+Đo trên fg-server2 ngày 23/12 (3.093 phiên head có transcript, 18/11 đến 23/12; transcript nằm ở `.fgos/assignments/head-*/runs/*/protected/session/`): không thấy head nào viết code vào repo. Lead vẫn tự chạy build/test (2.676 lần ở 254/494 phiên; từ 21/12, sau khi `fgos-lead` cấm, còn 149 lần ở 15/28 phiên). Chưa tách được lần nào là kiểm chứng trước khi land, lần nào là làm thay worker. Lệnh Bash được nhận bằng mẫu chữ nên số đếm là gần đúng.

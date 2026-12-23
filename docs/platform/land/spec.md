@@ -93,6 +93,12 @@ that touched them. The check runs on the tip the attempt read, before the slot, 
 that must hold the slot across its own work (the work-item checkpoint) uses `with_target_slot` and `land_paths_held`;
 a plain paths land is the same two calls, one code path.
 
+**Catch-up.** `catch_up` takes the target's merge slot and then fetches and fast-forwards the main checkout, so it waits
+behind a land in flight; a head's `session write` and `fgos land --catch-up` rely on that wait. The keeper uses
+`catch_up_if_behind`, which first reads origin's tip of the checked-out target and takes no slot when that tip equals both
+the local branch and its tracking ref. An origin that cannot be read is refused without the slot; every other case is
+`catch_up`, including pushing land-door commits the main checkout still holds unpushed.
+
 **Push outcomes.** A push refused before anything was sent undoes the land's local commit and restores the caller's
 bytes. A push whose outcome is unknown reads the remote target ref once and never pushes again: delivered settles the
 land, provably not delivered undoes it and refuses retryable, unreadable keeps it for `fgos git recover`. A publish

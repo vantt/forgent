@@ -64,7 +64,8 @@
             "fgos worktree create ../worker --branch task/example",
             "fgos worktree create ../scratch --detach",
             "fgos worktree create ../scratch --detach --bare"
-          ]
+          ],
+          "effect": "write"
         },
         "remove": {
           "description": "Remove a worktree. Refuses a dirty checkout, one a process stands in, worker state to preserve, ignored bytes, or a tip not contained in --delivered-to; there is no force flag. --delivered-to takes the same names as --base: a branch, tag or remote-tracking name, a full ref, or an object id. --discard-ignored deletes the checkout's git-ignored bytes once every other check passed (never following a symlink out of it) and reports their count and bytes; the main checkout, an unregistered path and a dirty checkout are still refused. --delete-branch also deletes the local branch the removed checkout was on, and `--branch <name>` (no path) deletes a local branch alone: both only when its tip is an ancestor of --delivered-to, through a compare-and-swap delete of the tip read at the proof; the answer carries branchDeleted and branchTip (--delete-branch keeps an unmerged or claimed branch and names why in branchKept). `--branch` refuses with branch-unknown, branch-checked-out (a checkout of it stands), branch-is-delivery-target, branch-claimed (a local claim names it), branch-not-merged or branch-moved (it changed after the proof). Remote branches are never touched.",
@@ -99,7 +100,8 @@
             "fgos worktree remove ../worker --delivered-to main --discard-ignored",
             "fgos worktree remove ../worker --delivered-to main --delete-branch",
             "fgos worktree remove --branch task/example --delivered-to main"
-          ]
+          ],
+          "effect": "write"
         },
         "targets": {
           "description": "List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one's lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept. The `<worktrees>/devhost-target` directory is reaped the same way when no build holds it.",
@@ -116,7 +118,8 @@
           "examples": [
             "fgos worktree targets",
             "fgos worktree targets --reap"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": false,
@@ -145,7 +148,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "metrics",
@@ -198,7 +202,8 @@
           },
           "examples": [
             "fgos metrics ping"
-          ]
+          ],
+          "effect": "read"
         },
         "case": {
           "description": "Measured cases: \"open <name> --harness fgos|cook-plan|plain [--task]\" starts one, \"close <name> --interventions <N> --verdict usable|fixed|discarded\" ends it, \"list\" lists them (--open: only open ones).",
@@ -265,7 +270,8 @@
             "fgos metrics case close login-fix --interventions 1 --verdict usable",
             "fgos metrics case list --open",
             "fgos metrics case migrate"
-          ]
+          ],
+          "effect": "write"
         },
         "harness": {
           "description": "Harness scorecard over closed cases.",
@@ -290,7 +296,8 @@
           "examples": [
             "fgos metrics harness",
             "fgos metrics harness --since 2026-10-01T00:00:00Z"
-          ]
+          ],
+          "effect": "read"
         },
         "faults": {
           "description": "Recorded faults, newest first.",
@@ -318,7 +325,8 @@
           },
           "examples": [
             "fgos metrics faults --limit 20"
-          ]
+          ],
+          "effect": "read"
         },
         "runs": {
           "description": "Run outcomes grouped by executor, adapter or role.",
@@ -351,7 +359,8 @@
           },
           "examples": [
             "fgos metrics runs --by executor"
-          ]
+          ],
+          "effect": "read"
         },
         "coverage": {
           "description": "How many unit runs carry a readable run result.",
@@ -362,7 +371,8 @@
           },
           "examples": [
             "fgos metrics coverage"
-          ]
+          ],
+          "effect": "read"
         },
         "discussions": {
           "description": "Discussion panels and their passive stance agreement, grouped by workflow, executor or persona.",
@@ -391,7 +401,8 @@
           },
           "examples": [
             "fgos metrics discussions --by workflow"
-          ]
+          ],
+          "effect": "read"
         },
         "eval": {
           "description": "Eval records: \"record\" appends one read as a JSON object from stdin, \"list\" lists them (filters --harness, --question).",
@@ -425,7 +436,8 @@
           "examples": [
             "fgos metrics eval list",
             "fgos metrics eval record < eval.json"
-          ]
+          ],
+          "effect": "write"
         },
         "outcomes": {
           "description": "Work item outcome counts from the work store.",
@@ -436,7 +448,8 @@
           },
           "examples": [
             "fgos metrics outcomes"
-          ]
+          ],
+          "effect": "read"
         },
         "entropy": {
           "description": "Work-graph entropy indicators.",
@@ -447,7 +460,8 @@
           },
           "examples": [
             "fgos metrics entropy"
-          ]
+          ],
+          "effect": "read"
         },
         "snapshot": {
           "description": "A point-in-time snapshot of the work store metrics.",
@@ -458,7 +472,8 @@
           },
           "examples": [
             "fgos metrics snapshot"
-          ]
+          ],
+          "effect": "write"
         },
         "record": {
           "description": "Write records through the fail-open record door. \"--json <file|->\" holds one record object or an array; v, ts, basis and origin may be left out. A record the registry refuses is counted and reported, never an error. The one refusal of the whole call: a root whose Git topology cannot be trusted exits non-zero with observe-root-unresolved and writes nothing.",
@@ -478,7 +493,8 @@
           "examples": [
             "fgos metrics record --json record.json",
             "fgos metrics record --json - < records.json"
-          ]
+          ],
+          "effect": "write"
         },
         "prune": {
           "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched.",
@@ -499,7 +515,8 @@
           "examples": [
             "fgos metrics prune",
             "fgos metrics prune --settled session:abc123 --apply"
-          ]
+          ],
+          "effect": "write"
         },
         "query": {
           "description": "Query records with one grammar: --kind, --where, --ref, --since/--until, --by, --bucket, --latest-per, --agg, --having, --join, --without, --min-sample. Or run named definitions (*.query.json) with --def <file|dir>, repeatable; one call returns every definition's rows. A kind nobody declares or serves answers \"unmeasured\" with the reason.",
@@ -597,7 +614,8 @@
           "examples": [
             "fgos metrics query --kind fgos.run.attempt --ref plan:plans/x --by gen_ai.provider.name --agg count,sum:fgos.duration",
             "fgos metrics query --def core/attention/definitions"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,
@@ -704,7 +722,8 @@
           },
           "examples": [
             "fgos friction record --subject work:tsk-abc --layer verification --error-class usage --disposition advisory --producer agent --detail \"flag missing\""
-          ]
+          ],
+          "effect": "write"
         },
         "resolve": {
           "description": "Mark friction resolved: every unsettled friction of one subject (--subject), or of one signature (--class). Give exactly one of the two.",
@@ -736,7 +755,8 @@
           "examples": [
             "fgos friction resolve --subject work:tsk-abc --reason done --by agent",
             "fgos friction resolve --class verify-miss --reason filed:p-abc123 --by agent"
-          ]
+          ],
+          "effect": "write"
         },
         "migrate": {
           "description": "Copy every old friction shard line into the v2 record store under the fixed id legacy:<shard>:<line>. Explicit, under the observe lock, idempotent across runs and writers; the old shards are not touched. The answer reports the counts in and out and names any line that could not become a record.",
@@ -754,7 +774,8 @@
           },
           "examples": [
             "fgos friction migrate --to-records"
-          ]
+          ],
+          "effect": "write"
         },
         "list": {
           "description": "List recorded frictions.",
@@ -778,7 +799,8 @@
           },
           "examples": [
             "fgos friction list --layer verification"
-          ]
+          ],
+          "effect": "read"
         },
         "show": {
           "description": "Show one subject's frictions.",
@@ -799,7 +821,8 @@
           },
           "examples": [
             "fgos friction show work:tsk-abc"
-          ]
+          ],
+          "effect": "read"
         },
         "rank": {
           "description": "Unsettled friction ranked by signature: count, distinct refs, first seen and last seen. With --bucket there is one row per signature and bucket, newest bucket first.",
@@ -825,7 +848,8 @@
           "examples": [
             "fgos friction rank --limit 10",
             "fgos friction rank --bucket week"
-          ]
+          ],
+          "effect": "read"
         },
         "classes": {
           "description": "The signatures recorded so far: how many records each has, how many are unsettled, and when the last was recorded.",
@@ -836,7 +860,8 @@
           },
           "examples": [
             "fgos friction classes"
-          ]
+          ],
+          "effect": "read"
         },
         "check": {
           "description": "The lines of both friction stores that cannot be used, each with its file, line and reason, so a bad line can be found and repaired by hand. A clean store answers ok: true; any unusable line fails the call (non-zero exit) with every line named in the message.",
@@ -847,7 +872,8 @@
           },
           "examples": [
             "fgos friction check"
-          ]
+          ],
+          "effect": "read"
         },
         "ping": {
           "description": "Health check: echoes the resolved root.",
@@ -858,7 +884,8 @@
           },
           "examples": [
             "fgos friction ping"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": false,
@@ -924,7 +951,8 @@
           },
           "examples": [
             "fgos convention name --kind report --type audit --slug x"
-          ]
+          ],
+          "effect": "read"
         },
         "path": {
           "description": "The repo-relative path for a new artifact of a kind.",
@@ -958,7 +986,8 @@
           },
           "examples": [
             "fgos convention path --kind report --type review --slug lane-x --plan 261014-1400-two-doors-one-rununit"
-          ]
+          ],
+          "effect": "read"
         },
         "check": {
           "description": "Check paths against the convention rules: exactly one of --all or explicit paths after \"--\".",
@@ -985,7 +1014,8 @@
           "examples": [
             "fgos convention check --all",
             "fgos convention check -- plans/261014-1400-two-doors-one-rununit/reports/review-261014-2115-lane-x.md"
-          ]
+          ],
+          "effect": "read"
         },
         "classify": {
           "description": "Which placement rule (kind, cardinality, scope and the canonical, metadataExempt and generated flags) each path falls under, answered as {classifications: [...]} in request order; a path no placement rule matches is answered in its own entry as unknown-kind, a malformed path refuses the call (invalid-path).",
@@ -1010,7 +1040,8 @@
           "examples": [
             "fgos convention classify -- fixtures/demo/spec.md",
             "fgos convention classify -- docs/platform/README.md docs/platform/governance.md"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": false,
@@ -1045,7 +1076,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "init",
@@ -1072,7 +1104,8 @@
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "hook",
@@ -1140,7 +1173,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "decision-index",
@@ -1164,7 +1198,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "gate-bypass",
@@ -1181,7 +1216,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "identity",
@@ -1237,7 +1273,8 @@
           "examples": [
             "fgos identity writer",
             "fgos identity writer --pid 4242"
-          ]
+          ],
+          "effect": "read"
         },
         "machine": {
           "description": "This machine: {id, handle, alias, keyFingerprint}. The id and the ed25519 signing key are minted once per machine by `fgos doctor --fix`; `keyFingerprint` is `SHA256:...`, null while no key can be read; the handle is the alias when one is set, else the id without its suffix. Exit 65 [machine-id-missing] when no id was minted yet.",
@@ -1259,7 +1296,8 @@
             "fgos identity machine --json",
             "fgos identity machine --alias fg-server",
             "fgos identity machine retire fg-server2-abc234 --reason \"disk burned\""
-          ]
+          ],
+          "effect": "write"
         },
         "presence": {
           "description": "Each machine this machine knows (itself and every machine whose key it pinned) with its presence on origin, as {presence: [{machine, state, ageSecs?, by?, reason?}]}: `unknown` when no presence ref was ever seen (never `stale`), `fresh` or `stale` by whether the published value changed within the takeover threshold (1800 seconds) counted on this machine's own clock from when it first saw the value, `retired` after another machine retired it with `machine retire`. Reads origin.",
@@ -1270,7 +1308,8 @@
           },
           "examples": [
             "fgos identity presence --json"
-          ]
+          ],
+          "effect": "write"
         },
         "session": {
           "description": "This session: {id, handle}. The id is <machine-id>/<local id>; the handle is <cli>-<4 characters>@<machine-handle> and never changes for the same session, so it can be pasted on the board. `--register` (the only way a session enters the local directory; a plain read never does; the SessionStart hook `fgos doctor --fix` writes calls it, and a seat the runner started answers `registered: false` and is never listed) records it with the process facts of its agent head, the highest ancestor holding a terminal; `--role lead:<LANE>` (a program lane) or `--role work:<name>` (one piece of work that is not a lane; a work item id or a slug) also claims that role (and registers), refused with [role-held] while another live session holds it unless `--take` moves it. A second live session with the same handle is refused [handle-in-use]. Exit 65 [machine-id-missing] without a machine id, [unresolved] when the caller cannot be told from any other.",
@@ -1306,7 +1345,8 @@
             "fgos identity session --role lead:MAIL --take",
             "fgos identity session --role work:tsk-4f2a9c1b3d --take",
             "fgos identity session --drop-role lead:MAIL"
-          ]
+          ],
+          "effect": "write"
         },
         "resolve": {
           "description": "The one live session an identifier names in the local directory of this machine, matched exactly in this order: a socket path (starting with `/`), a full id (`<machine-id>/<local id>`), a role alias (`lead:MAIL`, `work:<name>`, `head:<persona>-<name>`), a pid (all digits: the head's or the CLI session's), else a handle (`claude-4f2a@fg-server`), CLI session id or name, terminal pane id, tab id or slot key, or mailbox name. Prints the whole record: {id, handle, cli, projectId, clone, registeredAt, roles, liveness, ids?, matched, stale?}; `ids` holds the session's other identifiers (cliSession, terminal, mailbox, head), `matched` the fields the query matched, `stale` the groups out of date. Exit 65 [not-found], [ambiguous] (each candidate names the fields it matched) or [stale] (only a CLI session whose process ended matches) with the candidates in the message; a session whose head process is dead is never returned.",
@@ -1330,7 +1370,8 @@
             "fgos identity resolve lead:MAIL",
             "fgos identity resolve head:secretary-miu --json",
             "fgos identity resolve w1-p3 --json"
-          ]
+          ],
+          "effect": "write"
         },
         "list": {
           "description": "The sessions registered on this machine that are not dead: {sessions, pruned}, oldest registration first. `--project` keeps the sessions of this repository's project id. `--machine <handle|id>` keeps one machine's sessions; the sessions other machines published for this project follow the local ones with `liveness: remote`. `--prune` first removes the entries proven dead (the rule of every write); an entry whose liveness is `unknown` (no terminal ancestor) may be a live session and is kept, shown with its liveness.",
@@ -1357,7 +1398,8 @@
             "fgos identity list --project",
             "fgos identity list --machine fg-server2",
             "fgos identity list --prune"
-          ]
+          ],
+          "effect": "write"
         },
         "project": {
           "description": "This project: {id, handle, createdAt} read from the tracked file .fgos/project.json of the main checkout, so every clone, machine and linked worktree prints the same id. `--init` mints it once (main checkout only; refused when the file exists or the remote default branch already tracks it) and prints the commit command; nothing mints it automatically. `--new` mints a different id on purpose, to split a fork. Exit 65 [project-id-missing] when no id was minted yet.",
@@ -1383,7 +1425,8 @@
             "fgos identity project --json",
             "fgos identity project --init",
             "fgos identity project --init --handle forgent"
-          ]
+          ],
+          "effect": "write"
         },
         "mint": {
           "description": "A new id that travels between machines (docs/platform/identity/spec.md, section 4a). `work` gives `tsk-<10 base32>`, `backlog` gives `p-<10 base32>` and `question` gives a `q-` id for an owner question, random and written nowhere. `d-adr` gives the next `D-ADR####` and `decision-file` the next `####`, claimed from the counter ref `refs/fgos/seq/<kind>` on the project's origin (the repository's own ref without one) so two machines never get the same number; run it in the repository. Prints {kind, id, number?}. A claim needs the network: exit 65 [sequence-unreachable] claims nothing, [sequence-contended] after 5 refused claims in a row. `--release <number>` gives a sequence number back, only while it is still the counter's tip.",
@@ -1417,7 +1460,8 @@
             "fgos identity mint work --json",
             "fgos identity mint d-adr --json",
             "fgos identity mint d-adr --release 73"
-          ]
+          ],
+          "effect": "write"
         },
         "pins": {
           "description": "The machine keys this machine pinned, as {pins: [{v, machineId, publicKey, fingerprint, firstSeen, state, confirmedAt?}]} (`state` is `seen` or `confirmed`; `confirmedAt` only when confirmed): the first key seen for a machine id is remembered in user state (like SSH known_hosts) and a different key claimed for it is refused `machine-key-changed`. Compare the fingerprints across machines once, then `--confirm <machine-id> --fingerprint <SHA256:...>` marks the pin `confirmed` only when the pinned fingerprint equals the one given and answers {confirmed: pin} (confirming a confirmed pin is a no-op); exit 65 [pin-missing] or [fingerprint-mismatch]; consumers can require a confirmed pin. `--forget <machine-id>` removes one pin after a legitimate re-key and answers {forgotten: pin}; exit 65 [pin-not-found] or [invalid-machine-id].",
@@ -1443,7 +1487,8 @@
             "fgos identity pins --json",
             "fgos identity pins --forget fg-server-abc234",
             "fgos identity pins --confirm fg-server-abc234 --fingerprint SHA256:abc..."
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": false,
@@ -1525,7 +1570,8 @@
             "fgos mailbox send --to forgent-codex-9c --reply-to 0a1b2c \"yes\" --json",
             "fgos mailbox send --to forgent-claude-2b -- \"--looks like a flag\"",
             "fgos mailbox send --to forgent-codex-9c --need-ack --reply-by 30m \"please confirm you saw this\""
-          ]
+          ],
+          "effect": "write"
         },
         "inbox": {
           "description": "Read-only unless --claim: list this session's pending mail with each item's state. `--claim` consumes it instead: it prints every pending frame and finishes the claim only after a successful write, exactly as a hook drain does.",
@@ -1543,7 +1589,8 @@
             "fgos mailbox inbox",
             "fgos mailbox inbox --claim",
             "fgos mailbox inbox --json"
-          ]
+          ],
+          "effect": "write"
         },
         "list": {
           "description": "Read-only: one line per head of this project's mailbox that is not known dead, with its short name, Identity handle, CLI, tier and liveness; `--long` adds its key. Creates nothing.",
@@ -1560,7 +1607,8 @@
           "examples": [
             "fgos mailbox list",
             "fgos mailbox list --long --json"
-          ]
+          ],
+          "effect": "read"
         },
         "status": {
           "description": "Read-only report of the record: its verdict (ok, none yet, or the record error) and the health signals of spec §9 (recorded-to-offered latency, refusals per reason, offers per message, queue depth and oldest age, record size, heads with mail and no drain since, offered and never answered, acknowledgement requests awaiting, acknowledged and overdue, the last hook outcome). No signal has a threshold yet; exit 1 only when the record cannot be read. Creates nothing.",
@@ -1572,7 +1620,8 @@
           "examples": [
             "fgos mailbox status",
             "fgos mailbox status --json"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,
@@ -1632,7 +1681,8 @@
           "examples": [
             "fgos config show --json",
             "fgos config show --path gateBypass"
-          ]
+          ],
+          "effect": "read"
         },
         "explain": {
           "description": "What a key is: description, type, allowed values, standard value (never for a secret), scope, file, sensitivity, owner and where its current value comes from. A key with no schema node says undescribed.",
@@ -1653,7 +1703,8 @@
           },
           "examples": [
             "fgos config explain gateBypass.level"
-          ]
+          ],
+          "effect": "read"
         },
         "standard": {
           "description": "The bundled standard files with their @fgos:doc lines; with --path, the minimal fragment (ancestor keys, doc lines, the key's own subtree) to copy into a config file.",
@@ -1670,7 +1721,8 @@
           "examples": [
             "fgos config standard",
             "fgos config standard --path gateBypass.level"
-          ]
+          ],
+          "effect": "read"
         },
         "check": {
           "description": "Every config finding (parse, schema, scope, comments, machine files, stale backups), each source judged on its own. Exits non-zero when any finding is a fail; a finding never carries a value. Writes nothing.",
@@ -1681,7 +1733,8 @@
           },
           "examples": [
             "fgos config check --json"
-          ]
+          ],
+          "effect": "read"
         },
         "set": {
           "description": "Set one key in the file its schema names (accounts file, global file for a global-only key, otherwise the project file). The value is one YAML scalar or flow value. The change needs --reason unless it only repeats the standard; the file records `@fgos:why [<writer>] <reason>`.",
@@ -1716,7 +1769,8 @@
           },
           "examples": [
             "fgos config set gateBypass.level light --reason \"light gates while the audit runs\""
-          ]
+          ],
+          "effect": "write"
         },
         "unset": {
           "description": "Remove one key from its file so the standard applies again. A key carrying a note needs --acknowledge-comment-loss.",
@@ -1749,7 +1803,8 @@
           },
           "examples": [
             "fgos config unset gateBypass.level --reason \"back to the standard\""
-          ]
+          ],
+          "effect": "write"
         },
         "patch": {
           "description": "Apply a YAML or JSON list of {set: <path>, value: <any>} and {unset: <path>} items to one file in one transaction (at most 1 MiB); the items must all belong to the same file.",
@@ -1782,7 +1837,8 @@
           },
           "examples": [
             "fgos config patch changes.yaml --reason \"tune the cleanup window\""
-          ]
+          ],
+          "effect": "write"
         },
         "migrate": {
           "description": "Project: convert .fgos/config.json to .fgos/config.yaml (doc lines, a [migrate] reason per value, values equal to the standard dropped, a backup, a tombstone left in the JSON file); run again after an interruption it finishes. --global: stage 1 copies the account pools and the gateway token to ~/.fgos/private and keeps the source; --finish removes the source keys and needs --machine-checked. --global --convert converts ~/.fgos/config.json to ~/.fgos/config.yaml the same way as the project file (backup under ~/.fgos/private/config-migrate), after both key stages and with --machine-checked; the effective value must stay exactly the same. Reports list paths and counts, never values.",
@@ -1821,7 +1877,8 @@
             "fgos config migrate --global",
             "fgos config migrate --global --finish --machine-checked",
             "fgos config migrate --global --convert --machine-checked"
-          ]
+          ],
+          "effect": "write"
         },
         "refresh-docs": {
           "description": "Rewrite the @fgos:doc lines that differ from what the schema and standard render, in the project file (or, with --global, the machine files); values and @fgos:why lines stay. A second run prints nothing to do.",
@@ -1837,7 +1894,8 @@
           },
           "examples": [
             "fgos config refresh-docs"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "guide": {
@@ -1930,7 +1988,8 @@
             "fgos gate check tsk-19j --gate contextApprove --artifact docs/history/tsk-19j/CONTEXT.md",
             "fgos gate check --subject merge-subject.json",
             "fgos gate check tsk-19j --gate validateApprove --plan docs/history/tsk-19j/plan.md --children \"[]\" --cost REVERSIBLE"
-          ]
+          ],
+          "effect": "write"
         },
         "ask": {
           "description": "Asks the owner about a subject through the owner-question store and records the ask (human-gate.asked). The subject is {kind: context|plan|merge|workflow-step, ref: work:<id>[#<gate>]|case:<run>#<step>, facts, digest?, raise?}; the input is a questions-input.v1.json question whose first option is the approving one. With both --subject - and --input -, stdin is {\"subject\": ..., \"input\": ...}. Refuses ask-pending when the same subject already waits with the same frame. Prints the q- id and where to answer.",
@@ -1953,7 +2012,8 @@
           },
           "examples": [
             "fgos gate ask --subject subject.json --input question.json"
-          ]
+          ],
+          "effect": "write"
         },
         "grant": {
           "description": "Grants a subject as the owner: answers its pending ask, or, when none exists, asks and answers at once (the questions door's owner check runs: an agent CLI among the caller's ancestors is refused answer-not-owner). An ask already put is answered with fgos questions answer <q-id> --option <approving label>. A verb run for the MCP channel is refused agent-channel-cannot-grant.",
@@ -1975,7 +2035,8 @@
           },
           "examples": [
             "fgos gate grant --subject subject.json"
-          ]
+          ],
+          "effect": "write"
         },
         "require": {
           "description": "The grant that covers a subject, or a refusal by name (exit category conflict): consent-missing (names the pending q- id), consent-stale, consent-subject-unknown, grant-outside-frame.",
@@ -1993,7 +2054,8 @@
           },
           "examples": [
             "fgos gate require --subject subject.json"
-          ]
+          ],
+          "effect": "read"
         },
         "show": {
           "description": "Display only: the gate state (pending asks, grants, declines) of every subject, of one Work item or of one Workflow case.",
@@ -2018,7 +2080,8 @@
           "examples": [
             "fgos gate show --pending --json",
             "fgos gate show --work tsk-19j"
-          ]
+          ],
+          "effect": "read"
         },
         "risk": {
           "description": "The risk class of a list of paths under the project's riskPaths classes: {riskClass: high|medium|low, matched: [{class, path}]}.",
@@ -2036,7 +2099,8 @@
           },
           "examples": [
             "fgos gate risk --paths changed.json"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,
@@ -2060,7 +2124,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "can-i",
@@ -2078,7 +2143,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "choose",
@@ -2124,7 +2190,8 @@
       "touchesState": true,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "release",
@@ -2152,7 +2219,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "watcher",
@@ -2192,7 +2260,8 @@
           "examples": [
             "fgos watcher tick",
             "fgos watcher tick --json"
-          ]
+          ],
+          "effect": "write"
         },
         "tune": {
           "description": "Arm or disarm one watcher definition (its row kind) and change its thresholds or the watcher pace in the project config, each value inside the bounds of the config schema, and record the change as a coordination act. From inside a confined head it goes through the request socket.",
@@ -2225,7 +2294,8 @@
             "fgos watcher tune session-idle --arm",
             "fgos watcher tune --set sessionIdleLimit=3 --set activeIntervalSec=30",
             "fgos watcher tune session-idle --arm --dir /path/to/project"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -2271,7 +2341,8 @@
           "examples": [
             "fgos keeper run",
             "fgos keeper run --json"
-          ]
+          ],
+          "effect": "write"
         },
         "digest": {
           "description": "Send the daily digest: the report-only cleanup findings (never-delivered worktrees, unmerged and remote branches, leftover timer units) not yet sent, as one mailbox message to the secretary. The cleanup-digest job of the scheduler runs it.",
@@ -2283,7 +2354,8 @@
           "examples": [
             "fgos keeper digest",
             "fgos keeper digest --json"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -2328,7 +2400,8 @@
           "examples": [
             "fgos presence heartbeat",
             "fgos presence heartbeat --json"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -2374,7 +2447,8 @@
           "examples": [
             "fgos scheduler pulse",
             "fgos scheduler pulse --json"
-          ]
+          ],
+          "effect": "write"
         },
         "jobs": {
           "description": "List each job with its switch, interval, last run and next due instant.",
@@ -2386,7 +2460,8 @@
           "examples": [
             "fgos scheduler jobs",
             "fgos scheduler jobs --json"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,
@@ -2441,7 +2516,8 @@
           },
           "examples": [
             "fgos supervisor wake"
-          ]
+          ],
+          "effect": "write"
         },
         "plans": {
           "description": "Read-only: the plans of the trunk tip with their status, from each plan.md.",
@@ -2452,7 +2528,8 @@
           },
           "examples": [
             "fgos supervisor plans --json"
-          ]
+          ],
+          "effect": "read"
         },
         "queue": {
           "description": "Read-only: the supervision events that are not handled yet.",
@@ -2463,7 +2540,8 @@
           },
           "examples": [
             "fgos supervisor queue --json"
-          ]
+          ],
+          "effect": "read"
         },
         "handled": {
           "description": "Mark one or more supervision events handled (positional event ids).",
@@ -2484,7 +2562,8 @@
           },
           "examples": [
             "fgos supervisor handled 0a1b2c"
-          ]
+          ],
+          "effect": "write"
         },
         "raise": {
           "description": "Raise one coordination event (a hand-off, an urgent chore or a request for help) on the supervision queue. The supervisor closes it with `handled`.",
@@ -2521,7 +2600,8 @@
           },
           "examples": [
             "fgos supervisor raise --kind coordination-handoff --ref plans/261119-1731-x --reason \"ready for a lead\" --next \"fgos supervisor plans\""
-          ]
+          ],
+          "effect": "write"
         },
         "done": {
           "description": "End the supervisor's run: refuses while an event is unhandled.",
@@ -2532,7 +2612,8 @@
           },
           "examples": [
             "fgos supervisor done"
-          ]
+          ],
+          "effect": "write"
         },
         "footprint": {
           "description": "Read-only: a plan's effective footprint, the plan.md footprint plus the pending widens, which a lead's land and run are held to.",
@@ -2553,7 +2634,8 @@
           },
           "examples": [
             "fgos supervisor footprint 261127-0143-widen-running-plan-footprint --json"
-          ]
+          ],
+          "effect": "read"
         },
         "widen": {
           "description": "Record a pending widen of a plan's footprint by one or more paths, for a numbered acceptance criterion, which the next `fgos backlog checkpoint` writes into plan.md. With `--withdraw`, take the named paths back out of the pending widens of the phase instead (a lead for its own plan, the supervisor for any; every path must be pending in that phase, else pending-widen-not-found and nothing changes; no commit, any plan status).",
@@ -2596,7 +2678,8 @@
           "examples": [
             "fgos supervisor widen 261127-0143-widen-running-plan-footprint --phase 1 --path src/foo.rs --criterion 2",
             "fgos supervisor widen 261127-0143-widen-running-plan-footprint --phase 1 --path src/foo.rs --withdraw"
-          ]
+          ],
+          "effect": "write"
         },
         "fast-lane": {
           "description": "Render an open backlog row that names an area (a row of the authority model) as a one-phase `lane: fast` plan (plans/<yymmdd-hhmm>-fast-<row>/) in one paths land, then admit it like the wake door does: with a free lead slot the plan is written running with its lead and host, claimed and its lead started; otherwise it is written ready and the hold code answered. Refused: row-not-open, row-already-planned, row-area-missing, row-area-unknown (the area is not a row of the authority model; the refusal names the nearest rows).",
@@ -2617,7 +2700,8 @@
           },
           "examples": [
             "fgos supervisor fast-lane p-abcdef2345 --json"
-          ]
+          ],
+          "effect": "write"
         },
         "records": {
           "description": "Read-only: the scheduling records of every registered source (`watcher.schedulingSources`), read the way the keeper reads them, each with the keeper's latest decision on it (action, reason and the time it was recorded), and each source as `read` or `source-unavailable`. Records no decision and starts nothing.",
@@ -2634,7 +2718,8 @@
           "examples": [
             "fgos supervisor records --json",
             "fgos supervisor records --item 261125-1125-orchestration-skeleton-players --json"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,
@@ -2691,7 +2776,8 @@
       "touchesState": true,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "request",
@@ -2742,7 +2828,8 @@
           "examples": [
             "fgos request result",
             "fgos request result 0a1b2c --wait 30"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": false,
@@ -2789,7 +2876,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "questions",
@@ -2843,7 +2931,8 @@
           "examples": [
             "fgos questions list",
             "fgos questions list --all --json"
-          ]
+          ],
+          "effect": "read"
         },
         "show": {
           "description": "One question: the five parts, the cost of each option, the recommended mark, the asker, the state and any conflicting answer.",
@@ -2864,7 +2953,8 @@
           },
           "examples": [
             "fgos questions show q-abc"
-          ]
+          ],
+          "effect": "read"
         },
         "ask": {
           "description": "Ask the owner one question: checks the shape and the ref, takes the asker from Identity, mints the id and appends `questions.asked`; prints the id. The input is the JSON of questions-input.v1.json from a file or stdin.",
@@ -2895,7 +2985,8 @@
           "examples": [
             "fgos questions ask --input question.json --ref plan:261118-1159-owner-question-store",
             "fgos questions ask --input - < question.json"
-          ]
+          ],
+          "effect": "write"
         },
         "answer": {
           "description": "Answer a question once, as the owner (refused when an agent CLI is among the caller's process ancestors, outside the secretary route).",
@@ -2933,7 +3024,8 @@
           "examples": [
             "fgos questions answer q-abc --option A",
             "fgos questions answer q-abc --text \"yes, but only for docs\""
-          ]
+          ],
+          "effect": "write"
         },
         "ack": {
           "description": "The asker confirms it received the answer.",
@@ -2954,7 +3046,8 @@
           },
           "examples": [
             "fgos questions ack q-abc"
-          ]
+          ],
+          "effect": "write"
         },
         "cancel": {
           "description": "The asker withdraws an open or answered question.",
@@ -2980,7 +3073,8 @@
           },
           "examples": [
             "fgos questions cancel q-abc --reason \"no longer blocks anything\""
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -3040,7 +3134,8 @@
           "examples": [
             "fgos backlog add --input \"$TMPDIR/row.json\"",
             "fgos backlog add --input - < \"$TMPDIR/row.json\""
-          ]
+          ],
+          "effect": "write"
         },
         "set": {
           "description": "Change facts of one item, or of a plan or discussion by its plan:<dir>, plan:<dir>#phase-<id> or discussion:<ds-id> address (there only --status, --reason, --lifts and the four pin flags apply): one event per fact changed, in a fixed order. The stage is derived, never set. Status done is accepted for a delivered item that has reached its last stage, and for a backlog or todo item that a plan whose status is done cites under source without listing it under keepOpen (the plan is read from the plan files of the main checkout, and is named in the reason only when the caller gives none). A backlog or todo item that no such plan closes is refused with transition-not-allowed and condition plan-closed; every other status with no way to done is refused with transition-not-allowed and no condition. Refused with nothing-to-set when no fact is given. A plan set ready by the writer whose role holds the plan's claim also releases that claim in the same write (reason handed-to-ready); a ready set by any other writer leaves the claim held. A planner or shaper setting a plan ready or a discussion settled is refused end-state-not-approved, with nothing written, unless the owner chose Approve on the newest approval question (stage approve-end-state) about it.",
@@ -3162,7 +3257,8 @@
             "fgos backlog set p-abc123 --status ready",
             "fgos backlog set p-abc123 --status parked --reason \"waits on the owner\" --waiting-on q-abc",
             "fgos backlog set plan:261125-2137-example --status done"
-          ]
+          ],
+          "effect": "write"
         },
         "link": {
           "description": "Add, propose (--proposed), accept (--accept) or with --remove drop relations of one item: one event per relation flag given, each with its own replay key.",
@@ -3233,7 +3329,8 @@
             "fgos backlog link p-abc123 --parent p-def456 --remove",
             "fgos backlog link p-abc123 --waits-for p-def456 --proposed --evidence \"names p-def456 as a prerequisite\"",
             "fgos backlog link p-abc123 --waits-for p-def456 --accept"
-          ]
+          ],
+          "effect": "write"
         },
         "claim": {
           "description": "Acquire a plan or discussion claim on origin by a non-force push to refs/fgos/claims/<kind>/<id>, then append its claim fact. An existing claim refuses held-other-machine:<host> or held-claimed:<role>. --advance fast-forwards a claim on this machine to its successor; --release deletes only this machine and holder's claim ref before recording release; --handoff --to <machine-id> gives the claim this machine holds to that machine one epoch higher (the holder only); --take-over takes the claim of a holder whose presence is stale past supervisor.claimTakeoverAfterSec or retired, one epoch higher, never a pinned item's and never a fresh or never-seen holder's. No work branch is committed or pushed. --advance, --release, --handoff and --take-over are mutually exclusive.",
@@ -3293,7 +3390,8 @@
             "fgos backlog claim plan:261125-2137-example --holder lead",
             "fgos backlog claim discussion:ds-example --holder shaper --advance --claim-base HEAD",
             "fgos backlog claim plan:261125-2137-example --holder lead --release --reason done"
-          ]
+          ],
+          "effect": "write"
         },
         "show": {
           "description": "Show one item's facts and its pending file when a land has not carried it yet; for a plan or discussion address, its facts and claim. Reads only.",
@@ -3305,7 +3403,8 @@
           "examples": [
             "fgos backlog show p-abc123",
             "fgos backlog show plan:261125-2137-example --json"
-          ]
+          ],
+          "effect": "read"
         },
         "query": {
           "description": "Read a view of the backlog: ready, order, what-if, stale-blocked, top-unblock, goal, goals, deviations (--since), health (edge-graph quality numbers) or suggest (candidate edges read from the rows' texts; it writes none). ready and order answer in the one value order, each row with its reasons on one line. Reads only.",
@@ -3343,7 +3442,8 @@
             "fgos backlog query ready",
             "fgos backlog query order --lens tier,unblocks --area supervision",
             "fgos backlog query stale-blocked --json"
-          ]
+          ],
+          "effect": "read"
         },
         "import": {
           "description": "Take the edits made in one backlog row file: each rendered field is classified against the view and the valid ones become one imported event attributed to the caller; answers each field's verdict.",
@@ -3363,7 +3463,8 @@
           },
           "examples": [
             "fgos backlog import plans/backlog/p-abc123-example.md"
-          ]
+          ],
+          "effect": "write"
         },
         "checkpoint": {
           "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the work-item record lock it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, closes the items a plan turning done cites, lands exactly those paths in one commit and settles. Answers {landed, mainSha?, paths, closed, widens, skipped, warnings}; nothing to render answers landed false.",
@@ -3375,7 +3476,8 @@
           "examples": [
             "fgos backlog checkpoint",
             "fgos backlog checkpoint --json"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "guide": {
@@ -3435,7 +3537,8 @@
           "examples": [
             "fgos migrate portfolio --dry-run",
             "fgos migrate portfolio"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "guide": {
@@ -3513,7 +3616,8 @@
           },
           "examples": [
             "fgos dispatch show-run run_abc123"
-          ]
+          ],
+          "effect": "read"
         },
         "inspect": {
           "description": "Dispatch-owned runtime inspection of a Run, an Assignment, a working directory's dispatch lock, provider capacity, terminal allocations, or the runs that need a person (--attention).",
@@ -3558,7 +3662,8 @@
             "fgos dispatch inspect --provider-capacity",
             "fgos dispatch inspect --terminal",
             "fgos dispatch inspect --attention --since 2026-11-17"
-          ]
+          ],
+          "effect": "read"
         },
         "watch": {
           "description": "Poll one Run's state until it stops (or for --ticks readings).",
@@ -3592,7 +3697,8 @@
           "examples": [
             "fgos dispatch watch run_abc123",
             "fgos dispatch watch run_abc123 --interval 2000 --ticks 30"
-          ]
+          ],
+          "effect": "read"
         },
         "recover": {
           "description": "Without --action: a read-only recovery recommendation for a STANDALONE Run. With --action: apply exactly that recommendation, re-verified against current state (all four --expected-* fields and --action-key required).",
@@ -3642,7 +3748,8 @@
           "examples": [
             "fgos dispatch recover run_abc123",
             "fgos dispatch recover run_abc123 --action '{\"type\":\"adopt\",\"attemptId\":\"<attempt-id>\"}' --expected-snapshot <hash> --expected-control-epoch 0 --expected-expires-at <iso> --action-key <key>"
-          ]
+          ],
+          "effect": "write"
         },
         "reconcile": {
           "description": "\"plan\" (the default) plans one guard repair, \"apply --plan\" applies a plan it returned, \"provider-capacity quarantine|clear-quarantine\" sets or clears an account's quarantine. Never recovers, launches, signals, or controls a Run.",
@@ -3719,7 +3826,8 @@
             "fgos dispatch reconcile apply --plan '<plan-json>'",
             "fgos dispatch reconcile provider-capacity quarantine --provider openai-codex --account acct1 --reason \"quota exhausted\" --until 2026-12-31T00:00:00Z",
             "fgos dispatch reconcile provider-capacity clear-quarantine --provider openai-codex --account acct1 --reason \"token refreshed\""
-          ]
+          ],
+          "effect": "write"
         },
         "decide": {
           "description": "Answer which mechanism (in-process, out-of-process, unavailable) and executor a dispatch resolves to, via bind(); runs nothing. Name an executor or a purpose (--for).",
@@ -3763,7 +3871,8 @@
           "examples": [
             "fgos dispatch decide judge-discovery",
             "fgos dispatch decide --for general-purpose --has-live-task-access"
-          ]
+          ],
+          "effect": "read"
         },
         "explain": {
           "description": "Why a capability binds where it does, read-only: binds it as a run would (bind()), then reports the family and the prefer entry that chose it, the tier, its source (rigor, override) and its ceiling (runner.maxTier, or the capability's own rigor when that is higher), the candidates in order with the reason one is out (a missing tier cell, a pool with no usable account), the walk a seat takes when each binding fails, and the accounts of each pool on that walk in the order the lease takes them, with whether the CLI can run on each. Leases, spawns and writes nothing.",
@@ -3786,7 +3895,8 @@
           "examples": [
             "fgos dispatch explain --for code:implement",
             "fgos dispatch explain --for code:review --rigor critical"
-          ]
+          ],
+          "effect": "read"
         },
         "probe-account": {
           "description": "Diagnostic: two legs per account. Leg 1 (direct) calls each login store of the account with its own login (no sandbox, no pane) under the account lock, on the model the harness leg asks the same CLI for. Leg 2 (harness) starts every CLI configured for the account at the same moment through the real dispatch door (confinement, leased login, herdr pane) with a read-only prompt, closes the panes it opened, and marks a round the account's quarantine refused as quarantined (out of the verdict). Reports per row an outcome class (direct: ok, auth, quota, other, no-probe; harness: ok, blocked-trust-prompt, auth, quota, sandbox, timeout, quarantined, other) with its evidence line, and one verdict: healthy, account-fault, harness-fault, mixed, or nothing-to-probe. --all probes every enabled account one after another; --record writes the direct leg to provider-capacity state (a login or quota stop quarantines, an answer lifts a quota or login lock) and its audit log. Selects and schedules nothing.",
@@ -3839,7 +3949,8 @@
           "examples": [
             "fgos dispatch probe-account --provider openai --account tetcu72",
             "fgos dispatch probe-account --all --record --leg direct"
-          ]
+          ],
+          "effect": "write"
         },
         "probe-session": {
           "description": "Diagnostic: run one tiny read-only seat of one executor through the real dispatch door (weakest tier, so the cheapest model its family allows) and report where its CLI wrote the session in the attempt home, the folder `runner.yaml` declares, whether Execution kept it, where `transcriptPath` points and its size. Names the `runner.yaml` line to change when the declared folder is wrong. Prints paths, counts and sizes only, never session content. Exit 0 when the session was kept; otherwise exit 1 with the category in the JSON.",
@@ -3873,7 +3984,8 @@
           "examples": [
             "fgos dispatch probe-session gemini",
             "fgos dispatch probe-session deepseek --invocation pi-herdr-bwrap --json"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -4037,7 +4149,8 @@
       "touchesState": true,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "events",
@@ -4093,7 +4206,8 @@
               }
             },
             "required": []
-          }
+          },
+          "effect": "write"
         },
         "status": {
           "description": "Inspect integrity and publication state: refs, streams, unsealed events, deferred and missing predecessors.",
@@ -4109,7 +4223,8 @@
               }
             },
             "required": []
-          }
+          },
+          "effect": "read"
         },
         "seal": {
           "description": "Certify the open events of one stream now, waiting for the seal lock; the detached child every Work command hands its seal to.",
@@ -4131,7 +4246,8 @@
             "required": [
               "stream"
             ]
-          }
+          },
+          "effect": "write"
         },
         "export": {
           "description": "Write event history to a new directory as canonical JSONL.",
@@ -4156,7 +4272,8 @@
             "required": [
               "out"
             ]
-          }
+          },
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -4179,7 +4296,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "topic",
@@ -4235,7 +4353,8 @@
           },
           "examples": [
             "fgos topic register worktree-reclaim --purpose-slug worktree-reclaim"
-          ]
+          ],
+          "effect": "write"
         },
         "rename": {
           "description": "Give a topic a new purpose slug or title.",
@@ -4259,7 +4378,8 @@
           },
           "examples": [
             "fgos topic rename worktree-reclaim --new-purpose-slug worktree-management"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -4337,7 +4457,8 @@
             "fgos doc locate --draft-file draft.md --area git --question current-truth",
             "fgos doc locate --draft \"A worktree with live uncommitted work must not be reclaimed.\" --exact worktree-reclaim",
             "fgos doc locate --eval docs/platform/documentation/subcomponents/document-identity/verification/recall/locate-gold-short.yaml --json"
-          ]
+          ],
+          "effect": "write"
         },
         "reserve": {
           "description": "Doc lifecycle: reserve.",
@@ -4373,7 +4494,8 @@
           },
           "examples": [
             "fgos doc reserve worktree-reclaim guide"
-          ]
+          ],
+          "effect": "write"
         },
         "register": {
           "description": "Doc lifecycle: register.",
@@ -4421,7 +4543,8 @@
           },
           "examples": [
             "fgos doc register worktree-reclaim guide"
-          ]
+          ],
+          "effect": "write"
         },
         "promote": {
           "description": "Doc lifecycle: promote.",
@@ -4445,7 +4568,8 @@
           },
           "examples": [
             "fgos doc promote worktree-reclaim guide"
-          ]
+          ],
+          "effect": "write"
         },
         "supersede": {
           "description": "Doc lifecycle: supersede.",
@@ -4473,7 +4597,8 @@
           },
           "examples": [
             "fgos doc supersede worktree-reclaim guide"
-          ]
+          ],
+          "effect": "write"
         },
         "retire": {
           "description": "Doc lifecycle: retire.",
@@ -4497,7 +4622,8 @@
           },
           "examples": [
             "fgos doc retire worktree-reclaim guide"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -4561,7 +4687,8 @@
             "fgos search-space status",
             "fgos search-space status --space doc-locate",
             "fgos search-space status --space doc-locate --wait 900 --json"
-          ]
+          ],
+          "effect": "write"
         },
         "stop": {
           "description": "Ask the index worker of one space to stop and wait for it to release the index. Deletes nothing.",
@@ -4583,7 +4710,8 @@
           },
           "examples": [
             "fgos search-space stop --space doc-locate"
-          ]
+          ],
+          "effect": "write"
         },
         "reset": {
           "description": "Clear the crash history of the index worker of one space (the broken state after repeated crashes) and queue the documents that crashed it again. Deletes nothing; refused while a worker runs.",
@@ -4605,7 +4733,8 @@
           },
           "examples": [
             "fgos search-space reset --space doc-locate"
-          ]
+          ],
+          "effect": "write"
         },
         "run": {
           "description": "The index worker's entry: runs the worker of one space in this process until it goes idle or is stopped. Refused by name for a space whose worker is a thread of its caller, and for a space never opened in this project.",
@@ -4623,7 +4752,8 @@
           },
           "examples": [
             "fgos search-space run --space doc-locate"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -4671,7 +4801,8 @@
           },
           "examples": [
             "fgos knowledge status"
-          ]
+          ],
+          "effect": "read"
         },
         "attest": {
           "description": "Validate a doc path and record its capture linkage.",
@@ -4696,7 +4827,8 @@
           "examples": [
             "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123",
             "fgos knowledge attest --doc-path docs/worktree/guide.md --capture-id tsk-123 --locate-file locate.json"
-          ]
+          ],
+          "effect": "write"
         },
         "handoff": {
           "description": "Record that a claim no unit carries was handed, with its material, to an admission request item.",
@@ -4736,7 +4868,8 @@
           },
           "examples": [
             "fgos knowledge handoff --capture-id tsk-123 --request tsk-456 --claim \"Reclaim keeps the branch\" --material-file material.md --locate-file locate.json --decision create"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -4810,7 +4943,8 @@
             "fgos session start secretary --name miu",
             "fgos session start shaper --name <slug>",
             "fgos session start shaper --name <slug> --for-question <id>"
-          ]
+          ],
+          "effect": "write"
         },
         "rotate": {
           "description": "Ask for the rotation of a live head (reason manual unless --reason says otherwise); returns at once while a detached executor starts the successor and moves the role after it answered.",
@@ -4840,7 +4974,8 @@
           },
           "examples": [
             "fgos session rotate secretary --name miu"
-          ]
+          ],
+          "effect": "write"
         },
         "stop": {
           "description": "End the live head of a persona-name through its own supervisor and retire its pane; answers {stopped: true}, or {stopped: false, reason: \"not-live\"} when no live session holds the role. From inside a confined head the request route decides who may stop which head. `--role lead:<LANE>` stops a lead by its short role instead of a persona and --name.",
@@ -4884,7 +5019,8 @@
           "examples": [
             "fgos session stop shaper --name <slug> --reason \"answer received\"",
             "fgos session stop --role lead:<LANE> --reason \"plan done\""
-          ]
+          ],
+          "effect": "write"
         },
         "finish": {
           "description": "From inside a confined planner or shaper head: end this session, and no other, when nothing is outstanding. Refused finish-outstanding, naming each thing: a shaper's discussion neither settled nor paused; no plan naming the planner's discussion or backlog row, or that plan still draft; a question this role asked that is open (allowed for a paused discussion, and for a settled one whose hand-off block lists it) or answered but not acked; a running ticket; uncommitted changes or commits not in the trunk in the session's linked worktree; a fact that cannot be read. Otherwise it prints one line, FINISHED <role>: <artifact> is <state>, nothing outstanding (--json: {finished, line, stopping}); after the answer the host stops the head with reason finished and removes its delivered linked worktree and merged branch.",
@@ -4896,7 +5032,8 @@
           },
           "examples": [
             "fgos session finish"
-          ]
+          ],
+          "effect": "write"
         },
         "list": {
           "description": "Read-only: join Identity live holders with Session Host placements; a live holder wins over sleeping or retired state.",
@@ -4908,7 +5045,8 @@
           },
           "examples": [
             "fgos session list --json"
-          ]
+          ],
+          "effect": "read"
         },
         "write": {
           "description": "From inside a confined head: replace a granted file with the content on stdin, or add one line at its top or bottom with --line and --at (the request carries the line only, so a file over the 64 KiB frame cap takes it; the host adds the line to the file as it stands after its catch-up). The head's supervisor checks the path (project-relative, named exactly by the grant, a regular file with no symbolic link on the way) and writes it atomically outside the sandbox, where the file is read-only. Refused write-base-stale, writing nothing, when the file differs from the copy named by --base after the supervisor's catch-up (re-read it and redo the edit). The protection against newer rows holds when --base is the blob id of the copy that was edited; without --base only a move during the catch-up is caught. Answers {path, bytes}.",
@@ -4942,7 +5080,8 @@
           "examples": [
             "fgos session write plans/backlog/<id>-<slug>.md < \"$TMPDIR/item.md\"",
             "fgos session write plans/<plan>/log.md --line \"- <one log line>\" --at top"
-          ]
+          ],
+          "effect": "write"
         },
         "save": {
           "description": "From inside a confined shaper: commit exactly the named paths of its own linked worktree on the branch it has checked out. The head's supervisor checks that the working checkout is a linked worktree (save-needs-linked-worktree otherwise), that every path lies inside the head's write grant (path-outside-grant) and makes one commit as the head's writer; nothing is fetched, pushed or merged. Refused save-nothing-to-commit when the paths have no change. Prints committed <sha>.",
@@ -4971,7 +5110,8 @@
           },
           "examples": [
             "fgos session save plans/discussions/<slug>/DISCUSSION.md --message \"docs(discussion): settle the options\""
-          ]
+          ],
+          "effect": "write"
         },
         "read": {
           "description": "Read-only: the last lines of a session's screen. The target is a role, handle or slot key that Identity resolves to one live session, never a raw pane id; the lines are capped by the terminal-control contract.",
@@ -4997,7 +5137,8 @@
           "examples": [
             "fgos session read lead:SUPERVISOR --lines 80",
             "fgos session read head:lead-demo-p1"
-          ]
+          ],
+          "effect": "read"
         },
         "type": {
           "description": "Type text into a stuck session's pane and submit it, answering submitted only when the pane shows the CLI took the line; otherwise refused by name (dialog-open, busy, composer-not-empty, foreground-not-agent, no-cli-profile, unknown, delivery-unknown). --no-enter types without submitting and answers held. Refused target-not-stuck unless an open supervision event names the target session. The target resolves through Identity, never a raw pane id.",
@@ -5027,7 +5168,8 @@
           },
           "examples": [
             "fgos session type head:lead-demo-p1 --text \"continue\""
-          ]
+          ],
+          "effect": "write"
         }
       },
       "guide": {
@@ -5085,7 +5227,8 @@
           },
           "examples": [
             "fgos gateway start"
-          ]
+          ],
+          "effect": "write"
         },
         "stop": {
           "description": "Send SIGTERM to the recorded pid and clear the registry.",
@@ -5096,7 +5239,8 @@
           },
           "examples": [
             "fgos gateway stop"
-          ]
+          ],
+          "effect": "write"
         },
         "status": {
           "description": "Read-only: pid/port/liveness plus a real reachability check against /v1/contract.",
@@ -5107,7 +5251,8 @@
           },
           "examples": [
             "fgos gateway status"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": true,
@@ -5155,7 +5300,8 @@
           },
           "examples": [
             "fgos agents list"
-          ]
+          ],
+          "effect": "read"
         }
       },
       "touchesState": false,
@@ -5197,7 +5343,8 @@
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "wire-agents",
@@ -5225,7 +5372,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "doctor",
@@ -5281,7 +5429,8 @@
       "touchesState": true,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "lock",
@@ -5342,7 +5491,8 @@
           "examples": [
             "fgos lock fence main-checkout",
             "fgos lock fence merge-slot --param ref=refs%2Fheads%2Fmain --yes"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,
@@ -5365,7 +5515,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "resource-check",
@@ -5401,7 +5552,8 @@
       "touchesState": false,
       "externalEffect": false,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "read"
     },
     {
       "name": "git",
@@ -5442,7 +5594,8 @@
             "type": "object",
             "properties": {},
             "required": []
-          }
+          },
+          "effect": "read"
         },
         "recover": {
           "description": "Recover interrupted Land, ScopedCommit and remote-transfer operations; an attempted chain is recovered only by the writer that started it. Also releases the candidate checkout of every finished Land started by the calling writer. Answers recovered, freed, kept and message, and for a merge in progress the fgos main-checkout-reset command to run (never run for you).",
@@ -5462,7 +5615,8 @@
               }
             },
             "required": []
-          }
+          },
+          "effect": "write"
         },
         "compact": {
           "description": "Compact finished Worktree, Refs and remote transfer operation chains (a worktree create stays while its checkout or registration exists) and move ledger entries (remote-transfer receipts older than 6 hours, others older than 30 days) into an archive the journal scan never reads, recording the move. Answers drained, archived and message. With --restore-archive it moves the archived entries back and does nothing else.",
@@ -5479,7 +5633,8 @@
               }
             },
             "required": []
-          }
+          },
+          "effect": "write"
         }
       },
       "touchesState": false,
@@ -5512,7 +5667,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "main-checkout-reset",
@@ -5541,7 +5697,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "plan-branch-push",
@@ -5558,7 +5715,8 @@
       "touchesState": false,
       "externalEffect": true,
       "paginated": false,
-      "deprecated": null
+      "deprecated": null,
+      "effect": "write"
     },
     {
       "name": "workflow",
@@ -5607,7 +5765,8 @@
           },
           "examples": [
             "fgos workflow records --json"
-          ]
+          ],
+          "effect": "read"
         },
         "start": {
           "description": "Start a run from exactly one of: a registered Workflow id (a preset such as delphi or group-cognition) or --units <file> (one step per Unit). Returns the run id at once and advances it in a detached process unless --foreground.",
@@ -5700,7 +5859,8 @@
             "fgos workflow start --units units.yaml --effort high --foreground",
             "fgos workflow start coding/discover --item p-abc123def4",
             "fgos workflow start group-cognition --request \"Why does month-end close slip?\" --seats \"reconciliation bottlenecks|handoff timing|automation failure modes\" --context-ref docs/finance/close-policy.md"
-          ]
+          ],
+          "effect": "write"
         },
         "propose": {
           "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, tests that exercise changed code are added visibly, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
@@ -5745,7 +5905,8 @@
           "examples": [
             "fgos workflow propose --slices slices.json --plan plans/260101-1200-example/plan.md",
             "fgos workflow propose --request \"Rename the flag in the help text\" --writes bin/fgos.mjs --verify \"node scripts/run-tests.mjs test/cli/help.test.mjs\""
-          ]
+          ],
+          "effect": "read"
         },
         "status": {
           "description": "Read-only: run state plus advance: { running, pid, logPath, lastLines, hint } and case: { milestones with digests, eligible activities, listed routes and the unlisted path, frame left, open gates, live reservations, closable }, bindingsJudgment: { sound, problems } (whether the bindings of the case's worktree agree with its ledger; read only, nothing is repaired) and seatProviders for every run (the executor, provider, model and account that served each seat, or why a pinned account was skipped). A playbook case is running while a proposer holds advance; a conductor case while an attempt of its is alive. A case id that names no case is refused with case-not-found.",
@@ -5770,7 +5931,8 @@
           },
           "examples": [
             "fgos workflow status wf-run-1234"
-          ]
+          ],
+          "effect": "read"
         },
         "answer": {
           "description": "Answer a parked gate step. Consent gates (default mode) release only with --approve; without it the answer is a clarification note and the gate stays parked. Input gates release on the answer alone. The answer is kept as a file made once; while a proposer is alive it records the answer before it acts (nothing else is started), and a gate that is already answered refuses (gate-already-answered).",
@@ -5817,7 +5979,8 @@
           },
           "examples": [
             "fgos workflow answer wf-run-1234 --step approve --answer yes --approve"
-          ]
+          ],
+          "effect": "write"
         },
         "resume": {
           "description": "Resume advancing a run (detached unless --foreground). --seats is only a consistency check: the run keeps the seats it started with.",
@@ -5863,7 +6026,8 @@
           "examples": [
             "fgos workflow resume wf-run-1234",
             "fgos workflow resume wf-run-1234 --foreground"
-          ]
+          ],
+          "effect": "write"
         },
         "close": {
           "description": "Close a case. Refused while a closure milestone is stale or a consent gate is parked, and while a proposer holds advance. Closing with an attempt still alive keeps its worktree binding.",
@@ -5892,7 +6056,8 @@
           },
           "examples": [
             "fgos workflow close wf-run-1234"
-          ]
+          ],
+          "effect": "write"
         },
         "prune": {
           "description": "Remove the cases that ended more than N days ago (default 14) with the Unit runs their ledgers name. A dry run unless --apply: it lists what would go and why the rest stays. Kept: open and failed cases, cases an open case or a worktree binding still names, and Unit runs that are unsettled, controlled, in custody, linked, named by another case or recorded under another case. Unit runs no case names (plain fgos run) are never touched. A case that closes also prunes at the default age, best effort.",
@@ -5913,7 +6078,8 @@
           "examples": [
             "fgos workflow prune --json",
             "fgos workflow prune --older-than 30d --apply"
-          ]
+          ],
+          "effect": "write"
         },
         "gate": {
           "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one declared as capabilities.<capability>.verify for --capability; there is no flag to pass a different one.",
@@ -5965,7 +6131,8 @@
           },
           "examples": [
             "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
-          ]
+          ],
+          "effect": "write"
         }
       },
       "touchesState": true,

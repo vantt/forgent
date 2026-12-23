@@ -3,6 +3,8 @@
 
 What the loader reads (`packages/workflow/rust/src/definition/`). Open for [`fgos-workflow`](../SKILL.md) when writing or
 changing a file, or reading a loader refusal. A refusal names the first field it does not accept.
+An unknown key at the top level, in a step, an operation or a guide is mostly ignored without a refusal, so a misspelled
+key loads; `inputs`, `input`, `runner`, `frameDefaults`, variants and route rows do refuse one.
 
 ## Where a definition lives
 
@@ -13,7 +15,7 @@ release's for the same id.
 ## Rules for every key
 
 - No infrastructure: `executor`, `provider`, `model`, `tier`, `invocation`, `prefer`, `overrides` are refused. A unit
-  may recommend a `tier`; `prefer` is accepted only in a `--units` file.
+  may recommend a `tier`, except in a `--units` file; `prefer` is accepted only there.
 - No expressions: `when`, `if`, `unless`, `expr`, `expression`, `condition`, `predicate` are refused in the guide keys.
   A rule is a row naming a check that exists.
 

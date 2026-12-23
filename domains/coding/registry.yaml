@@ -116,6 +116,6 @@ workflowFor:
     "discussion:settled": { should: coding/plan, reason: locked decisions are planned before anything is built }
     "plan:ready": { should: coding/deliver, reason: a ready plan runs under its lead once admitted }
     "plan:done": { should: coding/retro, reason: a lesson nobody writes down is met again, mayInstead: [coding/cleanup, none] }
-    "learning:recorded": { should: coding/cleanup, reason: the delivered worktrees and branches go once the lesson is kept, mayInstead: [none] }
+    "learning:recorded": { should: coding/cleanup, reason: the keeper removes delivered worktrees and branches without waiting for the lesson and this records what stays, mayInstead: [none] }
   bug:
     "item:init": { should: coding/investigate, reason: a bug is planned only once its cause is proven }

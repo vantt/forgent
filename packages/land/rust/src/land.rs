@@ -464,6 +464,21 @@ pub fn catch_up(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), Land
     )?
 }
 
+/// The keeper's [`catch_up`]: it looks at origin first and takes no merge slot when there is nothing new, that is
+/// when origin's tip of the target, the local branch and its tracking ref are the same commit (other doors read the
+/// trunk from the tracking ref, so a stale one still needs the fetch). An origin that cannot be read is refused
+/// without the slot, so no land waits behind a dead network.
+pub fn catch_up_if_behind(command: &LandCommand, ports: &LandPorts<'_>) -> Result<(), LandRefusal> {
+    let lander = Lander::new(ports);
+    let up_to_date = lander
+        .up_to_date_with_origin(command.target.as_deref())
+        .map_err(|refusal| lander.say_state(refusal))?;
+    if up_to_date {
+        return Ok(());
+    }
+    catch_up(command, ports)
+}
+
 /// Delete `branch` through the Git door when its tip is on `target_branch`; otherwise report why it was
 /// kept in `outcome.branch_kept`. The land door calls this after every delivered branch land.
 pub fn delete_merged_branch(
@@ -2413,6 +2428,27 @@ impl Lander<'_> {
             }
         }
         refusal
+    }
+
+    /// Whether origin's tip of the checked-out target is already both the local branch and its tracking ref. Reads
+    /// only, under no lock.
+    fn up_to_date_with_origin(&self, target: Option<&str>) -> Result<bool, LandRefusal> {
+        let p = self.ports;
+        let branch = self.checked_out_target(target)?;
+        let dest = format!("refs/heads/{branch}");
+        let name = ref_name(&dest)?;
+        let advertised = in_step(
+            "sync",
+            p.git
+                .inspect_remote(p.repo, vec![], p.remote, std::slice::from_ref(&name))
+                .map_err(at("read origin")),
+        )?;
+        let Some(tip) = advertised.into_iter().find(|r| r.name == name) else {
+            return Ok(false);
+        };
+        let tracking = format!("refs/remotes/{}/{}", p.remote.name, branch);
+        Ok(self.resolve(&dest)?.as_ref() == Some(&tip.oid)
+            && self.resolve(&tracking)?.as_ref() == Some(&tip.oid))
     }
 
     /// The target of a paths land: the branch the main checkout has checked out, since that is the

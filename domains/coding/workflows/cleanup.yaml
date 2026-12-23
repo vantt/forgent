@@ -1,5 +1,7 @@
-# domains/coding/workflows/cleanup.yaml: optional (D20). A done plan's worktrees and branches are removed
-# through `fgos worktree remove --delivered-to`, which refuses undelivered work.
+# domains/coding/workflows/cleanup.yaml: optional (D20). The keeper removes a done plan's delivered worktrees and
+# merged branches on its own runs, and nobody is asked for it. This workflow only records the result and lists
+# what stays (unmerged branches, dirty worktrees) for the closing report, which the plan's lead writes. The result is
+# read from `fgos keeper run` output and `.fgos/runtime/keeper/cleanup-kept.json` of the main checkout.
 
 id: coding/cleanup
 title: Clean up after a done coding plan
@@ -13,19 +15,19 @@ steps:
   - id: cleanup
     title: Cleanup
     phase: cleanup
-    skill: fgos-supervisor
+    skill: fgos-lead
 
 kind: guide
-purpose: Remove a done coding plan's delivered worktrees and merged branches, and list what is not delivered.
+purpose: Record which of a done coding plan's delivered worktrees and merged branches the keeper removed, and list what stays (unmerged branches, dirty worktrees) for the closing report the plan's lead writes.
 milestones:
   - { id: plan-done, subject: the done plan, evidence: plan status done on main, acceptedBy: runner }
-  - { id: cleaned, subject: the plan's worktrees and branches, evidence: fgos worktree remove --delivered-to answers, acceptedBy: runner }
+  - { id: cleaned, subject: the plan's worktrees and branches, evidence: the keeper's record (fgos keeper run output and .fgos/runtime/keeper/cleanup-kept.json), acceptedBy: runner }
 activities:
   - { id: remove-delivered, operation: none, entry: [plan-done], produces: [cleaned], effects: writes }
 decisions:
   - at: plan-done
     should: remove-delivered
-    reason: superseded worktrees and merged branches only cost disk and attention
+    reason: the keeper removes what is delivered on its own runs and nobody is asked, so only the record and the list of what stays are left to write
 must:
   - { id: never-undelivered, guard: 'platform:worktree-mutation-gate', reason: an unmerged branch or a dirty worktree is listed in the closing report and nobody deletes it }
 frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }

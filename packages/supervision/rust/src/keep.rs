@@ -154,6 +154,13 @@ pub fn action(settings: &Settings, kind: &str) -> Action {
         .unwrap_or(settings.default_action)
 }
 
+/// One thing the cleanup left alone: what it is and the refusal code that kept it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Kept {
+    pub subject: String,
+    pub code: String,
+}
+
 /// What the rules remember between runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct State {
@@ -188,8 +195,8 @@ pub trait Notifier {
     fn send(&self, text: &str) -> NotifyOutcome;
 }
 
-/// The removal door as the cleanup rules see it. An `Err` is the door keeping the item (undelivered, dirty, in use):
-/// not a failure of the rule.
+/// The removal door as the cleanup rules see it. An `Err` is the refusal code of an item left in place
+/// (undelivered, dirty, in use, held): not a failure of the rule.
 pub trait Cleanup {
     fn free_worktree(&self, path: &str) -> Result<(), String>;
     fn delete_branch(&self, name: &str) -> Result<(), String>;
@@ -203,6 +210,9 @@ pub trait Followups {
     /// Mails `text` to the persona's head on this project. A persona with no head answers `Unavailable`.
     fn deliver(&self, persona: &str, text: &str) -> NotifyOutcome;
 }
+
+/// What [`Cleanup`] answers for a worktree or branch that no longer exists: its event is handled, nothing is kept.
+pub const NOTHING_LEFT: &str = "gone";
 
 /// The persona a project falls back to when the named owner's head cannot be mailed.
 pub const FOLLOWUP_FALLBACK: &str = "secretary";
@@ -263,6 +273,8 @@ pub struct Report {
     pub errors: u64,
     /// Why a rule failed, named: `<rule>: <subject>: <detail>`.
     pub problems: Vec<String>,
+    /// What the cleanup left alone, and why. Neither an error nor an event.
+    pub kept: Vec<Kept>,
 }
 
 impl Report {
@@ -284,6 +296,7 @@ impl Report {
             cleaned: 0,
             errors: 0,
             problems: Vec::new(),
+            kept: Vec::new(),
         }
     }
 
@@ -407,10 +420,17 @@ fn clean_up(ports: &Ports, event: &RaisedEvent, r: &mut Report) {
         BRANCH_MERGED_KIND => ports.cleanup.delete_branch(&event.subject),
         _ => return,
     };
-    if removed.is_err() {
-        return;
+    match removed {
+        Ok(()) => r.cleaned += 1,
+        Err(code) if code == NOTHING_LEFT => {}
+        Err(code) => {
+            r.kept.push(Kept {
+                subject: event.subject.clone(),
+                code,
+            });
+            return;
+        }
     }
-    r.cleaned += 1;
     if let Err(e) = ports
         .events
         .mark_handled(std::slice::from_ref(&event.id), "keeper-cleanup")

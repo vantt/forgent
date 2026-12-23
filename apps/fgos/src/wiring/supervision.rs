@@ -968,6 +968,12 @@ impl HostPortfolio {
         let mut refused: Vec<Value> = Vec::new();
         for ((dir, _), read) in files.iter().zip(reads) {
             let PathValue::Blob(bytes) = read.value else {
+                refused.push(json!({
+                    "dir": dir, "code": "plan-unreadable",
+                    "detail": "plan.md is not a readable file on trunk",
+                    "needsJudgement": record.get(&format!("plan:{dir}"))
+                        .and_then(|f| f.status.as_deref()) == Some("ready"),
+                }));
                 continue;
             };
             let Ok(text) = String::from_utf8(bytes) else {
@@ -2660,24 +2666,31 @@ fn raise_tending_failure_with_detail(
     let _ = raise.raise(&decision, now_secs());
 }
 
-/// The shortest time a delivered worktree must have been untouched before the sweep removes it.
+mod addon;
 mod cleanup;
+mod tidy;
 
+/// The shortest time a delivered worktree must have been untouched before the sweep removes it.
 const SWEEP_IDLE_FLOOR_SECS: u64 = 3600;
 
 type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
 
-/// The disk sweep of the tick. Finished and dead land candidates and leftover release-check checkouts are freed on
+/// The disk sweep of the tick. The trunk is caught up with origin and the cases of done plans are closed first
+/// (`tidy`; what they leave alone goes to `kept`), and in the fgOS source a stale Git addon starts a detached
+/// rebuild (`addon`). Finished and dead land candidates and leftover release-check checkouts are freed on
 /// every tick, since nothing uses them; the shared and head build targets are trimmed and delivered worktrees are
 /// removed only while free disk is under `cleanup.diskFreeFloorGb`. Every step is best-effort: a failure raises one
 /// `disk-sweep` event naming the step and its code, and the next step still runs. The sweep owns no deletion of its
 /// own: each step calls the door that already frees its kind of leftover.
-fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
+fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Kept>>) {
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
         .unwrap_or_else(|| root.to_path_buf());
     let mut steps: Vec<SweepStep<'_>> = vec![
+        ("catch-up", Box::new(|| tidy::catch_up(&main, kept))),
+        ("cases", Box::new(|| tidy::cases(&main, kept))),
+        ("addon", Box::new(|| addon::addon(&main, kept))),
         ("candidates", Box::new(|| sweep_candidates(&main))),
         ("check-checkouts", Box::new(|| sweep_check_checkouts(&main))),
         (
@@ -2977,15 +2990,17 @@ fn sweep_candidates(main: &Path) -> Result<(), String> {
 
 /// Runs one `fgos worktree ...` verb in process, from the main checkout.
 fn run_worktree_words(main: &Path, words: &[&str]) -> Result<(), String> {
+    run_worktree_verb(main, words).map_err(|refusal| refusal.message)
+}
+
+/// [`run_worktree_words`] with the refusal whole, for a caller that reads its code.
+fn run_worktree_verb(main: &Path, words: &[&str]) -> Result<(), CategorisedRefusal> {
     let os_words: Vec<std::ffi::OsString> = words.iter().map(std::ffi::OsString::from).collect();
-    let mut request =
-        super::worktree::project_worktree_request(&os_words).map_err(|r| r.message)?;
+    let mut request = super::worktree::project_worktree_request(&os_words)?;
     if let super::worktree::WorktreeRequest::Remove { cwd, .. } = &mut request {
         *cwd = main.to_path_buf();
     }
-    super::worktree::run(&request)
-        .map(|_| ())
-        .map_err(|refusal| refusal.message)
+    super::worktree::run(&request).map(|_| ())
 }
 
 /// Removes leftover release-check checkouts and settles dead release tickets, through the release reaper.
@@ -5804,7 +5819,12 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
         }
         Err(e) => return Err(refused("keeper-lock-unavailable", e)),
     };
-    tend_on_keep(root, &queue);
+    let tidied = RefCell::new(Vec::new());
+    tend_on_keep(root, &queue, &tidied);
+    let main = fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf());
     let wake_adapter = WakeInProcess {
         root: root.to_path_buf(),
         payload_root,
@@ -5820,12 +5840,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     let claims = HostClaimWatch {
         root: root.to_path_buf(),
     };
-    let cleanup = cleanup::HostCleanup {
-        main: fgos_git::main_checkout_root(root)
-            .ok()
-            .flatten()
-            .unwrap_or_else(|| root.to_path_buf()),
-    };
+    let cleanup = cleanup::HostCleanup::new(main.clone());
     let followups = HostFollowups {
         root: root.to_path_buf(),
         host: host_binary().to_string_lossy().into_owned(),
@@ -5836,7 +5851,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     let failed = |rule: &str, subject: &str, code: &str| {
         raise_tending_failure(&queue, rule, subject, code);
     };
-    let report = keep::run(
+    let mut report = keep::run(
         &keep::Ports {
             events: &queue,
             wake: &wake_adapter,
@@ -5851,6 +5866,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
         },
         &keeper_settings(root),
     );
+    tidy::record_kept(&main, tidied.into_inner(), &mut report);
     drop(held);
     Ok(report)
 }
@@ -5859,7 +5875,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
 /// refresh, idle-mail nudge, lead-turn-ended, close dead-runner tickets, question defaults, disk sweep. A rule that
 /// fails raises its one keeper event and the next rule still runs. The head rules read the keeper's records; an
 /// unreadable snapshot skips them and nothing else. Every keeper run applies all of them: the supervisor wake tends nothing.
-fn tend_on_keep(root: &Path, queue: &Queue) {
+fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
     };
@@ -5887,7 +5903,7 @@ fn tend_on_keep(root: &Path, queue: &Queue) {
     }
     tend_tickets(root, queue);
     tend_question_defaults(root, queue);
-    tend_disk(root, queue);
+    tend_disk(root, queue, kept);
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -5903,6 +5919,7 @@ fn keep_json(r: &keep::Report) -> Value {
         "outcome": r.outcome.as_str(), "woke": r.woke, "notified": r.notified,
         "reviewsStarted": r.reviews_started, "claimsTaken": r.claims_taken, "cleaned": r.cleaned,
         "errors": r.errors, "problems": r.problems,
+        "kept": r.kept.iter().map(|k| json!({"subject": k.subject, "code": k.code})).collect::<Vec<_>>(),
     })
 }
 
@@ -7480,7 +7497,10 @@ pub fn answer(
         }
         Verb::Keep => {
             let report = run_keep(root, payload_root)?;
-            let text = format!("keeper run: {}", report.outcome.as_str());
+            let mut text = format!("keeper run: {}", report.outcome.as_str());
+            for kept in &report.kept {
+                text.push_str(&format!("\nkept: {} {}", kept.subject, kept.code));
+            }
             Ok(done(keep_json(&report), text))
         }
         Verb::Wake => {
