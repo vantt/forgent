@@ -20,7 +20,7 @@ the worker only edits files. Steps 4 to 6 are the lead's.
      it runs from the main checkout, and the records are in `.data`.
    - `domains/coding/workflows/cleanup.yaml`: name `fgos keeper run` and `cleanup-kept.json` as the place the result is
      read, and let the `cleaned` evidence be that record. `domains/coding/registry.yaml` line 119 (in the footprint by a widen): the keeper does not wait
-     for the lesson. Recompile `compiled.json` with `npm run build:domains`.
+     for the lesson. Recompile `compiled.json` with `node scripts/build-domain-registry.mjs`.
 2. Add the changelog fragment: reads ask nobody, and the keeper does the cleanup.
 3. Last, run the project's `verify.regenerate.run`. Never edit a generated file by hand. If the start-context goldens
    changed, re-record them the way their `NOTES.md` says. A changed file outside the write scope is named in `needsWrites`.
