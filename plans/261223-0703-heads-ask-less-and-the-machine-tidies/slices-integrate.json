@@ -41,9 +41,10 @@
         "packages/run-supervisor/contracts/head-request.v1.json",
         "core/skills/fgos-secretary/SKILL.md",
         "domains/coding/workflows/cleanup.yaml",
-        "domains/coding/compiled.json"
+        "domains/coding/compiled.json",
+        "apps/fgos/tests/supervision_verbs.rs"
       ],
-      "verify": "cargo test -p fgos-session-host -p fgos-land",
+      "verify": "cargo test -p fgos-session-host -p fgos-land -p fgos-host-runtime -p fgos-run-supervisor",
       "inputs": [
         "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md"
       ]
