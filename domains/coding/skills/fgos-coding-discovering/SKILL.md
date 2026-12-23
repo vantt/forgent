@@ -14,14 +14,14 @@ description: >-
 
 # fgos-coding-discovering
 
-Skill chủ (stage owner, D7) cho stage `discovery` — pha **máy một mình**
-(D6): dispatch headless được, không cần người ngồi cạnh. Đọc thông tin đã
+Skill chủ (stage owner) cho stage `discovery` — pha **máy một mình**:
+dispatch headless được, không cần người ngồi cạnh. Đọc thông tin đã
 clarify, soi chỗ còn ambiguous, gọi helper `fgos-researching` (tool, không
-phải stage — D4) bao nhiêu lần tuỳ nhu cầu để thu bằng chứng, rồi tự phán
+phải stage) bao nhiêu lần tuỳ nhu cầu để thu bằng chứng, rồi tự phán
 `clear`/`unclear` từ chính bằng chứng đó, ghi verdict vào artifact của
 item rồi trả về caller. Verdict quyết định **cạnh
 đi**, không chỉ đi-hay-dừng: `clear` bỏ qua `shape`, nhảy thẳng sang
-`planning`; `unclear` sang `shape` để một người cùng làm rõ (D2).
+`planning`; `unclear` sang `shape` để một người cùng làm rõ.
 
 Skill này cũng là nơi phán `size`/`rigor`/`kind`/`risk`: trên bằng
 chứng đã research xong ở bước 3, không phải suy đoán từ text submit —
@@ -47,14 +47,13 @@ Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
   (nếu item đã có, từ một vòng `shape`/`discovery` trước) — trích D-ID,
   không bao giờ ghi đè ở đây.
 - `title`/`description` của item: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-- Không có nhánh hỏi người ở skill này — đây là pha máy một mình (D6). Nếu tìm thấy bằng chứng đủ rõ thì `clear`; đã xem hết mọi điểm mở mà
+- Không có nhánh hỏi người ở skill này — đây là pha máy một mình. Nếu tìm thấy bằng chứng đủ rõ thì `clear`; đã xem hết mọi điểm mở mà
   vẫn không đủ để kết luận thì `unclear` — cả hai đều trả về ngay, không dừng
   lại chờ ai (xem bước 5).
 - Research chưa xong (lỗi, hết ngân sách, còn điểm chưa xem) là **chưa hoàn
   tất**, không bao giờ là `unclear`: không trả verdict, nói rõ còn lại gì.
 - Kết thúc bằng việc tự phán, ghi verdict rồi trả về caller (xem Flow) —
-  không bao giờ để caller tự phán lại mù (đúng tinh thần Native-First,
-  tsk-27y D1/D2).
+  không bao giờ để caller tự phán lại mù (đúng tinh thần Native-First).
 - Mỗi lần gọi helper `fgos-researching` ở bước 3 là một `consult` thật; finding
   của nó nằm trong `RESEARCH.md` nó tự ghi. Cách dispatch và ghi verdict vào
   case: skill `fgos-workflow`.
@@ -119,7 +118,7 @@ Hợp đồng đầu việc: `domains/coding/task-specs/judge-ambiguity.md`
      [`value-facts.md`](../_shared/value-facts.md), hoặc tự ghi vào row theo
      file đó khi session ghi được. `unclear` không có dòng, không ghi.
    - Trả verdict về caller. Verdict `clear` bỏ qua `shape`, verdict `unclear` sang `shape`
-   cho một người (D2).
+   cho một người.
 
 ## Red flags
 

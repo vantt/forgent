@@ -312,7 +312,6 @@
             },
             {
               "id": "implement-item",
-              "primary": true,
               "taskSpec": "implement-item",
               "role": "implementer",
               "skills": [
@@ -533,6 +532,7 @@
           "should": "implement-item for each child with disjoint writes",
           "reason": "the reviewed pattern catches regressions before integration",
           "mayInstead": [
+            "validate-plan",
             "fix-verify-red",
             "scoped-subtask",
             "review-item"
@@ -1345,7 +1345,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "053c4e46ba8bb5c5220306d42043ece8e7b7727f7e19ee74f1a494b0e813390e"
+      "sha256": "21136502393fad046e8128b3945aed321504f7187741cd9e78dece56275a2743"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",

@@ -34,7 +34,6 @@ steps:
         policy:
           rigor: standard
       - id: implement-item
-        primary: true
         taskSpec: implement-item
         role: implementer
         skills: [fgos-coding-implement]
@@ -90,7 +89,7 @@ decisions:
   - at: plan-validated
     should: implement-item for each child with disjoint writes
     reason: the reviewed pattern catches regressions before integration
-    mayInstead: [fix-verify-red, scoped-subtask, review-item]
+    mayInstead: [validate-plan, fix-verify-red, scoped-subtask, review-item]
   - at: approved
     listedRoutesOnly: true
 must:

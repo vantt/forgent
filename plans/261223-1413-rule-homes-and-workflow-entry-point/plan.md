@@ -279,14 +279,15 @@ Until phase 15, 9 or 12 regenerates them, drift of those files is the only red a
 
 ## Skills above the size guide
 
-The guide is about 10 KB for a `SKILL.md`. Three stay above 10,240 bytes, each after its situational parts moved to
+The guide is about 10 KB for a `SKILL.md`. Four stay above 10,240 bytes, each after its situational parts moved to
 `references/`:
 
 | Skill | Bytes | Why it stays |
 |---|---|---|
 | `fgos-secretary` | 10816 | every owner request runs the start ritual, the row step and the route table |
-| `fgos-shaping` | 10981 | the hard rules of the conversation and the file shape hold on every round |
+| `fgos-shaping` | 11060 | the hard rules of the conversation and the file shape hold on every round |
 | `fgos-advise` | 10394 | the request kinds and routes are already a reference; what stays is read on every request |
+| `fgos-workflow` | 10431 | the loop, the refusals and the proof rules hold for every workflow; syntax, quality standard and leading a plan are already references |
 
 ## Unattended run
 

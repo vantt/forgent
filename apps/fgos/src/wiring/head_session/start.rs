@@ -1338,6 +1338,7 @@ mod tests {
         let domain = root.join("domains/coding");
         std::fs::create_dir_all(domain.join("workflows")).unwrap();
         std::fs::copy(source.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
+        std::fs::copy(source.join("compiled.json"), domain.join("compiled.json")).unwrap();
         for file in std::fs::read_dir(source.join("workflows")).unwrap() {
             let file = file.unwrap();
             std::fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
