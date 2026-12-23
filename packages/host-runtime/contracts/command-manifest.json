@@ -5735,7 +5735,7 @@
     },
     {
       "name": "workflow",
-      "invoke": "fgos workflow <start|status|records|answer|resume|close|prune|gate|propose|compile> [id]",
+      "invoke": "fgos workflow <start|show|status|records|answer|resume|close|prune|gate|propose|compile> [id]",
       "description": "Door for planned work: a registered Workflow preset or a file of several Units run as steps (DAG ordering, human review gates; merging stays at the approve door). One task with no planning takes the other door, `fgos run \"<prompt>\"`. start/answer/resume advance in a detached process by default; read progress with \"status\", which also shows the case: milestones, routes, frame left, open gates. A guide with its own activities opens a conductor case with no process: the agent reads \"status\" and proposes through the doors.",
       "parameters": {
         "type": "object",
@@ -5746,6 +5746,7 @@
             "enum": [
               "compile",
               "records",
+              "show",
               "start",
               "propose",
               "status",
@@ -5804,6 +5805,26 @@
           },
           "examples": [
             "fgos workflow records --json"
+          ],
+          "effect": "read"
+        },
+        "show": {
+          "description": "Read the one Workflow in force for an id: purpose, input and output, each activity with its role, skills, task-spec, entry, produces, effects and proof, the decisions with their reasons, the musts, closure and the route rows that lead to it and leave it. Says whether the definition is the project's or the release's, and warns when its source was edited and not compiled. Read-only; an unknown id is refused with the known ids.",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Positional (or --id): the Workflow id, such as coding/deliver."
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "examples": [
+            "fgos workflow show coding/deliver",
+            "fgos workflow show delphi --json"
           ],
           "effect": "read"
         },

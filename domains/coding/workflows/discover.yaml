@@ -30,7 +30,7 @@ steps:
         skills: [fgos-researching]
 
 kind: guide
-purpose: Judge in one machine pass whether a coding request is clear enough to plan, and say why.
+purpose: "Judge in one machine pass whether a coding request is clear enough to plan, and say why: the discussion is settled when the decisions are clear, open when the owner is needed."
 milestones:
   - { id: request-received, subject: the request text, evidence: intake record, acceptedBy: runner }
   - { id: decisions-locked, subject: the decisions artifact, evidence: discovery verdict clear, acceptedBy: reviewer or owner }

@@ -25,7 +25,7 @@ steps:
         skills: [fgos-researching]
 
 kind: guide
-purpose: Reproduce one bug and prove the cause its fix must remove, without changing the code.
+purpose: "Reproduce one bug and prove the cause its fix must remove, without changing the code: the discussion is settled when one fix is evident, open when the fixes trade off and the owner is needed."
 milestones:
   - { id: request-received, subject: the bug report, evidence: intake record, acceptedBy: runner }
   - { id: cause-proven, subject: the investigation report, evidence: a reproduction and a cause with evidence, acceptedBy: reviewer or owner }

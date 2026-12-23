@@ -384,8 +384,17 @@ fn main_and_stripped_worktree() -> (Scratch, PathBuf, PathBuf) {
     git(&["init", "-q", "-b", "main"], &main);
     git(&["add", "-f", "."], &main);
     git(&["commit", "-q", "-m", "init"], &main);
+    // Git does not take the verbatim `\\?\` spelling a canonical Windows path has.
+    let plain_wt = fgos_process::path::plain_path(&wt);
     git(
-        &["worktree", "add", "-q", "-b", "wt", wt.to_str().unwrap()],
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "wt",
+            plain_wt.to_str().unwrap(),
+        ],
         &main,
     );
     fs::remove_dir_all(wt.join(".fgos")).unwrap();

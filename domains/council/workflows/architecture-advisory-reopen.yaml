@@ -4,7 +4,7 @@ title: Architecture Advisory Reopen
 description: Revisit a final recommendation from parent evidence without rerunning blind seats.
 # --- Guide head: what the playbook promises, beside the steps below (the steps are unchanged) ---
 kind: playbook
-purpose: Revisit a closed recommendation with new input, explain the change, and close with the owner.
+purpose: Revisit a closed recommendation with new input (the parent's settled reports arrive through --context-ref), explain the change, and close with the owner.
 must: []
 frameDefaults: { dispatches: 2, mutatingDispatches: 0, fallbackPerSeat: 2, deviationsBeforeAsk: 0, rigorFloor: standard }
 closure: [close.settled]
