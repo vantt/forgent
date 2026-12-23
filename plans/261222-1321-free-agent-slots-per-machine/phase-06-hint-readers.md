@@ -31,7 +31,8 @@ Criterion 6. Decision D5, answers Q4, Q5, fact F8; delivers row `p-ylxxt3ehx3`.
    `preference_holds` with its `running_there` count and `maxLeads` argument, and replace `is_fresh` by the one question
    both readers ask.
 5. Update the supervision spec (hint rule, what is published, up to about 5 minutes of age accepted, the receiving
-   machine always checks again) and its decision history, and add the changelog fragment.
+   machine always checks again) and its decision history, and add the changelog fragment
+   (it also says that every project on a machine now publishes its own presence, phase 3).
 
 ## Tests
 

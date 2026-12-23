@@ -4,6 +4,7 @@ title: The last-publish mark of machine presence is per project, so a machine th
 status: proposed
 area: identity
 workType: task
+ceiling: execute
 created: 2026-12-22
 createdBy: shaper:fgos-yt2s@fg-server
 ---

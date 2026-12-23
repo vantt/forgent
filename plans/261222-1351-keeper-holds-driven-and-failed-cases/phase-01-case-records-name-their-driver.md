@@ -1,5 +1,7 @@
 # Phase 01: Case records name their driver
 
+Parked: built and gated; the land waits until 2026-12-23T03:25Z, and criterion 5 needs fg-server's ledgers (`reports/closing.md`). Lifts: supervisor
+
 Capability: `code:implement`.
 
 ## Inputs
@@ -40,13 +42,20 @@ Capability: `code:implement`.
 3. Keep the later branches as they are, with two additions: a gate with only prose removes `hold` as well as `needs`,
    and a step that gets an `outcome` removes `hold`. A guide step with an outcome keeps its `needs`, as the vectors
    record.
+   One exception: while the case's status is `failed`, a prose-only gate removes `needs` but keeps
+   `hold: "case-failed:<outcome>"`. `workflow.fail` leaves the gate in the list, and without the hold the keeper would
+   raise an event for a failed run, against Decision 3. `open_gate_questions` already treats such a gate as not
+   waiting; a resume turns the case back to `parked`, and the gate is raised again as Decision 5 says. Prove both.
 4. Update the doc comment of `records_of_case`, and RUL-WF-42 in `docs/platform/workflow/spec.md` (Vietnamese, in
    place): which steps carry `needs`, and the three hold reasons.
 5. Add one decision-history entry to each spec, naming the rows and the cause: the workflow spec for the record rule,
    the supervision spec for what the keeper no longer raises. State that a failed run raises no event.
    Add the changelog fragment, one `- Fixed:` bullet in words a user of fgOS understands.
 6. Run criterion 5 against the main checkout's ledgers, read-only, and write the counts to `reports/closing.md`.
-7. Open the row in `reports/discovery-start-row.json` with `fgos backlog add` unless it exists already. If it cannot be
+   Case ledgers are local to one machine. The plan's counts, the failed Playbook runs and the case
+   `wf-run-1792602194116-9d30a980` are on fg-server; fg-server2, where the lead runs, has 44 `wf-run-*` records and no
+   `needs` among them (2026-12-22). Criterion 5 is proven only with a run on fg-server's ledgers as well.
+7. Done 2026-12-22: the row is p-6iycmpub6m. Original step: open the row in `reports/discovery-start-row.json` with `fgos backlog add` unless it exists already. If it cannot be
    opened, list p-5qreqhts4k in the plan's `keepOpen` before the plan is set `done`.
 8. Check the clock before landing: the land waits until 2026-12-23T03:25Z.
 

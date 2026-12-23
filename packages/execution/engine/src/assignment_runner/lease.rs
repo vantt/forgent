@@ -86,6 +86,42 @@ pub fn launch_candidate_clis(
     out
 }
 
+/// Records what the refresh-ahead did in the Run's provider-capacity evidence, so the unit run can tell a seat that
+/// lost its login refresh from one that failed on its own. `renewed` is [`renew_leased_login`]'s selection; each
+/// outcome says whether it is the store the attempt launches (`launched`). Answers the evidence to hand on.
+pub fn record_refresh_ahead(
+    run_dir: &Path,
+    evidence: Option<&Value>,
+    renewed: Option<&Value>,
+    launched_cli: Option<&str>,
+) -> Option<Value> {
+    let mut evidence = evidence?.clone();
+    let Some((renewed, outcomes)) =
+        renewed.and_then(|r| Some((r, r.get("refreshAhead")?.as_array()?)))
+    else {
+        return Some(evidence);
+    };
+    if outcomes.is_empty() {
+        return Some(evidence);
+    }
+    // An account with one login store has no other store the launch could read.
+    let single = renewed.get("credentialSources").is_none_or(Value::is_null);
+    let marked: Vec<Value> = outcomes
+        .iter()
+        .map(|outcome| {
+            let mut outcome = outcome.clone();
+            outcome["launched"] = json!(
+                single || (launched_cli.is_some() && outcome["cli"].as_str() == launched_cli)
+            );
+            outcome
+        })
+        .collect();
+    evidence["refreshAhead"] = Value::Array(marked);
+    // A lost write costs the walk its cause: the seat then fails as it did before.
+    let _ = write_pretty(&run_dir.join("provider-capacity-selection.json"), &evidence);
+    Some(evidence)
+}
+
 /// The login store a launch declares: that of the pinned invocation, else of the first `cli` invocation. `None`
 /// when the invocation declares none, so a launch that reads no store leases any account of its pool.
 pub fn declared_store_cli(

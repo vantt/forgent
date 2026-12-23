@@ -3914,6 +3914,129 @@ mod run_loop {
         assert_eq!(attempts[2]["outcome"], "pass");
     }
 
+    /// A seat that exited non-zero with no claim, after the refresh-ahead recorded `status` for a login store that
+    /// is (`launched`) or is not the one the attempt launched.
+    fn exited_after_refresh(seat: &SeatDispatch<'_>, status: &str, launched: bool) -> Value {
+        let mut result = started_without_report(seat, "provider", "nonzero-process-exit");
+        result["classification"]["execution"]["exitCode"] = json!(1);
+        fs::write(
+            seat.assignment_dir
+                .join("runs/01/provider-capacity-selection.json"),
+            json!({ "refreshAhead": [{ "cli": "claude", "status": status, "launched": launched }] })
+                .to_string(),
+        )
+        .unwrap();
+        result
+    }
+
+    // A claim that fails its schema and a lost login refresh are endings the walk answers; neither is covered by the
+    // timeout and no-report case above.
+    #[test]
+    fn a_read_only_seat_with_an_invalid_claim_or_a_lost_login_refresh_is_followed_by_the_next_member(
+    ) {
+        for case in ["invalid-claim", "invalid-claim-and-exit", "refresh-failed"] {
+            let repo = Repo::new();
+            let temp = repo.temp.clone();
+            let host = Host {
+                receipts: true,
+                ..two_member_host(
+                    &repo,
+                    move |seat| match case {
+                        "invalid-claim" => settle_attempt_in_unit(
+                            &temp,
+                            seat,
+                            &temp.join("runtime-invalid-claim"),
+                            &temp.join("locks-invalid-claim"),
+                            Some(json!({ "status": "no-such-status", "summary": "x" })),
+                            None,
+                        ),
+                        "invalid-claim-and-exit" => {
+                            let mut result =
+                                started_without_report(seat, "provider", "nonzero-process-exit");
+                            result["classification"]["confidence"] = json!({ "level": "failed", "basis": ["invalid-agent-result-claim"] });
+                            result
+                        }
+                        _ => exited_after_refresh(seat, "failed", true),
+                    },
+                    |_| passed(&[]),
+                )
+            };
+            let result = run_unit(&host.options(reading_unit()), &host).unwrap();
+            assert_eq!(result["outcome"], "pass", "{case}: {result:#}");
+            let record = record_of(&repo, &result);
+            let attempts = &record["bindings"]["producer/1"];
+            assert_eq!(
+                attempts[0]["endedWithoutReport"], true,
+                "{case}: {attempts:#}"
+            );
+            assert_eq!(
+                attempts[0].get("failureCause"),
+                None,
+                "{case}: {attempts:#}"
+            );
+            assert_eq!(attempts[1]["binding"]["executor"], "member-two", "{case}");
+        }
+    }
+
+    #[test]
+    fn a_refresh_that_did_not_fail_for_the_launched_login_leaves_a_non_zero_exit_where_it_is() {
+        for (status, launched) in [("failed", false), ("skipped", true)] {
+            let repo = Repo::new();
+            let host = Host {
+                receipts: true,
+                ..two_member_host(
+                    &repo,
+                    move |seat| exited_after_refresh(seat, status, launched),
+                    move |_| panic!("{status}/{launched}: the seat must not walk"),
+                )
+            };
+            let result = run_unit(&host.options(reading_unit()), &host).unwrap();
+            assert_ne!(result["outcome"], "pass", "{result:#}");
+            assert_eq!(host.dispatched.lock().unwrap().len(), 1);
+        }
+    }
+
+    // The walk's next binding is rebuilt from the attempts on resume, so the refresh cause must replay from disk.
+    #[test]
+    fn a_resume_after_a_lost_login_refresh_reaches_the_same_next_member() {
+        let repo = Repo::new();
+        let died = std::sync::atomic::AtomicBool::new(false);
+        let host = Host {
+            receipts: true,
+            ..two_member_host(
+                &repo,
+                |seat| exited_after_refresh(seat, "failed", true),
+                move |_| {
+                    if !died.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                        panic!("the controller dies here");
+                    }
+                    passed(&[])
+                },
+            )
+        };
+        let mut options = host.options(reading_unit());
+        let first =
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_unit(&options, &host)));
+        assert!(first.is_err(), "{first:?}");
+        let id = fs::read_dir(repo.main.join(".fgos/assignments"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|name| {
+                repo.main
+                    .join(".fgos/assignments")
+                    .join(name)
+                    .join("unit.json")
+                    .exists()
+            })
+            .unwrap();
+        options["resumeUnitRunId"] = json!(id);
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+        let attempts = record_of(&repo, &resumed)["bindings"]["producer/1"].clone();
+        assert_eq!(attempts.as_array().unwrap().len(), 2, "{attempts:#}");
+        assert_eq!(attempts[1]["binding"]["executor"], "member-two");
+    }
+
     #[test]
     fn a_started_seat_that_timed_out_after_writing_is_not_followed_by_another_member() {
         let repo = Repo::new();

@@ -1,0 +1,1 @@
+- Fixed: saving the backlog no longer fails when a row still waiting on this machine was already archived by another machine.

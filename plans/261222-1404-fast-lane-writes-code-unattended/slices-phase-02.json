@@ -1,0 +1,28 @@
+{
+  "request": "Phase 2 of plans/261222-1404-fast-lane-writes-code-unattended (umbrella row p-7qit2fi37z): acceptance criteria 4 and 5 of plan.md.",
+  "slices": [
+    {
+      "id": "propose-any-crate",
+      "objective": "Phase 2 of plans/261222-1404-fast-lane-writes-code-unattended, acceptance criteria 4 and 5 of plan.md. Steps 1 to 7 of the phase file, failing tests first. Measure the propose call of step 6 and give the number in your summary; the lead opens any row. Write only the listed files. Do not land.",
+      "writes": [
+        "packages/workflow/rust/src/propose/validate.rs",
+        "packages/workflow/rust/src/propose/mod.rs",
+        "packages/workflow/rust/tests/propose.rs",
+        "packages/workflow/contracts/propose/propose.v1.json",
+        "packages/run-supervisor/rust/src/head_request.rs",
+        "packages/run-supervisor/rust/tests/head_request.rs",
+        "apps/fgos/tests/workflow_verbs.rs",
+        "core/skills/fgos-cook/references/propose.md",
+        ".agents/skills/fgos-cook/references/propose.md",
+        "plugins/fgOS/skills/fgos-cook/references/propose.md",
+        "docs/platform/workflow/spec.md",
+        "changelog.d/261222-1405-propose-answers-for-any-crate.md"
+      ],
+      "verify": "cargo test -p fgos-workflow propose && cargo test -p fgos-run-supervisor head_request && cargo test -p fgos --test all workflow_verbs::propose",
+      "inputs": [
+        "plans/261222-1404-fast-lane-writes-code-unattended/plan.md",
+        "plans/261222-1404-fast-lane-writes-code-unattended/phase-02-propose-answers-for-any-crate.md"
+      ]
+    }
+  ]
+}

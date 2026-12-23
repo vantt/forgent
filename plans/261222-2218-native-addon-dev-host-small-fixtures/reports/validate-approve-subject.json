@@ -1,0 +1,11 @@
+{
+ "kind": "plan",
+ "ref": "work:p-fqka5xu435#validateApprove",
+ "facts": {
+  "writes": [
+   "test/distribution/native-addon.test.mjs",
+   "test/rust-host/dev-host.test.mjs",
+   "plans/261222-2218-native-addon-dev-host-small-fixtures/**"
+  ]
+ }
+}

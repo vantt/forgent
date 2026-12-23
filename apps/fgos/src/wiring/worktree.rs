@@ -275,11 +275,15 @@ fn refusal_of(error: Error) -> CategorisedRefusal {
             let refusal = CategorisedRefusal::unexpected(error.message);
             let code = super::supervision::worktree_removal_refusal_code(&refusal);
             if code != "unexpected" && refusal.message == code {
-                // A failure that names a checkout path came after Git made it (provisioning): it is left in place.
+                // A failure that names a checkout path came after Git made it (registration or provisioning): it
+                // is left in place. One that ran out of time without naming a path proves nothing either way.
                 CategorisedRefusal::unexpected(match left {
                     Some(path) => format!(
-                        "{code}: the checkout {} was created and left in place, but provisioning it failed",
+                        "{code}: the checkout {} was created and left in place, but setting it up did not finish",
                         path.display()
+                    ),
+                    None if code == "git-timeout" => format!(
+                        "{code}: Git ran out of time, so whether any checkout or branch changed is unproven; run `fgos git status`"
                     ),
                     None => format!(
                         "{code}: the worktree operation was refused; no checkout state changed"
@@ -333,19 +337,40 @@ fn hold_land_slot(main: &Path) -> Result<impl Sized, String> {
         .map_err(|_| "kept: land in progress".to_owned())
 }
 
-fn trim_json(trim: fgos_distribution::targets::Trim) -> Value {
+/// One trim as data. `budget` is the directory's configured budget (before the clamp to the disk size): a size
+/// left above it adds `overBudget` and `budget`, and the size itself where the state does not already carry it.
+fn trim_json(trim: fgos_distribution::targets::Trim, budget: Option<u64>) -> Value {
     use fgos_distribution::targets::Trim;
-    match trim {
-        Trim::WithinBudget { bytes } => json!({"state": "within-budget", "bytes": bytes}),
-        Trim::Unmarked => json!({"state": "kept: no CACHEDIR.TAG"}),
-        Trim::InUse { bytes } => json!({"state": "kept: in-use", "bytes": bytes}),
+    let (mut state, left) = match trim {
+        Trim::WithinBudget { bytes } => (
+            json!({"state": "within-budget", "bytes": bytes}),
+            Some(bytes),
+        ),
+        Trim::Unmarked { bytes } => (json!({"state": "kept: no CACHEDIR.TAG"}), Some(bytes)),
+        Trim::InUse { bytes } => (
+            json!({"state": "kept: in-use", "bytes": bytes}),
+            Some(bytes),
+        ),
         Trim::Trimmed {
             before,
             after,
             removed,
-        } => json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
-        Trim::Failed(error) => json!({"state": format!("failed: {error}")}),
+        } => (
+            json!({"state": "trimmed", "before": before, "after": after, "removed": removed}),
+            Some(after),
+        ),
+        Trim::Failed(error) => (json!({"state": format!("failed: {error}")}), None),
+    };
+    if let (Some(left), Some(budget)) = (left, budget) {
+        if left > budget {
+            state["overBudget"] = json!(true);
+            state["budget"] = json!(budget);
+            if state.get("after").is_none() {
+                state["bytes"] = json!(left);
+            }
+        }
     }
+    state
 }
 
 /// Trims every kept cargo target (land, release-check, seat and each head's own) to its effective budget through the targets
@@ -412,7 +437,7 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     );
     let mut states = vec![Value::Null; dirs.len()];
     for (i, trim) in present.into_iter().zip(trims) {
-        states[i] = trim_json(trim);
+        states[i] = trim_json(trim, configured[i]);
     }
     let mut states = states.into_iter();
     let mut result = states.next().unwrap_or(Value::Null);
@@ -785,7 +810,22 @@ mod tests {
         });
         assert_eq!(
             refusal.message,
-            "git-timeout: the checkout /w/probe was created and left in place, but provisioning it failed"
+            "git-timeout: the checkout /w/probe was created and left in place, but setting it up did not finish"
+        );
+    }
+
+    // A create that ran out of time after `git worktree add` can carry no path when the registration could not be
+    // read; the case above only covers a named path, and no other test reads the message of an unnamed timeout.
+    #[test]
+    fn a_timeout_that_names_no_checkout_says_the_state_is_unproven_and_never_unchanged() {
+        let refusal = refusal_of(git_refusal("git-timeout"));
+        assert_eq!(
+            refusal.message,
+            "git-timeout: Git ran out of time, so whether any checkout or branch changed is unproven; run `fgos git status`"
+        );
+        assert_eq!(
+            super::super::supervision::worktree_removal_refusal_code(&refusal),
+            "git-timeout"
         );
     }
 

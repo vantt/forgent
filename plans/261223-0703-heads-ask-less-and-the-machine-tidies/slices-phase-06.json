@@ -1,0 +1,22 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 6.",
+  "slices": [
+    {
+      "id": "skills-say-the-machine-cleans-up",
+      "objective": "Phase 6: follow phase-06-skills-say-the-machine-does-it.md steps 1 to 6. Acceptance criterion 5 of plan.md. Edit sources only, never the rendered copies. Run upstream impact on every symbol before editing it. Do not land.",
+      "writes": [
+        "core/instructions/ready-plan-runs-unattended.md",
+        "core/skills/_shared/owner-communication.md",
+        "core/skills/fgos-lead/SKILL.md",
+        "core/skills/fgos-supervisor/SKILL.md",
+        "core/skills/_shared/catchup-self-recovery.md",
+        "core/skills/_shared/friction-capture.md"
+      ],
+      "verify": "node scripts/run-tests.mjs test/skills/fgos-supervisor-idle-lead.test.mjs test/skills/fgos-mirror.test.mjs",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-06-skills-say-the-machine-does-it.md"
+      ]
+    }
+  ]
+}

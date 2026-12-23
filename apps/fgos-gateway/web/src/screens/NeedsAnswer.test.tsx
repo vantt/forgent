@@ -155,6 +155,24 @@ describe('NeedsAnswer (S04: store questions and gates from /v1/questions)', () =
     expect(screen.getByTestId('recommended-q-abc').textContent).toContain('Recommended: A. B')
   })
 
+  it('names the machine each question and gate was asked on, and nothing when the gateway sends none', async () => {
+    const machine = { machine: 'fg-server2-jdp2bv', machineHandle: 'fg-server2' }
+    stubGateway(undefined, {
+      ...list,
+      questions: [{ ...storeRow, asker: { ...storeRow.asker, ...machine } }],
+      work: { gates: [{ ...list.work.gates[0], ...machine }] },
+    })
+    renderScreen()
+    await waitFor(() => expect(screen.getByTestId('recommended-q-abc').textContent).toContain('asked on: fg-server2'))
+    expect(screen.getByTestId('machine-workflow:r1#s1').textContent).toBe('asked on: fg-server2')
+
+    cleanup()
+    stubGateway()
+    renderScreen()
+    await waitFor(() => expect(screen.getByTestId('row-q-abc')).toBeTruthy())
+    expect(screen.queryByText(/asked on:/)).toBeNull()
+  })
+
   it('expanding a store question shows the five parts and preselects the recommended option', async () => {
     stubGateway()
     renderScreen()

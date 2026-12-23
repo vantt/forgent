@@ -1,0 +1,32 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case carries phase 1.",
+  "slices": [
+    {
+      "id": "reads-run-for-every-head",
+      "objective": "Phase 1: follow phase-01-reads-run-for-every-head.md steps 1 to 7. Acceptance criteria 1 and 2 of plan.md. In head_request.rs change only tests that used a read as their example of an asked verb. Run upstream impact on every symbol before editing it. Do not land.",
+      "writes": [
+        "packages/host-runtime/contracts/command-manifest.json",
+        "test/cli/fgos-manifest.test.mjs",
+        "packages/session-host/contracts/head-permissions.v1.json",
+        "packages/session-host/rust/src/permissions.rs",
+        "packages/session-host/rust/src/forwarder.rs",
+        "packages/session-host/rust/tests/permissions.rs",
+        "packages/session-host/rust/tests/permissions_packs.rs",
+        "packages/session-host/rust/tests/forwarder.rs",
+        "packages/run-supervisor/rust/src/head_request.rs",
+        "docs/platform/session-host/spec.md",
+        "packages/run-supervisor/rust/tests/head_request.rs",
+        "domains/coding/pack.yaml",
+        "apps/fgos/src/pack_exec.rs",
+        "packages/host-runtime/contracts/domain-pack.v1.json",
+        "packages/host-runtime/rust/src/packs.rs",
+        "packages/host-runtime/rust/tests/packs.rs"
+      ],
+      "verify": "cargo test -p fgos-session-host && node scripts/run-tests.mjs test/cli/fgos-manifest.test.mjs",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/phase-01-reads-run-for-every-head.md"
+      ]
+    }
+  ]
+}

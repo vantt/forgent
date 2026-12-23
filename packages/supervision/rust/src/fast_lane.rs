@@ -5,7 +5,7 @@
 //! check, claim, lead start) is [`finish`], over the ports of [`PostLand`]. The golden fixture of the text is
 //! `test/scripts/fixtures/fast-lane-plan/`, the same file the plan check proves.
 
-use crate::portfolio::Plan;
+use crate::portfolio::{vocabulary, Plan};
 
 /// The backlog row the fast lane takes, as the work-item door shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,6 +369,8 @@ None.
         why = row.why.trim(),
         done_when = one_line(&row.done_when),
     );
+    let frame = vocabulary().fast_lane_frame;
+    let (dispatches, writing) = (frame.dispatches, frame.mutating_dispatches);
     let phase_md = format!(
         r#"# Phase 1: Execute fast-lane row {id}
 
@@ -386,7 +388,7 @@ None.
 
 1. Read `fgos backlog show {id} --json` and the affected source and test files.
 2. Widen once with `fgos supervisor widen {dir} --phase 1 --path <p>... --criterion 1` to the concrete files needed.
-3. Run one implementation unit in the phase worktree for `{id}`'s Done when.
+3. Write the slice list and propose it (`fgos workflow propose`, Per wave step 2), then open ONE case with `--frame dispatches={dispatches},mutatingDispatches={writing}` plus the proposal's `seatLaunchesPerDispatch` and `rigorFloor`, and run one implementation unit in the phase worktree for `{id}`'s Done when. Admission to the fast lane approved this frame: ask the owner nothing.
 4. Review the branch diff (`git diff origin/main...HEAD`) with a `code-reviewer` subagent; run at most one fix unit if blocking findings appear.
 5. Run the pre-land verification of `domains/coding/AGENTS.md` without its closing gate (do not run `fgos release check --worktree`), then land with `fgos land <branch>`.
 6. Set phase 1 `done` with `fgos backlog set plan:{dir}#phase-1 --status done` and the plan `done` with `fgos backlog set plan:{dir} --status done` (the next checkpoint closes `{id}`).

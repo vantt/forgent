@@ -24,8 +24,9 @@ The footprint cell of row 4 in `plan.md`; nothing else.
 1. Config: add `workerSlots.diskPressureLow` (30) and `workerSlots.diskPressureHigh` (45), both percent, global-only, to
    the standard and the schema. Reword `ceiling` (the start and lowest level, and the worker limit when pressure is not
    measured). Update the config fixtures.
-2. Add `fgos presence measure` beside `heartbeat`, with its manifest and route entries. It takes its job lock and first
-   collects this project's inbox (`machine_capacity.rs`), always. Then, under the machine's `lane-door` lock: stop when
+2. Add `fgos presence measure` beside `heartbeat`, with its manifest and route entries. It takes its job lock, then
+   the machine's `lane-door` lock, and under it: collect this project's inbox (`machine_capacity.rs`), always, because
+   `runs.jsonl` is shared by every project and is rewritten; stop when
    another project's sample is less than 50 s old; write the hardware facts when missing or changed; append a sample
    (pressure, free RAM and disk, seats by kind); compute thresholds with `learn_thresholds` from the machine's standard
    runs; ask `next_level`, where "refused a fresh waiter" means a fresh marker refused *by the level*; write the level.

@@ -1,5 +1,7 @@
 # Phase 1: Execute fast-lane row p-fbk5t3w4it
 
+Closed 2026-12-22 without code of its own: plan 261222-1329-fast-p-szbeke5db4 landed the regenerated census as `f7e5bc8731`, and `node --test test/setup/git-mutation-census.test.mjs` passes on main. No case was opened and no branch was landed, so steps 3 to 5 did not run. Evidence: `reports/lead-261222-1911-census-closing.md`.
+
 ## Inputs
 
 - `plans/261222-1406-fast-p-fbk5t3w4it/plan.md` (Outcome, Acceptance criteria, Non-goals).

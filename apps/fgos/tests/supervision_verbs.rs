@@ -806,6 +806,45 @@ fn a_keeper_run_below_the_disk_floor_trims_an_idle_head_target_over_its_budget()
     );
 }
 
+#[test]
+fn a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_keeper_run_below_the_disk_floor_names_a_release_cache_kept_over_budget_once: running under the fgOS gate");
+        return;
+    }
+    let config = format!(
+        "{WATCHER_CONFIG}cleanup:\n  diskFreeFloorGb: 100000000\n  releaseTargetBudgetGb: 1\n"
+    );
+    let scene = Scene::new("disk-kept", &config);
+    let cache = scene.project().join(".fgos/runtime/release/cargo-target");
+    fs::create_dir_all(cache.join("debug/deps")).unwrap();
+    let big = cache.join("debug/deps/big.bin");
+    // Sparse: over the budget by length, without filling the disk.
+    fs::File::create(&big).unwrap().set_len(2 << 30).unwrap();
+    let _lock = fs::File::create(cache.join("debug/.cargo-lock")).unwrap();
+    let utc_day = || fgos_identity::text::iso_utc_now()[..10].to_owned();
+    let day_before = utc_day();
+    keep(&scene);
+    keep(&scene);
+    // The event is named once per UTC day, so runs that straddle midnight may rightly raise a second one.
+    let most = if utc_day() == day_before { 1 } else { 2 };
+    assert!(big.exists(), "a cache in use is kept whole");
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    let named: Vec<&Value> = queue["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e.to_string().contains("over-budget-kept"))
+        .collect();
+    assert!((1..=most).contains(&named.len()), "{queue}");
+    assert!(
+        named
+            .iter()
+            .all(|e| e.to_string().contains("over-budget-kept-release-")),
+        "{queue}"
+    );
+}
+
 /// A release-check checkout of `id` next to the project, detached at the trunk tip, and the settled `failed`
 /// ticket that names it (no `result.tip`, as a check that never ran leaves it).
 fn settled_check_checkout(scene: &Scene, id: &str) -> PathBuf {
@@ -2287,6 +2326,23 @@ lead: lead:S6A\n\
     git(&project, &["push", "-q", "origin", "main"]);
     let closed = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
     assert_eq!(closed["footprint"], footprint["footprint"], "{closed}");
+
+    // A normal plan answers no frame ceiling; a fast one answers the lane's, under the key the head relay reads.
+    assert!(footprint.get("frameCeiling").is_none(), "{footprint}");
+    fs::write(
+        &plan_path,
+        content.replace("status: running", "status: running\nlane: fast"),
+    )
+    .unwrap();
+    git(&project, &["add", "-f", "."]);
+    git(&project, &["commit", "-q", "-m", "plan fast"]);
+    git(&project, &["push", "-q", "origin", "main"]);
+    let fast = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        fast["frameCeiling"],
+        serde_json::json!({ "dispatches": 12, "mutatingDispatches": 3 }),
+        "{fast}"
+    );
 }
 
 #[test]

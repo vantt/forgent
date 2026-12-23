@@ -4,7 +4,8 @@
 The full detail behind SKILL.md's Gate Step 2. The human gate door
 (`fgos gate`, `docs/platform/human-gate/spec.md`) decides, asks and
 records; no split child is opened without its grant (`fgos gate
-require`). This skill never records an approval itself.
+require`). This skill never records an approval itself. A `lane: fast` plan asks no `validateApprove`:
+its admission to the fast lane approved the frame.
 
 ```bash
 fgos gate check "<item-id>" --gate validateApprove --plan "docs/history/<feature>/plan.md" --children '<the child-spec JSON array from plan.md, or []>' --cost "<REVERSIBLE|EXPENSIVE>" --json

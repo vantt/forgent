@@ -244,6 +244,81 @@ fn the_list_puts_the_needs_you_count_first_then_the_store_rows_then_the_work_sec
 }
 
 #[test]
+fn a_question_keeps_the_machine_it_was_asked_on_and_a_gate_names_the_reading_machine() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_question_keeps_the_machine_it_was_asked_on_and_a_gate_names_the_reading_machine: running under the fgOS gate");
+        return;
+    }
+    // The command rule itself is owned by the crate test; this proves the binary hands it the machine names
+    // Identity knows and that each line takes its machine from the right place.
+    let scene = Scene::new("machine");
+    let machine_id = scene.root.join("state/machine-id");
+    fs::write(&machine_id, "asker-box-aaaaaa\n").unwrap();
+
+    let command = QUESTION.replacen(r#""does":"d""#, r#""does":"run fgos doctor""#, 1);
+    let ask = |input: &str| {
+        scene.run(
+            &["questions", "ask", "--ref", "plan:p", "--input", "-"],
+            input.as_bytes(),
+        )
+    };
+    let refused = ask(&command);
+    assert_eq!(refused.status.code(), Some(4), "ask: {refused:?}");
+    assert!(
+        stderr(&refused).contains("parts.options[0]")
+            && stderr(&refused).contains("asker-box-aaaaaa, asker-box"),
+        "{}",
+        stderr(&refused)
+    );
+    let asked = ask(&command.replace("run fgos doctor", "on asker-box run fgos doctor"));
+    assert!(asked.status.success(), "ask: {asked:?}");
+    let id = text(&asked).trim().to_owned();
+
+    fs::write(&machine_id, "reader-box-bbbbbb\n").unwrap();
+    let listed = text(&scene.run(&["questions"], b""));
+    let line = |start: &str| {
+        listed
+            .lines()
+            .find(|line| line.trim_start().starts_with(start))
+            .unwrap_or_else(|| panic!("{start} in {listed}"))
+    };
+    assert!(line(&id).contains("asked on: asker-box"), "{listed}");
+    assert!(
+        line("workflow:case-1#approve").contains("on reader-box"),
+        "{listed}"
+    );
+    let shown = text(&scene.run(&["questions", "show", &id], b""));
+    assert!(shown.contains(" on asker-box ("), "{shown}");
+
+    let json = scene.run(&["questions", "--json"], b"");
+    let doc: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    let asker = &doc["data"]["questions"][0]["asker"];
+    assert_eq!(asker["machine"], "asker-box-aaaaaa");
+    assert_eq!(asker["machineHandle"], "asker-box");
+    let gate = &doc["data"]["work"]["gates"][0];
+    assert_eq!(gate["machine"], "reader-box-bbbbbb");
+    assert_eq!(gate["machineHandle"], "reader-box");
+
+    // A pinned machine is a known one. Once its pin cannot be read, this machine's own names still count.
+    let state = scene.root.join("state");
+    let pinned = "pinned-box-cccccc";
+    let pin = fgos_identity::Pin::new(pinned, "key", "fingerprint", "2026-01-01T00:00:00Z");
+    fgos_identity::pins::record(&state, &pin).unwrap();
+    let on = |machine: &str| {
+        command.replace("run fgos doctor", &format!("on {machine} run fgos doctor"))
+    };
+    let asked = ask(&on("pinned-box"));
+    assert!(asked.status.success(), "ask: {asked:?}");
+
+    let pin_file = fgos_identity::pins::directory(&state).join(pinned);
+    fs::write(pin_file, "not a pin\n").unwrap();
+    let refused = ask(&on("pinned-box"));
+    assert_eq!(refused.status.code(), Some(4), "ask: {refused:?}");
+    let asked = ask(&on("reader-box"));
+    assert!(asked.status.success(), "ask: {asked:?}");
+}
+
+#[test]
 fn the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refused() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: the_retired_open_flag_is_an_unknown_flag_and_an_unknown_sub_command_is_refused: running under the fgOS gate");

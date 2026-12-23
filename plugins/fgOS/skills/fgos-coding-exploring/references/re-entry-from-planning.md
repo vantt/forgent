@@ -36,4 +36,5 @@ When re-entering this way:
 
 Everything in SKILL.md's Flow and Gate sections applies to a normal
 `exploring`-stage entry — an item that arrived here because discovery
-returned `unclear` — not to this re-entry path.
+returned `unclear` — not to this re-entry path, with one exception: the
+closing value-facts refresh still applies, using the locked answer as evidence.

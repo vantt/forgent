@@ -1,0 +1,31 @@
+{
+  "request": "Deliver phase 2 of the free agent slots plan: pressure and hardware facts, the pure level policy, and the machine capacity files (row p-ylxxt3ehx3).",
+  "slices": [
+    {
+      "id": "pressure-and-level",
+      "objective": "Phase 2 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decisions D1, D2, D6 as amended in plan.md 'Owner amendments'): follow phase-02-pressure-and-level.md steps 1 to 7 and write its tests. No wiring. Run upstream impact on every symbol before editing it. Prove it with the phase file's Verify section.",
+      "writes": [
+        "packages/process/rust/src/facts.rs",
+        "packages/process/rust/src/platform/linux.rs",
+        "packages/component-authority/model/doors/process-facts-proc.yaml",
+        "docs/platform/process/spec.md",
+        "packages/supervision/rust/src/machine_level.rs",
+        "packages/supervision/rust/src/lib.rs",
+        "packages/supervision/rust/tests/machine_level.rs",
+        "packages/supervision/rust/tests/all.rs",
+        "packages/run-supervisor/rust/src/machine_capacity.rs",
+        "packages/run-supervisor/rust/src/lib.rs",
+        "packages/run-supervisor/rust/tests/machine_capacity.rs",
+        "packages/run-supervisor/rust/tests/all.rs",
+        "packages/holder-lock/rust/src/port.rs",
+        "packages/holder-lock/rust/tests/multiprocess.rs"
+      ],
+      "verify": "cargo test -p fgos-process facts && cargo test -p fgos-process linux && cargo test -p fgos-supervision machine_level && cargo test -p fgos-run-supervisor machine_capacity && cargo test -p fgos-holder-lock probe_reads_a_read_only_lock_file && cargo check -p fgos-run-supervisor --no-default-features",
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-02-pressure-and-level.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

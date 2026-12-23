@@ -1,0 +1,25 @@
+{
+  "request": "Deliver phase 2 of the plan 'owner questions name the machine': program-written questions name the machine a command runs on, and the dashboard shows the machine (row p-hecwym7yp7).",
+  "slices": [
+    {
+      "id": "program-questions-and-dashboard",
+      "objective": "Phase 2 of plans/261222-1713-owner-questions-name-the-machine: follow plans/261222-1713-owner-questions-name-the-machine/phase-02-program-questions-and-dashboard.md steps 1 to 6. Acceptance criteria 5 and 6. The JSON shape is fixed in plan.md. Run upstream impact on every symbol before editing it. Never edit packages/git/contracts/mutation-census.v1.json or any event payload contract. Do not land.",
+      "writes": [
+        "packages/run-supervisor/rust/src/head_request.rs",
+        "packages/run-supervisor/rust/tests/head_request.rs",
+        "apps/fgos/src/wiring/backlog_checkpoint.rs",
+        "apps/fgos/tests/backlog_checkpoint.rs",
+        "apps/fgos-gateway/web/src/api/types.ts",
+        "apps/fgos-gateway/web/src/screens/NeedsAnswer.tsx",
+        "apps/fgos-gateway/web/src/screens/NeedsAnswer.test.tsx",
+        "docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml",
+        "docs/platform/ui-spec/architecture/screens/S04-questions-needing-answer.md"
+      ],
+      "verify": "cargo test -p fgos-run-supervisor --test all head_request && cargo test -p fgos --test backlog_checkpoint",
+      "inputs": [
+        "plans/261222-1713-owner-questions-name-the-machine/plan.md",
+        "plans/261222-1713-owner-questions-name-the-machine/phase-02-program-questions-and-dashboard.md"
+      ]
+    }
+  ]
+}

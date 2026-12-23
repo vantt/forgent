@@ -1,0 +1,31 @@
+{
+  "request": "Phase 3 of plans/261222-1404-fast-lane-writes-code-unattended (umbrella row p-7qit2fi37z): acceptance criteria 6 to 8 of plan.md.",
+  "slices": [
+    {
+      "id": "faulty-seat-failover",
+      "objective": "Phase 3 of plans/261222-1404-fast-lane-writes-code-unattended, acceptance criteria 6 to 8 of plan.md. Steps 1 to 7 of the phase file, failing tests first. If the findings case of step 6 is red, stop and report it under needsWrites instead of editing port.rs. Write only the listed files. Do not land.",
+      "writes": [
+        "packages/execution/engine/src/unit_run/run.rs",
+        "packages/execution/engine/src/unit_run/provider_limit.rs",
+        "packages/execution/engine/src/settlement/evidence.rs",
+        "packages/execution/engine/src/settlement/pipeline.rs",
+        "packages/execution/engine/tests/unit_run.rs",
+        "packages/execution/engine/tests/settlement.rs",
+        "packages/execution/rust/src/run_result/writer.rs",
+        "packages/execution/rust/tests/run_result.rs",
+        "packages/execution/contracts/run-result/writer.json",
+        "packages/execution/contracts/settlement/settle.json",
+        "packages/workflow/rust/tests/admission.rs",
+        "docs/platform/runner/spec.md",
+        "changelog.d/261222-1406-faulty-reviewer-seat-fails-over.md",
+        "packages/execution/engine/src/assignment_runner/execute.rs",
+        "packages/execution/engine/tests/assignment_runner.rs"
+      ],
+      "verify": "cargo test -p fgos-execution-engine --test unit_run && cargo test -p fgos-execution-engine --test settlement && cargo test -p fgos-execution run_result && cargo test -p fgos-workflow admission && cargo test -p fgos-execution-engine --test all assignment_runner",
+      "inputs": [
+        "plans/261222-1404-fast-lane-writes-code-unattended/plan.md",
+        "plans/261222-1404-fast-lane-writes-code-unattended/phase-03-faulty-seat-fails-over.md"
+      ]
+    }
+  ]
+}

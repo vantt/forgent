@@ -381,8 +381,8 @@
         {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
-          "acceptedBy": "reviewer and owner"
+          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant, except on a lane: fast plan, whose admission approved the frame",
+          "acceptedBy": "reviewer and owner; the reviewer alone on a lane: fast plan"
         },
         {
           "id": "child-verified",

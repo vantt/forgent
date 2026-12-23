@@ -13,7 +13,13 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
   returned to the caller (in a Workflow case, `fgos workflow answer
   <runId> --step discovery --answer "<verdict>"`). The skill never moves
   the stage.
-- On `clear`: the item's real `verify` command, written in the artifact.
+- On `clear`: the item's real `verify` command, written in the artifact, and
+  the value facts effort and risk: the `value-facts:` line of
+  `core/skills/_shared/value-facts.md`, or the write itself when the session
+  can write. An `unclear` verdict has neither.
+- **Dispatcher's duty:** check the line and write it to the row before doing
+  anything else with the verdict. When the subject is a plan and not a row,
+  nothing is written.
 - On `unclear`: the specific question that made it unclear, with its
   evidence, so `exploring` starts from it.
 
@@ -31,6 +37,8 @@ domain: coding | stage: discovery | role: implementer | requires-skill: fgos-cod
 | Trigger | Call | To | Reason | Bóng về mang |
 |---|---|---|---|---|
 | A named library/API/concept surfaces that cannot be resolved from context already in hand — call as many times as there are independent ambiguous points | consult (sync) | researcher | consult | finding, folded into the `clear`/`unclear` verdict |
+| Always, even when nothing is ambiguous: which files and components does this change touch, with file and line anchors | consult (sync) | researcher | consult | footprint, the evidence for the judgment |
+| A `clear` verdict with a `value-facts:` line comes back | write (sync), before anything else with the verdict | dispatching session | record | effort and risk on the row (a plan subject: nothing) |
 | No trigger matches | — self-judge and apply the verdict — | | | |
 
 **No `advise` at this stage, by the skill's own hard rule.** Discovery is

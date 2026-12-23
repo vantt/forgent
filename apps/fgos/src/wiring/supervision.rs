@@ -2689,7 +2689,7 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise) {
         }),
     ));
     if below_disk_floor(&main) {
-        steps.push(("targets", Box::new(|| sweep_targets(&main))));
+        steps.push(("targets", Box::new(|| sweep_targets(&main, raise))));
     }
     run_sweep_steps(raise, steps);
 }
@@ -3002,9 +3002,85 @@ fn reap_failure(errors: &[String]) -> Result<(), String> {
     }
 }
 
-/// Trims every kept build target through the shared trim door.
-fn sweep_targets(main: &Path) -> Result<(), String> {
+/// A kept cache the trim left over its configured budget.
+struct OverBudgetCache {
+    /// `land`, `release`, `seat`, or the head directory's name.
+    name: String,
+    path: PathBuf,
+    left: u64,
+    budget: u64,
+    state: String,
+}
+
+/// The caches the trim's answer marks `overBudget`. A failed trim carries no size, so it is never listed here.
+fn over_budget_caches(main: &Path, trimmed: &Value) -> Vec<OverBudgetCache> {
+    let listed = |name: String, path: PathBuf, cache: &Value| {
+        if cache["overBudget"] != true {
+            return None;
+        }
+        Some(OverBudgetCache {
+            name,
+            path,
+            left: cache["after"]
+                .as_u64()
+                .or_else(|| cache["bytes"].as_u64())?,
+            budget: cache["budget"].as_u64()?,
+            state: cache["state"].as_str()?.to_owned(),
+        })
+    };
+    let shared = [
+        ("land", fgos_git::LAND_CARGO_TARGET, trimmed),
+        (
+            "release",
+            fgos_run_supervisor::head_request::RELEASE_CARGO_TARGET,
+            &trimmed["releaseTarget"],
+        ),
+        ("seat", fgos_git::SEAT_CARGO_TARGET, &trimmed["seatTarget"]),
+    ]
+    .into_iter()
+    .filter_map(|(name, dir, cache)| listed(name.to_owned(), main.join(dir), cache));
+    let heads = trimmed["headTargets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|cache| {
+            let dir = PathBuf::from(cache["dir"].as_str()?);
+            let name = dir.file_name()?.to_string_lossy().into_owned();
+            listed(name, dir, cache)
+        });
+    shared.chain(heads).collect()
+}
+
+/// One `disk-sweep` event per cache left over its budget. The code carries the machine and the UTC day, so a cache
+/// that stays over budget is named once a day on each machine, not once for ever.
+fn raise_over_budget_caches(
+    raise: &dyn keeper::Raise,
+    main: &Path,
+    trimmed: &Value,
+    machine: &str,
+    now: i64,
+) {
+    const GIB: f64 = (1u64 << 30) as f64;
+    let day: String = iso_of(now).chars().take(10).collect();
+    for cache in over_budget_caches(main, trimmed) {
+        let code = format!("over-budget-kept-{}-{machine}-{day}", cache.name);
+        let detail = format!(
+            "{} holds {:.1} GiB, budget {:.1} GiB, {}",
+            cache.path.display(),
+            cache.left as f64 / GIB,
+            cache.budget as f64 / GIB,
+            cache.state
+        );
+        raise_tending_failure_with_detail(raise, "disk-sweep", &cache.name, &code, Some(&detail));
+    }
+}
+
+/// Trims every kept build target through the shared trim door and names each one that stays over its budget. Only the
+/// below-floor sweep runs this.
+fn sweep_targets(main: &Path, raise: &dyn keeper::Raise) -> Result<(), String> {
     let trimmed = super::worktree::trim_land_target(main);
+    let machine = machine_id().unwrap_or_else(|_| "unknown-machine".to_owned());
+    raise_over_budget_caches(raise, main, &trimmed, &machine, now_secs());
     let failed = |state: &Value| {
         state["state"]
             .as_str()
@@ -6326,14 +6402,23 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
     let (pending, warnings) = pending_store(root)
         .read_with_warnings(dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
-    Ok(json!({
+    let mut answer = json!({
         "plan": dir,
         "footprint": plan.footprint,
         "warnings": warnings,
         "pending": pending.iter().map(|w| json!({
             "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
         })).collect::<Vec<_>>(),
-    }))
+    });
+    // The frame the plan's admission approved, which the head relay holds its lead's `workflow start` to.
+    if plan.is_fast() {
+        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
+        answer["frameCeiling"] = json!({
+            "dispatches": frame.dispatches,
+            "mutatingDispatches": frame.mutating_dispatches,
+        });
+    }
+    Ok(answer)
 }
 
 /// The pending-widen store of the project this root belongs to: the main checkout's, shared by every worktree.
@@ -7775,6 +7860,77 @@ mod tests {
                 self.1.borrow_mut().push(id.clone());
             }
             Ok(())
+        }
+    }
+
+    /// What `raise_over_budget_caches` raises for one trim answer: `(reasons, ids)`.
+    fn over_budget_raised(trimmed: &Value, machine: &str, now: i64) -> (Vec<String>, Vec<String>) {
+        let raised = Raised(RefCell::new(Vec::new()), RefCell::new(Vec::new()));
+        raise_over_budget_caches(&raised, Path::new("/repo"), trimmed, machine, now);
+        (raised.0.into_inner(), raised.1.into_inner())
+    }
+
+    fn two_over_budget() -> Value {
+        json!({
+            "state": "absent",
+            "releaseTarget": {"state": "kept: no CACHEDIR.TAG", "bytes": 3u64 << 30,
+                "overBudget": true, "budget": 1u64 << 30},
+            "seatTarget": {"state": "kept: in-use", "bytes": 22u64 << 30,
+                "overBudget": true, "budget": 20u64 << 30},
+            "headTargets": [],
+        })
+    }
+
+    #[test]
+    fn each_cache_kept_over_budget_raises_one_event_that_names_it() {
+        let (reasons, ids) = over_budget_raised(&two_over_budget(), "m-1", 0);
+        assert_eq!(ids.len(), 2, "{ids:?}");
+        assert_eq!(
+            reasons[0],
+            "disk-sweep failed: over-budget-kept-release-m-1-1970-01-01: \
+             /repo/.fgos/runtime/release/cargo-target holds 3.0 GiB, budget 1.0 GiB, kept: no CACHEDIR.TAG"
+        );
+        assert!(
+            reasons[1].contains("over-budget-kept-seat-")
+                && reasons[1]
+                    .contains("seat/cargo-target holds 22.0 GiB, budget 20.0 GiB, kept: in-use"),
+            "{reasons:?}"
+        );
+        let land_and_head = json!({
+            "state": "trimmed", "after": 2u64 << 30, "overBudget": true, "budget": 1u64 << 30,
+            "headTargets": [{"dir": "/wt/targets/head-lead-x", "state": "kept: in-use",
+                "bytes": 2u64 << 30, "overBudget": true, "budget": 1u64 << 30}],
+        });
+        let (reasons, _) = over_budget_raised(&land_and_head, "m-1", 0);
+        assert!(
+            reasons[0].contains("over-budget-kept-land-")
+                && reasons[1].contains("over-budget-kept-head-lead-x-")
+                && reasons[1].contains("/wt/targets/head-lead-x holds 2.0 GiB"),
+            "{reasons:?}"
+        );
+    }
+
+    #[test]
+    fn an_over_budget_event_id_repeats_within_a_day_and_changes_with_the_day_or_the_machine() {
+        let ids = |machine, now| over_budget_raised(&two_over_budget(), machine, now).1;
+        assert_eq!(ids("m-1", 0), ids("m-1", 86_399));
+        for other in [ids("m-1", 86_400), ids("m-2", 0)] {
+            assert!(ids("m-1", 0).iter().all(|id| !other.contains(id)));
+        }
+    }
+
+    #[test]
+    fn no_over_budget_event_without_a_cache_marked_over_budget() {
+        for trimmed in [
+            json!({"state": "within-budget", "bytes": 1, "headTargets": []}),
+            json!({"state": "kept: in-use", "bytes": 9u64 << 30}),
+            json!({"state": "kept: land in progress"}),
+            Value::Null,
+        ] {
+            assert!(
+                over_budget_raised(&trimmed, "m-1", 0).1.is_empty(),
+                "{trimmed}"
+            );
         }
     }
 

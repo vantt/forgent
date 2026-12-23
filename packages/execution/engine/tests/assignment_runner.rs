@@ -824,6 +824,45 @@ fn a_renewal_that_fails_never_blocks_the_dispatch() {
     );
 }
 
+// The unit run reads this file to tell a lost login refresh from a seat that failed on its own.
+#[test]
+fn the_refresh_outcomes_are_persisted_with_the_launched_store_marked() {
+    let run_dir = scratch("refresh-record");
+    let broken = Renewals(RefCell::new(Vec::new()), true);
+    let renewed = renew_leased_login(
+        &selected(),
+        Some(&broken),
+        &lease_cfg(),
+        "multi",
+        None,
+        Some("confined"),
+        Some(Path::new("/rt")),
+        None,
+    );
+    let leased = json!({ "accountId": "a1", "credentialProvisioned": false });
+    let handed = record_refresh_ahead(&run_dir, Some(&leased), Some(&renewed), Some("codex"));
+    let stored: Value = serde_json::from_str(
+        &std::fs::read_to_string(run_dir.join("provider-capacity-selection.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(handed, Some(stored.clone()));
+    assert_eq!(stored["accountId"], "a1");
+    assert_eq!(
+        stored["refreshAhead"],
+        json!([
+            { "cli": "codex", "status": "failed", "reason": "unexpected-error", "launched": true },
+            { "cli": "claude", "status": "failed", "reason": "unexpected-error", "launched": false },
+        ])
+    );
+    // No renewal, so the evidence is what the lease recorded and nothing is written.
+    let untouched = scratch("refresh-record-none");
+    assert_eq!(
+        record_refresh_ahead(&untouched, Some(&leased), Some(&selected()), Some("codex")),
+        Some(leased.clone())
+    );
+    assert!(!untouched.join("provider-capacity-selection.json").exists());
+}
+
 // ---- resumed run -------------------------------------------------------------------------------------------
 
 struct FakeAdopt(&'static str, Option<&'static str>);

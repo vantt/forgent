@@ -1,0 +1,36 @@
+{
+ "kind": "plan",
+ "ref": "work:p-hecwym7yp7#validateApprove",
+ "facts": {
+  "writes": [
+   "plans/261222-1713-owner-questions-name-the-machine/**",
+   "packages/questions/contracts/questions-input.v1.json",
+   "packages/questions/contracts/refusals.v1.json",
+   "packages/questions/rust/src/facts.rs",
+   "packages/questions/rust/src/shape.rs",
+   "packages/questions/rust/tests/store_support.rs",
+   "packages/questions/rust/tests/store_usecases.rs",
+   "packages/human-gate/rust/tests/cross_store.rs",
+   "apps/fgos/src/wiring/questions.rs",
+   "apps/fgos/tests/questions_verb.rs",
+   "docs/platform/questions/spec.md",
+   "core/skills/_shared/owner-communication.md",
+   "core/skills/fgos-secretary/SKILL.md",
+   ".agents/skills/_shared/owner-communication.md",
+   ".agents/skills/fgos-secretary/SKILL.md",
+   "plugins/fgOS/skills/_shared/owner-communication.md",
+   "plugins/fgOS/skills/fgos-secretary/SKILL.md",
+   "packages/git/contracts/mutation-census.v1.json",
+   "changelog.d/261222-1713-owner-questions-name-the-machine.md",
+   "packages/run-supervisor/rust/src/head_request.rs",
+   "packages/run-supervisor/rust/tests/head_request.rs",
+   "apps/fgos/src/wiring/backlog_checkpoint.rs",
+   "apps/fgos/tests/backlog_checkpoint.rs",
+   "apps/fgos-gateway/web/src/api/types.ts",
+   "apps/fgos-gateway/web/src/screens/NeedsAnswer.tsx",
+   "apps/fgos-gateway/web/src/screens/NeedsAnswer.test.tsx",
+   "docs/platform/herdr-web-dashboard/contracts/fgos-gateway-api-v1.yaml",
+   "docs/platform/ui-spec/architecture/screens/S04-questions-needing-answer.md"
+  ]
+ }
+}

@@ -2,7 +2,8 @@
 
 Capability: code:implement
 
-Starts only after the owner question listed in `plan.md` is answered with option A. Another answer changes this phase.
+Approved by the owner on 2026-12-22 (q-wwwuhluzns, option A): for `lane: fast` plans only, inside 12 dispatches and 3
+writing. It does not cover normal plans, the 6-file limit, the guarded paths, the review or merge consent.
 
 ## Inputs
 
@@ -28,7 +29,17 @@ The phase 1 row of the phase table in `plan.md`.
    behaves as today. Add the vectors: over, absent, equal, and a normal plan.
 4. `deliver.yaml`, milestone `plan-validated`: the evidence is the validate-plan verdict, plus the `validateApprove` grant
    except on a `lane: fast` plan, whose admission approved the frame. Say the same in the Gates section of
-   `validate-plan.md`. Rebuild `domains/coding/compiled.json` with `node scripts/build-domain-registry.mjs`.
+   `validate-plan.md`, and in one sentence of the `gate-auto-approve-mechanics.md` reference of `fgos-coding-validating`
+   (added to the footprint by a widen; its renders come from step 5). The `acceptedBy` of the milestone states the same
+   exception. `workflows/plan.yaml` stays: the fast lane renders its plan and never runs that guide. Rebuild `domains/coding/compiled.json` with `node scripts/build-domain-registry.mjs`.
+   The ceiling holds per `workflow start` and covers the two counts only; "never a second case" is text.
+   The relay reads `--frame` strictly for a fast plan: each of the two counts exactly once and a plain integer; a
+   repeated key, or a form it cannot read, is refused `frame-over-fast-lane` too, because the workflow parser lets the
+   last duplicate win. Add a duplicate-key vector.
+   A lead must not lift its own ceiling: the plan-file guard (`packages/supervision/rust/src/plan_guard.rs`, added by a
+   widen with its test) refuses a head land that adds, drops or changes `lane`, the way it guards `host`.
+   Add one wiring test in `apps/fgos/tests/supervision_verbs.rs`: `supervisor footprint` prints `frameCeiling` for a
+   fast plan and the caller's reader takes that key; a normal plan prints none.
 5. `fgos-lead` SKILL, Fast lane: the frame is approved at admission; open one case; never ask for the frame or
    `validateApprove`. A spent frame is `fast-lane-escalated`, never a second case. Per wave step 2 points there for a
    fast plan. Run `npm run build:skills`.
@@ -37,7 +48,8 @@ The phase 1 row of the phase table in `plan.md`.
 
 ## Verify
 
-`cargo test -p fgos-supervision --test all fast_lane`, `cargo test -p fgos-run-supervisor head_relay`, then
+`cargo test -p fgos-supervision --test all fast_lane`, `cargo test -p fgos-supervision --test all plan_guard`, `cargo test -p fgos-run-supervisor head_relay`,
+`cargo test -p fgos --test supervision_verbs`, then
 `fgos coding test run --base fast-lane-writes-code-unattended/plan` and `fgos coding authority check --diff <base>`. Pass:
 all green, and the check of criterion 3 shows the exception.
 

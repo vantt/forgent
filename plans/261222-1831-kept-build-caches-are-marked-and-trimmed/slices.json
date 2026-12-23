@@ -1,0 +1,37 @@
+{
+  "request": "Deliver plans/261222-1831-kept-build-caches-are-marked-and-trimmed: every kept build cache is marked, trimmed to its budget when idle, and named by one event when it stays over budget below the disk floor (row p-orrtgr5733).",
+  "slices": [
+    {
+      "id": "mark-judge-and-trim",
+      "objective": "Phase 1: follow plans/261222-1831-kept-build-caches-are-marked-and-trimmed/phase-01-mark-judge-and-trim.md steps 1 to 7. Acceptance criteria 1 and 2 of plan.md, and the packaging-distribution half of criterion 4. Run upstream impact on every symbol before editing it. Never edit packages/git/contracts/mutation-census.v1.json by hand; phase 2 regenerates it. Do not land.",
+      "writes": [
+        "packages/distribution/rust/src/targets.rs",
+        "packages/distribution/rust/tests/targets.rs",
+        "apps/fgos/src/wiring/worktree.rs",
+        "docs/platform/packaging-distribution/spec.md"
+      ],
+      "verify": "cargo test -p fgos-distribution targets:: && cargo check -p fgos --all-targets",
+      "inputs": [
+        "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/plan.md",
+        "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/phase-01-mark-judge-and-trim.md"
+      ]
+    },
+    {
+      "id": "name-the-kept-cache",
+      "dependsOn": ["mark-judge-and-trim"],
+      "objective": "Phase 2: follow plans/261222-1831-kept-build-caches-are-marked-and-trimmed/phase-02-name-the-kept-cache.md steps 1 to 8. Acceptance criterion 3 of plan.md, and the supervision and changelog half of criterion 4. Run upstream impact on every symbol before editing it. The mutation census changes only through verify.regenerate.run. Do not land.",
+      "writes": [
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "docs/platform/supervision/spec.md",
+        "packages/git/contracts/mutation-census.v1.json",
+        "changelog.d/261222-1831-kept-build-caches-are-marked-and-trimmed.md"
+      ],
+      "verify": "cargo test -p fgos over_budget && cargo test -p fgos --test supervision_verbs disk_floor",
+      "inputs": [
+        "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/plan.md",
+        "plans/261222-1831-kept-build-caches-are-marked-and-trimmed/phase-02-name-the-kept-cache.md"
+      ]
+    }
+  ]
+}

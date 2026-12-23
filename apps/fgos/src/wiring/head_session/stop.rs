@@ -54,6 +54,9 @@ pub trait StopPorts {
     fn close_wait(&self) -> (Duration, Duration);
     /// Closes the head's pane.
     fn retire(&self, key: &str, run_dir: Option<&Path>) -> Result<(), String>;
+    /// Ends the agent process Identity recorded for the stopped holder, when it is still that exact process: a run
+    /// that closed can leave its agent alive and holding the role, so a wake would only front it.
+    fn end_cli(&self, holder: &Value);
 }
 
 /// The machine's own ports.
@@ -109,6 +112,22 @@ impl StopPorts for HostStop<'_> {
             fgos_session_host::RetireAnswer::Retired => Ok(()),
             fgos_session_host::RetireAnswer::Refused(r) => Err(super::host_refusal(&r)),
         }
+    }
+    fn end_cli(&self, holder: &Value) {
+        let cli = &holder["ids"]["cliSession"];
+        let record = fgos_process::facts::Record {
+            pid: cli["pid"]
+                .as_u64()
+                .and_then(|p| u32::try_from(p).ok())
+                .map(fgos_process::ProcId),
+            start_time: cli["startTime"].as_str().map(str::to_owned),
+            ..Default::default()
+        };
+        // Identity-checked: a reused pid or an already gone process is left alone.
+        let _ = fgos_process::control::signal_record_group(
+            &record,
+            fgos_process::control::Signal::Term,
+        );
     }
 }
 
@@ -362,7 +381,12 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
                 "retire-refused",
                 format!("{role} could not be closed: {why}"),
             )
-        })
+        })?;
+        // Last, because a head stopping its own role ends here.
+        if run_dir.is_some() {
+            ports.end_cli(&holder);
+        }
+        Ok(())
     })();
     if let Err(refusal) = outcome {
         if !requested {
@@ -538,6 +562,7 @@ mod tests {
         closed: RefCell<bool>,
         asked: RefCell<bool>,
         retired: RefCell<Vec<String>>,
+        cli_ended: RefCell<u32>,
         retire_fails: bool,
     }
 
@@ -551,6 +576,7 @@ mod tests {
                 closed: RefCell::new(false),
                 asked: RefCell::new(false),
                 retired: RefCell::new(vec![]),
+                cli_ended: RefCell::new(0),
                 retire_fails: false,
             }
         }
@@ -594,6 +620,9 @@ mod tests {
             }
             self.retired.borrow_mut().push(key.to_owned());
             Ok(())
+        }
+        fn end_cli(&self, _: &Value) {
+            *self.cli_ended.borrow_mut() += 1;
         }
     }
 
@@ -659,6 +688,11 @@ mod tests {
             .unwrap();
         assert_eq!(record["retiredAt"], json!("2026-12-15T01:02:03.004Z"));
         assert_eq!(record["retiredReason"], json!("done"));
+        assert_eq!(
+            *fake.cli_ended.borrow(),
+            1,
+            "a stopped head's agent process must not outlive its run and keep the role"
+        );
     }
 
     #[test]
