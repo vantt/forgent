@@ -1,0 +1,17 @@
+{
+  "request": "Settle the facts phase 1 of the value-facts plan names and measure the footprint question on five rows (row p-zsfhrpi7y4).",
+  "slices": [
+    {
+      "id": "facts-and-measure",
+      "objective": "Phase 1 of plans/261222-1138-value-facts-intake-discover/plan.md (decisions D2, D4, D5): follow phase-01-facts-and-measure.md steps 1 to 6 and write the one report. Change no other file. A command the sandbox refuses is recorded with its refusal text, never guessed.",
+      "writes": [
+        "plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md"
+      ],
+      "verify": "test -s plans/261222-1138-value-facts-intake-discover/reports/phase-01-facts.md",
+      "inputs": [
+        "plans/261222-1138-value-facts-intake-discover/plan.md",
+        "plans/261222-1138-value-facts-intake-discover/phase-01-facts-and-measure.md"
+      ]
+    }
+  ]
+}
