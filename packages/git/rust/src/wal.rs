@@ -2517,6 +2517,7 @@ impl<F: FileSystem> Wal<F> {
                 name: chain.intent().repo_identity.clone(),
                 unfinished: chain.outcome().is_none(),
                 changed: self.last_change(&id),
+                id,
             });
         }
         Ok(chains)
@@ -2784,6 +2785,7 @@ pub(crate) fn windows_identity(file: &File) -> io::Result<String> {
 }
 /// What one chain on disk says about the name of its journal.
 pub(crate) struct ChainName {
+    pub(crate) id: String,
     pub(crate) name: String,
     pub(crate) unfinished: bool,
     pub(crate) changed: Option<std::time::SystemTime>,

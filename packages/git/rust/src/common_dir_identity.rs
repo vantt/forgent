@@ -364,6 +364,30 @@ pub fn journal_names(common: &Path) -> Result<Vec<String>, IdentityError> {
     Ok(unique.into_iter().collect())
 }
 
+/// Why `repair` refuses this journal although every name may have the directory's inode: unfinished operations
+/// carry two names. The answer lists the operations under each name.
+pub fn unfinished_name_conflict(common: &Path) -> Result<Option<String>, IdentityError> {
+    let names =
+        crate::wal::journal_names(common).map_err(|e| IdentityError::Malformed(e.to_string()))?;
+    Ok(two_unfinished_names(&names.chains))
+}
+
+fn two_unfinished_names(chains: &[crate::wal::ChainName]) -> Option<String> {
+    let mut by_name = std::collections::BTreeMap::<&str, Vec<&str>>::new();
+    for chain in chains.iter().filter(|chain| chain.unfinished) {
+        by_name.entry(&chain.name).or_default().push(&chain.id);
+    }
+    by_name.values_mut().for_each(|ids| ids.sort_unstable());
+    (by_name.len() > 1).then(|| format!("unfinished operations carry two names: {by_name:?}"))
+}
+
+/// Whether `recorded` names the directory with no record to help: its present identity or `<device>:<inode>`.
+pub fn accepts_without_record(common: &Path, recorded: &str) -> io::Result<bool> {
+    Ok(accepted_names(common, None)?
+        .iter()
+        .any(|name| name == recorded))
+}
+
 /// Writes the record with `recorded_names`, and the names the chains carry, as aliases, when each of them has
 /// the inode of the common directory; otherwise refuses and names the value that does not. The caller has
 /// established that the machine is the same. Runs under the `repo-config` lock of `fgos_dir`. Linux only.
@@ -409,15 +433,8 @@ pub fn repair(
             common.display()
         )));
     }
-    let unfinished: std::collections::BTreeSet<&String> = chains
-        .iter()
-        .filter(|chain| chain.unfinished)
-        .map(|chain| &chain.name)
-        .collect();
-    if unfinished.len() > 1 {
-        return Err(IdentityError::Refused(format!(
-            "unfinished operations carry two names: {unfinished:?}"
-        )));
+    if let Some(why) = two_unfinished_names(&chains) {
+        return Err(IdentityError::Refused(why));
     }
     // A malformed record does not count and is replaced; an unsafe one stays an error.
     let found = match read_record(common) {
@@ -425,12 +442,11 @@ pub fn repair(
         other => other?,
     };
     let counted = found.as_ref().filter(|record| record.identity == present);
-    let chain_name = unfinished.first().copied().or_else(|| {
-        chains
-            .iter()
-            .max_by_key(|chain| chain.changed)
-            .map(|chain| &chain.name)
-    });
+    let chain_name = chains
+        .iter()
+        .find(|chain| chain.unfinished)
+        .or_else(|| chains.iter().max_by_key(|chain| chain.changed))
+        .map(|chain| &chain.name);
     let journal = match (chain_name, counted) {
         (Some(name), _) => name.clone(),
         (None, Some(record)) => record.journal_identity.clone(),

@@ -807,6 +807,7 @@ fn common_dir_identity_of(run: &Run) -> Identity {
             names.push(name.clone());
         }
     }
+    let record_is_malformed = malformed.is_some();
     let problem = match malformed {
         Some(why) => {
             let recorded = if names.is_empty() {
@@ -826,7 +827,7 @@ fn common_dir_identity_of(run: &Run) -> Identity {
                 }
             }
             if refused.is_empty() {
-                return Identity::Sound(accepted(counts, journal.as_ref().err()));
+                return Identity::Sound(accepted(store.is_some(), counts, &journal));
             }
             format!(
                 "repository identity mismatch at {}: recorded {}, present {present}",
@@ -853,6 +854,22 @@ fn common_dir_identity_of(run: &Run) -> Identity {
         );
     }
     let Some(store) = store else {
+        // A malformed record is all that is wrong when the journal's names need no record to be accepted.
+        if record_is_malformed {
+            let unaided = journal.iter().flatten().try_fold(true, |all, name| {
+                common_dir_identity::accepts_without_record(common, name).map(|yes| all && yes)
+            });
+            match unaided {
+                Ok(true) => {
+                    return blocked(
+                        problem,
+                        format!("remove {}; that is enough, because the next write records the identity again (a journal that cannot show its name gets no record)", record_path.display()),
+                    )
+                }
+                Ok(false) => {}
+                Err(error) => return unjudged(error.to_string()),
+            }
+        }
         return blocked(
             format!("{problem}; there is no store.json to prove this is the machine that wrote these names"),
             FRESH_CLONE,
@@ -876,6 +893,17 @@ fn common_dir_identity_of(run: &Run) -> Identity {
             format!("if this is the same machine, restore its id (git config fgos.machineid {recorded}) and run {IDENTITY_FIX}; otherwise {FRESH_CLONE}"),
         );
     }
+    match common_dir_identity::unfinished_name_conflict(common) {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            let operations = common.join("fgos/git/operations");
+            return blocked(
+                format!("{problem}; {why}"),
+                format!("move the listed operation directories of all but one name out of {}, keeping them to check what each one changed; then run {IDENTITY_FIX}", operations.display()),
+            );
+        }
+        Err(error) => return unjudged(error.to_string()),
+    }
     Identity::Repairable {
         problem,
         common: common.to_path_buf(),
@@ -885,16 +913,38 @@ fn common_dir_identity_of(run: &Run) -> Identity {
 }
 
 /// The passing sentence: it says when nothing protects the repository yet, and claims no more than was read.
-fn accepted(counts: bool, journal_error: Option<&String>) -> String {
-    match (journal_error, counts) {
-        (None, true) => "the store and journal names are accepted for this repository".to_owned(),
-        (None, false) => "the store and journal names are accepted, but no identity record counts yet: a disk renumbering now would refuse this repository; the next write records the identity (a journal that holds only compacted receipts gets no record)".to_owned(),
-        (Some(error), true) => format!(
-            "warning: the store's name is accepted, but the journal's names were not checked: {error}; correct what this names"
-        ),
-        (Some(error), false) => format!(
-            "warning: the store's name is accepted, but the journal's names were not checked: {error}; no identity record counts, and none is written until that is corrected"
-        ),
+fn accepted(store: bool, counts: bool, journal: &Result<Vec<String>, String>) -> String {
+    match journal {
+        Ok(names) => {
+            let read = match (store, names.is_empty()) {
+                (true, _) => "the store and journal names are accepted",
+                (false, false) => "there is no store.json; the journal's names are accepted",
+                (false, true) => {
+                    "no recorded name was read (no store.json, and no journal operation shows one)"
+                }
+            };
+            if counts {
+                format!("{read} for this repository")
+            } else if !store && names.is_empty() {
+                // A renumbering cannot refuse names that were never written down.
+                format!("{read}; no identity record counts yet, and the next write records the identity")
+            } else {
+                format!("{read}, but no identity record counts yet: a disk renumbering now would refuse this repository; the next write records the identity (a journal that holds only compacted receipts gets no record)")
+            }
+        }
+        Err(error) => {
+            let read = if store {
+                "the store's name is accepted, but the journal's names were not checked"
+            } else {
+                "there is no store.json and the journal's names were not checked, so no name was judged"
+            };
+            let after = if counts {
+                "correct what this names"
+            } else {
+                "no identity record counts, and none is written until that is corrected"
+            };
+            format!("warning: {read}: {error}; {after}")
+        }
     }
 }
 
@@ -1641,17 +1691,25 @@ mod tests {
         assert_eq!(again.changed, Some(false), "{:?}", again.message);
     }
 
+    /// Lets a test write operations straight into the journal.
+    #[cfg(target_os = "linux")]
+    struct Seed;
+
+    #[cfg(target_os = "linux")]
+    impl fgos_git::wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(
+            &self,
+            _: &fgos_git::wal::Intent,
+        ) -> fgos_git::wal::WalResult<()> {
+            Ok(())
+        }
+    }
+
     /// Replaces the fix's approval of `origin` with two that carry no config sequence, so nothing orders them.
     /// The first names `first_url` when one is given; otherwise both name the remote's URL.
     #[cfg(target_os = "linux")]
     fn seed_unordered_approvals(f: &Fixture, first_url: Option<&str>) {
-        use fgos_git::wal::{Begin, Intent, Phase, PublicationAuthority, WalResult};
-        struct Seed;
-        impl PublicationAuthority for Seed {
-            fn validate_publication_borrow(&self, _: &Intent) -> WalResult<()> {
-                Ok(())
-            }
-        }
+        use fgos_git::wal::{Begin, Phase};
         {
             let run = f.run();
             let context = run.git().unwrap();
@@ -2252,6 +2310,21 @@ mod tests {
             "{text}"
         );
         assert!(!record_path(&f).exists(), "a row writes nothing");
+
+        // Without store.json no sentence speaks for the store.
+        write_store(&f, "fixture-machine").unwrap();
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        let none_read =
+            "no recorded name was read (no store.json, and no journal operation shows one)";
+        assert_eq!(
+            message(&row_of(&f, IDENTITY)),
+            format!("{none_read} for this repository")
+        );
+        std::fs::remove_file(record_path(&f)).unwrap();
+        assert_eq!(
+            message(&row_of(&f, IDENTITY)),
+            format!("{none_read}; no identity record counts yet, and the next write records the identity")
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -2289,6 +2362,31 @@ mod tests {
         );
         assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
         assert!(!record_path(&f).exists());
+
+        // Neither sentence speaks for a store.json that is not there.
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        let unread = "warning: there is no store.json and the journal's names were not checked, so no name was judged";
+        let text = message(&row_of(&f, IDENTITY));
+        assert!(
+            text.starts_with(unread) && text.contains("no identity record counts"),
+            "{text}"
+        );
+        for dir in [".git/fgos", ".git/fgos/git", ".git/fgos/git/operations"] {
+            std::fs::set_permissions(f.repo.join(dir), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        write_store(&f, "fixture-machine").unwrap();
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::set_permissions(
+            f.repo.join(".git/fgos/git/operations"),
+            std::fs::Permissions::from_mode(0o770),
+        )
+        .unwrap();
+        let text = message(&row_of(&f, IDENTITY));
+        assert!(
+            text.starts_with(unread) && text.ends_with("correct what this names"),
+            "{text}"
+        );
     }
 
     #[cfg(target_os = "linux")]
@@ -2335,6 +2433,104 @@ mod tests {
         let outcome = fixed(&f, IDENTITY);
         assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
         write_store(&f, "fixture-machine").unwrap();
+        assert!(row_of(&f, IDENTITY).passed);
+
+        // With no store.json and no name that needs a record, removing the file is the whole repair.
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        write_private(&record_path(&f), b"not a record");
+        let step = row_of(&f, IDENTITY).fix_command.expect("a manual step");
+        assert!(
+            step.starts_with("remove ") && step.contains(&record_path(&f).display().to_string()),
+            "{step}"
+        );
+        assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
+        assert_eq!(std::fs::read(record_path(&f)).unwrap(), b"not a record");
+        std::fs::remove_file(record_path(&f)).unwrap();
+        write_store(&f, "fixture-machine").unwrap();
+        assert!(record_path(&f).exists());
+        assert!(row_of(&f, IDENTITY).passed);
+
+        // A journal name that needs a record keeps the advice to clone.
+        let unproven = Fixture::new("malformed-unproven");
+        renumber(&unproven, "fixture-machine");
+        std::fs::remove_file(layout(&unproven).store()).unwrap();
+        write_private(&record_path(&unproven), b"not a record");
+        let row = row_of(&unproven, IDENTITY);
+        assert_eq!(row.fix_command.as_deref(), Some(FRESH_CLONE));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unfinished_operations_under_two_names_get_a_manual_step_after_which_the_fix_repairs() {
+        use fgos_git::wal::Begin;
+        let f = Fixture::new("two-names");
+        let old = renumber(&f, "fixture-machine");
+        let common = f.repo.join(".git");
+        let operations = common.join("fgos/git/operations");
+        let present_device = {
+            use std::os::unix::fs::MetadataExt;
+            let m = std::fs::metadata(&common).unwrap();
+            format!("{}:{}", m.dev(), m.ino())
+        };
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let finished = std::fs::read_dir(&operations)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .file_name()
+                .into_string()
+                .unwrap();
+            for (id, name) in [("left-before", &old), ("left-after", &present_device)] {
+                let record = common_dir_identity::Record {
+                    v: 1,
+                    identity: common_dir_identity::of_path(&common).unwrap(),
+                    journal_identity: name.clone(),
+                    aliases: vec![old.clone()],
+                };
+                write_private(&record_path(&f), &serde_json::to_vec(&record).unwrap());
+                let journal = Wal::open(&repo).unwrap();
+                let mut intent = journal.inspect(&finished).unwrap().intent().clone();
+                intent.repo_identity = name.clone();
+                if let OperationKind::ConfigChange(change) = &mut intent.kind {
+                    change.config_sequence = None;
+                }
+                let Begin::Created(_) = journal.begin(id, intent, &Seed).unwrap() else {
+                    panic!("{id} is new");
+                };
+            }
+            std::fs::remove_file(record_path(&f)).unwrap();
+        }
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(
+            text.contains("two names")
+                && text.contains("left-before")
+                && text.contains("left-after"),
+            "{text}"
+        );
+        let step = row.fix_command.expect("a manual step");
+        assert!(
+            step.starts_with("move ") && step.contains(&operations.display().to_string()),
+            "{step}"
+        );
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+        assert!(!record_path(&f).exists());
+
+        std::fs::rename(operations.join("left-after"), f.temp.join("left-after")).unwrap();
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
         assert!(row_of(&f, IDENTITY).passed);
     }
 
