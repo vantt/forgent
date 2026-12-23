@@ -1,0 +1,44 @@
+{
+  "request": "Deliver plans/261223-2330-lead-verify-ticket (row p-mody4fx3wq): a confined lead runs fgos coding verify through the supervisor, so pre-land verification records evidence. This case carries phase 1, the only phase.",
+  "slices": [
+    {
+      "id": "ticketed-pack-verb",
+      "objective": "Phase 1: follow phase-01-ticketed-pack-verb.md steps 1 to 8 and the Design of plan.md. Acceptance criteria 1 to 4. Do not land and do not edit files under plans/.",
+      "writes": [
+        "domains/coding/pack.yaml",
+        "domains/coding/AGENTS.md",
+        "domains/coding/rust/src/cli.rs",
+        "domains/coding/rust/src/verify.rs",
+        "domains/coding/rust/src/test/run.rs",
+        "domains/coding/rust/src/test/node.rs",
+        "domains/coding/rust/src/test/cargo.rs",
+        "domains/coding/rust/tests",
+        "apps/fgos/src/help.rs",
+        "apps/fgos/src/wiring/head_relay.rs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "packages/host-runtime/contracts/domain-pack.v1.json",
+        "packages/host-runtime/rust/src/packs.rs",
+        "packages/host-runtime/rust/tests/packs.rs",
+        "packages/session-host/contracts/head-permissions.v1.json",
+        "packages/session-host/rust/src/permissions.rs",
+        "packages/session-host/rust/src/forwarder.rs",
+        "packages/session-host/rust/tests/permissions_packs.rs",
+        "packages/run-supervisor/contracts/head-request.v1.json",
+        "packages/run-supervisor/rust/Cargo.toml",
+        "packages/run-supervisor/rust/src/head_request.rs",
+        "packages/run-supervisor/rust/src/head_request_unsupported.rs",
+        "packages/run-supervisor/rust/src/head_ticket.rs",
+        "packages/run-supervisor/rust/tests",
+        "packages/git/contracts/mutation-census.v1.json",
+        "docs/platform/run-supervisor/spec.md",
+        "docs/platform/session-host/spec.md",
+        "changelog.d/261223-2330-lead-verify-ticket.md"
+      ],
+      "verify": "cargo test -p fgos-run-supervisor -p fgos-session-host -p fgos-host-runtime -p fgos-coding -p fgos",
+      "inputs": [
+        "plans/261223-2330-lead-verify-ticket/plan.md",
+        "plans/261223-2330-lead-verify-ticket/phase-01-ticketed-pack-verb.md"
+      ]
+    }
+  ]
+}

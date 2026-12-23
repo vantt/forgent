@@ -1,5 +1,7 @@
 # Phase 1: The coding pack grants the lead a ticketed verify
 
+Parked: waiting for the owner's approval of the run limits and the plan validation grant. Lifts: q-omi7onqvri.
+
 ## Inputs
 
 - `plan.md` of this directory: Design, Acceptance criteria, Facts.
