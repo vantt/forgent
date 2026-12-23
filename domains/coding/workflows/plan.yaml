@@ -1,6 +1,5 @@
 # domains/coding/workflows/plan.yaml: a settled discussion becomes a validated plan (DB4).
 # A head runs it: the planner persona, started once per item (runner.maxRounds, harvest row 14).
-# A bug reads the `bug` variants: the cause is shown before the edit (supervisor relay f51222431450d34f).
 
 id: coding/plan
 title: Plan a settled coding discussion
@@ -41,9 +40,6 @@ steps:
 
 kind: guide
 purpose: Turn locked decisions into the smallest validated plan a lead can run unattended.
-variants:
-  bug:
-    purpose: Turn one bug's locked decisions into the smallest validated fix plan, cause shown before the edit.
 milestones:
   - { id: decisions-locked, subject: the decisions artifact, evidence: discovery verdict clear or the exploring gate answer, acceptedBy: reviewer or owner }
   - { id: plan-validated, subject: plan.md, evidence: validate-plan verdict plus the human gate door's validateApprove grant, acceptedBy: reviewer and owner }
@@ -57,11 +53,6 @@ decisions:
     should: [shape-plan, validate-plan]
     reason: a validated plan is the frame the children run under
     mayInstead: [scout-blast-radius]
-    variants:
-      bug:
-        should: validate-plan
-        reason: the cause is shown first and a validated plan is the frame the fix runs under
-        mayInstead: [scout-blast-radius, shape-plan]
 must:
   - { id: validate-report-shape, guard: verify-receipt, subject: plan-validated, reason: a validate verdict without the reality gate and a feasibility row for every medium+ risk is not a receipt (RUL-WF-43) }
 closure: [plan-validated]
