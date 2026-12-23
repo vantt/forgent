@@ -25,7 +25,7 @@ Capability: code:implement
    process, starts two non-dumpable `python3` processes outside the worktree, relocates the worktree, then removes it
    from its new place. Keep the checks that each operation took effect. Assert that stderr holds exactly one line
    starting `warning: worktree-cwd-unreadable` and that this line holds `pid=<pid> comm="python3` for both processes.
-   Other processes of the machine may be in the line too, so never compare the whole line. Run it and see it fail.
+   Other processes of the machine may be in the line too, so never compare the whole line. See it fail on the old code (where it runs: Verify).
 2. In `worktree.rs` add one private `static` `AtomicBool` beside `worktree_not_live` and drop the `warned` parameter
    from that function and every call site. Remove the `BTreeSet` import only if nothing else uses it.
 3. In the scan loop keep the refusal check as it is. Where the warning is printed today, collect
@@ -46,7 +46,14 @@ Write no plan id, phase number or decision label in code comments or test names.
 These are independent and can run side by side:
 
 - `cargo test -p fgos-git` passes.
-- `node scripts/run-tests.mjs test/git/worktree.test.mjs` passes on Linux, with the new case run, not skipped.
+- `node scripts/run-tests.mjs test/git/worktree.test.mjs` passes on Linux, with the new case run, not skipped. It proves
+  criteria 1 and 2.
+
+The second command loads the Git addon built from this worktree, and a confined worker cannot write that build
+(`.fgos` is read-only there; it fails with `git-addon-unavailable`). The lead gets it run outside the cage; where the lead
+is confined too, the closing gate `fgos release check --worktree <path>` runs it on the host. A confined unit proves only
+the first command and says so in its result; it never skips or weakens the case to pass. The same holds for the failing
+run of step 1.
 
 Then `fgos coding test run --base <branch point>` shows no new red.
 

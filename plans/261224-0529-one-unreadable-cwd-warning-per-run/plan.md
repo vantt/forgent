@@ -2,6 +2,7 @@
 contract: plan-v1
 title: "A run prints at most one warning about processes whose working directory it cannot read"
 status: draft
+base: a64a088d205aea45272860543d4c26e61dc1852b
 blockedBy: []
 footprint:
   - packages/git/rust/src/worktree.rs
@@ -71,7 +72,10 @@ and reclaim doors and all their callers for a stderr line.
 **Accepted consequences.**
 
 - An unreadable process that first appears after the line was printed is not named in that run.
-- A process that lives long prints the line once in its life.
+- The limit follows the process, not the command. `fgos land` reclaims candidates and removes the landed worktree in one
+  process, so it prints one line; this is the reported case. A foreground `fgos workflow` run that advances a case in
+  process shares one line for the whole advance. A head relay that starts its own `fgos worktree remove` may print
+  another.
 - A call that refuses because of a live working directory prints only the refusal, not the warning.
 
 ## Phases
@@ -92,7 +96,9 @@ and reclaim doors and all their callers for a stderr line.
 Standing rule.
 
 ### Beyond the rule
-None.
+| item | question |
+|---|---|
+| Decision D2 says the line names the unreadable processes found. The line names those found by the check that prints it; one that first appears later in the same run is not named. | pending: the approval question |
 
 ### Split
 One phase and one land: the function, its proof and its contract line change together, and one revert undoes them.
@@ -103,7 +109,18 @@ The approval question is asked after the reality check.
 
 ## Reality check
 
-Pending.
+Reader: a fresh agent started for this check, which did not write the plan and wrote no file.
+Worst case: after the line was printed, a hidden process of the same user starts inside another worktree, and the same run
+moves or removes that worktree with no line naming it. Today a line names it, but the operation goes ahead all the same,
+so only the diagnostic is lost. The single line also has no length limit when many processes are hidden.
+Not checked: no test, build or regeneration was run; the rule was not replayed on real login processes (the "three lines"
+figure comes from the backlog row); how long a workflow advance lasts, and macOS and Windows behaviour.
+
+| finding | disposition |
+|---|---|
+| The addon-backed test cannot run in a confined worker, because the changed Rust source makes the staged addon stale and the cage cannot write it | accepted: phase 1 now says the lead runs it on the host, and what a confined unit can prove |
+| Criteria 1 and 2 narrow decision D2, yet Beyond the rule said None | accepted: listed under Beyond the rule and put to the owner in the approval question |
+| "A process that lives long" named no process | accepted: Accepted consequences names land, the foreground workflow advance and the head relay |
 
 ## Risks and rollback
 
