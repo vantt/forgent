@@ -2658,11 +2658,11 @@ fn raise_tending_failure_with_detail(
     let _ = raise.raise(&decision, now_secs());
 }
 
-/// The shortest time a delivered worktree must have been untouched before the sweep removes it.
 mod addon;
 mod cleanup;
 mod tidy;
 
+/// The shortest time a delivered worktree must have been untouched before the sweep removes it.
 const SWEEP_IDLE_FLOOR_SECS: u64 = 3600;
 
 type SweepStep<'a> = (&'static str, Box<dyn Fn() -> Result<(), String> + 'a>);
