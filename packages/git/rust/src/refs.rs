@@ -280,7 +280,7 @@ fn admission_with_land<F: wal::FileSystem>(
     // stray entry and on a pre-intent artifact.
     for chain in wal
         .active(crate::wal::WAL_SCAN_BOUND)
-        .map_err(|_| recovery("git-wal-unreadable"))?
+        .map_err(crate::unreadable)?
     {
         let exempt = if let Some((binding, driver, repo)) = land_binding {
             if binding == chain.intent().authority_binding

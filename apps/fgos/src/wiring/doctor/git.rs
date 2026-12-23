@@ -1,24 +1,37 @@
-//! The Git rows of `fgos doctor`, the Node-and-Git floor row, the hooks row and the three Git fixes. Every fact
-//! comes from `fgos-git` (`repository_facts`, `incidents`, RepositoryConfig); this file only turns them into the
+//! The Git rows of `fgos doctor`, the Node-and-Git floor row, the hooks row and the four Git fixes. Every fact
+//! comes from `fgos-git` (`repository_facts`, `incidents`, RepositoryConfig, `common_dir_identity`) or, for the
+//! store's recorded identity and the machine id, from `fgos-event-store`; this file only turns them into the
 //! sentences a row says. Rows judge readiness: open incidents are `fgos git status` and `fgos git recover`, which
 //! `git-incidents` points to.
 
 use super::{Rows, Run};
+use crate::wiring::events::resolve_message;
 use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
 use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
+use fgos_event_store::{identity::StoreIdentity, layout::Layout, resolve};
+use fgos_git::common_dir_identity::{self, IdentityError};
 use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
-use fgos_git::wal::writer_process_live;
-use fgos_git::{granted_fetch_mappings, GitDriver, RepositoryConfig, ResolveRepo};
+use fgos_git::wal::{
+    writer_process_live, OperationKind, OsFileSystem, Outcome, Wal, WAL_SCAN_BOUND,
+};
+use fgos_git::{
+    granted_fetch_mappings, publication_fetch_mappings, GitDriver, Inspect, RepositoryConfig,
+    ResolveRepo,
+};
 use serde_json::{json, Value};
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 
+/// The row and the fix of the Git common directory's identity.
+const IDENTITY: &str = "git-common-dir-identity";
+
 pub const ROW_IDS: &[&str] = &[
     "node-version-and-git",
     "main-checkout-hook-wired",
+    IDENTITY,
     "git-component-compatible",
     "git-repository-config",
     "git-operation-journal",
@@ -26,6 +39,7 @@ pub const ROW_IDS: &[&str] = &[
 ];
 pub const FIX_IDS: &[&str] = &[
     "git-driver-directories",
+    IDENTITY,
     "git-wal-dir",
     "git-publication-refspecs",
 ];
@@ -205,6 +219,95 @@ fn origin_obsolete(context: &Context) -> Result<bool, String> {
     }
 }
 
+/// What the recorded approval of a remote's mirror fetch mappings says about that remote now.
+#[derive(Debug, PartialEq)]
+enum MappingRecord {
+    /// It names the remote's URL and every wanted mapping.
+    Current,
+    /// There is none, or it lacks a wanted mapping: the fix records it again.
+    Incomplete,
+    /// It names another URL, whatever else it lacks: a person decides, and the fix never approves it.
+    RemoteChanged,
+}
+
+/// Judges the record from the Git journal and the remote as they are now. The URL is compared before the mappings,
+/// so an incomplete record of another URL is never taken for one the fix may write again.
+fn mapping_record(context: &Context, remote: &str) -> Result<MappingRecord, String> {
+    let ResolveRepo::Repository(repo) = context
+        .driver
+        .resolve_repo(&context.root, &context.root)
+        .map_err(|e| describe(&e))?
+    else {
+        return Ok(MappingRecord::Current);
+    };
+    let url = || {
+        context
+            .driver
+            .remote_url(&repo, remote)
+            .map_err(|e| describe(&e))
+    };
+    let record = match context.driver.fetch_mapping_provenance(&repo, remote) {
+        // Approvals nothing can order name no current one. Recording an ordered one is the repair only while
+        // every one of them names the remote's present URL.
+        Err(e) if e.cause == "fetch-provenance-order-unknown" => {
+            let now = url()?;
+            let moved = approved_urls(repo.common_dir(), remote)?
+                .iter()
+                .any(|approved| *approved != now);
+            return Ok(if moved {
+                MappingRecord::RemoteChanged
+            } else {
+                MappingRecord::Incomplete
+            });
+        }
+        other => other.map_err(|e| describe(&e))?,
+    };
+    let Some(record) = record else {
+        return Ok(MappingRecord::Incomplete);
+    };
+    if record.remote_url != url()? {
+        return Ok(MappingRecord::RemoteChanged);
+    }
+    let complete = publication_fetch_mappings(remote)
+        .map_err(|e| describe(&e))?
+        .iter()
+        .all(|wanted| record.refspecs.contains(wanted));
+    Ok(if complete {
+        MappingRecord::Current
+    } else {
+        MappingRecord::Incomplete
+    })
+}
+
+/// The URL of every approved config change of `remote` the journal retains.
+fn approved_urls(common: &Path, remote: &str) -> Result<Vec<String>, String> {
+    let journal = Wal::open_existing(common, OsFileSystem).map_err(|e| e.to_string())?;
+    Ok(journal
+        .retained(WAL_SCAN_BOUND)
+        .map_err(|e| e.to_string())?
+        .iter()
+        .filter(|chain| {
+            matches!(
+                chain.outcome(),
+                Some(Outcome::ConfigApproved)
+                    | Some(Outcome::Transfer {
+                        acknowledged: true,
+                        unknown: false,
+                        ..
+                    })
+            )
+        })
+        .filter_map(|chain| match &chain.intent().kind {
+            OperationKind::ConfigChange(change) if change.remote == remote => {
+                Some(change.url.clone())
+            }
+            _ => None,
+        })
+        .collect())
+}
+
+const REMOTE_CHANGED: &str = "event-store-remote-changed: the fetch mapping provenance records another remote URL than the remote has now";
+
 /// What is wrong with the Event Store's Git mappings: an unsafe publication refspec, a missing mapping provenance,
 /// a remote that moved since setup. Facts that cannot be read are the Event Store rows' own failure.
 fn event_store_mapping_problems(run: &Run) -> Vec<String> {
@@ -249,24 +352,18 @@ fn event_store_mapping_problems(run: &Run) -> Vec<String> {
     if !context.remote_configured() {
         return Vec::new();
     }
-    let provenance = &facts["provenance"];
-    let provenance_refspecs: Vec<&str> = provenance["refspecs"]
-        .as_array()
-        .map(|all| all.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    if provenance.is_null()
-        || strings("expectedFetchRefspecs")
-            .iter()
-            .any(|r| !provenance_refspecs.contains(r))
+    match run
+        .git()
+        .map_err(str::to_owned)
+        .and_then(|context| mapping_record(context, &context.remote))
     {
-        return vec![
+        Ok(MappingRecord::Current) => Vec::new(),
+        Ok(MappingRecord::Incomplete) => vec![
             "event-store-refspec-missing: the mirror fetch mappings are not recorded for this remote: the recorded mappings are missing or differ from the wanted set".into(),
-        ];
+        ],
+        Ok(MappingRecord::RemoteChanged) => vec![REMOTE_CHANGED.into()],
+        Err(message) => vec![message],
     }
-    if provenance["url"] != facts["remoteFact"]["url"] {
-        return vec!["event-store-remote-changed: the fetch mapping provenance records another remote URL than the remote has now".into()];
-    }
-    Vec::new()
 }
 
 fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> RowResult {
@@ -623,6 +720,280 @@ fn now_ms() -> u64 {
         .map_or(0, |elapsed| elapsed.as_millis() as u64)
 }
 
+/// What the identity row and its fix both judge. The names are read directly, never through the repository
+/// inspection, which fails on exactly the state this reports.
+enum Identity {
+    /// Nothing to repair: the row's passing sentence.
+    Sound(String),
+    /// The fix can repair it: `repair` takes these names.
+    Repairable {
+        problem: String,
+        common: PathBuf,
+        fgos_dir: PathBuf,
+        names: Vec<String>,
+    },
+    /// The fix can change nothing: `step` is what a person does.
+    Blocked { problem: String, step: String },
+    /// The Git door did not open the repository, so nothing was read; the report names the repair as it does
+    /// for every Git row.
+    Unopened(String),
+}
+
+const IDENTITY_FIX: &str = "fgos doctor --fix --only git-common-dir-identity";
+const FRESH_CLONE: &str = "make a fresh clone of this repository and work there";
+
+fn blocked(problem: impl Into<String>, step: impl Into<String>) -> Identity {
+    Identity::Blocked {
+        problem: problem.into(),
+        step: step.into(),
+    }
+}
+
+fn unjudged(problem: String) -> Identity {
+    blocked(problem, "correct what the row names, then run fgos doctor")
+}
+
+fn common_dir_identity_of(run: &Run) -> Identity {
+    // Only Linux keeps a record and compares these names: a macOS store records a volume UUID.
+    if !cfg!(target_os = "linux") {
+        return Identity::Sound("the repository identity is judged on Linux only".to_owned());
+    }
+    let repo = match resolve::resolve_repo(run.root, &run.state_root, run.root, false) {
+        Ok((_, repo)) => repo,
+        Err(resolve::ResolveError::NoRepository) => {
+            return Identity::Sound("info: not a Git repository".to_owned())
+        }
+        Err(error) => return Identity::Unopened(resolve_message(&error)),
+    };
+    let common = repo.common_dir();
+    let record_path = common.join("fgos/identity.json");
+    let (counts, malformed) = match common_dir_identity::load(common) {
+        Ok(record) => (record.is_some(), None),
+        // The reader's text ends with the fix command, which does not help where the fix cannot act.
+        Err(IdentityError::Malformed(text)) => {
+            let why = text.split("; run:").next().unwrap_or(&text).to_owned();
+            (false, Some(why))
+        }
+        Err(error) => {
+            let path = record_path.display();
+            return blocked(
+                format!("the identity record {path} cannot be used: {error}"),
+                format!("correct the owner, mode or link of {path} by hand"),
+            );
+        }
+    };
+    let layout = match Layout::from_common_dir(Some(common)) {
+        Ok(layout) => layout,
+        Err(error) => return unjudged(error.to_string()),
+    };
+    let store = match StoreIdentity::recorded(&layout) {
+        Ok(store) => store,
+        Err(error) => {
+            return unjudged(format!(
+                "the store identity {} cannot be read: {error}",
+                layout.store().display()
+            ));
+        }
+    };
+    let journal = common_dir_identity::journal_names(common).map_err(|error| error.to_string());
+    let present = match common_dir_identity::of_path(common) {
+        Ok(present) => present,
+        Err(error) => return unjudged(format!("{}: {error}", common.display())),
+    };
+    let mut names: Vec<String> = Vec::new();
+    let stored = store.iter().map(|store| &store.common_dir_dev_ino);
+    for name in stored.chain(journal.iter().flatten()) {
+        if !names.contains(name) {
+            names.push(name.clone());
+        }
+    }
+    let record_is_malformed = malformed.is_some();
+    let problem = match malformed {
+        Some(why) => {
+            let recorded = if names.is_empty() {
+                "nothing".to_owned()
+            } else {
+                names.join(", ")
+            };
+            format!("the identity record is malformed, so every write is refused: {why}; recorded {recorded}, present {present}")
+        }
+        None => {
+            let mut refused: Vec<&str> = Vec::new();
+            for name in &names {
+                match common_dir_identity::accepts(common, name) {
+                    Ok(true) => {}
+                    Ok(false) => refused.push(name),
+                    Err(error) => return unjudged(error.to_string()),
+                }
+            }
+            if refused.is_empty() {
+                return Identity::Sound(accepted(store.is_some(), counts, &journal));
+            }
+            format!(
+                "repository identity mismatch at {}: recorded {}, present {present}",
+                common.display(),
+                refused.join(", ")
+            )
+        }
+    };
+    if let Err(error) = &journal {
+        return blocked(
+            format!("{problem}; the journal's names cannot be read: {error}"),
+            format!("correct what this names: {error}; then run {IDENTITY_FIX}"),
+        );
+    }
+    // Every name, not only a refused one: the repair refuses them all together.
+    let inode = common_dir_identity::inode_of(&present);
+    if names
+        .iter()
+        .any(|name| common_dir_identity::inode_of(name) != inode)
+    {
+        return blocked(
+            format!("{problem}; the inode differs, so this is a copy or another filesystem, not a renumbered disk"),
+            FRESH_CLONE,
+        );
+    }
+    let Some(store) = store else {
+        // A malformed record is all that is wrong when the journal's names need no record to be accepted.
+        if record_is_malformed {
+            let unaided = journal.iter().flatten().try_fold(true, |all, name| {
+                common_dir_identity::accepts_without_record(common, name).map(|yes| all && yes)
+            });
+            match unaided {
+                Ok(true) => {
+                    return blocked(
+                        problem,
+                        format!("remove {}; that is enough, because the next write records the identity again (a journal that cannot show its name gets no record)", record_path.display()),
+                    )
+                }
+                Ok(false) => {}
+                Err(error) => return unjudged(error.to_string()),
+            }
+        }
+        return blocked(
+            format!("{problem}; there is no store.json to prove this is the machine that wrote these names"),
+            FRESH_CLONE,
+        );
+    };
+    let trusted_main = repo.trusted_main_root();
+    let machine = match resolve::resolve(run.root, &run.state_root, trusted_main, false) {
+        Ok(resolved) => resolved.machine,
+        Err(error) => {
+            let error = resolve_message(&error);
+            return blocked(
+                format!("{problem}; the present machine id cannot be read: {error}"),
+                format!("correct what this names: {error}; then run {IDENTITY_FIX}"),
+            );
+        }
+    };
+    let recorded = &store.machine_id;
+    if machine != *recorded {
+        return blocked(
+            format!("{problem}; the store belongs to machine {recorded}, and this is {machine}"),
+            format!("if this is the same machine, restore its id (git config fgos.machineid {recorded}) and run {IDENTITY_FIX}; otherwise {FRESH_CLONE}"),
+        );
+    }
+    match common_dir_identity::unfinished_name_conflict(common) {
+        Ok(None) => {}
+        Ok(Some(why)) => {
+            let journal = common.join("fgos/git");
+            let operations = journal.join("operations");
+            return blocked(
+                format!("{problem}; {why}"),
+                format!("first copy the whole {} directory to a safe place, then move the listed operation directories of all but one name out of {} and run {IDENTITY_FIX}; fgos cannot recover a moved operation afterwards, so check by hand from the copy what each one changed", journal.display(), operations.display()),
+            );
+        }
+        Err(error) => return unjudged(error.to_string()),
+    }
+    Identity::Repairable {
+        problem,
+        common: common.to_path_buf(),
+        fgos_dir: trusted_main.join(".fgos"),
+        names,
+    }
+}
+
+/// The passing sentence: it says when nothing protects the repository yet, and claims no more than was read.
+fn accepted(store: bool, counts: bool, journal: &Result<Vec<String>, String>) -> String {
+    match journal {
+        Ok(names) => {
+            let read = match (store, names.is_empty()) {
+                (true, _) => "the store and journal names are accepted",
+                (false, false) => "there is no store.json; the journal's names are accepted",
+                (false, true) => {
+                    "no recorded name was read (no store.json, and no journal operation shows one)"
+                }
+            };
+            if counts {
+                format!("{read} for this repository")
+            } else if !store && names.is_empty() {
+                // A renumbering cannot refuse names that were never written down.
+                format!("{read}; no identity record counts yet, and the next write records the identity")
+            } else {
+                format!("{read}, but no identity record counts yet: a disk renumbering now would refuse this repository; the next write records the identity (a journal that holds only compacted receipts gets no record)")
+            }
+        }
+        Err(error) => {
+            let read = if store {
+                "the store's name is accepted, but the journal's names were not checked"
+            } else {
+                "there is no store.json and the journal's names were not checked, so no name was judged"
+            };
+            let after = if counts {
+                "correct what this names"
+            } else {
+                "no identity record counts, and none is written until that is corrected"
+            };
+            format!("warning: {read}: {error}; {after}")
+        }
+    }
+}
+
+fn identity_row(run: &Run) -> RowResult {
+    match common_dir_identity_of(run) {
+        Identity::Sound(message) => result(true, message, None),
+        Identity::Repairable { problem, .. } => {
+            result(false, format!("{problem}; run {IDENTITY_FIX}"), None)
+        }
+        Identity::Blocked { problem, step } => {
+            let mut row = result(false, format!("{problem}; {step}"), None);
+            row.fix_command = Some(step);
+            row
+        }
+        Identity::Unopened(message) => result(false, message, None),
+    }
+}
+
+/// Repairs from the files as they are and fills none of the run's remembered facts, so a later fix of the same
+/// run cannot judge what they said before the repair.
+fn repair_identity(run: &Run) -> Result<(bool, String), String> {
+    Ok(match common_dir_identity_of(run) {
+        Identity::Sound(message) => (false, message),
+        Identity::Blocked { problem, step } => (
+            false,
+            format!("warning: left the repository identity as it is: {problem}; {step}"),
+        ),
+        Identity::Unopened(message) => refused(&message),
+        Identity::Repairable {
+            problem,
+            common,
+            fgos_dir,
+            names,
+        } => {
+            let record = common_dir_identity::repair(&common, &fgos_dir, &names)
+                .map_err(|error| error.to_string())?;
+            (
+                true,
+                format!(
+                    "repaired the identity record ({problem}); {} is now recorded with the earlier names {}",
+                    record.identity,
+                    record.aliases.join(", ")
+                ),
+            )
+        }
+    })
+}
+
 /// Judges `id` when it is a Git row.
 pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
     if !ROW_IDS.contains(&id) {
@@ -631,6 +1002,7 @@ pub fn judge(run: &Run, id: &str) -> Option<RowResult> {
     match id {
         "node-version-and-git" => return Some(node_and_git(run)),
         "main-checkout-hook-wired" => return Some(hook_wired(run)),
+        IDENTITY => return Some(identity_row(run)),
         _ => {}
     }
     let context = match run.git() {
@@ -726,11 +1098,29 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         .map_err(|e| describe(&e))?
         .iter()
         .all(|wanted| facts.fetch_refspecs.contains(wanted));
-    if has_remote && (!mapped || facts.obsolete_fetch_mapping) {
+    // Any change of the configured remote's mappings records an approval of its URL, so a moved remote gets none.
+    let record = if has_remote {
+        mapping_record(&context, remote)?
+    } else {
+        MappingRecord::Current
+    };
+    let moved = record == MappingRecord::RemoteChanged;
+    // The targets whose recorded approval names another URL: they are left alone.
+    let mut left: Vec<&str> = Vec::new();
+    if moved {
+        left.push(remote);
+    }
+    let rewrite = has_remote && (!mapped || facts.obsolete_fetch_mapping);
+    let record_only = !rewrite && record == MappingRecord::Incomplete;
+    if !moved && (rewrite || record_only) {
         repairs.push(remote);
     }
     if origin_obsolete(&context)? {
-        repairs.push("origin");
+        if mapping_record(&context, "origin")? == MappingRecord::RemoteChanged {
+            left.push("origin");
+        } else {
+            repairs.push("origin");
+        }
     }
     let ResolveRepo::Repository(repo) = context
         .driver
@@ -766,21 +1156,41 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
         }
     });
     mapped_all?;
-    let message = if !repairs.is_empty() {
-        let mut said = format!(
+    let installed: Vec<&str> = repairs
+        .iter()
+        .copied()
+        .filter(|target| !(record_only && *target == remote.as_str()))
+        .collect();
+    let mut said = Vec::new();
+    if !left.is_empty() {
+        said.push(format!(
+            "warning: left the fetch mappings of {} as they are; {REMOTE_CHANGED}",
+            left.join(", ")
+        ));
+    }
+    if record_only {
+        said.push(format!("recorded the fetch mappings again: {remote}"));
+    }
+    if !installed.is_empty() {
+        let mut text = format!(
             "installed fgOS fetch mappings and repaired obsolete legacy mapping: {}",
-            repairs.join(", ")
+            installed.join(", ")
         );
         if let Some(copy) = kept {
-            said.push_str(&format!("; the old .git/config kept as {}", copy.display()));
+            text.push_str(&format!("; the old .git/config kept as {}", copy.display()));
         }
-        said
-    } else if has_remote {
-        "no fetch mapping change needed".to_owned()
-    } else {
-        format!("no Git remote \"{remote}\" configured, so there is no fetch mapping to install")
-    };
-    Ok((!repairs.is_empty(), message))
+        said.push(text);
+    }
+    if said.is_empty() {
+        said.push(if has_remote {
+            "no fetch mapping change needed".to_owned()
+        } else {
+            format!(
+                "no Git remote \"{remote}\" configured, so there is no fetch mapping to install"
+            )
+        });
+    }
+    Ok((!repairs.is_empty(), said.join("; ")))
 }
 
 /// Whether the configured remote exists; facts that cannot be read count as configured, so the rows keep judging.
@@ -798,10 +1208,11 @@ pub fn fix(run: &Run, id: &str) -> Option<FixResult> {
     if id == "git-driver-directories" {
         return Some(FixResult::done(id, prepared_changed, prepared_message));
     }
-    let repair = if id == "git-wal-dir" {
-        initialize_wal(run)
-    } else {
-        install_fetch_mapping(run)
+    let repair = match id {
+        IDENTITY => repair_identity(run),
+        "git-wal-dir" => initialize_wal(run),
+        "git-publication-refspecs" => install_fetch_mapping(run),
+        other => unreachable!("{other} is listed in FIX_IDS with no repair"),
     };
     let (changed, message) = repair.unwrap_or_else(|error| refused(&error));
     Some(FixResult::done(id, prepared_changed || changed, message))
@@ -1077,6 +1488,7 @@ mod tests {
     fn the_repository_rows_report_information_not_a_failure_outside_a_git_repository() {
         let f = Fixture::plain("norepo");
         for id in [
+            IDENTITY,
             "git-repository-config",
             "git-operation-journal",
             "git-incidents",
@@ -1235,6 +1647,194 @@ mod tests {
         assert!(
             message(&row_of(&f, "git-repository-config")).contains("event-store-remote-changed")
         );
+    }
+
+    /// The config's bytes and the count of copies the fix kept beside it.
+    #[cfg(target_os = "linux")]
+    fn config_state(f: &Fixture) -> (Vec<u8>, usize) {
+        let copies = std::fs::read_dir(f.repo.join(".git"))
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().contains(".fgos-backup-")
+            })
+            .count();
+        (std::fs::read(f.repo.join(".git/config")).unwrap(), copies)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn mappings_in_the_config_with_no_recorded_approval_are_recorded_again_without_touching_the_config(
+    ) {
+        let f = Fixture::new("unrecorded");
+        f.with_remote();
+        for mapping in granted_fetch_mappings("origin").unwrap() {
+            f.git(&["config", "--add", "remote.origin.fetch", &mapping]);
+        }
+        let row = row_of(&f, "git-repository-config");
+        assert!(!row.passed);
+        assert!(
+            message(&row).contains("event-store-refspec-missing"),
+            "{}",
+            message(&row)
+        );
+        let before = config_state(&f);
+        let outcome = fixed(&f, "git-publication-refspecs");
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        assert_eq!(
+            outcome.message.as_deref(),
+            Some("recorded the fetch mappings again: origin")
+        );
+        assert_eq!(config_state(&f), before);
+        let row = row_of(&f, "git-repository-config");
+        assert!(row.passed, "{}", message(&row));
+        let again = fixed(&f, "git-publication-refspecs");
+        assert_eq!(again.changed, Some(false), "{:?}", again.message);
+    }
+
+    /// Lets a test write operations straight into the journal.
+    #[cfg(target_os = "linux")]
+    struct Seed;
+
+    #[cfg(target_os = "linux")]
+    impl fgos_git::wal::PublicationAuthority for Seed {
+        fn validate_publication_borrow(
+            &self,
+            _: &fgos_git::wal::Intent,
+        ) -> fgos_git::wal::WalResult<()> {
+            Ok(())
+        }
+    }
+
+    /// Replaces the fix's approval of `origin` with two that carry no config sequence, so nothing orders them.
+    /// The first names `first_url` when one is given; otherwise both name the remote's URL.
+    #[cfg(target_os = "linux")]
+    fn seed_unordered_approvals(f: &Fixture, first_url: Option<&str>) {
+        use fgos_git::wal::{Begin, Phase};
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let first = context
+                .driver
+                .fetch_mapping_provenance(&repo, "origin")
+                .unwrap()
+                .unwrap()
+                .operation_id;
+            let journal = Wal::open(&repo).unwrap();
+            let mut intent = journal.inspect(&first).unwrap().intent().clone();
+            std::fs::remove_dir_all(repo.common_dir().join("fgos/git/operations").join(&first))
+                .unwrap();
+            let OperationKind::ConfigChange(change) = &mut intent.kind else {
+                panic!("the fix records a config change");
+            };
+            change.config_sequence = None;
+            for (id, url) in [("historical-a", first_url), ("historical-b", None)] {
+                let mut intent = intent.clone();
+                if let (OperationKind::ConfigChange(change), Some(url)) = (&mut intent.kind, url) {
+                    change.url = url.to_owned();
+                }
+                let Begin::Created(chain) = journal.begin(id, intent, &Seed).unwrap() else {
+                    panic!("{id} is new");
+                };
+                journal
+                    .append(&chain, Phase::Outcome(Outcome::ConfigApproved))
+                    .unwrap();
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn approvals_that_predate_the_config_sequence_and_cannot_be_ordered_are_recorded_again() {
+        let f = Fixture::new("unordered");
+        f.with_remote();
+        fixed(&f, "git-publication-refspecs");
+        seed_unordered_approvals(&f, None);
+        let row = row_of(&f, "git-repository-config");
+        assert!(
+            message(&row).contains("event-store-refspec-missing"),
+            "{}",
+            message(&row)
+        );
+        let before = config_state(&f);
+        let outcome = fixed(&f, "git-publication-refspecs");
+        assert_eq!(
+            outcome.message.as_deref(),
+            Some("recorded the fetch mappings again: origin")
+        );
+        assert_eq!(config_state(&f), before);
+        let row = row_of(&f, "git-repository-config");
+        assert!(row.passed, "{}", message(&row));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn approvals_that_cannot_be_ordered_and_name_another_url_are_never_approved_again() {
+        let f = Fixture::new("unorderedmoved");
+        f.with_remote();
+        fixed(&f, "git-publication-refspecs");
+        seed_unordered_approvals(&f, Some("/fixture/elsewhere"));
+        let before = config_state(&f);
+        let outcome = fixed(&f, "git-publication-refspecs");
+        assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+        let said = outcome.message.unwrap();
+        assert!(said.contains("event-store-remote-changed"), "{said}");
+        assert_eq!(config_state(&f), before);
+        let text = message(&row_of(&f, "git-repository-config"));
+        assert!(text.contains("event-store-remote-changed"), "{text}");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_fetch_mapping_fix_never_approves_a_moved_remote_even_when_the_record_or_the_config_is_incomplete(
+    ) {
+        let f = Fixture::new("movedincomplete");
+        f.with_remote();
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let first = publication_fetch_mappings("origin").unwrap()[..1].to_vec();
+            context
+                .driver
+                .ensure_fetch_mapping(&repo, "origin", &first, "partial-approval")
+                .unwrap();
+        }
+        let moved = f.temp.join("other");
+        f.git(&["remote", "set-url", "origin", moved.to_str().unwrap()]);
+        // The record is incomplete and the config lacks mappings; then the config lacks all of them.
+        for unset in [false, true] {
+            if unset {
+                f.git(&["config", "--unset-all", "remote.origin.fetch"]);
+            }
+            let before = config_state(&f);
+            let outcome = fixed(&f, "git-publication-refspecs");
+            assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+            let said = outcome.message.unwrap();
+            assert!(said.contains("event-store-remote-changed"), "{said}");
+            assert_eq!(config_state(&f), before);
+            let row = row_of(&f, "git-repository-config");
+            assert!(!row.passed);
+            let text = message(&row);
+            assert!(
+                text.contains("event-store-remote-changed")
+                    && !text.contains("event-store-refspec-missing"),
+                "{text}"
+            );
+        }
     }
 
     #[cfg(target_os = "linux")]
@@ -1439,6 +2039,25 @@ mod tests {
             "{text}"
         );
         assert!(row_of(&f, "git-repository-config").passed);
+        // `origin` moved after its approval: its obsolete mapping stays, and only the other remote is repaired.
+        f.git(&["remote", "set-url", "origin", "/fixture/moved"]);
+        f.git(&["config", "--add", "remote.origin.fetch", &old_origin]);
+        f.git(&["config", "--add", "remote.upstream.fetch", &obsolete]);
+        let origin_fetch = f.git(&["config", "--get-all", "remote.origin.fetch"]);
+        let said = fixed(&f, "git-publication-refspecs").message.unwrap();
+        assert!(
+            said.contains("left the fetch mappings of origin as they are")
+                && said.contains("event-store-remote-changed"),
+            "{said}"
+        );
+        assert_eq!(
+            f.git(&["config", "--get-all", "remote.origin.fetch"]),
+            origin_fetch
+        );
+        assert!(!f
+            .git(&["config", "--get-all", "remote.upstream.fetch"])
+            .lines()
+            .any(|line| line == obsolete));
     }
 
     // The Git door keeps its operation journal on Linux only; elsewhere it refuses by name.
@@ -1522,6 +2141,417 @@ mod tests {
         let below = component_compatible(&floor(false));
         assert!(!below.passed);
         assert!(message(&below).contains("do not match this release"));
+    }
+
+    /// The name a disk of another device number recorded for `dir`: the inode is the present one.
+    #[cfg(target_os = "linux")]
+    fn other_device(dir: &Path) -> String {
+        use std::os::unix::fs::MetadataExt;
+        format!("999999999:{}", std::fs::metadata(dir).unwrap().ino())
+    }
+
+    #[cfg(target_os = "linux")]
+    fn record_path(f: &Fixture) -> PathBuf {
+        f.repo.join(".git/fgos/identity.json")
+    }
+
+    #[cfg(target_os = "linux")]
+    fn layout(f: &Fixture) -> Layout {
+        Layout::from_common_dir(Some(&f.repo.join(".git"))).unwrap()
+    }
+
+    /// The store write every event append starts with.
+    #[cfg(target_os = "linux")]
+    fn write_store(f: &Fixture, machine: &str) -> Result<(), fgos_event_store::errors::Error> {
+        StoreIdentity::initialize_under_append_lock(&layout(f), machine, "2026-01-01T00:00:00.000Z")
+            .map(drop)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn write_private(path: &Path, bytes: &[u8]) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::write(path, bytes).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn set_store_name(f: &Fixture, name: &str) {
+        let mut store = StoreIdentity::recorded(&layout(f)).unwrap().unwrap();
+        store.common_dir_dev_ino = name.to_owned();
+        std::fs::write(layout(f).store(), serde_json::to_vec(&store).unwrap()).unwrap();
+    }
+
+    /// A store and a journal written under another device number, with no record left. Answers that name.
+    #[cfg(target_os = "linux")]
+    fn renumber(f: &Fixture, machine: &str) -> String {
+        let common = f.repo.join(".git");
+        let old = other_device(&common);
+        let record = common_dir_identity::Record {
+            v: 1,
+            identity: common_dir_identity::of_path(&common).unwrap(),
+            journal_identity: old.clone(),
+            aliases: vec![old.clone()],
+        };
+        write_private(&record_path(f), &serde_json::to_vec(&record).unwrap());
+        f.with_remote();
+        let mapped = fixed(f, "git-publication-refspecs");
+        assert_eq!(mapped.changed, Some(true), "{:?}", mapped.message);
+        write_store(f, machine).unwrap();
+        set_store_name(f, &old);
+        std::fs::remove_file(record_path(f)).unwrap();
+        assert_eq!(
+            common_dir_identity::journal_names(&common).unwrap(),
+            std::slice::from_ref(&old)
+        );
+        old
+    }
+
+    // Renumbering is simulated on Linux, the only platform that keeps the record.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_renumbered_repository_fails_the_identity_row_and_one_fix_repairs_it() {
+        let f = Fixture::new("renumbered");
+        let old = renumber(&f, "fixture-machine");
+        let present = common_dir_identity::of_path(&f.repo.join(".git")).unwrap();
+        assert!(write_store(&f, "fixture-machine").is_err());
+        assert!(!row_of(&f, "git-operation-journal").passed);
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(
+            text.contains(&old) && text.contains(&present) && text.contains(IDENTITY_FIX),
+            "{text}"
+        );
+        // The engine names `fgos doctor --fix` for a failing row that carries no command of its own.
+        assert_eq!(row.fix_command, None);
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        let said = outcome.message.unwrap();
+        assert!(said.contains(&old) && said.contains(&present), "{said}");
+        let row = row_of(&f, IDENTITY);
+        assert!(row.passed, "{}", message(&row));
+        assert!(row_of(&f, "git-operation-journal").passed);
+        write_store(&f, "fixture-machine").unwrap();
+        let record = std::fs::read(record_path(&f)).unwrap();
+        let again = fixed(&f, IDENTITY);
+        assert_eq!(again.changed, Some(false), "{:?}", again.message);
+        assert_eq!(std::fs::read(record_path(&f)).unwrap(), record);
+    }
+
+    /// The row fails with a manual step, and the fix writes no record and says the same reason.
+    #[cfg(target_os = "linux")]
+    fn left_alone(f: &Fixture, old: &str, reason: &str) {
+        let present = common_dir_identity::of_path(&f.repo.join(".git")).unwrap();
+        let row = row_of(f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(text.contains(reason), "{text}");
+        let step = row.fix_command.expect("a manual step");
+        assert!(!step.starts_with("fgos doctor --fix"), "{step}");
+        let outcome = fixed(f, IDENTITY);
+        assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+        let said = outcome.message.unwrap();
+        assert!(
+            said.starts_with("warning: ")
+                && said.contains(reason)
+                && said.contains(old)
+                && said.contains(&present),
+            "{said}"
+        );
+        assert!(!record_path(f).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_copied_repository_another_machine_and_a_missing_store_are_each_left_alone_with_their_reason(
+    ) {
+        let copy = Fixture::new("copied");
+        let old = renumber(&copy, "fixture-machine");
+        std::fs::rename(copy.repo.join(".git"), copy.temp.join("original")).unwrap();
+        let status = std::process::Command::new("cp")
+            .arg("-a")
+            .args([copy.temp.join("original"), copy.repo.join(".git")])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        left_alone(&copy, &old, "the inode differs");
+
+        let machine = Fixture::new("othermachine");
+        let old = renumber(&machine, "fixture-machine");
+        machine.git(&["config", "fgos.machineId", "other-machine"]);
+        left_alone(
+            &machine,
+            &old,
+            "the store belongs to machine fixture-machine, and this is other-machine",
+        );
+
+        let storeless = Fixture::new("storeless");
+        let old = renumber(&storeless, "fixture-machine");
+        std::fs::remove_file(layout(&storeless).store()).unwrap();
+        left_alone(&storeless, &old, "there is no store.json");
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_identity_row_passes_without_a_record_and_says_the_repository_is_not_protected_yet() {
+        let f = Fixture::new("unrecorded-identity");
+        write_store(&f, "fixture-machine").unwrap();
+        assert_eq!(
+            message(&row_of(&f, IDENTITY)),
+            "the store and journal names are accepted for this repository"
+        );
+        std::fs::remove_file(record_path(&f)).unwrap();
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(row.passed, "{text}");
+        assert!(
+            text.contains("a disk renumbering now would refuse this repository")
+                && text.contains("the next write records the identity")
+                && text.contains("only compacted receipts gets no record"),
+            "{text}"
+        );
+        assert!(!record_path(&f).exists(), "a row writes nothing");
+
+        // Without store.json no sentence speaks for the store.
+        write_store(&f, "fixture-machine").unwrap();
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        let none_read =
+            "no recorded name was read (no store.json, and no journal operation shows one)";
+        assert_eq!(
+            message(&row_of(&f, IDENTITY)),
+            format!("{none_read} for this repository")
+        );
+        std::fs::remove_file(record_path(&f)).unwrap();
+        assert_eq!(
+            message(&row_of(&f, IDENTITY)),
+            format!("{none_read}; no identity record counts yet, and the next write records the identity")
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unreadable_journal_names_leave_the_identity_row_to_judge_the_store_name_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fixture::new("journal-unread");
+        write_store(&f, "fixture-machine").unwrap();
+        std::fs::remove_file(record_path(&f)).unwrap();
+        std::fs::create_dir_all(f.repo.join(".git/fgos/git/operations")).unwrap();
+        std::fs::set_permissions(
+            f.repo.join(".git/fgos"),
+            std::fs::Permissions::from_mode(0o770),
+        )
+        .unwrap();
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(row.passed, "{text}");
+        assert!(
+            text.contains("the journal's names were not checked")
+                && text.contains("chmod go-w")
+                && text.contains("none is written until that is corrected"),
+            "{text}"
+        );
+        let old = other_device(&f.repo.join(".git"));
+        set_store_name(&f, &old);
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(text.contains(&old), "{text}");
+        let step = row.fix_command.expect("a manual step");
+        assert!(
+            step.contains("chmod go-w") && step.contains(IDENTITY_FIX),
+            "{step}"
+        );
+        assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
+        assert!(!record_path(&f).exists());
+
+        // Neither sentence speaks for a store.json that is not there.
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        let unread = "warning: there is no store.json and the journal's names were not checked, so no name was judged";
+        let text = message(&row_of(&f, IDENTITY));
+        assert!(
+            text.starts_with(unread) && text.contains("no identity record counts"),
+            "{text}"
+        );
+        for dir in [".git/fgos", ".git/fgos/git", ".git/fgos/git/operations"] {
+            std::fs::set_permissions(f.repo.join(dir), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        write_store(&f, "fixture-machine").unwrap();
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        std::fs::set_permissions(
+            f.repo.join(".git/fgos/git/operations"),
+            std::fs::Permissions::from_mode(0o770),
+        )
+        .unwrap();
+        let text = message(&row_of(&f, IDENTITY));
+        assert!(
+            text.starts_with(unread) && text.ends_with("correct what this names"),
+            "{text}"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_unsafe_identity_record_fails_the_row_naming_it_and_the_fix_does_not_replace_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fixture::new("unsafe-record");
+        write_store(&f, "fixture-machine").unwrap();
+        let path = record_path(&f);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(text.contains("identity.json cannot be used"), "{text}");
+        let step = row.fix_command.expect("a manual step");
+        assert!(
+            step.contains("owner, mode or link") && step.contains("identity.json"),
+            "{step}"
+        );
+        assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o666
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_malformed_identity_record_fails_the_row_and_the_fix_replaces_it_so_a_write_succeeds() {
+        let f = Fixture::new("malformed-record");
+        write_store(&f, "fixture-machine").unwrap();
+        write_private(&record_path(&f), b"not a record");
+        assert!(write_store(&f, "fixture-machine").is_err());
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(
+            text.contains("malformed") && text.contains(IDENTITY_FIX),
+            "{text}"
+        );
+        assert_eq!(row.fix_command, None);
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        write_store(&f, "fixture-machine").unwrap();
+        assert!(row_of(&f, IDENTITY).passed);
+
+        // With no store.json and no name that needs a record, removing the file is the whole repair.
+        std::fs::remove_file(layout(&f).store()).unwrap();
+        write_private(&record_path(&f), b"not a record");
+        let step = row_of(&f, IDENTITY).fix_command.expect("a manual step");
+        assert!(
+            step.starts_with("remove ") && step.contains(&record_path(&f).display().to_string()),
+            "{step}"
+        );
+        assert_eq!(fixed(&f, IDENTITY).changed, Some(false));
+        assert_eq!(std::fs::read(record_path(&f)).unwrap(), b"not a record");
+        std::fs::remove_file(record_path(&f)).unwrap();
+        write_store(&f, "fixture-machine").unwrap();
+        assert!(record_path(&f).exists());
+        assert!(row_of(&f, IDENTITY).passed);
+
+        // A journal name that needs a record keeps the advice to clone.
+        let unproven = Fixture::new("malformed-unproven");
+        renumber(&unproven, "fixture-machine");
+        std::fs::remove_file(layout(&unproven).store()).unwrap();
+        write_private(&record_path(&unproven), b"not a record");
+        let row = row_of(&unproven, IDENTITY);
+        assert_eq!(row.fix_command.as_deref(), Some(FRESH_CLONE));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn unfinished_operations_under_two_names_get_a_manual_step_after_which_the_fix_repairs() {
+        use fgos_git::wal::Begin;
+        let f = Fixture::new("two-names");
+        let old = renumber(&f, "fixture-machine");
+        let common = f.repo.join(".git");
+        let operations = common.join("fgos/git/operations");
+        let present_device = {
+            use std::os::unix::fs::MetadataExt;
+            let m = std::fs::metadata(&common).unwrap();
+            format!("{}:{}", m.dev(), m.ino())
+        };
+        {
+            let run = f.run();
+            let context = run.git().unwrap();
+            let ResolveRepo::Repository(repo) = context
+                .driver
+                .resolve_repo(&context.root, &context.root)
+                .unwrap()
+            else {
+                panic!("the fixture is a repository");
+            };
+            let finished = std::fs::read_dir(&operations)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .file_name()
+                .into_string()
+                .unwrap();
+            for (id, name) in [("left-before", &old), ("left-after", &present_device)] {
+                let record = common_dir_identity::Record {
+                    v: 1,
+                    identity: common_dir_identity::of_path(&common).unwrap(),
+                    journal_identity: name.clone(),
+                    aliases: vec![old.clone()],
+                };
+                write_private(&record_path(&f), &serde_json::to_vec(&record).unwrap());
+                let journal = Wal::open(&repo).unwrap();
+                let mut intent = journal.inspect(&finished).unwrap().intent().clone();
+                intent.repo_identity = name.clone();
+                if let OperationKind::ConfigChange(change) = &mut intent.kind {
+                    change.config_sequence = None;
+                }
+                let Begin::Created(_) = journal.begin(id, intent, &Seed).unwrap() else {
+                    panic!("{id} is new");
+                };
+            }
+            std::fs::remove_file(record_path(&f)).unwrap();
+        }
+        let row = row_of(&f, IDENTITY);
+        let text = message(&row);
+        assert!(!row.passed, "{text}");
+        assert!(
+            text.contains("two names")
+                && text.contains("left-before")
+                && text.contains("left-after"),
+            "{text}"
+        );
+        let step = row.fix_command.expect("a manual step");
+        let copy_first = format!(
+            "first copy the whole {} ",
+            common.join("fgos/git").display()
+        );
+        assert!(
+            step.starts_with(&copy_first)
+                && step.contains(&operations.display().to_string())
+                && step.contains("cannot recover a moved operation"),
+            "{step}"
+        );
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
+        assert!(!record_path(&f).exists());
+
+        std::fs::rename(operations.join("left-after"), f.temp.join("left-after")).unwrap();
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        assert!(row_of(&f, IDENTITY).passed);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_identity_fix_takes_the_machine_id_of_the_git_config_over_the_minted_file() {
+        let f = Fixture::new("configured-machine");
+        let (_, minted) = fgos_identity::machine::mint(&f.state, "minted-host").unwrap();
+        assert_ne!(minted, "clone-machine");
+        f.git(&["config", "fgos.machineid", "clone-machine"]);
+        renumber(&f, "clone-machine");
+        let outcome = fixed(&f, IDENTITY);
+        assert_eq!(outcome.changed, Some(true), "{:?}", outcome.message);
+        assert!(row_of(&f, IDENTITY).passed);
     }
 
     #[test]

@@ -39,7 +39,7 @@ Capability: code:implement
 
 `node --test test/docs/run-doors-doctrine.test.mjs test/setup/packaged-definitions.test.mjs`, then
 `fgos coding test run --base <branch point>`. Pass: green except drift of rendered copies; `git grep -n '_shared/coordination-driver' -- core domains packages/execution/rust`
-finds nothing; `SKILL.md` is at most about 10 KB; the total of `core/skills` is not above the base commit's 468,904 bytes
+finds nothing; `SKILL.md` is at most about 10 KB; the total of `core/skills` is not above its size at the base commit
 by more than the new references.
 
 ## Rollback

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A bug is investigated before it is planned, review is also its own workflow, and `backlog add` takes the work type intake judges"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - plans/261223-1023-investigate-and-standalone-review-workflows/**
@@ -66,10 +66,10 @@ No `bugfix.yaml`. No audit workflow and no rename of `plan.yaml` (not asked). No
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Investigate before planning a bug](phase-01-investigate.md) | - | domains/coding/**, packages/workflow/rust/tests/definition.rs | 1 | draft |
-| 2 | [Standalone review workflow](phase-02-review.md) | 1 | domains/coding/**, packages/workflow/rust/tests/definition.rs | 2 | draft |
-| 3 | [Work type on backlog add](phase-03-add-work-type.md) | 2 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_add.rs, packages/work-item/contracts/backlog-door.v1.json | 3 | draft |
-| 4 | [Work type at intake, docs](phase-04-intake-and-docs.md) | 3 | core/skills/fgos-clarifying/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/workflow/spec.md, changelog.d/261223-1023-investigate-and-standalone-review.md | 4 | draft |
+| 1 | [Investigate before planning a bug](phase-01-investigate.md) | - | domains/coding/**, packages/workflow/rust/tests/definition.rs | 1 | done |
+| 2 | [Standalone review workflow](phase-02-review.md) | 1 | domains/coding/**, packages/workflow/rust/tests/definition.rs | 2 | done |
+| 3 | [Work type on backlog add](phase-03-add-work-type.md) | 2 | apps/fgos/src/wiring/portfolio.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/tests/backlog_add.rs, packages/work-item/contracts/backlog-door.v1.json | 3 | done |
+| 4 | [Work type at intake, docs](phase-04-intake-and-docs.md) | 3 | core/skills/fgos-clarifying/**, .agents/skills/**, .claude/skills/**, plugins/fgOS/skills/**, docs/platform/workflow/spec.md, changelog.d/261223-1023-investigate-and-standalone-review.md | 4 | done |
 
 ## Unattended run
 

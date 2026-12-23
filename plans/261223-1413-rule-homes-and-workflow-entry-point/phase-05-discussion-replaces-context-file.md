@@ -20,8 +20,12 @@ The footprint of phase 5 in `plan.md`.
    path. The removal table in the commit body names every rule that goes and why.
 3. `shape-plan.md`, `implement-item.md`, `answer-question.md` and the remaining task-specs: input is the settled discussion
    and the plan; a gap found while planning goes back to the discussion.
-4. In `fgos-coding-validating` remove the ban on a second reader; how many readers a plan has is the workflow's to say. If
-   plan `261222-1805` has landed its text there, keep its plan path.
+4. In `fgos-coding-validating` remove the ban on a second reader; how many readers a plan has is the workflow's to say. Keep the
+   section "No claimed item: the plan path" and its four checks: it becomes the only path.
+   No coding text asks for the `validateApprove` gate any more, because it belonged to the item path: remove it from that skill, its
+   `references/gate-auto-approve-mechanics.md` and `validate-plan.md`. First confirm with `git grep validateApprove -- core domains`
+   that no caller is left. The door keeps the gate in code (row `p-j25efa44vd`); the evidence lines of the workflow files that
+   name it are corrected in phase 10.
 5. `planner.yaml`: cite the discussion's decision, not `CONTEXT.md`. Clean the shared fragments, the worktree-safety unit, the
    `runner.yaml` comments and the clarifying and routing skills. Refresh the planner goldens by hand and name the change in
    `goldens/NOTES.md`.

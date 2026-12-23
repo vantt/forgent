@@ -4,6 +4,8 @@
 //!
 //! Module names are the file names, so `cargo test -p <crate> <file name>` still selects one file's tests.
 
+#[path = "common_dir_identity.rs"]
+mod common_dir_identity;
 #[path = "contracts.rs"]
 mod contracts;
 #[path = "delete_guard.rs"]

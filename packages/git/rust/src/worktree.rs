@@ -1989,7 +1989,7 @@ impl GitDriver {
                 next: Tip::Absent,
             },
         )?;
-        self.prune_owned_registration(&scope, &admin, &text(&path)?, &identity)
+        self.prune_owned_registration(repo, &scope, &admin, &text(&path)?, &identity)
             .map_err(|error| pending(error, id))?;
         self.finish_worktree(
             repo,
@@ -2023,12 +2023,13 @@ impl GitDriver {
     }
     fn prune_owned_registration(
         &self,
+        repo: &RepoHandle,
         scope: &LockScope<'_>,
         admin: &Path,
         removed_path: &str,
         identity: &str,
     ) -> Result<()> {
-        if admin_identity(admin)? != identity {
+        if !admin_recorded_as(repo, admin, identity)? {
             return Err(recovery("worktree-admin-identity-changed"));
         }
         match fs::read_to_string(admin.join("gitdir")) {
@@ -2074,7 +2075,7 @@ impl GitDriver {
             }
         }
         scope.validate().map_err(failure)?;
-        if admin_identity(admin)? != identity || !missing(Path::new(removed_path))? {
+        if !admin_recorded_as(repo, admin, identity)? || !missing(Path::new(removed_path))? {
             return Err(recovery("worktree-admin-identity-changed"));
         }
         for file in files {
@@ -2111,7 +2112,7 @@ impl GitDriver {
         if missing(path)? || missing(admin)? {
             return Ok(false);
         }
-        if admin_identity(admin)? != identity {
+        if !admin_recorded_as(repo, admin, identity)? {
             return Err(recovery("worktree-admin-identity-changed"));
         }
         let handle = self.worktree_handle(repo, path)?;
@@ -2230,7 +2231,7 @@ impl GitDriver {
                 registration_identity,
                 ..
             } => {
-                if admin_identity(&admin)? != registration_identity.as_ref() {
+                if !admin_recorded_as(repo, &admin, registration_identity)? {
                     return Err(recovery("worktree-admin-identity-changed"));
                 }
                 if !missing(Path::new(&**source))? || missing(Path::new(&**destination))? {
@@ -2303,7 +2304,13 @@ impl GitDriver {
                     return Err(recovery("worktree-remove-outcome-unknown"));
                 }
                 if !missing(&admin)? {
-                    self.prune_owned_registration(scope, &admin, path, registration_identity)?;
+                    self.prune_owned_registration(
+                        repo,
+                        scope,
+                        &admin,
+                        path,
+                        registration_identity,
+                    )?;
                 }
             }
             _ => unreachable!(),
@@ -2319,6 +2326,12 @@ impl GitDriver {
         Ok(())
     }
 }
+/// Whether the registration identity `recorded` still names the admin directory `admin`.
+fn admin_recorded_as(repo: &RepoHandle, admin: &Path, recorded: &str) -> Result<bool> {
+    let current = admin_identity(admin)?;
+    crate::common_dir_identity::accepts_within(repo.common_dir(), admin, &current, recorded)
+        .map_err(failure)
+}
 fn admin_identity(path: &Path) -> Result<String> {
     let m = fs::symlink_metadata(path).map_err(failure)?;
     if !m.is_dir() || m.file_type().is_symlink() {
@@ -2330,7 +2343,7 @@ fn admin_identity(path: &Path) -> Result<String> {
         if m.uid() != unsafe { libc::geteuid() } {
             return Err(recovery("worktree-admin-owner-unknown"));
         }
-        Ok(format!("{}:{}", m.dev(), m.ino()))
+        crate::common_dir_identity::of_path(path).map_err(failure)
     }
     #[cfg(windows)]
     {

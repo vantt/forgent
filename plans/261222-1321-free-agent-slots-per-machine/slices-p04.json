@@ -1,0 +1,36 @@
+{
+  "request": "Deliver phase 4 of the free agent slots plan: the scheduler measures the machine every minute and moves its level (row p-ylxxt3ehx3).",
+  "slices": [
+    {
+      "id": "measure-job",
+      "objective": "Phase 4 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decisions D2, D6 as amended in plan.md): follow phase-04-measure-job.md steps 1 to 4 and write its tests. Run upstream impact on every symbol before editing it.",
+      "verify": "cargo test -p fgos-config && cargo test -p fgos --test supervision_verbs presence && cargo test -p fgos --test scheduler_verbs && cargo test -p fgos doctor",
+      "writes": [
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/src/wiring/scheduler.rs",
+        "apps/fgos/src/wiring/doctor/supervision.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "apps/fgos/tests/scheduler_verbs.rs",
+        "core/config-standard/workerSlots.yaml",
+        "core/config-schema/workerSlots.schema.yaml",
+        "core/config-standard/scheduler.yaml",
+        "core/config-schema/scheduler.schema.yaml",
+        "packages/config/contracts/fixtures/registry-defaults.v1.json",
+        "packages/config/contracts/fixtures/repo-differences.v1.json",
+        "packages/host-runtime/contracts/command-manifest.json",
+        "packages/host-runtime/contracts/command-routes.json",
+        "packages/distribution/contracts/doctor-registry.v1.json",
+        "docs/platform/packaging-distribution/spec.md",
+        "docs/platform/packaging-distribution/contracts/setup-doctor-registry.md",
+        "docs/how-to/install-fgos-in-a-project-and-use-doctor.md",
+        "docs/platform/scheduler/spec.md",
+        "apps/fgos/src/wiring/doctor/mod.rs"
+      ],
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-04-measure-job.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

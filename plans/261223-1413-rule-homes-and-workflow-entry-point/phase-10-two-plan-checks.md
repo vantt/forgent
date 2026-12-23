@@ -1,7 +1,5 @@
 # Phase 10: Two plan checks, two questions
 
-Parked: waits for plan 261222-1805-approve-then-finish, whose plan check and reader are the end-of-plan review this phase builds on; lifts: 261222-1805-approve-then-finish
-
 Capability: code:implement
 
 ## Inputs
@@ -31,18 +29,21 @@ updates the spec paragraph on `propose`.
 
 1. `plan.yaml`: the end of `plan` is the shape check, then one reviewer, and a red-team read when the plan is high-risk or
    touches many parts. State in the planning skill when that is; the record is the section `261222-1805` defined. Add no
-   second check for it.
+   second check for it. The evidence of `plan-validated` becomes that section and the owner's `Approve` at stage
+   `approve-end-state`; the `validateApprove` grant it names today is not asked for a plan in `plans/`.
 2. Task-spec `check-plan`: one short read, by someone who did not write the plan. Is the plan still needed? Is it still true
    against the current code (paths, symbols, contracts it names; what landed since `base`)? It does not judge the design
    again. The claim is `done` when the plan
    holds, and **`blocked`**, naming what no longer holds, when it goes back to `plan`; never `done` with findings. A `lane: fast` plan was reviewed by nobody, so here it
    gets the criteria of `validate-plan` once.
-   In the stamp tables give `check-plan` what `validate-plan` has: read-only, `reported`, result kind `gate-verdict`, and the
-   expected outputs in `builder.rs`. So the six cited lines and the pin on `plan.md` stay.
+   In the stamp tables `check-plan` is read-only and `reported`, with a result kind of its own, `plan-check`, and its expected
+   outputs in `builder.rs`. Its evidence shape in `evidence.rs` is two answers, "still needed" and "still true", each with a
+   concrete citation; the citation helper is the one the reality gate uses. Not `gate-verdict`: that kind demands all six gate
+   scores and a row per risk, which is the full review again. In `admission/port.rs` the pin on `plan.md` covers both kinds.
 3. `deliver.yaml`: the first activity is `check-plan`, role reviewer, pattern solo, from `request-received`, and it produces
    `plan-validated`. Remove `judge-ambiguity`, `validate-plan` and the milestone `decisions-locked`; repair every `entry` that
    named it. Prove with a settle test that a `blocked` check leaves
-   `plan-validated` unreached and implementation refused, that a `done` check reaches it, that a claim without the six lines
+   `plan-validated` unreached and implementation refused, that a `done` check reaches it, that a claim without the two cited answers
    is refused, and that a later edit of `plan.md` makes it stale.
 4. `propose`: launch the read-only activities the guide has. A guide with no reviewed read-only activity is valid. The
    objective and the capability of a launched activity come from its operation (task-spec and role), not from fixed text. The
@@ -50,6 +51,10 @@ updates the spec paragraph on `propose`.
 5. `fgos-coding-delivering`: on a `blocked` check set the plan back to `draft` through the door and raise
    `coordination-help`; a fast plan is `withdrawn` as its escalation says. Update the text of `fast_lane.rs`, and
    `judge-ambiguity.md` where it speaks of a plan as its subject.
+6. Correct every live text that still teaches the two old checks or the milestone `decisions-locked` of `deliver`: the "Execution"
+   rule of `plan-contract.md`, `propose.md` and `case-and-doors.md` of `fgos-cook`, and the inherit paragraph that phase 6 moved to
+   `fgos-workflow`. `git grep -nE 'judge-ambiguity|decisions-locked|judge and validate' -- core/skills domains/coding` then finds
+   only what `plan.yaml`, `discover` and `shape` still use.
 
 ## Verify
 

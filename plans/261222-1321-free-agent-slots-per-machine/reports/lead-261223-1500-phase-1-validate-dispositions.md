@@ -16,3 +16,15 @@ lock-order cycle and no lost wakeup.
 | Marker ids collide across projects and hold a `:` | accepted: a digest over project and role, in `seat-waiting/` (step 1, with a test) |
 | An adopted agent's seat is held only during the adopt call | recorded: existing behaviour, stated in step 5 |
 | The impact posture is degraded | accepted as a fact of the report: callers were cross-checked with `rg` |
+
+## Findings on the written code
+
+Runs `unit-run-1798012022582-3af8e7e5` (commit `7ca2be645d`) and `unit-run-1798018443835-a6fedfe4` (commit `a4366c5edc`).
+
+| Finding | Disposition |
+|---|---|
+| A later project could take the last head seat because free worker seats were counted for heads | fixed in `a4366c5edc`, with a test |
+| `free_for` ignored the project's own fresh markers of the other kind | fixed in `a4366c5edc`, with a test |
+| `machine_capacity.rs` and the changelog fragment are outside phase 1's list | accepted: both are in the plan's footprint |
+| `free_for` starts the wait at now for a worker whose own marker expired, while `ask_seat` keeps its first `since` (`lanes.rs:849`) | accepted, not changed: `free_for` answers for a new asker and cannot know which expired worker marker still has a live owner, so counting one would let a dead worker's age stand in for a new one. A live worker retries every second and its marker lasts 10 seconds. The error is on the safe side: the view can report one seat too few, the take itself stays right |
+| The renamed heading of run-supervisor spec 5.4 breaks two links in the session-host spec | to fix before main is merged: the old heading comes back in phase 4's first writing run |

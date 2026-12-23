@@ -2,6 +2,7 @@
 //!
 //! Publication uses caller-held opaque holder-lock authority, hardened borrowed
 //! children and a file WAL. There is no public raw-argv escape hatch.
+pub mod common_dir_identity;
 mod driver;
 mod recovery;
 mod restore;
@@ -336,6 +337,7 @@ impl From<wal::WalError> for OperationError {
             Busy
             | OperationIdConflict
             | Untrusted
+            | Renumbered(_)
             | UnsafePath(_)
             | Unsupported
             | PublicationBorrowUnavailable
@@ -347,6 +349,15 @@ impl From<wal::WalError> for OperationError {
             Some(text) => named.with_diagnostic(text),
             None => named,
         }
+    }
+}
+
+/// A journal a door cannot read is `git-wal-unreadable`. A renumbered disk keeps its own code and the text
+/// that names both identities and the repair.
+pub(crate) fn unreadable(e: wal::WalError) -> OperationError {
+    match e {
+        wal::WalError::Renumbered(_) => e.into(),
+        _ => recovery("git-wal-unreadable"),
     }
 }
 

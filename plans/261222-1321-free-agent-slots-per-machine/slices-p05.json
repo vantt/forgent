@@ -1,0 +1,33 @@
+{
+  "request": "Deliver phase 5 of the free agent slots plan: every door that starts a lead, planner or worker asks the machine pool (row p-ylxxt3ehx3).",
+  "slices": [
+    {
+      "id": "admission",
+      "objective": "Phase 5 of plans/261222-1321-free-agent-slots-per-machine/plan.md (decisions D3, D4, D6 as amended in plan.md): follow phase-05-admission.md steps 1 to 6 and write its tests. Run upstream impact on every symbol before editing it.",
+      "verify": "cargo test -p fgos-supervision && cargo test -p fgos --test supervision_verbs slots && cargo test -p fgos --test supervision_verbs seat",
+      "writes": [
+        "packages/supervision/rust/src/wake.rs",
+        "packages/supervision/rust/src/keeper.rs",
+        "packages/supervision/rust/src/sources.rs",
+        "packages/supervision/rust/tests/wake.rs",
+        "packages/supervision/rust/tests/keeper.rs",
+        "packages/supervision/rust/tests/sources.rs",
+        "packages/supervision/rust/tests/standing_order_source.rs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "core/config-standard/supervisor.yaml",
+        "core/config-schema/supervisor.schema.yaml",
+        "packages/host-runtime/contracts/command-manifest.json",
+        "docs/knowledge/fgos-slots-cli-verb-output-shape-and-the-worker-slot-ceiling/fgos-slots-verb-output-fields.md",
+        "docs/platform/supervision/spec.md",
+        "changelog.d/261222-1321-agent-seats-shared-by-every-project.md",
+        "packages/supervision/rust/src/keep.rs"
+      ],
+      "inputs": [
+        "plans/261222-1321-free-agent-slots-per-machine/plan.md",
+        "plans/261222-1321-free-agent-slots-per-machine/phase-05-admission.md",
+        "plans/discussions/ds-wp7ibx6xtx-free-lead-slots-trusted-capacity/DISCUSSION.md"
+      ]
+    }
+  ]
+}

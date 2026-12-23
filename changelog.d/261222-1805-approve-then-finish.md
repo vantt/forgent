@@ -1,0 +1,2 @@
+- Changed: a planner or shaper now asks the owner before its plan goes `ready` or its discussion `settled` (`fgos backlog set` refuses `end-state-not-approved` without the owner's `Approve`), and a normal plan first gets a reality check by a reader that did not write it.
+- Added: `fgos session finish` ends a planner's or shaper's own session once nothing is outstanding; the host closes the pane and removes the delivered worktree. The supervisor no longer closes a planner because its plan landed, and a planner waiting for approval does not count toward the planner cap.
