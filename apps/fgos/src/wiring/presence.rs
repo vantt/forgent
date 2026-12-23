@@ -7,6 +7,7 @@ use std::path::PathBuf;
 
 use fgos_identity::presence::{Found, PresenceDoor, PresenceRecord};
 use fgos_identity::Refusal;
+use sha2::{Digest, Sha256};
 
 use super::backlog_door::{refusal_text, GitClaims};
 
@@ -108,9 +109,10 @@ impl OriginPresence {
         Ok((claims, state))
     }
 
-    /// Publishes this machine's heartbeat: one past the sequence origin holds. A push origin rejected (another
-    /// writer of the same ref moved it) is read again and retried once.
-    pub fn heartbeat(&self, handle: &str) -> Result<(), Refusal> {
+    /// Publishes this machine's heartbeat, carrying `free_leads` when the caller has the number: one past the
+    /// sequence origin holds. A push origin rejected (another writer of the same ref moved it) is read again and
+    /// retried once.
+    pub fn heartbeat(&self, handle: &str, free_leads: Option<u32>) -> Result<(), Refusal> {
         let (_, state) = self.open()?;
         let me = fgos_identity::machine::read(&state)
             .map_err(|e| unavailable(format!("machine id: {e}")))?;
@@ -120,7 +122,8 @@ impl OriginPresence {
                 Some(Found::Record(prior)) => prior.seq + 1,
                 _ => 1,
             };
-            match self.publish(&PresenceRecord::heartbeat(&state, handle, seq)?) {
+            let record = PresenceRecord::heartbeat(&state, handle, seq, free_leads)?;
+            match self.publish(&record) {
                 Ok(()) => return Ok(()),
                 Err(refusal) if refusal.reason == "presence-rejected" => last = refusal,
                 Err(other) => return Err(other),
@@ -131,7 +134,8 @@ impl OriginPresence {
 }
 
 /// What a timer's verb runs: publishes this machine's heartbeat at most once per `max(interval_secs, T/6)`, so a
-/// short timer interval never pushes at its own pace. The last publish is remembered in the machine state root.
+/// short timer interval never pushes at its own pace. The last publish is remembered in the machine state root, one
+/// mark per presence origin, so one project's publish never makes another's not due.
 /// Answers whether it published. Any failure is the caller's to ignore: presence is a side channel of a timer.
 pub fn heartbeat_if_due(
     main: &std::path::Path,
@@ -141,8 +145,9 @@ pub fn heartbeat_if_due(
     let door = OriginPresence::at(main.to_path_buf(), state.to_path_buf());
     let state = state.to_path_buf();
     let gap = interval_secs.max(door.stale_after_secs()? / 6);
-    let dir = state.join("identity");
-    let last: u64 = std::fs::read_to_string(dir.join("presence-published"))
+    let dir = state.join("identity").join("presence-published.d");
+    let mark = door.origin_key()?;
+    let last: u64 = std::fs::read_to_string(dir.join(&mark))
         .ok()
         .and_then(|text| text.trim().parse().ok())
         .unwrap_or(0);
@@ -150,15 +155,11 @@ pub fn heartbeat_if_due(
     if now.saturating_sub(last) < gap {
         return Ok(false);
     }
-    door.heartbeat(&fgos_identity::current::machine_info(&state)?.handle)?;
+    let handle = fgos_identity::current::machine_info(&state)?.handle;
+    door.heartbeat(&handle, None)?;
     std::fs::create_dir_all(&dir).map_err(|e| unavailable(e.to_string()))?;
-    fgos_durable_file::replace_durably_with_mode(
-        &dir,
-        "presence-published",
-        format!("{now}\n").as_bytes(),
-        0o600,
-    )
-    .map_err(|e| unavailable(e.to_string()))?;
+    fgos_durable_file::replace_durably_with_mode(&dir, &mark, format!("{now}\n").as_bytes(), 0o600)
+        .map_err(|e| unavailable(e.to_string()))?;
     Ok(true)
 }
 
@@ -171,6 +172,24 @@ impl PresenceDoor for OriginPresence {
             .ok_or_else(|| unavailable("config-invalid:supervisor.claimTakeoverAfterSec"))
     }
 
+    /// sha256 of the clone's origin URL: one key per project's origin, whichever clone of it reads.
+    fn origin_key(&self) -> Result<String, Refusal> {
+        use fgos_git::Inspect;
+        let (main, state) = self.locate()?;
+        let driver = fgos_git::GitDriver::new(&state).map_err(|e| unavailable(e.cause))?;
+        let repo = match driver
+            .resolve_repo(&main, &main)
+            .map_err(|e| unavailable(e.cause))?
+        {
+            fgos_git::ResolveRepo::Repository(repo) => repo,
+            _ => return Err(unavailable("not a repository")),
+        };
+        let url = driver
+            .remote_url(&repo, "origin")
+            .map_err(|e| unavailable(e.cause))?;
+        Ok(format!("{:x}", Sha256::digest(url.as_bytes())))
+    }
+
     fn read(&self, machines: &[String]) -> Result<Vec<Found>, Refusal> {
         let (claims, state) = self.open()?;
         machines
@@ -180,19 +199,10 @@ impl PresenceDoor for OriginPresence {
                 else {
                     return Ok(Found::Absent);
                 };
-                Ok(
-                    match serde_json::from_value::<PresenceRecord>(doc)
-                        .map_err(|e| e.to_string())
-                        .and_then(|record| {
-                            record
-                                .check(&state, machine)
-                                .map(|()| record)
-                                .map_err(|r| format!("{}: {}", r.reason, r.detail))
-                        }) {
-                        Ok(record) => Found::Record(record),
-                        Err(why) => Found::Invalid(why),
-                    },
-                )
+                Ok(match PresenceRecord::received(&state, &doc, machine) {
+                    Ok(record) => Found::Record(record),
+                    Err(r) => Found::Invalid(format!("{}: {}", r.reason, r.detail)),
+                })
             })
             .collect()
     }
