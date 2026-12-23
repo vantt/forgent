@@ -5,7 +5,8 @@
 - `plan.md` of this plan (Outcome items 3-5, criteria 5-6) and the "Measuring wakes" section of
   `core/watcher/README.md`, which phase 1 wrote. It is the door; follow it and do not redesign it.
 - Rows p-kaukxf2xwf and p-ib5ar6pqxj (`fgos backlog show <id>`): their Done when.
-- `.fgos/installation/activation.json` on the measuring machine: `artifactDigest` and `releaseVersion`.
+- The window, machine and release digest in step 2. `.fgos/installation/activation.json` names the release active now,
+  which may be newer than the one measured.
 
 ## Files it may write
 
@@ -16,24 +17,24 @@ writes.
 ## Steps
 
 The verdicts of `lead-turn-ended` and `session-idle` are written live by the supervisor as it handles each event
-(phase 1, step 7). This phase only waits for a full window of them, then counts, fills in what records can still
-judge, and reports. Steps 3-6 run in the supervisor's session, because only the supervisor may `metrics record` and
+(phase 1, step 7). This phase counts them over the closed window, fills in what records can still judge, and
+reports. Steps 3-6 run in the supervisor's session, because only the supervisor may `metrics record` and
 `metrics query` (plan.md, Host steps; q-2uhe2ybncd answered A). The lead asks for them once with the
 `coordination-help` raise named in plan.md and runs steps 1, 2, 7 and 8.
 
-1. **Park until the window has closed.** When phase 1 has landed, park this phase:
-   `Parked: needs a release carrying phase 1 activated on the measuring machine, then 24 hours of live verdicts;
-   lifts: supervisor` under the H1, and `fgos backlog set plan:261219-2355-measure-supervisor-wakes-true-false#phase-02 --status parked`.
-   Then end the lead session; a plan whose open phases are all parked is not restarted. The supervisor lifts the
-   phase (`--status ready`) once a release carrying phase 1 is activated on the machine whose watcher runs and 24
-   hours have passed since that activation.
-2. **Window.** After the lift, take the first 24 hours after that activation as the window. Read the instant from
-   `.fgos/installation/activation.json` history or `fgos release` on that machine. Write the window, the machine
-   (`fgos identity machine`) and the release digest at the top of `reports/wake-measure.md`.
+1. **The window has closed.** The park is over: the supervisor set this phase `ready` on 2026-12-23 (row
+   p-br2dm27rgg), after it counted 1337 watcher ticks in the window on fg-server. Do not park again for the release.
+2. **Window.** Use `--since 2026-12-22T03:25:48Z --until 2026-12-23T03:25:48Z` on fg-server (`fg-server-sqs7es`). It
+   starts at the first watcher tick recorded there, not at the activation: the release was activated on
+   2026-12-21T14:01:57Z, and no tick exists before that first one. The release is digest
+   `sha256:eb6435b106e86ae3fe3fcfc96d25566fdd4afe70bfde063ddef12fdc863a3d2b`, which carries phase 1. Confirm with the
+   supervisor's release reports that no other release was activated before the window closed; a release run was started
+   at about 03:25Z on 2026-12-23. If one was, name both digests. Write the window, the machine
+   (`fgos identity machine`) and the digest at the top of `reports/wake-measure.md`.
 3. **Right machine.** Run `fgos metrics query --kind fgos.watcher.tick --by fgos.watcher.outcome --agg count
    --since <start> --until <end>`. No rows means this machine ran no watcher in the window. In that case, park the
    phase again (`lifts: supervisor`, naming the machine that holds the ticks), and stop.
-4. **Count.** Run the door's count query on `fgos.supervisor.wake` for the window and copy the table into the
+4. **Count.** Run the door's count query on `fgos.supervisor.wake` for the window (retry an answer of `busy`) and copy the table into the
    report. Then run the read-back query on `fgos.coordination.wake-judged` for the same window: these are the live
    verdicts.
 5. **Fill in.** List the window's wake records (`fgos metrics query --kind fgos.supervisor.wake --since <start>

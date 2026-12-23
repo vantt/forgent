@@ -368,7 +368,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 - **RUL-WF-41 (đổi pattern trong case là route unlisted; vòng phụ thuộc bị từ chối lúc nạp).** Admission của case quyết định việc đổi pattern: nó được admit như route `unlisted` (cần lý do, tính vào số lần lệch, bị từ chối tại điểm `listedRoutesOnly`); catalog pattern không tự từ chối việc đổi. Định nghĩa workflow có step chờ nhau theo vòng (`dependsOn`) bị từ chối lúc nạp và nêu tên các step.
 
-- **RUL-WF-42 (`fgos workflow records --json`: một bản chiếu cho keeper, không đọc ledger lần hai).** Verb đọc-thuần `fgos workflow records [--json]` (`packages/workflow/rust/src/records.rs`, host route `apps/fgos/src/wiring/workflow.rs`) gấp từ projection case sẵn có (không có máy trạng thái thứ hai) thành bản ghi lịch (scheduling record, `packages/supervision/contracts/scheduling-record.v1.json`, [supervision/spec.md](../supervision/spec.md) 1.2): mỗi activity đang mở của mỗi case đang mở là một bản ghi `{ item: <caseId>, step: <activityId> }`. `needs: { kind: capability }` lấy từ capability của binding activity khi chỉ có một capability (kèm `maxRounds` từ `frame.dispatches` nếu là số nguyên không âm); `waitingOn: { kind: person, ref: <question id> }` khi một cổng đang chờ và có id câu hỏi dạng `q-…` (cổng cũ chỉ có văn xuôi thì bỏ `needs`, không bao giờ dispatch qua cổng đó, để keeper báo cần phán đoán); `waitingOn: { kind: actor }` khi có reservation đang sống; `outcome` khi activity đã xong, bị huỷ hoặc rút. Keeper (nguồn `workflow-cases` của `watcher.schedulingSources`) gọi cùng hàm đọc đó trong process (`fgos_workflow::records`), không spawn verb, và kiểm bản ghi theo contract; nguồn lỗi được báo `source-unavailable`. Verb là route native của host (`packages/host-runtime/contracts/command-routes.json`, operation `workflow.read`).
+- **RUL-WF-42 (`fgos workflow records --json`: một bản chiếu cho keeper, không đọc ledger lần hai).** Verb đọc-thuần `fgos workflow records [--json]` (`packages/workflow/rust/src/records.rs`, host route `apps/fgos/src/wiring/workflow.rs`) gấp từ projection case sẵn có (không có máy trạng thái thứ hai) thành bản ghi lịch (scheduling record, `packages/supervision/contracts/scheduling-record.v1.json`, [supervision/spec.md](../supervision/spec.md) 1.2): mỗi activity đang mở của mỗi case đang mở là một bản ghi `{ item: <caseId>, step: <activityId> }`. Activity đang mở nhận thứ đầu tiên khớp, theo thứ tự: case có status `failed` thì `hold: "case-failed:<outcome>"`; case là Playbook thì `hold: "case-driver:proposer"` (chỉ proposer của case được chạy step của nó); activity bind đúng một capability thì `needs: { kind: capability }` (kèm `maxRounds` từ `frame.dispatches` nếu là số nguyên không âm); còn lại là `hold: "case-driver:conductor"`. Vậy chỉ step của conductor case bind đúng một capability mới mang `needs` (step đã có `outcome` thì không còn `hold`; step conductor có capability vẫn giữ `needs`); bản ghi có `hold` thì keeper giữ lại, không start và không hỏi supervisor bổ sung need. Run `failed` không sinh event nào; sau `resume` run không còn `failed` nên step trở về các luật trên. `waitingOn: { kind: person, ref: <question id> }` khi một cổng đang chờ và có id câu hỏi dạng `q-…` (cổng cũ chỉ có văn xuôi thì bỏ cả `needs` lẫn `hold`, không bao giờ dispatch qua cổng đó, để keeper báo cần phán đoán; riêng case `failed` vẫn giữ `hold: "case-failed:<outcome>"` và chỉ bỏ `needs`); `waitingOn: { kind: actor }` khi có reservation đang sống; `outcome` khi activity đã xong, bị huỷ hoặc rút (khi đó không còn `hold`). Keeper (nguồn `workflow-cases` của `watcher.schedulingSources`) gọi cùng hàm đọc đó trong process (`fgos_workflow::records`), không spawn verb, và kiểm bản ghi theo contract; nguồn lỗi được báo `source-unavailable`. Verb là route native của host (`packages/host-runtime/contracts/command-routes.json`, operation `workflow.read`).
 
 - **RUL-WF-43 (a review or validate verdict carries its evidence shape, or it is no receipt).** At the settle of a
   conductor case, the operation of the reservation's activity (the last segment of the guide's `operation`) names a
@@ -901,6 +901,19 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
   `q-qmfoj45uwe`.
 - **Accepted remainder:** a live reviewer that still writes `findings` for a nit gets a named gap instead of a
   plain block (the same outcome, now with the fix named); history documents that quote `APPROVED` keep it.
+
+### A case step's record names its driver or its failure (plan `261222-1351-keeper-holds-driven-and-failed-cases`, 2026-12-22)
+
+- **Rows:** `p-7ow6cecyge`, `p-4oqzqvx4nl`, `p-vpaiwcp6fh`, `p-xqje7x5kg3`, `p-urjgorvo2f`, `p-5qreqhts4k`.
+- **Cause:** `records_of_case` filled `needs` only from a capability. A step that names a role and no capability (the
+  steps of `coding/deliver`) became a record with neither `needs` nor `hold`, which the keeper raised as
+  `needs-missing`, for plans done, withdrawn or driven by a live lead. A Playbook step with a capability was started by
+  the keeper, although admission refuses that start (`playbook-case-admits-via-proposer-only`); on a failed run each
+  refused start used one round until `round-cap`. (`p-5qreqhts4k`'s raise was already fixed by `ac9c471ae5`.)
+- **Decided:** RUL-WF-42 holds such a step and names why: `case-failed:<outcome>`, `case-driver:proposer` or
+  `case-driver:conductor`. It reuses the record's `hold` field; no new field or event kind, and no link from a case to
+  its plan. **A failed run raises no event**: the session that opened it reads the failure from `fgos workflow status`.
+  A gate with only prose on a run that has not failed still raises, because a waiting gate is a real reason.
 
 ## 18. Pointers
 

@@ -1,0 +1,52 @@
+{
+  "request": "Deliver plans/261223-0703-heads-ask-less-and-the-machine-tidies (rows p-3attbwpqby, p-4hrd4znxmj): every read verb runs for every head without an owner question, and the keeper does the judgement-free cleanup. This case merges the reviewed phase branches 1, 2, 5 and 6 into the plan branch and refreshes it on main.",
+  "slices": [
+    {
+      "id": "merge-phase-branches",
+      "objective": "Merge the reviewed branches of phases 1, 2, 5 and 6 into the plan branch, one sync each, and refresh it on main. Resolve a conflict by keeping both phases' intent. Add no other change. Do not land.",
+      "writes": [
+        "packages/host-runtime/contracts/command-manifest.json",
+        "test/cli/fgos-manifest.test.mjs",
+        "packages/session-host/contracts/head-permissions.v1.json",
+        "packages/session-host/rust/src/permissions.rs",
+        "packages/session-host/rust/src/forwarder.rs",
+        "packages/session-host/rust/tests/permissions.rs",
+        "packages/session-host/rust/tests/permissions_packs.rs",
+        "packages/session-host/rust/tests/forwarder.rs",
+        "packages/run-supervisor/rust/src/head_request.rs",
+        "docs/platform/session-host/spec.md",
+        "packages/run-supervisor/rust/tests/head_request.rs",
+        "domains/coding/pack.yaml",
+        "apps/fgos/src/pack_exec.rs",
+        "packages/host-runtime/contracts/domain-pack.v1.json",
+        "packages/host-runtime/rust/src/packs.rs",
+        "packages/host-runtime/rust/tests/packs.rs",
+        "packages/land/rust/src/land.rs",
+        "packages/land/rust/tests/land.rs",
+        "docs/platform/land/spec.md",
+        "packages/execution/engine/src/confinement/policy/roots.rs",
+        "packages/execution/engine/tests/confinement_policy.rs",
+        "packages/execution/engine/tests/confinement_cleanup.rs",
+        "packages/execution/contracts/confinement-policy",
+        "packages/execution/contracts/confinement-cleanup",
+        "docs/platform/agent-confinement/spec.md",
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/reports",
+        "core/instructions/ready-plan-runs-unattended.md",
+        "core/skills/_shared/owner-communication.md",
+        "core/skills/fgos-lead/SKILL.md",
+        "core/skills/fgos-supervisor/SKILL.md",
+        "core/skills/_shared/catchup-self-recovery.md",
+        "core/skills/_shared/friction-capture.md",
+        "apps/fgos/src/routing.rs",
+        "packages/run-supervisor/contracts/head-request.v1.json",
+        "core/skills/fgos-secretary/SKILL.md",
+        "domains/coding/workflows/cleanup.yaml",
+        "domains/coding/compiled.json"
+      ],
+      "verify": "cargo test -p fgos-session-host -p fgos-land",
+      "inputs": [
+        "plans/261223-0703-heads-ask-less-and-the-machine-tidies/plan.md"
+      ]
+    }
+  ]
+}

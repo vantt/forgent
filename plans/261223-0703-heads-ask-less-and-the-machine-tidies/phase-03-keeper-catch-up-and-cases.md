@@ -20,8 +20,9 @@ Capability: code:implement
    names no target, so it only ever moves the trunk and refuses when main is on another branch. Busy is not a failure; the
    next run tries again. Any other refusal is the step's failure, with its code.
 3. `cases`: for each open case, take the plan directories its bindings name (`<plan dir>-plan`, `<plan dir>-pNN`, matched
-   exactly against the portfolio). Close it through `close_case` with the reason `plan done` only when it has a binding and
-   every plan it names is `done` in the record and holds no claim. A case closed meanwhile is success. A refused close
+   exactly against the portfolio). Close it through `close_case` with the reason `plan done` only when it has at least one
+   binding, every binding names a plan of the portfolio, and each of those plans is `done` in the record and holds no claim.
+   A binding that matches no plan keeps the case open: a closed case cannot be reopened. A case closed meanwhile is success. A refused close
    (`close-refused`, a live hold) is kept and recorded, not a failure.
 4. Ask `is_held` on the delivered worktree and merged branch findings too, so a held claim or an unfinished plan protects
    them. The finding must come back once the plan is done.
@@ -30,7 +31,7 @@ Capability: code:implement
    file is the present state and does not grow. It raises no event and mails nobody.
 6. Tests. In `keeper.rs`: a refused removal is in `kept` with its code and the event stays open. In
    `supervision_verbs.rs`: a run with origin ahead moves main, and a second run changes nothing; the case of a done plan is
-   closed once, and those of a running plan, of a claimed plan and with no binding stay open; extend the existing delivered
+   closed once, and those of a running plan, of a claimed plan, with no binding, and with one binding that names no plan stay open; extend the existing delivered
    worktree test with a dirty one, which is kept and named, and one of a running plan, which is not offered.
 7. Two tests of `supervision_verbs.rs` fail in a cage at `supervisor wake`. Apply
    `reports/lead-261223-1020-supervision-verbs-guard.patch`, which skips only that part there, as the file does elsewhere.
