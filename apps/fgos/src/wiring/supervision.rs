@@ -960,6 +960,12 @@ impl HostPortfolio {
         let mut refused: Vec<Value> = Vec::new();
         for ((dir, _), read) in files.iter().zip(reads) {
             let PathValue::Blob(bytes) = read.value else {
+                refused.push(json!({
+                    "dir": dir, "code": "plan-unreadable",
+                    "detail": "plan.md is not a readable file on trunk",
+                    "needsJudgement": record.get(&format!("plan:{dir}"))
+                        .and_then(|f| f.status.as_deref()) == Some("ready"),
+                }));
                 continue;
             };
             let Ok(text) = String::from_utf8(bytes) else {
@@ -5617,7 +5623,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     let claims = HostClaimWatch {
         root: root.to_path_buf(),
     };
-    let cleanup = cleanup::HostCleanup { main: main.clone() };
+    let cleanup = cleanup::HostCleanup::new(main.clone());
     let followups = HostFollowups {
         root: root.to_path_buf(),
         host: host_binary().to_string_lossy().into_owned(),

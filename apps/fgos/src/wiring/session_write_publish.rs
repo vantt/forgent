@@ -22,8 +22,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fgos_git::{
-    CommitRequest, GitDriver, HeadFact, Ignored, Inspect, RemoteGrant, RepoHandle, ResolveRepo,
-    ResultCode, Submodules, Untracked,
+    CommitRequest, GitDriver, HeadFact, Ignored, Inspect, Oid, RefName, RemoteGrant, RepoHandle,
+    ResolveRepo, ResultCode, Submodules, Untracked,
 };
 use fgos_land::land::{catch_up, catch_up_if_behind, LandCommand, LandPorts};
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
@@ -476,7 +476,12 @@ pub fn catch_up_trunk_if_behind(root: &Path, writer: &str) -> Result<TrunkCatchU
         }
         Err(why) => return Err(why),
     };
-    let origin_unreadable = why.at == Some("read origin")
+    // At the look only an origin that cannot be reached is quiet: a bad origin configuration is a failure.
+    let unreachable = matches!(
+        why.code.as_str(),
+        "remote-advertisement-failed" | "git-timeout"
+    );
+    let origin_unreadable = (why.at == Some("read origin") && unreachable)
         || (why.at == Some("fetch")
             && (why.code.starts_with("remote-") || why.code == "git-timeout"))
         || why.code == "land-remote-outcome-unknown";
@@ -486,9 +491,55 @@ pub fn catch_up_trunk_if_behind(root: &Path, writer: &str) -> Result<TrunkCatchU
     );
     match () {
         () if origin_unreadable || needs_nobody => Ok(TrunkCatchUp::Left(why.code)),
+        // A fetch that did not complete is refused like a rejected push; only a trunk with a commit to push
+        // can have met the latter.
+        () if why.code == "land-remote-diverged" && nothing_to_push(&checkout) => {
+            Ok(TrunkCatchUp::Left(why.code))
+        }
         () if why.retryable => Ok(TrunkCatchUp::Busy),
         () => Err(refusal(&why.code, why.detail)),
     }
+}
+
+/// Whether the checked-out branch holds no commit that origin lacks, judged by origin's tracking ref of it or,
+/// while there is none yet, by the tip origin advertises now. That tip can be compared only when its commit is
+/// already here. When it cannot be told (origin not readable, no such branch on origin, tip never fetched) the
+/// answer is no, so the refusal stays a failure.
+fn nothing_to_push(checkout: &Checkout) -> bool {
+    let Ok(branch) = checked_out_branch(checkout) else {
+        return false;
+    };
+    let tip = |name: String| {
+        checkout
+            .driver
+            .resolve_commit_ref(&checkout.repo, &name)
+            .ok()
+            .flatten()
+    };
+    let Some(local) = tip(format!("refs/heads/{branch}")) else {
+        return false;
+    };
+    tip(format!("refs/remotes/{REMOTE}/{branch}"))
+        .or_else(|| advertised_tip(checkout, &branch))
+        .is_some_and(|origin| {
+            checkout
+                .driver
+                .ancestry(&checkout.repo, &local, &origin)
+                .unwrap_or(false)
+        })
+}
+
+/// The commit origin lists for `branch` now, when it can be read.
+fn advertised_tip(checkout: &Checkout, branch: &str) -> Option<Oid> {
+    let name = RefName::parse(&format!("refs/heads/{branch}")).ok()?;
+    let grant = grant(checkout).ok()?;
+    checkout
+        .driver
+        .inspect_remote(&checkout.repo, vec![], &grant, std::slice::from_ref(&name))
+        .ok()?
+        .into_iter()
+        .find(|r| r.name == name)
+        .map(|r| r.oid)
 }
 
 /// The land ports of the main checkout `checkout` for `writer`: the merge slot is waited for up to `slot_wait_ms` and
@@ -676,6 +727,48 @@ mod tests {
             String::from_utf8_lossy(&out.stderr)
         );
         String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    // Why no existing test proves it: the keeper's runs have a tracking ref, and only the function can be asked
+    // about a checkout that has none yet.
+    #[cfg_attr(
+        windows,
+        ignore = "the borrow helper role is served by the fgos binary, which the unit-test binary is not"
+    )]
+    #[test]
+    fn without_a_tracking_ref_only_a_tip_origin_holds_counts_as_nothing_to_push() {
+        let root = std::env::temp_dir().join(format!("fgos-push-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (main, state) = (root.join("main"), root.join("state"));
+        std::fs::create_dir_all(&main).unwrap();
+        fgos_holder_lock::state_root::create_state_root(&state).unwrap();
+        let origin = root.join("origin.git");
+        git(&root, &["init", "-q", "--bare", origin.to_str().unwrap()]);
+        git(&main, &["init", "-q", "-b", "main"]);
+        git(&main, &["config", "user.name", "t"]);
+        git(&main, &["config", "user.email", "t@example.test"]);
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(
+            &main,
+            &["remote", "add", "origin", origin.to_str().unwrap()],
+        );
+        git(&main, &["push", "-q", "origin", "main"]);
+        git(&main, &["update-ref", "-d", "refs/remotes/origin/main"]);
+        let driver = GitDriver::new(&state).expect("git driver");
+        let repo = match driver.resolve_repo(&main, &main).expect("resolve repo") {
+            ResolveRepo::Repository(repo) => repo,
+            ResolveRepo::NotARepository => panic!("main is a repository"),
+        };
+        let checkout = Checkout {
+            driver,
+            repo,
+            main: main.clone(),
+        };
+
+        assert!(nothing_to_push(&checkout));
+        git(&main, &["commit", "-q", "--allow-empty", "-m", "local"]);
+        assert!(!nothing_to_push(&checkout));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[cfg_attr(
