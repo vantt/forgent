@@ -784,6 +784,41 @@ fn catch_up_interrupted_after_its_cas_is_finished_by_the_recovery_door() {
     );
     catch_up(&f, &tip, "after-cut").unwrap();
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), later);
+
+    // With no `recover`: the same writer's next catch-up finishes the dead run's tree and goes on.
+    drop(f);
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["checkout", "-q", "ahead"]);
+    let later = commit_ahead(&f, "later", "d");
+    git(&f.main, &["checkout", "-q", "trunk"]);
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    cut_then_dead(&f, "catch-up-before-read-tree", &tip, &later);
+    catch_up(&f, &tip, "after-dead-cut").unwrap();
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), later);
+    assert_eq!(fs::read_to_string(f.main.join("c")).unwrap(), "ahead\n");
+    assert_eq!(fs::read_to_string(f.main.join("d")).unwrap(), "later\n");
+    assert_eq!(
+        git(&f.main, &["status", "--porcelain", "--untracked-files=no"]),
+        ""
+    );
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    assert!(wal.inspect("cut").unwrap().outcome().is_some());
+}
+
+/// Cuts a catch-up of this writer at `step`, then points the tracking ref at `next_remote`. The next catch-up is
+/// refused while the cut chain's recorded process is alive; the record is then rewritten to a dead process.
+fn cut_then_dead(f: &Fixture, step: &'static str, next_old: &str, next_remote: &str) {
+    catch_up_with(f, &f.request.target, "cut", &StopAt(step)).unwrap_err();
+    git(
+        &f.main,
+        &["update-ref", "refs/remotes/origin/trunk", next_remote],
+    );
+    let beside = catch_up(f, next_old, "beside-own-live-cut").unwrap_err();
+    assert_eq!(beside.cause, "resource-recovery-required");
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    assert!(wal.inspect("cut").unwrap().outcome().is_none());
+    set_writer_process(f, "cut", |v| v["pid"] = serde_json::json!(NEVER_A_PID));
 }
 
 #[test]
@@ -796,6 +831,17 @@ fn catch_up_interrupted_before_its_cas_settles_as_not_moved_and_a_retry_succeeds
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), f.request.target);
     catch_up(&f, &f.request.target, "retry").unwrap();
     assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
+
+    // With no `recover`: the same writer's next catch-up settles the dead run's chain and moves trunk.
+    drop(f);
+    let f = Fixture::new();
+    let tip = commit_ahead(&f, "ahead", "c");
+    git(&f.main, &["update-ref", "refs/remotes/origin/trunk", &tip]);
+    cut_then_dead(&f, "catch-up-before-cas", &f.request.target, &tip);
+    catch_up(&f, &f.request.target, "after-dead-cut").unwrap();
+    assert_eq!(git(&f.main, &["rev-parse", "HEAD"]), tip);
+    let wal = wal::Wal::open(&f.repo).unwrap();
+    assert!(wal.inspect("cut").unwrap().outcome().is_some());
 }
 
 #[test]
