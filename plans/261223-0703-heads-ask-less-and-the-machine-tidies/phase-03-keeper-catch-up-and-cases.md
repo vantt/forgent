@@ -32,7 +32,9 @@ Capability: code:implement
    `supervision_verbs.rs`: a run with origin ahead moves main, and a second run changes nothing; the case of a done plan is
    closed once, and those of a running plan, of a claimed plan and with no binding stay open; extend the existing delivered
    worktree test with a dirty one, which is kept and named, and one of a running plan, which is not offered.
-7. Update the "Disk sweep" and "Cleanup above the floor" paragraphs of the supervision spec, and add one decision entry.
+7. Two tests of `supervision_verbs.rs` fail in a cage at `supervisor wake`. Apply
+   `reports/lead-261223-1020-supervision-verbs-guard.patch`, which skips only that part there, as the file does elsewhere.
+8. Update the "Disk sweep" and "Cleanup above the floor" paragraphs of the supervision spec, and add one decision entry.
 
 ## Verify
 
