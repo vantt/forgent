@@ -32,7 +32,7 @@ Before accepting any worker contribution or finding, independently inspect the d
 When an inspection or advisory operation reports findings, the driver must record an explicit disposition for each finding:
 - `accepted`: The finding is valid and requires corrective action or revision.
 - `rejected`: The finding is demonstrated to be invalid or inapplicable, backed by recorded rationale.
-- `deferred`: The finding is valid but explicitly deferred out of current scope, permitted only when allowed by facade disposition criteria.
+- `deferred`: The finding is valid but explicitly deferred out of current scope, permitted only when the skill in use or the approved scope allows it.
 
 These three are the generic set. A role-specific skill may define a finer set that applies inside that skill (the architecture panel's accepted, mitigated, answered, invalidated-by-evidence, deferred, unresolved); no mapping between the sets is invented.
 
