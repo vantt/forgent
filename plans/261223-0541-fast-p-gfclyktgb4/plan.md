@@ -2,11 +2,8 @@
 contract: plan-v1
 title: "A land refuses a dirty main-checkout path whose working bytes already equal the incoming blob"
 lane: fast
-status: running
+status: withdrawn
 blockedBy: []
-base: c28f9881d140a5a68e07b9dfde609de2d7295a37
-lead: head:lead-forgent-261223-0541-fast-p-d279e
-host: fg-server2-jdp2bv
 source:
   - p-gfclyktgb4
 footprint:

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Heads stop asking to run read verbs, and the keeper does the cleanup no agent should have to request"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - packages/host-runtime/contracts/command-manifest.json
