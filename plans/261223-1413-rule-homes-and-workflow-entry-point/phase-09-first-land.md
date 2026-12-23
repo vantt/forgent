@@ -13,9 +13,12 @@ The footprint of phase 9 in `plan.md`.
 
 ## Steps
 
-1. Refresh the branch. For `261223-0703`, `261222-1805`, `261222-1351` and `261222-1720`, if they landed meanwhile: each
-   sentence they added to a file this plan moved is found in its new home.
-2. Run `verify.regenerate.run` and commit what changed.
+1. Refresh the branch. For `261223-0703` and `261222-1720`, if they landed meanwhile: each
+   sentence they added to a file this plan moved is found in its new home. In `cleanup.yaml`, `261223-0703` may bring back the
+   skill `fgos-lead`, which no longer exists.
+2. A unit runs `verify.regenerate.run`, commits what changed and then runs `fgos coding verify --base main` in its own seat. The lead
+   does not call that verb: the permission table has no row for it, so its call would go to the owner. If the seat cannot run
+   it, the closing report says so, and the closing gate is the proof.
 3. Add the changelog fragment, in what a user sees: one stage name `shape`; no `fgos-lead` or `fgos-coding-exploring`; do not
    set the ceiling `shape` before every machine has this release.
 4. The lead runs the pre-land verification, the closing gate and the first land, and raises `coordination-help` for a row
@@ -23,7 +26,7 @@ The footprint of phase 9 in `plan.md`.
 
 ## Verify
 
-`fgos coding verify --base main`, then `fgos release check --worktree <path>`: green, `noNewRed` true.
+The verify of step 2, then `fgos release check --worktree <path>`: green, `noNewRed` true.
 
 ## Rollback
 

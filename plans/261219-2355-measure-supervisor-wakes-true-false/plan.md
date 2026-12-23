@@ -1,14 +1,13 @@
 ---
 contract: plan-v1
 title: "Measure true and false supervisor wakes over 24 hours through one recorded door"
-status: draft
+status: done
 priority: P1
 blockedBy: []
 source:
   - p-3b7h4nmbvs
   - p-kaukxf2xwf
   - p-ib5ar6pqxj
-base: 3d9baa8f12f2a50edeee2a95894df6b4d3207f8e
 footprint:
   - plans/261219-2355-measure-supervisor-wakes-true-false/**
   - packages/supervision/rust/observe-kinds.json
@@ -165,7 +164,7 @@ What the plan found while planning (2026-12-19, on fg-server; the first point is
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
 | 1 | [Declare the judged-wake kind and write the measurement door](phase-01-judged-wake-kind-and-door.md) | - | packages/supervision/rust/observe-kinds.json, packages/session-host/contracts/head-permissions.v1.json, packages/session-host/rust/tests/permissions.rs, apps/fgos/tests/supervision_verbs.rs, core/watcher/README.md, docs/platform/observe/spec.md, changelog.d/261219-2355-supervisor-wake-judged-records.md, core/skills/fgos-supervisor/SKILL.md, .agents/skills/fgos-supervisor/SKILL.md, plugins/fgOS/skills/fgos-supervisor/SKILL.md | done |
-| 2 | [Correct the measure of the 24-hour window, open follow-ups](phase-02-measure-and-report.md) | 1 | plans/261219-2355-measure-supervisor-wakes-true-false/reports/ | draft |
+| 2 | [Correct the measure of the 24-hour window, open follow-ups](phase-02-measure-and-report.md) | 1 | plans/261219-2355-measure-supervisor-wakes-true-false/reports/ | done |
 
 ## Unattended run
 

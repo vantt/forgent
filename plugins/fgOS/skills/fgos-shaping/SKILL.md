@@ -60,8 +60,8 @@ below is shared and lives only here.
   is edited there, never in the main checkout. End every round that changed it with
   `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "<round summary>"`, naming the files you edited
   (save commits exactly the literal paths it is given, not a directory). Nothing lands per round (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-  A round that ends waiting for the owner saves and stops. When the discussion is settled or paused, run
-  `fgos land --branch discussion/<dir>` once and stop; a shaper lands only its own discussion branch. A `lock-busy`
+  A round that ends waiting for the owner saves and stops. When the discussion is ready to settle or pause, run
+  `fgos land --branch discussion/<dir>` (see Exits); a shaper lands only its own discussion branch. A `lock-busy`
   refusal means the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`
   (the wait is bounded by the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means
   the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason
@@ -140,7 +140,7 @@ S04.
 4. **Regenerate §6** after a shape-changing decision.
 5. **Fill §7** once the shape is concrete. A single-piece design gets a single
    entry; never force a split.
-6. **Save** at the end of every round; **land** the branch once, at the exit (see the rules).
+6. **Save** at the end of every round; **land** the branch at the exit, and again only after a revision (see the rules).
 
 ## Distill mode
 
@@ -153,22 +153,36 @@ never guessed.
 
 ## Exits
 
-Both exits write the `discussion:` marker and a hand-off block at the top of
-`DISCUSSION.md`, save it, land the branch with `fgos land --branch discussion/<dir>`, and
-STOP. The discussion's own status goes through the door
-(`fgos backlog set discussion:<ds-id> --status paused|settled`); a `settled` discussion is what wakes a planner, so it
-is set only after the branch has landed and `DISCUSSION.md` is on `main`: never wake a planner on a discussion that is
-not there yet. `paused` wakes nobody and may be set before or after the land. The marker in the file is the render of
-that status; it is written where it already is, never as the record. This skill invokes no planning or
-implementation skill itself.
+Both exits write the `discussion:` marker and a `## Hand-off` block at the top of `DISCUSSION.md`, save it and land the
+branch with `fgos land --branch discussion/<dir>`. A discussion lands saying `open`, in its `status:` and its
+`discussion:` marker alike: a landed file never carries `settled` into the record. The status goes through the door
+(`fgos backlog set discussion:<ds-id> --status paused|settled`), and the marker in the file is the render of that
+status, never the record. This skill invokes no planning or implementation skill itself.
 
 - **Settled, hand to the planner.** Every point is either settled with a D-ID
   or listed as open with what blocks it. The block holds: outcome, constraints,
-  non-goals, acceptance criteria; the open points that block only some parts;
-  the source ids; and the line `discussion: settled`. A separate planner run
-  takes it, per `core/skills/_shared/plan-contract.md`.
-- **Pause.** Set `discussion: paused` (through the door, as above), update the §1 recap so the thread can
-  resume days later, save, land, stop.
+  non-goals, acceptance criteria; the open points that block only some parts (with the `q-` id of each question still
+  open: `session finish` lets only the listed ones stay); and the source ids. A separate planner run
+  takes it, per `core/skills/_shared/plan-contract.md`. In this order:
+  1. Save and land. Set `settled` only after the branch has landed and `DISCUSSION.md` is on `main`: never wake a
+     planner on a discussion that is not there yet.
+  2. Ask the owner and end the turn: `fgos questions ask --input <file|-> --ref "discussion:<topic>#Q<n>"` (the topic
+     or directory name, never the short id), in the five-part form, at stage `approve-end-state`, the first option
+     labelled exactly `Approve`, `parts.default` "The discussion stays open.", no `deadline`. The text states the worst
+     case and what was not checked, and carries everything that needs the owner's word. Changing the outcome or a
+     criterion after approval means asking again.
+  3. On `Approve`: `fgos questions ack <q-id>`, set `settled` through the door, then `fgos session finish`. This answer
+     is not written back into the file: the question store holds it, and `session finish` refuses a worktree with
+     work that is not in the trunk.
+  4. On anything else: ack it, revise, save, land and ask again. On no answer (the default applied): the discussion
+     stays open; do not ack, set or finish.
+- **Pause.** No approval question. Update the §1 recap so the thread can resume days later, save, land, set
+  `discussion: paused` through the door, then `fgos session finish`.
+
+`fgos session finish` is a shaper head's last step (another session has none). It answers one `FINISHED` line, and the
+host closes the pane and removes the delivered worktree. `finish-outstanding` lists what still keeps the session open:
+deal with each and call again. Any other answer (the active release does not know the verb yet): cancel a question the
+call filed, raise `coordination-help` and stop.
 
 A domain overlay may add its own exits (for coding, a native-first hand-off
 into exploring and planning for an existing work item).
@@ -183,7 +197,8 @@ into exploring and planning for an existing work item).
 - asking a question with no scout evidence behind it
 - splitting `DISCUSSION.md` into one file per task
 - leaving §6 stale after a shape-changing decision
-- acking an answered question without moving the outcome into the decision log
+- acking an answered question without moving the outcome into the decision log (the approval question excepted)
+- setting `settled` before the owner chose `Approve`, or landing a file that says `settled`
 - assuming a domain instead of asking one line
 - jumping to implementation
 
@@ -191,5 +206,5 @@ Friction met while shaping is recorded per `../_shared/friction-capture.md`; rec
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-`DISCUSSION.md` landed with `discussion: settled` or
-`paused`; stop.
+`DISCUSSION.md` landed saying `open`; the discussion `settled` (after `Approve`) or
+`paused` through the door; `fgos session finish` answered `FINISHED`.

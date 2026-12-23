@@ -11,7 +11,8 @@
 //!
 //! The record has the shape of the workflow seam's planner record (step `plan`, role `head:planner-<name>`; the
 //! planner start goes through the same claim door), so a settled discussion that both sources name is one record. The cap is the tighter of `maxLeads` and two, counted as
-//! the lead load plus the live planners; a live planner for the item starts nothing.
+//! the lead load plus the live planners, less those waiting for the owner's approval of an end state (the host leaves
+//! them out and drops the record of their own item); a live planner for the item starts nothing.
 
 use crate::{
     keeper::{Need, NeedKind, Record},
@@ -180,7 +181,7 @@ enum Standpoint {
 
 /// The facts one tick reads. `rows` maps each existing backlog row the order names to its status; `settled` holds the
 /// trunk's settled discussion directories; `live_planners` the Identity roles of live planner heads of this project
-/// plus any planners already started or emitted earlier in the same keeper pass.
+/// that count toward the cap (not one waiting for the owner's approval) plus any planners already started or emitted earlier in the same keeper pass.
 pub struct StandingOrders<'a> {
     pub order: &'a str,
     pub plans: &'a [Plan],

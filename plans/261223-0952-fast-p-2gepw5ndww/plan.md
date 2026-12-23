@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Trunk red: cargo fmt --all --check fails on apps/fgos/src/wiring/head_session/stop.rs"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: da86a9c7f5f3007e0cc6a5cdc03e1b1de3f298f6
-host: fg-server2-jdp2bv
 source:
   - p-2gepw5ndww
 footprint:
@@ -39,7 +37,7 @@ Trunk red: cargo fmt --all --check fails on apps/fgos/src/wiring/head_session/st
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-2gepw5ndww](phase-01-fast-lane.md) | - | `plans/261223-0952-fast-p-2gepw5ndww/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-2gepw5ndww](phase-01-fast-lane.md) | - | `plans/261223-0952-fast-p-2gepw5ndww/**` | 1 | parked |
 
 ## Unattended run
 
