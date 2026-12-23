@@ -2,6 +2,7 @@
 //!
 //! Publication uses caller-held opaque holder-lock authority, hardened borrowed
 //! children and a file WAL. There is no public raw-argv escape hatch.
+pub mod common_dir_identity;
 mod driver;
 mod recovery;
 mod restore;
@@ -336,6 +337,7 @@ impl From<wal::WalError> for OperationError {
             Busy
             | OperationIdConflict
             | Untrusted
+            | Renumbered(_)
             | UnsafePath(_)
             | Unsupported
             | PublicationBorrowUnavailable

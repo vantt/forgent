@@ -458,6 +458,55 @@ mod wal_backed {
         }
     }
 
+    /// A removal recorded before the disk was renumbered: the record of the common directory names the old
+    /// device, and the chain names the admin directory under it.
+    #[test]
+    fn a_removal_recorded_under_an_alias_device_finishes_and_another_inode_is_refused() {
+        for same_inode in [true, false] {
+            let f = Fixture::new();
+            let worker = f.root.join("worker");
+            f.create(&worker);
+            let common = f.path.join(".git");
+            let admin = common.join("worktrees/worker");
+            let record_path = common.join("fgos/identity.json");
+            let mut record: serde_json::Value =
+                serde_json::from_slice(&fs::read(&record_path).unwrap()).unwrap();
+            record["aliases"]
+                .as_array_mut()
+                .unwrap()
+                .push(format!("999999:{}", fs::metadata(&common).unwrap().ino()).into());
+            fs::write(&record_path, serde_json::to_vec(&record).unwrap()).unwrap();
+            let inode = fs::metadata(&admin).unwrap().ino() + u64::from(!same_inode);
+            let scope = f.scope();
+            f.attempt(
+                &scope,
+                "remove",
+                OperationKind::WorktreeRemove {
+                    path: worker.to_str().unwrap().into(),
+                    registration: "worker".into(),
+                    registration_identity: format!("999999:{inode}").into(),
+                    delivery: Box::new(wal::WorktreeDeliveryBinding {
+                        delivered_to: f.tip.as_str().into(),
+                        evidence_digest: "a".repeat(64),
+                    }),
+                },
+            );
+            drop(scope);
+            fs::remove_dir_all(&worker).unwrap();
+            let finished = f.driver.prune_worktree(&f.repo, vec![], "remove");
+            if same_inode {
+                finished.unwrap();
+                assert!(!admin.exists());
+            } else {
+                assert_eq!(
+                    finished.unwrap_err().cause,
+                    "worktree-admin-identity-changed"
+                );
+                assert!(admin.exists());
+            }
+        }
+    }
+
     #[test]
     fn clean_git_refusals_settle_attempts_without_replaying_effects() {
         for action in ["create", "remove", "move"] {
