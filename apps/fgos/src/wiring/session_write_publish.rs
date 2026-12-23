@@ -25,7 +25,7 @@ use fgos_git::{
     CommitRequest, GitDriver, HeadFact, Ignored, Inspect, RemoteGrant, RepoHandle, ResolveRepo,
     ResultCode, Submodules, Untracked,
 };
-use fgos_land::land::{catch_up, LandCommand, LandPorts};
+use fgos_land::land::{catch_up, catch_up_if_behind, LandCommand, LandPorts};
 use fgos_run_supervisor::route::{CatchUpRefusal, PublishRefusal, WritePublisher};
 
 use super::backlog_checkpoint::{self, SupervisionEdit};
@@ -447,6 +447,48 @@ pub fn catch_up_main_within(
     slot_wait_ms: u64,
 ) -> Result<(), CatchUpRefusal> {
     catch_up_within(root, writer, WAIT_MS, slot_wait_ms)
+}
+
+/// What the keeper's look at origin came to, when it is no failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrunkCatchUp {
+    /// The trunk holds origin's tip, or was moved to it.
+    Current,
+    /// The merge slot is held; the next run tries again.
+    Busy,
+    /// A state that needs nobody (no origin, origin not readable now, local trunk ahead, another branch checked
+    /// out), by its code: nothing was moved.
+    Left(String),
+}
+
+/// The keeper's [`catch_up_main_within`]: it names no target, so it only ever moves the project trunk and leaves a
+/// main checkout on another branch alone; it takes no merge slot when there is nothing new and never waits for one.
+pub fn catch_up_trunk_if_behind(root: &Path, writer: &str) -> Result<TrunkCatchUp, PublishRefusal> {
+    let checkout = open_main(root)?;
+    let caught = with_land_ports(&checkout, writer, (WAIT_MS, 0), |ports| {
+        catch_up_if_behind(&LandCommand::default(), ports)
+    });
+    let why = match caught {
+        Ok(Ok(())) => return Ok(TrunkCatchUp::Current),
+        Ok(Err(why)) => why,
+        Err(why) if why.code == "write-remote-unreadable" => {
+            return Ok(TrunkCatchUp::Left(why.code))
+        }
+        Err(why) => return Err(why),
+    };
+    let origin_unreadable = why.at == Some("read origin")
+        || (why.at == Some("fetch")
+            && (why.code.starts_with("remote-") || why.code == "git-timeout"))
+        || why.code == "land-remote-outcome-unknown";
+    let needs_nobody = matches!(
+        why.code.as_str(),
+        "land-target-ahead" | "land-target-not-checked-out"
+    );
+    match () {
+        () if origin_unreadable || needs_nobody => Ok(TrunkCatchUp::Left(why.code)),
+        () if why.retryable => Ok(TrunkCatchUp::Busy),
+        () => Err(refusal(&why.code, why.detail)),
+    }
 }
 
 /// The land ports of the main checkout `checkout` for `writer`: the merge slot is waited for up to `slot_wait_ms` and
