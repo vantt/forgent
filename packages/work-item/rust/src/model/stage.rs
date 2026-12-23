@@ -83,7 +83,12 @@ pub fn derive_stage(decls: &[StageDecl], input: &StageInput<'_>) -> Result<Deriv
     if decls.iter().any(|d| vocab.stage_index(&d.stage).is_none()) {
         return Err(not_derivable(input));
     }
-    let index_of = |stage: &str| decls.iter().position(|d| d.stage == stage);
+    let index_of = |stage: &str| {
+        let stage = vocab.stage_name(stage);
+        decls
+            .iter()
+            .position(|d| vocab.stage_name(&d.stage) == stage)
+    };
 
     let (stage, step) = if let Some(step) = input.step {
         // A step name must belong to exactly one stage; naming two is ambiguous, never resolved to the first.
@@ -125,14 +130,14 @@ pub fn derive_stage(decls: &[StageDecl], input: &StageInput<'_>) -> Result<Deriv
             .ok_or_else(|| Refusal::new(code::INVALID_CEILING).with("ceiling", ceiling))?;
         if vocab.stage_index(&stage).is_some_and(|i| i > limit) {
             return Ok(Derived {
-                stage: ceiling.to_string(),
+                stage: vocab.stage_name(ceiling).to_string(),
                 step: None,
                 clamped: true,
             });
         }
     }
     Ok(Derived {
-        stage,
+        stage: vocab.stage_name(&stage).to_string(),
         step,
         clamped: false,
     })
@@ -140,6 +145,9 @@ pub fn derive_stage(decls: &[StageDecl], input: &StageInput<'_>) -> Result<Deriv
 
 /// Whether `stage` is the last stage the workflow declares (the `done` condition after `delivered`).
 pub fn is_last_stage(decls: &[StageDecl], stage: &str) -> bool {
+    let vocab = vocabulary();
     let decls = declared(decls);
-    decls.last().is_some_and(|d| d.stage == stage)
+    decls
+        .last()
+        .is_some_and(|d| vocab.stage_name(&d.stage) == vocab.stage_name(stage))
 }

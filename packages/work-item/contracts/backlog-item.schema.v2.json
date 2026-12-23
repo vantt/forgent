@@ -80,7 +80,7 @@
     },
     "stage": {
       "type": "string",
-      "enum": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"],
+      "enum": ["init", "discover", "shape", "exploring", "plan", "execute", "retrospective", "cleanup"],
       "x-fgos-owner": "store",
       "x-fgos-derived": true,
       "x-fgos-reverse-load": false,
@@ -200,7 +200,7 @@
     },
     "ceiling": {
       "type": "string",
-      "enum": ["init", "discover", "exploring", "plan", "execute", "retrospective", "cleanup"],
+      "enum": ["init", "discover", "shape", "exploring", "plan", "execute", "retrospective", "cleanup"],
       "x-fgos-owner": "store",
       "x-fgos-reverse-load": true,
       "description": "Store-owned inclusive commitment ceiling (root stage). Never hand-written except via reverse load."

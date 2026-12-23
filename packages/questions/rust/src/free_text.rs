@@ -68,7 +68,7 @@ pub const PARTS: [Part; 5] = [
 pub const ALL_KEYS: [&str; 5] = ["happening", "cause", "options", "recommendation", "scope"];
 /// Discovery-shaped stages ask open questions whose options are not known yet, so only the parts every question
 /// shares are required there.
-const DISCOVERY_STAGES: [&str; 2] = ["discovery", "exploring"];
+const DISCOVERY_STAGES: [&str; 3] = ["discovery", "shape", "exploring"];
 const DISCOVERY_KEYS: [&str; 3] = ["happening", "cause", "scope"];
 /// A part shorter than this, in UTF-16 code units after trimming, is missing.
 const MIN_PART_CONTENT: usize = 20;

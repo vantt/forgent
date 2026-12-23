@@ -632,7 +632,7 @@ impl Door<'_> {
         let _ = status_now;
         if let Some(ceiling) = &what.ceiling {
             check_ceiling(ceiling)?;
-            let (id, ceiling) = (id_s.clone(), ceiling.clone());
+            let (id, ceiling) = (id_s.clone(), vocabulary().stage_name(ceiling).to_owned());
             build.push(Box::new(move |envelope| {
                 Event::CeilingSet(CeilingSet {
                     id,

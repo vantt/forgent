@@ -685,9 +685,11 @@ fn shown<'a>(
                 && ready.as_ref().is_none_or(|r| r.contains(&v.id))
                 && filter.area.is_none_or(|a| item.area == a)
                 && filter.domain.is_none_or(|d| item.domain == d)
-                && filter
-                    .stage
-                    .is_none_or(|s| item.stage.as_deref() == Some(s))
+                && filter.stage.is_none_or(|s| {
+                    let vocab = vocabulary();
+                    item.stage.as_deref().map(|held| vocab.stage_name(held))
+                        == Some(vocab.stage_name(s))
+                })
         })
         .collect()
 }
