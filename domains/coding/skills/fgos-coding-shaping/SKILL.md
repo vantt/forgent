@@ -57,7 +57,7 @@ default for the portfolio flow) there are none.
   `authority: inactive` and go on.
 - Save the discussion files at the end of every round that changed them, by the
   round-save rule of `fgos-shaping` (`fgos session save`, then
-  `fgos land --branch discussion/<dir>` once when settled or paused); never
+  `fgos land --branch discussion/<dir>` at the exit); never
   commit by hand: the shaper's git dir is read-only.
 - Each §4 entry is written the moment it stabilizes (a superseding entry names the
   D-ID it supersedes), never deferred to the terminal handoff; `DISCUSSION.md` §4 is
@@ -109,8 +109,9 @@ is `fgos-coding-exploring`/`fgos-coding-planning`.
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-No item: discussion files saved and landed per `fgos-shaping` with `discussion: settled` or `paused`
-(that status is the artifact's fact: `fgos backlog set discussion:<ds-id> --status settled|paused`, and the
-`DISCUSSION.md` header is its render);
-stop. Item path: discussion converged and saved; invoke
-`fgos-coding-exploring` for each item whose source is this discussion.
+No item: take the settled or paused exit of `fgos-shaping`: land the branch with the file saying `open`; for settled,
+ask the owner (stage `approve-end-state`, ref `discussion:<topic>#Q<n>`, first option `Approve`, default "stays open",
+no deadline; the text states the worst case and what was not checked) and set `settled` only on `Approve`; a paused
+exit asks nothing. Then `fgos session finish`. The status is the artifact's fact, set with
+`fgos backlog set discussion:<ds-id> --status settled|paused`, and the `DISCUSSION.md` header is its render. Item path:
+discussion converged and saved; invoke `fgos-coding-exploring` for each item whose source is this discussion.

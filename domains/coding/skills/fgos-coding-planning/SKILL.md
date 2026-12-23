@@ -20,8 +20,9 @@ are locked and before `fgos-coding-validating`'s reality check. "Shaping"
 and "proving" are a judgment split inside the one `planning` stage, never
 two separate stage values.
 
-A wake is one turn: never end it before your done step (the plan landed with `fgos land --paths`, its `ready` written
-through the door).
+A wake is one turn: never end it before your done step. On the item path that is the plan written and handed back. On
+[the plan path](#no-claimed-item-the-plan-path) a turn ends either waiting for the owner's approval, with the question
+asked, or on the `FINISHED` line of `fgos session finish`.
 
 ## Hard rules
 
@@ -42,11 +43,12 @@ through the door).
   Workflow run) — never fold it into a generic "blocked".
 - Do your own Approach/Shape reasoning in this session, never as an ad hoc Agent/Task
   sub-dispatch: inline is the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
+  The one exception is the reality check of the plan path, whose reader must not be you.
 - Do not reopen or reinterpret a decision already locked in CONTEXT.md.
   Cite its D-id; never override it here.
 - Do not perform the reality/feasibility check on the plan produced here
   — that is `fgos-coding-validating`'s job, later in the same `planning`
-  stage.
+  stage, and on the plan path the job of a fresh reader.
 - Do not classify which domain the item belongs to. This skill reads
   whatever `domain` field the item already carries, resolved upstream by
   `fgos-routing`.
@@ -157,11 +159,49 @@ item steps (bootstrap, `Mode:` lane, split specs, verify sync) and:
    thing and write the Authority map (Step 2); `authority: inactive` where the project has no model.
    Write `host` (an Identity machine id) only when the discussion or the owner names the machine that must run the
    plan; otherwise leave it out, so any machine may claim it.
-3. Run `fgos coding plan check plans/<dir>` and fix every error.
-4. Land the plan directory with `fgos land --paths "plans/<dir>/**" --message "..."` (use `plans/<dir>/**` or explicit files, never a bare directory `plans/<dir>`), with `status: draft`, then set
-   `status: ready` through the work-item door: `fgos backlog set plan:<dir> --status ready`. `ready` is a fact of the
-   artifact, not a second land of `plan.md`; it is what wakes the supervisor, so it comes after the files are on
-   `main`. The plan's frontmatter and the phase table are renders that the next `fgos backlog checkpoint` writes and lands.
+3. Run `fgos coding plan check plans/<dir>` and fix every error. The plan's `source:` names the discussion or row it
+   answers: `session finish` finds your plan by it.
+4. Land the plan directory with `fgos land --paths "plans/<dir>/**" --message "..."` (use `plans/<dir>/**` or explicit
+   files, never a bare directory `plans/<dir>`), with `status: draft`. A `lane: fast` plan skips steps 5 to 7: it takes
+   neither the reality check nor the approval.
+5. **Reality check, between the landed draft and the question.** Start a fresh agent with your Agent/Task tool (the
+   dispatch hook is its `decide`; no `fgos` verb starts it). Give it the plan directory and the section
+   [No claimed item: the plan path](../fgos-coding-validating/SKILL.md#no-claimed-item-the-plan-path) of
+   `fgos-coding-validating`, not your own reasoning; it writes no file. Record its findings, the worst case and what
+   was not checked in the plan's `## Reality check` section, give each finding a disposition, fix what you accept and
+   land the plan again. With no subagent tool, ask the supervisor for a reader
+   (`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "reality check needs a fresh reader"`)
+   and end the turn. You never read your own plan as the check.
+6. Run `fgos coding plan check plans/<dir> --as ready` and fix every error but one: a Beyond-the-rule item has no
+   answered `q-` id until the owner answers.
+7. **Ask for approval** and end the turn:
+   `fgos questions ask --input <file|-> --ref plan:<dir>`, in the shape of [Approval question](#approval-question).
+8. **When the answer comes** (in this session, or as the successor started for that question):
+   - `Approve`: run `fgos questions ack <q-id>`. Where the plan has Beyond-the-rule items, write `<q-id>` beside each
+     and under Owner questions, and land the plan again. Set the plan ready through the work-item door,
+     `fgos backlog set plan:<dir> --status ready`, then run `fgos session finish`. `ready` is a fact of the artifact,
+     not a second land of `plan.md`; it wakes the supervisor, so it comes after the files are on `main`. The plan's
+     frontmatter and phase table are renders that the next `fgos backlog checkpoint` writes and lands.
+   - Anything else (another option or free text): ack it, revise the plan, land it, and ask again.
+   - No answer (the watcher applied the question's default): the plan stays `draft`. Do not ack, set or finish; end
+     the turn. A later answer still reaches the role.
+9. **Finish.** `fgos session finish` answers one `FINISHED` line, and the host closes the pane and removes the
+   delivered worktree; ask the owner nothing more. `finish-outstanding` lists what still keeps the session open: deal
+   with each and call again. Any other answer (the active release does not know the verb yet): cancel a question the
+   call filed, raise `coordination-help` and stop. A planner that ends without a plan cannot finish: raise
+   `coordination-help` saying why.
+
+### Approval question
+
+One question per artifact, in the five-part form (`../_shared/owner-communication.md#decision-question`):
+
+- `stage`: `approve-end-state`. `--ref`: `plan:<dir>` (a discussion's is `discussion:<topic>#Q<n>`, by its topic or
+  directory name, never the short id).
+- The first option is labelled exactly `Approve`; only the owner choosing it approves. The door refuses the end state
+  otherwise (`end-state-not-approved`).
+- `parts.default`: "The plan stays draft." No `deadline`.
+- The text states the worst case and what was not checked, and carries every Beyond-the-rule item of the plan.
+- Changing the outcome, a criterion or the footprint after approval means asking again.
 
 The item path above stays as is whenever an item is claimed.
 
@@ -240,6 +280,7 @@ proves the plan against reality itself, and it never approves it.
   the stage is derived; hand back via direct invocation instead
 - opening a backlog row with `fgos session write`, or editing `plans/backlog.md`
   by hand, instead of `fgos backlog add --input -`
+- setting a plan `ready` before the owner chose `Approve`, or reading your own plan as its reality check
 - flipping the plan's `status` by editing `plan.md` instead of
   `fgos backlog set plan:<dir> --status ready`
 
