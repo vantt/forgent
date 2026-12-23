@@ -2,39 +2,16 @@
 
 The full detail behind SKILL.md's Step 2.
 
-## The dispatch-decide branches
+## Doing it yourself or dispatching it
 
-Run `fgos dispatch decide` first, per SKILL.md's Hard rule, and branch on
-its answer:
+The dispatch decision and how a Unit is run and read are `fgos-workflow`. Here:
 
-What each answer means: Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json. Here:
-
-- **`unavailable`** — do your own Implement work in this session: reading files, writing the real change; inline is
-  the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-- **`in-process`** — pass the returned `agentType` to your Agent/Task tool for the Implement step.
-- **`out-of-process`** — run the Implement step as a writing Unit
-  instead of writing the change yourself:
-  `fgos run "<prompt>" --provider <executorId> --capability code:implement --writes <item paths> --worktree <item worktree> --json`.
-  `--writes` lists the files the item's plan says it changes (`'**'` only
-  when the item genuinely spans the tree). The prompt carries the item's
-  own `verify` command and points the worker at
-  `../_shared/coding-worker-contract.md`, so the worker runs verify before
-  it stops. Read `data.results[-1].runResult.agentClaim.summary` as the work
-  product.
-  **Commit ownership:** per `../_shared/coding-worker-contract.md`'s
-  Layer 2 rules, the worker ran the item's own verify and left its edits
-  in the worktree — it never commits. After a passing round the runner
-  commits the paths inside `--writes`; `data.results[-1].commit` says what it
-  did (`committed` with `sha`/`files`, `no-changes`, or `failed` with a
-  `reason`). `no-changes` means the worker changed nothing; `failed` or a
-  non-empty `outOfScope`/`needsWrites` is a driver-side problem to handle
-  (park the item / widen `--writes` and run again) — never write the change
-  yourself to paper over a worker that didn't finish its own half. If the
-  worker returned `[BLOCKED]` (`outcome` other than `pass`), the same
-  holds. A file that was already dirty inside `--writes` before the run is
-  listed in `preExistingInScope` and never committed by the runner; commit
-  or restore it before the hand-back. The hand-back's `fgos land` runs the
-  item's tests again on the runner's commit.
+- **Your own session** — reading files, writing the real change.
+- **A writing Unit** — capability `code:implement`; its writes list the files the item's plan says it changes
+  (`'**'` only when the item genuinely spans the tree). The prompt carries the item's own `verify` command and points
+  the worker at `../_shared/coding-worker-contract.md`, so the worker runs verify before it stops and never commits.
+  A file that was already dirty inside the writes before the run is never committed by the runner: commit or restore
+  it before the hand-back. Never write the change yourself to paper over a worker that did not finish its own half.
 
 Either way, before editing a symbol yourself, apply the impact-analysis capability gate rather than assuming
 GitNexus is on this machine (Rule: impact-analysis-capability-gate, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
@@ -71,8 +48,7 @@ or `fgos run`, and what it brings back is written where the work lives.
   into the plan's phase file or the hand-back note.
 - **assist (sync)** — an independent scoped subtask exists whose
   footprint does not touch the file(s) you are currently editing. Hand it
-  to a subagent (the Agent tool, or `fgos run` with its own
-  `--writes`) and name its work product in the hand-back note.
+  to a helper with its own writes and name its work product in the hand-back note.
 - **advise (async)** — a product decision outside the locked decisions
   is needed, and the question passes the material/grounded/answerable
   filter. Park it as an owner question, exactly as in "When reality

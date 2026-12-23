@@ -19,8 +19,7 @@ Skill chủ (stage owner, D7) cho stage `discovery` — pha **máy một mình**
 clarify, soi chỗ còn ambiguous, gọi helper `fgos-researching` (tool, không
 phải stage — D4) bao nhiêu lần tuỳ nhu cầu để thu bằng chứng, rồi tự phán
 `clear`/`unclear` từ chính bằng chứng đó, ghi verdict vào artifact của
-item rồi trả về caller (lead của plan hoặc Workflow run đã dispatch
-stage). Skill không bao giờ tự chuyển stage. Verdict quyết định **cạnh
+item rồi trả về caller. Verdict quyết định **cạnh
 đi**, không chỉ đi-hay-dừng: `clear` bỏ qua `shape`, nhảy thẳng sang
 `planning`; `unclear` sang `shape` để một người cùng làm rõ (D2).
 
@@ -43,9 +42,6 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 
 ## Hard rules
 
-- Khi một lệnh `fgos` skill này gọi bị từ chối, relay mã từ chối nguyên
-  văn trong hand-back — không bao giờ gói lại thành "blocked" chung chung
-  (tsk-1c6 D2/D4).
 - Tự làm phần soi-ambiguity/đọc-bằng-chứng trực tiếp (Read/Grep/`rg` trên
   chính verdict cũ và thảo luận của item đã có) — không bao giờ giao việc
   đó cho Agent/Task tool như một dispatch tuỳ tiện. Việc RESEARCH THẬT (tìm
@@ -59,10 +55,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
   (nếu item đã có, từ một vòng `shape`/`discovery` trước) — trích D-ID,
   không bao giờ ghi đè ở đây.
 - `title`/`description` của item: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-- Không có nhánh hỏi người ở skill này — đây là pha máy một mình (D6).
-  Khác với `fgos-coding-planning`, skill này KHÔNG
-  gọi `fgos gate check` hay `fgos gate ask` — không có gate nào ở đây, vì không có gì cần một người approve trước khi verdict tự áp
-  dụng. Nếu tìm thấy bằng chứng đủ rõ thì `clear`; đã xem hết mọi điểm mở mà
+- Không có nhánh hỏi người ở skill này — đây là pha máy một mình (D6). Nếu tìm thấy bằng chứng đủ rõ thì `clear`; đã xem hết mọi điểm mở mà
   vẫn không đủ để kết luận thì `unclear` — cả hai đều trả về ngay, không dừng
   lại chờ ai (xem bước 5).
 - Research chưa xong (lỗi, hết ngân sách, còn điểm chưa xem) là **chưa hoàn
@@ -70,10 +63,9 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 - Kết thúc bằng việc tự phán, ghi verdict rồi trả về caller (xem Flow) —
   không bao giờ để caller tự phán lại mù (đúng tinh thần Native-First,
   tsk-27y D1/D2).
-- Mỗi lần gọi helper `fgos-researching` ở bước 3 là một `consult` thật
-  (operation `resolve-question` mà workflow khai cho bước `discovery`): một
-  subagent dispatch hoặc `fgos run`; finding của nó nằm trong
-  `RESEARCH.md` nó tự ghi.
+- Mỗi lần gọi helper `fgos-researching` ở bước 3 là một `consult` thật; finding
+  của nó nằm trong `RESEARCH.md` nó tự ghi. Cách dispatch và ghi verdict vào
+  case: skill `fgos-workflow`.
 
 ## Flow
 
@@ -126,8 +118,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 5. **Ghi verdict và trả về.** Ngay sau bước 4, không dừng lại chờ gì thêm.
    Không hỏi ai và không park item: `unclear` trả điểm còn thiếu và bằng chứng
    của nó cho caller, và caller đưa item sang `shape`.
-   - **Được host dispatch** (`fgos workflow start coding/discover --item <id>`,
-     worker chỉ đọc): trả field `discovery` trong result JSON đúng như prompt
+   - **Được host dispatch** (worker chỉ đọc): trả field `discovery` trong result JSON đúng như prompt
      nêu, cạnh `verdict` `clear`/`unclear`; không ghi file, không gọi verb ghi
      nào. Host viết discussion và ghi fact. Với `clear`, `discovery` mang đủ
      `decisions`, `verify`, `evidence`, `size`, `rigor`, `valueFacts` (dòng
@@ -142,13 +133,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
    - **`clear`:** kết bằng dòng `value-facts:` theo
      [`value-facts.md`](../_shared/value-facts.md), hoặc tự ghi vào row theo
      file đó khi session ghi được. `unclear` không có dòng, không ghi.
-   - Trả verdict về caller. Khi item chạy như một Workflow case
-     (`coding/discover`) trong session ghi được:
-
-    ```bash
-    fgos workflow answer "<runId>" --step discovery --answer "<clear|unclear>"
-    ```
-   Verdict `clear` bỏ qua `shape`, verdict `unclear` sang `shape`
+   - Trả verdict về caller. Verdict `clear` bỏ qua `shape`, verdict `unclear` sang `shape`
    cho một người (D2).
 
 ## Red flags
@@ -160,8 +145,7 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 - hardcode mảng giá trị `kind`/`risk` thay vì đọc `classification` trong
   `domains/<domain>/registry.yaml`
 - mở lại một quyết định đã khoá trong thảo luận thay vì trích D-ID
-- dừng lại chờ người trả lời, hoặc gọi `fgos gate check` — không có gate nào ở stage
-  này, đây là pha máy một mình
+- dừng lại chờ người trả lời — đây là pha máy một mình
 - phán `clear` từ suy đoán hợp lý thay vì từ finding thật `fgos-researching`
   đã trả về
 - gọi research chưa xong là `unclear`
@@ -173,6 +157,5 @@ lệch khỏi hợp đồng đã khoá (tsk-2t9c D16 — task-spec này đã t�
 
 Violating the letter of the rules is violating the spirit of the rules.
 
-Verdict tự phán, tự ghi, đã trả về — caller của skill này (lead của plan
-hoặc Workflow run đã dispatch stage) đưa item sang `planning` (verdict
+Verdict tự phán, tự ghi, đã trả về: caller đưa item sang `planning` (verdict
 `clear`) hoặc `shape` (verdict `unclear`). Không cần bàn giao thêm gì.

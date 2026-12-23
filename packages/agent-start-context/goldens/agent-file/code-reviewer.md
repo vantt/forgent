@@ -3,7 +3,7 @@ name: code-reviewer
 description: Comprehensive code review with scout-based edge case detection. Use after implementing features, before merges, for quality assessment, security audits, or plan feasibility review. Proves a plan or diff against reality, never rubber-stamps.
 tools: Read, Bash
 skills:
-  - fgos-coding-validating
+  - fgos-quality-check
 ---
 
 # Reviewer

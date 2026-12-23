@@ -8,8 +8,7 @@ Record the lane `fgos-routing`'s Mode gate decided (tiny/small/standard/high-ris
 flags applied) in `plan.md` with the literal `Mode: <lane>` label (e.g. `Mode: tiny`) — never renamed to `Lane:`; the
 reality check reads this exact token. Above `small`, say why a smaller lane would not honestly cover the work. When no
 lane was decided yet, apply `fgos-routing`'s Mode-gate section at that source instead of restating its thresholds; a
-`Mode:` line an earlier round wrote is the answer and is never re-derived. It is prose in `plan.md`, never a field or a
-value `stage` takes.
+`Mode:` line an earlier round wrote is the answer and is never re-derived. It is prose in `plan.md`.
 
 ## Approach
 

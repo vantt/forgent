@@ -5,7 +5,7 @@ validated: return it to `fgos-coding-planning`.
 
 ## The reality gate
 
-Score each PASS or FAIL, each with a concrete citation (a file path, a command's real output, an existing test):
+Score each PASS or FAIL, each with a concrete citation:
 
 - **Mode fit** — does the plan's chosen size (its `Mode:` line, from `fgos-routing`'s flag count) match what the work
   needs, neither over- nor under-built?
@@ -25,9 +25,7 @@ treating it as a minor note.
 
 For every assumption the plan's risk map flagged medium or higher:
 assumption | risk | proof required | evidence found | result.
-Accepted evidence is a file actually read, a command actually run with its real output, an existing test result, or an
-official version or doc confirmation — never "should work" or model knowledge alone. A row with no accepted evidence is
-an automatic **NOT READY**. A row needing blast-radius evidence is the one exception: an `inactive` posture satisfies it
+Accepted evidence is what `fgos-quality-check` accepts. A row with no accepted evidence is an automatic **NOT READY**. A row needing blast-radius evidence is the one exception: an `inactive` posture satisfies it
 by itself (no provider means nothing to run), while `degraded` requires the gap named plainly in the result.
 
 `READY` is a feasibility verdict, not a stage move.

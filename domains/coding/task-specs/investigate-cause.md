@@ -1,6 +1,6 @@
 # task-spec: investigate-cause
 
-domain: coding | role: researcher | reason: consult | requires-skill: fgos-researching
+domain: coding | role: researcher | reason: consult | requires-skill: fgos-coding-investigating
 
 ## Input
 - A row of work type `bug`: its report, and whatever it names (an error, a command, a run).

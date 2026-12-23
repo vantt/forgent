@@ -39,7 +39,7 @@ steps:
         taskSpec: review-item
         role: reviewer
         reason: review
-        skills: [fgos-coding-validating]
+        skills: [fgos-quality-check]
       - id: fix-verify-red
         taskSpec: fix-verify-red
         role: implementer

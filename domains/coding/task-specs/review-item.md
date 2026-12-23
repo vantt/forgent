@@ -1,6 +1,6 @@
 # task-spec: review-item
 
-domain: coding | role: reviewer | reason: review | requires-skill: fgos-coding-validating
+domain: coding | role: reviewer | reason: review | requires-skill: fgos-quality-check
 
 ## Input
 - A diff and its own `verify` result: of an item at `awaiting-approval` (verified, its branch not yet landed), or

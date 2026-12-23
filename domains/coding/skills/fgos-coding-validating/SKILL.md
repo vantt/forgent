@@ -12,24 +12,19 @@ description: >-
 
 # fgos-coding-validating
 
-Proves `plans/<dir>/plan.md` against repo reality. It is a judgment pass, not a rubber stamp: a plan that merely sounds
-plausible is not evidence, and this skill never fabricates a pass to keep the work moving.
+Proves `plans/<dir>/plan.md` against repo reality. How to judge (evidence behind every verdict, a reader that did not
+make the product, what was not checked) is `fgos-quality-check`: load it. This file keeps what is about plans.
 
 ## Hard rules
 
 - Do not reopen or reinterpret a decision the discussion locked, or a choice already settled in `plan.md`. Cite the
   decision id or the plan section; never override either here.
-- Do not accept plausibility language — "should work", "likely", "probably fine" — as evidence for any row of the
-  feasibility matrix. Every row needs a concrete artifact: a file actually read, a command actually run, an existing test
-  result, or an official version or doc confirmation.
 - Do not plan or re-design the implementation or its verify: the verify the implementer runs and the land gates already
   prove it. This skill's job ends at the verdict.
 - Do your own reality-gate and matrix judgment, never as an ad hoc Agent/Task sub-dispatch: inline is the default (Rule:
   capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-- Do not move a stage or invent an edge, stage or field to record the verdict.
 - An item's `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-- A dispatched reviewer (the `validate-plan` operation) writes only the verdict files (`result-1.json` and `report-1.md`)
-  at the claim path the prompt names; its caller acts on them. The task-spec `validate-plan` fixes their shape.
+- A dispatched reviewer writes only its verdict files; the task-spec `validate-plan` fixes them and their shape.
 
 ## The reality check of a plan
 
@@ -58,8 +53,7 @@ The question that asks the owner for approval states the worst case and what was
 
 ## Reality gate
 
-Score mode fit, repo fit, assumptions, smaller path, proof surface and impact-analysis posture, each PASS or FAIL with a
-concrete citation. A FAIL on any dimension returns the plan to `fgos-coding-planning` with the failing dimension named.
+Score mode fit, repo fit, assumptions, smaller path, proof surface and impact-analysis posture, each PASS or FAIL. A FAIL on any dimension returns the plan to `fgos-coding-planning` with the failing dimension named.
 Full mechanics, open it before scoring: `references/reality-gate-and-matrix.md`.
 
 Also check the plan's **Authority map** (`../_shared/plan-contract.md` §3) wherever the project has a component authority
@@ -84,7 +78,7 @@ evidence found / result. A row with no accepted evidence is an automatic NOT REA
 ## Verdict
 
 Only `READY` / `READY WITH CONSTRAINTS` / `NOT READY - RETURN TO PLANNING`. A NOT READY returns the plan with the matrix
-attached, never softened into a pass because it already took time.
+attached.
 
 Every defect this pass found — each failed matrix row, each missing or unproven Authority map row, each Unattended-run
 gap — is written to the plan's own record before the verdict is handed off, one record per defect, through the Observe
@@ -109,10 +103,8 @@ resolve from context, use `fgos-researching` and write its finding into the plan
 
 ## Red flags
 
-- accepting plausibility language as a matrix row's evidence
 - continuing past a reality-gate FAIL by calling it a minor note
 - re-planning or re-designing the implementer's verify
-- softening a NOT READY into a pass because the plan already took time
 - letting a defect record change, delay or suppress the verdict
 - reopening a decision the discussion or `plan.md` already locked, instead of citing it
 
@@ -126,4 +118,4 @@ Violating the letter of the rules is violating the spirit of the rules.
 
 **Typically follows:** `fgos-coding-planning`
 **Typically precedes:** the owner's approval (READY), or `fgos-coding-planning` again (NOT READY)
-**Related:** `fgos-researching` (the `consult` helper)
+**Related:** `fgos-quality-check` (how to judge), `fgos-researching` (the `consult` helper)

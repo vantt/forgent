@@ -29,8 +29,6 @@ git add <files this item actually changed>
 git commit -m "<conventional-commit message, item id included>"
 ```
 
-For an `out-of-process` mechanism run through `fgos run`, the runner
-already committed the worker's edits (`data.results[-1].commit.status`
-`committed`): commit by hand only what this session itself changed
-afterwards. A move or refactor follows SKILL.md's "A move proves before it
+When a writing Unit did the work, the runner already committed the worker's edits:
+commit by hand only what this session itself changed afterwards. A move or refactor follows SKILL.md's "A move proves before it
 moves": the proving test, the move and the renames are separate commits.

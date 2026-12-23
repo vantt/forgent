@@ -51,10 +51,8 @@ on how you got here:
   decision question of the communication standard
   (`../_shared/owner-communication.md#decision-question`); the door
   refuses a question missing its parts.
-- **Call `fgos dispatch decide --for code:implement [--has-live-task-access]` first for the Implement step**
-  and branch on the `mechanism` it returns (Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json). A configured
-  `cli-spawn` executor resolves `out-of-process` even with live Task access: config wins over "I already have the
-  context". Implement's own mechanics: `references/implement-and-collaboration.md`.
+- Who does the Implement step is the dispatch decision of `fgos-workflow` (capability `code:implement`), never
+  your own "I already have the context". Implement's own mechanics: `references/implement-and-collaboration.md`.
 - Implement real behavior. No stubs, TODO-only placeholders, dead code,
   or pseudo-implementations offered as if they were done.
 - Match existing patterns in the touched files and the decisions already
@@ -80,12 +78,9 @@ on how you got here:
   same traceability a cap trace gives a bee cell, translated to a plain
   git habit here since fgOS has no separate cell-trace file.
 - **Collaboration is four interactions, each only when its trigger
-  matches:** `consult` (a `scout-blast-radius` or `resolve-question`
-  Assignment), `assist` (a `scoped-subtask` Assignment), `review` (a
-  `review-item` Assignment, only on a green verify) and `advise` (an owner
-  question). A helper is a dispatched subagent or `fgos run`; its finding
-  or work product is written into the plan's phase file or the hand-back note. A red verify is fixed here
-  (`fix-verify-red`).
+  matches:** `consult`, `assist`, `review` (only on a green verify) and
+  `advise` (an owner question). A helper's finding or work product is written
+  into the plan's phase file or the hand-back note. A red verify is fixed here.
 
 ## Flow
 
@@ -101,8 +96,7 @@ footprint (or `--writes`). A file outside it is a widen request to the caller be
 At hand-back compare `git diff --name-only <base>` again and name every extra file. (F1)
 
 ### Step 2: Implement
-Run `fgos dispatch decide` first (per the Hard rule above) and branch on
-its answer — do the work yourself, or dispatch it out-of-process. Apply
+Do the work yourself or dispatch it, as the decision says (Hard rule above). Apply
 the impact-analysis capability gate before editing a symbol. Fix a bug,
 add missing functionality, or fix a blocking issue found in the path
 without redesigning scope; park anything that would require redesigning

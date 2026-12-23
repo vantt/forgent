@@ -77,7 +77,10 @@ route the guide already permits (Rule: product-priority-order, in AGENTS.md; set
   `fgos workflow answer` continue it. `--frame` at start narrows the guide's frame and never widens it.
 - Parallel work needs no declaration: dispatch Units with disjoint write scopes.
 
-**Verify.** Inspect the declared output yourself before accepting a result, and never accept a caveated one.
+**Verify.** Inspect the declared output yourself before accepting a result, and never accept a caveated one. A writing
+Unit's worker never commits: after a passing round the runner commits the paths inside `--writes`, and
+`data.results[-1].commit` says what it did (`committed`, `no-changes` or `failed` with a reason). `no-changes`,
+`failed`, or a non-empty `outOfScope` or `needsWrites` is yours to handle: widen the writes and run again, or park.
 **Disposition.** Every finding is `accepted`, `rejected` or `deferred`, and an accepted one needs an independent
 recheck. Both: Rule: driver-discipline (in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 

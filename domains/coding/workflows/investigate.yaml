@@ -16,13 +16,13 @@ steps:
   - id: investigation
     title: Investigation
     phase: discover
-    skill: fgos-researching
+    skill: fgos-coding-investigating
     operations:
       - id: investigate-cause
         primary: true
         taskSpec: investigate-cause
         role: researcher
-        skills: [fgos-researching]
+        skills: [fgos-coding-investigating]
 
 kind: guide
 purpose: Reproduce one bug and prove the cause its fix must remove, without changing the code.
