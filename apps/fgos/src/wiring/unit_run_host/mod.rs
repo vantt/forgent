@@ -8,7 +8,7 @@
 //!   catalog, the committed runner config, the attempt sweep).
 //! * [`records`]: the unit source and the records of a unit run directory (unit control, the admission ledger, the
 //!   adopt probe, the derived unit summary).
-//! * [`checks`]: the unit, its plan, its collaboration, its declared operation and an override's run timeout.
+//! * [`checks`]: the unit, its plan, its collaboration, and an override's run timeout.
 //! * [`persona`]: the persona lookup across its layers and the pin a run keeps of it.
 //! * [`handoff`]: the inputs a unit's seats read and the digest of the report an attempt left.
 //! * [`verify`]: the verify command under the run's custody.

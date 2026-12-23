@@ -33,18 +33,14 @@ use serde_json::{json, Map, Value};
 use super::attempt::{
     close_attempt, open_attempt, publish_attempt_intent, Control, GiveBack, OpenAttempt,
 };
-use super::inputs::{
-    digest_pinned_inputs, publish_evaluator_baseline, snapshot_dirty_before_files, Baseline,
-    CheckoutRoots,
-};
+use super::inputs::{publish_evaluator_baseline, snapshot_dirty_before_files, Baseline};
 use super::launch::{await_binding, AwaitInput};
 use super::lease::{
     declared_store_cli, lease_account_for_attempt, record_refresh_ahead, renew_leased_login,
     LeaseRequest,
 };
 use super::legality::{
-    fallback_mutation_for_assignment, unit_run_id_of, validate_assignment_legality, LegalityFacts,
-    LegalityOptions,
+    unit_run_id_of, validate_assignment_legality, LegalityFacts, LegalityOptions,
 };
 use super::outcome::{resumed_run_outcome, AdoptDoor};
 use super::seat::{prepare_attempt_seat, SeatHooks, SeatInput, SeatPorts};
@@ -114,9 +110,7 @@ pub struct ExecuteOptions<'a> {
     pub timeout_ms: Option<u64>,
     /// `Some(false)` asserts a mutating assignment; `Some(true)` requires a read-only one; `None` reads as read-only.
     pub is_read_only_mode: Option<bool>,
-    pub operations: Option<Vec<Value>>,
     pub force_shared_cwd: bool,
-    pub pin_inputs: Vec<String>,
     pub dispatch_batch_key: Option<String>,
     /// Seats launched together as one group (more than one): their panes share the tab in equal parts.
     pub dispatch_batch_size: Option<u32>,
@@ -145,7 +139,6 @@ pub trait ExecutePorts: SeatPorts {
     fn checkout(&self) -> &dyn CheckoutFacts;
     fn machine(&self) -> &dyn Machine;
     fn git(&self) -> &dyn SettlementGit;
-    fn roots(&self) -> &dyn CheckoutRoots;
     fn adopt(&self) -> &dyn AdoptDoor;
     fn give_back(&self) -> &dyn GiveBack;
     /// The accounts under a runtime directory (the machine's own when `None`).
@@ -227,7 +220,6 @@ fn legality_options<'a>(
     pinned: Option<&'a str>,
 ) -> LegalityOptions<'a> {
     LegalityOptions {
-        operations: opts.operations.as_deref(),
         is_read_only_mode: opts.is_read_only_mode,
         cwd: Some(cwd),
         repo_root: opts.repo_root.as_deref(),
@@ -306,14 +298,15 @@ pub fn load_immutable_assignment(
             None => parsed,
         };
     }
-    let mutation = match loaded.get("mutation").and_then(Value::as_str) {
-        Some(m @ ("read-only" | "mutating")) => Some(m.to_string()),
-        _ => fallback_mutation_for_assignment(&loaded),
+    let Some(mutation @ ("read-only" | "mutating")) =
+        loaded.get("mutation").and_then(Value::as_str)
+    else {
+        return Err(RunnerConfigError::new(format!(
+            "executeAssignment: assignment \"{id}\" carries no \"mutation\" (\"read-only\" or \"mutating\") -- refused"
+        )));
     };
+    let mutation = mutation.to_string();
     let mut effective = loaded;
-    if let Some(m) = &mutation {
-        effective["mutation"] = json!(m);
-    }
     validate_assignment_legality(
         &effective,
         &legality_options(opts, &cwd.to_string_lossy(), pinned_executor),
@@ -331,7 +324,7 @@ pub fn load_immutable_assignment(
             .unwrap_or(Value::Null);
         resolution = Some(resolved);
     }
-    Ok((effective, mutation.unwrap_or_default(), resolution))
+    Ok((effective, mutation, resolution))
 }
 
 /// Publish the dispatched-run marker: cross-pass consumption refuses a run directory no runner dispatched (a
@@ -587,9 +580,6 @@ pub fn execute_assignment(
         .unwrap_or(crate::confinement::policy::DEFAULT_SEAT_TIMEOUT_MS);
     let started_at = iso_now();
 
-    // Input identity, recorded runner-side before the worker runs: the sha256 of every file the Work layer pinned.
-    // Cross-pass consumption recomputes it, so a verdict computed against older bytes is never consumed.
-    let input_digests = digest_pinned_inputs(&opts.pin_inputs, &root, ports.roots());
     let dispatch_plan_digest = format!(
         "sha256:{}",
         sha256_hex(json_text(&compiled_plan).as_bytes())
@@ -674,9 +664,6 @@ pub fn execute_assignment(
                 .join(&attempt_str)
                 .join(EFFECTIVE_EXECUTION_CONTRACT_FILE)
         ));
-        if !input_digests.is_empty() {
-            meta["inputDigests"] = json!(input_digests);
-        }
         meta["cwd"] = json!(cwd_text);
         meta["startedAt"] = json!(started_at);
         meta["timeoutMs"] = json!(timeout_ms);
@@ -762,7 +749,6 @@ pub fn execute_assignment(
         pinned_invocation_id.as_deref(),
         &resolved_adapter,
         &pin,
-        &input_digests,
         &dispatch_plan_digest,
         dispatch_batch_key.as_deref(),
         timeout_ms,
@@ -799,7 +785,6 @@ fn run_admitted(
     pinned_invocation_id: Option<&str>,
     adapter: &str,
     pin: &Value,
-    input_digests: &[Value],
     dispatch_plan_digest: &str,
     dispatch_batch_key: Option<&str>,
     timeout_ms: u64,
@@ -1171,7 +1156,6 @@ fn run_admitted(
         executor_id,
         effective_policy,
         &seated,
-        input_digests,
         opts,
         &dirty_before,
     )?;
@@ -1203,7 +1187,6 @@ fn write_settle_context_for(
     executor_id: &str,
     effective_policy: &Value,
     seated: &super::seat::Seated,
-    input_digests: &[Value],
     opts: &ExecuteOptions,
     stray_before: &[String],
 ) -> Result<(), ExecuteError> {
@@ -1223,7 +1206,6 @@ fn write_settle_context_for(
         "modelCheck": seated.resolved_cmd.get("modelCheck").cloned().unwrap_or(Value::Null),
         "providerCapacitySelection": attempt.lease,
         "providerCapacityEvidence": seated.provider_capacity_evidence,
-        "inputDigests": input_digests,
         "providerCapacityRuntimeDir": opts.provider_capacity_runtime_dir,
     });
     fgos_run_supervisor::controller::launch::write_settle_context(&run_dir, &context)

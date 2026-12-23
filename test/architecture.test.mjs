@@ -92,11 +92,7 @@ test('the custody guard catches an import, a scope string and a dynamic load, an
 // stamped `mutation` posture (the one expression able to resolve to
 // `false`). Every OTHER real call site must keep an `isReadOnlyMode`
 // posture this test can prove stays `true` (or `true` for exactly the
-// inline-provenance case, cli.mjs's own pre-existing shape) -- a DECLARED
-// Assignment's mutation posture is governed by the wholly separate,
-// pre-existing role/operation classification in
-// assignment-normalizer.mjs's `stampDeclaredAssignment`, out of this
-// invariant's scope (R6c).
+// inline-provenance case, cli.mjs's own pre-existing shape).
 
 /** From `source` (already comment-stripped), return the full `executeAssignment(...)`
  * call text starting at `startIndex` (the index of the `e` in

@@ -87,9 +87,6 @@ pub struct SeatDispatch<'a> {
     pub committed_runner_config: &'a Value,
     pub session: &'a Value,
     pub custody: Option<&'a Handle>,
-    pub carries_operation: bool,
-    /// The operation fields a unit carrying a declared operation stamps on its writer seat (`ctx.declaredOp`).
-    pub declared_op: Option<&'a Value>,
     pub write_scope: &'a [Value],
     pub batch_size: Option<usize>,
 }
@@ -151,12 +148,6 @@ pub trait UnitRunHost {
         -> Result<(), RunUnitError>;
     /// `resolveCollaboration`: `{ pin, seats, launchBound, entry }`.
     fn resolve_collaboration(&self, ask: &Value) -> Result<Value, RunUnitError>;
-    /// `declaredOperationFields`: `{ dispatch, mutation, ... }`.
-    fn declared_operation_fields(
-        &self,
-        declared: &Value,
-        task_spec_root: Option<&Path>,
-    ) -> Result<Value, RunUnitError>;
     /// Whether a mutating run in `worktree` would run in the main checkout.
     fn is_main_checkout(&self, worktree: &Path) -> bool;
     fn assert_run_timeout(&self, value: &Value) -> Result<(), RunUnitError>;

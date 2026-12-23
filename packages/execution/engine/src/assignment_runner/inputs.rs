@@ -1,129 +1,15 @@
-//! What is recorded before the worker starts: the sha256 of every pinned input, of each file already dirty in the
-//! checkout, and the evaluator baseline that ties them to the run.
+//! What is recorded before the worker starts: the sha256 of each file already dirty in the checkout and the evaluator baseline that ties them to the run.
 
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use fgos_execution::handoff::sha256_hex;
-use fgos_git::{GitDriver, InspectCursor, ResolveRepo};
 use fgos_run_supervisor::controller::proof::publish_immutable_proof;
 use serde_json::{json, Map, Value};
 
 use crate::contract::effective::compute_sha256_digest;
 use crate::transport::visibility_session::iso_now;
-
-const PAGE: usize = 4096;
-
-/// The checkouts a pinned input may live in: the main checkout and every worktree git lists for it.
-pub trait CheckoutRoots {
-    /// Real paths of the main checkout and of each listed worktree that is not now a symlink; a root that is gone
-    /// or cannot be listed holds nothing.
-    fn allowed_roots(&self, main_root: &Path) -> Vec<PathBuf>;
-}
-
-/// The roots as `fgos-git` lists them.
-pub struct GitCheckoutRoots;
-
-impl CheckoutRoots for GitCheckoutRoots {
-    fn allowed_roots(&self, main_root: &Path) -> Vec<PathBuf> {
-        let mut roots: Vec<PathBuf> = Vec::new();
-        let mut add = |path: &Path| {
-            if let Ok(real) = crate::real_path(path) {
-                if !roots.contains(&real) {
-                    roots.push(real);
-                }
-            }
-        };
-        add(main_root);
-        let listed = (|| {
-            let driver = GitDriver::new(main_root).ok()?;
-            let repo = match driver.resolve_repo(main_root, main_root).ok()? {
-                ResolveRepo::Repository(repo) => repo,
-                _ => return None,
-            };
-            let mut out = Vec::new();
-            let mut cursor: Option<InspectCursor> = None;
-            loop {
-                let page = driver.list_worktrees(&repo, cursor, PAGE).ok()?;
-                out.extend(page.entries.into_iter().map(|e| e.path));
-                match page.next_cursor {
-                    Some(next) => cursor = Some(next),
-                    None => return Some(out),
-                }
-            }
-        })();
-        for raw in listed.unwrap_or_default() {
-            let path = PathBuf::from(String::from_utf8_lossy(&raw).into_owned());
-            // A listed path that is now a symlink is not that worktree any more.
-            match fs::symlink_metadata(&path) {
-                Ok(meta) if !meta.file_type().is_symlink() => add(&path),
-                _ => {}
-            }
-        }
-        roots
-    }
-}
-
-/// Hash each pinned input before the worker starts. An input is read only when its real path lies inside the main
-/// checkout or a worktree git lists for it; anything else (outside, a symlink pointing out, missing) is recorded
-/// with `sha256: null` and never read. `rel` is the path inside the root that holds it, so a consumer compares the
-/// same file across checkouts.
-pub fn digest_pinned_inputs(
-    pin_inputs: &[String],
-    main_root: &Path,
-    roots: &dyn CheckoutRoots,
-) -> Vec<Value> {
-    if pin_inputs.is_empty() {
-        return Vec::new();
-    }
-    let roots = roots.allowed_roots(main_root);
-    pin_inputs
-        .iter()
-        .map(|given| {
-            let Ok(real) = crate::real_path(Path::new(given)) else {
-                return json!({ "path": given, "sha256": null, "warning": "pin-missing" });
-            };
-            // The innermost root that holds it: a worktree may sit inside the main checkout.
-            let root = roots
-                .iter()
-                .filter(|root| real.starts_with(root))
-                .max_by_key(|root| root.as_os_str().len());
-            let Some(root) = root else {
-                return json!({ "path": given, "sha256": null, "warning": "pin-outside-allowed-roots" });
-            };
-            let rel = real
-                .strip_prefix(root)
-                .map(|r| {
-                    r.components()
-                        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-                        .collect::<Vec<_>>()
-                        .join("/")
-                })
-                .unwrap_or_default();
-            let root_text = root.to_string_lossy();
-            let base = |warning: Option<&str>, sha: Option<String>| {
-                let mut out = Map::new();
-                out.insert("path".into(), json!(given));
-                out.insert("root".into(), json!(root_text));
-                out.insert("rel".into(), json!(rel));
-                out.insert("sha256".into(), json!(sha));
-                if let Some(warning) = warning {
-                    out.insert("warning".into(), json!(warning));
-                }
-                Value::Object(out)
-            };
-            match fs::metadata(&real) {
-                Ok(meta) if meta.is_file() => match fs::read(&real) {
-                    Ok(bytes) => base(None, Some(sha256_hex(&bytes))),
-                    Err(_) => base(Some("pin-unreadable"), None),
-                },
-                Ok(_) => base(Some("pin-not-a-file"), None),
-                Err(_) => base(Some("pin-unreadable"), None),
-            }
-        })
-        .collect()
-}
 
 /// The existence and sha256 of one file dirty before the launch.
 #[derive(Debug, Clone, PartialEq, Eq)]

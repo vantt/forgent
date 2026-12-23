@@ -1443,191 +1443,9 @@
   ],
   "unitRun": [
     {
-      "name": "writer-carrying-operation",
-      "ctx": {
-        "unitRecord": {
-          "declared": {
-            "workId": "w-1",
-            "title": "T"
-          },
-          "sync": {
-            "status": "conflicted",
-            "conflicts": [
-              "a.mjs"
-            ]
-          },
-          "personaPin": {
-            "name": "code-reviewer",
-            "text": "pinned"
-          },
-          "overrides": [
-            {
-              "scope": {
-                "seat": "seat-b"
-              },
-              "persona": "p2",
-              "personaPin": {
-                "name": "p2",
-                "text": "q"
-              }
-            }
-          ]
-        },
-        "declaredOp": {
-          "role": "implementer",
-          "domain": "coding",
-          "workflow": "feature",
-          "stage": "implementation",
-          "operation": "implement-item",
-          "dispatch": "assignment",
-          "taskSpec": "implement-item",
-          "skills": [
-            "s"
-          ],
-          "evidence": {
-            "required": "verified"
-          },
-          "resultKind": "work-product",
-          "declared": {
-            "domain": "coding",
-            "stage": "implementation",
-            "operation": "implement-item",
-            "taskSpec": "implement-item",
-            "legalOperations": [
-              "implement-item"
-            ]
-          }
-        },
-        "unit": {
-          "expectedOutputs": [
-            "x"
-          ],
-          "rigor": "high"
-        },
-        "unitRunId": "unit-run-1"
-      },
-      "role": {
-        "seat": {
-          "seat": "seat-a",
-          "role": "producer",
-          "posture": {
-            "verdict": false
-          }
-        },
-        "round": 1,
-        "readOnly": false
-      },
-      "extra": {
-        "bound": {
-          "tier": "standard",
-          "executor": "codex-cli",
-          "invocation": "cli",
-          "persona": "code-reviewer",
-          "model": "m"
-        },
-        "assignmentId": "asgn_u_001",
-        "carriesOperation": true,
-        "writes": [
-          "src/**"
-        ],
-        "contextRefs": [
-          "c.md"
-        ],
-        "objective": "obj"
-      },
-      "assignment": {
-        "assignmentId": "asgn_u_001",
-        "unitRunId": "unit-run-1",
-        "seat": "seat-a",
-        "role": "implementer",
-        "posture": {
-          "verdict": false
-        },
-        "round": 1,
-        "workId": "w-1",
-        "title": "T",
-        "domain": "coding",
-        "workflow": "feature",
-        "stage": "implementation",
-        "operation": "implement-item",
-        "dispatch": "assignment",
-        "taskSpec": "implement-item",
-        "skills": [
-          "s"
-        ],
-        "evidence": {
-          "required": "verified"
-        },
-        "resultKind": "work-product",
-        "objective": "obj",
-        "mutation": "mutating",
-        "binding": {
-          "tier": "standard",
-          "executor": "codex-cli",
-          "invocation": "cli",
-          "persona": "code-reviewer",
-          "model": "m"
-        },
-        "provenance": {
-          "kind": "unit-run",
-          "unitRunId": "unit-run-1",
-          "seat": "seat-a",
-          "role": "producer",
-          "posture": {
-            "verdict": false
-          },
-          "round": 1,
-          "binding": {
-            "tier": "standard",
-            "executor": "codex-cli",
-            "invocation": "cli",
-            "persona": "code-reviewer",
-            "model": "m"
-          },
-          "declared": {
-            "domain": "coding",
-            "stage": "implementation",
-            "operation": "implement-item",
-            "taskSpec": "implement-item",
-            "legalOperations": [
-              "implement-item"
-            ]
-          }
-        },
-        "expectedOutputs": [
-          "x"
-        ],
-        "contextRefs": [
-          "c.md"
-        ],
-        "writes": [
-          "src/**"
-        ],
-        "syncConflicts": [
-          "a.mjs"
-        ],
-        "policy": {
-          "tier": "standard",
-          "preferExecutor": "codex-cli",
-          "preferInvocation": "cli",
-          "preferPersona": "code-reviewer",
-          "rigor": "high",
-          "personaPin": {
-            "name": "code-reviewer",
-            "text": "pinned"
-          }
-        }
-      },
-      "readOnly": false
-    },
-    {
       "name": "reviewer-plain",
       "ctx": {
         "unitRecord": {
-          "declared": {
-            "workId": "w-1",
-            "title": "T"
-          },
           "sync": {
             "status": "conflicted",
             "conflicts": [
@@ -1650,31 +1468,6 @@
               }
             }
           ]
-        },
-        "declaredOp": {
-          "role": "implementer",
-          "domain": "coding",
-          "workflow": "feature",
-          "stage": "implementation",
-          "operation": "implement-item",
-          "dispatch": "assignment",
-          "taskSpec": "implement-item",
-          "skills": [
-            "s"
-          ],
-          "evidence": {
-            "required": "verified"
-          },
-          "resultKind": "work-product",
-          "declared": {
-            "domain": "coding",
-            "stage": "implementation",
-            "operation": "implement-item",
-            "taskSpec": "implement-item",
-            "legalOperations": [
-              "implement-item"
-            ]
-          }
         },
         "unit": {},
         "unitRunId": "unit-run-1"
@@ -1699,7 +1492,6 @@
           "model": "m"
         },
         "assignmentId": "asgn_u_001",
-        "carriesOperation": false,
         "writes": [],
         "contextRefs": [],
         "objective": "review it"
@@ -1759,10 +1551,6 @@
       "name": "override-persona-pin",
       "ctx": {
         "unitRecord": {
-          "declared": {
-            "workId": "w-1",
-            "title": "T"
-          },
           "sync": {
             "status": "conflicted",
             "conflicts": [
@@ -1786,31 +1574,6 @@
             }
           ]
         },
-        "declaredOp": {
-          "role": "implementer",
-          "domain": "coding",
-          "workflow": "feature",
-          "stage": "implementation",
-          "operation": "implement-item",
-          "dispatch": "assignment",
-          "taskSpec": "implement-item",
-          "skills": [
-            "s"
-          ],
-          "evidence": {
-            "required": "verified"
-          },
-          "resultKind": "work-product",
-          "declared": {
-            "domain": "coding",
-            "stage": "implementation",
-            "operation": "implement-item",
-            "taskSpec": "implement-item",
-            "legalOperations": [
-              "implement-item"
-            ]
-          }
-        },
         "unit": {},
         "unitRunId": "unit-run-1"
       },
@@ -1832,7 +1595,6 @@
           "model": "m"
         },
         "assignmentId": "asgn_u_001",
-        "carriesOperation": false,
         "writes": [],
         "contextRefs": [],
         "objective": "o"
@@ -1888,10 +1650,6 @@
       "name": "persona-pin-mismatch",
       "ctx": {
         "unitRecord": {
-          "declared": {
-            "workId": "w-1",
-            "title": "T"
-          },
           "sync": {
             "status": "conflicted",
             "conflicts": [
@@ -1915,31 +1673,6 @@
             }
           ]
         },
-        "declaredOp": {
-          "role": "implementer",
-          "domain": "coding",
-          "workflow": "feature",
-          "stage": "implementation",
-          "operation": "implement-item",
-          "dispatch": "assignment",
-          "taskSpec": "implement-item",
-          "skills": [
-            "s"
-          ],
-          "evidence": {
-            "required": "verified"
-          },
-          "resultKind": "work-product",
-          "declared": {
-            "domain": "coding",
-            "stage": "implementation",
-            "operation": "implement-item",
-            "taskSpec": "implement-item",
-            "legalOperations": [
-              "implement-item"
-            ]
-          }
-        },
         "unit": {},
         "unitRunId": "unit-run-1"
       },
@@ -1961,7 +1694,6 @@
           "model": "m"
         },
         "assignmentId": "asgn_u_001",
-        "carriesOperation": false,
         "writes": [],
         "contextRefs": [],
         "objective": "o"

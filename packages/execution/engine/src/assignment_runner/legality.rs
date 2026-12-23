@@ -22,7 +22,6 @@ use serde_json::{json, Value};
 use super::RunnerConfigError;
 use crate::accounts::rotation::walk_state_of;
 use crate::assignment::builder::is_read_only_assignment;
-use crate::assignment::normalizer::stamp_declared_assignment;
 use crate::contract::validate::{
     extract_protocol_operation_stamp, resolve_mutating_cwd_posture, MutatingCwdPosture,
 };
@@ -89,8 +88,6 @@ pub fn replay_bind(
 /// What the caller states beside the assignment.
 #[derive(Default)]
 pub struct LegalityOptions<'a> {
-    /// The legal operations of the step, handed in now (stricter than the list the assignment recorded).
-    pub operations: Option<&'a [Value]>,
     /// `Some(false)` is the explicit assertion a mutating inline or unit-run assignment needs; `Some(true)` also
     /// requires the assignment to be read-only; `None` (omitted) reads as read-only.
     pub is_read_only_mode: Option<bool>,
@@ -125,20 +122,6 @@ fn quoted(value: Option<&Value>) -> String {
     }
 }
 
-/// The mutation the normalizer would stamp for this role/operation pair, for an assignment.json written without
-/// one: derived from the normalizer itself, never a second hand-kept table.
-pub fn fallback_mutation_for_assignment(assignment: &Value) -> Option<String> {
-    let operation = assignment
-        .get("operation")
-        .and_then(Value::as_str)
-        .filter(|o| !o.is_empty())?;
-    Some(
-        stamp_declared_assignment(assignment.get("role").and_then(Value::as_str), operation)
-            .mutation
-            .to_string(),
-    )
-}
-
 /// The unit run an assignment belongs to: its declared id, else the prefix of its assignment id.
 pub fn unit_run_id_of(assignment: &Value) -> Option<String> {
     let declared = |v: Option<&Value>| {
@@ -158,8 +141,8 @@ pub fn unit_run_id_of(assignment: &Value) -> Option<String> {
         })
 }
 
-/// The seat a unit-run assignment fills: a unit running a Work step operation stamps the operation's role on the
-/// assignment and keeps the seat's own id in provenance.
+/// The seat a unit-run assignment fills: the seat's own id in provenance, which an assignment may carry beside
+/// another `role`.
 pub fn seat_id_of(assignment: &Value) -> String {
     if assignment
         .pointer("/provenance/kind")
@@ -455,7 +438,7 @@ fn json_pointer_key(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// Whether `assignment` may run under `options`: the declared-operation check, human-only, strict read-only and
+/// Whether `assignment` may run under `options`: the recorded legal-operation check, human-only, strict read-only and
 /// the mutating gate.
 pub fn validate_assignment_legality(
     assignment: &Value,
@@ -469,21 +452,17 @@ pub fn validate_assignment_legality(
     }
     let id = text(assignment, "assignmentId");
     let operation = text(assignment, "operation");
-    // An inline Assignment carries no domain, stage or operation, so the declared-operation check is skipped for it.
+    // An inline Assignment carries no domain, stage or operation, so the legal-operation check is skipped for it.
     let inline = assignment
         .pointer("/provenance/kind")
         .and_then(Value::as_str)
         == Some("inline");
     if !inline && !text(assignment, "stage").is_empty() && !operation.is_empty() {
-        // The legal operations of the step come from the Workflow the Work layer built this Assignment from: either
-        // handed in now (stricter) or the list the builder validated against and recorded. Dispatch never resolves a
-        // step's operations itself, so an Assignment that carries neither is refused rather than trusted.
-        let legal = options.operations.map(<[Value]>::to_vec).or_else(|| {
-            assignment
-                .pointer("/provenance/declared/legalOperations")
-                .and_then(Value::as_array)
-                .cloned()
-        });
+        // An Assignment that names a step runs only with the legal-operation list recorded on it. Dispatch never
+        // resolves a step's operations itself, so one that carries none is refused rather than trusted.
+        let legal = assignment
+            .pointer("/provenance/declared/legalOperations")
+            .and_then(Value::as_array);
         let Some(legal) = legal else {
             return Err(refuse(format!(
                 "declared assignment \"{id}\" carries no legal-operation list for stage \"{}\" -- refused",
@@ -504,19 +483,6 @@ pub fn validate_assignment_legality(
                 text(assignment, "stage"),
                 text(assignment, "domain"),
                 ids.join(", ")
-            )));
-        }
-        let matched = options.operations.and_then(|ops| {
-            ops.iter()
-                .find(|o| o.get("id").and_then(Value::as_str) == Some(operation))
-        });
-        if matched
-            .and_then(|m| m.get("dispatch"))
-            .and_then(Value::as_str)
-            == Some("human-only")
-        {
-            return Err(refuse(format!(
-                "cannot execute human-only operation \"{operation}\" via cli-spawn"
             )));
         }
     }
