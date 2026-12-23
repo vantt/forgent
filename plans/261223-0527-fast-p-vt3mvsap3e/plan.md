@@ -2,11 +2,8 @@
 contract: plan-v1
 title: "A CACHEDIR.TAG written on a full disk stays empty and is never repaired, so cargo clean refuses that cache"
 lane: fast
-status: running
+status: done
 blockedBy: []
-base: 23e24f7b840f43d86b856174049dba21205fc6ea
-lead: head:lead-forgent-261223-0527-fast-p-076cf
-host: fg-server2-jdp2bv
 source:
   - p-vt3mvsap3e
 footprint:
@@ -39,13 +36,13 @@ write_cachedir_tag (packages/git/rust/src/land.rs) creates the file and then wri
 
 | New thing | Model row | Note |
 |---|---|---|
-| fix for p-vt3mvsap3e | `execution-core` | fast lane: modifies existing code in area `execution-core` |
+| fix for p-vt3mvsap3e | `git` | fast lane: modifies existing code of component `git` (`write_cachedir_tag`); the fixtures that depend on it are in `packaging-distribution` |
 
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-vt3mvsap3e](phase-01-fast-lane.md) | - | `plans/261223-0527-fast-p-vt3mvsap3e/**`, `packages/git/rust/src/land.rs`, `packages/git/rust/tests/land.rs`, `packages/distribution/rust/tests/targets.rs`, `packages/git/contracts/mutation-census.v1.json`, `changelog.d/261223-0527-incomplete-cachedir-tag-is-repaired.md` | 1 | running |
+| 1 | [Execute fast-lane row p-vt3mvsap3e](phase-01-fast-lane.md) | - | `plans/261223-0527-fast-p-vt3mvsap3e/**`, `packages/git/rust/src/land.rs`, `packages/git/rust/tests/land.rs`, `packages/distribution/rust/tests/targets.rs`, `packages/git/contracts/mutation-census.v1.json`, `changelog.d/261223-0527-incomplete-cachedir-tag-is-repaired.md` | 1 | done |
 
 ## Unattended run
 
