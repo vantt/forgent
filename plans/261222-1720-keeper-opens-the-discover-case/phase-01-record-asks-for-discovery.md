@@ -1,5 +1,7 @@
 # Phase 1: The record asks for the discovery
 
+Parked: waits for plan 261222-1138-value-facts-intake-discover to be done, because phase 2 reads what it delivers; lifts: 261222-1138-value-facts-intake-discover
+
 Capability: code:implement
 
 ## Inputs

@@ -1,5 +1,7 @@
 # Phase 2: The host conducts a discovery for an item
 
+Parked: waits for plan 261222-1138-value-facts-intake-discover to be done, because phase 2 reads what it delivers; lifts: 261222-1138-value-facts-intake-discover
+
 Capability: code:implement
 
 ## Inputs

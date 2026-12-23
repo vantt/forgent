@@ -153,6 +153,27 @@ pub struct NewRow {
     pub prose: String,
     /// The item whose run reported this row (RUL45): written as the row's `discoveredFrom` link in its `created` event.
     pub discovered_from: Option<String>,
+    /// The value facts written with the row, checked as `set` checks them.
+    pub value: Option<ValueFacts>,
+}
+
+/// The event that writes an item's value facts, of `set` and of `add`.
+fn value_facts_event(id: String, facts: ValueFacts, envelope: Envelope) -> Event {
+    Event::FactsSet(FactsSet {
+        host: None,
+        prefer_host: None,
+        id,
+        title: None,
+        domain: None,
+        work_type: None,
+        priority: None,
+        area: None,
+        park_reason: None,
+        not_before: None,
+        waiting_on: None,
+        value: Some(Box::new(facts)),
+        envelope,
+    })
 }
 
 /// The key two discovered rows of one source are the same work by: the title, whitespace collapsed, lowercased.
@@ -310,7 +331,8 @@ impl Door<'_> {
 
     // ---- writes ---------------------------------------------------------------------------------------------
 
-    /// `add`: one `created` event and the row's file as a pending portfolio file. No commit, no merge-slot wait.
+    /// `add`: one `created` event, one facts event when the row brings value facts, and the row's file as a pending
+    /// portfolio file. A refused fact refuses the whole add. No commit, no merge-slot wait.
     pub fn add(&self, row: &NewRow, opts: &WriteOpts) -> Result<Value, Refusal> {
         let who = self.writer()?;
         let view = self.view()?;
@@ -318,6 +340,11 @@ impl Door<'_> {
             return Err(Refusal::new("item-exists").with("id", row.id.clone()));
         }
         check_classification(self.registry, &row.domain, &row.work_type, None)?;
+        // Before anything is written: a refused fact leaves no row.
+        let facts = row.value.as_ref().filter(|v| !v.is_empty());
+        if let Some(facts) = facts {
+            check_value_facts(&row.id, &row.work_type, None, facts)?;
+        }
         if let Some(source) = &row.discovered_from {
             check_item_exists(&view, source)?;
             // Under the record lock, so two settles of one source never both record the same work.
@@ -412,7 +439,37 @@ impl Door<'_> {
             let _ = self.pending.clear(&[file]);
             return Err(refusal);
         }
-        Ok(json!({ "id": row.id, "path": row.path, "version": key, "pending": true }))
+        let mut version = key;
+        if let Some(facts) = facts {
+            // The row is recorded by now, so a failure here names it: `backlog set` can still write the facts.
+            version = self
+                .add_facts(&who, &row.id, facts, opts)
+                .map_err(|refusal| refusal.with("id", row.id.clone()))?;
+        }
+        Ok(json!({ "id": row.id, "path": row.path, "version": version, "pending": true }))
+    }
+
+    /// The facts event of a new row, write part 1 after its `created` event; answers its key.
+    fn add_facts(
+        &self,
+        who: &CallerInfo,
+        id: &str,
+        facts: &ValueFacts,
+        opts: &WriteOpts,
+    ) -> Result<String, Refusal> {
+        // The caller's base is the new row's, so this part takes the version `created` left.
+        let opts = WriteOpts {
+            base: None,
+            key: opts.key.clone(),
+        };
+        let envelope = self.envelope(&self.view()?, who, id, &opts, 1)?;
+        let key = envelope.idempotency_key.clone();
+        self.log
+            .append(&value_facts_event(id.to_owned(), facts.clone(), envelope))?;
+        if !self.view()?.key_seen(id, &key) {
+            return Err(Refusal::new(code::STALE_BASE_VERSION));
+        }
+        Ok(key)
     }
 
     /// `set <id>`: one event per fact changed, in a fixed order. Never a stage: the door derives it.
@@ -642,21 +699,7 @@ impl Door<'_> {
             )?;
             let (id, facts) = (id_s.clone(), facts.clone());
             build.push(Box::new(move |envelope| {
-                Event::FactsSet(FactsSet {
-                    host: None,
-                    prefer_host: None,
-                    id,
-                    title: None,
-                    domain: None,
-                    work_type: None,
-                    priority: None,
-                    area: None,
-                    park_reason: None,
-                    not_before: None,
-                    waiting_on: None,
-                    value: Some(Box::new(facts)),
-                    envelope,
-                })
+                value_facts_event(id, facts, envelope)
             }));
         }
         if !what.hosts.is_empty() {
