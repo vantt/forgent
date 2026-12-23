@@ -1,4 +1,4 @@
-//! Assignment model: ids, the declared and inline builders, the prompt, the brief, the layout on disk, the tier cell
+//! Assignment model: ids, the inline builder, the prompt, the brief, the layout on disk, the tier cell
 //! and the Work-item refusal replay the vectors the Node modules recorded
 //! (`test/golden-recorders/assignment.recorder.mjs`). Every written value is compared with its key order, which is
 //! what the previous Node release reads back.
@@ -20,8 +20,7 @@ use fgos_execution_engine::assignment::layout::{
     find_run_dir, scan_assignment_layout, skipped_json,
 };
 use fgos_execution_engine::assignment::normalizer::{
-    stamp_declared_assignment, stamp_inline_assignment, KNOWN_MUTATING_OPS, NORMALIZER_VERSION,
-    READ_ONLY_OPS, READ_ONLY_ROLES,
+    stamp_inline_assignment, NORMALIZER_VERSION, READ_ONLY_ROLES,
 };
 use fgos_execution_engine::assignment::tier_cell::{parse_tier_cell, REASONING_EFFORT_VALUES};
 use fgos_execution_engine::assignment::work_item_input::{
@@ -135,17 +134,6 @@ fn the_normalizer_stamps_declared_and_inline_assignments_as_node_did() {
         out
     };
     assert_eq!(names(&v["readOnlyRoles"]), sorted(&READ_ONLY_ROLES));
-    assert_eq!(names(&v["knownMutatingOps"]), sorted(&KNOWN_MUTATING_OPS));
-    assert_eq!(names(&v["readOnlyOps"]), sorted(&READ_ONLY_OPS));
-    for case in cases(&v, "declared") {
-        let stamp =
-            stamp_declared_assignment(case["role"].as_str(), case["operation"].as_str().unwrap());
-        same_bytes(
-            &format!("declared {} {}", case["role"], case["operation"]),
-            &stamp.to_json(),
-            &case["stamp"],
-        );
-    }
     for case in cases(&v, "inline") {
         let carries = case["carriesStamp"].as_bool().unwrap();
         let got = stamp_inline_assignment(&case["contract"], carries);
@@ -178,78 +166,25 @@ fn assignment_ids_count_up_past_the_directories_and_ids_already_present() {
     }
 }
 
-fn options_of(case: &Value, repo: Option<&Path>, dir: &Path) -> BuildOptionsOwned {
-    BuildOptionsOwned {
+fn options_of(case: &Value, dir: &Path) -> BuildOptions<'static> {
+    BuildOptions {
         created_at: case["options"]["createdAt"].as_str().map(str::to_string),
-        allow_synthetic: case["options"]["allowSyntheticCompatibilityOperation"]
-            .as_bool()
-            .unwrap_or(false),
-        repo_root: repo.map(Path::to_path_buf),
-        dir: dir.to_path_buf(),
-    }
-}
-
-struct BuildOptionsOwned {
-    created_at: Option<String>,
-    allow_synthetic: bool,
-    repo_root: Option<PathBuf>,
-    dir: PathBuf,
-}
-
-impl BuildOptionsOwned {
-    fn as_options(&self) -> BuildOptions<'static> {
-        BuildOptions {
-            created_at: self.created_at.clone(),
-            allow_synthetic_compatibility_operation: self.allow_synthetic,
-            repo_root: self.repo_root.clone(),
-            assignments_dir: Some(self.dir.clone()),
-            ..BuildOptions::default()
-        }
+        assignments_dir: Some(dir.to_path_buf()),
+        ..BuildOptions::default()
     }
 }
 
 #[test]
-fn declared_assignments_are_built_stamped_and_refused_as_node_did() {
-    let v = vector("builder.json");
-    let scratch = Scratch::new("declared");
-    let repo = scratch.0.join("repo");
-    fs::create_dir_all(repo.join("domains/coding/task-specs")).unwrap();
-    fs::write(
-        repo.join("domains/coding/task-specs/validate-plan.md"),
-        "# spec\n",
-    )
-    .unwrap();
-    let none = scratch.0.join("none");
-    for case in cases(&v, "declared") {
-        let name = case["name"].as_str().unwrap();
-        let repo_root = case.get("taskSpecs").map(|_| repo.as_path());
-        let options = options_of(case, repo_root, &none);
-        let got = build_assignment(
-            &case["input"],
-            &options.as_options(),
-            &Recorded { verdict: json!({}) },
-        );
-        let want = &case["result"];
-        let want = if want["error"]["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("<repo>"))
-        {
-            let message = want["error"]["message"]
-                .as_str()
-                .unwrap()
-                .replace("<repo>", repo.to_str().unwrap());
-            // The recorded path is joined with `/`; the platform joins it with its own separator.
-            let message = if cfg!(windows) {
-                message.replace('/', "\\")
-            } else {
-                message
-            };
-            json!({ "error": { "message": message } })
-        } else {
-            want.clone()
-        };
-        expect(name, got, &want);
-    }
+fn an_assignment_without_inline_provenance_is_refused() {
+    let refused = build_assignment(
+        &json!({ "stage": "s", "operation": "op", "domain": "coding" }),
+        &BuildOptions::default(),
+        &Recorded { verdict: json!({}) },
+    );
+    assert_eq!(
+        refused.unwrap_err().message,
+        "buildAssignment requires provenance.kind \"inline\""
+    );
 }
 
 #[test]
@@ -259,9 +194,9 @@ fn inline_assignments_freeze_the_contract_and_caller_as_node_did() {
     let none = scratch.0.join("none");
     for case in cases(&v, "inline") {
         let name = case["name"].as_str().unwrap();
-        let options = options_of(case, None, &none);
+        let options = options_of(case, &none);
         let params = &case["input"];
-        let got = build_assignment(params, &options.as_options(), &recorded_for(case));
+        let got = build_assignment(params, &options, &recorded_for(case));
         expect(name, got, &case["result"]);
     }
 }
@@ -453,13 +388,11 @@ fn a_unit_run_assignment_carries_its_seat_binding_policy_and_persona_pin() {
             assignment_id: extra["assignmentId"].as_str().unwrap(),
             objective: extra["objective"].as_str().unwrap(),
             context_refs: &extra["contextRefs"],
-            carries_operation: extra["carriesOperation"].as_bool().unwrap(),
             writes: &extra["writes"],
         };
         let got = build_unit_run_assignment(
             &ctx["unitRecord"],
             ctx["unitRunId"].as_str().unwrap(),
-            &ctx["declaredOp"],
             &ctx["unit"],
             &attempt,
         );

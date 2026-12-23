@@ -1393,18 +1393,6 @@ mod run_loop_vectors {
             let got = checked_branch_base(given(&case["value"])).map(|b| b.unwrap_or(Value::Null));
             assert_eq!(answer_of(got), case["answer"], "{}", case["value"]);
         }
-        for case in s["pinInputs"].as_array().unwrap() {
-            // Pinned inputs are absolute paths; the vectors name them in their POSIX spelling.
-            assert_eq!(
-                answer_of(
-                    checked_pin_inputs(given(&crate::common::native(case["value"].clone())))
-                        .map(Value::from)
-                ),
-                crate::common::native(case["answer"].clone()),
-                "{}",
-                case["value"]
-            );
-        }
         for case in s["acceptedReports"].as_array().unwrap() {
             assert_eq!(
                 answer_of(checked_accepted_reports(given(&case["value"])).map(Value::from)),
@@ -1795,13 +1783,6 @@ mod run_loop {
             Ok(
                 json!({ "pin": { "pattern": { "name": name, "layer": "shipped" }, "effective": self.effective }, "seats": [], "launchBound": 3, "entry": { "loop": name } }),
             )
-        }
-        fn declared_operation_fields(
-            &self,
-            _: &Value,
-            _: Option<&Path>,
-        ) -> Result<Value, RunUnitError> {
-            Ok(json!({}))
         }
         fn is_main_checkout(&self, worktree: &Path) -> bool {
             worktree == self.repo.main
@@ -4795,13 +4776,6 @@ mod run_unit_runs {
         }
         fn resolve_collaboration(&self, _: &Value) -> Result<Value, RunUnitError> {
             Ok(self.host["collaboration"].clone())
-        }
-        fn declared_operation_fields(
-            &self,
-            _: &Value,
-            _: Option<&Path>,
-        ) -> Result<Value, RunUnitError> {
-            unreachable!()
         }
         fn is_main_checkout(&self, worktree: &Path) -> bool {
             worktree == self.root.join("repo")

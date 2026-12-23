@@ -160,53 +160,6 @@
       }
     },
     {
-      "name": "human-only operation of the step",
-      "assignment": {
-        "assignmentId": "a",
-        "stage": "s",
-        "operation": "op",
-        "domain": "d",
-        "role": "producer",
-        "provenance": {
-          "kind": "declared"
-        }
-      },
-      "options": {
-        "operations": [
-          {
-            "id": "op",
-            "dispatch": "human-only"
-          }
-        ]
-      },
-      "unitJson": {
-        "worktree": "$ROOT/linked",
-        "unit": {
-          "id": "unit-run-1"
-        },
-        "bindings": {
-          "producer/1": [
-            {
-              "assignmentId": "unit-run-1/producer/1",
-              "binding": {
-                "bindingInput": {
-                  "configDigest": "sha256:405336c7ec05446658dd47649864dc7c4cf220d98732218da30efdbbad744d1c"
-                }
-              }
-            }
-          ]
-        }
-      },
-      "result": {
-        "error": {
-          "name": "RunnerConfigError",
-          "code": null,
-          "phase": null,
-          "message": "cannot execute human-only operation \"op\" via cli-spawn"
-        }
-      }
-    },
-    {
       "name": "read-only mode refuses a mutating assignment",
       "assignment": {
         "assignmentId": "a",

@@ -1,5 +1,5 @@
 //! The checks a new unit run passes before it is admitted: the unit itself, the plan it serves, the collaboration
-//! its pattern resolves to, the declared operation it carries and an override's run timeout. Every rule is
+//! its pattern resolves to, and an override's run timeout. Every rule is
 //! `fgos-execution`'s or the engine's; this module is the host side of the traits those rules read through: the
 //! tier ladder, the seat modules, the loop tables, the Convention plan-name rule and the plan directory on disk.
 
@@ -11,9 +11,6 @@ use fgos_execution::patterns::{
 };
 use fgos_execution::run_request::existing_plan_ref as check_plan;
 use fgos_execution::unit::{validate_unit as validate, Refusal};
-use fgos_execution_engine::assignment::builder::{
-    declared_operation_fields as fields_of, DeclaredRequest,
-};
 use fgos_execution_engine::unit_run::run_unit_contract::{ErrorTag, RunUnitError};
 use serde_json::{json, Value};
 
@@ -106,38 +103,4 @@ pub fn resolve_collaboration(
             };
             RunUnitError::config(message, Some(&code), Some("pre-admission"))
         })
-}
-
-// ---- the declared operation -------------------------------------------------------------------------------
-
-/// `declaredOperationFields({ domain, workflow, stage, operation, operations, taskSpecRoot })`
-/// (retired Node module `src/runner/dispatch/assignment.mjs`; last at `85760c6f2`): the operation fields a unit carrying a declared operation stamps on
-/// its producer assignment, refused when the step does not declare the operation or its task spec is missing.
-pub fn declared_operation_fields(
-    declared: &Value,
-    task_spec_root: Option<&Path>,
-) -> Result<Value, RunUnitError> {
-    let text = |key: &str| {
-        declared
-            .get(key)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-    };
-    let operations: Vec<Value> = declared
-        .get("operations")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    fields_of(&DeclaredRequest {
-        domain: text("domain"),
-        workflow: declared.get("workflow").and_then(Value::as_str),
-        stage: text("stage"),
-        operation: text("operation"),
-        operations: &operations,
-        role: None,
-        contract_template: None,
-        task_spec_root,
-    })
-    .map(|declared| Value::Object(declared.fields))
-    .map_err(|r| RunUnitError::config(r.message, r.code.as_deref(), None))
 }

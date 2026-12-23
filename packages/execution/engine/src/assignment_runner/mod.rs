@@ -13,7 +13,7 @@
 //!
 //! - [`legality`]: whether an assignment may run at all, and the replay of the binding a mutating unit-run
 //!   assignment carries.
-//! - [`inputs`]: the digests recorded before a launch (pinned inputs, files dirty before, the evaluator baseline).
+//! - [`inputs`]: the digests recorded before a launch (files dirty before, the evaluator baseline).
 //! - [`terminal_args`]: the argv an interactive agent starts with in a pane.
 //! - [`lease`]: the provider account an attempt takes.
 //! - [`attempt`]: what one attempt owns until the handover, and giving it back.

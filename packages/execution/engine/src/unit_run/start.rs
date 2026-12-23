@@ -75,18 +75,6 @@ pub fn checked_accepted_reports(accepted: Option<&Value>) -> Result<Vec<Value>, 
     }
 }
 
-/// Absolute paths whose bytes a result is bound to, each once.
-pub fn checked_pin_inputs(pin_inputs: Option<&Value>) -> Result<Vec<Value>, RunUnitError> {
-    let Some(pins) = pin_inputs else {
-        return Ok(Vec::new());
-    };
-    let absolute = |p: &Value| p.as_str().is_some_and(|s| Path::new(s).is_absolute());
-    match pins.as_array() {
-        Some(list) if list.iter().all(absolute) => Ok(dedup(list)),
-        _ => Err(config("runUnit: pinInputs must be absolute paths")),
-    }
-}
-
 fn dedup(list: &[Value]) -> Vec<Value> {
     let mut out: Vec<Value> = Vec::new();
     for v in list {
@@ -250,59 +238,6 @@ fn shared_cwd_refusal(cwd: &Value, unit: &Value) -> RunUnitError {
     )
 }
 
-/// The operation fields every producer assignment carries, checked before dispatch.
-fn declared_operation_of<H: UnitRunHost>(
-    host: &H,
-    declared: &Value,
-    unit: &Value,
-    loop_name: &str,
-    task_spec_root: Option<&Path>,
-) -> Result<Value, RunUnitError> {
-    if !declared.is_object() {
-        return Err(config("runUnit: declared must be an object"));
-    }
-    for key in ["workId", "domain", "stage", "operation"] {
-        if !named(declared.get(key)) {
-            return Err(config(format!(
-                "runUnit: declared.{key} must be a non-empty string"
-            )));
-        }
-    }
-    if !declared.get("operations").is_some_and(Value::is_array) {
-        return Err(config(
-            "runUnit: declared.operations must be the step's operations",
-        ));
-    }
-    let operation = declared["operation"].as_str().unwrap_or_default();
-    let fields = host.declared_operation_fields(declared, task_spec_root)?;
-    if fields.get("dispatch").and_then(Value::as_str) == Some("human-only") {
-        return Err(config(format!(
-            "runUnit: operation \"{operation}\" is human-only and is never dispatched"
-        )));
-    }
-    let unit_read_only = writes_of(unit).is_empty();
-    let mutation = fields
-        .get("mutation")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if (mutation == "read-only") != unit_read_only {
-        let what = if unit_read_only {
-            "writes nothing"
-        } else {
-            "declares writes"
-        };
-        return Err(config(format!(
-            "runUnit: operation \"{operation}\" is {mutation} but the unit {what}"
-        )));
-    }
-    if loop_name != "solo" {
-        return Err(config(format!(
-            "runUnit: a unit carrying operation \"{operation}\" runs solo, not \"{loop_name}\""
-        )));
-    }
-    Ok(fields)
-}
-
 /// The admission a run holds: the case, the reservation, and whether the run started and was settled.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldCase {
@@ -423,7 +358,6 @@ pub struct Started {
     pub unit: Value,
     pub unit_run_id: String,
     pub unit_record: Value,
-    pub declared_op: Option<Value>,
     pub runner_config_for_loop: Option<Value>,
 }
 
@@ -454,9 +388,6 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
     scope: &mut RunScope,
 ) -> Result<Started, RunUnitError> {
     let options = base.options;
-    if opt(options, "declared").is_none() && opt(options, "pinInputs").is_some() {
-        return Err(config("runUnit: pinInputs needs declared"));
-    }
     let raw = host.read_unit_source(options)?;
     let from_file = opt(options, "unitData").is_none();
     if from_file {
@@ -515,17 +446,6 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
             Some("verify-command-unsupported"),
         ));
     }
-    let declared = opt(options, "declared");
-    let declared_op = match declared {
-        Some(d) => Some(declared_operation_of(
-            host,
-            d,
-            &unit,
-            &loop_name,
-            Some(&base.main_root),
-        )?),
-        None => None,
-    };
     if !writes_of(&unit).is_empty() && host.is_main_checkout(&base.worktree) {
         return Err(config(format!(
             "runUnit refused -- cwd \"{}\" resolves to the main checkout (\"{}\"); a mutating dispatch must run in a linked git worktree, never the main checkout",
@@ -533,11 +453,6 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
             base.main_root.display()
         )));
     }
-    let pin_inputs = if declared.is_some() {
-        checked_pin_inputs(opt(options, "pinInputs"))?
-    } else {
-        Vec::new()
-    };
     let accepted_reports = checked_accepted_reports(opt(options, "acceptedReports"))?;
     let branch_base = checked_branch_base(opt(options, "branchBase"))?;
     for ov in options
@@ -799,22 +714,6 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
     if let Some(s) = sync {
         record.insert("sync".into(), s);
     }
-    if let Some(declared) = declared {
-        let mut d = Map::new();
-        d.insert("workId".into(), declared["workId"].clone());
-        if declared.get("title").is_some_and(truthy) {
-            d.insert("title".into(), declared["title"].clone());
-        }
-        d.insert("domain".into(), declared["domain"].clone());
-        if declared.get("workflow").is_some_and(truthy) {
-            d.insert("workflow".into(), declared["workflow"].clone());
-        }
-        d.insert("stage".into(), declared["stage"].clone());
-        d.insert("operation".into(), declared["operation"].clone());
-        d.insert("operations".into(), declared["operations"].clone());
-        record.insert("declared".into(), Value::Object(d));
-        record.insert("pinInputs".into(), json!(pin_inputs));
-    }
     record.insert("createdBy".into(), json!(host.created_by()));
     record.insert(
         "createdAt".into(),
@@ -841,7 +740,6 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         unit,
         unit_run_id,
         unit_record: record,
-        declared_op,
         runner_config_for_loop: None,
     })
 }
@@ -1066,20 +964,6 @@ pub fn load_resumed_unit<H: UnitRunHost>(
         )?,
         &format!("cannot resume unit run \"{unit_run_id}\""),
     )?;
-    let declared_op = match record.get("declared").filter(|d| truthy(d)) {
-        Some(declared) => {
-            let loop_name = record
-                .pointer("/collaboration/effective/loop")
-                .and_then(Value::as_str)
-                .or_else(|| record.get("pattern").and_then(Value::as_str))
-                .unwrap_or_default()
-                .to_string();
-            Some(declared_operation_of(
-                host, declared, &unit, &loop_name, None,
-            )?)
-        }
-        None => None,
-    };
     if writing {
         if options.get("forceSharedCwd") == Some(&json!(true)) {
             return Err(shared_cwd_refusal(
@@ -1099,7 +983,6 @@ pub fn load_resumed_unit<H: UnitRunHost>(
         unit,
         unit_run_id,
         unit_record: record,
-        declared_op,
         runner_config_for_loop: Some(runner_for_loop),
     })
 }

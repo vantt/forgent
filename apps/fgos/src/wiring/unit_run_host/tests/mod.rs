@@ -738,31 +738,6 @@ fn validate(raw: &Value) -> Value {
     checks::validate_unit(raw).unwrap()
 }
 
-#[test]
-fn a_declared_operation_stamps_its_fields_and_an_undeclared_one_is_refused() {
-    let declared = json!({ "domain": "coding", "stage": "build", "operation": "op",
-        "operations": [{ "id": "op", "taskSpec": "build.md", "mutation": "read-only" }] });
-    let fields = checks::declared_operation_fields(&declared, None).unwrap();
-    assert_eq!(fields["operation"], "op");
-    assert_eq!(fields["dispatch"], "assignment");
-    assert!(fields["mutation"].is_string(), "{fields}");
-    let mut other = declared.clone();
-    other["operation"] = json!("missing");
-    let refused = checks::declared_operation_fields(&other, None).unwrap_err();
-    assert!(
-        refused.message.starts_with("unknown operation \"missing\""),
-        "{}",
-        refused.message
-    );
-    let scratch = Scratch::new("taskspec");
-    let absent = checks::declared_operation_fields(&declared, Some(&scratch.0)).unwrap_err();
-    assert!(
-        absent.message.contains("taskSpec file does not exist"),
-        "{}",
-        absent.message
-    );
-}
-
 // ---- persona ----------------------------------------------------------------------------------------------
 
 #[test]

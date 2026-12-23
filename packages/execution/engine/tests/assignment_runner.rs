@@ -184,7 +184,6 @@ fn every_legality_refusal_reads_as_node_stated_it() {
         let name = case["name"].as_str().unwrap();
         let assignment = rooted(&case["assignment"], &root);
         let options = rooted(&case["options"], &root);
-        let operations = options.get("operations").and_then(Value::as_array).cloned();
         let cwd = options
             .get("cwd")
             .and_then(Value::as_str)
@@ -194,7 +193,6 @@ fn every_legality_refusal_reads_as_node_stated_it() {
         let result = check(
             &assignment,
             &LegalityOptions {
-                operations: operations.as_deref(),
                 is_read_only_mode: read_only_mode,
                 cwd: cwd.as_deref(),
                 repo_root: Some(&main),
@@ -496,38 +494,6 @@ fn the_argv_an_agent_starts_with_is_the_one_node_built() {
 }
 
 // ---- inputs ------------------------------------------------------------------------------------------------
-
-struct OnlyMain;
-impl CheckoutRoots for OnlyMain {
-    fn allowed_roots(&self, main_root: &Path) -> Vec<PathBuf> {
-        vec![fgos_process::path::plain_path(
-            &std::fs::canonicalize(main_root).unwrap(),
-        )]
-    }
-}
-
-#[test]
-fn a_pinned_input_is_hashed_only_inside_an_allowed_root() {
-    let doc = vectors("inputs.v1.json");
-    let root = scratch("pins");
-    let main = root.join("main");
-    std::fs::create_dir_all(main.join("adir")).unwrap();
-    std::fs::create_dir_all(root.join("linked/sub")).unwrap();
-    std::fs::write(main.join("plan.md"), "plan body").unwrap();
-    std::fs::write(root.join("outside.md"), "outside").unwrap();
-    std::fs::write(root.join("linked/sub/doc.md"), "linked doc").unwrap();
-    assert_eq!(doc["roots"], json!(["$ROOT/main"]));
-    for case in doc["pins"].as_array().unwrap() {
-        let pins: Vec<String> = strings(&rooted(&case["pins"], &root));
-        let got = digest_pinned_inputs(&pins, &main, &OnlyMain);
-        assert_eq!(
-            common::posix(unrooted(&json!(got), &root)),
-            case["digests"],
-            "{}",
-            case["name"]
-        );
-    }
-}
 
 #[test]
 fn a_file_dirty_before_the_launch_is_recorded_with_its_hash_or_its_absence() {
@@ -1179,9 +1145,6 @@ impl ExecutePorts for RefusalPorts {
     fn git(&self) -> &dyn fgos_execution_engine::settlement::SettlementGit {
         unreachable!("a refused run reads no checkout")
     }
-    fn roots(&self) -> &dyn CheckoutRoots {
-        &OnlyMain
-    }
     fn adopt(&self) -> &dyn AdoptDoor {
         unreachable!("a refused run adopts nothing")
     }
@@ -1414,6 +1377,22 @@ fn writes_cannot_share_a_cwd() {
 }
 
 #[test]
+fn an_assignment_without_a_mutation_is_refused_by_name() {
+    let plan = json!({ "mechanism": "out-of-process", "policy": {} });
+    let mut assignment = declared("read-only");
+    assignment.as_object_mut().unwrap().remove("mutation");
+    let (error, root) = refused(plan, &assignment, ExecuteOptions::default());
+    let ExecuteError::Config(error) = error else {
+        panic!("expected a runner refusal")
+    };
+    assert_eq!(
+        error.message,
+        "executeAssignment: assignment \"a1\" carries no \"mutation\" (\"read-only\" or \"mutating\") -- refused"
+    );
+    assert!(!root.join(".fgos/assignments/a1/runs/01").exists());
+}
+
+#[test]
 fn an_illegal_assignment_writes_nothing() {
     let plan = json!({ "mechanism": "out-of-process", "policy": {} });
     let mut assignment = declared("mutating");
@@ -1558,9 +1537,6 @@ mod end_to_end {
         }
         fn git(&self) -> &dyn SettlementGit {
             &QuietGit
-        }
-        fn roots(&self) -> &dyn CheckoutRoots {
-            &OnlyMain
         }
         fn adopt(&self) -> &dyn AdoptDoor {
             &self.adopt
