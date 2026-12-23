@@ -208,7 +208,7 @@ and keep the worktree. The row then goes the full path; nothing is lost.
 
 ## Runs that need an override
 
-`--override` and `--account` are the owner's argv: your request socket refuses them (`bad-args`, detail `flag-not-forwarded:--override`), and so any flag a frame does not list. When a run needs an override, put the exact argv into your one owner request for the plan (standing order 2026-11-30 11:01) for the owner to run from their own shell; never try to send `--override` through your socket. A read verb you lack answers `argv-not-allowed` (`read-not-granted:`) and files nothing.
+`--override` and `--account` are the owner's argv: your request socket refuses them (`bad-args`, detail `flag-not-forwarded:--override`), and so any flag a frame does not list. When a run needs an override, put the exact argv into your one owner request for the plan (standing order 2026-11-30 11:01) for the owner to run from their own shell; never try to send `--override` through your socket. A verb declared a read runs without a row of yours; only the table's `closedReads` (`session read`, `friction show`) answer `argv-not-allowed` (`read-not-granted:`) and file nothing.
 
 ## Never
 
