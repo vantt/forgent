@@ -1,5 +1,7 @@
 # Phase 7: Integrate and close
 
+> Parked on q-etiexpazye: the worktree hides `rules.json` from the commit and the merge case has no writing run left. Answer lifts it; finish in the `-close` worktree.
+
 Capability: code:implement
 
 ## Inputs
