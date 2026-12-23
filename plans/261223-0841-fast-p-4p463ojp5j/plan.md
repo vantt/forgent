@@ -11,6 +11,7 @@ source:
   - p-4p463ojp5j
 footprint:
   - plans/261223-0841-fast-p-4p463ojp5j/**
+  - packages/terminal-control/rust/tests/herdr_driver_fake.rs
 created: 2026-12-23
 ---
 
@@ -40,7 +41,7 @@ Release run c-444205-1797549072614 (trunk daeeea08aa, 2026-12-18) failed checks:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-4p463ojp5j](phase-01-fast-lane.md) | - | `plans/261223-0841-fast-p-4p463ojp5j/**` | 1 | running |
+| 1 | [Execute fast-lane row p-4p463ojp5j](phase-01-fast-lane.md) | - | `plans/261223-0841-fast-p-4p463ojp5j/**`, `packages/terminal-control/rust/tests/herdr_driver_fake.rs` | 1 | running |
 
 ## Unattended run
 
