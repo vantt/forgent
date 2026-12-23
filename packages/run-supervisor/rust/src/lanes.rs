@@ -331,6 +331,13 @@ impl Held {
             Limit::Fixed(ceiling) => ceiling.saturating_sub(self.workers),
         }
     }
+
+    /// Seats a level leaves for heads: what it leaves at all, within the heads' half.
+    fn free_for_heads(&self, level: u64) -> u64 {
+        level
+            .saturating_sub(self.total())
+            .min((level / 2).max(1).saturating_sub(self.heads))
+    }
 }
 
 /// One asker of [`decide`].
@@ -342,7 +349,8 @@ struct Asker<'a> {
 }
 
 /// Whether the asker may sit down. Projects with a waiter that could sit down now are ranked by seats held, then
-/// by the oldest wait; a project takes a seat only when its rank is below the number of free seats.
+/// by the oldest wait; a project takes a seat only when its rank is below the number of free seats. Under a level a
+/// head must also rank below the seats free for heads, among the projects with such a head waiter.
 fn decide(
     limit: Limit,
     held: &Held,
@@ -358,6 +366,7 @@ fn decide(
         return Ok(());
     }
     let mut oldest: BTreeMap<&str, u64> = BTreeMap::from([(asker.project, asker.since)]);
+    let mut with_head: BTreeSet<&str> = BTreeSet::new();
     for waiter in others.iter().filter(|w| {
         w.fresh_until > now
             && w.refused_by != RefusedBy::Floor
@@ -366,21 +375,48 @@ fn decide(
     }) {
         let first = oldest.entry(&waiter.project).or_insert(waiter.since);
         *first = (*first).min(waiter.since);
+        if waiter.head() {
+            with_head.insert(&waiter.project);
+        }
     }
     let key = |name: &str, since: u64| {
         let seats = held.by_project.get(name).copied().unwrap_or(0);
         (seats, since, name.to_string())
     };
     let mine = key(asker.project, oldest[asker.project]);
-    let ahead = oldest
+    let ahead: Vec<&str> = oldest
         .iter()
         .filter(|(name, since)| **name != asker.project && key(name, **since) < mine)
-        .count() as u64;
-    if ahead < held.free(limit) {
-        Ok(())
-    } else {
-        Err(RefusedBy::Order)
+        .map(|(name, _)| *name)
+        .collect();
+    if ahead.len() as u64 >= held.free(limit) {
+        return Err(RefusedBy::Order);
     }
+    if let (Limit::Level(level), true) = (limit, asker.head) {
+        let heads_ahead = ahead
+            .iter()
+            .filter(|name| with_head.contains(*name))
+            .count() as u64;
+        if heads_ahead >= held.free_for_heads(level) {
+            return Err(RefusedBy::Order);
+        }
+    }
+    Ok(())
+}
+
+/// The markers as one decision reads them: since when the asker waits, from the markers flagged as its own (`now`
+/// with none), and every other marker, its project's own included.
+fn line_up(markers: impl IntoIterator<Item = (bool, Waiter)>, now: u64) -> (u64, Vec<Waiter>) {
+    let mut since: Option<u64> = None;
+    let mut others = Vec::new();
+    for (own, waiter) in markers {
+        if own {
+            since = Some(since.map_or(waiter.since, |first| first.min(waiter.since)));
+        } else {
+            others.push(waiter);
+        }
+    }
+    (since.unwrap_or(now), others)
 }
 
 fn now_ms() -> u64 {
@@ -617,19 +653,23 @@ fn judge(lock_root: &Path, state_root: &Path, request: &SeatRequest) -> Result<L
     let limit = limit_of(state_root, request.ceiling, now);
     let held = held_of(&holders_of(lock_root)?);
     let id = request.id();
-    let mut since = now;
-    let mut others = Vec::new();
-    for (other, waiter) in read_waiters(lock_root) {
-        if other == id {
-            since = waiter.since;
-            continue;
+    let markers = read_waiters(lock_root);
+    // A project clears its own dead workers' markers.
+    for (other, waiter) in &markers {
+        if *other != id
+            && !waiter.head()
+            && waiter.project == request.project
+            && waiter.fresh_until <= now
+        {
+            remove_waiter(lock_root, other);
         }
-        // A project clears its own dead workers' markers.
-        if !waiter.head() && waiter.project == request.project && waiter.fresh_until <= now {
-            remove_waiter(lock_root, &other);
-        }
-        others.push(waiter);
     }
+    let (since, others) = line_up(
+        markers
+            .into_iter()
+            .map(|(other, waiter)| (other == id, waiter)),
+        now,
+    );
     let asker = Asker {
         project: request.project,
         head: request.head(),
@@ -803,18 +843,14 @@ impl PoolView {
         };
         let now = now_ms();
         let mut held = held_of(&self.holders);
-        // Its own markers are what it would sit down with.
-        let (own, others): (Vec<Waiter>, Vec<Waiter>) = self
-            .waiters
-            .iter()
-            .cloned()
-            .partition(|w| w.project == project);
-        let since = own
-            .iter()
-            .filter(|w| w.head() == head)
-            .map(|w| w.since)
-            .min()
-            .unwrap_or(now);
+        // Its own markers of this kind are what it would sit down with; a dead worker's is not.
+        let (since, others) = line_up(
+            self.waiters.iter().map(|w| {
+                let own = w.project == project && w.head() == head && (head || w.fresh_until > now);
+                (own, w.clone())
+            }),
+            now,
+        );
         let asker = Asker {
             project,
             head,

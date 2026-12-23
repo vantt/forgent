@@ -398,6 +398,65 @@ fn the_free_seat_goes_to_the_project_with_fewest_agents_then_to_the_longer_wait(
         "the longest waiting one"
     );
     drop(head);
+
+    // Three seats are free but only one of them for a head: two projects wait with a head, the later one asks first.
+    let root = state_root("order-head");
+    set_level(&root, 4, None, 0);
+    let _head = take(&root, &lead("h", "head:lead-h")).unwrap();
+    let now = now_ms();
+    waiting(
+        &root,
+        "a",
+        "lead",
+        now - 10_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    let later = lead("b", "head:lead-b");
+    let marker_of_b = || {
+        let id = lanes::waiter_id("b", "head:lead-b");
+        lanes::read_waiters(&lock_root(&root))
+            .into_iter()
+            .find(|(other, _)| *other == id)
+            .map(|(_, waiter)| waiter.refused_by)
+    };
+    assert_eq!(refused_by(ask(&root, &later)), RefusedBy::Order);
+    assert_eq!(marker_of_b(), Some(RefusedBy::Order));
+    let view = lanes::view(&lock_root(&root), &root).unwrap();
+    assert_eq!(view.free_for("a", true, 4), Some(1));
+    assert_eq!(view.free_for("b", true, 4), Some(0));
+    assert!(
+        ask(&root, &worker("b", "w1")).is_ok(),
+        "a head waiter keeps no worker out of the other seats"
+    );
+    let _earlier = take(&root, &lead("a", "head:lead-a")).unwrap();
+    assert_eq!(refused_by(ask(&root, &later)), RefusedBy::Level);
+    assert_eq!(marker_of_b(), Some(RefusedBy::Level));
+
+    // A project's wait is its oldest marker's, whichever kind: the view and the ask agree.
+    let root = state_root("order-other-kind");
+    set_level(&root, 2, None, 0);
+    let _worker = take(&root, &worker("h", "w0")).unwrap();
+    let now = now_ms();
+    waiting(
+        &root,
+        "a",
+        "lead",
+        now - 20_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    waiting(
+        &root,
+        "b",
+        "worker",
+        now - 10_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    let view = lanes::view(&lock_root(&root), &root).unwrap();
+    assert_eq!(view.free_for("a", false, 4), Some(1));
+    assert!(ask(&root, &worker("a", "w1")).is_ok());
 }
 
 #[test]
