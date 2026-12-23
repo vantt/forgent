@@ -35,8 +35,8 @@ There is no ranking between files. Of two sentences in the same place, the later
 
 ## Check before you finish
 
-Load the file without opening a case (`fgos workflow start` would start a real run): a project's own with `fgos doctor`,
-whose Workflow rows name the files the loader rejects; a definition shipped by this repository with
-`cargo test -p fgos-workflow`, which loads the YAML of the working tree. In this repository a domain's `compiled.json` is
-then rebuilt with `node scripts/build-domain-registry.mjs`, and `node --test test/setup/packaged-definitions.test.mjs`
-checks that the task-specs and agents it names exist; that test reads only `compiled.json`.
+The engine reads only the compiled form, so an edit is in force once `fgos workflow compile` passes: it loads every
+workflow and route table and writes nothing when one fails, naming each bad file (`--check` judges without writing). A
+change that loosens needs the owner's `Approve`, named with `--loosened-by`. In this repository the written
+`compiled.json` is committed with its source, and `node --test test/setup/packaged-definitions.test.mjs` checks that it
+is in step and that the task-specs and agents it names exist.
