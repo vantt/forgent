@@ -3996,8 +3996,9 @@ mod run_loop {
             )
         };
         let mut options = host.options(reading_unit());
-        let first =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run_unit(&options, &host)));
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_unit(&options, &host).map_err(Box::new)
+        }));
         assert!(first.is_err(), "{first:?}");
         let id = fs::read_dir(repo.main.join(".fgos/assignments"))
             .unwrap()
