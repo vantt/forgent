@@ -1,0 +1,14 @@
+{"headline":"Cho em gộp một chỗ xung đột trong file test bằng cách giữ cả hai bên, để land plan 261222-1720?",
+"stage":"execute",
+"ref":"plan:261222-1720-keeper-opens-the-discover-case",
+"blocks":"Lần gộp main và land của plan 261222-1720 (hệ thống tự khởi động discovery).",
+"parts":{
+"what":"Trước khi em kịp gộp, plan 261223-0703 đã land lúc 21:58. Giờ gộp main bị xung đột ở một file viết tay: apps/fgos/tests/supervision_verbs.rs. Anh đã dặn em không tự giải quyết xung đột ở file viết tay.",
+"cause":"Đã thử gộp với main 81acaeb37d: chỉ có một chỗ xung đột ở file đó, do hai plan cùng thêm test mới vào cuối file. Code chính (supervision.rs, workflow.rs) tự gộp được. File còn lại bị xung đột là file sinh tự động.",
+"options":[
+{"label":"A. Giữ cả hai bên, kiểm tra dài lại","does":"Giữ nguyên test của cả hai plan, tạo lại file sinh tự động, rồi chạy lại kiểm tra dài trên bản đã gộp. Không có lỗi mới do plan này thì land. Sau đó nếu main đổi nữa mà chỉ xung đột file sinh tự động thì gộp và land luôn, không kiểm tra dài lần nữa.","gain":"Code của hai plan được kiểm tra chung trước khi land.","harm":"Lâu hơn: thêm một lần kiểm tra dài, và các phiên khác được nhờ hoãn land trong lúc đó.","cost":"Không thêm lượt nào ngoài case 5 lượt đã duyệt; khoảng 15 phút gộp và 30 đến 90 phút kiểm tra, chưa kể xếp hàng.","recommended":true},
+{"label":"B. Tạm dừng plan","does":"Không gộp; code nằm trên nhánh.","gain":"Không tốn thêm lượt nào.","harm":"Discovery vẫn không tự khởi động và nhánh cũ dần.","cost":"0 lượt."}],
+"recommendation":"A, vì xung đột chỉ là hai nhóm test đặt cạnh nhau, và kiểm tra dài sẽ bắt lỗi nếu ghép sai.",
+"default":"Nếu đến 07:00 ngày 26/12/2026 (giờ Việt Nam) chưa có trả lời, em không gộp và giữ plan chờ (B).",
+"scope":{"allows":"Giải quyết xung đột trong apps/fgos/tests/supervision_verbs.rs bằng cách giữ nguyên test của cả hai bên, trong khung case đã duyệt ở q-2ukiccgriy.","forbids":"Sửa hay bỏ test của bên nào; tự giải quyết xung đột ở file viết tay khác; vượt 5 lượt hay 3 lượt ghi của case; land khi kiểm tra dài còn lỗi mới do plan này."}},
+"deadline":"2026-12-26T00:00:00Z"}

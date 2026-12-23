@@ -1,0 +1,2 @@
+{"request":"Refresh the verified plan branch of plan 261222-1720 on main and regenerate the generated files, then land it (owner answer q-4yftte5mzm, option A).",
+"slices":[{"id":"refresh-on-main","objective":"The branch passed the closing gate at 318b58d65a with no new red. Merge main, take main's copy of the generated mutation census and regenerate it. Change no hand-written file.","writes":["packages/git/contracts/mutation-census.v1.json"],"verify":"node --test test/setup/git-mutation-census.test.mjs"}]}
