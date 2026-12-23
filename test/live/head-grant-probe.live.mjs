@@ -17,7 +17,7 @@
  *   - failed: transport or route failure.
  *
  * The expected outcome comes from the persona's rules, through `can-i`; the observed outcome never does.
- * Verbs that act on the caller itself (`supervisor done`, `session rotate`, `session answered`,
+ * Verbs that act on the caller itself (`supervisor done`, `session finish`, `session rotate`, `session answered`,
  * `session restore role`, `session bind session`) are not called; their row says
  * 'not called: acts on the caller' and cites the head's own request-log line from its last
  * real use, or says "no use in the window".
@@ -58,6 +58,7 @@ const FGOS_BIN = process.env.FGOS_BIN || 'fgos';
  */
 export const NOT_CALLED_VERBS = new Map([
   ['supervisor done', 'acts on the caller'],
+  ['session finish', 'acts on the caller'],
   ['session rotate', 'acts on the caller'],
   ['session answered', 'acts on the caller'],
   ['session restore role', 'acts on the caller'],
@@ -67,6 +68,7 @@ export const NOT_CALLED_VERBS = new Map([
 
 export const SELF_ACTING_VERBS = new Set([
   'supervisor done',
+  'session finish',
   'session rotate',
   'session answered',
   'session restore role',

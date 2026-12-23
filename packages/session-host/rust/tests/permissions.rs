@@ -897,3 +897,32 @@ fn every_cage_entry_names_an_existing_directory_or_file_of_the_repository_once()
         }
     }
 }
+
+#[test]
+fn a_planner_and_a_shaper_may_finish_their_own_session_and_still_may_not_stop_one() {
+    for persona in ["planner", "shaper"] {
+        assert_eq!(
+            decision(persona, "session finish"),
+            Decision::Allow,
+            "{persona}"
+        );
+        let verdict = decide(persona, &argv("session finish")).expect("known persona");
+        assert_eq!(
+            verdict.rule.map(|r| r.policy),
+            Some(Policy::Node),
+            "{persona}"
+        );
+        assert_eq!(
+            decision(persona, "session stop"),
+            Decision::Ask,
+            "{persona}"
+        );
+    }
+    for persona in ["lead", "coach", "supervisor", "secretary"] {
+        assert_ne!(
+            decision(persona, "session finish"),
+            Decision::Allow,
+            "{persona}"
+        );
+    }
+}

@@ -839,17 +839,10 @@ fn finished(dir: &str, status: &str, lead: Option<&str>, source: Option<&str>) -
     read_plan(dir, &text).unwrap()
 }
 
-/// A project whose planner and leads below are all live; the lead named `busy` is mid-turn.
-fn closing_fixture() -> (Fake, String) {
-    let planner = head_name(HANDLE, "ds-1-topic");
+/// A project whose leads below are all live; the lead named `busy` is mid-turn.
+fn closing_fixture() -> Fake {
     let mut f = Fake::new();
     f.plans = vec![
-        finished(
-            "drafted",
-            "draft",
-            None,
-            Some("plans/discussions/ds-1-topic/DISCUSSION.md"),
-        ),
         finished("done-a", "done", Some("head:lead-alpha"), None),
         finished("done-b", "done", Some("lead:S1"), None),
         finished("done-c", "done", Some("head:lead-busy"), None),
@@ -858,7 +851,6 @@ fn closing_fixture() -> (Fake, String) {
         finished("working", "running", Some("lead:WORKING"), None),
     ];
     *f.live_roles.borrow_mut() = vec![
-        format!("head:planner-{planner}"),
         "head:lead-alpha".into(),
         "lead:S1".into(),
         "head:lead-busy".into(),
@@ -868,18 +860,35 @@ fn closing_fixture() -> (Fake, String) {
         .borrow_mut()
         .push(("busy".to_owned(), Activity::Busy));
     f.activity.set(Some(Activity::Idle));
-    (f, planner)
+    f
+}
+
+// A landed plan may still wait for the owner's approval, so its planner is not the wake's to close.
+#[test]
+fn a_wake_leaves_the_planner_of_a_plan_that_landed_as_draft_or_ready() {
+    for status in ["draft", "ready"] {
+        let mut f = Fake::new();
+        f.plans = vec![finished(
+            "landed",
+            status,
+            None,
+            Some("plans/discussions/ds-1-topic/DISCUSSION.md"),
+        )];
+        let planner = head_name(HANDLE, "ds-1-topic");
+        *f.live_roles.borrow_mut() = vec![format!("head:planner-{planner}")];
+        f.activity.set(Some(Activity::Idle));
+        f.wake();
+        assert!(f.stopped.borrow().is_empty(), "{status}");
+    }
 }
 
 #[test]
-fn one_wake_stops_the_idle_heads_of_landed_and_done_work_and_leaves_a_busy_one_and_a_lead_of_another_plan(
-) {
-    let (f, planner) = closing_fixture();
+fn one_wake_stops_the_idle_leads_of_done_work_and_leaves_a_busy_one_and_a_lead_of_another_plan() {
+    let f = closing_fixture();
     assert_eq!(f.wake(), WakeOutcome::NothingUnhandled);
     assert_eq!(
         *f.stopped.borrow(),
         vec![
-            ("planner".to_owned(), planner),
             ("lead".to_owned(), "alpha".to_owned()),
             ("lead".to_owned(), "lead:S1".to_owned()),
         ]
@@ -887,31 +896,25 @@ fn one_wake_stops_the_idle_heads_of_landed_and_done_work_and_leaves_a_busy_one_a
     let outcomes: Vec<_> = f.spans.borrow().iter().map(|s| s.outcome).collect();
     assert_eq!(
         outcomes,
-        [
-            "stopped-finished",
-            "stopped-finished",
-            "stopped-finished",
-            "nothing-unhandled"
-        ]
+        ["stopped-finished", "stopped-finished", "nothing-unhandled"]
     );
 }
 
 #[test]
 fn a_head_of_finished_work_with_a_dead_socket_is_closed_and_one_with_a_busy_pane_is_left() {
-    let (f, planner) = closing_fixture();
+    let f = closing_fixture();
     f.activity.set(Some(Activity::Unknown));
     f.socket_dead.set(true);
     f.wake();
     assert_eq!(
         *f.stopped.borrow(),
         vec![
-            ("planner".to_owned(), planner),
             ("lead".to_owned(), "alpha".to_owned()),
             ("lead".to_owned(), "lead:S1".to_owned()),
         ]
     );
     // A dead socket under a busy pane is reported `Busy` by the host and is never stopped.
-    let (g, _) = closing_fixture();
+    let g = closing_fixture();
     g.activity.set(Some(Activity::Busy));
     g.socket_dead.set(true);
     g.wake();
@@ -920,7 +923,7 @@ fn a_head_of_finished_work_with_a_dead_socket_is_closed_and_one_with_a_busy_pane
 
 #[test]
 fn a_head_of_finished_work_whose_activity_is_unknown_is_left_alone() {
-    let (f, _) = closing_fixture();
+    let f = closing_fixture();
     f.activity.set(Some(Activity::Unknown));
     f.wake();
     assert!(f.stopped.borrow().is_empty());
@@ -928,7 +931,7 @@ fn a_head_of_finished_work_whose_activity_is_unknown_is_left_alone() {
 
 #[test]
 fn a_failed_close_never_blocks_the_start_decision() {
-    let (f, _) = closing_fixture();
+    let f = closing_fixture();
     let f = f.with_event("plan-done");
     *f.stop_error.borrow_mut() = Some("stop-refused".into());
     assert_eq!(f.wake(), WakeOutcome::Started);
@@ -942,10 +945,6 @@ fn a_failed_close_never_blocks_the_start_decision() {
     assert_eq!(
         failed,
         [
-            (
-                &*format!("head:planner-{}", head_name(HANDLE, "ds-1-topic")),
-                "stop-refused"
-            ),
             ("head:lead-alpha", "stop-refused"),
             ("lead:S1", "stop-refused"),
         ]
@@ -954,7 +953,7 @@ fn a_failed_close_never_blocks_the_start_decision() {
 
 #[test]
 fn a_stopped_head_is_the_subject_of_its_span() {
-    let (f, planner) = closing_fixture();
+    let f = closing_fixture();
     f.wake();
     let subjects: Vec<_> = f
         .spans
@@ -963,14 +962,7 @@ fn a_stopped_head_is_the_subject_of_its_span() {
         .filter(|s| s.outcome == "stopped-finished")
         .map(|s| s.subject.clone())
         .collect();
-    assert_eq!(
-        subjects,
-        [
-            format!("head:planner-{planner}"),
-            "head:lead-alpha".into(),
-            "lead:S1".into()
-        ]
-    );
+    assert_eq!(subjects, ["head:lead-alpha", "lead:S1"]);
 }
 
 #[test]

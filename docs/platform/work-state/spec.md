@@ -61,6 +61,8 @@ Every write carries the caller's identity (from the host), the item's base versi
 
 **Plan and discussion facts.** A plan's `status`, `lead`, `host` and phase progress, and a discussion's `status`, `planner` and `host`, are facts of their artifact in the same store, written directly by the door; the frontmatter is a render of them.
 
+**Owner approval before the end state.** A planner or a shaper moves a plan to `ready` or a discussion to `settled` only with the owner's approval; without it `set` refuses `end-state-not-approved` and writes nothing. An approval question is an owner question at stage `approve-end-state` whose ref names the artifact (`plan:<dir>`, or `discussion:<id>#Q<n>` naming the discussion by its topic, directory or short id; the question door itself takes the topic or the directory). Only the newest one that is not cancelled counts. It approves when the owner answered it with the option labelled `Approve`, not through an agent's or a shaper's record of the owner's word; free text, another option or a default does not. It must be asked after the artifact last left an end state, so a reopened plan or discussion needs a new one. A head's call whose persona does not resolve is checked too. A phase address, a `paused` discussion and the writes of other callers are not checked. A landed file never moves a plan to `ready` or a discussion to `settled` in the record, whoever landed it: the reverse load warns, naming `fgos backlog set`, and the render puts the file back.
+
 **Three-layer status model (wording kept verbatim).**
 
 1. **Lớp a, category gốc.** Nền tảng sở hữu, đóng. Đã có.
@@ -1315,6 +1317,15 @@ coverage: partial
 - [docs/platform/work-state/contracts/cli-io-contract.md](contracts/cli-io-contract.md)
 
 ## 17. Lịch sử quyết định
+
+### A planner or shaper asks the owner before an end state (backlog rows `p-twnnonlbe4`, `p-oz6lade6na`; owner question `q-i2257hr52a`; 2026-12-23)
+
+No new D-ADR and no locked law changes.
+
+- **The door refuses, the skill does not have to remember.** `ready` and `settled` start downstream work, so the check sits on the write itself. Why: a rule only in a skill is skipped by a head that does not read it.
+- **The approval is an ordinary owner question.** No new question type and no stored approval fact. Why: the question store already holds who answered, how and when.
+- **Files cannot carry the two statuses.** The checkpoint drops them from a landed file. Why: the reverse load was a second way in that no check covered.
+- **Accepted limits.** A text changed after its approval is not detected, and clocks of two machines are compared as written.
 
 ### The stage that knows a value fact writes it (owner decisions in chat and questions `q-oiodg6j3qv`, `q-lq3qxp5gkp`; plan `261222-1138-value-facts-intake-discover`, 2026-12-22)
 

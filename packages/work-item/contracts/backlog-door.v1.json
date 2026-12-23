@@ -52,7 +52,7 @@
       },
       "required": [],
       "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed"]
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved"]
     },
     {
       "verb": "link",

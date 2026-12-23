@@ -1,6 +1,6 @@
 //! The relay verbs of a head's request socket (`head-request.v1.json`): `land`, `supervisor widen`, `run`,
-//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record` and `supervisor done`.
-//! The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
+//! `request result`, `worktree create`, `workflow start`, `workflow gate`, `metrics record`, `supervisor done` and
+//! `session finish`. The supervisor already decided the persona may ask for the verb; here each verb re-checks its arguments, because
 //! they come from the sandbox, and turns them into the host argv it runs (a long verb as a ticket). Every refusal code is one vector of
 //! `head-request-refusals.v1.json`. What the rules need of the world (the caller's plan, its discussion, the
 //! secretary's run ceilings, a host verb, a ticket) is a port the host fills (`apps/fgos`, `internal head-relay`).
@@ -26,7 +26,7 @@ impl Refusal {
 }
 
 /// The relay verbs this module answers; every other request verb is not its.
-pub const RELAY_VERBS: [&str; 9] = [
+pub const RELAY_VERBS: [&str; 10] = [
     "land",
     "supervisor widen",
     "run",
@@ -36,6 +36,7 @@ pub const RELAY_VERBS: [&str; 9] = [
     "workflow gate",
     "metrics record",
     "supervisor done",
+    "session finish",
 ];
 
 /// Who asks: the envelope's session, never the request.
@@ -83,6 +84,17 @@ pub enum PlanFileLand<'a> {
     Branch { branch: &'a str },
 }
 
+/// What a head that asks to finish still has to do, as the host reads it.
+pub struct FinishFacts {
+    /// What the head worked on (`plan:<dir>`, `discussion:<id>`) and the state the record holds it in.
+    pub artifact: String,
+    pub state: String,
+    /// Each thing that keeps the session open, a fact that cannot be read included; empty when nothing does.
+    pub outstanding: Vec<String>,
+    /// The linked worktree the session runs in, when it runs in one.
+    pub worktree: Option<String>,
+}
+
 /// What the rules ask of the world.
 pub trait RelayPorts {
     /// The caller's plan: `plan-not-found` or `plan-ambiguous` when its name resolves to none or several.
@@ -99,8 +111,11 @@ pub trait RelayPorts {
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal>;
     /// `request result`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
     fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
-    /// Starts the detached stop of the caller's own session after this request ends; whether it started.
-    fn stop_self(&self) -> bool;
+    /// Starts the detached stop of the caller's own session after this request ends, recording `reason`; with a
+    /// `worktree`, a successful stop then removes it if it is delivered. Whether the stop started.
+    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool;
+    /// The caller's artifact and everything that still keeps its session open.
+    fn finish_facts(&self) -> FinishFacts;
     /// Whether the land may change the plan files it would change: refused by the guard's own code
     /// (`footprint-change-refused`, `host-change-refused`, `plan-contract-marker-removed`). No default body: a port
     /// that answers nothing would let a head bypass the plan-file guards.
@@ -288,6 +303,7 @@ pub fn relay(
         "workflow gate" => workflow_gate(args, caller, ports),
         "metrics record" => metrics_record(args, ports),
         "supervisor done" => supervisor_done(args, ports),
+        "session finish" => session_finish(args, caller, ports),
         other => Err(Refusal::new(
             "unknown-verb",
             format!("unknown verb {}", quoted(other)),
@@ -1061,10 +1077,38 @@ fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<
     let argv: Vec<String> = ["supervisor", "done", "--json"].map(String::from).to_vec();
     let mut data = ports.host_call(&argv, None)?;
     // The caller ends its own session after this request has answered (the stop waits for the route to exit).
-    if data["done"] == true && ports.stop_self() {
+    if data["done"] == true && ports.stop_self("supervisor-done", None) {
         data["stopping"] = json!(true);
     }
     Ok(data)
+}
+
+/// `session finish`: a planner or shaper ends its own session, and only its own, when nothing is outstanding.
+fn session_finish(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &[])?;
+    if !matches!(caller.persona, "planner" | "shaper") {
+        return Err(Refusal::new(
+            "role-mismatch",
+            "only a planner or a shaper finishes its own session",
+        ));
+    }
+    let facts = ports.finish_facts();
+    if !facts.outstanding.is_empty() {
+        return Err(Refusal::new(
+            "finish-outstanding",
+            format!("outstanding: {}", facts.outstanding.join("; ")),
+        ));
+    }
+    let line = format!(
+        "FINISHED {}: {} is {}, nothing outstanding",
+        caller.role, facts.artifact, facts.state
+    );
+    let stopping = ports.stop_self("finished", facts.worktree.as_deref());
+    Ok(json!({ "finished": true, "line": line, "stopping": stopping }))
 }
 
 #[cfg(test)]

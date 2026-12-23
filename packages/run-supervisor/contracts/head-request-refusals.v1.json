@@ -143,6 +143,9 @@
 
     { "name": "a supervisor done with an argument", "persona": "supervisor", "verb": "supervisor done", "args": { "now": true }, "fixture": { "role": "head:supervisor-proj" }, "code": "bad-args" },
     { "name": "a supervisor done on an empty queue", "persona": "supervisor", "verb": "supervisor done", "args": {}, "fixture": { "role": "head:supervisor-proj" }, "hostArgv": ["supervisor", "done", "--json"] },
+    { "name": "a session finish with an argument", "persona": "shaper", "verb": "session finish", "args": { "name": "other" }, "fixture": { "role": "head:shaper-x" }, "code": "bad-args" },
+    { "name": "a session finish by a head that is neither planner nor shaper", "persona": "lead", "verb": "session finish", "args": {}, "code": "role-mismatch" },
+    { "name": "a session finish with something outstanding", "persona": "shaper", "verb": "session finish", "args": {}, "fixture": { "role": "head:shaper-x", "finish": { "outstanding": ["question q-a is open", "ticket t9 (land) is still running"] } }, "code": "finish-outstanding" },
 
     { "name": "a request result with an unknown key", "persona": "lead", "verb": "request result", "args": { "id": "t1", "all": true }, "code": "bad-args" },
     { "name": "a request result wait that is no number", "persona": "lead", "verb": "request result", "args": { "id": "t1", "wait": "5" }, "code": "bad-args" },

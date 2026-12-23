@@ -2576,6 +2576,254 @@ fn the_first_status_of_a_plan_a_discussion_and_a_phase_is_the_fact_its_file_name
     assert_eq!(refused.code, "claim-not-held", "{refused:?}");
 }
 
+/// The door's `set --status` as a head of `persona` calls it, over the scene's Event Store.
+fn set_status(
+    scene: &Scene,
+    persona: &str,
+    address: &str,
+    status: &str,
+) -> Result<Value, portfolio::AddRefusal> {
+    let caller = portfolio::AddCaller {
+        persona: persona.into(),
+        handle: "sam".into(),
+        writer: "m1/sam".into(),
+        machine: "m1".into(),
+        is_agent: persona != "lead",
+    };
+    let call = portfolio::DoorCall {
+        sub: "set".into(),
+        positional: vec![address.into()],
+        status: Some(status.into()),
+        ..Default::default()
+    };
+    backlog_host::run_call(&scene.project, unverified_payload_root, &call, &caller)
+}
+
+/// How one approval question stands: what it asks about, when it was asked, and the answer it got, if any.
+struct Approval<'a> {
+    id: &'a str,
+    reference: &'a str,
+    asked_at: &'a str,
+    /// (option label, free text, route)
+    answer: Option<(Option<&'a str>, Option<&'a str>, Option<&'a str>)>,
+}
+
+/// Appends the question (and its answer) to the clone's owner-question stream, as the questions verbs would.
+fn ask(scene: &Scene, question: Approval<'_>) {
+    use fgos_identity::shared::EntryLog;
+    use fgos_questions::record::{Answered, Asked, Asker, Parts, QuestionOption, Ref, Scope};
+    let log = identity_log::StoreLogDoor
+        .open_stream(&scene.project, "m1/sam", fgos_questions::record::STREAM)
+        .unwrap()
+        .unwrap();
+    let append =
+        |kind: &str, payload: Value| EntryLog::append(log.as_ref(), kind, payload).unwrap();
+    let option = |label: &str| QuestionOption {
+        label: label.into(),
+        does: "d".into(),
+        gain: "g".into(),
+        harm: "h".into(),
+        cost: "c".into(),
+        recommended: None,
+    };
+    let asked = Asked {
+        id: question.id.into(),
+        to: None,
+        asked_at: question.asked_at.into(),
+        asker: Asker {
+            session_id: "m1/sam".into(),
+            handle: "sam".into(),
+            roles: vec!["head:planner-sam".into()],
+            persona: Some("planner".into()),
+            pane: None,
+            machine: "m1".into(),
+        },
+        stage: "approve-end-state".into(),
+        origin: Ref {
+            value: question.reference.into(),
+            branch: "trunk".into(),
+            commit: "0".repeat(40),
+        },
+        headline: "Approve?".into(),
+        blocks: "the end state".into(),
+        parts: Parts {
+            what: "w".into(),
+            cause: "c".into(),
+            options: vec![option("Approve"), option("Change")],
+            recommendation: "Approve".into(),
+            default: Some("nothing happens".into()),
+            scope: Scope {
+                allows: "a".into(),
+                forbids: "f".into(),
+            },
+        },
+        migrated: false,
+        supersedes: None,
+        deadline: None,
+        boundary: None,
+    };
+    append(
+        fgos_questions::record::ASKED,
+        serde_json::to_value(&asked).unwrap(),
+    );
+    if let Some((chosen, text, via)) = question.answer {
+        let answered = Answered {
+            id: question.id.into(),
+            option: chosen.map(str::to_owned),
+            text: text.map(str::to_owned),
+            by: "owner".into(),
+            via: via.map(str::to_owned),
+            answered_at: question.asked_at.into(),
+            answerer: None,
+            channel: None,
+            untrusted: false,
+            writer: None,
+            on_word_of: None,
+        };
+        append(
+            fgos_questions::record::ANSWERED,
+            serde_json::to_value(&answered).unwrap(),
+        );
+    }
+}
+
+/// How many events the work-item record holds.
+fn recorded(scene: &Scene) -> usize {
+    backlog_host::StoreItemLog::open(&scene.project, "reader")
+        .unwrap()
+        .read_since(0)
+        .unwrap()
+        .len()
+}
+
+#[track_caller]
+fn refused_unapproved(scene: &Scene, persona: &str, address: &str, status: &str) -> String {
+    let before = recorded(scene);
+    let refused = set_status(scene, persona, address, status).unwrap_err();
+    assert_eq!(refused.code, "end-state-not-approved", "{refused:?}");
+    assert_eq!(recorded(scene), before, "a refusal appends no event");
+    refused.detail
+}
+
+#[test]
+fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_was_reopened() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVE_PLAN";
+    if in_child_process(
+        "a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_was_reopened",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approve-plan");
+    let other = "plan:261201-0000-other";
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    let refused = || refused_unapproved(&scene, "planner", PLAN, "ready");
+
+    let detail = refused();
+    for named in [PLAN, "approve-end-state", "Approve"] {
+        assert!(detail.contains(named), "{detail}");
+    }
+    let question = |id, reference, asked_at, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference,
+                asked_at,
+                answer,
+            },
+        )
+    };
+    let approve = Some((Some("Approve"), None, None));
+    question("q-other", other, "2100-01-01T00:00:00Z", approve);
+    refused();
+    question("q-open", PLAN, "2100-01-02T00:00:00Z", None);
+    refused();
+    question(
+        "q-change",
+        PLAN,
+        "2100-01-03T00:00:00Z",
+        Some((Some("Change"), None, None)),
+    );
+    refused();
+    question(
+        "q-text",
+        PLAN,
+        "2100-01-04T00:00:00Z",
+        Some((None, Some("Approve"), None)),
+    );
+    refused();
+    // An agent's or a shaper's record of the owner's word is not the owner's own choice.
+    for (id, asked_at, via) in [
+        ("q-agent", "2100-01-05T00:00:00Z", "agent"),
+        ("q-shaper", "2100-01-06T00:00:00Z", "shaper"),
+    ] {
+        question(id, PLAN, asked_at, Some((Some("Approve"), None, Some(via))));
+        refused();
+    }
+
+    // A head whose persona did not resolve could be the planner; a person's own agent session is not a head.
+    std::env::set_var("FGOS_HEAD_ROLE", "head:planner-sam");
+    refused_unapproved(&scene, "agent", PLAN, "ready");
+    std::env::remove_var("FGOS_HEAD_ROLE");
+
+    question("q-yes", PLAN, "2100-01-07T00:00:00Z", approve);
+    set_status(&scene, "planner", PLAN, "ready").unwrap();
+
+    // Reopening spends the approval: one asked before it no longer counts.
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    question("q-before", PLAN, "2100-01-08T00:00:00Z", None);
+    let reopened = "plan:261201-0000-reopened";
+    question("q-early", reopened, "2000-01-01T00:00:00Z", approve);
+    for status in ["ready", "draft"] {
+        set_status(&scene, "lead", reopened, status).unwrap();
+    }
+    let detail = refused_unapproved(&scene, "planner", reopened, "ready");
+    assert!(detail.contains("reopened"), "{detail}");
+
+    // The supervisor's own writes need no approval.
+    set_status(&scene, "supervisor", PLAN, "ready").unwrap();
+}
+
+#[test]
+fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_directory() {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVE_DISCUSSION";
+    if in_child_process(
+        "a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_directory",
+        CHILD,
+    ) {
+        return;
+    }
+    let scene = Scene::with_store("approve-discussion");
+    for name in ["ds-aaaaaaaaaa-topic", "ds-bbbbbbbbbb-second"] {
+        fs::create_dir_all(scene.project.join("plans/discussions").join(name)).unwrap();
+    }
+    for (address, reference, id) in [
+        ("discussion:ds-aaaaaaaaaa", "discussion:topic#Q1", "q-topic"),
+        (
+            "discussion:ds-bbbbbbbbbb",
+            "discussion:ds-bbbbbbbbbb-second#Q2",
+            "q-dir",
+        ),
+    ] {
+        set_status(&scene, "lead", address, "open").unwrap();
+        refused_unapproved(&scene, "shaper", address, "settled");
+        // Pausing starts nothing downstream, so it asks for no approval.
+        set_status(&scene, "shaper", address, "paused").unwrap();
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference,
+                asked_at: "2100-01-01T00:00:00Z",
+                answer: Some((Some("Approve"), None, Some("hook:claude"))),
+            },
+        );
+        set_status(&scene, "shaper", address, "settled").unwrap();
+    }
+}
+
 /// A `domains/<domain>/compiled.json` under `root` as the compiler writes one: its work types under the
 /// classification's `kind`, which is what the door reads a domain's work types from.
 fn write_domain_registry(root: &Path, domain: &str, work_types: &[&str]) {
