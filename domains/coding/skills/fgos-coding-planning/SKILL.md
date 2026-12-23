@@ -56,6 +56,9 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
    land the plan again. With no subagent tool, ask the supervisor for a reader
    (`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "reality check needs a fresh reader"`)
    and end the turn. You never read your own plan as the check.
+   A plan with `Mode: high-risk`, or whose footprint crosses three or more rows of the Authority map's model (without a
+   model: top-level components), gets a second fresh agent too: a red team that tries to break the plan (what fails
+   halfway, what it forgets to move, how it is undone). Its findings and dispositions go in the same section.
 7. Run `fgos coding plan check plans/<dir> --as ready` and fix every error but one: a Beyond-the-rule item has no
    answered `q-` id until the owner answers.
 8. **Ask for approval** and end the turn:

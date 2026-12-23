@@ -23,7 +23,7 @@ runner commits each slice's declared `writes` onto it after a passing round.
 `worktree create` provisions dependencies and the skill directories (so a worker that
 declares the cook skill finds it). `workflow start` returns the `workflowRunId`, which is the
 `caseId` every later line names. When a closed case with the same plan and base commit
-is continued (`--inherit`), the proposal has no judge and validate lines: that case
+is continued (`--inherit`), the proposal has no lines that read the plan: that case
 already did them. Start only after the owner approved the frame.
 
 ## 2. The rest of the printed lines
@@ -43,8 +43,10 @@ workflow file declares; `propose` names the guide.
 
 ## 4. Self-check of the case
 
-After the first activity that passes (normally the first `validate-plan` or
-`judge-ambiguity`), read `status` again. The milestone that activity produces must
+A plan check whose claim is `blocked` stops the loop: run no slice, and report what
+no longer holds as a question for the owner.
+
+After the first activity that passes (normally the plan check), read `status` again. The milestone that activity produces must
 now be `achieved`. If it is still `unreached` although the dispatch settled `pass`
 or `findings`, the case is not recording progress: stop, do not dispatch another
 slice, report `milestone-not-recorded` with the run ids and the status you read, as
@@ -95,7 +97,7 @@ when that needs `--reason` and what the result's pin records are set once in
 - Read `--json`: `data.results[-1].runResult.agentClaim.summary` and
   `data.results[-1].commit`. The outcome is one of `pass`, `findings`,
   `execution-failure`, `policy-refusal`, `provider-limit`, `blocked`.
-- A `value-facts:` line in a `judge-ambiguity` or `shape-discussion` result: before anything
+- A `value-facts:` line in a result: before anything
   else with the verdict, check it and write it to the row
   ([`value-facts.md`](../../_shared/value-facts.md), "Who writes"); a plan subject writes nothing.
 

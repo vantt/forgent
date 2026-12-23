@@ -47,8 +47,8 @@ bound to one worktree, so each phase worktree has its own:
 2. After the approval run the proposal's `commands` in order: reuse the worktree when it exists,
    `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <phase worktree>` (its
    `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. `--inherit` takes over only
-   the milestones `decisions-locked` and `plan-validated` from a closed case of the same guide, request and base commit,
-   so its judge and validate are not run again; it carries no owner approval (the frame approval stays your one question
+   the milestones that activities which write nothing produced, from a closed case of the same guide, request and base
+   commit, so the reads of the plan are not run again; it carries no owner approval (the frame approval stays your one question
    per plan). The source must be closed (`inherit-source-open`), so a phase case never inherits from a sibling still
    open, and a phase worktree branched after a merge moved the plan branch starts on another commit and gets no offer.
 3. **Every phase goes to a worker; you never implement, test or edit a phase's files yourself.** Its capability is the

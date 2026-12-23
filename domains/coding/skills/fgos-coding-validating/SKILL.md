@@ -3,8 +3,8 @@ name: fgos-coding-validating
 user-invocable: false
 description: >-
   Prove a plan under plans/<dir>/ holds up against real evidence: the reality
-  check of a landed draft by a fresh reader, or a dispatched validate-plan
-  review. Use before a plan is approved as ready, or when a validate verdict is
+  check of a landed draft by a fresh reader, the check before delivery, or a
+  dispatched validate-plan review. Use before a plan is approved as ready, or when a validate verdict is
   asked for. Examples: "is this plan actually feasible", "check this plan
   against the real repo before building", "does this hold up under proof, or is
   it just plausible".
@@ -24,7 +24,8 @@ make the product, what was not checked) is `fgos-quality-check`: load it. This f
 - Do your own reality-gate and matrix judgment, never as an ad hoc Agent/Task sub-dispatch: inline is the default (Rule:
   capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
 - An item's `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
-- A dispatched reviewer writes only its verdict files; the task-spec `validate-plan` fixes them and their shape.
+- A dispatched reviewer writes only its verdict files; its task-spec (`validate-plan` or `check-plan`) fixes them and
+  their shape.
 
 ## The reality check of a plan
 
@@ -50,6 +51,12 @@ Size it to the plan: a plan with one phase gets the four checks only. A plan wit
 There is no gate and nothing to hand back: each failed row is a finding.
 
 The question that asks the owner for approval states the worst case and what was not checked.
+
+## The check before a plan is delivered
+
+A ready plan is read once more before anything is built, by a reader who did not write it: is it still needed, and is it
+still true against the code as it is now? The design is not judged again. The task-spec `check-plan` fixes the answers,
+their citations and when the claim is `blocked`, and what a `lane: fast` plan gets in the same read.
 
 ## Reality gate
 

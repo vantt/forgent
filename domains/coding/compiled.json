@@ -287,12 +287,16 @@
           "skill": "fgos-coding-delivering",
           "operations": [
             {
-              "id": "judge-ambiguity",
-              "taskSpec": "judge-ambiguity",
-              "role": "implementer",
+              "id": "check-plan",
+              "taskSpec": "check-plan",
+              "role": "reviewer",
+              "reason": "review",
               "skills": [
-                "fgos-coding-discovering"
-              ]
+                "fgos-coding-validating"
+              ],
+              "policy": {
+                "rigor": "standard"
+              }
             },
             {
               "id": "validate-plan",
@@ -372,16 +376,10 @@
           "acceptedBy": "runner"
         },
         {
-          "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "discovery verdict clear",
-          "acceptedBy": "reviewer or owner"
-        },
-        {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant, except on a lane: fast plan, whose admission approved the frame",
-          "acceptedBy": "reviewer and owner; the reviewer alone on a lane: fast plan"
+          "evidence": "check-plan verdict: the plan is still needed and still true against the code",
+          "acceptedBy": "reviewer"
         },
         {
           "id": "child-verified",
@@ -410,16 +408,16 @@
       ],
       "activities": [
         {
-          "id": "judge-ambiguity",
-          "operation": "executing/judge-ambiguity",
+          "id": "check-plan",
+          "operation": "executing/check-plan",
           "entry": [
             "request-received"
           ],
           "produces": [
-            "decisions-locked"
+            "plan-validated"
           ],
           "effects": "none",
-          "proof": "none",
+          "proof": "plan-check",
           "unit": {
             "pattern": "solo"
           }
@@ -428,7 +426,7 @@
           "id": "validate-plan",
           "operation": "executing/validate-plan",
           "entry": [
-            "decisions-locked"
+            "plan-validated"
           ],
           "produces": [
             "plan-validated"
@@ -494,7 +492,7 @@
           "id": "scout-blast-radius",
           "operation": "executing/scout-blast-radius",
           "entry": [
-            "decisions-locked"
+            "request-received"
           ],
           "produces": [],
           "effects": "none",
@@ -524,13 +522,8 @@
       "decisions": [
         {
           "at": "request-received",
-          "should": "judge-ambiguity",
-          "reason": "one machine pass confirms the plan handed in is still clear before anything is spent on it"
-        },
-        {
-          "at": "decisions-locked",
-          "should": "validate-plan",
-          "reason": "a validated plan is the frame the children run under",
+          "should": "check-plan",
+          "reason": "one short read confirms the plan is still needed and still true before anything is spent on it",
           "mayInstead": [
             "scout-blast-radius"
           ]
@@ -899,7 +892,7 @@
         {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
+          "evidence": "the plan's Reality check section plus the owner's Approve at stage approve-end-state",
           "acceptedBy": "reviewer and owner"
         }
       ],
@@ -1298,7 +1291,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "d0549dd26d5208e1b65db8e47cb0a4c1fc0cc01a07289da97198066c97e83239"
+      "sha256": "053c4e46ba8bb5c5220306d42043ece8e7b7727f7e19ee74f1a494b0e813390e"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1310,7 +1303,7 @@
     },
     "plan": {
       "path": "domains/coding/workflows/plan.yaml",
-      "sha256": "3496f5644b620ddbf99a7f33317d573b3fe00d183b220d221334472e4f118c9c"
+      "sha256": "e59f1817b49c1796fdd28fee2db36cee3dc063065f6c25120b6e4fe7339f519a"
     },
     "retro": {
       "path": "domains/coding/workflows/retro.yaml",

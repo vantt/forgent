@@ -24,6 +24,13 @@ This skill is the judgment of delivering code. The commands of verification are 
 - Refresh the plan branch while a parallel phase worktree of this plan is live.
 - SIGKILL a test run; stage paths you did not name.
 
+## The plan check comes first
+
+The case's first activity reads whether the plan is still needed and still true (task-spec `check-plan`). A `blocked`
+claim means nothing is built from this plan: set it back with `fgos backlog set plan:<dir> --status draft` and raise
+`fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "plan check blocked: <what no longer holds>"`.
+A `lane: fast` plan is `withdrawn` instead, as `references/fast-lane.md` says for an escalation.
+
 ## Per wave
 
 The plan integrates on one **plan branch**, `<plan slug>/plan`, checked out in one plan-branch worktree
