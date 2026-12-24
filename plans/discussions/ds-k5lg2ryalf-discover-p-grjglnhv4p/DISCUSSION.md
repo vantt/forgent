@@ -12,9 +12,9 @@ case: wf-run-1798101415079-5fbc934c
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-24): đã soát lại tiền đề của việc p-grjglnhv4p bằng số liệu thật. Tiền đề không còn đúng, và chủ đã
-trả lời gần như cùng câu hỏi này ngày 2026-12-18. Còn mở một điểm duy nhất, Q1: đóng việc, thêm một dòng cho người
-review, hay xây bước kiểm tự động. Câu hỏi đang chờ chủ: q-tulp7s3qpi.
+Vòng 3 (2026-12-24): chủ nêu hướng. Quá trình làm nên dùng TDD; không muốn quay lại việc phải ghi bằng chứng. Ba hướng
+của Q1 không khớp ý này nên q-tulp7s3qpi được huỷ. Đề xuất đang chờ chủ xác nhận trong chat: giữ TDD làm cách làm, bỏ
+phần bắt chép dòng đỏ và dòng xanh, không thêm cổng hay bước soát.
 
 ## 2. Mục tiêu & đề bài
 
@@ -34,7 +34,8 @@ trên mã gốc. Việc cũng cho phép kết thúc khác: chủ ghi nhận ph�
 | Sau 18/12 còn lọt không? | Chưa thấy ca lọt | Tìm theo từ khoá trong 199 báo cáo có ngày từ 18/12: các ca tìm thấy được bắt lúc soát kế hoạch hoặc review, ví dụ `plans/261223-0841-fast-p-4p463ojp5j/dispositions.md:14,22`. Tìm theo từ khoá nên có thể sót |
 | Agent có làm theo luật mới không? | Chưa rõ | Đếm theo từ khoá: 20 trên 73 lượt chạy có ghi mã từ 18/12 cho thấy dòng đỏ. Số này thô: đọc 6 lượt không thấy thì 2 lượt không có kết quả, 1 bị chặn, 1 chỉ sửa chú thích, 1 chỉ sửa test; chỉ 1 lượt đổi hành vi |
 | Người review có được dặn tìm dòng đỏ không? | Rõ: không | `domains/coding/task-specs/review-item.md` không nhắc tới |
-| Q1: chọn hướng nào? | Mở, chờ chủ: q-tulp7s3qpi | Xem §5, vòng 1 |
+| Q1: ai soát TDD? | Thay bằng Q2 (q-tulp7s3qpi đã huỷ) | Chủ, vòng 3 |
+| Q2: bỏ phần bắt chép dòng đỏ, dòng xanh, giữ bước TDD? | Tạm, chờ chủ xác nhận trong chat | Phần chép nằm ở `core/skills/_shared/coding-worker-contract.md:98-99`, `domains/coding/skills/fgos-coding-implement/SKILL.md:130`, `references/return-mechanics.md:36-37`, `references/implement-and-collaboration.md:42-43` |
 
 ## 4. Quyết định đã chốt
 
@@ -87,6 +88,13 @@ Shaper đổi khuyến nghị của discovery vì discovery chưa xét bản ch�
 Trả lời: không bỏ TDD. Luật "test phải đỏ trước" giữ nguyên ở cả ba hướng; Q1 chỉ hỏi có thêm người hoặc máy soát luật đó
 không. Câu hỏi cho thấy chủ coi trọng TDD, còn hiện không ai được dặn soát nó và chưa đo chắc được mức làm theo, nên shaper
 nghiêng sang B. Chủ chưa chọn; q-tulp7s3qpi vẫn mở.
+
+### Vòng 3, 2026-12-24: chủ trả lời Q1 bằng lời
+
+Chủ: "khoan hồi trước nó có vụ phải ghi bằng chứng thì khó chịu vô cùng. anh không muốn vậy mà quá trình làm nên dùng tdd".
+
+Shaper rút khuyến nghị B, vì B buộc agent nộp bằng chứng. Tìm thêm: luật ngày 18/12 bỏ file bằng chứng riêng nhưng vẫn bắt
+chép dòng đỏ và dòng xanh vào báo cáo. Đề xuất Q2: giữ bước TDD, bỏ phần bắt chép.
 
 ## Hand-off
 
