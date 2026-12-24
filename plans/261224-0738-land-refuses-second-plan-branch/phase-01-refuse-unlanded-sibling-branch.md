@@ -1,6 +1,7 @@
 # Phase 1: Refuse a land with an unlanded sibling branch
 
-Parked: waits for the owner to approve the run frame (one case of 8 dispatches, 3 of them writing, and one reserve case of the same size); lifts: q-wg2qynlslh
+Run frame: approved by the owner in `q-wg2qynlslh` (one case of 8 dispatches, 3 of them writing; a second case of the
+same size only when the first is used up and a fix is still needed, or a change on main must be merged in).
 
 Path moved after this plan was written: `core/skills/fgos-lead/SKILL.md` no longer exists. Its land refusal table is
 `domains/coding/skills/fgos-coding-delivering/references/land-refusals.md` (footprint widened for criterion 4). The row

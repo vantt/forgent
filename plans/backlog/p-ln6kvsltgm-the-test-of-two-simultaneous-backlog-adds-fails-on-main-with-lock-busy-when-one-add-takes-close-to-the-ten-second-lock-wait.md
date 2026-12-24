@@ -23,3 +23,4 @@ Two simultaneous adds of one idea end with one row and one near-duplicate refusa
 # Notes
 
 Trunk red, not caused by plan 261210-1810-semantic-search-space: it also failed on origin/main 658440f00c on fg-server with TMPDIR on disk. Related: p-jiyel5iw52 (the release check stops at the first failing binary).
+Gate c-24578-1798097094994 (2026-12-24, plan 261224-0717, tip 8e9b13134a) was red on this test and green in the branch-point rerun: lock-busy waited_ms=10000 on work-item-record.

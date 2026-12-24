@@ -285,7 +285,7 @@ gateBypass:
 # @fgos:doc When delivered work items have their worktree and branch reclaimed, and how large the shared land build target may grow.
 cleanup:
   # @fgos:doc Days a worktree or unmerged branch that was never delivered may stay idle before the daily cleanup digest (fgos keeper digest) reports it, and the idle age after which an unused head's cargo directory is reaped by worktree targets --reap; 0 keeps every head and reports nothing. Default: 7.
-  # @fgos:why [9548be33-0b94-4fe0-b02c-5d5eb0240a61] [migrate] carried over from config.json, reason never recorded
+  # @fgos:why [1976738] back to 5 days after freeing the disk
   ttlDays: 5
 # @fgos:doc Shell commands that must pass before work returns or merges.
 invariantChecks:
