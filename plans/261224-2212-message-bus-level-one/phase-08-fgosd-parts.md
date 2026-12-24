@@ -14,6 +14,8 @@ The phase row's footprint in `plan.md`.
 
 ## Steps
 
+0. Compare the project entry `fgosd` really writes with what the program reads (directory, environment); correct the program, and add `message-bus` as a consumer
+   of that contract.
 1. `packages/fgosd/contracts/parts.v1.json`: name, program file beside `fgosd`, arguments, when it runs, how it says "ready", owner.
    Only parts of fgOS, listed in the program itself; nothing a project writes can add one.
 2. The pure rules get parts with the same states, back-off and "cannot stop" as the worker has. A failing part never delays a pulse
@@ -21,8 +23,8 @@ The phase row's footprint in `plan.md`.
 3. Start and stop through the process door the pulses use. On stop, ask first, wait 5 s, then end it. Replacing `fgosd` restarts the
    part.
 4. The status shows each part: state, restarts, last death and reason. `fgos daemon status` prints it.
-5. The one part of this round: `message-bus`, always on; it decides by itself to stay off the network. `messageBus.enabled: false`
-   stops it.
+5. The one part of this round: `message-bus`, always on; it decides by itself to stay off the network, also when
+   `messageBus.enabled` is false. `fgosd` reads no configuration for it.
 6. Tests with a stand-in part: killed and back within 10 s; dying at once again and again; refusing to stop; missing file; the pulse is
    on time through all of it. The memory and size limits of `fgosd` still hold.
 

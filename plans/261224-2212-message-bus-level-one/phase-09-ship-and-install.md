@@ -16,7 +16,7 @@ The phase row's footprint in `plan.md`.
 1. `entries.messageBus` in the release manifest, omitted when absent, so older manifests keep their digest. The builder stages
    `bin/fgos-message-bus`; the test harness and the glibc check cover it.
 2. The door that installs `fgosd` also installs this file beside it, from the same release and under the same lock, and puts back both
-   together. A `message-bus` that cannot start never makes a good `fgosd` be rejected. Uninstall removes it.
+   together. Each file is compared by its own digest, so a release that changes only `message-bus` replaces it and restarts that part. A `message-bus` that cannot start never makes a good `fgosd` be rejected. Uninstall removes it.
 3. Doctor row `message-bus`, a warning only and with no fix: not running while enabled; a confirmed other machine but no `tailscale`;
    a confirmed machine never reached. With no confirmed other machine it passes.
 4. Tests: a manifest with and without the entry; install, replace, put back, uninstall; each doctor case.
