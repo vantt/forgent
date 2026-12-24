@@ -13,7 +13,7 @@ case: wf-run-1798115865536-607aa2b7
 ## 1. Trạng thái hiện tại
 
 **Vòng 1 (2026-12-24).** Việc này ghi từ đúng một lần đổi tên head, ngày 2026-12-04, chạm ba câu hỏi. Kho 894 câu hỏi
-không có lần thứ hai. Đang mở: Q1 (`QID`), đóng việc không xây gì, hay xây một trong hai cách sửa.
+không có lần thứ hai. Đang mở: Q1 (`q-bang4uy4bp`), đóng việc không xây gì, hay xây một trong hai cách sửa.
 Khuyến nghị của shaper: đóng.
 
 ### Bằng chứng của vòng 1 (đọc trên fg-server, 2026-12-24 khoảng 19:55)
@@ -71,7 +71,7 @@ cơ chế không, và nếu có thì cơ chế nhỏ nhất nào đủ.
 | Lỗi còn trong mã | Rõ: `may_close` trong `packages/questions/rust/src/usecase.rs` chỉ nhận cùng phiên hoặc cùng role |
 | Tần suất | Rõ: một lần trong 894 câu hỏi (giới hạn cách tìm ở §1) |
 | "Đổi tên head" là gì | Rõ: không có lệnh nào; là dừng phiên cũ và mở phiên mới dưới tên khác |
-| Đóng, hay sửa, và sửa kiểu nào | Mở: Q1 (`QID`) |
+| Đóng, hay sửa, và sửa kiểu nào | Mở: Q1 (`q-bang4uy4bp`) |
 | Câu đã trả lời có được tính không | Rõ nếu sửa: có, vì hai câu kẹt đều đã có câu trả lời |
 | Phiên kế tiếp mở theo tên cũ | Chưa kiểm bằng cách chạy. Đọc mã: tên cũ không còn khớp thư mục thảo luận nào nên lệnh mở bị từ chối `discussion-not-found` |
 
@@ -81,7 +81,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- **2026-12-24, vòng 1 (shaper, một mình).** Đo tần suất, đọc luật ack/cancel và lịch sử của nó, hỏi Q1.
+- **2026-12-24, vòng 1 (shaper, một mình).** Đo tần suất, đọc luật ack/cancel và lịch sử của nó, hỏi Q1 (`q-bang4uy4bp`).
 
 ## Hand-off
 
