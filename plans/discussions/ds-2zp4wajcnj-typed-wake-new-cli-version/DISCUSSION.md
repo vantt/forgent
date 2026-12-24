@@ -35,6 +35,7 @@ fgOS đánh thức một phiên agent đang rảnh bằng cách gõ một dòng 
 | 10 | 89 lần khác trả `unknown`: không thuộc nguyên nhân số bản theo tên mã, chưa xem từng lần. Trước commit `ae0a0bdf5f` (2026-12-07), bản lạ cũng trả `unknown` | chưa rõ, ngoài đề bài trừ khi thiết kế chạm tới | cùng nguồn dòng 2 |
 | 11 | Các đường đẩy (socket của Claude, hàng đợi của Codex) có danh sách bản riêng, được đo riêng | giả định: ngoài phạm vi | `packages/mailbox/contracts/adapters.v1.json` |
 | 12 | Ai phát hiện bản lệch, khi nào | chưa có vai nào được giao: không tìm thấy bộ quan sát định kỳ hay skill nào nêu việc này. Trên thực tế supervisor phát hiện sau khi gõ hỏng: cả 18 ghi nhận trở ngại đều do supervisor ghi. Việc thêm bản làm bằng tay | `core/watcher/definitions/`, `core/skills/`; `.fgos/observe/records`; ba commit thêm bản 2026-12-07, 12-08, 12-20 |
+| 13 | Số bản được ghi vào danh sách khi nào, do ai | rõ: ghi tay bằng commit code, sau khi việc đánh thức đã hỏng hoặc trong một đợt thử lại; không có chương trình nào tự ghi. Claude: 2.1.302 (11-25), 332 (11-28), 334 (12-03), 337 (12-07), 339 (12-08), 353 (12-20). Ba commit cuối ghi đồng tác giả Claude Sonnet 5.5; các commit trước không ghi. Căn cứ thêm 339 và 353: một khung màn hình rảnh mỗi bản, chụp bằng tmux | `git log -G'pinned_version'` trên `terminal/claude.rs`; `vectors.json` |
 
 Các hướng đã cân nhắc:
 
@@ -64,6 +65,7 @@ Chưa có.
 - 2026-12-24, vòng 1. Phiên mở chỉ có tên chủ đề, không có đề bài viết sẵn; đề bài lấy từ item `p-7r4yxkqx3e`, item này đã ghi `source: discussion:ds-2zp4wajcnj`. Tra code, lịch sử và số liệu. Hỏi owner Q1 = `q-go4um6cucd`: chọn A, B hay C.
 - 2026-12-24, vòng 2. Owner, trong chat: "sao không dùng cả 2 thông tin để ra quyết định. tất nhiên phải tin màn hình hơn." Đề xuất hướng D. `questions answer` từ chối ghi: có `--dir` thì `answer-not-owner`, không có thì từ chối vì worktree liên kết, dù `can-i` trả `allow`.
 - 2026-12-24, vòng 2. Owner, trong chat: "ai, khi nào đang đảm nhận trách nhiệm phát hiện và bảo an này". Trả lời ở §3 dòng 12.
+- 2026-12-24, vòng 2. Owner nói rõ câu hỏi: các số bản được hỗ trợ đang ghi nhận khi nào, ai làm. Trả lời ở §3 dòng 13.
 - Đính chính vòng 1: 721 là tổng mọi lần gõ được ghi, không lọc theo ngày, nên 85/721 không phải tỉ lệ của riêng giai đoạn 08/12 đến 24/12.
 
 ## 6. Thiết kế đã chốt {#design}
