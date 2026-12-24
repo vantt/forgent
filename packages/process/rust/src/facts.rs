@@ -388,6 +388,34 @@ pub fn file_users(dev: u64, ino: u64) -> Option<Vec<FileUser>> {
     }
 }
 
+/// Milliseconds since the machine started, the time asleep included (Linux `CLOCK_BOOTTIME`, macOS
+/// `CLOCK_MONOTONIC`, Windows `GetTickCount64`): one monotonic clock every process of a boot reads alike, so a
+/// value written by one process is comparable in another under the same boot. `None` where it cannot be read.
+pub fn uptime_ms() -> Option<u64> {
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "linux")]
+        const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        #[cfg(not(target_os = "linux"))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+        let mut now: libc::timespec = unsafe { std::mem::zeroed() };
+        // SAFETY: clock_gettime only fills the value owned here.
+        if unsafe { libc::clock_gettime(CLOCK, &mut now) } != 0 {
+            return None;
+        }
+        Some(now.tv_sec as u64 * 1_000 + now.tv_nsec as u64 / 1_000_000)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetTickCount64 has no preconditions.
+        Some(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+}
+
 /// Total and available bytes of the filesystem holding a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskSpace {
