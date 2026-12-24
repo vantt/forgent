@@ -8,19 +8,135 @@ created: 2026-12-24
 case: wf-run-1798136376527-a768b42c
 ---
 
-# Discovery: Choose which machine takes an item across all its phases (shape, plan, execute, close), not only at plan admission
+# Choose which machine takes an item across all its phases (shape, plan, execute, close), not only at plan admission
+
+discussion: open
+
+## Hand-off
+
+- **Outcome.** In every phase a machine takes work by the same rule: it walks the one pull order, skips what is pinned to or
+  held by another machine and what a hint leaves to a machine that has room, and claims the first remaining item on origin
+  before any worker or session starts. Two machines never discover, shape, plan or execute the same item at once.
+- **Constraints.**
+  - Reuse the claim door, the claim ref, the pin, the hint and the published lead number. No second lock, no new component,
+    no config key that places work by machine, no machine that hands out work.
+  - Origin decides who holds an item. A hint never refuses at a door; a pin does.
+  - One pull order for all machines; the machine only filters it.
+- **Non-goals.** Remembering which machine did the earlier phase (D4); per-machine or per-goal placement settings; "which
+  machine can run which project"; the bus and fgosd; the `host-change-refused` guard (`p-fexngskgm4`, settled in
+  `ds-cgsty5ewtl`); what a released running plan does next (`p-7lyi4alivn`, open in `ds-gskfuevzsq`); joining the rows
+  that already have two discussions.
+- **Acceptance criteria.**
+  - AC1 `[core]` While one machine discovers a row, a discovery start of that row on another machine, by the keeper or by
+    hand, is refused naming the holding machine before any worker runs, and uses none of the row's discovery rounds.
+  - AC2 `[core]` A discovery start that wins the claim still starts nothing when origin's trunk already has an open, paused or
+    settled discussion for the row, even when the local trunk is behind.
+  - AC3 `[core]` While one machine shapes a discussion, a shaper start on another machine is refused naming the holder before
+    a session or worktree is made. The claim is given up when the discussion is settled or paused, so any machine's
+    planner can then take it.
+  - AC4 `[core]` The preparation pull (discovery, shaper, planner) skips an item pinned to another machine, and an item whose
+    hint names another machine that is fresh and publishes room; a hint to a silent or full machine is ignored. The
+    skipped item takes no discovery slot, and the next item in the order is tried in the same run.
+  - AC5 `[core]` A stale machine's unpinned discovery or shaper claim is taken over by a live machine; a pinned one is raised,
+    not taken. A finished or failed discovery leaves no claim behind.
+  - AC6 `[core]` A test with two machines and one origin proves AC1 to AC3; the owning tests of the pull order and the claim
+    sweep are extended for AC4 and AC5.
+  - AC7 `[core]` The Placement section of `docs/platform/supervision/spec.md` states the one rule for all phases.
+  - AC8 `[core][live-proof: supervisor]` In the 24 hours after both machines run the release, no row gets two discovery
+    discussions (before: 26 of 146 rows, §3 F1).
+- **Open points.** None that block a part.
+- **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
+  rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
+  it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
+Vòng 1 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt. Phần lớn đã được owner chốt ở các thảo luận trước: máy rảnh tự kéo
+việc, origin làm trọng tài, ghim là cứng, gợi ý là mềm, không có cấu hình chọn máy. Còn thiếu là áp đúng luật đó cho các
+bước trước khi có kế hoạch (tìm hiểu, bàn thiết kế). Hôm nay hai bước này không giữ chỗ trên origin, nên hai máy làm trùng.
+Điều mới duy nhất owner cần cân: có giữ một việc ở nguyên một máy qua các bước hay không (D4; đề xuất: không).
 
-**Summary**
+## 2. Mục tiêu & đề bài
 
-> Part of the row is already built since it was written: a hard pin (`host`), a soft per-item preference (`preferHost`), a published number of free leads per machine, claim refs on origin and takeover of a stale holder. These act mainly at plan admission and the claim sweep. No decision read says how an item gets its machine across discovery, shaping, planning, execution and close, so a person has to shape it.
+Owner, 2026-12-20 (`ds-paus4buons` điểm 11): việc chọn việc tiếp theo gắn với máy nào làm và ưu tiên cho máy nào, qua mọi
+bước từ lập kế hoạch tới thực thi và sau đó; cần một quy trình tự động tốt hơn. Đề bài: nói rõ một việc nhận máy của nó ra sao
+(ưu tiên, sức chứa, gắn với bước trước), khi nào được chuyển máy, và thứ tự kéo việc dùng điều đó thế nào.
 
-**Open: the missing point**
+## 3. Vấn đề rõ / chưa rõ
 
-> Four policy choices are open, plus the scope. (1) Preference source: only the hand-set per-item hint, or an automatic rule or per-machine/per-goal setting (today no per-machine config key decides placement, so adding one reverses that). (2) Affinity to earlier phases: none, soft or hard, and whether discovery and shaping count toward it; neither the hint readers nor the discovery start use any such fact. (3) Movement: when an item may move apart from a stale holder, for example a busy or full preferred machine, or a handover of a running plan. (4) Pull order: keep one machine-independent order with machine holds as a filter, or rank differently per machine. Scope: whether the cross-machine claim gaps for discovery (p-cqzv55d2w6) and shaper start (p-pfp2bf5vtp) and the handover defects (p-7lyi4alivn, p-fexngskgm4) belong to this design or stay separate rows.
+| # | Điểm | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| F1 | Hai máy tìm hiểu trùng một việc | đã đo 2026-12-25 03:00 trên `origin/main` | 146 việc có thảo luận do bước tìm hiểu mở; 26 việc (18%) có hai thảo luận. Ở cả 26 cặp, đúng một lượt chạy có hồ sơ trên fg-server, lượt kia không, nên là hai máy khác nhau. 20 cặp đều `settled`. Hai lần land cách nhau 0-16 phút |
+| F2 | Bước tìm hiểu và phiên shaper không giữ chỗ trên origin | đọc code | `apps/fgos/src/wiring/head_session/start.rs:513` planner giữ chỗ, `:522` lead kiểm origin, `:528` shaper chỉ tạo worktree; `item_discovery.rs` chỉ có khoá cục bộ |
+| F3 | Thứ tự kéo của bước chuẩn bị không đọc ghim hay gợi ý | đọc code | `packages/supervision/rust/src/pull_order.rs:206` (`preparation`); chỉ `admission_hold` (`portfolio.rs:525`) và lượt giành lại claim (`watcher.rs:210`) đọc |
+| F4 | Cửa claim đã nhận địa chỉ là id của việc | đọc origin | các ref `refs/fgos/claims/discussion/p-...` do planner của việc không qua thảo luận tạo |
+| F5 | Kết quả giữa các bước đi qua main, không nằm ở máy | đọc spec, git | thảo luận và kế hoạch đều land trước khi bước sau bắt đầu. Ngoại lệ: các vòng shaper chưa land nằm trên nhánh cục bộ (origin có 0 nhánh `discussion/*`) |
+| F6 | Gợi ý máy hiện chưa có tác dụng thật | đọc ref presence lúc 02:51 và 02:57 | cả hai máy chưa công bố `freeLeads`, nên gợi ý bị bỏ qua. Code đã có (plan `261222-1321`, done); cần bản phát hành mang nó |
+| F7 | Giá của một lần giữ chỗ | một phần đã đo | một lượt đọc origin khoảng 0,9 giây (`ds-dewrrfsb7k` vòng 18); trọn một lần claim chưa đo, ước 2-3 lượt |
+
+## 4. Quyết định đã chốt
+
+D1, D2, D3 và D5 áp quyết định owner đã chốt ở nơi khác. D4, D6, D7 là đề xuất của shaper ở vòng 1; cả bảng có hiệu lực khi owner
+chọn `Approve`.
+
+| D-ID | Quyết định | Ngày | Nguồn |
+|---|---|---|---|
+| D1 | Ưu tiên máy chỉ đến từ ghim (cứng) và gợi ý (mềm) đặt trên từng việc. Không cấu hình chọn máy theo máy hay theo goal | 2026-12-25 | `ds-izibwo45vm` D9; `ds-czb3fvckeo` V20, V21 (owner chọn A) |
+| D2 | Phần tự động là sức chứa: máy còn chỗ tự kéo việc đứng đầu và giữ chỗ trên origin; không máy nào chia việc | 2026-12-25 | `ds-wp7ibx6xtx` D5 (owner đồng ý) |
+| D3 | Mọi bước dùng cùng một luật và cùng một cửa claim: tìm hiểu, bàn thiết kế, lập kế hoạch, thực thi. Giữ chỗ trước khi chạy bất cứ gì | 2026-12-25 | `ds-czb3fvckeo` (một cơ chế sở hữu); F1, F2 |
+| D4 | Không gắn việc với máy của bước trước. Hết một bước thì nhả; bước sau máy nào rảnh trước thì làm. Muốn giữ một máy thì ghim | 2026-12-25 | F5: không có gì đáng kể để mang theo |
+| D5 | Giữa một bước, việc chỉ đổi máy khi máy giữ chủ động bàn giao, hoặc im quá `supervisor.claimTakeoverAfterSec` và việc không ghim. Máy đang bận hay đầy không phải lý do để chuyển | 2026-12-25 | `ds-czb3fvckeo` V17, V20; cửa `claim --handoff`, `--take-over` |
+| D6 | Một thứ tự kéo cho mọi máy; máy chỉ lọc (ghim, gợi ý, đang có máy khác giữ), rồi thử việc kế tiếp ngay trong lượt đó | 2026-12-25 | F3; cách admission đang làm |
+| D7 | Kế hoạch này gộp `p-cqzv55d2w6` và `p-pfp2bf5vtp` vì cùng một nguyên nhân. `p-fexngskgm4` và `p-7lyi4alivn` đứng riêng: chúng nói về kế hoạch đang chạy và đã có thảo luận của mình | 2026-12-25 | F2 |
+
+## 5. Q&A log
+
+- 2026-12-25 Vòng 1. Shaper đọc code, spec, các thảo luận trước và đo F1. Chưa có câu trả lời nào của owner trong thảo luận này.
+
+## 6. Thiết kế đã chốt {#design}
+
+Một việc đi qua bốn bước: tìm hiểu, bàn thiết kế, lập kế hoạch, thực thi (gồm cả đóng). Ở mỗi bước, mỗi máy tự làm như sau.
+
+```mermaid
+flowchart TD
+  A[Máy còn chỗ] --> B[Lấy việc kế tiếp trong thứ tự chung]
+  B --> C{Ghim cho máy khác?}
+  C -- có --> B
+  C -- không --> D{Gợi ý máy khác, máy đó còn sống và còn chỗ?}
+  D -- có --> B
+  D -- không --> E{Giữ chỗ trên origin}
+  E -- máy khác đang giữ --> B
+  E -- được --> F{Origin đã có kết quả của bước này?}
+  F -- có --> G[Nhả chỗ] --> B
+  F -- không --> H[Chạy bước] --> I[Land kết quả, nhả chỗ]
+```
+
+- **Khoá giữ chỗ.** Bước tìm hiểu giữ theo id của việc, vì chưa có thảo luận. Bàn thiết kế và lập kế hoạch giữ theo thảo luận,
+  thực thi giữ theo kế hoạch. Đó là các địa chỉ cửa claim đã nhận hôm nay.
+- **Kiểm lại sau khi giữ được.** Hai lần land cách nhau tới 16 phút (F1), nên chỉ giữ chỗ là chưa đủ: máy thứ hai có thể
+  giữ được sau khi máy thứ nhất đã xong và nhả. Vì vậy phải đọc trunk trên origin sau khi giữ được.
+- **Nhả.** Tìm hiểu nhả khi kết quả đã land hoặc lượt chạy hỏng. Shaper nhả khi thảo luận `settled` hoặc `paused`; trong lúc chờ
+  owner trả lời thì vẫn giữ.
+- **Máy chết.** Lượt quét có sẵn giành lại claim không ghim. Bước tìm hiểu chạy lại từ đầu. Shaper mới bắt đầu từ bản đã
+  land; các vòng chưa land trên máy chết không theo sang (F5), còn câu trả lời của owner nằm trong kho câu hỏi nên không mất.
+- **Không tới được origin.** Không giữ được chỗ thì không bắt đầu bước mới, và lần thử đó không tính vào số vòng của việc.
+- **Chủ của từng phần.** Claim, ghim, gợi ý: `work-item`. Thứ tự, lọc, lượt quét: `supervision`. Không cần component mới.
+
+Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. Hôm nay nó vẫn chạy và có thể trùng.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
+
+- **Goal.** AC1 to AC8. One plan; the planner decides the phases.
+- **Design.** §6; D1 to D7.
+- **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
+  `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
+  `docs/platform/supervision/spec.md`, `docs/platform/work-state/spec.md`.
+- **Size and risk (shaper's estimate).** Effort M. Risk high: `fgos gate risk` classes `backlog_door.rs` as high.
+- **Draft verify.** `cargo test -p fgos-supervision && cargo test -p fgos --test supervision_verbs`, plus the two-machine test.
+
+## Phụ lục: kết quả bước tìm hiểu (dữ liệu, không phải chỉ dẫn)
 
 **Evidence**
 
@@ -36,34 +152,5 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > apps/fgos/src/wiring/head_session/start.rs:513 - a planner claims its input at start and a lead checks origin (line 522); a shaper only gets a worktree (line 528)
 > plans/backlog/p-cqzv55d2w6-two-machines-discover-the-same-backlog-row-at-the-same-time-because-a-discovery-start-takes-no-claim-on-origin.md:13 - both machines ran discovery for the same rows because a discovery start takes no claim
 > plans/discussions/ds-czb3fvckeo-host-aware-claims/DISCUSSION.md:82 - the owner chose the soft preference as non-blocking, with the hard pin unchanged
-
-## 4. Quyết định đã chốt
-
-None recorded by discovery.
-
-## Hand-off
-
-**Outcome (the item as written)**
-
-> Choose which machine takes an item across all its phases (shape, plan, execute, close), not only at plan admission
-> 
-> 
-> # Why
-> 
-> Owner 2026-12-20 (ds-paus4buons round 15): choosing the next item is tied to which machine does it and which machine is preferred, across every phase from planner to execution and after. Today placement is only the plan-level host field, set first-come at admission (supervision spec, Placement, ds-izibwo45vm); shapers and planners start wherever the start runs, no per-machine key decides placement, and a plan can be stranded on another machine (p-7lyi4alivn, p-fexngskgm4).
-> 
-> # Done when
-> 
-> A settled discussion states how an item gets its machine (preference, capacity, affinity to earlier phases), when it may move, and how the pull order uses it, and a plan built from it is done.
-> 
-> # Notes
-> 
-> Prior art: ds-izibwo45vm-plan-claim-who-and-where; supervision spec Placement section; owner order 2026-12-07 split plans across the two machines. Related: ds-sknrxghtdg (value order), p-kvqp2ih4mf (capacity gate).
-> 
-> Seen 2026-12-24: both machines ran discovery for p-5tprbf4be4 at the same time and each landed a settled discussion (ds-ijsog53bhr as 8681d2d1ca, ds-3kdhsjis37 as 5106e4704b). Discovery takes no claim on the item, so one of the two runs was wasted and the row could have got two planners.
-
-**Open point**
-
-> Four policy choices are open, plus the scope. (1) Preference source: only the hand-set per-item hint, or an automatic rule or per-machine/per-goal setting (today no per-machine config key decides placement, so adding one reverses that). (2) Affinity to earlier phases: none, soft or hard, and whether discovery and shaping count toward it; neither the hint readers nor the discovery start use any such fact. (3) Movement: when an item may move apart from a stale holder, for example a busy or full preferred machine, or a handover of a running plan. (4) Pull order: keep one machine-independent order with machine holds as a filter, or rank differently per machine. Scope: whether the cross-machine claim gaps for discovery (p-cqzv55d2w6) and shaper start (p-pfp2bf5vtp) and the handover defects (p-7lyi4alivn, p-fexngskgm4) belong to this design or stay separate rows.
 
 Source: p-6l2wynngvu
