@@ -15,7 +15,7 @@ case: wf-run-1798076922164-55869a6f
 Vòng 1 (2026-12-24): đã kiểm lại bằng chứng của lượt discovery; đúng. Bước đưa code lên main (land) không còn biên dịch
 gì từ 2026-12-16, nên phép đo trong đề bài không còn đối tượng. Phần chi phí còn sống (thư mục code mới tinh làm cargo
 biên dịch lại mọi crate của dự án) đã có cách giảm tuỳ chọn và một việc riêng là p-5bfotvajc3. Đề xuất: đóng việc này.
-Đang chờ chủ trả lời Q1 (QID_PENDING). Chưa chốt điều gì.
+Đang chờ chủ trả lời Q1 (q-o3d5b5cpng). Chưa chốt điều gì.
 
 ### Kết quả lượt discovery
 
@@ -55,7 +55,7 @@ thư mục biên dịch cố định.
 | Đo tiếp cache đó để bớt cái giá khi sửa file | Rõ, có việc riêng | p-5bfotvajc3 |
 | Release check mất bao lâu riêng cho phần biên dịch lại | Chưa đo | Bản ghi gần nhất (2026-12-24) có 1105 s cho cả biên dịch lẫn chạy test Rust, không tách |
 | Cache có tác dụng trong release check hay không | Chưa kiểm | Bản ghi trên cho thấy lần đó không dùng cache |
-| Đóng việc hay chuyển mục tiêu | Chờ chủ | Q1: QID_PENDING |
+| Đóng việc hay chuyển mục tiêu | Chờ chủ | Q1: q-o3d5b5cpng |
 
 Ràng buộc nếu chuyển mục tiêu: thư mục biên dịch không được giữ kết quả mới hơn mã nguồn đang kiểm. Cache theo nội dung
 giữ được điều này vì tra theo nội dung file, không theo giờ sửa. Rủi ro dùng nhầm kết quả của cây code khác là việc
@@ -67,7 +67,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-24, vòng 1: shaper hỏi Q1 (QID_PENDING): đóng việc, hay chuyển mục tiêu sang release check? Chưa có trả lời.
+- 2026-12-24, vòng 1: shaper hỏi Q1 (q-o3d5b5cpng): đóng việc, hay chuyển mục tiêu sang release check? Chưa có trả lời.
 
 ## 6. Thiết kế đã chốt {#design}
 
