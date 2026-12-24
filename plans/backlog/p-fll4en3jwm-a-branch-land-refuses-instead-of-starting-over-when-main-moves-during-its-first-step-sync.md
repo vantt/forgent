@@ -19,4 +19,4 @@ A branch land whose sync step loses a race to another writer (tracking ref moved
 
 # Notes
 
-Found by the reality check of plan 261224-0747-branch-land-retry-already-delivered. Discussion ds-xapbzwteij decision D4 left these refusals out of row p-vy7ovg75de. The refusal codes are shared by races and real faults, so a fix must tell them apart first.
+Found by the reality check of plan 261224-0747-branch-land-retry-already-delivered. Discussion ds-xapbzwteij settled that these refusals stay out of row p-vy7ovg75de. The refusal codes are shared by races and real faults, so a fix must tell them apart first.
