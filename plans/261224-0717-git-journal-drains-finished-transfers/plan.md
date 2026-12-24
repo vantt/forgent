@@ -104,15 +104,16 @@ They then count as unmerged, so the closing report names them and nobody deletes
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks for a ledger under capacity because the doctor warned. The hard limit stays far away, but the doctor's warning (100,000 entries) is expected back about 19 days after the release, until row `p-42y2bz3c6r` shortens how long claim and presence entries stay. | pending: the approval question |
-| The row says finished transfer chains do not accumulate. Chains whose remote outcome is unknown still do; the volume is unmeasured and expected to be low (row `p-4swypuwxoz`). | pending: the approval question |
+| The row asks for a ledger under capacity because the doctor warned. The hard limit stays far away, but the doctor's warning (100,000 entries) is expected back about 19 days after the release, until row `p-42y2bz3c6r` shortens how long claim and presence entries stay. | q-irwx5pquiw |
+| The row says finished transfer chains do not accumulate. Chains whose remote outcome is unknown still do; the volume is unmeasured and expected to be low (row `p-4swypuwxoz`). | q-irwx5pquiw |
 
 ### Split
 One phase and one land: the rule, its proof and its spec text change together, and one revert undoes them.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- `q-irwx5pquiw`: "Duyệt kế hoạch: dọn các lượt fetch/push đã xong đang dồn lại trong nhật ký Git của fgOS?"
+  Answered `Approve` on 2026-12-24, with both items under Beyond the rule accepted.
 
 ## Reality check
 
