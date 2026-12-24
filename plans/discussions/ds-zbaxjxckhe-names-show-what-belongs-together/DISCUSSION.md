@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 15 (2026-12-24): pack tên là `work` (D7), thay cho `portfolio`. Chỗ nào ở nhật ký và ở tiêu đề hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`. Phạm vi còn lại: đặt tên; luật một item một discussion một plan; quy trình gom nhóm, xử lý trùng, tách. Shaper khảo sát tiếp: giới hạn độ dài tên head, chi tiết nhãn pane, đường quay về `draft` của plan đang chạy.
+Vòng 16 (2026-12-24): đã khảo sát ba điểm kỹ thuật còn lại và viết bản thiết kế đầy đủ (§6, §7) để owner đọc. Chưa xin duyệt chính thức, vì còn phải đọc nội dung gốc của row và land nhánh này. Pack tên `work` (D7); hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`.
 
 Giả định đang dùng, owner chưa trả lời: khi tách row quá rộng, discussion đã có ở lại với item gốc.
 
@@ -35,7 +35,8 @@ Một việc đi qua nhiều thứ: row trong backlog, discussion, plan, lead, n
 | Sợi chỉ chung là gì | tạm: `<id của row>-<tên ngắn>` (owner nghiêng về, 2026-12-24); chưa mint D-ID vì mới qua một vòng |
 | Discussion và plan có dùng luôn id của row thay cho id riêng không | **đang hỏi owner**, đề xuất: dùng cả cụm `<id của row>-<tên ngắn>` làm định danh; id trần không đủ |
 | Một row có nhiều discussion | rõ: 11 row, gồm `p-xz3rns7o52` có ba (`work-item-record`, `work-pull`, `workflow-chaining`). Một trong 11 là trùng do máy mở hai lần (`p-5tprbf4be4`). Ngoài ra 24 trong 159 discussion có nhiều row, 44 không ghi row nào trong `source` |
-| Giới hạn 32 ký tự của tên head: `forgent-` (8) và id row (12) cùng gạch nối chỉ còn 11 cho chữ | chưa rõ: nới giới hạn hay bỏ phần dự án khỏi tên; để planner đo |
+| Giới hạn 32 ký tự của tên head | rõ: bỏ `forgent-` khỏi tên, vì id item đã là duy nhất giữa các dự án; còn 19 ký tự cho tên ngắn, không phải nới giới hạn |
+| Plan đang chạy quay về `draft` | rõ một phần: hợp đồng plan đã có đường đưa plan `done` về `draft` (`core/skills/_shared/plan-contract.md`); thứ tự dừng lead và trả claim khi plan đang chạy để planner thiết kế |
 | Có đổi tên những thứ đang có không | giả định: không, chỉ áp dụng cho thứ tạo mới |
 | `p-elpp5kv3nx` (tên head bị cắt không tra ngược về discussion) có gộp không | giả định: để riêng. Đó là lỗi có cách sửa rõ và đang chặn việc thật (mọi discussion `discover-p-`), không nên chờ thiết kế này. Thiết kế này phải giữ một luật tra ngược duy nhất |
 | Hai máy cùng mở discussion cho một row | ngoài phạm vi về cơ chế claim; là ví dụ thật cho đề bài: hai tên thư mục không có gì chung |
@@ -215,11 +216,67 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 - 2026-12-24, shaper: được, ghi D7.
 - 2026-12-24, owner: "như vậy mai mốt pack work sẽ có namespace cho fgos là fgos work xxxx?"
 - 2026-12-24, shaper: có, theo cơ chế pack sẵn có (`domains/<pack>/pack.yaml`, binary `fgos-<pack>`). Chỉ có khi `work-item` đã dời, tức thuộc `p-mekssqwdnq`; hạng mục này chưa tạo lệnh mới. Hướng đề xuất cho item đó: `fgos backlog <verb>` thành `fgos work <verb>`, chuyển mọi nơi gọi và xoá tên cũ cùng lúc (L10); khoảng 90 file đang nhắc `fgos backlog`.
+- 2026-12-24, owner: "ok đồng ý, giờ còn gì thảo luận không"
+- 2026-12-24, shaper: không còn chủ đề lớn. Khảo sát xong ba điểm kỹ thuật, viết §6 và §7.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có; viết khi sợi chỉ chung đã ổn định.
+Mỗi việc có một item, và mọi thứ sinh ra từ việc đó mang cùng một tên: `<id item>-<tên ngắn>`, ví dụ `p-p2fgejsyoe-related-names`. Id là khoá để máy tra; tên ngắn để người đọc. Tên ngắn dài tối đa 19 ký tự (chữ thường, số, gạch nối), do agent đặt theo tiêu đề khi việc bắt đầu, và không đổi sau đó.
+
+| Thứ | Tên |
+|---|---|
+| Discussion | `plans/discussions/<tên>/`, địa chỉ `discussion:<id item>` |
+| Plan | `plans/<tên>/`, không có ngày-giờ; ngày nằm ở trường `created` |
+| Nhánh | `discussion/<tên>`, `<tên>/plan`, `<tên>/p01` |
+| Worktree | `<tên>`, `<tên>-plan`, `<tên>-p01` |
+| Head | `lead-<tên>`, `planner-<tên>`, `shaper-<tên>`; vừa 32 ký tự nên không cắt và không cần mã băm |
+| Nhãn tab herdr | `<vai>: <tên ngắn> · <id item>`; nếu phải cắt thì mất phần id, không mất chữ |
+
+Luật một-một (D2, D4): một item có tối đa một discussion và đúng một plan. Plan được cập nhật tại chỗ; plan nhanh vượt khung thì về `draft` và thành plan đầy đủ. `withdrawn` chỉ khi bỏ item hoặc item đã gộp. Cửa item từ chối cái thứ hai và nêu tên cái đang có, có hiệu lực giữa các máy nhờ claim theo id item trên origin.
+
+Quan hệ: `source` chỉ dùng cho row mà discussion hoặc plan này giải quyết; row chỉ được nhắc tới dùng `related`. Plan và discussion phục vụ nhiều row mang tên item chính.
+
+Pack `domains/work` (D3, D7) giữ workflow `backlog-refinement` với ba hoạt động:
+
+- **Gom nhóm:** chọn item chính, hoặc mở item cha; các row kia trỏ `source` về discussion đó.
+- **Xử lý trùng:** giữ một item, item kia `merged-into` rồi đóng; chép ý còn thiếu.
+- **Tách:** tạo item mới (`parent` là item gốc) trước, rồi mở discussion cho nó, trích phần đã bàn kèm các quyết định. Discussion đã có ở lại với item gốc.
+
+Bàn tiếp sau khi đã `settled`: item mới, `discovered-from` item cũ.
+
+Phân chia (D1): Rust giữ luật đúng đắn; workflow giữ quy trình. Thứ cũ giữ nguyên tên; bộ đọc hiểu cả hai dạng.
+
+```mermaid
+flowchart TD
+  I["Item p-xxx + tên ngắn"] --> D["Discussion (tối đa một)"]
+  I --> P["Plan (đúng một, cập nhật tại chỗ)"]
+  P --> L["Lead, nhánh, worktree, tab: cùng tên"]
+  R["domains/work: backlog-refinement"] -->|gom, gộp, tách| I
+  G["Cửa item (Rust)"] -->|từ chối cái thứ hai| D
+  G --> P
+```
+
+Không làm ở đây: dời `work-item` và xếp thứ tự (`p-mekssqwdnq`), orchestration (`p-qofizegss3`), đổi `fgos backlog` thành `fgos work`, đổi tên thứ đã có, lỗi `p-elpp5kv3nx`.
+
+Tiêu chí nghiệm thu:
+
+1. [core] Với item mới, discussion, plan, nhánh, worktree, head và nhãn tab đều chứa cùng id item và cùng tên ngắn.
+2. [core] Từ một tên bất kỳ ở trên, máy tra ra đúng item, discussion và plan; tên kiểu cũ vẫn tra được.
+3. [core] Mở discussion hoặc plan thứ hai cho một item bị từ chối và nêu tên cái đang có, kể cả khi hai máy cùng mở.
+4. [core] Plan nhanh vượt khung được viết thành plan đầy đủ trong chính thư mục đó, không sinh plan thứ hai.
+5. [core] Workflow `backlog-refinement` biên dịch được và chạy được cả ba hoạt động trên item của `coding`; bước gộp ở skill thư ký chỉ còn trỏ sang đây.
+6. [debt-ok] Khi tab bị cắt, phần còn lại vẫn đọc được tên ngắn.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+### Một tên cho cả nhóm {#task-one-name}
+
+Trường tên ngắn trên item, một luật sinh tên và một luật tra ngược, áp cho discussion, plan, nhánh, worktree, head và nhãn tab. Căn cứ §6 bảng tên; D4. Kiểm nháp: test sở hữu của `portfolio::head_name`, `resolve_discussion`, `Display::tab_label` và `fgos convention path`.
+
+### Một item, một discussion, một plan {#task-one-each}
+
+Phép kiểm ở cửa item và claim theo id item; fast lane chuyển thành plan đầy đủ tại chỗ. Căn cứ D1, D2, D4. Đi sau hoặc cùng `#task-one-name`. Kiểm nháp: test của cửa backlog và của fast lane.
+
+### Pack work và workflow backlog-refinement {#task-work-pack}
+
+`domains/work` với hướng dẫn và một workflow; dời bước gộp từ skill thư ký. Căn cứ D1, D3, D7. Cần phép kiểm của `#task-one-each`. Kiểm nháp: `fgos workflow compile --check` và một lần chạy thử trên item của `coding`.
