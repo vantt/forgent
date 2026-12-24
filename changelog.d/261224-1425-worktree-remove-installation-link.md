@@ -1,0 +1,1 @@
+- Fixed: `fgos worktree remove` and `fgos session finish` no longer read a worktree's `.fgos/installation` link to the main checkout as a dirty file; only the link is removed, and any other untracked file still refuses.
