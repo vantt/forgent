@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 13 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: đã chốt cầu trung lập (D7) và ba loại
-event, command, query trên hai kiểu chở (D8). Đang chờ Q7: máy đã ghép được ra lệnh gì cho máy kia. D7, D8 là đầu vào cho cụm gateway
+Vòng 14 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: chốt D7, D8; owner tạm đồng ý danh sách
+lệnh (Q7) và yêu cầu bảo an không được gây phiền hay làm chậm; shaper đề xuất năm luật (§3). Phần này là đầu vào cho cụm gateway
 (`ds-64l3h22msc`), không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
@@ -160,9 +160,20 @@ Luật đề xuất cho command:
 
 Cầu chở được mọi thứ, nhưng fgOS không gửi khoá, mật khẩu, tài khoản LLM. Quyết định cuối về claim vẫn ở origin (D21 cũ); cầu chỉ báo sớm.
 
-Q7 (đang hỏi): máy đã ghép được ra lệnh gì cho máy kia. Shaper khuyên: một danh sách lệnh cố định, có hiệu lực ngay khi ghép; ngoài danh sách thì từ chối.
+Q7 (owner tạm đồng ý, vòng 14): máy đã ghép được ra lệnh gì cho máy kia. Shaper khuyên: một danh sách lệnh cố định, có hiệu lực ngay khi ghép; ngoài danh sách thì từ chối.
 Danh sách khởi đầu đề xuất: mở, dừng, đánh thức một phiên; giao một việc; khởi động lại gateway, bus. Không bao giờ qua cầu: trả lời hay duyệt thay owner, đổi
 cấu hình hay quyền, đưa code lên main, kích hoạt bản mới.
+
+**Yêu cầu của owner (vòng 14):** an toàn nhưng không quan liêu, không gây phiền, không làm chậm. Đề xuất:
+
+1. **Hỏi người đúng một lần, lúc ghép máy.** Sau đó không có câu xin phép nào cho từng lệnh.
+2. **Chỉ có được hoặc không, trả lời ngay.** Không có trạng thái "chờ duyệt". Từ chối phải kèm cách làm được.
+3. **Kiểm một lần, ở máy nhận, bằng bảng quyền đang có** (`packages/session-host/contracts/head-permissions.v1.json`): "máy đã ghép" là thêm một vai trong bảng đó,
+   không phải lớp kiểm mới. Máy gửi không kiểm trước.
+4. **Nới bằng một dòng.** Danh sách là dữ liệu; thêm lệnh không phải sửa code. Lệnh bị từ chối nhiều lần mà hợp lý thì tự hiện ra cho owner thấy để nới.
+5. **Đo sự phiền.** Tiêu chí: sau khi ghép, 0 câu hỏi owner vì lý do quyền; phần kiểm quyền thêm không quá 50 ms mỗi lệnh (con số đề xuất, chưa đo).
+
+Chốt chặn chỉ đặt ở việc khó đảo ngược hoặc nói thay owner; việc đảo ngược được thì cho làm và ghi lại.
 
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
@@ -241,6 +252,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   Shaper bỏ bốn nhóm nháp, xếp theo ba loại này, đề xuất luật cho command và hỏi Q7.
 - 2026-12-24 (vòng 12) — Owner: "thật ra 3 hay 2: command và query". Shaper: "data" không phải một loại; đề xuất event, command, query. Q7 còn chờ.
 - 2026-12-24 (vòng 13) — Owner: "đồng ý ba loại event, command, query và 2 loại ở cầu". Mint D7, D8. Hỏi lại Q7 kèm danh sách cụ thể.
+- 2026-12-24 (vòng 14) — Owner: "tạm thời đồng ý danh ách lệnh. nhưng làm sao để đừng bị quan liêu và phiền quá. đồng ý là an toàn nhưng nếu
+  process/workflow bảo an không tốt dẫn tới rất nhiều phiền nhiếu và làm chậm." Shaper đề xuất năm luật (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
