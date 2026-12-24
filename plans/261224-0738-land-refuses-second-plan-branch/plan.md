@@ -161,6 +161,9 @@ One phase and one land: the port, the check and the host's answer do not work ap
 
 - `q-2tmb4tsbdu` (approve-end-state), answered `Approve` by the owner on 2026-12-24: "Duyệt kế hoạch: từ chối đưa
   code lên main khi origin còn phần việc bị sót của cùng kế hoạch?" The four rows of Beyond the rule were named in it.
+- `q-wg2qynlslh` (execute), answered `Approve` by the owner on 2026-12-24: at most 16 dispatches, 6 of them writing, in two
+  cases of 8. The second case opens only when the first is used up and a fix is still needed, or a change on main must
+  be merged in. Past that, stop and ask again.
 
 ## Reality check
 
