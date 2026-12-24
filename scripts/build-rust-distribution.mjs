@@ -38,6 +38,17 @@ export function releaseOutputDir(repoRoot = REPO_ROOT, env = process.env) {
 }
 
 /**
+ * Brings the release binaries up to the checkout before they are packaged. Cargo does nothing when they are current;
+ * without this a shared or older target directory would be packaged as it stands.
+ */
+function compileRelease(repoRoot, env) {
+  const built = spawnSync('cargo', ['build', '--release', '--locked', '--workspace'], { cwd: repoRoot, env, stdio: 'inherit' });
+  if (built.error || built.status !== 0) {
+    throw new Error(`cargo build --release failed${built.error ? `: ${built.error.message}` : ''}; nothing was staged`);
+  }
+}
+
+/**
  * Classifies an entry path according to §5 Release Tree Canonicalization.
  */
 export function classifyReleasePath(relPath) {
@@ -114,6 +125,7 @@ function stageReleaseTree({
   releaseVersion = null,
   stateSchemas = { read: ['1'], write: ['1'], migrations: [] },
   env = process.env,
+  compile = false,
 } = {}) {
   if (!outDir) {
     throw new Error('outDir is required (--out)');
@@ -129,6 +141,8 @@ function stageReleaseTree({
   if (!isDist && (resolvedOut === resolvedRepo || resolvedOut.startsWith(resolvedRepo + path.sep))) {
     throw new Error(`Refusing to stage release tree inside checkout directory: ${resolvedOut}`);
   }
+
+  if (compile) compileRelease(resolvedRepo, env);
 
   const outputDir = releaseOutputDir(resolvedRepo, env);
   const releaseBin = releaseBinaryPath(outputDir, 'fgos');
@@ -330,7 +344,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   }
 
   try {
-    const result = buildRustDistribution({ outDir, repoRoot });
+    const result = buildRustDistribution({ outDir, repoRoot, compile: true });
     console.log(`Release tree staged successfully to ${result.outDir}`);
     console.log(`artifactDigest: ${result.artifactDigest}`);
     console.log(`Staged files: ${result.fileCount}`);

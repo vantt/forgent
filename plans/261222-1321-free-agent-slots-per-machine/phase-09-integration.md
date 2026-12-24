@@ -1,5 +1,10 @@
 # Phase 9: Integration
 
+Owner decision, 2026-12-24 14:58 (+07), option A of `q-2ju26xpxok`: phase 9 gets a third case of at most 8 runs, 4 of
+them writing. Each writing run brings the newest main in and regenerates the census, or fixes one real defect. The full
+closing gate runs again after every merge. The plan's writing cap rises from 25 to 29; its total stays 100 runs. The
+code to land is on `free-agent-slots-per-machine/p09`, at `2e616c0e69` when this was written.
+
 Owner decision, 2026-12-24 07:20 (+07), option A of `q-audx6up7pq`, answered in the lead's session after the question
 had defaulted: phase 9 gets a new case of at most 8 runs, 4 of them writing, to bring main in, regenerate the census and
 fix what the closing gate finds. The plan's total stays 100 runs, 25 of them writing. The writes stay inside the plan
@@ -31,7 +36,7 @@ Prove the combined tree on the plan branch, then land once.
    that counts is `noNewRed`.
 4. Write the report: each criterion with its proof (test name and result), skipped tests, and red that was already on
    the branch point.
-5. Land `fgos land free-agent-slots-per-machine/plan`.
+5. Land `fgos land free-agent-slots-per-machine/p09` (the `/plan` branch holds none of the code).
 6. In the closing report, name the live proof of criterion 10 as one follow-up owned by the supervisor, due 24 hours
    after activation, with its two checks (`fgos slots --json` shows a level change after activation; a hint to a machine
    publishing 0 was claimed by the other; a confined worker's test run

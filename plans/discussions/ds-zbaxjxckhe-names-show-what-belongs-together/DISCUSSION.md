@@ -1,7 +1,7 @@
 ---
 id: ds-zbaxjxckhe
 title: "Ids, names, branches and herdr pane labels do not show which backlog row, discussion, plan and lead belong together"
-status: open
+status: settled
 source:
   - p-p2fgejsyoe
 created: 2026-12-24
