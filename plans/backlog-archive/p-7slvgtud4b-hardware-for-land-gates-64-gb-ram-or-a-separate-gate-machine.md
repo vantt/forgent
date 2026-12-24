@@ -1,7 +1,8 @@
 ---
 id: p-7slvgtud4b
 title: "Hardware for land gates: 64 GB RAM or a separate gate machine"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: unplaced
 workType: task

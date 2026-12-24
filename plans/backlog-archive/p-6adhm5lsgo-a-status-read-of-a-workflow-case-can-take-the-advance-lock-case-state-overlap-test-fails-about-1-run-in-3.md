@@ -1,7 +1,8 @@
 ---
 id: p-6adhm5lsgo
 title: A status read of a workflow case can take the advance lock (case_state overlap test fails about 1 run in 3)
-status: proposed
+status: done
+statusC: done
 area: workflow
 workType: task
 created: 2026-12-23

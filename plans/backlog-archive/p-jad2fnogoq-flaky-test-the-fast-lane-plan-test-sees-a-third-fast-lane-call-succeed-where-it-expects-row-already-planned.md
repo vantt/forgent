@@ -1,7 +1,8 @@
 ---
 id: p-jad2fnogoq
 title: "Flaky test: the fast-lane plan test sees a third fast-lane call succeed where it expects row-already-planned"
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-23

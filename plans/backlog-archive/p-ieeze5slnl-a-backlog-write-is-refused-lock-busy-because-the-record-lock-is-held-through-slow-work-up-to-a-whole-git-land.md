@@ -1,7 +1,8 @@
 ---
 id: p-ieeze5slnl
 title: A backlog write is refused lock-busy because the record lock is held through slow work, up to a whole git land
-status: proposed
+status: done
+statusC: done
 area: work-item
 workType: task
 created: 2026-12-24

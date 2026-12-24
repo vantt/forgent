@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Close four red-test rows that no longer fail"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-6adhm5lsgo

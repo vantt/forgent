@@ -1,7 +1,7 @@
 ---
 id: ds-ojphuz26rd
 title: "Discovery: A release candidate publishes its Linux assets even when the Windows or macOS legs fail"
-status: open
+status: settled
 source:
   - p-wh7nw2jfbr
 created: 2026-12-24

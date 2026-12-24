@@ -1,7 +1,8 @@
 ---
 id: p-zyxiffe2kh
 title: "The login-copies fix strands copies of a renamed or disabled account (runner, priority low; source: lead:OPC, 2026-11-19, doctor credential-copies-retained)"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: execution-core
 goal: p-6oeh24yhvs

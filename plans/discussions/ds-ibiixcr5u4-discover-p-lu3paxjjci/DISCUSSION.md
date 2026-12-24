@@ -1,7 +1,7 @@
 ---
 id: ds-ibiixcr5u4
 title: "Discovery: Gc of dead runs does not handle the PID-namespace case"
-status: open
+status: settled
 source:
   - p-lu3paxjjci
 created: 2026-12-24

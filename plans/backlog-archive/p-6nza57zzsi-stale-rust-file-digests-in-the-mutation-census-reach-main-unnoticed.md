@@ -1,7 +1,8 @@
 ---
 id: p-6nza57zzsi
 title: Stale Rust file digests in the mutation census reach main unnoticed
-status: proposed
+status: done
+statusC: done
 area: git
 workType: task
 discoveredFrom: p-k3wbwxevmc

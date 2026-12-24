@@ -1,7 +1,8 @@
 ---
 id: p-td4njdavyc
 title: When a session ends its build output goes at once and its worktree stays for some days, the reverse of today
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 created: 2026-12-24

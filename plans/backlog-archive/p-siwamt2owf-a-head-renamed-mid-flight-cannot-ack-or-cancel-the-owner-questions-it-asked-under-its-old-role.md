@@ -1,7 +1,8 @@
 ---
 id: p-siwamt2owf
 title: A head renamed mid-flight cannot ack or cancel the owner questions it asked under its old role
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: supervision
 parent: p-u6geosaqa2

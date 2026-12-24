@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "When a role ends its build output goes at once and its worktree stays for some days"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-td4njdavyc

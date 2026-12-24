@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The work-item record lock is held only for the read and the append, and a busy refusal names its holder"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-ieeze5slnl
