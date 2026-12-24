@@ -19,7 +19,7 @@ This skill is the judgment of delivering code. The commands of verification are 
 ## Never
 
 - Implement, test or edit a phase's files yourself: a phase goes to a worker.
-- Run a hand-made land script or edit the mutation census by hand.
+- Run a hand-made land script.
 - Resolve a land conflict by hand in the main checkout.
 - Land a phase on the target by itself: only the plan branch lands.
 - Refresh the plan branch while a parallel phase worktree of this plan is live.

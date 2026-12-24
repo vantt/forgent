@@ -81,6 +81,12 @@ Checked on 2026-12-24 against `origin/main` `0f1a14a125`, by local runs in a det
 | p-zfn2pn7s2c | Fixed by `c5b24acd76`; 53 of 53 pass with `rules.json` removed. |
 | p-2bs36vzzlc | The test finds the entry by path and polls; Windows `cargo test` green. |
 
+## Phases
+
+| id | title | depends-on | footprint | wave | status |
+|---|---|---|---|---|---|
+| 1 | Record the evidence and close the rows | - | `plans/261224-1655-close-fixed-trunk-red-rows/**` | 1 | done |
+
 ## Not closed here
 
 `p-jt3zm5q5r6` passes outside the sandbox, but the row says it may fail only inside one and that was not checked. Rows still red, rows that fail only under load and the one unverified row stay open.
