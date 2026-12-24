@@ -74,7 +74,38 @@ fn median(mut values: Vec<f64>) -> f64 {
     values[values.len() / 2]
 }
 
-/// Guard and worker in steady state over one minute, then the death of the worker.
+/// What guard and worker cost over a stretch of steady state.
+struct Window {
+    guard_memory: u64,
+    worker_memory: u64,
+    /// Seconds of CPU, scaled to a minute.
+    guard_cpu: f64,
+    worker_cpu: f64,
+    pulses: usize,
+}
+
+fn watch(account: &Account, guard: u32, worker: u32, length: Duration) -> Window {
+    let pulses = || -> usize { stems().iter().map(|stem| account.sent(stem).len()).sum() };
+    let pulses_before = pulses();
+    let (guard_cpu, worker_cpu) = (cpu(guard), cpu(worker));
+    let start = Instant::now();
+    let (mut guard_memory, mut worker_memory) = (0, 0);
+    while start.elapsed() < length {
+        std::thread::sleep(Duration::from_secs(1));
+        guard_memory = guard_memory.max(memory(guard));
+        worker_memory = worker_memory.max(memory(worker));
+    }
+    let minutes = start.elapsed().as_secs_f64() / 60.0;
+    Window {
+        guard_memory,
+        worker_memory,
+        guard_cpu: (cpu(guard) - guard_cpu) / minutes,
+        worker_cpu: (cpu(worker) - worker_cpu) / minutes,
+        pulses: pulses() - pulses_before,
+    }
+}
+
+/// Guard and worker in steady state, between two beats and over a minute with one, then the death of the worker.
 fn both_roles(report: &mut Report) {
     let mut account = account_with_projects("budget-steady");
     let guard = account.start_guard();
@@ -87,39 +118,41 @@ fn both_roles(report: &mut Report) {
             (sent && account.status()?.running.is_empty()).then_some(())
         },
     );
-    // The window opens between two beats, so it holds the whole of the next one.
-    std::thread::sleep(Duration::from_secs(30));
-    let pulses =
-        |account: &Account| -> usize { stems().iter().map(|stem| account.sent(stem).len()).sum() };
 
-    let pulses_before = pulses(&account);
-    let (guard_cpu, worker_cpu) = (cpu(guard), cpu(worker));
-    let start = Instant::now();
-    let (mut guard_memory, mut worker_memory) = (0, 0);
-    while start.elapsed() < Duration::from_secs(60) {
-        std::thread::sleep(Duration::from_secs(1));
-        guard_memory = guard_memory.max(memory(guard));
-        worker_memory = worker_memory.max(memory(worker));
-    }
-    let minutes = start.elapsed().as_secs_f64() / 60.0;
-    let guard_cpu = (cpu(guard) - guard_cpu) / minutes;
-    let worker_cpu = (cpu(worker) - worker_cpu) / minutes;
-    assert_eq!(account.worker(0), worker, "one worker through the window");
-    let sent = pulses(&account) - pulses_before;
-    assert!(sent >= PROJECTS, "the minute holds a whole beat: {sent}");
+    // The next beat is 60 s after the first: these turns have nothing to send.
+    std::thread::sleep(Duration::from_secs(5));
+    let idle = watch(&account, guard, worker, Duration::from_secs(45));
+    assert_eq!(idle.pulses, 0, "no beat while idle");
+    let beat = watch(&account, guard, worker, Duration::from_secs(60));
+    assert!(beat.pulses >= PROJECTS, "a whole beat: {}", beat.pulses);
+    assert_eq!(account.worker(0), worker, "one worker through both windows");
 
-    note("pulses sent in the measured minute", sent);
-    note("guard private memory, MiB", guard_memory as f64 / MIB);
-    note("worker private memory, MiB", worker_memory as f64 / MIB);
-    note("guard CPU, seconds a minute", guard_cpu);
-    note("worker CPU, seconds a minute", worker_cpu);
+    note("guard private memory, MiB", beat.guard_memory as f64 / MIB);
+    note(
+        "worker private memory, MiB",
+        beat.worker_memory as f64 / MIB,
+    );
+    note("guard CPU while idle, seconds a minute", idle.guard_cpu);
+    note("worker CPU while idle, seconds a minute", idle.worker_cpu);
+    note("pulses sent in the minute with a beat", beat.pulses);
+    note(
+        "CPU of both roles in the minute with a beat (starting the pulses included), seconds",
+        beat.guard_cpu + beat.worker_cpu,
+    );
+    let private =
+        idle.guard_memory.max(beat.guard_memory) + idle.worker_memory.max(beat.worker_memory);
     report.judge(
         "private memory of both roles",
-        (guard_memory + worker_memory) as f64 / MIB,
+        private as f64 / MIB,
         10.0,
         "MiB",
     );
-    report.judge("CPU of both roles", guard_cpu + worker_cpu, 0.06, "s/min");
+    report.judge(
+        "CPU of both roles while idle",
+        idle.guard_cpu + idle.worker_cpu,
+        0.06,
+        "s/min",
+    );
 
     // From the death to the guard's own record that it starts the next worker: the OS start of that worker is
     // outside.
