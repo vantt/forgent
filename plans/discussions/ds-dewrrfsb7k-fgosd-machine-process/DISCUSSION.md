@@ -29,14 +29,14 @@ hay watcher.
 - `q-tz6crnvy2a`: đã được owner trả lời trong hội thoại (vòng 2), chờ ghi vào sổ; không chặn gì.
 
 **Giao cho cụm gateway (`ds-64l3h22msc`), không thuộc kế hoạch `fgosd`.** Nối máy thành cluster, §3 "Nối máy thành cluster": D7, D8 đã chốt; danh sách lệnh
-(Q7) owner tạm đồng ý; ghép nghĩa là "máy của tôi" (Q8 = A). Còn mở ở đó: chọn thư viện cho cầu và bus (phép thử phải thêm luồng dài), sổ giành việc nhanh.
+(Q7) owner tạm đồng ý; ghép nghĩa là "máy của tôi" (Q8 = A). Còn mở ở đó: chọn thư viện cho cầu và bus (phép thử phải thêm luồng dài); lộ trình giành việc nhanh G1-G3.
 
 **Nguồn.** `p-feeimsknln`, `p-kseqejvrjg`; quyết định cũ ở `ds-64l3h22msc` (bảng ở §6), `ds-5o4n4rmclt` D7.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 17 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
-(`ds-64l3h22msc`): D7, D8, cùng Q7 và Q8 ở §3. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
+Vòng 18 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
+(`ds-64l3h22msc`): D7, D8, cùng Q7, Q8 và lộ trình giành việc nhanh ở §3. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -196,6 +196,34 @@ Còn thiếu: địa chỉ để gọi tới nhau.
 Điều mới: từ khi có command (D8), "đã ghép" cho nhiều quyền hơn lúc D23 được chốt. Q8 (owner chọn A, vòng 17): ghép nghĩa là "máy này là của tôi", một mức duy nhất,
 dùng cho mọi project trên máy; máy của người khác cùng project không ghép, vẫn trao đổi qua git như nay.
 
+**Giành việc nhanh giữa các máy (vòng 18).** Owner: `fgosd` cần là phương tiện giành việc nhanh; git còn dùng tốt lâu dài thì dùng tiếp, không thì đi ra từ từ.
+
+Đo ngày 2026-12-24 trên fg-server2, từ phiếu lệnh của các phiên head từ 2026-12-08 (`.fgos/runtime/head-tickets`):
+
+| Việc | Số lần xong | Trung vị | p90 |
+|---|---|---|---|
+| Một lượt đọc claim trên origin (`git ls-remote`, 5 lần) | 5 | 0,89 giây | 0,90 giây |
+| Đưa vài file lên main | 332 | 17 giây | 60 giây |
+| Đưa một nhánh lên main | 90 | 168 giây | 755 giây |
+
+- Claim thưa: các claim còn thấy có nhiều nhất 14 cái trong một ngày (claim đã nhả thì không còn dấu, nên đây là số tối thiểu).
+- Đưa nhánh lên main bị từ chối 156 lần, xong 90 lần. Lý do nhiều nhất: cổng kiểm tra không đạt (39), git vượt giới hạn đầu ra (21), git quá giờ (15), xung đột (12). Không
+  lý do nào là hai máy tranh một claim. Chờ lượt vào main: p90 bằng 0, lâu nhất 319 giây.
+- Kết luận: chỗ nghẽn là **đưa thay đổi lên main**, không phải **giành quyền**. Sổ giành việc nhanh không chữa được chỗ nghẽn đó; nó thuộc `p-visehu5hoy`.
+- Chưa đo: thời gian trọn một lần claim (ước 2-3 lượt tới origin); số của các máy khác (`p-visehu5hoy` ghi trung vị 100 giây cho vài file trên fg-server).
+
+Lộ trình đề xuất, mọi bước đứng sau đúng một cửa claim đang có (`fgos backlog claim`), nơi gọi không đổi:
+
+| Bước | Ai quyết | Khi nào |
+|---|---|---|
+| G1 | origin, như nay | bây giờ |
+| G2 | origin; cầu báo sớm "tôi định lấy X" để máy khác tránh | có ngay khi có cầu (D21 cũ) |
+| G3 | sổ nhanh: một máy giữ sổ của mỗi project, cấp trong mili giây; origin ghi lại phía sau và quyết ai giữ sổ | khi chạm ngưỡng |
+
+- Ngưỡng sang G3 (đề xuất): claim có p90 trên 5 giây, hoặc trên 60 claim một giờ, hoặc cần giành từng bước nhỏ thay vì cả kế hoạch.
+- Sổ nhanh là một tiến trình con của `fgosd`, nhận command "xin việc X" qua cầu. Máy giữ sổ chết thì quay về G2, không dừng; hình dạng theo
+  `ds-wp7ibx6xtx` vòng 10-15.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -279,6 +307,9 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   là cấu hình của máy, code chỉ có bốn bước chung (§3).
 - 2026-12-24 (vòng 16) — Owner: "ok." Shaper đọc lại quyết định cũ về ghép máy, giữ nguyên, hỏi Q8.
 - 2026-12-24 (vòng 17) — Owner yêu cầu mở việc tách cấu hình thành nhóm hay đổi và nhóm vận hành của core → `p-fvcfka7scy`. Trả lời Q8: "A".
+- 2026-12-24 (vòng 18) — Owner: "Đúng rồi cần 1 chức năng quan trọng là fgosd cần colab như phương tiên giành việc nhanh giữa các máy. Hiện chúng ta đang dựa dẫm và git và có
+  vẻ gây tắt nghẽn. nếu git dùng được và lâu dài vẫn tốt cho việc giành quyền thì cứ dùng tiếp , không thì phải tìm cách đi ra từ từ." Shaper đo và đề
+  xuất lộ trình G1-G3 (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
