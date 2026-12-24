@@ -10,11 +10,35 @@ case: wf-run-1798101415079-5fbc934c
 
 # Discovery: Verify must run and be red before a plan reaches executing, and verify-miss stays the top friction class
 
+## Hand-off
+
+discussion: open
+
+**Outcome.** Agent viết mã theo TDD như một cách làm: test trước, thấy đỏ đúng lý do, rồi viết mã đến khi xanh. Không agent
+nào còn phải chép dòng đỏ và dòng xanh vào báo cáo.
+
+**Constraints.** Chỉ bớt chữ, không thêm cổng, bước review, trường báo cáo hay cơ chế mới (RUL104). Bản dựng sẵn của skill
+được dựng lại bằng lệnh, không sửa tay. Quyết định cũ được thay bằng quyết định mới, không sửa tại chỗ.
+
+**Non-goals.** Không đổi: báo kết quả các lệnh kiểm cuối (lệnh, mã thoát, số test), quy tắc "chạy 0 test hoặc sai đích là
+đỏ", bước dọn mã "chứng minh trước khi chuyển", cổng land, release check. Không đo tuần sau số `verify-miss`: không còn gì ghi nó.
+
+**Acceptance criteria.**
+
+1. [core] Bốn file ở `#task-tdd-without-evidence` không còn đòi chép hay báo dòng đỏ, dòng xanh, và
+   `domains/coding/task-specs/implement-item.md` vẫn đòi chạy ca tái hiện lỗi trước và sau khi sửa nhưng không đòi trình cả hai kết quả.
+2. [core] Skill implement và bản dặn worker vẫn nói rõ: test trước, chạy thấy đỏ đúng lý do, test đã xanh sẵn thì sửa test, rồi mới viết mã.
+3. [core] Một quyết định mới thay điểm 5 của D-ADR0096 (ghi dòng đỏ, dòng xanh vào mỗi bản bàn giao); luật TDD không phải cổng vẫn giữ.
+4. [core] Các bản dựng của skill khớp nguồn sau lệnh dựng lại, và bước kiểm của kế hoạch không có lỗi mới.
+
+**Open points.** Không có.
+
+Source: p-grjglnhv4p
+
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-24): chủ nêu hướng. Quá trình làm nên dùng TDD; không muốn quay lại việc phải ghi bằng chứng. Ba hướng
-của Q1 không khớp ý này nên q-tulp7s3qpi được huỷ. Đề xuất đang chờ chủ xác nhận trong chat: giữ TDD làm cách làm, bỏ
-phần bắt chép dòng đỏ và dòng xanh, không thêm cổng hay bước soát.
+Vòng 4 (2026-12-24): đã chốt D1. TDD là cách làm; bỏ phần bắt chép dòng đỏ, dòng xanh. Không còn điểm mở. Bước tiếp:
+chủ duyệt kết quả cuối, rồi giao planner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -35,13 +59,15 @@ trên mã gốc. Việc cũng cho phép kết thúc khác: chủ ghi nhận ph�
 | Agent có làm theo luật mới không? | Chưa rõ | Đếm theo từ khoá: 20 trên 73 lượt chạy có ghi mã từ 18/12 cho thấy dòng đỏ. Số này thô: đọc 6 lượt không thấy thì 2 lượt không có kết quả, 1 bị chặn, 1 chỉ sửa chú thích, 1 chỉ sửa test; chỉ 1 lượt đổi hành vi |
 | Người review có được dặn tìm dòng đỏ không? | Rõ: không | `domains/coding/task-specs/review-item.md` không nhắc tới |
 | Q1: ai soát TDD? | Thay bằng Q2 (q-tulp7s3qpi đã huỷ) | Chủ, vòng 3 |
-| Q2: bỏ phần bắt chép dòng đỏ, dòng xanh, giữ bước TDD? | Tạm, chờ chủ xác nhận trong chat | Phần chép nằm ở `core/skills/_shared/coding-worker-contract.md:98-99`, `domains/coding/skills/fgos-coding-implement/SKILL.md:130`, `references/return-mechanics.md:36-37`, `references/implement-and-collaboration.md:42-43` |
+| Q2: bỏ phần bắt chép dòng đỏ, dòng xanh, giữ bước TDD? | Rõ: có (D1) | Phần chép nằm ở `core/skills/_shared/coding-worker-contract.md:98-99`, `domains/coding/skills/fgos-coding-implement/SKILL.md:130`, `references/return-mechanics.md:36-37`, `references/implement-and-collaboration.md:42-43` |
 
 ## 4. Quyết định đã chốt
 
-Chưa có quyết định mới. Quyết định trước có liên quan: chủ chọn A ở q-wb6tznw64v (2026-12-18) khi hỏi về cổng land. Ở đó
-"đỏ trước, xanh sau" vẫn là luật của skill implement; phương án B, chạy lại test trên mã gốc rồi ghi bằng chứng, không
-được chọn. Phạm vi câu trả lời đó là cổng land, nên không tự động đóng việc này.
+| ID | Quyết định | Nguồn |
+|---|---|---|
+| D1 | TDD là bước làm của agent, không phải thứ phải chứng minh. Bỏ yêu cầu chép dòng đỏ và dòng xanh vào báo cáo; không thêm cổng, bước review hay file bằng chứng. | Chủ, vòng 3 và vòng 4, 2026-12-24 |
+
+Nối tiếp q-wb6tznw64v (2026-12-18), nơi chủ đã chọn bỏ cổng ở bước land và không chạy lại test trên mã gốc.
 
 ## 5. Q&A log
 
@@ -96,7 +122,11 @@ Chủ: "khoan hồi trước nó có vụ phải ghi bằng chứng thì khó ch
 Shaper rút khuyến nghị B, vì B buộc agent nộp bằng chứng. Tìm thêm: luật ngày 18/12 bỏ file bằng chứng riêng nhưng vẫn bắt
 chép dòng đỏ và dòng xanh vào báo cáo. Đề xuất Q2: giữ bước TDD, bỏ phần bắt chép.
 
-## Hand-off
+### Vòng 4, 2026-12-24: chủ xác nhận
+
+Chủ: "đồng ý, quan trọng là cách làm, chứ bào cáo thì phiền vô cùng, vì nhiều nkhi không báo cáo đủ".
+
+### Nguyên văn phần giao của discovery (vòng 0)
 
 **Outcome (the item as written)**
 
@@ -120,3 +150,25 @@ chép dòng đỏ và dòng xanh vào báo cáo. Đề xuất Q2: giữ bước 
 > What must be shown red, when, and for which phases. At `ready` the phase's tests are not written yet, so a base run is either red only because the target is missing or selects nothing; a move or refactor has no failing test by the repository's own practice. So the row's 'cannot go ready, or a phase cannot start' needs a choice. (A, recommended) The check sits at slice or phase start in the run harness, not at ready admission: the new or extended test is run on the base code and must fail for the named reason, and behaviour-preserving, docs-only and similar phases declare an exemption; cost: a new harness step and a way to run new tests against old code. (B) The check sits at `ready` and requires every verify command to exit non-zero on the base; cost: cheap, but a missing target passes it, so it does not catch a vacuous pass, and move phases are refused. (C) No gate: the owner records that failing-test-first practice and the bug-reproduction criterion are enough and closes the row; cost: nothing mechanical enforces it.
 
 Source: p-grjglnhv4p
+
+## 6. Thiết kế đã chốt {#design}
+
+Agent sửa hành vi thì viết hoặc mở rộng test của hành vi đó trước, chạy nó và thấy nó đỏ vì đúng lý do. Test đã xanh sẵn là
+test sai: sửa test trước khi viết mã. Sau đó viết mã đến khi xanh. Dấu vết để lại là bài test trong mã. Báo cáo chỉ còn
+kết quả các lệnh kiểm cuối. Dọn mã và sửa tài liệu không cần test đỏ trước, như hiện nay.
+
+Giá phải chấp nhận: nếu agent bỏ qua bước nhìn thấy đỏ thì không có dấu vết để biết.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+### TDD không kèm bằng chứng {#task-tdd-without-evidence}
+
+- **Mục tiêu:** D1, theo §6. Một việc duy nhất.
+- **Chỗ bỏ phần chép:** `core/skills/_shared/coding-worker-contract.md:98-99`;
+  `domains/coding/skills/fgos-coding-implement/SKILL.md:130`;
+  `domains/coding/skills/fgos-coding-implement/references/return-mechanics.md:36-37`;
+  `domains/coding/skills/fgos-coding-implement/references/implement-and-collaboration.md:42-43`.
+- **Chỗ sửa kèm:** `domains/coding/task-specs/implement-item.md:18-19`; quyết định thay điểm 5 của D-ADR0096
+  (`docs/platform/runner/decisions/h-36d872fbb0e5.md:2102`); các bản dựng của skill.
+- **Verify nháp:** `rg -n -i "failing and passing|failing line|passing line" core/skills/_shared/coding-worker-contract.md domains/coding/skills/fgos-coding-implement`
+  không trả dòng nào (hôm nay trả 4 chỗ), và "failing test first" vẫn còn trong skill.
