@@ -161,7 +161,7 @@ downloading a project starts nothing.
 
 ## Lịch sử quyết định
 
-- D1 to D6 of `ds-dewrrfsb7k` (owner, 2026-12-24): a real daemon; one per machine account; it replaces each
+- Settled with the owner on 2026-12-24 (`ds-dewrrfsb7k`): a real daemon; one per machine account; it replaces each
   project's OS timer; a guard between the OS and the daemon; five capabilities and the three-part test; one
   declaration shape for fgOS parts and, later, project processes. The guard was dropped once and brought back
   because the parts that follow (gateway, bus, connector) make a one-minute recovery on Windows too slow.

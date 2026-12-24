@@ -187,9 +187,7 @@ impl Pulses {
                 }
             }
             if running.contains(project) {
-                if since.is_some() {
-                    decision.still_running.push(project.clone());
-                }
+                decision.still_running.push(project.clone());
                 continue;
             }
             if young >= YOUNG_LIMIT {
