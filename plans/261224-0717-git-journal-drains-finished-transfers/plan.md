@@ -24,26 +24,33 @@ created: 2026-12-24
 fgOS records every Git fetch and push as a chain of steps in its Git journal. When a chain has finished, housekeeping
 (`fgos git compact`, and the supervision sweep by itself) replaces it with one small ledger entry. Finished fetches and
 pushes of claims and presence are never picked up today, so they pile up at about 2 a minute and every Git verb reads
-them all. After this plan they are picked up like any other finished transfer, and the pile clears by itself.
+them all. After this plan they are picked up like any other finished transfer. The sweep acts by itself past 256
+chains, so the pile shrinks to a few hundred, not to zero, and the doctor's hint about retained chains (past 64) can
+still show.
 
 ## Acceptance criteria
 
 1. [core] `fgos git compact` and the supervision sweep compact a finished `RemoteFetch` or `RemotePush` chain on a
-   `refs/fgos/` ref. A chain with no outcome or an unknown one stays, and `fgos git recover` still reaches it. A chain
-   Publication owns is left to Publication. Proof:
+   `refs/fgos/` ref. Three kinds stay: a chain with no outcome, which `fgos git recover` still settles; a chain whose
+   recorded remote outcome is unknown, kept as evidence; and a chain Publication owns, which Publication compacts.
+   Proof:
    `compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recoverable` in
    `packages/git/rust/tests/incidents.rs`, which fails on the old rule.
-2. [core] The Git component's own verbs report and settle pending operations, and the ledger has an archive path. Both
-   already hold and must still hold: `cargo test -p fgos-git` passes, including
+2. [core] The Git component's own verbs report and settle the pending operations (none undecided), and the ledger has
+   an archive path that keeps it under capacity, meaning the 1,000,000 entries where Git verbs refuse. Both already
+   hold and must still hold: `cargo test -p fgos-git` passes, including
    `compaction_archives_remote_transfer_receipts_older_than_6_hours_and_keeps_other_ledger_entries_for_30_days`.
-3. [core] `docs/platform/git/spec.md` (the Compaction item) states the rule the code follows.
+3. [core] `docs/platform/git/spec.md` (the Compaction item) states the rule the code follows, and no longer says that
+   `fgos git recover` needs a chain with an unknown outcome.
 4. [core][live-proof: supervisor] 24 hours after the release that carries this plan is activated, `fgos doctor --json`
-   on fg-server2, check `git-operation-journal`, reports `pendingCount` 0 and `retainedChains` below 600. The sweep
-   starts past 256 operation directories and runs at most every 5 minutes, so the count need not reach zero.
+   on fg-server2, check `git-operation-journal`, reports `retainedChains` below 800, and `pendingCount` 0 in at
+   least one of three reads a minute apart (a transfer running at that moment counts as pending). The sweep starts past
+   256 operation directories; the longest gap between passes since 2026-12-11 was 152 minutes, about 300 more chains.
 
 ## Non-goals
 
 - The 30-day ledger age of claim and presence entries (row `p-42y2bz3c6r`). It is an owner decision of 2026-12-13.
+- Settling or draining a chain with an unknown outcome (row `p-4swypuwxoz`).
 - The sweep's threshold and bounds, a new verb, a config key or a change of journal format.
 - Draining config-change chains, which stay on purpose as provenance.
 - The wording of the doctor hint and of `fgos git status` for retained chains.
@@ -95,7 +102,10 @@ Standing rule. The old branch `261224-0020-fast-p-fkbm6ao62y/plan` and its workt
 They then count as unmerged, so the closing report names them and nobody deletes them.
 
 ### Beyond the rule
-None.
+| item | question |
+|---|---|
+| The row asks for a ledger under capacity because the doctor warned. The hard limit stays far away, but the doctor's warning (100,000 entries) is expected back about 19 days after the release, until row `p-42y2bz3c6r` shortens how long claim and presence entries stay. | pending: the approval question |
+| The row says finished transfer chains do not accumulate. Chains whose remote outcome is unknown still do; the volume is unmeasured and expected to be low (row `p-4swypuwxoz`). | pending: the approval question |
 
 ### Split
 One phase and one land: the rule, its proof and its spec text change together, and one revert undoes them.
@@ -106,7 +116,24 @@ The approval question is asked after the reality check.
 
 ## Reality check
 
-Pending: a fresh reader reads the landed draft.
+Reader: a fresh agent started for this check, which did not write the plan and wrote no file.
+Worst case: the pile clears within hours, and about 19 days later the ledger passes 100,000 entries and the doctor shows
+the same capacity warning the row was opened for. It settles near 150,000 to 180,000 entries. Nothing is refused, but
+`fgos git status`, `fgos git recover` and worktree prune read every entry and get slower.
+Not checked: no build or test was run, so "the owning test fails on the old rule" is from reading; how many chains have
+an unknown outcome today; how long a scan takes at 150,000 ledger entries; whether a lead may run each `verify.checks`
+entry directly.
+
+| finding | disposition |
+|---|---|
+| The ledger warning the row complains of comes back, and Beyond the rule said None | accepted: listed under Beyond the rule and put to the owner |
+| Criterion 1 said recovery still reaches a chain with an unknown outcome; it does not | accepted: checked in `list_pending` and `recover_transfer_with_admin`; criteria 1 and 3 and the phase steps corrected, exception put to the owner, row `p-4swypuwxoz` opened |
+| Criterion 2 dropped the row's words "none undecided" | accepted: restored |
+| The live proof could fail on a transfer that is running at that moment, and 600 leaves little margin | accepted: three reads for `pendingCount`, and 800 chains |
+| More compactions make an existing read race in `Wal::retained` likelier | accepted: named under Risks; the repair is deferred to row `p-wz7qqt3e33` because it changes how every admission reads the journal |
+| Only convention keeps the `remote-` id prefix to Publication | rejected: no production caller breaks it, the comment of `TRANSFER_ID_PREFIX` now states it, and the effect would be a chain that stays |
+| Row `p-42y2bz3c6r` has no file on main yet | deferred: the next `fgos backlog checkpoint` renders it; its substance is under Risks |
+| "The pile clears by itself" needed a qualifier | accepted: Outcome says a few hundred chains remain |
 
 ## Risks and rollback
 
@@ -114,7 +141,10 @@ Pending: a fresh reader reads the landed draft.
   between 00:20 and 07:18: finished chains 2,864 to 3,685 (about 2,800 a day) and ledger entries 3,609 to 4,259 (about
   2,200 a day). If both rates held for 30 days, the ledger would settle near 150,000 entries. That passes the doctor's
   warning (100,000, which refuses nothing) and is about 15% of the limit where Git verbs refuse (1,000,000).
-  Row `p-42y2bz3c6r` holds the remedy.
+  The
+  remedy is in row `p-42y2bz3c6r`: archive claim and presence entries after 6 hours, as `remote-*` entries are.
+- **A rare refusal.** `Wal::retained` can fail when a chain is compacted while it is being read. The race exists today;
+  about 2,800 more compactions a day make it likelier. A retry succeeds (row `p-wz7qqt3e33`). Not reproduced.
 - Plan `261224-0529-one-unreadable-cwd-warning-per-run` also changes `docs/platform/git/spec.md` and the generated
   census. Whichever lands second rebases; the census is regenerated, never merged by hand.
 - Rollback: `git revert` of the land commit. Chains already compacted are not rebuilt. Their ledger entries still

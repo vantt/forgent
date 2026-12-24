@@ -27,9 +27,12 @@ Work on a new branch from the current main, not on the old branch, whose history
 1. Run `git diff --quiet 2e101807c3 HEAD -- packages/git/rust/src/wal.rs packages/git/rust/src/publication.rs packages/git/rust/tests/incidents.rs`.
    Exit 0 means main has not touched them: write the version of `292f77d547` over each. Otherwise apply
    `git diff 2e101807c3 292f77d547 -- <file>` for each changed file and resolve by hand, keeping main's changes.
+   Then correct one comment: the one on `drains_by_housekeeping` says recovery still needs a chain with an unknown
+   outcome. It does not (`list_pending` skips a chain that has an outcome). Say that the chain is kept as evidence.
 2. Take the changelog fragment from `292f77d547` as it is.
 3. In the git spec, apply only the old branch's own two edits: the Compaction sentences on when a transfer is finished,
-   and the new section 20 entry. Keep every section 20 entry main has. In the new entry, name the plan
+   and the new section 20 entry. In the Compaction item, split the sentence on unfinished transfers: a chain with no
+   outcome stays for `fgos git recover`; a chain with an unknown outcome stays as evidence and no verb settles it. Keep every section 20 entry main has. In the new entry, name the plan
    `261224-0717-git-journal-drains-finished-transfers`.
 4. Show that the proof bites: with the old `drains_by_housekeeping` in place, the owning test of criterion 1 fails.
    Put the new rule back and see it pass. Quote both results.
@@ -42,7 +45,7 @@ Write no plan id, phase number or finding label in code comments or test names.
 - `cargo test -p fgos-git` passes.
 - `fgos coding test run --base <branch point>` shows no new red.
 - `git diff 292f77d547 HEAD -- packages/git/rust/src/wal.rs packages/git/rust/src/publication.rs packages/git/rust/tests/incidents.rs`
-  is empty when step 1 answered 0.
+  shows only the corrected comment when step 1 answered 0.
 
 The first and third commands do not depend on each other and can run side by side. Two cargo builds that share a target
 directory cannot.
