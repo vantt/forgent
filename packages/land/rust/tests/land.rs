@@ -375,9 +375,14 @@ fn a_push_that_cannot_reach_the_remote_is_not_settled_and_names_the_recovery_ver
 }
 
 #[test]
-fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_verb() {
+fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_verb() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
+    let worktree = f.temp.join("topic-wt");
+    git(
+        &f.main,
+        &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
+    );
     // A file the land writes in the main checkout is edited right after the push reached the remote:
     // publish refuses the dirty overlap with the remote already holding the candidate.
     lose_push_answer(&f, "after");
@@ -385,13 +390,57 @@ fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_ver
         &f,
         &format!("echo local > {}\n", f.main.join("a").display()),
     );
-    let refusal = f.land(&branch("topic")).unwrap_err();
-    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
-    assert!(
-        !refusal.retryable,
-        "a refusal after the push is recovery, not busy"
-    );
+    let before = f.local_tip();
+    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let remove = |_: &Path, _: &str| -> Result<(), String> { panic!("the worktree stays") };
+    let ports = LandPorts {
+        worktree_removal: Some(&remove),
+        ..ports(&f.env, &next, 30_000)
+    };
+    let out = land(&branch("topic"), &ports).unwrap();
+
+    let candidate = f.remote_tip();
+    assert_ne!(candidate, before);
+    assert_eq!(out.main_sha, candidate);
+    assert_eq!(out.landed_paths, vec!["a".to_string()]);
+    assert_eq!(f.local_tip(), before);
+    let warning = out.checkout_warning.expect("the failed publish is named");
+    for part in [
+        "main-checkout-dirty-overlap",
+        "fgos git recover",
+        "fgos land --catch-up",
+        "the keeper",
+        "the next land",
+    ] {
+        assert!(warning.contains(part), "{part}: {warning}");
+    }
     assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+    let kept = out.branch_kept.expect("why the branch stays");
+    assert!(kept.contains("not known to hold"), "{kept}");
+    assert_eq!(out.branch_deleted, None);
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+    assert!(worktree.join("a").exists());
+
+    git(&f.main, &["checkout", "-q", "--", "a"]);
+    // The open operation is the one whose pins are left: `refs/fgos/git-operations/<id>/...`.
+    let id = git(
+        &f.main,
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)",
+            "refs/fgos/git-operations",
+        ],
+    );
+    let id = id.split('/').nth(3).unwrap();
+    f.env
+        .driver
+        .recover_land_within(&f.env.repo, vec![], "fixture", id, 30_000)
+        .unwrap();
+    f.catch_up().unwrap();
+    assert_eq!(f.local_tip(), candidate);
+    assert_eq!(f.remote_tip(), candidate, "nothing was pushed again");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
 }
 
 #[test]
