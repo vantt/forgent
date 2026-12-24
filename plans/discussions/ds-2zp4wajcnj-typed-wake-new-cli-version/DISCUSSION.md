@@ -1,7 +1,7 @@
 ---
 id: ds-2zp4wajcnj
 title: "A new Claude CLI version closes session type and mail wake: what is being protected, and how should a new version be accepted"
-status: open
+status: settled
 source:
   - p-7r4yxkqx3e
 created: 2026-12-24

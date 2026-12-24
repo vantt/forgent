@@ -1,7 +1,7 @@
 ---
 id: ds-dewrrfsb7k
 title: "fgosd: what the long-lived process of a machine is, and what it controls"
-status: open
+status: settled
 source:
   - p-feeimsknln
   - p-kseqejvrjg

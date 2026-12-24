@@ -1,0 +1,21 @@
+---
+id: p-gpvhdblttq
+title: A single fgos process grows to about 40 GB and exhausts host memory (three kernel kills on 2026-12-23 and 2026-12-24)
+status: proposed
+area: unplaced
+workType: task
+created: 2026-12-24
+createdBy: shaper:fgos-jdq5@fg-server2
+---
+
+# Why
+
+On fg-server2 the kernel out-of-memory killer ended one process named fgos three times: 2026-12-23 22:23:43 (pid 1457116, 42.4 million kB resident), 2026-12-23 22:25:04 (pid 1528615, 42.7 million kB) and 2026-12-24 07:30:44 (pid 144191, 40.5 million kB), local time +07. The host has 48 GB of RAM; at the third kill swap was full too. All three were in session-3.scope, outside any gate scope. A process that takes nearly all of the RAM stalls everything else on the machine, and more RAM would probably only delay it.
+
+# Done when
+
+The verb or test that grows is named with a reproduction, its memory use is bounded by a fix at the cause, and a test at the lowest layer that can observe it holds the bound; no kernel kill of an fgos process above 4 GB on the host for 7 days after the fix is activated.
+
+# Notes
+
+Evidence: journalctl -k around the three times. Unknown: which command line it was; the kernel log has no arguments and .fgos/observe/records has no file for the three pids. Found while shaping discussion ds-algqs3yb5t (row p-7slvgtud4b, hardware for land gates). Related goal: p-o63guh5vrp.

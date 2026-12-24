@@ -1,7 +1,7 @@
 ---
 id: ds-vg3ckn7f47
 title: "Discovery: fgos-iron-law-gate test fails event-store-lock-timeout on the seal lock under load"
-status: open
+status: paused
 source:
   - p-rbkxhb3ke4
 created: 2026-12-24

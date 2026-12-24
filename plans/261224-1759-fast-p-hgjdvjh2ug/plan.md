@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "The agent mailbox calls its item a mail, not a message, so the word message is free for the bus between machines"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: 0eb9c7d57c3412c2bdcac02f5d0891e3372bac7a
-host: fg-server2-jdp2bv
 source:
   - p-hgjdvjh2ug
 footprint:
