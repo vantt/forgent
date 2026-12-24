@@ -1000,7 +1000,7 @@ fn an_add_with_a_value_block_records_the_facts_with_the_row_and_a_refused_fact_r
     let scene = Scene::with_store("add-value");
     let shipped = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
     let env = portfolio::BacklogAddEnv {
-        hold: Arc::new(backlog_host::hold_write),
+        hold: Arc::new(backlog_host::hold_add),
         record: Arc::new(move |root, row, caller| {
             backlog_host::record_row(root, shipped, row, caller)
         }),
@@ -2033,6 +2033,67 @@ fn two_machine_claims_end_with_one_holder() {
         1,
         "losing claims never record facts"
     );
+}
+
+#[test]
+fn a_claim_that_is_publishing_its_ref_leaves_other_writes_the_record_lock() {
+    let scene = Scene::new("claim-without-record-lock");
+    let state = machine_state(&scene.base, "m1");
+    git(&scene.project, &["config", "fgos.machineid", "m1"]);
+    let caller = portfolio::AddCaller {
+        persona: "lead".into(),
+        handle: "sam".into(),
+        writer: "host-writer".into(),
+        machine: "m1".into(),
+        is_agent: true,
+    };
+    let call = portfolio::DoorCall {
+        sub: "claim".into(),
+        positional: vec![PLAN.into()],
+        holder: Some("lead".into()),
+        claim_base: Some(scene.head()),
+        ..Default::default()
+    };
+    // Holding the event seal stops the claim inside its ref publication, which needs it.
+    let layout =
+        fgos_event_store::layout::Layout::from_common_dir(Some(&scene.project.join(".git")))
+            .unwrap();
+    fgos_event_store::locks::prepare_directories(&layout.root).unwrap();
+    let seal = layout.seal_lock();
+    let fgos_holder_lock::Acquire::Acquired(stall) = fgos_holder_lock::acquire(
+        &fgos_holder_lock::Resource::new("event-seal", &seal),
+        fgos_holder_lock::Mode::Ex,
+        fgos_holder_lock::Wait::Try,
+        2000,
+    ) else {
+        panic!("the fixture's seal is free");
+    };
+    let holder = scene.project.join(format!(
+        ".fgos/locks/work-item-effect--{}.lock.holder.json",
+        PLAN.replace(':', "-")
+    ));
+    std::thread::scope(|threads| {
+        let claim = threads.spawn(|| {
+            let payload = || Ok(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+            backlog_host::run_call_with_state_root(&scene.project, payload, &call, &caller, &state)
+        });
+        let started = std::time::Instant::now();
+        while !holder.exists() {
+            assert!(started.elapsed().as_secs() < 5, "the claim never started");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert!(!claim.is_finished(), "the claim is stopped at the seal");
+        let asked = std::time::Instant::now();
+        drop(backlog_host::hold_write(&scene.project).expect("the record lock is free"));
+        assert!(
+            asked.elapsed().as_secs() < 3,
+            "the publishing claim held the record lock for {:?}",
+            asked.elapsed()
+        );
+        fgos_holder_lock::release(stall);
+        claim.join().unwrap().expect("the claim lands");
+    });
 }
 
 #[test]

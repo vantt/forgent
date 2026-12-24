@@ -6473,7 +6473,7 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
 }
 
 /// `supervisor widen --withdraw`: takes `command.paths` back out of the pending widens of the phase, under the
-/// work-item record's write lock (which a checkpoint holds from its read to its clear), so a withdraw never answers
+/// checkpoint mutex (which a checkpoint holds from its read to its clear), so a withdraw never answers
 /// success while a checkpoint lands the path. It reads no plan file and checks no plan status: a closed plan's
 /// leftover widen is withdrawn the same way.
 fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRefusal> {
@@ -6488,7 +6488,8 @@ fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, Categorise
             paths.push(path);
         }
     }
-    let _held = super::backlog_host::hold_write(&main).map_err(|e| refused(&e.code, e.detail))?;
+    let _held =
+        super::backlog_host::hold_checkpoint(&main).map_err(|e| refused(&e.code, e.detail))?;
     let store = pending_store(&main);
     let withdrawn = store
         .withdraw(&command.dir, &command.phase, &paths)

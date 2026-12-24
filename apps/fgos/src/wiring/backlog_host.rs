@@ -545,8 +545,8 @@ fn check_ready(
     }
 }
 
-/// The recorder of `backlog add`: opens the stream as the caller's session and runs the door's `add`, under the
-/// write lock its caller already holds (`hold_write`). `payload_root` names the active release, whose domains a
+/// The recorder of `backlog add`: opens the stream as the caller's session and runs the door's `add` under the record
+/// lock. `payload_root` names the active release, whose domains a
 /// project without its own falls back to.
 pub fn record_row(
     root: &Path,
@@ -554,7 +554,7 @@ pub fn record_row(
     row: &NewBacklogRow,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    with_door(root, payload_root, caller, false, None, |door| {
+    with_door(root, payload_root, caller, true, None, |door, _| {
         door.add(
             &NewRow {
                 id: row.id.clone(),
@@ -580,7 +580,7 @@ pub fn record_row(
 /// near-duplicate search over the machine's embedding model. `fgos backlog add` and the discovered-work port share it.
 pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
     BacklogAddEnv {
-        hold: std::sync::Arc::new(hold_write),
+        hold: std::sync::Arc::new(hold_add),
         record: std::sync::Arc::new(move |root, row, caller| {
             record_row(root, payload_root, row, caller)
         }),
@@ -591,8 +591,9 @@ pub fn add_env(payload_root: fn() -> Result<PathBuf, String>) -> BacklogAddEnv {
     }
 }
 
-/// How long a write waits for another session's write to finish.
-const WRITE_WAIT_MS: u64 = 10_000;
+/// How long a write waits for another session's write to finish. Holds are short, so the door queues rather than
+/// refuses; the bound stays under what a head's client waits for.
+const WRITE_WAIT_MS: u64 = 30_000;
 
 /// The clone's main checkout: the root its pending files, its Event Store and its lock directory belong to.
 fn main_root(root: &Path) -> PathBuf {
@@ -602,37 +603,135 @@ fn main_root(root: &Path) -> PathBuf {
         .unwrap_or_else(|| root.to_path_buf())
 }
 
-/// Holds the repository's work-item record lock for one write: the read, the checks and the append of a write run as
-/// one critical section, so two sessions never both pass the same base-version, key or near-duplicate check. (The
-/// fold settles the same race across machines.) Taken through the registry's `LockScope`, never a lock of this
+/// Takes the registry mutex `name` of the clone `root` through the registry's `LockScope`, never a lock of this
 /// file's own; the scope refuses a second hold, so a section takes it once.
-fn serialize_write(root: &Path) -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
+fn hold(
+    root: &Path,
+    name: &str,
+    key: Option<&str>,
+) -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
     let busy = |detail: String| Refusal::new("lock-busy").with("detail", detail);
     let mut scope =
         fgos_holder_lock::LockScope::seeded(Vec::new()).map_err(|e| busy(e.to_string()))?;
-    let params = std::collections::BTreeMap::from([(
+    let mut params = std::collections::BTreeMap::from([(
         "fgosDir".to_owned(),
         main_root(root).join(".fgos").to_string_lossy().into_owned(),
     )]);
+    if let Some(key) = key {
+        // An artifact address is not a file name on every platform.
+        let plain = |c: char| {
+            if c.is_ascii_alphanumeric() || "._-".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        };
+        params.insert("key".to_owned(), key.chars().map(plain).collect());
+    }
     scope
-        .acquire(
-            "work-item-record",
-            &params,
-            fgos_holder_lock::Wait::Ms(WRITE_WAIT_MS),
-        )
+        .acquire(name, &params, fgos_holder_lock::Wait::Ms(WRITE_WAIT_MS))
         .map_err(|e| busy(e.to_string()))?;
     Ok(scope)
 }
 
-/// Holds the write lock of the clone `root` until the returned guard drops: `backlog add` takes it around its
-/// near-duplicate search and its record step together, so two adds of one idea never both pass the search.
-pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
-    serialize_write(root)
-        .map(|scope| Box::new(scope) as Box<dyn std::any::Any>)
+/// Holds the repository's work-item record lock for one write: the read, the checks and the append of a write run as
+/// one critical section, so two sessions never both pass the same base-version or key check. (The fold settles the
+/// same race across machines.) Nothing that waits on git, the network or a merge slot runs under it.
+fn serialize_write(root: &Path) -> Result<fgos_holder_lock::LockScope<'static>, Refusal> {
+    hold(root, "work-item-record", None)
+}
+
+/// The record lock of one call, which a claim verb gives up while a ref or a presence record crosses the network.
+struct RecordHold {
+    root: PathBuf,
+    scope: std::cell::RefCell<Option<fgos_holder_lock::LockScope<'static>>>,
+}
+
+impl RecordHold {
+    /// Runs `effect` without the record lock and takes it again before answering. The write lock of the artifact
+    /// (`work-item-effect`) still keeps other claim verbs of it out meanwhile.
+    fn released<T>(&self, effect: impl FnOnce() -> Result<T, Refusal>) -> Result<T, Refusal> {
+        self.scope.borrow_mut().take();
+        let out = effect();
+        // The effect may already be real on origin, so its record is worth more than one wait.
+        let mut again = serialize_write(&self.root);
+        for _ in 0..3 {
+            if again.is_ok() {
+                break;
+            }
+            again = serialize_write(&self.root);
+        }
+        *self.scope.borrow_mut() = Some(again?);
+        out
+    }
+}
+
+/// The claim refs as a door under the record lock reaches them: every call runs without the lock.
+struct YieldingClaims<'a, 'h> {
+    refs: GitClaims<'h>,
+    record: &'a RecordHold,
+}
+
+impl ClaimRef for YieldingClaims<'_, '_> {
+    fn create(
+        &self,
+        artifact: &str,
+        holder: &str,
+        host: &str,
+        base: &str,
+    ) -> Result<ClaimHolder, Refusal> {
+        self.record
+            .released(|| self.refs.create(artifact, holder, host, base))
+    }
+    fn advance(&self, artifact: &str, holder: &str, base: &str) -> Result<ClaimHolder, Refusal> {
+        self.record
+            .released(|| self.refs.advance(artifact, holder, base))
+    }
+    fn read_holder(&self, artifact: &str) -> Result<Option<ClaimHolder>, Refusal> {
+        self.record.released(|| self.refs.read_holder(artifact))
+    }
+    fn delete(&self, artifact: &str, holder: &str) -> Result<(), Refusal> {
+        self.record.released(|| self.refs.delete(artifact, holder))
+    }
+    fn handoff(&self, artifact: &str, holder: &str, to: &str) -> Result<ClaimHolder, Refusal> {
+        self.record
+            .released(|| self.refs.handoff(artifact, holder, to))
+    }
+    fn take_over(
+        &self,
+        artifact: &str,
+        holder: &str,
+        seen: &ClaimHolder,
+    ) -> Result<ClaimHolder, Refusal> {
+        self.record
+            .released(|| self.refs.take_over(artifact, holder, seen))
+    }
+}
+
+/// Holds the checkpoint mutex of the clone `root` until the returned guard drops: one portfolio publish at a time.
+pub fn hold_checkpoint(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
+    guard(hold(root, "work-item-checkpoint", None))
+}
+
+/// The mutex `backlog add` takes around its near-duplicate search and its record step together, so two adds of one
+/// idea never both pass the search while other writes go on.
+pub fn hold_add(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
+    guard(hold(root, "work-item-effect", Some("add")))
+}
+
+fn guard(
+    held: Result<fgos_holder_lock::LockScope<'static>, Refusal>,
+) -> Result<Box<dyn std::any::Any>, AddRefusal> {
+    held.map(|scope| Box::new(scope) as Box<dyn std::any::Any>)
         .map_err(|refusal| AddRefusal {
             code: refusal.code.clone(),
             detail: refusal_text(&refusal),
         })
+}
+
+/// Holds the write lock of the clone `root` until the returned guard drops.
+pub fn hold_write(root: &Path) -> Result<Box<dyn std::any::Any>, AddRefusal> {
+    guard(serialize_write(root))
 }
 
 /// A rendered file's blob: the store target it renders, its path, its text and git blob sha, the target's version
@@ -767,25 +866,39 @@ pub fn note_unrendered(root: &Path, id: &str, view: Option<&View>, out: &mut Val
 }
 
 /// Builds the door of the clone `root` as `caller` and runs `serve` on it; a refusal of the crate is answered as the
-/// verb's refusal with its code and text. A `write` runs under the write lock; the caller of a door that passes
-/// `false` either only reads or already holds it. `payload_root` is resolved only when the project's own registry
+/// verb's refusal with its code and text. A `write` runs under the record lock; a door that passes `false` only
+/// reads. `claim` names the machine state root and the artifact of a verb that may move a claim ref: it takes the
+/// artifact's own mutex first and gives the record lock up around every ref call. `payload_root` is resolved only when the project's own registry
 /// does not answer the asked domain, so a verb that needs no shipped domain never resolves the release.
 fn with_door(
     root: &Path,
     payload_root: fn() -> Result<PathBuf, String>,
     caller: &AddCaller,
     write: bool,
-    claim_state: Option<&Path>,
-    serve: impl FnOnce(&Door) -> Result<Value, Refusal>,
+    claim: Option<(&Path, &str)>,
+    serve: impl FnOnce(&Door, Option<&RecordHold>) -> Result<Value, Refusal>,
 ) -> Result<Value, AddRefusal> {
     let refuse = |refusal: Refusal| AddRefusal {
         code: refusal.code.clone(),
         detail: refusal_text(&refusal),
     };
-    let held = if write {
-        Some(serialize_write(root).map_err(refuse)?)
-    } else {
-        None
+    let effect = claim
+        .map(|(_, artifact)| hold(root, "work-item-effect", Some(artifact)))
+        .transpose()
+        .map_err(refuse)?;
+    // The refs are opened before the record lock: opening them already asks git.
+    let refs = claim
+        .map(|(state, _)| GitClaims::open(root, state, &caller.machine, &caller.writer))
+        .transpose()
+        .map_err(refuse)?;
+    let record = RecordHold {
+        root: root.to_path_buf(),
+        scope: std::cell::RefCell::new(
+            write
+                .then(|| serialize_write(root))
+                .transpose()
+                .map_err(refuse)?,
+        ),
     };
     let log = StoreItemLog::open(root, &caller.writer).map_err(refuse)?;
     let who = Resolved(CallerInfo {
@@ -802,20 +915,15 @@ fn with_door(
         shipped: OnceLock::new(),
         payload_root,
     };
-    let claims = if let Some(state) = claim_state {
-        Some(
-            GitClaims::open(root, state, &caller.machine, &caller.writer)
-                .map_err(refuse)?
-                .with_handle(&caller.handle)
-                .with_record_lock(
-                    held.as_ref()
-                        .and_then(|scope| scope.handle("work-item-record"))
-                        .expect("claim writes hold the record mutex"),
-                ),
-        )
-    } else {
-        None
-    };
+    let claims = refs.map(|refs| YieldingClaims {
+        refs: refs.with_handle(&caller.handle).with_held_lock(
+            effect
+                .as_ref()
+                .and_then(|scope| scope.handle("work-item-effect"))
+                .expect("claim writes hold the artifact mutex"),
+        ),
+        record: &record,
+    });
     let claims: &dyn ClaimRef = claims
         .as_ref()
         .map_or(&NoClaims as &dyn ClaimRef, |claims| claims);
@@ -827,7 +935,7 @@ fn with_door(
         claims,
         pending: &pending,
     };
-    serve(&door).map_err(refuse)
+    serve(&door, claim.map(|_| &record)).map_err(refuse)
 }
 
 /// Every artifact fact (plan, phase, discussion: status and claim) of the view, keyed by address, in one fold of the
@@ -838,7 +946,7 @@ pub fn read_artifacts(
     payload_root: fn() -> Result<PathBuf, String>,
     caller: &AddCaller,
 ) -> Result<Value, AddRefusal> {
-    with_door(root, payload_root, caller, false, None, |door| {
+    with_door(root, payload_root, caller, false, None, |door, _| {
         Ok(serde_json::to_value(&door.view()?.artifacts).unwrap_or(Value::Null))
     })
 }
@@ -1048,8 +1156,8 @@ fn serve_call(
         payload_root,
         caller,
         write,
-        (call.sub == "claim" || may_end_claim(root, caller, call, first)).then_some(state),
-        |door| {
+        (call.sub == "claim" || may_end_claim(root, caller, call, first)).then_some((state, first)),
+        |door, record| {
             match call.sub.as_str() {
                 "set" if first.starts_with("plan:") || first.starts_with("discussion:") => {
                     // The status write and the pin write are two events; each carries its own key.
@@ -1134,7 +1242,11 @@ fn serve_call(
                         let to = call.to.as_deref().unwrap_or_default();
                         door.handoff(first, holder, to, call.reason.as_deref(), &opts)
                     } else if call.take_over {
-                        let standing_of = |machine: &str| standing_of(root, state, machine);
+                        let standing_of = |machine: &str| {
+                            record
+                                .expect("a claim call holds the record")
+                                .released(|| standing_of(root, state, machine))
+                        };
                         door.take_over(first, holder, call.reason.as_deref(), &standing_of, &opts)
                     } else if call.advance {
                         door.advance(

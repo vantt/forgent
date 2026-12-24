@@ -159,7 +159,11 @@ fn every_refusal_code_the_schema_names_is_registered() {
             vec![(DOOR, name)]
         };
         if !matches!(name, "show" | "query" | "checkpoint") {
-            paths.extend([(PORTFOLIO, "resolve_caller"), (HOST, "serialize_write")]);
+            paths.extend([
+                (PORTFOLIO, "resolve_caller"),
+                (HOST, "serialize_write"),
+                (HOST, "hold"),
+            ]);
         }
         if matches!(name, "set" | "link" | "import") {
             paths.extend([

@@ -1,0 +1,1 @@
+- Fixed: backlog writes are no longer refused `lock-busy` while a checkpoint, a claim-ref push or a near-duplicate search is running: the record lock now covers only the read and the append, the door queues for 30 seconds, a refusal names the holder's verb and how long it has held, and every hold time is recorded in `.fgos/locks/*.holds.jsonl`.
