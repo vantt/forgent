@@ -28,11 +28,15 @@ hay watcher.
 - Phần Windows: ba điều phải thử trên máy thật trước (§7). Không đạt thì quay lại hỏi owner.
 - `q-tz6crnvy2a`: đã được owner trả lời trong hội thoại (vòng 2), chờ ghi vào sổ; không chặn gì.
 
+**Giao cho cụm gateway (`ds-64l3h22msc`), không thuộc kế hoạch `fgosd`.** Nối máy thành cluster, §3 "Nối máy thành cluster": D7, D8 đã chốt; danh sách lệnh
+(Q7) owner tạm đồng ý; ghép nghĩa là "máy của tôi" (Q8 = A). Còn mở ở đó: chọn thư viện cho cầu và bus (phép thử phải thêm luồng dài), sổ giành việc nhanh.
+
 **Nguồn.** `p-feeimsknln`, `p-kseqejvrjg`; quyết định cũ ở `ds-64l3h22msc` (bảng ở §6), `ds-5o4n4rmclt` D7.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 10 (2026-12-24): thiết kế xong, D1-D6 đã chốt; năm năng lực của `fgosd` và bản khai mở cho project đã vào §6. Đang chờ owner `Approve`.
+Vòng 17 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
+(`ds-64l3h22msc`): D7, D8, cùng Q7 và Q8 ở §3. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -119,6 +123,79 @@ Không nằm trong `fgosd`:
 Q5: ngoài các phần của fgOS, project có được khai tiến trình sống lâu của riêng nó (ví dụ một bot, một nơi nhận webhook) để `fgosd` giữ không? Tiền
 lệ: `ds-5o4n4rmclt` D3 cho project thêm việc định kỳ vào bảng của scheduler, đợt đầu chỉ làm việc nội bộ. Shaper khuyên theo đúng tiền lệ đó.
 
+### Nối máy thành cluster (vòng 11, đầu vào cho `ds-64l3h22msc`, chưa chốt)
+
+**Yêu cầu 1 của owner:** cầu truyền dẫn thật sự trung lập: không biết domain, dữ liệu, bản ghi, định dạng, schema; truyền gì cũng được; loại
+thông tin mới thêm bớt được trên cầu, không chỉ sự kiện.
+
+Thiết kế cũ chưa đạt: connector chở đúng byte của sự kiện Event Store kèm mã băm (D2, D3 của `ds-64l3h22msc`) và đi qua bus. Đề xuất:
+
+- **Đảo tầng:** cầu nằm dưới, bus chỉ là một người dùng của cầu. Sự kiện, tin "main đã đổi", ghép máy đều là các kênh trên cầu.
+- **Cầu chỉ đọc phong bì:** từ máy nào, tới máy nào, kênh nào, dài bao nhiêu. Ruột là byte, cầu không mở.
+- **Cầu chỉ có hai kiểu chở:** gửi một chiều, và hỏi có trả lời. Cả hai chở được từ vài byte tới luồng dài; luồng dài không được làm nghẽn tin ngắn.
+- **Thêm loại thông tin là thêm kênh**, do nơi sở hữu dữ liệu khai và tự lo định dạng, phiên bản. Máy chưa biết kênh đó thì bỏ qua và báo, không hỏng.
+- **Cầu không hứa bền.** Đứt thì mất phần đang chở; kênh nào cần bền thì chủ kênh tự ghi trước, như luật của Event Store (D5 cũ).
+- **Cầu vẫn phải biết quyền:** chỉ nhận từ máy đã xác nhận, và mỗi kênh nói rõ máy nào được gửi. Trung lập về nội dung, không trung lập về ai được nói.
+- **Kéo theo:** phép thử thư viện (Zenoh, iroh) đang chỉ đo sự kiện 1 KB; phải thêm luồng dài chạy cùng lúc với tin ngắn.
+
+**Yêu cầu 2 của owner:** những thứ sẽ được truyền trên cầu. Hiện các máy chỉ trao đổi qua origin (`git ls-remote`, 2026-12-24): sự kiện của chín nơi dùng Event
+Store (`packages/event-store/contracts/consumers.v1.json`), claim, presence, nội dung thư, bộ đếm, và code. Owner chia data, command, query, rồi hỏi: "thật ra 3 hay 2: command và query". Shaper: "data" không phải một loại, vì loại nào cũng mang dữ liệu; nhưng có một
+loại thứ ba thật là **event** (báo tin). Các loại là quy ước của tầng trên cầu; cầu không biết ruột là loại nào.
+
+| Loại | Nghĩa | Ví dụ | Kiểu chở | Mất hoặc gửi lại thì sao |
+|---|---|---|---|---|
+| Event | "chuyện này đã xảy ra"; người gửi không biết và không cần biết ai nghe, làm gì | "main đã đổi", thư mới, việc đổi trạng thái, máy còn sống, còn bao nhiêu chỗ | một chiều, tới nhiều máy | mất thì git hoặc nhịp 60 giây bù; nhận hai lần vô hại |
+| Query | "cho tôi xem"; không đổi gì | "máy kia đang chạy gì"; lấy file, commit; xem log trực tiếp (câu trả lời là luồng dài) | hỏi có trả lời | hỏi lại thoải mái |
+| Command | "làm việc này đi"; có đổi | mở hoặc dừng phiên, đánh thức agent, giao việc | hỏi có trả lời | nguy hiểm nhất: xem luật dưới |
+
+Vì sao không gộp event vào command: báo "main đã đổi" mà viết thành lệnh "hãy tải về" thì máy gửi phải biết từng máy nhận làm gì, thêm người nghe là phải
+sửa người gửi; và tin báo vô hại sẽ phải chịu luật chặt của command, hoặc command bị nới theo tin báo. Dữ liệu lớn không bao giờ được đẩy đi:
+event chỉ báo là có, ai cần thì query để lấy.
+
+Luật đề xuất cho command:
+
+- Là một lệnh `fgos` có tên và tham số, không bao giờ là dòng shell tự do; máy nhận chạy qua đúng cửa và bảng quyền của nó.
+- Máy nhận quyết có làm không, không phải máy gửi.
+- Mỗi command có mã riêng; gửi lại cùng mã không làm hai lần.
+- Hết giờ chờ nghĩa là "chưa biết", không phải "chưa làm"; bên gửi hỏi lại bằng mã đó.
+- Có ghi lại: máy nào nhờ, làm gì, kết quả.
+
+Cầu chở được mọi thứ, nhưng fgOS không gửi khoá, mật khẩu, tài khoản LLM. Quyết định cuối về claim vẫn ở origin (D21 cũ); cầu chỉ báo sớm.
+
+Q7 (owner tạm đồng ý, vòng 14): máy đã ghép được ra lệnh gì cho máy kia. Shaper khuyên: một danh sách lệnh cố định, có hiệu lực ngay khi ghép; ngoài danh sách thì từ chối.
+Danh sách khởi đầu đề xuất: mở, dừng, đánh thức một phiên; giao một việc; khởi động lại gateway, bus. Không bao giờ qua cầu: trả lời hay duyệt thay owner, đổi
+cấu hình hay quyền, đưa code lên main, kích hoạt bản mới.
+
+**Yêu cầu của owner (vòng 14):** an toàn nhưng không quan liêu, không gây phiền, không làm chậm. Đề xuất:
+
+1. **Hỏi người đúng một lần, lúc ghép máy.** Sau đó không có câu xin phép nào cho từng lệnh.
+2. **Chỉ có được hoặc không, trả lời ngay.** Không có trạng thái "chờ duyệt". Từ chối phải kèm cách làm được.
+3. **Kiểm một lần, ở máy nhận.** Máy gửi không kiểm trước. Dùng lại cách viết dòng và cách so khớp của bảng quyền đang có
+   (`packages/session-host/contracts/head-permissions.v1.json`, `permissions.rs`), không viết bộ kiểm thứ hai.
+4. **Thêm bớt bằng một dòng cấu hình** (mục dưới).
+5. **Đo sự phiền.** Tiêu chí: sau khi ghép, 0 câu hỏi owner vì lý do quyền; phần kiểm quyền thêm không quá 50 ms mỗi lệnh (con số đề xuất, chưa đo).
+
+**Danh sách lệnh nằm ở đâu (vòng 15).** Sửa điều shaper nói ở vòng 14: bảng quyền hiện nay biên dịch cứng vào file chạy (`permissions.rs:18`, "changes only through a
+landed code change") và lệnh không có dòng nào thì thành câu hỏi cho owner; cả hai đều không hợp ở đây. Đề xuất:
+
+- Command trên cầu là nguyên một lệnh `fgos` (tên và tham số). Code chỉ làm bốn bước chung cho mọi lệnh: nhận, so với danh sách, chạy, trả kết quả. Không có
+  nhánh code riêng cho lệnh nào.
+- Danh sách mặc định đi kèm bản fgOS (`core/config-standard`); chủ máy thêm hoặc tắt từng dòng ở `~/.fgos/config.yaml`. Có hiệu lực ở lệnh kế tiếp, không
+  phải khởi động lại.
+- Mỗi dòng: tên lệnh, cho hay không, tham số bị cấm (nếu có). Không có dòng thì từ chối ngay, không hỏi owner.
+- Chỉ đọc từ cấu hình của máy, không từ cấu hình project: tải một project về không được tự mở quyền. Agent không sửa được mục này
+  (thêm vào `protectedConfigPaths`).
+- Giới hạn: chỉ thêm được lệnh `fgos` đã có. Việc chưa có lệnh thì phải viết lệnh đó trước; phần cầu vẫn không đổi.
+
+Chốt chặn chỉ đặt ở việc khó đảo ngược hoặc nói thay owner; việc đảo ngược được thì cho làm và ghi lại.
+
+**Ghép máy (vòng 16).** Cách tìm thấy và xác nhận giữ nguyên D23, D26 của `ds-64l3h22msc`: không có bước tìm; tự xác nhận khi cùng tài khoản Tailscale, không thì so mã 6 số
+một lần. Đã kiểm trên fg-server2 (`fgos identity pins`): ba máy design-lap, fg-server, fg-server2 đều đã `confirmed`, nên lần nối đầu tiên giữa chúng không cần xác nhận lại.
+Còn thiếu: địa chỉ để gọi tới nhau.
+
+Điều mới: từ khi có command (D8), "đã ghép" cho nhiều quyền hơn lúc D23 được chốt. Q8 (owner chọn A, vòng 17): ghép nghĩa là "máy này là của tôi", một mức duy nhất,
+dùng cho mọi project trên máy; máy của người khác cùng project không ghép, vẫn trao đổi qua git như nay.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -148,6 +225,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 | D4 | Có tiến trình canh giữa hệ điều hành và `fgosd`, chỉ một việc: `fgosd` thoát thì chạy lại. Cùng một file chạy với `fgosd`. Không buộc hai tiến trình chết cùng nhau; khoá chặn `fgosd` thứ hai. Lý do: §3, L1-L5 | 2→8 (bỏ ở vòng 6, trở lại vòng 7) | owner, vòng 8 |
 | D5 | `fgosd` có đúng năm năng lực: biết, giữ, phát nhịp, cho biết, nghe lệnh (N1-N5, §3). Một việc chỉ được vào `fgosd` khi là chuyện của cả máy, cần có mặt liên tục, và khởi động lại thì không mất gì | 9→10 | shaper vòng 9, owner không sửa vòng 10 |
 | D6 | Bản khai của N2 dùng chung cho phần của fgOS và tiến trình sống lâu của project. Đợt đầu của N2 chỉ chạy phần của fgOS; mở cho project sau, và khi mở thì chủ máy phải đồng ý trên từng máy trước khi một tiến trình của project được chạy | 9→10 | owner chọn A (Q5), vòng 10 |
+| D7 | Cầu nối giữa các máy trung lập với nội dung: chỉ đọc phong bì (máy gửi, máy nhận, kênh, độ dài), không biết domain, định dạng hay schema. Thêm loại thông tin là thêm kênh. Bus là một người dùng của cầu. Đầu vào cho `ds-64l3h22msc`; thay phần "connector chở sự kiện và là khách của bus" (D2, D10 ở đó) | 11→13 | owner, vòng 11 |
+| D8 | Trên cầu có ba loại: event, command, query. Ở cầu chỉ có hai kiểu chở: gửi một chiều (event) và hỏi có trả lời (command, query). Dữ liệu lớn được lấy bằng query, không bị đẩy đi. Đầu vào cho `ds-64l3h22msc` | 12→13 | owner, vòng 13 |
 
 ## 5. Q&A log
 
@@ -185,6 +264,21 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   câu duyệt `q-hphlgybgsc`; đề xuất N1-N5, phép thử và hỏi Q5.
 
 - 2026-12-24 (vòng 10) — Owner: "A" (Q5: thiết kế bản khai cho cả project, mở sau). Mint D5, D6; xin duyệt lại.
+
+- 2026-12-24 (vòng 11) — Owner: "ứng dụng tiếp theo quan trọng nhất của fgosd là nối các máy thành cluster (connector/bus). chổ này anh thấy có 2 thứ quan
+  trọng: 1) cầu truyền dẫn giữ liệu, anh muốn nó thật là generic, domain/data/record/format/schema agnostic, tức là truyền gì cũng được, các loại
+  thông tin sau này có thể được thêm bớt, mở rộng trên cầu truyền dẫn này không chỉ là events". Shaper đề xuất đảo tầng (§3); hỏi thứ hai là gì.
+
+- 2026-12-24 (vòng 11, tiếp) — Owner: "à cái thứ 2 là những thứ sẽ được truyền trên đó". Rồi: "nó có thể là data, command, query".
+  Shaper bỏ bốn nhóm nháp, xếp theo ba loại này, đề xuất luật cho command và hỏi Q7.
+- 2026-12-24 (vòng 12) — Owner: "thật ra 3 hay 2: command và query". Shaper: "data" không phải một loại; đề xuất event, command, query. Q7 còn chờ.
+- 2026-12-24 (vòng 13) — Owner: "đồng ý ba loại event, command, query và 2 loại ở cầu". Mint D7, D8. Hỏi lại Q7 kèm danh sách cụ thể.
+- 2026-12-24 (vòng 14) — Owner: "tạm thời đồng ý danh ách lệnh. nhưng làm sao để đừng bị quan liêu và phiền quá. đồng ý là an toàn nhưng nếu
+  process/workflow bảo an không tốt dẫn tới rất nhiều phiền nhiếu và làm chậm." Shaper đề xuất năm luật (§3).
+- 2026-12-24 (vòng 15) — Owner: "ok, có chổ nào để dễ dàng thêm bớt lệnh mà không phải hard-code, ý là dễ thêm bớt và logic của code ít thay đổi." Shaper: danh sách
+  là cấu hình của máy, code chỉ có bốn bước chung (§3).
+- 2026-12-24 (vòng 16) — Owner: "ok." Shaper đọc lại quyết định cũ về ghép máy, giữ nguyên, hỏi Q8.
+- 2026-12-24 (vòng 17) — Owner yêu cầu mở việc tách cấu hình thành nhóm hay đổi và nhóm vận hành của core → `p-fvcfka7scy`. Trả lời Q8: "A".
 
 ## 6. Thiết kế đã chốt {#design}
 
