@@ -1723,6 +1723,17 @@ if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
 if [ "$cmd" = merge-base ] && [ -f "$(dirname "$(pwd)")/stall-merge-base" ]; then exec sleep 60; fi
 # A stalled diff once a candidate is pinned: the land's read of what the candidate changes.
 if [ "$cmd" = diff ] && [ -f "$(dirname "$(pwd)")/stall-candidate-diff" ] && [ -n "$(find .git/refs/fgos -name candidate 2>/dev/null)" ]; then exec sleep 60; fi
+# One failed read of the local trunk after a publish, armed by the `fail-trunk-read` file: the publish's checkout
+# update marks the point, its own closing read of the trunk passes and the read after it fails.
+f="$(dirname "$(pwd)")/fail-trunk-read"
+case "$*" in
+  *"read-tree -m -u "*) [ -f "$f" ] && : > "$f.published" ;;
+  *for-each-ref*" -- refs/heads/trunk")
+    if [ -f "$f.published" ]; then
+      if [ -f "$f.passed" ]; then rm -f "$f" "$f.published" "$f.passed"; exit 128; fi
+      : > "$f.passed"
+    fi ;;
+esac
 if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi
@@ -1776,6 +1787,39 @@ fn descendant_script(f: &Fixture, fetch: bool) -> String {
         ));
     }
     s
+}
+
+/// Owns the failed read of the local target after a successful publish: the land is delivered and settled, and
+/// the branch and its worktree stay. The failed-publish test never reaches that read.
+#[test]
+fn a_trunk_read_that_fails_after_the_publish_keeps_the_branch_and_its_worktree() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let worktree = f.temp.join("topic-wt");
+    git(
+        &f.main,
+        &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
+    );
+    fs::write(f.temp.join("fail-trunk-read"), "").unwrap();
+    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
+    let remove = |_: &Path, _: &str| -> Result<(), String> { panic!("the worktree stays") };
+    let ports = LandPorts {
+        worktree_removal: Some(&remove),
+        ..ports(&f.env, &next, 30_000)
+    };
+    let out = land(&branch("topic"), &ports).unwrap();
+
+    assert!(!f.temp.join("fail-trunk-read").exists(), "the read failed");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), out.main_sha, "the publish succeeded");
+    let warning = out.checkout_warning.expect("the failed read is named");
+    assert!(warning.contains("could not be read"), "{warning}");
+    let kept = out.branch_kept.expect("why the branch stays");
+    assert!(kept.contains("not known to hold"), "{kept}");
+    assert_eq!(out.branch_deleted, None);
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+    assert!(worktree.join("a").exists());
+    assert_eq!(pins(&f), "", "the published operation is settled");
 }
 
 /// Owns the delivered decision for a remote tip that descends from the candidate: another push

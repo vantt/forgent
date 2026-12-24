@@ -591,8 +591,8 @@ pub fn clean_landed_worktree(
 #[allow(clippy::large_enum_variant)]
 enum Attempt {
     Landed(LandOutcome),
-    /// Origin holds the commit but publishing it locally failed: delivered, with the branch and its worktree
-    /// left in place.
+    /// Origin holds the commit but the local target is not known to hold it (the publish failed, or the target
+    /// could not be read after it): delivered, with the branch and its worktree left in place.
     LandedLocalBehind(LandOutcome),
     /// The remote moved first: the push was rejected and nothing was published.
     RemoteMoved,
@@ -1975,6 +1975,7 @@ impl Lander<'_> {
                 )
             })
         });
+        let unread_target = read.is_err();
         let (main, checkout_warning) = match read {
             Ok(main) => (main.as_str().to_owned(), checkout_warning),
             Err(cause) => {
@@ -1999,7 +2000,11 @@ impl Lander<'_> {
         }
         self.progress("tail");
         outcome.slot_held_ms = self.hold.millis();
-        Ok(Attempt::Landed(outcome))
+        Ok(if unread_target {
+            Attempt::LandedLocalBehind(outcome)
+        } else {
+            Attempt::Landed(outcome)
+        })
     }
 
     /// The landed paths whose index entry or working-tree file differs from the landed HEAD, read from the

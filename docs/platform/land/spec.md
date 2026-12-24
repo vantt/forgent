@@ -104,7 +104,8 @@ bytes. A push whose outcome is unknown reads the remote target ref once and neve
 land, provably not delivered undoes it and refuses retryable, unreadable keeps it for `fgos git recover`. Once origin
 holds the commit (an acknowledged push, or the one read that finds it), a branch land answers delivered: a failed local
 publish, or a failed read of the local target after it, is a `checkoutWarning`, never a refusal. Nothing is rolled back
-or pushed again. After a failed publish the operation stays open, and the branch and its worktree stay. The warning
+or pushed again. After either failure the branch and its worktree stay; only a failed publish leaves the operation
+open. The warning
 names the cause and both repair steps: `fgos git recover` settles an operation left open, and the local target moves
 with the next catch-up (`fgos land --catch-up`, the keeper, or the next land), because recovery alone does not move a
 target that was never published.
