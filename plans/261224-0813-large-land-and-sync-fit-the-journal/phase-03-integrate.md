@@ -10,6 +10,7 @@ Capability: code:test. Criterion: 7, on the combined tree.
 ## Files
 
 - `packages/git/contracts/mutation-census.v1.json` (generated)
+- the two copies of `land-refusals.md` under `.agents/` and `plugins/` (generated)
 - `changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md` (new)
 
 ## Steps

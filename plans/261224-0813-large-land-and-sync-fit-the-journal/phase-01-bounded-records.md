@@ -24,17 +24,21 @@ The footprint of phase 1 in `plan.md`.
    `land-fingerprint-bound`). Size them by changed files, never by the length of `--writes`.
 2. Land: move the `git diff` that lists the changed paths into one function used by publish and recovery. Record the
    digest form from Design. Read a listed proof into the same form, so recovery has one comparison. Drop the 4,096 limit,
-   and look changed paths up in a set, since the list is no longer short.
+   and look changed paths up in a set, since the list is no longer short. Reaching the 64 MiB read limit records no
+   digest for that side, and recovery refuses such a record as invalid.
 3. Sync: put the lists in one struct with one validation, taken from today's transition check. When the `SyncState`
    record would pass the bound, write the struct as canonical JSON with a durable blob write (reuse `object_write`, or
    move its body where both can call it), pin it at `refs/fgos/git-operations/<id>/state/candidate`, then append
    `sync-state-stored`. Pin before append, so no record names an object that may vanish.
 4. Give all readers one function that returns the lists from either step. A blob that is missing or fails validation is
    recovery required. Move every reader named in Inputs to it.
-5. Pins: a retry under a new id pins the blob under that id too. Both places that release a sync's pin release this one
-   first. An absent pin is fine; a pin at another object refuses.
+5. Pins: a retry under a new id chooses between listed and stored again, because a longer id can cross the bound, and
+   pins the blob under its own id. Both places that release a sync's pin release this one first. An absent pin is fine.
+   When a record names the blob, a pin at another object refuses. When no record names one (a crash between pin and
+   append), delete the pin at the value just read.
 6. Write the tests of criteria 3 and 5. For the old forms, append a listed land proof and a listed `SyncState` by hand.
-   Include a non-default permission bit, a foreign staged path, and `git gc --prune=now` between start and continue.
+   Include a non-default permission bit, a foreign staged path, `git gc --prune=now` between start and continue, and a
+   stop between pin and append.
 7. Add `sync-state-stored` to `wal-record.v1.schema.json`. Update the spec: the land proof in section 9, the sync state
    in section 8, the record bound in section 10, and one entry in section 20 with cause, decision and proof.
 
@@ -43,6 +47,7 @@ Write no plan id, phase number or finding label in code comments, test names or 
 ## Verify
 
 - `cargo test -p fgos-git` passes.
+- `grep -rn "SyncState" packages/git/rust/src` shows only the type, the transition check, the writer and the one reader.
 - `fgos coding test run --base <branch point>` shows no new red, compared by test name.
 
 Two cargo builds that share a target directory cannot run side by side.
