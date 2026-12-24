@@ -450,7 +450,16 @@ impl GitDriver {
             _ => return Ok(None),
         };
         let invalid = || recovery("sync-state-recovery-required");
-        let out = self.checkout_call(repo, scope, &["cat-file", "blob", blob], &[], false)?;
+        // The writer stores any size, so the read accepts the size Git reports.
+        let size = self.checkout_call(repo, scope, &["cat-file", "-s", blob], &[], false)?;
+        let size: usize = String::from_utf8_lossy(&size.stdout)
+            .trim()
+            .parse()
+            .ok()
+            .filter(|_| size.success)
+            .ok_or_else(invalid)?;
+        let out =
+            self.checkout_call_within(repo, scope, &["cat-file", "blob", blob], &[], false, size)?;
         if !out.success {
             return Err(invalid());
         }

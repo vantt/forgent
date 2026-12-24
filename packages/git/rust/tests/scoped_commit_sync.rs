@@ -2662,3 +2662,126 @@ fn a_large_conflicted_sync_continues_aborts_and_retries() {
         .unwrap();
     assert_eq!(done.state, "done");
 }
+/// A conflicted sync `large` whose lists are rewritten by hand into the stored form, pinned, after `edit`.
+/// Answers the blob that holds them.
+fn conflict_stored_by_hand(f: &Fixture, edit: impl FnOnce(&mut wal::SyncLists)) -> String {
+    fs::write(f.tree.join("a"), "producer\n").unwrap();
+    git(&f.tree, &["commit", "-qam", "producer"]);
+    fs::write(f.main.join("a"), "target\n").unwrap();
+    let target = grow_target(f, 1);
+    let started = f
+        .driver
+        .start_sync(&f.repo, f.held(), &target, "sync", "fixture", "large")
+        .unwrap();
+    assert_eq!(started.state, "conflicted-open");
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let chain = journal.inspect("large").unwrap();
+    let last = chain.records().last().unwrap();
+    let wal::Phase::SyncState(mut lists) = last.phase.clone() else {
+        panic!("an ordinary sync records its lists")
+    };
+    let record = format!(".git/fgos/git/operations/large/{:08}.json", last.sequence);
+    fs::remove_file(f.main.join(record)).unwrap();
+    edit(&mut lists);
+    let file = f.temp.join("lists");
+    fs::write(
+        &file,
+        serde_json::to_vec(&serde_json::to_value(&lists).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let blob = git(&f.main, &["hash-object", "-w", file.to_str().unwrap()]);
+    git(&f.main, &["update-ref", STATE_PIN, &blob]);
+    journal
+        .append(
+            &journal.inspect("large").unwrap(),
+            wal::Phase::SyncStateStored {
+                blob: blob.clone(),
+                index_digest: lists.index_digest,
+            },
+        )
+        .unwrap();
+    blob
+}
+/// What a refused operation must leave alone: the status, the index and the conflicted file.
+fn checkout_state(f: &Fixture) -> (String, String, Vec<u8>) {
+    (
+        git(&f.tree, &["status", "--porcelain"]),
+        git(&f.tree, &["ls-files", "--stage"]),
+        fs::read(f.tree.join("a")).unwrap(),
+    )
+}
+#[test]
+fn a_stored_sync_state_past_the_listing_limit_is_read_back() {
+    let f = Fixture::new();
+    let blob = conflict_stored_by_hand(&f, |lists| {
+        let long = "x".repeat(1 << 20);
+        lists
+            .staged
+            .extend((0..65).map(|n| format!("padding/{n}/{long}")));
+    });
+    let size: usize = git(&f.main, &["cat-file", "-s", &blob]).parse().unwrap();
+    assert!(size > 64 * 1024 * 1024);
+    abort_large(&f, "M a");
+}
+#[test]
+fn a_missing_or_damaged_stored_sync_state_refuses_and_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    for missing in [true, false] {
+        let f = Fixture::new();
+        let blob = conflict_stored_by_hand(&f, |_| ());
+        let object = f
+            .main
+            .join(".git/objects")
+            .join(&blob[..2])
+            .join(&blob[2..]);
+        if missing {
+            fs::remove_file(object).unwrap();
+        } else {
+            fs::set_permissions(&object, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::write(object, "not an object").unwrap();
+        }
+        let before = checkout_state(&f);
+        for error in [
+            f.driver
+                .abort_sync(&f.repo, f.held(), "fixture", "large")
+                .unwrap_err(),
+            f.driver
+                .continue_sync(&f.repo, f.held(), "fixture", "large")
+                .unwrap_err(),
+        ] {
+            assert_eq!(error.cause, "sync-state-recovery-required", "{missing}");
+            assert_eq!(error.code, ResultCode::RecoveryRequired);
+        }
+        assert_eq!(checkout_state(&f), before, "missing={missing}");
+    }
+}
+#[test]
+fn a_state_pin_at_another_object_is_kept_and_refuses_the_next_sync() {
+    let f = Fixture::new();
+    conflict_stored_by_hand(&f, |_| ());
+    let other = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["update-ref", STATE_PIN, &other]);
+    // The abort itself restores; releasing the pin is what refuses, and it is deferred.
+    let aborted = f
+        .driver
+        .abort_sync(&f.repo, f.held(), "fixture", "large")
+        .unwrap();
+    assert!(
+        aborted
+            .warnings
+            .iter()
+            .any(|w| w.contains("pin-release-recovery-required")),
+        "{:?}",
+        aborted.warnings
+    );
+    let before = checkout_state(&f);
+    let target = Oid::parse(&other, f.repo.object_format()).unwrap();
+    let error = f
+        .driver
+        .start_sync(&f.repo, f.held(), &target, "sync", "fixture", "next")
+        .unwrap_err();
+    assert_eq!(error.cause, "pin-release-recovery-required");
+    assert_eq!(error.code, ResultCode::RecoveryRequired);
+    assert_eq!(checkout_state(&f), before);
+    assert_eq!(git(&f.main, &["rev-parse", STATE_PIN]), other);
+}

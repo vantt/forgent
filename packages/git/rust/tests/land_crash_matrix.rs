@@ -457,6 +457,68 @@ fn recovery_of_a_land_reads_the_digest_record_and_the_listed_record_alike() {
     }
 }
 #[test]
+fn recovery_of_a_land_record_without_a_digest_for_one_side_refuses_and_changes_nothing() {
+    for side in ["old", "next"] {
+        let f = Fixture::new();
+        let c = attempted(&f, side);
+        let journal = wal::Wal::open(&f.repo).unwrap();
+        let chain = journal.inspect(side).unwrap();
+        let records = chain.records();
+        let at = records
+            .iter()
+            .position(|r| matches!(r.phase, wal::Phase::LandVerified { .. }))
+            .unwrap();
+        let wal::Phase::LandVerified {
+            evidence,
+            checkout: Some(proof),
+        } = records[at].phase.clone()
+        else {
+            panic!("a land of the main checkout records its proof")
+        };
+        let mut proof: serde_json::Value = serde_json::from_str(&proof).unwrap();
+        proof[side] = serde_json::Value::Null;
+        // Records are chained by digest: drop the proof and what follows, then append them again.
+        for record in &records[at..] {
+            let name = format!(
+                ".git/fgos/git/operations/{side}/{:08}.json",
+                record.sequence
+            );
+            fs::remove_file(f.main.join(name)).unwrap();
+        }
+        let mut chain = journal
+            .append(
+                &journal.inspect(side).unwrap(),
+                wal::Phase::LandVerified {
+                    evidence,
+                    checkout: Some(proof.to_string()),
+                },
+            )
+            .unwrap();
+        for record in &records[at + 1..] {
+            chain = journal.append(&chain, record.phase.clone()).unwrap();
+        }
+        git(
+            &f.main,
+            &[
+                "update-ref",
+                &f.request.destination,
+                &c.candidate,
+                &c.target,
+            ],
+        );
+        let index = fs::read(f.main.join(".git/index")).unwrap();
+        let a = fs::read(f.main.join("a")).unwrap();
+        let error = f
+            .driver
+            .recover_land(&f.repo, vec![], "fixture", side)
+            .unwrap_err();
+        assert_eq!(error.cause, "land-checkout-fingerprints-invalid", "{side}");
+        assert_eq!(error.code, ResultCode::RecoveryRequired);
+        assert_eq!(fs::read(f.main.join(".git/index")).unwrap(), index);
+        assert_eq!(fs::read(f.main.join("a")).unwrap(), a);
+    }
+}
+#[test]
 fn recovery_table_exact_old_checkout_finishes_and_never_attributes_the_cas() {
     let f = Fixture::new();
     let c = attempted(&f, "old-checkout");

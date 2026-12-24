@@ -995,6 +995,18 @@ impl GitDriver {
         input: &[u8],
         hooks: bool,
     ) -> Result<Output> {
+        self.checkout_call_within(repo, scope, args, input, hooks, crate::driver::PATH_LIMIT)
+    }
+    /// [`Self::checkout_call`] accepting `limit` bytes of stdout.
+    pub(crate) fn checkout_call_within(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        args: &[&str],
+        input: &[u8],
+        hooks: bool,
+        limit: usize,
+    ) -> Result<Output> {
         let h = handle(scope, repo)?;
         #[cfg(unix)]
         if h.name() == "dispatch-cwd"
@@ -1002,7 +1014,7 @@ impl GitDriver {
         {
             return Err(failure("checkout-custody-stale"));
         }
-        self.checkout_call_borrowed(repo, h, args, input, hooks)
+        self.checkout_call_borrowed_within(repo, h, args, input, hooks, limit)
     }
     pub(crate) fn checkout_bytes(
         &self,
