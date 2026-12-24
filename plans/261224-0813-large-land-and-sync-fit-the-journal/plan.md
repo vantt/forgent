@@ -169,14 +169,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row says a land that did publish never answers as failed. One case stays a refusal: the push's answer is lost and origin cannot be read, so fgOS does not know whether it published. The refusal says so and names `fgos git recover`. | pending: the approval question |
+| The row says a land that did publish never answers as failed. One case stays a refusal: the push's answer is lost and origin cannot be read, so fgOS does not know whether it published. The refusal says so and names `fgos git recover`. | q-iefh2tz4y7 |
 
 ### Split
 Two parallel phases split by crate, then one land: each half is useful alone, and one revert undoes both.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- q-iefh2tz4y7: approve the plan, with the exception under Beyond the rule. Answered Approve by the owner on 2026-12-24.
 
 ## Reality check
 
