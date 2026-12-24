@@ -12,10 +12,12 @@ case: wf-run-1798076922164-55869a6f
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-24): đã kiểm lại bằng chứng của lượt discovery; đúng. Bước đưa code lên main (land) không còn biên dịch
-gì từ 2026-12-16, nên phép đo trong đề bài không còn đối tượng. Phần chi phí còn sống (thư mục code mới tinh làm cargo
-biên dịch lại mọi crate của dự án) đã có cách giảm tuỳ chọn và một việc riêng là p-5bfotvajc3. Đề xuất: đóng việc này.
-Đang chờ chủ trả lời Q1 (q-o3d5b5cpng). Chưa chốt điều gì.
+Chủ đã quyết ngày 2026-12-24: đóng việc p-c2cvmtguog (`wontfix`). Bước đưa code lên main (land) không còn biên dịch gì từ
+2026-12-16, nên phép đo trong đề bài không còn đối tượng. Thảo luận này đã gắn làm nguồn của p-5bfotvajc3, việc đo tiếp
+cache biên dịch. Không còn gì để lập kế hoạch.
+
+Còn lại một bước sổ sách: q-o3d5b5cpng vẫn hiện `open` trong kho câu hỏi, vì cửa ghi câu trả lời từ chối phiên này
+(`answer-not-owner` khi có `--dir`; bị chặn vì thư mục làm việc phụ khi không có).
 
 ### Kết quả lượt discovery
 
@@ -55,7 +57,7 @@ thư mục biên dịch cố định.
 | Đo tiếp cache đó để bớt cái giá khi sửa file | Rõ, có việc riêng | p-5bfotvajc3 |
 | Release check mất bao lâu riêng cho phần biên dịch lại | Chưa đo | Bản ghi gần nhất (2026-12-24) có 1105 s cho cả biên dịch lẫn chạy test Rust, không tách |
 | Cache có tác dụng trong release check hay không | Chưa kiểm | Bản ghi trên cho thấy lần đó không dùng cache |
-| Đóng việc hay chuyển mục tiêu | Chờ chủ | Q1: q-o3d5b5cpng |
+| Đóng việc hay chuyển mục tiêu | Rõ: đóng | Chủ chọn A cho q-o3d5b5cpng, 2026-12-24 |
 
 Ràng buộc nếu chuyển mục tiêu: thư mục biên dịch không được giữ kết quả mới hơn mã nguồn đang kiểm. Cache theo nội dung
 giữ được điều này vì tra theo nội dung file, không theo giờ sửa. Rủi ro dùng nhầm kết quả của cây code khác là việc
@@ -63,21 +65,26 @@ p-7uqio5zlge.
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+| Quyết định | Nguồn |
+|---|---|
+| Đóng p-c2cvmtguog với trạng thái `wontfix`: bước land không còn biên dịch. Phần chi phí biên dịch lại còn sống theo p-5bfotvajc3; phạm vi và thứ tự ưu tiên của việc đó không đổi. | Chủ chọn A cho q-o3d5b5cpng, trong chat, 2026-12-24 |
 
 ## 5. Q&A log
 
-- 2026-12-24, vòng 1: shaper hỏi Q1 (q-o3d5b5cpng): đóng việc, hay chuyển mục tiêu sang release check? Chưa có trả lời.
+- 2026-12-24, vòng 1: shaper hỏi Q1 (q-o3d5b5cpng): đóng việc, hay chuyển mục tiêu sang release check?
+- 2026-12-24, vòng 2: chủ trả lời trong chat: "A", đóng việc. Đã đóng p-c2cvmtguog và gắn thảo luận này vào p-5bfotvajc3.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có.
+Không có thiết kế: việc đã đóng, không thay đổi mã.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có. Nếu chủ chọn đóng thì không có hạng mục nào.
+Không có: việc đã đóng.
 
 ## Hand-off
+
+Không bàn giao cho planner: chủ đã đóng việc (mục 4). Phần dưới giữ nguyên văn đề bài và câu hỏi của lượt discovery.
 
 **Outcome (the item as written)**
 
