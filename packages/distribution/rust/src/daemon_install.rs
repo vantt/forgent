@@ -1,4 +1,5 @@
-//! Installs, replaces and puts back `fgosd`, the machine daemon a release ships.
+//! Installs, replaces and puts back `fgosd`, the machine daemon a release ships. Moving a project from its
+//! old timer is in [`crate::daemon_move`], removing the daemon in [`crate::daemon_uninstall`].
 //!
 //! [`InstallEnv::ensure`] is the door a release activation reaches; [`InstallEnv::replace`] is what its
 //! detached process runs. Both serialise on the `fgosd-install` lock. A binary is recorded in `installed.json`
@@ -29,10 +30,12 @@ const UP_WITHIN: Duration = Duration::from_secs(30);
 const BACK_WITHIN: Duration = Duration::from_secs(if cfg!(windows) { 90 } else { 30 });
 /// How long a new binary has to say what it is.
 const VERSION_WITHIN: Duration = Duration::from_secs(15);
-const LOOK: Duration = Duration::from_millis(200);
-const BINARY: &str = if cfg!(windows) { "fgosd.exe" } else { "fgosd" };
+/// How long the move helper waits for the first good pulse.
+const MOVE_WITHIN: Duration = Duration::from_secs(15 * 60);
+pub(crate) const LOOK: Duration = Duration::from_millis(200);
+pub(crate) const BINARY: &str = if cfg!(windows) { "fgosd.exe" } else { "fgosd" };
 /// Where a new binary is tried before it is put in place.
-const CANDIDATE: &str = if cfg!(windows) {
+pub(crate) const CANDIDATE: &str = if cfg!(windows) {
     "fgosd.new.exe"
 } else {
     "fgosd.new"
@@ -71,6 +74,11 @@ pub enum Step {
     ProjectWritten,
     Started,
     HandedOver,
+    /// An uninstall has said so in `wanted.json`.
+    UninstallWished,
+    EntryRemoved,
+    Ended,
+    BinaryRemoved,
 }
 
 /// The machine, the account and what the caller supplies.
@@ -84,19 +92,22 @@ pub struct InstallEnv<'a> {
     pub jobs_enabled: &'a dyn Fn(&Path) -> Result<bool, String>,
     /// The command that runs [`Self::replace`]; the release directory and its digest are appended.
     pub replacer: Vec<OsString>,
-    /// Starts that command so that it outlives the caller.
-    pub detach: &'a dyn Fn(&[OsString]) -> Result<(), String>,
+    /// The command that runs [`Self::await_move`]; the project directory is appended.
+    pub mover: Vec<OsString>,
+    /// Starts a command so that it outlives the caller, and answers its process id.
+    pub detach: &'a dyn Fn(&[OsString]) -> Result<u32, String>,
+    /// How long [`Self::await_move`] waits for the first good pulse.
+    pub move_within: Duration,
     pub up_within: Duration,
     pub back_within: Duration,
     /// Called after each [`Step`].
     pub step: &'a dyn Fn(Step),
 }
 
-fn detach(argv: &[OsString]) -> Result<(), String> {
+fn detach(argv: &[OsString]) -> Result<u32, String> {
     let cwd = std::env::temp_dir();
     fgos_process::spawn_detached(argv, &cwd, &[], &[], None)
-        .map(drop)
-        .map_err(|e| format!("could not start the replacement: {e}"))
+        .map_err(|e| format!("could not start a detached process: {e}"))
 }
 
 impl<'a> InstallEnv<'a> {
@@ -104,6 +115,7 @@ impl<'a> InstallEnv<'a> {
     pub fn system(
         jobs_enabled: &'a dyn Fn(&Path) -> Result<bool, String>,
         replacer: Vec<OsString>,
+        mover: Vec<OsString>,
     ) -> Option<InstallEnv<'a>> {
         Some(InstallEnv {
             entry: EntryEnv::system()?,
@@ -111,7 +123,9 @@ impl<'a> InstallEnv<'a> {
             store_root: crate::store::resolve_machine_release_store_root(),
             jobs_enabled,
             replacer,
+            mover,
             detach: &detach,
+            move_within: MOVE_WITHIN,
             up_within: UP_WITHIN,
             back_within: BACK_WITHIN,
             step: &|_| {},
@@ -119,13 +133,17 @@ impl<'a> InstallEnv<'a> {
     }
 
     /// Makes `fgosd` installed, running and listing `project`. A newer binary of `release` is handed to the
-    /// detached replacement; this call does not wait for it.
+    /// detached replacement; this call does not wait for it. An uninstall cut short is finished first, and a
+    /// project that still has its old timer gets a detached helper that removes it after the first good pulse.
     pub fn ensure(&self, project: &Path, release: &Release) -> Result<Outcome, String> {
         if let Some(reason) = self.entry.skip_reason(Some(project)) {
             return Ok(Outcome::Skipped(reason));
         }
         let machine = self.machine()?;
         let lock = lock(&machine)?;
+        if machine.read_wanted().0.wish == Wish::Uninstall {
+            self.remove_all(&machine)?;
+        }
         self.settle(&machine)?;
         if !(self.jobs_enabled)(project)? {
             self.entry.remove_project(project)?;
@@ -135,12 +153,15 @@ impl<'a> InstallEnv<'a> {
             return Ok(Outcome::NotShipped);
         };
         let Some(mut record) = read_record(&machine)? else {
-            return self.first_install(&machine, project, &shipped);
+            let done = self.first_install(&machine, project, &shipped)?;
+            self.open_move(&machine, project)?;
+            return Ok(done);
         };
         let binary = self.binary(Some(&record))?;
         self.entry.write_project(project)?;
         (self.step)(Step::ProjectWritten);
         self.keep_started(&machine, &binary)?;
+        self.open_move(&machine, project)?;
         match wanted(&record, &shipped) {
             Change::None => Ok(Outcome::Unchanged),
             Change::Time => {
@@ -167,6 +188,9 @@ impl<'a> InstallEnv<'a> {
         }
         let machine = self.machine()?;
         let _lock = lock(&machine)?;
+        if machine.read_wanted().0.wish == Wish::Uninstall {
+            return Ok(Outcome::Unchanged);
+        }
         self.settle(&machine)?;
         let Some(shipped) = shipped(release)? else {
             return Ok(Outcome::NotShipped);
@@ -385,7 +409,7 @@ impl<'a> InstallEnv<'a> {
         }
     }
 
-    fn machine(&self) -> Result<Machine, String> {
+    pub(crate) fn machine(&self) -> Result<Machine, String> {
         self.entry
             .account_home
             .as_deref()
@@ -394,7 +418,7 @@ impl<'a> InstallEnv<'a> {
     }
 
     /// The recorded path, else the installers' folder; never inside the release store.
-    fn binary(&self, record: Option<&InstalledBinary>) -> Result<PathBuf, String> {
+    pub(crate) fn binary(&self, record: Option<&InstalledBinary>) -> Result<PathBuf, String> {
         let binary = record
             .and_then(|r| r.path.clone())
             .unwrap_or_else(|| self.install_dir.join(BINARY));
@@ -495,7 +519,7 @@ fn named(digest: &str, time: Option<&str>) -> String {
     }
 }
 
-fn read_record(machine: &Machine) -> Result<Option<InstalledBinary>, String> {
+pub(crate) fn read_record(machine: &Machine) -> Result<Option<InstalledBinary>, String> {
     machine
         .read_installed()
         .map_err(|p| format!("{}: {}", p.file.display(), p.reason))
@@ -517,7 +541,7 @@ fn remove_record(machine: &Machine) -> Result<(), String> {
 }
 
 /// The `fgosd-install` lock, waited for.
-fn lock(machine: &Machine) -> Result<Handle, String> {
+pub(crate) fn lock(machine: &Machine) -> Result<Handle, String> {
     let root = machine.lock_root();
     fgos_holder_lock::state_root::create_state_root(&root).map_err(|e| e.to_string())?;
     let resource = Resource::new("fgosd-install", root.join("fgosd-install.lock"));
@@ -528,13 +552,13 @@ fn lock(machine: &Machine) -> Result<Handle, String> {
     }
 }
 
-fn held(machine: &Machine, name: &str) -> bool {
+pub(crate) fn held(machine: &Machine, name: &str) -> bool {
     let path = machine.lock_root().join(format!("{name}.lock"));
     matches!(probe(&Resource::new(name, path)), Ok(Probe::Held))
 }
 
 /// Whether what a view names is that live process of this boot.
-fn alive(process: &ProcessRef, boot_id: Option<&str>) -> bool {
+pub(crate) fn alive(process: &ProcessRef, boot_id: Option<&str>) -> bool {
     boot_id == facts::boot_id().as_deref()
         && facts::identity_of(ProcId(process.pid))
             .is_some_and(|found| found.start_time == process.start_time)
@@ -560,7 +584,7 @@ fn up(machine: &Machine, digest: &str) -> bool {
 }
 
 /// Looks until `done` or until `limit` has passed.
-fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+pub(crate) fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let start = Instant::now();
     loop {
         if done() {

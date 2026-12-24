@@ -9,6 +9,8 @@ pub mod canonical;
 pub mod coexistence;
 pub mod daemon_entry;
 pub mod daemon_install;
+pub mod daemon_move;
+pub mod daemon_uninstall;
 pub mod doctor;
 pub mod extract;
 pub mod fetch;

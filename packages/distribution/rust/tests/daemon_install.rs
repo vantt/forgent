@@ -7,69 +7,31 @@ use std::ffi::OsString;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+
+#[path = "daemon_support/mod.rs"]
+mod support;
 
 use fgos_distribution::daemon_entry::{EntryEnv, WindowsFacts};
 use fgos_distribution::daemon_install::{InstallEnv, Outcome, Release, Step};
-use fgos_distribution::timer::Host;
-use fgos_distribution::to_canonical_json;
+use fgos_distribution::daemon_move::Move;
+use fgos_distribution::daemon_uninstall::Removal;
+use fgos_distribution::timer::{unit_stem, Host, Schedule};
 use fgos_fgosd::files::{previous_of, InstalledBinary, Machine, Wanted, Wish};
 use fgos_holder_lock::{probe, Probe, Resource};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts::identity_of;
-use fgos_process::test_support::{install_script, retry_on_busy, Scratch};
+use fgos_process::test_support::{retry_on_busy, Scratch};
 use fgos_process::ProcId;
-use sha2::{Digest, Sha256};
+use support::{activate, at, build, release, sha256, EXE};
 
-const EXE: &str = std::env::consts::EXE_SUFFIX;
 const PATIENCE: Duration = Duration::from_secs(40);
-
-/// The built `fgosd` and the stand-in release host of the daemon's crate.
-fn built() -> &'static (Vec<u8>, Vec<u8>) {
-    static BUILT: OnceLock<(Vec<u8>, Vec<u8>)> = OnceLock::new();
-    BUILT.get_or_init(|| {
-        let out = Command::new(env!("CARGO"))
-            .args(["build", "--locked", "-p", "fgos-fgosd", "--bins"])
-            .arg("--message-format=json")
-            .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .stderr(Stdio::inherit())
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "fgosd does not build");
-        let text = String::from_utf8(out.stdout).unwrap();
-        let binary = |name: &str| {
-            let path = text
-                .lines()
-                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-                .filter(|message| message["target"]["name"] == name)
-                .find_map(|message| message["executable"].as_str().map(PathBuf::from))
-                .unwrap_or_else(|| panic!("no binary {name}"));
-            std::fs::read(path).unwrap()
-        };
-        (binary("fgosd"), binary("fixture-fgosd-stand-in"))
-    })
-}
 
 /// The cases start processes from files they have just written: one at a time.
 fn turn() -> MutexGuard<'static, ()> {
     static TURN: Mutex<()> = Mutex::new(());
     TURN.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn sha256(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
-}
-
-/// Other bytes that run the same.
-fn build(tag: &str) -> Vec<u8> {
-    let mut bytes = built().0.clone();
-    bytes.extend_from_slice(tag.as_bytes());
-    bytes
-}
-
-fn at(hour: u8) -> String {
-    format!("2026-01-01T{hour:02}:00:00.000Z")
 }
 
 #[derive(Default)]
@@ -90,6 +52,8 @@ struct World {
     jobs: Cell<bool>,
     up_within: Cell<Duration>,
     die_after: Cell<Option<Step>>,
+    /// What the next detached process is said to be.
+    pid: Cell<u32>,
 }
 
 impl World {
@@ -102,6 +66,8 @@ impl World {
             jobs: Cell::new(true),
             up_within: Cell::new(Duration::from_secs(20)),
             die_after: Cell::new(None),
+            // A process that lives as long as the case does.
+            pid: Cell::new(std::process::id()),
             home,
         }
     }
@@ -149,11 +115,11 @@ impl World {
         }
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         match (program, &words[..]) {
-            ("systemctl", ["--user", "enable", "--now", _]) => {
+            ("systemctl", ["--user", "enable", "--now", "fgosd.service"]) => {
                 os.enabled = true;
                 self.start_guard(&mut os);
             }
-            ("systemctl", ["--user", "disable", ..]) => {
+            ("systemctl", ["--user", "disable", "--now", "fgosd.service"]) => {
                 os.enabled = false;
                 end(&mut os.guards);
             }
@@ -186,7 +152,7 @@ impl World {
         let jobs = |_: &Path| Ok(self.jobs.get());
         let detach = |argv: &[OsString]| {
             self.handed.borrow_mut().push(argv.to_vec());
-            Ok(())
+            Ok(self.pid.get())
         };
         let step = |step: Step| {
             if self.die_after.get() == Some(step) {
@@ -216,10 +182,12 @@ impl World {
                 call: &call,
             },
             install_dir: self.home.join("bin"),
-            store_root: self.home.join("state").join("releases"),
+            store_root: self.home.join("state"),
             jobs_enabled: &jobs,
             replacer: vec!["fgos".into(), "replace".into()],
+            mover: vec!["fgos".into(), "daemon-move".into()],
             detach: &detach,
+            move_within: PATIENCE,
             up_within: self.up_within.get(),
             back_within: self.up_within.get(),
             step: &step,
@@ -235,37 +203,16 @@ impl World {
 
     /// A release shipping `bytes` as its `fgosd`, built at `created`.
     fn release(&self, bytes: &[u8], created: Option<&str>) -> Release {
-        let digest_of = sha256(bytes);
-        let time = created.unwrap_or("none").replace(':', "-");
-        let dir = self
-            .home
-            .join("built")
-            .join(format!("{}-{time}", &digest_of[7..19]));
-        std::fs::create_dir_all(dir.join("bin")).unwrap();
-        std::fs::write(dir.join("bin/fgosd"), bytes).unwrap();
-        let mut manifest = serde_json::json!({
-            "schemaVersion": 1,
-            "target": { "os": "linux", "arch": "x64" },
-            "entries": { "fgos": "bin/fgos", "fgosd": "bin/fgosd" },
-            "components": {
-                "legacyNode": { "root": "libexec/legacy-node", "entry": "bin/fgos.mjs", "digest": "sha256:0" }
-            },
-            "requires": {},
-            "files": [{
-                "path": "bin/fgosd", "kind": "file", "digest": digest_of,
-                "mode": "755", "class": "immutable-entry"
-            }]
-        });
-        if let Some(created) = created {
-            manifest["createdAt"] = created.into();
-        }
-        let artifact_digest = sha256(to_canonical_json(&manifest).as_bytes());
-        manifest["artifactDigest"] = artifact_digest.clone().into();
-        std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
-        Release {
-            dir,
-            artifact_digest,
-        }
+        release(&self.home.join("built"), bytes, created)
+    }
+
+    /// Makes `project` name an activated release that ships `fgosd` and whose host is the stand-in.
+    fn activate(&self, project: &Path) {
+        activate(
+            &self.home.join("state").join("releases"),
+            project,
+            &build("a"),
+        );
     }
 
     fn ensure(&self, release: &Release) -> Result<Outcome, String> {
@@ -488,23 +435,7 @@ fn a_session_of_a_pulse_lives_through_a_replace() {
     let _turn = turn();
     let world = World::new("session");
     let project = world.project("one");
-    let release = "c".repeat(64);
-    let name = if cfg!(windows) {
-        format!("sha256-{release}")
-    } else {
-        format!("sha256:{release}")
-    };
-    let host = world.home.join("state/releases").join(name).join("bin");
-    std::fs::create_dir_all(&host).unwrap();
-    install_script(&host.join(format!("fgos{EXE}")), &built().1);
-    std::fs::create_dir_all(project.join(".fgos/installation")).unwrap();
-    let activation =
-        serde_json::json!({ "status": "ready", "artifactDigest": format!("sha256:{release}") });
-    std::fs::write(
-        project.join(".fgos/installation/activation.json"),
-        activation.to_string(),
-    )
-    .unwrap();
+    world.activate(&project);
     std::fs::write(project.join("start-session"), "").unwrap();
 
     world.install(&build("a"));
@@ -661,5 +592,202 @@ fn a_replace_that_dies_after_any_step_is_finished_by_the_next_call_and_keeps_a_p
         world.assert_runs(&second);
         let kept = std::fs::read(previous_of(&world.binary())).unwrap();
         assert_eq!(kept, first, "{step:?}");
+    }
+}
+
+/// A project as the old timer left it: its pulse units and one of a retired timer.
+#[cfg(unix)]
+fn old_timer(world: &World, project: &Path) -> Vec<PathBuf> {
+    let units = world.home.join("cfg/systemd/user");
+    std::fs::create_dir_all(&units).unwrap();
+    let stem = unit_stem(project, Schedule::SchedulerPulse);
+    let retired = stem.replace("fgos-scheduler", "fgos-watcher");
+    let mut files = Vec::new();
+    for (stem, marker) in [(stem, "scheduler-timer"), (retired, "watcher-timer")] {
+        for kind in ["service", "timer"] {
+            let file = units.join(format!("{stem}.{kind}"));
+            let text = format!(
+                "# fgos-managed: {marker}\nEnvironment=\"PATH=/opt/kept/bin\"\nExecStart=\"/bin/true\" --dir \"{}\"\n",
+                project.display()
+            );
+            std::fs::write(&file, text).unwrap();
+            files.push(file);
+        }
+    }
+    files
+}
+
+#[cfg(unix)]
+fn all_exist(files: &[PathBuf]) -> bool {
+    files.iter().all(|file| file.exists())
+}
+
+/// The helper starts when the door finds an open move; the calls it was handed to are `daemon-move` ones.
+#[cfg(unix)]
+fn movers(world: &World) -> usize {
+    let handed = world.handed.borrow();
+    handed
+        .iter()
+        .filter(|argv| argv[1] == "daemon-move")
+        .count()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_old_timer_goes_only_after_a_good_pulse_however_long_it_takes() {
+    let _turn = turn();
+    let world = World::new("move-slow");
+    let project = world.project("one");
+    world.activate(&project);
+    std::fs::write(project.join("hang"), "3").unwrap();
+    let units = old_timer(&world, &project);
+    let release = world.release(&build("a"), Some(&at(1)));
+    assert_eq!(world.ensure(&release), Ok(Outcome::Installed));
+    assert_eq!(movers(&world), 1);
+    assert!(matches!(
+        world.with(|env| env.settle_move(&project)),
+        Ok(Move::Waiting(_))
+    ));
+    assert!(all_exist(&units));
+
+    // While the recorded helper lives no second one starts; once it is gone the next call starts one.
+    assert_eq!(world.ensure(&release), Ok(Outcome::Unchanged));
+    assert_eq!(movers(&world), 1);
+    let mut ended = Command::new("true").spawn().unwrap();
+    world.pid.set(ended.id());
+    let mut mover = world
+        .machine
+        .read_mover(&unit_stem(&project, Schedule::SchedulerPulse))
+        .unwrap();
+    mover.process.start_time = "0".into();
+    world
+        .machine
+        .write_mover(&unit_stem(&project, Schedule::SchedulerPulse), &mover)
+        .unwrap();
+    assert_eq!(world.ensure(&release), Ok(Outcome::Unchanged));
+    assert_eq!(movers(&world), 2);
+    ended.wait().unwrap();
+
+    assert_eq!(
+        world.with(|env| env.await_move(&project)),
+        Ok(Move::Settled)
+    );
+    assert!(units.iter().all(|file| !file.exists()));
+    assert_eq!(
+        world.with(|env| env.settle_move(&project)),
+        Ok(Move::NothingToMove)
+    );
+    // The entry kept the variables the old timer had.
+    let env = world.machine.read_entries().0.remove(0).env;
+    assert!(env["PATH"].contains("/opt/kept/bin"), "{env:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failing_pulse_leaves_the_old_timer() {
+    let _turn = turn();
+    let world = World::new("move-failing");
+    // No activated release: the pulse ends with a failure.
+    let project = world.project("one");
+    let units = old_timer(&world, &project);
+    world.install(&build("a"));
+    let stem = unit_stem(&project, Schedule::SchedulerPulse);
+    let start = Instant::now();
+    while world
+        .machine
+        .read_status()
+        .ok()
+        .flatten()
+        .and_then(|status| status.projects.get(&stem).and_then(|row| row.last_exit))
+        .is_none()
+    {
+        assert!(start.elapsed() < PATIENCE, "no pulse ended");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(matches!(
+        world.with(|env| env.settle_move(&project)),
+        Ok(Move::Waiting(_))
+    ));
+    assert!(all_exist(&units));
+}
+
+#[test]
+fn the_daemon_is_removed_with_the_last_project_and_no_project_data_changes() {
+    let _turn = turn();
+    let world = World::new("remove");
+    let (one, two) = (world.project("one"), world.project("two"));
+    std::fs::write(one.join("data"), "mine").unwrap();
+    let release = world.release(&build("a"), Some(&at(1)));
+    for project in [&one, &two] {
+        world.with(|env| env.ensure(project, &release)).unwrap();
+    }
+
+    assert_eq!(
+        world.with(|env| env.remove_project(&one)),
+        Ok(Removal::default())
+    );
+    world.assert_runs(&build("a"));
+
+    // Without a service manager the last project changes nothing.
+    world.os.borrow_mut().absent = true;
+    let why = world.with(|env| env.remove_project(&two)).unwrap_err();
+    assert!(why.contains("nothing was removed"), "{why}");
+    assert_eq!(world.machine.read_entries().0.len(), 1);
+    world.assert_runs(&build("a"));
+
+    world.os.borrow_mut().absent = false;
+    let removal = world.with(|env| env.remove_project(&two)).unwrap();
+    assert!(removal.removed, "{removal:?}");
+    assert_removed(&world);
+    assert_eq!(std::fs::read_to_string(one.join("data")).unwrap(), "mine");
+}
+
+fn assert_removed(world: &World) {
+    world.assert_nothing_installed();
+    assert!(!previous_of(&world.binary()).exists());
+    assert!(!world.machine.dir().exists());
+    assert!(!held(&world.machine, "fgosd-guard") && !held(&world.machine, "fgosd"));
+}
+
+#[test]
+fn an_uninstall_names_who_loses_the_clock_and_a_second_one_does_nothing() {
+    let _turn = turn();
+    let world = World::new("uninstall");
+    world.install(&build("a"));
+    let removal = world.with(|env| env.uninstall()).unwrap();
+    assert_eq!(removal.projects, [world.project("one")]);
+    assert!(removal.lines().join("\n").contains("fgos doctor --fix"));
+    assert_removed(&world);
+    assert_eq!(world.with(|env| env.uninstall()), Ok(Removal::default()));
+}
+
+#[test]
+fn an_uninstall_that_dies_after_any_step_is_finished_by_the_next_call() {
+    let _turn = turn();
+    for step in [
+        Step::UninstallWished,
+        Step::EntryRemoved,
+        Step::Ended,
+        Step::BinaryRemoved,
+    ] {
+        let world = World::new("uninstall-killed");
+        world.install(&build("a"));
+        let project = world.project("one");
+        let env_of = |world: &World| world.machine.read_entries().0.remove(0).env;
+        let before = env_of(&world);
+        world.die_after.set(Some(step));
+        let died = catch_unwind(AssertUnwindSafe(|| world.with(|env| env.uninstall())));
+        assert!(died.is_err(), "{step:?}");
+
+        if step == Step::Ended {
+            let removal = world.with(|env| env.uninstall()).unwrap();
+            assert_eq!(removal.projects, [project], "{step:?}");
+            assert_removed(&world);
+        }
+        // The next install finishes what is left, then installs afresh with the kept variables.
+        let release = world.release(&build("a"), Some(&at(1)));
+        assert_eq!(world.ensure(&release), Ok(Outcome::Installed), "{step:?}");
+        world.assert_runs(&build("a"));
+        assert_eq!(env_of(&world), before, "{step:?}");
     }
 }

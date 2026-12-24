@@ -918,6 +918,17 @@ impl TimerEnv<'static> {
 
 /// The binary and the `--dir` project an installed unit runs, read back from its service (systemd) or plist
 /// (launchd) text; `None` where the text does not name one.
+/// Whether this project has a unit of its pulse timer or of a retired one.
+pub(crate) fn installed_units(host: &Host, project_root: &Path) -> bool {
+    let Some(chosen) = host.scheduler() else {
+        return false;
+    };
+    let pulse = Schedule::SchedulerPulse;
+    let stem = unit_stem(project_root, pulse);
+    !chosen.owned_units(&stem, pulse, pulse.marker()).is_empty()
+        || !chosen.retired_units(project_root).is_empty()
+}
+
 fn unit_targets(text: &str, kind: Kind) -> (Option<String>, Option<String>) {
     let words: Vec<String> = match kind {
         Kind::Systemd => text

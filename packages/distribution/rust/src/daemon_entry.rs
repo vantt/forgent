@@ -502,6 +502,10 @@ impl EntryEnv<'_> {
             .or_else(|| {
                 let units = self.host.scheduler()?;
                 timer::installed_vars(&units, &timer::unit_stem(project, old), old)
+            })
+            .or_else(|| {
+                let kept = self.machine().ok()?.read_kept(stem)?;
+                Some(kept.env.into_iter().collect())
             });
         if self.host.platform == "win32" {
             return Ok(self.windows_env(installed));
@@ -611,6 +615,8 @@ impl EntryEnv<'_> {
         self.machine()?
             .write_entry(&wanted)
             .map_err(|e| format!("could not write {}: {e}", wanted.stem))?;
+        // The entry carries the environment from here on.
+        let _ = self.machine()?.forget_kept(&wanted.stem);
         Ok(Done::Changed)
     }
 
@@ -626,6 +632,36 @@ impl EntryEnv<'_> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Done::Unchanged),
             Err(e) => Err(format!("could not remove {}: {e}", file.display())),
         }
+    }
+
+    /// Whether `project` still has its own timer, or a unit of one of the three timers that one replaced.
+    pub fn has_old_timer(&self, project: &Path) -> bool {
+        timer::installed_units(&self.host, project)
+    }
+
+    /// Removes those units, whatever the project's config says. A shell without a service manager changes
+    /// nothing: a deleted unit file would leave the loaded timer running.
+    pub fn remove_old_timer(&self, project: &Path) -> Result<Done, String> {
+        if let Some(reason) = self.skip_reason(Some(project)) {
+            return Ok(Done::Skipped(reason));
+        }
+        if !self.has_old_timer(project) {
+            return Ok(Done::Unchanged);
+        }
+        self.manager_answers()
+            .map_err(|e| format!("the old timer was left alone: {e}"))?;
+        let run = |program: &str, args: &[String]| (self.call)(program, args).map(drop);
+        let env = timer::TimerEnv {
+            host: self.host.clone(),
+            jobs_enabled: &|_| Ok(false),
+            host_bin: &|_| None,
+            run: &run,
+        };
+        let fix = timer::remove_managed_timer(Schedule::SchedulerPulse, project, &env);
+        if self.has_old_timer(project) {
+            return Err(format!("the old timer is still there: {}", fix.message));
+        }
+        Ok(Done::Changed)
     }
 
     /// Every project entry of the account, and the files that could not be read. Reads only.

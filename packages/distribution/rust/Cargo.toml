@@ -53,3 +53,7 @@ name = "pin_drift"
 # builds the real `fgosd` and starts daemons of temporary accounts; its cases take turns
 [[test]]
 name = "daemon_install"
+
+# puts a real entry into the OS of the account it runs on: ignored, and it refuses anywhere but a CI runner
+[[test]]
+name = "daemon_os"
