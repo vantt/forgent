@@ -19,7 +19,8 @@ Capability: code:test
 3. Check that each of the five tests named in the criteria ran and passed: a renamed or removed test is not a pass. When
    one is gone, name the test that now proves the behaviour, or report the criterion as not met.
 4. Write the report, at most 30 lines: the commit tested, the command and its result line, one line per criterion with
-   its test and result, and the `land-remote-diverged` limit from the plan's Beyond the rule.
+   its test and result, the limit named in the plan's Beyond the rule with its row `p-fll4en3jwm`, and that the original
+   incident was not reproduced (plan Facts).
 5. If a proof is red, change no code. Record the failure in the report, leave the row open, and the lead tells the
    supervisor with `fgos supervisor raise --kind coordination-help`.
 
