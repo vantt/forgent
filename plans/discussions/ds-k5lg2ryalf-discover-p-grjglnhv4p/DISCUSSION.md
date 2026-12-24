@@ -1,7 +1,7 @@
 ---
 id: ds-k5lg2ryalf
 title: "Discovery: Verify must run and be red before a plan reaches executing, and verify-miss stays the top friction class"
-status: open
+status: settled
 source:
   - p-grjglnhv4p
 created: 2026-12-24

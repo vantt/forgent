@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A release build can package an older binary from a shared cargo target directory"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-vfx35d5fdn

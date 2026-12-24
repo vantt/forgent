@@ -1,7 +1,7 @@
 ---
 id: ds-vtpwbarjpr
 title: "Discovery: The land CAS test against a manual commit races a fixed 1.5 s sleep and fails under gate load"
-status: open
+status: paused
 source:
   - p-du5zzobkqm
 created: 2026-12-24

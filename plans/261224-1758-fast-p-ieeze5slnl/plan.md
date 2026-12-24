@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "A backlog write is refused lock-busy because the record lock is held through slow work, up to a whole git land"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: c659bef736cc91ff8e5a57a57c813cda7d7e4dd8
-host: fg-server2-jdp2bv
 source:
   - p-ieeze5slnl
 footprint:

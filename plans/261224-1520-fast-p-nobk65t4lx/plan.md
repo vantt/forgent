@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "A worktree's installation link is not uncommitted work"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-nobk65t4lx
