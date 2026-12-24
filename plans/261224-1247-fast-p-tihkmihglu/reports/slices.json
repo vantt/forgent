@@ -1,0 +1,15 @@
+{
+  "request": "plan:261224-1247-fast-p-tihkmihglu - release checks must not fail because the git gate scan sees a process before its argv is readable",
+  "slices": [
+    {
+      "id": "confirm-delivered",
+      "objective": "Read-only. Check whether acceptance criterion 1 of the plan is already met on main by commit f9e70d6a3d in packages/distribution/rust/src/git_gate.rs (settle_starting_processes, predecessor_scan) and its test a_scan_that_only_objects_to_a_process_still_starting_is_repeated_until_it_settles.",
+      "writes": [],
+      "inputs": ["plans/261224-1247-fast-p-tihkmihglu/plan.md", "plans/261224-1247-fast-p-tihkmihglu/phase-01-fast-lane.md"],
+      "activity": "check-plan",
+      "capability": "review:code",
+      "pattern": "solo",
+      "rigor": "standard"
+    }
+  ]
+}
