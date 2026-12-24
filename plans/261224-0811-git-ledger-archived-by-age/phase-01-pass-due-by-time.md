@@ -1,5 +1,7 @@
 # Phase 1: Make a pass due by time and give the archive its own budget
 
+Parked: waits for the owner to approve the run frame (8 dispatches, 3 writing); lifts: q-6s55zfvxw6
+
 Capability: code:implement
 
 ## Inputs
