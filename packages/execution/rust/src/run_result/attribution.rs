@@ -275,14 +275,17 @@ pub const PRE_EXISTING_DIRT_SYMLINK: &str = "pre-existing-dirt-symlink";
 ///
 /// `before` maps a dirty path to its pre-launch hash (`""` for a file absent then); a path with no entry was never
 /// recorded. `at_settle` maps a path to its hash now (`""` for absent). A file inside `write_scope` is committed
-/// as it is at settle; the caller holds it back when the round's outcome is not a pass. One whose before state was never recorded, or that existed before and is gone
-/// now, cannot be judged and is refused by name rather than judged inconclusive. A file outside the scope is left
-/// and named.
+/// as it is at settle; the caller holds it back when the round's outcome is not a pass. One whose before state was
+/// never recorded, or that existed before and is gone now, cannot be judged and is refused by name rather than
+/// judged inconclusive. The exception to the second is a path in `merge_conflicts`, the conflicts the run's record
+/// lists for the merge it left open for this worker: deleting it resolves the conflict, so the deletion is
+/// committed. Paths match exactly, never as patterns. A file outside the scope is left and named.
 pub fn classify_pre_existing_dirt(
     dirty_before: &[String],
     before: &BTreeMap<String, String>,
     at_settle: &BTreeMap<String, String>,
     write_scope: Option<&[String]>,
+    merge_conflicts: &[String],
 ) -> Result<Vec<PreExistingDirt>, ScopeError> {
     let mut out = Vec::new();
     for path in dirty_before {
@@ -291,7 +294,10 @@ pub fn classify_pre_existing_dirt(
             DirtDisposition::OutsideWrites
         } else if !before.contains_key(path) {
             DirtDisposition::Refused(PRE_EXISTING_DIRT_UNRECORDED.to_string())
-        } else if before_hash.is_some() && at_settle.get(path).is_none_or(|h| h.is_empty()) {
+        } else if before_hash.is_some()
+            && at_settle.get(path).is_none_or(|h| h.is_empty())
+            && !merge_conflicts.contains(path)
+        {
             DirtDisposition::Refused(PRE_EXISTING_DIRT_VANISHED.to_string())
         } else {
             DirtDisposition::Commit

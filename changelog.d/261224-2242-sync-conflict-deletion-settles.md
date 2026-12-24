@@ -1,0 +1,1 @@
+- Fixed: a `--sync` run whose worker resolves a modify/delete conflict of its own merge by deleting the file now settles as usual and the merge is committed with the deletion, instead of being refused `pre-existing-dirt-vanished`. A file dirty before the run that is not one of the merge's conflicts and is gone is still refused by name.

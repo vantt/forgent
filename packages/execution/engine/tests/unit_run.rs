@@ -1008,6 +1008,41 @@ mod git_backed {
     }
 
     #[test]
+    fn deleting_a_modify_delete_conflict_lets_the_sync_merge_commit_the_deletion() {
+        let f = Fixture::new();
+        fs::write(f.tree.join("a"), "from the branch\n").unwrap();
+        git(&f.tree, &["commit", "-qam", "branch edit"]);
+        git(&f.main, &["rm", "-q", "a"]);
+        git(&f.main, &["commit", "-qm", "trunk removes a"]);
+        let moved = f.unit().resolve_sync_base("trunk").unwrap().unwrap();
+        let started = f.unit().start_sync_merge("trunk", &moved, "op-sync-4");
+        assert_eq!(started["conflicts"], json!(["a"]), "{started}");
+
+        // The launch baseline of the worker's seat, with the merge open.
+        let scope = vec!["a".to_string()];
+        let baseline = match f.unit().preflight(&scope, Some("op-sync-4")).unwrap() {
+            Preflight::Clear { baseline, .. } => baseline,
+            Preflight::Foreign { .. } => panic!("foreign"),
+        };
+        fs::remove_file(f.tree.join("a")).unwrap();
+        let finished = f.unit().finish_sync_merge(&started);
+        assert_eq!(finished["status"], "committed", "{finished}");
+        assert_eq!(git(&f.tree, &["ls-tree", "--name-only", "HEAD", "a"]), "");
+        assert_eq!(git(&f.tree, &["status", "--porcelain", "a"]), "");
+
+        // The round's own commit then runs with the deletion pinned as judged, and has nothing left to add.
+        let mut baseline = serde_json::to_value(&baseline).unwrap();
+        baseline["head"] = finished["sha"].clone();
+        let baseline = serde_json::from_value(baseline).unwrap();
+        let round = f.unit().commit_unit_work_pinned(
+            &args(&scope, Some(&baseline), "op-round-4"),
+            &[("a".to_string(), String::new())],
+            &mut |_| Ok(()),
+        );
+        assert_eq!(round["status"], "no-changes", "{round}");
+    }
+
+    #[test]
     fn a_merge_that_never_started_is_not_in_progress() {
         let f = Fixture::new();
         let err: Value = match f.unit().sync_merge_state("never-started") {
