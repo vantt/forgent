@@ -5462,9 +5462,8 @@ fn request_host(cfg: &Config, request: &Request) -> PathBuf {
 }
 
 /// The one place a route child of the host is spawned: resolves the host ([`request_host`]), runs it with `words` and
-/// the optional stdin `body` in the step
-/// environment and the project root, through the process door's bounded run (its own group, killed with its
-/// descendants at the timeout), armed to die with the supervisor on Linux.
+/// the optional stdin `body` in the step environment and the project root, through the process door's bounded run
+/// (its own group, killed with its descendants at the timeout), armed to die with the supervisor on Linux.
 fn run_verb(
     cfg: &Config,
     request: &Request,

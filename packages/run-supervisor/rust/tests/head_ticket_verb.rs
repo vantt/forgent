@@ -17,8 +17,12 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::{facts, ProcId};
 use fgos_run_supervisor::go_channel::{read_frame, write_frame};
+#[cfg(target_os = "linux")]
+use fgos_run_supervisor::head_request::runner_session_members;
 use fgos_run_supervisor::head_request::{
     reap_release_checkouts, settle_dead_runner, BusyWait, Config, HeadRequests, HoldError,
     PublishRefusal, Settled, RELEASE_CARGO_TARGET,
@@ -427,6 +431,71 @@ fn dead_runner_with_a_live_step() -> (Value, u32) {
 
 fn stopped(pid: u32) -> bool {
     facts::relation_of(ProcId(pid)).is_none_or(|relation| relation.is_gone())
+}
+
+/// A step that outlasts the stop: asked to end, a generation starts its successor and stays until it is killed, so
+/// every sweep leaves a newer process of the session behind. The chain ends by itself after twelve generations.
+const SUCCEEDING_STEP: &str = r#"#!/bin/sh
+trap '[ "$2" -lt 12 ] && sh "$0" "$1" $(($2 + 1)) &' TERM
+: > "$1"
+n=0
+while [ "$n" -lt 600 ]; do sleep 0.05 & wait $!; n=$((n + 1)); done
+"#;
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tmpdir_is_kept_while_a_process_of_the_step_could_not_be_stopped() {
+    let served = serve("unstopped", "lead");
+    let script = served.dir.join("step.sh");
+    fs::write(&script, SUCCEEDING_STEP).unwrap();
+    let ready = served.dir.join("ready");
+    let (file, tmp, first) = dead_ticket(&served.dir, "lead-x", "stays");
+    let _ = Command::new("kill").arg(first.to_string()).status();
+    // The same dead supervisor shape, with the succeeding step as what its session still holds.
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", r#"sh "$0" "$1" 0 >/dev/null 2>&1 & exec sleep 300"#])
+        .args([&script, &ready]);
+    // SAFETY: setsid is async-signal-safe.
+    unsafe {
+        command.pre_exec(|| {
+            libc::setsid();
+            Ok(())
+        });
+    }
+    let mut leader = command.spawn().unwrap();
+    until("the step did not set its trap", || ready.exists());
+    let runner = facts::identity_of(ProcId(leader.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    let _ = leader.kill();
+    let _ = leader.wait();
+    let mut ticket = stored(&file);
+    ticket["runner"] = runner.clone();
+    fs::write(&file, ticket.to_string()).unwrap();
+
+    let settled = settle_dead_runner(&file, &ticket);
+    let kept = tmp.is_dir();
+    // End the chain before judging, so a failed assertion leaves no process behind.
+    until("the step's processes still run", || {
+        let left = runner_session_members(&runner);
+        for process in &left {
+            let _ = signal_by_identity(process, Signal::Kill);
+        }
+        left.is_empty()
+    });
+    let _ = fs::remove_dir_all(&tmp);
+    let settled = settled.unwrap();
+    assert!(
+        matches!(&settled, Settled::Stored(Some(why)) if why.contains("still run")),
+        "{settled:?}"
+    );
+    assert!(
+        kept,
+        "the TMPDIR of a step that still ran was removed: {settled:?}"
+    );
+    assert_eq!(stored(&file)["code"], "runner-gone");
 }
 
 /// A `running` gate ticket of a dead supervisor under `root`, with a real step and a real private `TMPDIR`.
