@@ -10,11 +10,20 @@ case: wf-run-1798096022445-b24712d9
 
 # Discovery: fgos-iron-law-gate test fails event-store-lock-timeout on the seal lock under load
 
+discussion: open
+
+## Hand-off
+
+Không có gì để lập kế hoạch. Owner chọn đóng việc p-rbkxhb3ke4 (2026-12-24): bài test cần sửa đã bị xoá. Thảo luận dừng tại đây.
+
+- Phần còn sống: `seeded_interleavings_smoke` do p-nga3o36bfv lo.
+- Mở lại khi: một lệnh thật (không phải bài test) hỏng vì chờ khoá seal quá 5 giây.
+
 ## 1. Trạng thái hiện tại
 
 Vòng 1 (2026-12-24): đã đối chiếu bằng chứng của discovery với mã, lịch sử Git và log chạy thật. Bài test mà việc này đòi sửa đã bị xoá cùng lệnh nó kiểm. Lỗi "chờ khoá seal quá 5 giây" vẫn còn, nhưng ở một bài test khác, và việc p-nga3o36bfv đã nhận bài đó.
 
-Đang mở: Q1 (q-worrshdigq), đóng việc này hay đổi đề bài. Đề xuất: đóng, phần còn lại do p-nga3o36bfv lo.
+Không còn điểm mở. Q1 (q-worrshdigq): owner chọn phương án A, đóng việc; phần còn lại do p-nga3o36bfv lo.
 
 ## 2. Mục tiêu & đề bài
 
@@ -31,25 +40,26 @@ Mục tiêu chung (p-nv73qllhlz) là không bài test nào đỏ chỉ vì máy 
 | 5 | Vì sao bài ở dòng 4 đỏ? | Gần rõ, từ đọc mã: chưa đo thời gian giữ khoá | `packages/event-store/rust/tests/reader_seal_stress.rs:240`: bên thứ hai chỉ chờ 5 giây, trong khi bên thứ nhất giữ khoá suốt lúc ghi thêm và đọc qua Git. Máy chậm thì quá 5 giây |
 | 6 | Bài ở dòng 4 đã có việc nào nhận chưa? | Rõ: có, p-nga3o36bfv (P1) | "Done when" của việc đó gồm bốn bài test nêu trong ghi chú 2026-12-24, có bài này |
 | 7 | Lệnh `events sync` gọi tay cũng chờ 5 giây rồi từ chối: có phải lỗi không? | Chưa thấy lần hỏng thật nào trong log head còn giữ | `apps/fgos/src/wiring/events.rs:359` |
-| 8 | Đóng việc hay đổi đề bài? | Mở: Q1 (q-worrshdigq) | |
+| 8 | Đóng việc hay đổi đề bài? | Rõ: đóng việc, Q1 (q-worrshdigq) | Owner trả lời "A", §5 |
 
 Chưa kiểm: shaper không chạy test nào; log cũ hơn 2026-12-22 của bài ở dòng 4 không còn trong thư mục log của head.
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+Owner chọn phương án A của Q1 (q-worrshdigq), 2026-12-24: đóng p-rbkxhb3ke4 là `wontfix`. Không tạo D-ID vì không có quyết định thiết kế nào.
 
 ## 5. Q&A log
 
 - 2026-12-24, vòng 1: chưa có trao đổi với owner. Shaper kiểm lại bằng chứng của discovery, tìm thấy lỗi còn sống ở dòng 4 và việc đã nhận nó ở dòng 6. Gửi Q1 (q-worrshdigq).
+- 2026-12-24, vòng 2: owner trả lời "A" trong khung chat của shaper. Cửa `fgos questions answer` từ chối ghi hộ (`answer-not-owner`), nên câu trả lời được ghi ở đây.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có. Nếu đóng việc thì không có thay đổi mã.
+Không có: việc được đóng, không có thay đổi mã.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+Không có.
 
 ## Phụ lục: kết quả discovery (nguyên văn, là dữ liệu)
 
