@@ -9,13 +9,28 @@ created: 2026-12-24
 
 discussion: open
 
+## Hand-off
+
+**Kết quả cần có.** Hai máy của owner biết việc của nhau trong vài giây thay vì vài phút: thư tới ngay, tin báo tới watcher ngay, biết máy kia còn sống. Mất mạng hay `message-bus` hỏng thì không mất gì,
+chỉ chậm về nhịp git.
+
+**Ràng buộc.** D1-D10 ở §4; nguyên tắc kế thừa D7, D8 của `ds-dewrrfsb7k`. Không bao giờ qua cầu: khoá, mật khẩu, tài khoản LLM; trả lời hay duyệt thay owner; đổi quyền, cấu hình; đưa code lên main;
+kích hoạt bản mới. Bật chạy thật phải chờ `fgosd`; thiết kế và code thì không chờ.
+
+**Không làm trong đợt này.** Nấc 2, 3, 4 (nhìn thấy, điều khiển, chở nặng); cửa nhận lệnh; ghép máy khác tài khoản Tailscale; tăng tốc watcher và keeper (`p-n6navlplnv`); sổ giành việc nhanh
+(`p-visehu5hoy`).
+
+**Tiêu chí nghiệm thu.** Mười hai tiêu chí ở cuối §6.
+
+**Còn mở, không chặn đợt này.** Component sở hữu cửa nhận lệnh và danh sách lệnh (trước nấc 3); lệnh gửi tới máy đang tắt (tạm: báo ngay, không xếp hàng); giới thiệu máy thứ n khác tài khoản
+Tailscale.
+
+**Nguồn.** `p-zkqi6v7h45`; phép thử `p-ond3qatb7k`, báo cáo `plans/reports/session-261224-1929-machine-bridge-library-trial-iroh-vs-quinn.md`.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 28 (2026-12-24). **Đang chờ phép thử `p-ond3qatb7k`**, sau đó gửi câu duyệt. Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy; D6 `fgosd` giữ
-`message-bus` sống; D7 nhanh trọn đường, phần watcher và keeper ở `p-n6navlplnv`.
-
-Đang mở: thư gửi một bản qua cầu (đề xuất, §3); thư viện cho cầu (iroh hoặc `quinn`, chờ phép thử `p-ond3qatb7k`, chưa chạy); component
-nào sở hữu cửa nhận lệnh; ghép máy thứ n; Windows.
+Vòng 29 (2026-12-24). Thiết kế xong, **chờ owner `Approve`**. Phép thử iroh và `quinn` đã có số đo; chọn `quinn` (D8). D1 đến D7 owner đã đồng ý từng điểm. D8, D9, D10 do shaper
+rút ra từ số đo và các đề xuất ở §3, có hiệu lực khi owner duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -50,7 +65,27 @@ Cầu cần: gửi một chiều, hỏi có trả lời, luồng dài không ngh
 | NATS | chín | phải nuôi thêm một máy chủ viết bằng Go | đề xuất loại |
 | gRPC, HTTP/2 | quen thuộc | chung một đường TCP: mất một gói thì mọi luồng cùng chờ ([nguồn](https://http3-explained.haxx.se/en/why-quic/why-tcphol)) | đề xuất loại |
 
-Điều kiện đổi từ iroh sang `quinn`: iroh vẫn gọi ra ngoài khi đã tắt, hoặc nặng hơn rõ rệt khi đo.
+Điều kiện đổi từ iroh sang `quinn`: iroh vẫn gọi ra ngoài khi đã tắt, hoặc nặng hơn rõ rệt khi đo. **Cả hai đều xảy ra khi đo (vòng 29), nên chọn `quinn`.**
+
+### Kết quả phép thử (vòng 29)
+
+Đo giữa fg-server2 và fg-server, qua Tailscale. Hai máy không có đường thẳng, Tailscale đưa qua trạm Singapore, ping 76 đến 80 ms. Shaper đọc báo cáo, không tự chạy lại.
+
+| | iroh 1.7.0 | `quinn` 0.11.12 |
+|---|---|---|
+| Hỏi và đáp 1 KB lúc rảnh, trung vị / p99 | 78 / 103 ms | 80 / 155 ms |
+| Như trên khi đang chở 1 GB | 396 / 509 ms | 397 / 466 ms |
+| Gửi lại được sau khi máy kia khởi động lại, nếu bỏ kết nối khi quá hạn | 0,6 s | 0,9 s |
+| Như trên, nếu giữ kết nối cũ | 24,1 s | 24,6 s |
+| Thư viện kéo theo / file chạy / RAM riêng khi có một máy nối | 259 / 15,5 MB / 11,0 MB | 77 / 3,7 MB / 3,2 MB |
+| Gửi ra ngoài hai máy | có, dò router (UPnP), tắt được bằng một cấu hình riêng | không |
+| Máy lạ | nhận bắt tay rồi mới đóng | từ chối ngay khi bắt tay |
+
+- **Tốc độ ngang nhau**; mạng quyết định, không phải thư viện. Đặt ưu tiên cho tin ngắn không giúp gì khi đang chở nặng, vì hàng đợi nằm ở trạm trung gian. Nấc 4 phải tự giới hạn tốc độ.
+- **Phải bỏ kết nối ngay khi một lần hỏi quá hạn.** Giữ kết nối cũ có lượt phải chờ 69 giây.
+- **Cái giá của `quinn`:** tự giữ đoạn kiểm khoá (87 dòng trong bản thử), chưa ai soát.
+- **iroh hơn ở chỗ** tự đổi đường khi đường cũ hỏng. Cần xét lại nếu phải nối máy không qua Tailscale.
+- **Chưa đo:** ba máy cùng lúc; Windows, macOS; trọn đường qua git; rút dây mạng thật; khoá có mật khẩu.
 
 ### Nhiều hơn hai máy (vòng 3, đề xuất)
 
@@ -259,12 +294,13 @@ vào kế hoạch nối máy; mốc trọn đường của `message-bus` phụ t
 Đo thêm: một câu `fgos metrics query` mất 5,2 giây và mở 38.721 file trong `.fgos/observe/records` (mỗi tiến trình từng chạy để lại một file, không được gom). Nhật ký watcher có 251 dòng chờ khoá đủ 10
 giây. Chưa biết 135 giây chia ra sao giữa các phần, và Event Store chậm hay chỉ kẹt khoá.
 
-### Đề xuất cho phần còn hở (vòng 26-28, chờ owner duyệt cùng thiết kế)
+### Đề xuất cho phần còn hở (vòng 26-29, gửi owner duyệt cùng thiết kế)
 
-- Kế hoạch đầu chỉ làm nấc 1: thư, tin báo, tình trạng máy; nấc 2, 3 là kế hoạch sau, nền làm sẵn để chở được.
-- Thư gửi một bản qua cầu, máy nhận trả "đã nhận"; git giữ bản gốc.
-- Đợt đầu chỉ ghép các máy cùng tài khoản Tailscale. Đủ Linux, macOS, Windows, cùng `fgosd`. Mỗi máy chờ lệch ngẫu nhiên trước khi tải từ git.
-- Thư viện: chưa thử gì, mới đọc tài liệu. Owner chọn (vòng 28): chạy phép thử `p-ond3qatb7k` trước, có số đo rồi mới gửi câu duyệt thiết kế.
+Đã gom vào D8, D9, D10 ở §4.
+
+**Khoá của cầu (D9).** Đặc tả Identity: khoá máy chỉ được dùng qua `ssh-keygen`, không component nào khác đọc; Identity có sẵn cửa `sign` và `verify`. Vì vậy `message-bus` tự sinh khoá riêng rồi nhờ
+Identity ký xác nhận "khoá này của máy tôi". Nhờ đó không phải đọc khoá thật, không vướng khoá có mật khẩu hay `ssh-agent`, và bỏ được `ssh-key` 0.6, nơi duy nhất có cảnh báo bảo mật trong phép thử.
+Cách này chưa thử; phần ký và kiểm chữ ký thì hộp thư đang dùng thật.
 
 Việc liên quan đã mở: `p-ieeze5slnl` (khoá backlog) đi trước `p-n6navlplnv` (watcher, keeper), rồi `p-7ixrgeamjh` (sổ và git). Không việc nào chặn `message-bus`.
 
@@ -272,15 +308,15 @@ Việc liên quan đã mở: `p-ieeze5slnl` (khoá backlog) đi trước `p-n6na
 
 | Vấn đề | Trạng thái |
 |---|---|
-| Thư viện cho cầu | đề xuất: iroh, chờ đo. D8 chỉ cần gửi một chiều, hỏi có trả lời, và luồng dài: đúng thứ QUIC có sẵn. Zenoh và iroh-gossip là phát tin theo chủ đề, cầu không cần; vài máy thì gửi thẳng từng máy. `quinn` là phương án dự phòng |
+| Thư viện cho cầu | `quinn`, D8 |
 | Thư viện cho bus | đề xuất: không cần. Theo F2, bus chỉ gồm: thấy file sự kiện đổi (`notify`), gộp trong một khoảng ngắn, chạy ngay việc của người nghe |
 | Bus và cầu: một hay hai tiến trình | một, D2 |
 | Ai giữ `message-bus` sống | `fgosd`, D6 |
-| Khoá máy dùng thẳng cho cầu hay sinh khoá riêng được khoá máy ký | chưa rõ; phép thử trả lời phần kỹ thuật. Việc này chạm ranh giới tin cậy của Identity |
+| Khoá máy dùng thẳng cho cầu hay sinh khoá riêng được khoá máy ký | sinh khoá riêng, D9 |
 | Lệnh gửi tới máy đang tắt | tạm: báo ngay là không tới được, không xếp hàng chờ |
-| Danh sách kênh đầu tiên | chưa bàn. Ứng viên: "main đã đổi", sự kiện Event Store, còn sống |
-| Lệnh giữa các máy (Q7 cũ) có nằm trong đợt đầu không | chưa bàn |
-| Windows | chưa bàn; `lap-vantt` và `lap2` là máy Windows cùng tailnet |
+| Danh sách kênh đầu tiên | thư, tin báo, tình trạng máy, D10 |
+| Lệnh giữa các máy (Q7 cũ) có nằm trong đợt đầu không | không, D10 |
+| Windows | có trong đợt đầu; chưa đo, nên phần chạy thật được phép ghi nợ (§6) |
 | Sổ giành việc nhanh | thuộc `p-visehu5hoy` |
 
 ## 4. Quyết định đã chốt
@@ -296,6 +332,9 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 | D5 | Cửa nhận lệnh tin theo máy: lệnh từ một máy đã ghép, có trong danh sách cho phép, thì chạy ngay; ghi lại máy nào và ai nhờ (lời khai của máy gửi). Không có bảng quyền theo người nhờ ở máy nhận; bảng quyền của agent ở máy gửi vẫn áp dụng. Danh sách lệnh owner duyệt riêng trước nấc 3. Nối tiếp Q8 = A của `ds-dewrrfsb7k` | 9→23 | owner chọn A, vòng 23 |
 | D6 | `fgosd` giữ `message-bus` sống; `message-bus` là phần con đầu tiên của nó và dùng danh sách project của nó. Thiết kế, phép thử và code làm song song, chỉ bước bật chạy thật chờ `fgosd`. Kế hoạch này làm luôn phần giữ tiến trình con (N2 của `ds-dewrrfsb7k`), vì kế hoạch `fgosd` để lại cho người dùng đầu tiên. Nới lời owner "không phải chờ `fgosd`" thành "không chờ để làm, chỉ chờ để bật" | 23→24 | owner chọn A, vòng 24 |
 | D7 | "Biết ngay" là nhanh trọn đường: tới lúc máy kia làm xong bước đầu, gồm cả keeper. Chia hai việc: `message-bus` đưa tin tới người nhận trong vài giây; `p-n6navlplnv` làm watcher và keeper xong trong vài giây. Lời hứa trọn đường chỉ đạt khi cả hai xong; thư nhanh ngay vì không qua keeper | 24→26 | owner chọn B, vòng 26 |
+| D8 | Cầu dùng `quinn`. Ngang iroh về tốc độ, nhẹ hơn 3 đến 4 lần, không gửi gì ra ngoài. Bỏ kết nối ngay khi một lần hỏi quá hạn. Đổi lại: fgOS tự giữ đoạn kiểm khoá, phải có người soát độc lập trước khi đưa lên main. Xét lại iroh nếu cần nối máy không qua Tailscale | 2→29 | số đo `p-ond3qatb7k`; hiệu lực khi owner duyệt |
+| D9 | `message-bus` có khoá riêng cho cầu, được khoá máy ký qua cửa của Identity; không bao giờ đọc khoá máy. Chỉ nối với máy có khoá đã được owner xác nhận (`confirmed`); bỏ xác nhận thì ngắt | 1→29 | đặc tả Identity §5a; hiệu lực khi owner duyệt |
+| D10 | Đợt đầu chỉ làm nấc 1, ba kênh: thư, tin báo, tình trạng máy. Thư gửi một bản qua cầu, máy nhận trả "đã nhận", git giữ bản gốc. Chỉ ghép máy cùng tài khoản Tailscale. Linux, macOS, Windows. Mỗi máy chờ lệch ngẫu nhiên trước khi tải từ git | 26→29 | đề xuất của shaper; hiệu lực khi owner duyệt |
 
 ## 5. Q&A log
 
@@ -366,6 +405,7 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 
 - 2026-12-24 (vòng 27) — Owner: ghi sổ không thể mỗi lần đều chạy qua git; thêm việc cho `lock-busy` và cho nó đi trước; hỏi xếp thứ tự bằng gì. Shaper: mở `p-7ixrgeamjh`, `p-ieeze5slnl`, đặt cạnh phụ thuộc.
 - 2026-12-24 (vòng 28) — Owner: "iroh là đã test rồi hay sao?" Shaper: chưa. Owner chọn A: thử trước, duyệt sau.
+- 2026-12-24 (vòng 29) — Owner đưa báo cáo phép thử. Shaper: chọn `quinn` theo điều kiện đã ghi ở vòng 2; thêm D8, D9, D10; viết tiêu chí nghiệm thu; gửi câu duyệt.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -374,7 +414,10 @@ Mỗi máy chạy một tiến trình `message-bus` (D2). Người có hàng c�
 
 Hàng không được mất đi qua Event Store và hộp thư, trên git. Git giữ sự thật; `message-bus` hỏng thì mọi thứ chỉ chậm về nhịp định kỳ.
 
-Đích là điều khiển được máy khác, đi từng nấc: biết ngay, nhìn thấy, điều khiển, rồi chở nặng (D3).
+Đích là điều khiển được máy khác, đi từng nấc: biết ngay, nhìn thấy, điều khiển, rồi chở nặng (D3). Đợt đầu chỉ làm nấc 1 (D10).
+
+Cầu dùng `quinn` (D8). Mỗi `message-bus` có khoá riêng, được khoá máy ký qua Identity; máy chưa được owner xác nhận bị từ chối ngay khi bắt tay (D9). Một lần hỏi quá hạn thì bỏ kết nối và nối lại.
+`fgosd` bật và dựng lại `message-bus` (D6).
 
 ```mermaid
 flowchart LR
@@ -393,11 +436,42 @@ flowchart LR
   U -. hàng không được mất .-> G[(Event Store, hộp thư, git)] -.-> MB
 ```
 
-Chưa chốt: xem §1.
+### Tiêu chí nghiệm thu
+
+"Trong máy" là chứng minh được bằng test, nhiều tiến trình trên một máy. Mốc giây là mục tiêu shaper đặt, rộng hơn số đo của phép thử.
+
+1. `[core]` Thư từ máy này nằm trong hộp thư máy kia và "đã nhận" quay về, p99 dưới 2 giây trên 100 thư, trong máy.
+2. `[core]` Tin báo tới thì watcher được gọi trong 2 giây. Nhiều tin tới lúc watcher đang chạy thì chỉ chạy thêm một lượt.
+3. `[core]` Tình trạng máy kia vào sổ máy của Identity; `message-bus` không giữ bản riêng.
+4. `[core]` Tắt `message-bus` hoặc cắt cầu giữa chừng: không mất thư nào, thư tới qua git, không thư nào hiện hai lần.
+5. `[core]` Máy kia khởi động lại, hoặc đường bị chặn 45 giây rồi thông: gửi lại được trong 5 giây.
+6. `[core]` Khoá lạ, khoá chưa xác nhận, khoá đã bị bỏ xác nhận, chữ ký sai: đều bị từ chối, mỗi trường hợp có test. `message-bus` không đọc khoá máy. Một người soát độc lập đã đọc đoạn kiểm khoá.
+7. `[core]` Máy chưa ghép với ai không mở cổng mạng. Máy đã ghép chỉ gửi tới các máy đã ghép.
+8. `[core]` Ba tiến trình nối thẳng nhau: một tin tới cả hai bên kia; một bên tắt không làm chậm bên còn lại.
+9. `[core]` `fgosd` dựng lại `message-bus` khi nó chết. Crate cầu không phụ thuộc crate dịch vụ.
+10. `[core]` Biên dịch và chạy test của hai crate trên Linux, macOS, Windows trong CI.
+11. `[core][live-proof: supervisor]` Giữa fg-server và fg-server2 trên bản đã kích hoạt, có `fgosd`: tiêu chí 1 đạt với p99 dưới 5 giây.
+12. `[debt-ok]` Chạy thật trên một máy Windows và một máy macOS; chạy thật với ba máy; RAM riêng khi rảnh dưới 15 MB.
+
+Tin báo nhanh trọn đường, tính cả keeper, chỉ đạt khi `p-n6navlplnv` xong (D7); không thuộc tiêu chí ở đây.
 
 ## 7. Danh mục tác vụ / chuỗi triển khai {#tasks}
 
+### `message-bus`, nấc 1 {#task-message-bus-level-1}
+
+Việc: `p-zkqi6v7h45`.
+
+- **Mục tiêu:** kết quả ở `## Hand-off`; thiết kế và tiêu chí ở §6; quyết định D1-D10.
+- **Gồm:** crate cầu; crate dịch vụ với dịch vụ phát tin và gọi (gọi cần cho "đã nhận" của thư); khoá của cầu và phần ghép máy; giao tới hộp thư, watcher, sổ máy; phần giữ tiến trình con trong `fgosd`.
+- **Khai component:** `fgos coding authority declare` cho `message-bus`, `--approved-by discussion:ds-tavwapf4xk#D2`, sau khi thảo luận `settled`.
+- **Anh em:** kế hoạch `fgosd` (`261224-1547-fgosd-machine-daemon`) chặn riêng bước bật chạy thật; `p-n6navlplnv` cho tin báo nhanh trọn đường.
+- **Planner cần xác minh sớm:** cách ký khoá cầu bằng Identity (chưa thử); lối vào "xử lý đúng một tin" của watcher thuộc việc này hay `p-n6navlplnv`. CI đã có runner Windows và macOS (`.github/workflows/holder-lock-cross-platform.yml`).
+- **Lệnh kiểm nháp:** `fgos release check --worktree <path>`; test của hai crate mới.
+
 ### Phép thử thư viện cho cầu {#task-spike-bridge-library}
+
+**Đã xong (2026-12-24), kết quả ở §3 và D8. Câu 6 chưa đo; câu 5 thiếu Windows, macOS; câu 7 chỉ đo từng đoạn.**
+
 
 Việc: `p-ond3qatb7k`. Thay đề bài cũ ở `ds-64l3h22msc` §7, viết trước khi có D7, D8.
 
