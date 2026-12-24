@@ -15,7 +15,7 @@ properties:
     minimum: 0
     x-fgos-scope: both
   maxDiscoveries:
-    description: "Most discoveries of backlog items that may be running at once: the keeper starts discovery of committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running discoveries only; an open or settled discussion takes no place. 0 starts none. In discoveries."
+    description: "Most first hops of backlog items (discover, and investigate for a bug) that may be running at once, under one limit: the keeper starts them for committed items with no plan or discussion in pull order and holds the rest with discover-cap. It counts running ones only; an open or settled discussion takes no place. 0 starts none. In discoveries."
     type: integer
     minimum: 0
     x-fgos-scope: both

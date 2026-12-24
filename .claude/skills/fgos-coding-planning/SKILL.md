@@ -2,12 +2,12 @@
 name: fgos-coding-planning
 user-invocable: false
 description: >-
-  Turn locked decisions into the smallest honest plan before an item is
-  shaped into children. Use when an item claimed early in stage `planning`
-  needs a mode decision, an approach, and a written shape before validating's
-  reality check. Examples: "what's the smallest honest way to build this",
-  "does this need to split into smaller items", "write the plan before we
-  touch anything".
+  Turn a settled discussion or a bound backlog row into the smallest honest
+  plan under plans/<dir>/: approach, risk map, phases with a proof each, and
+  the owner's approval. Use when a planner starts on a settled discussion, or a
+  session working a row needs a plan before anything is built. Examples:
+  "what's the smallest honest way to build this", "does this need several
+  phases", "write the plan before we touch anything".
 ---
 
 This is a generated thin wrapper (tsk-1qi) -- do not edit directly, edit the source instead.

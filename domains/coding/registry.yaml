@@ -15,7 +15,7 @@ roleGraph:
         to: researcher
         reason: consult
         mode: sync
-    exploring:
+    shape:
       - from: implementer
         to: advisor
         reason: advise

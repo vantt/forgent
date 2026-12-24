@@ -145,8 +145,8 @@ Not checked: <what the reader could not check, or None.>
 `None.`, as a paragraph of its own, replaces the table when nothing was found. All three lines have text, and each
 disposition starts with `accepted:`, `rejected:` or `deferred:` and says more. Required for a plan going `ready` that
 was created on or after 2026-12-23; a `lane: fast` plan is not asked for it, and earlier plans are not failed. How the
-reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, No claimed item:
-the plan path).
+reading is done is the plan path of the domain's validating skill (coding: `fgos-coding-validating`, The reality check
+of a plan).
 
 A `lane: fast` plan carries the same sections as a normal plan (except Reality check) but enforces stricter smallness rules at any status: at most `fastLane.maxPhases` (1) phase row, at most `fastLane.maxFiles` (6) concrete code paths in `footprint` (excluding `plans/<own dir>/` and `verify.regenerate.files`; entries are judged in canonical form), each code path must name a concrete file (an existing directory, a trailing slash, or a missing path whose last segment has no dot is refused), no glob code path, no code path matching a `fastLane.guarded` glob or `plans/` outside its own directory, no `declare:` row in the Authority map, and `Beyond the rule` must be `None.` (not a table). Its closing gate is its branch land (`fgos land <branch>`) after the pre-land verification of the plan's domain doctrine, rather than `fgos release check`. All fast-lane limits and guarded globs live as data in `packages/supervision/contracts/plan-vocabulary.v1.json`.
 
@@ -179,29 +179,18 @@ The phase table has these columns (order free); `wave` is optional, all or none 
   computed waves (dependencies first, a footprint overlap pushes a phase to the next wave), and a
   lead runs the phases by those. A table that writes some waves and leaves others empty is refused
   (`layer-missing`).
-- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`, in one plan-branch worktree
-  `<plan dir name>-plan`. Sequential phases run in that worktree, one commit per phase. Parallel phases of a wave
-  run in their own worktree and branch `<plan slug>/p<NN>`, forked from the plan branch tip; each merges back into the
-  plan branch once it passes its own verification and review, its worktree is removed, and the plan branch is pushed.
-  A phase never lands on the target by itself: the plan branch lands at a land point, by default the end of the last
-  wave (earlier only at the end of a wave whose combined tree passes the closing gate and leaves the target coherent).
-  The plan branch is refreshed against the target between waves and once before a land point, never while a parallel
-  phase worktree of the plan is live; how it is refreshed is the domain doctrine's. A plan with one phase needs no
-  separate plan branch.
+- **Plan branch**: a plan integrates on one plan branch, `<plan slug>/plan`; each parallel phase has its own worktree
+  and branch, and a phase never lands on the target by itself. How the lead runs the worktrees, merges, refreshes and
+  lands is the skill the delivery workflow of the plan's domain names.
 - **Hot files**: one writer per hot file per wave. A shared file (registry, manifest, index)
   goes to one phase or to a final serial phase. Generated files declared in `verify.regenerate`
   are rebuilt by the pre-land verification (Rule: design-principles (in AGENTS.md; set in .fgos/instructions/effective/rules.json)., principle 7).
 - **Size**: a phase fits one short leader, about one to two days of work. Larger: split it,
   by file boundary first. A phase file with more than 8 numbered steps under its `## Steps`
   heading draws a warning from the plan check, never an error.
-- **Execution**: each parallel phase runs as its own Workflow case in its own worktree.
-  A phase case continues a closed case with `--inherit` (judge and validate not run again)
-  only when that case ran the same guide and request on the commit the phase worktree starts
-  on, and closed before the phase case opened; it takes over `decisions-locked` and
-  `plan-validated`, never the owner's frame approval. A sibling still open is no source
-  (`inherit-source-open`), and a phase worktree branched after a merge moved the plan branch
-  starts on another commit and runs judge and validate itself. Keep at most 2 slices per case; a project with one family counts solo as a
-  deviation (one slice per case).
+- **Execution**: each parallel phase runs as its own Workflow case in its own worktree (what a phase case takes over
+  from an earlier one: `fgos-workflow`, "Leading a plan"). Keep at most 2 slices per case; a project with one family
+  counts solo as a deviation (one slice per case).
 - **Integration**: the last wave holds an integration phase that runs on the plan branch, where the
   phase branches were merged, and re-runs the closing gate on the combined tree. A branch that passes alone does not prove the
   merge. The gate must also hold on a tree that has only some phases.

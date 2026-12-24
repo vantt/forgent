@@ -2,39 +2,16 @@
 
 The full detail behind SKILL.md's Step 2.
 
-## The dispatch-decide branches
+## Doing it yourself or dispatching it
 
-Run `fgos dispatch decide` first, per SKILL.md's Hard rule, and branch on
-its answer:
+The dispatch decision and how a Unit is run and read are `fgos-workflow`. Here:
 
-What each answer means: Rule: dispatch-decide-door, in AGENTS.md; set in .fgos/instructions/effective/rules.json. Here:
-
-- **`unavailable`** — do your own Implement work in this session: reading files, writing the real change; inline is
-  the default (Rule: capability-routing-rules, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
-- **`in-process`** — pass the returned `agentType` to your Agent/Task tool for the Implement step.
-- **`out-of-process`** — run the Implement step as a writing Unit
-  instead of writing the change yourself:
-  `fgos run "<prompt>" --provider <executorId> --capability code:implement --writes <item paths> --worktree <item worktree> --json`.
-  `--writes` lists the files the item's plan says it changes (`'**'` only
-  when the item genuinely spans the tree). The prompt carries the item's
-  own `verify` command and points the worker at
-  `../_shared/coding-worker-contract.md`, so the worker runs verify before
-  it stops. Read `data.results[-1].runResult.agentClaim.summary` as the work
-  product.
-  **Commit ownership:** per `../_shared/coding-worker-contract.md`'s
-  Layer 2 rules, the worker ran the item's own verify and left its edits
-  in the worktree — it never commits. After a passing round the runner
-  commits the paths inside `--writes`; `data.results[-1].commit` says what it
-  did (`committed` with `sha`/`files`, `no-changes`, or `failed` with a
-  `reason`). `no-changes` means the worker changed nothing; `failed` or a
-  non-empty `outOfScope`/`needsWrites` is a driver-side problem to handle
-  (park the item / widen `--writes` and run again) — never write the change
-  yourself to paper over a worker that didn't finish its own half. If the
-  worker returned `[BLOCKED]` (`outcome` other than `pass`), the same
-  holds. A file that was already dirty inside `--writes` before the run is
-  listed in `preExistingInScope` and never committed by the runner; commit
-  or restore it before the hand-back. The hand-back's `fgos land` runs the
-  item's tests again on the runner's commit.
+- **Your own session** — reading files, writing the real change.
+- **A writing Unit** — capability `code:implement`; its writes list the files the item's plan says it changes
+  (`'**'` only when the item genuinely spans the tree). The prompt carries the item's own `verify` command and points
+  the worker at `../_shared/coding-worker-contract.md`, so the worker runs verify before it stops and never commits.
+  A file that was already dirty inside the writes before the run is never committed by the runner: commit or restore
+  it before the hand-back. Never write the change yourself to paper over a worker that did not finish its own half.
 
 Either way, before editing a symbol yourself, apply the impact-analysis capability gate rather than assuming
 GitNexus is on this machine (Rule: impact-analysis-capability-gate, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
@@ -59,6 +36,22 @@ A package install is the same kind of stop — it is a scope decision, not
 an implementation detail; park it the same way rather than installing on
 your own authority.
 
+## Practices while implementing
+
+**Failing test first.** Find the behaviour's owning proof (design principle 8) and extend it before the change; run
+it and see it fail for the reason the change addresses. Keep the failing line, and after the change the passing line,
+for the hand-back note. A test that never failed once has not shown it reaches the path it names.
+
+**A move proves before it moves.** A move or refactor that changes no behaviour has no failing test: first commit a
+test at the old place that proves the behaviour and passes on that commit alone, then move code and test together in
+the next commit, renames in a commit of their own; `git diff --color-moved=plain` shows every removed line return.
+
+**Compile loop.** Check while editing, test once when done: check after each edit, lint once before hand-over, run the behaviour's own tests only in the unit that owns the behaviour, and no whole-workspace or release build by hand. The commands come from the project's `verify.checks` or its toolchain defaults (`fgos coding verify`). The ladder: rule `coding-verification-discipline` (`domains/coding/instructions/coding-verification-discipline.md`); the Rust form: rule `coding-rust-compile-loop` (`domains/coding/instructions/coding-rust-compile-loop.md`).
+
+**Siblings of a new name.** After adding a verb, contract, lock owner, door, config key or test target, search for an
+existing sibling's name and update every list that holds them in the same change (help tests, manifests, schema
+enums, authority rows, `Cargo.toml` test targets).
+
 ## Collaboration
 
 Each interaction happens ONLY when its trigger actually matches; no
@@ -68,11 +61,10 @@ or `fgos run`, and what it brings back is written where the work lives.
 - **consult (sync)** — a named library/API/pattern surfaces that cannot
   be resolved from context already in hand. Get the finding
   (`fgos-researching`, or your own direct read) and write it, one line,
-  into the item's artifact (CONTEXT.md / plan.md) or the hand-back note.
+  into the plan's phase file or the hand-back note.
 - **assist (sync)** — an independent scoped subtask exists whose
   footprint does not touch the file(s) you are currently editing. Hand it
-  to a subagent (the Agent tool, or `fgos run` with its own
-  `--writes`) and name its work product in the hand-back note.
+  to a helper with its own writes and name its work product in the hand-back note.
 - **advise (async)** — a product decision outside the locked decisions
   is needed, and the question passes the material/grounded/answerable
   filter. Park it as an owner question, exactly as in "When reality

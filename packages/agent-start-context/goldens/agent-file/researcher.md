@@ -4,6 +4,7 @@ description: Conduct comprehensive research -- investigating new technologies, f
 tools: Read, Bash
 skills:
   - fgos-coding-discovering
+  - fgos-coding-investigating
   - fgos-researching
 ---
 

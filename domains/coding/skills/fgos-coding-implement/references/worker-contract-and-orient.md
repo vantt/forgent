@@ -3,12 +3,10 @@
 The full detail behind SKILL.md's Step 1.
 
 Read the item's facts with `fgos backlog show <id>` (title, relations,
-status, and the version to pass as `--base` at hand-back) and — if present —
-its feature docs (`docs/history/<feature>/`: CONTEXT.md's locked decisions
-and plan.md's shape, when either exists). An item that reached `executing`
-with no docs history at all is legitimately small enough that the title and
-`verify` command are the whole spec — do not manufacture ceremony it doesn't
-need.
+status, and the version to pass as `--base` at hand-back), then the plan that carries the work (`plans/<dir>/`, the one
+whose `source:` names the row), its phase file, and the discussion it names as source (its decisions table is the only
+record of what is locked). The phase file holds the verify command, the directive and the files to read first. When the
+plan leaves no doubt about a detail, do not manufacture ceremony it does not need.
 
 ## Entry without a caller
 

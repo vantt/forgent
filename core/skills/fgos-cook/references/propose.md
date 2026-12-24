@@ -57,7 +57,7 @@ stderr and no proposal. A refusal leaves `frame` null and `commands` empty: noth
 offered for approval until every refusal is fixed.
 
 After the owner approves, run `commands` in order. Set `CASE` from `data.workflowRunId`
-of the `workflow start` line; every later line names it. The judge and validate lines
+of the `workflow start` line; every later line names it. The lines that read the plan
 are absent when a closed case with the same plan and base commit is continued
 (`--inherit`). A frame about to be exceeded: `../../_shared/owner-communication.md#when-to-ask`.
 

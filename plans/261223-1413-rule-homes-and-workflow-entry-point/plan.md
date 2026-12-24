@@ -175,7 +175,8 @@ what is allowed and records progress, the agent chooses the order.
 
 ## Acceptance criteria
 
-Numbered as in the discussion, where the owner approved the marks.
+Criteria 1 to 17 are numbered as in the discussion, where the owner approved the marks; 18 and 19 come from the owner's
+later choice of the compiled form (row `p-gjqhiupqk3`).
 
 1. [core] Every skill, task-spec, input and output declared in the eight coding workflows is what the session really uses,
    and no coding workflow, task-spec or skill tells anyone to write `CONTEXT.md`. Check:
@@ -275,6 +276,18 @@ only the land of phase 9 does. Only phase 11 is parked, on `261222-1720`.
 
 **Generated copies.** Phases 1 to 8, 10, 11, 13, 14, 16 and 17 do not write the rendered skill copies, the census or the rules file.
 Until phase 15, 9 or 12 regenerates them, drift of those files is the only red a phase may leave. Every phase that edits a workflow compiles it. Any other red blocks the phase.
+
+## Skills above the size guide
+
+The guide is about 10 KB for a `SKILL.md`. Four stay above 10,240 bytes, each after its situational parts moved to
+`references/`:
+
+| Skill | Bytes | Why it stays |
+|---|---|---|
+| `fgos-secretary` | 10816 | every owner request runs the start ritual, the row step and the route table |
+| `fgos-shaping` | 11060 | the hard rules of the conversation and the file shape hold on every round |
+| `fgos-advise` | 10394 | the request kinds and routes are already a reference; what stays is read on every request |
+| `fgos-workflow` | 10431 | the loop, the refusals and the proof rules hold for every workflow; syntax, quality standard and leading a plan are already references |
 
 ## Unattended run
 

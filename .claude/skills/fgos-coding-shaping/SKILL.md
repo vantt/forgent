@@ -3,7 +3,7 @@ name: fgos-coding-shaping
 user-invocable: false
 description: >-
   Hold an open-ended, multi-day-resumable design brainstorm for one or more
-  related coding-domain work items, upstream of fgos-coding-exploring/fgos-coding-planning,
+  related coding-domain work items, upstream of fgos-coding-planning,
   keeping one coherent plans/discussions/<feature>/DISCUSSION.md per feature
   instead of locking decisions Socratically round by round. Use when a
   request needs real back-and-forth exploration -- revisiting, comparing

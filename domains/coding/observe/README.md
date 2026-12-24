@@ -42,7 +42,7 @@ Each part of a plan's time is read from a record its own writer emitted, with no
 - `phase-time`: the wall span of each phase, from its first `running` fact to its last `done` fact. The facts are the
   phase status events the work-item door records (`fgos backlog set plan:<dir>#phase-<id> --status ...`), at their own
   instant, projected as `fgos.plan.status` with `fgos.plan.change: phase-status` and refs `plan` and `phase`. The lead
-  records both (`fgos-lead` step 6), so a phase run inline in the lead's session counts. A phase with only one of the
+  records both (`fgos-workflow`, leading a plan, recording progress), so a phase run inline in the lead's session counts. A phase with only one of the
   two facts is `insufficient`, never 0; a phase parked and run again counts its whole wall time.
 - `m2-worker-time`: the run time of passing unit attempts per plan (`fgos.run.attempt`). A plan whose phases ran
   inline has no row there; read `phase-time`. A unit's own run time per phase is an ad-hoc query over

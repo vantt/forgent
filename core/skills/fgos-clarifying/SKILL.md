@@ -32,14 +32,12 @@ unclear, not when a detail is merely unspecified.
 - **Closed world at Init.** Judge from the text just submitted only — no
   repo search, no web lookup, no prior Q&A. Narrower than
   `fgos-researching` (which scouts the repo and external sources) and
-  `fgos-coding-exploring` (which reads an existing item's history).
+  `fgos-shaping` (which scouts before asking).
 - **Silent by default, never "arrive and ask" (D13 — chỉ hỏi khi không
   hiểu).** This item's own verify checks for the literal ASCII phrase
   `chi hoi khi khong hieu` (kept on one line, unwrapped, so a line-based
   search matches it). A clear intent means: proceed with no question, no
-  park, no ceremony. This is the opposite default from
-  `fgos-coding-exploring`'s first step, which always produces candidate
-  questions about an item whose intent is already settled.
+  park, no ceremony.
 - **Ask only on a genuine gap.** "What does the person want built" unclear →
   ask. "Which library to use for it" unclear → not this skill's concern;
   that is `fgos-coding-planning`'s or `fgos-researching`'s job. On an unclear
@@ -52,8 +50,7 @@ unclear, not when a detail is merely unspecified.
   change (`rewrote title: "<old>" -> "<new>"` / `rewrote description: ...`)
   to the person. Never propose-and-wait; never rewrite text that was already
   clear.
-- **Classify `domain` — a real duty, not a stub (D5, D2 of this item's own
-  CONTEXT.md).** `domain` is always on the answer; it is `null` when unsure.
+- **Classify `domain` — a real duty, not a stub.** `domain` is always on the answer; it is `null` when unsure.
   Read the registered vocabulary mechanically — every `domains/` directory —
   today: `coding`, `council`, `marketing` — in the fgOS payload, never a
   hardcoded list of your own. Judge which one the text fits from its own

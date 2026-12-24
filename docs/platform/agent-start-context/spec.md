@@ -158,7 +158,8 @@ Each port has one adapter today, wired by the host. The crate itself does no I/O
 
 Payloads carry content their producer owns; `compose` places them and never rewrites them. `assignment` is
 Execution's assignment block (objective, write scope, result claim), rendered by Execution. `task` is a head's bound
-item path and kind. `handoff` is the rotation handoff for a successor head, and this is its one channel. `for-question`
+item path and kind, plus the workflow id when the route table of the item's domain gives the item one that the head's
+persona runs; the task block then names `fgos workflow show <id>`. `handoff` is the rotation handoff for a successor head, and this is its one channel. `for-question`
 is a question id.
 
 The answer, [start-context.v1.json](../../../packages/agent-start-context/contracts/start-context.v1.json):

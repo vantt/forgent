@@ -6,7 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const skill = fs.readFileSync(path.resolve(here, '../../core/skills/fgos-supervisor/SKILL.md'), 'utf8');
+// The skill and the references a wake opens by kind of event, in the order the section slices below expect.
+const skill = ['SKILL.md', 'references/admission-and-planners.md', 'references/plans-and-releases.md']
+  .map((file) => fs.readFileSync(path.resolve(here, '../../core/skills/fgos-supervisor', file), 'utf8'))
+  .join('\n');
 const flat = skill.replace(/\s+/g, ' ');
 
 // These rules are skill text; the existing replacement proof does not cover admission or the first idle check.
@@ -17,7 +20,7 @@ test('the skill leaves admission and caps to the wake door and keeps judgement o
   const section = flat.slice(flat.indexOf('## Admission judgement only'), flat.indexOf('## Running plans'));
   assert.ok(section.length > 0, 'the admission judgement section is missing');
   assert.match(section, /The wake door admits a ready plan only when an item it answers carries a `ceiling` of `execute` or later/);
-  assert.match(section, /in the one pull order \(P0, flow-blocker, goal-less slot, goal order, age; P1-P3 do not rank\), enforces `supervisor\.maxLeads` and the lane ceiling/);
+  assert.match(section, /in the one pull order, enforces `supervisor\.maxLeads` and the lane ceiling/);
   // The pull's reminders are asked by the supervisor, once per ref; the pull never waits (D18, D19).
   assert.match(section, /An `owner-notice` event is the pull asking the owner/);
   assert.match(section, /Skip it when an open question already carries that ref/);
@@ -34,7 +37,7 @@ test('session-idle types a wait check into the live lead and closes only on an a
   assert.match(section, /Close the event only when the lead answers or makes progress/);
   assert.match(section, /idle again at the next wake without a verified ongoing wait, apply the existing `plan-no-progress` stop-then-start rule below, even without a fresh watcher row/);
   assert.doesNotMatch(section, /reaching the lead within one watcher interval/);
-  assert.match(flat, /Except for the `session-idle` check below/);
+  assert.match(flat, /Except for the `session-idle` check of running plans/);
 });
 
 // The first-idle and replacement proofs require an event; neither covers an empty queue after deduplication.

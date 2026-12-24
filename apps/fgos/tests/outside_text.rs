@@ -515,7 +515,7 @@ fn session_start_context(project: &Path, head: bool) -> Option<String> {
     if head {
         command
             .env("FGOS_HEAD_ROLE", "lead")
-            .env("FGOS_HEAD_PERSONA", "fgos-lead")
+            .env("FGOS_HEAD_PERSONA", "lead")
             .env("FGOS_HEAD_NAME", "t");
     }
     let out = command.output().unwrap();

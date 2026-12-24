@@ -29,6 +29,8 @@ Any other difference is a regression. A golden regenerated for one of these thre
 
 ## Recaptured
 
+- 2026-12-23: the `code-reviewer` and `researcher` agent files, because their definitions name the skills the coding
+  workflows name (`fgos-quality-check`, `fgos-coding-investigating`).
 - 2026-11-27: the four `lead` openings, because `core/agents/lead.yaml`'s `on_wake` changed in `ecc52ee39` (a park is
   raised as an event, never a commit). Captured again from today's producers before any producer moved.
 - 2026-11-27: the five `<persona>-handoff` openings, for change 3. The handoff text (the fixture in `cases.json`) is now
@@ -51,3 +53,11 @@ Any other difference is a regression. A golden regenerated for one of these thre
   `core/agents/{secretary,supervisor}.yaml` now name their verbs as a persona of
   `packages/session-host/contracts/head-permissions.v1.json` instead of a `GRANTS` row of the Node module the native
   head start replaced (plan 261124-1026-harden-next-round, phase 1f). Only that sentence differs.
+- 2026-12-23: the planner and placeholder agent files and the four planner openings (6 goldens), because
+  `core/agents/{planner,fgos-placeholder}.yaml` dropped the exploring skill: the planner no longer locks decisions and its
+  summary names the planning stage only. Only the description, the summary and the skill list differ.
+- 2026-12-23: the planner agent file and its four openings (5 goldens), because `core/agents/planner.yaml` now cites the
+  discussion's decisions instead of the retired per-feature context file. Only the style and one escalation line differ.
+- 2026-12-23: the lead agent file and its four openings (5 goldens), because the lead skill was retired:
+  `core/agents/lead.yaml` loads the workflow doctrine, `on_wake` keeps only the obligation not to end a turn idle, and the
+  lead's first step (`head-first-step-lead`) says to find the workflow of the bound plan and follow it.

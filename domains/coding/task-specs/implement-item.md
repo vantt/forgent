@@ -3,8 +3,8 @@
 domain: coding | stage: executing | role: implementer | requires-skill: fgos-coding-implement
 
 ## Input
-- `plan.md`, already validated (`READY`/`READY WITH CONSTRAINTS`).
-- `CONTEXT.md`'s locked D-IDs.
+- The plan (`plans/<dir>/`) and its phase file, already validated (`READY`/`READY WITH CONSTRAINTS`).
+- The decisions of the discussion the plan names as source.
 - A clean worktree on the item's branch, the plan's claim held (`fgos backlog claim plan:<dir>`).
 
 ## Output
@@ -15,6 +15,8 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
   conflict in hand-written content by hand, including every source file
   the command only formats, Rust included.
 - The item's own `verify` command running green.
+- Where an acceptance criterion is a reproduction of a failure, it is run before the change and after it, and both
+  results are shown.
 
 ## Gates
 - Soft: `executing → planning` (re-plan) — re-crossable, but the reason
@@ -36,7 +38,7 @@ domain: coding | stage: executing | role: implementer | requires-skill: fgos-cod
 | A named library/API/pattern surfaces mid-implementation that cannot be resolved from context in hand | consult (sync) | researcher | consult | finding |
 | An independent scoped subtask exists whose footprint does not touch the file(s) currently being edited | assist (sync) | helper | assist | work product + diff |
 | `verify` is green and the branch is ready to land | review (async) | reviewer | review | verdict + findings |
-| A product decision outside the locked D-IDs is needed, and the question passes material/grounded/answerable | advise (async) | advisor | advise | answer, recorded as a decision |
+| The discussion is silent on a product decision the work needs, and the question passes material/grounded/answerable | advise (async) | advisor | advise | answer, written back to the discussion |
 | No trigger matches | — continue implementing — | | | |
 
 **Verify-green is the ONLY trigger for `review`.** A HIGH-risk change

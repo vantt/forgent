@@ -12,7 +12,7 @@ changes your work, and a failed recording is not your problem.
 - a doc or skill was wrong or stale
 - you waited or retried
 - a verb was refused (heads record workarounds, retries, waits and refused verbs too)
-- the owner's reaction shows a message of yours fell short (the signal table of `owner-communication.md`), or your
+- the owner's reaction shows a message of yours fell short (the signal table of `owner-communication-signals.md`), or your
   own reflection shows it. Layer `owner-communication`; the signature (`--error-class`) names the kind of fault
   (permission-asking, unexplained-id, too-long, wrong-language, ...)
 

@@ -9,22 +9,21 @@ domain: coding | stage: retrospective | role: implementer | requires-skill: fgos
   during its life.
 
 ## Output
-- A Diataxis-classified, evidence-quoted end-user document when the
-  captured signal is real and reusable; otherwise the stage settles
-  with nothing invented to pad a doc that has nothing to say.
-- The docs index (`docs/enduser-docs-index.json`) regenerated when a doc
-  is written.
+- One to three claims the item showed (fact, rule, failure mode, decision or
+  procedure), each added as evidence to the knowledge unit that already carries
+  it, or handed to an admission request. No document is written per item.
+- When the item showed nothing reusable, one sentence saying so and why.
+- A one-line verdict returned to the caller: the units grown, the admission
+  requests and the commits.
 
 ## Gates
-- None — this stage never asks a person; a capture with no real signal
-  simply settles without a document.
+- None — this stage never asks a person.
 
 ## Verify-template
-- N/A — this stage produces documentation, not a code artifact.
+- Each claim has a committed evidence line or a handed-off admission request.
 
 ## Collaboration
 
 | Trigger | Call | To | Reason | Bóng về mang |
 |---|---|---|---|---|
-| The captured signal's real audience/purpose is unclear from the item's own history | advise (async) | advisor | advise | classification the doc should use |
-| No trigger matches | — synthesize (or settle with no doc) — | | | |
+| No trigger matches | — grow the units (or settle with nothing to record) — | | | |

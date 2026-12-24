@@ -1,0 +1,20 @@
+{
+  "request": "Finished remote-transfer chains on fgOS's own refs (claims, presence) leave the Git journal on compaction (row p-fkbm6ao62y).",
+  "slices": [
+    {
+      "id": "drain-own-ref-transfers",
+      "objective": "Phase 1 of plans/261224-0020-fast-p-fkbm6ao62y/plan.md, criterion 1; the sections Facts and Decisions of phase-01-fast-lane.md are binding. Cause: drains_by_housekeeping in packages/git/rust/src/wal.rs drains a RemoteFetch/RemotePush whose first resource is under refs/fgos/ only at Phase::PinReleased, which no transfer ever reaches, so about 2,850 finished claim-* chains stay forever. Fix: a transfer chain drains when its outcome is recorded and is not Outcome::Transfer{unknown:true}, on every ref, except a chain Publication owns: its operation id starts with crate::publication::TRANSFER_ID_PREFIX and its first resource is under refs/fgos/. That one is never drained, because transfer_finish and recover in publication.rs append the outcome and then compact it themselves while the drain holds no lock against them. Correct the function's doc comment and say that reason there. Extend the owning test compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recoverable in packages/git/rust/tests/incidents.rs (reuse its helper transfer_chain_as by letting it take the mirror ref; add no parallel helper): under refs/fgos/remotes/origin/presence/ or claims/plan/, a settled claim-* chain drains, an unknown-outcome one and an interrupted one stay, and a settled remote-* chain stays. The settled claim-* case must fail on the old code. In docs/platform/git/spec.md correct only the sentence of the Compaction bullet that defines when a RemoteFetch or RemotePush chain is finished, and add one dated entry (2026-12-24) to the decision history with cause, decision, reverse and proof. Add changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md with one '- Fixed:' bullet. Do not change the ledger archive ages (owner decision of 2026-12-13), any other drain rule, or any other file.",
+      "verify": "cargo test -p fgos-git --offline compaction_drains_settled_transfer_chains",
+      "writes": [
+        "packages/git/rust/src/wal.rs",
+        "packages/git/rust/tests/incidents.rs",
+        "docs/platform/git/spec.md",
+        "changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md"
+      ],
+      "inputs": [
+        "plans/261224-0020-fast-p-fkbm6ao62y/plan.md",
+        "plans/261224-0020-fast-p-fkbm6ao62y/phase-01-fast-lane.md"
+      ]
+    }
+  ]
+}

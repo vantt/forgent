@@ -700,7 +700,6 @@
         "help",
         "id",
         "gate",
-        "artifact",
         "plan",
         "children",
         "cost",

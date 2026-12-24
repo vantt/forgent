@@ -1,5 +1,13 @@
 # Phase 9: Integration
 
+Owner decision, 2026-12-24 07:20 (+07), option A of `q-audx6up7pq`, answered in the lead's session after the question
+had defaulted: phase 9 gets a new case of at most 8 runs, 4 of them writing, to bring main in, regenerate the census and
+fix what the closing gate finds. The plan's total stays 100 runs, 25 of them writing. The writes stay inside the plan
+footprint, which includes `packages/git/contracts/mutation-census.v1.json`.
+
+What is left: steps 1 and 2 of the first merge are done on `free-agent-slots-per-machine/p09` (`86b11b36f2`); bring the
+newest main into that branch, then steps 3 to 6. State of the last gate: `reports/phase-09-integration.md`.
+
 Prove the combined tree on the plan branch, then land once.
 
 ## Inputs

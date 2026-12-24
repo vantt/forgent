@@ -54,11 +54,11 @@ pub(crate) fn opening(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candida
         .iter()
         .map(|(r, _)| *r)
         .find(|r| r.id == format!("{FIRST_STEP}{persona}"));
-    let task = request.payloads.iter().find_map(|p| match p {
-        Payload::Task { path, .. } => Some(path.clone()),
-        _ => None,
-    });
-    if let (Some(path), Some(step)) = (&task, first_step) {
+    let task = request
+        .payloads
+        .iter()
+        .find(|p| matches!(p, Payload::Task { .. }));
+    if let (Some(task), Some(step)) = (task, first_step) {
         matched.push(step.id.clone());
         let mut step_text = step.body.trim_end().to_owned();
         if let Some(domain) = request.facts.get("domain") {
@@ -67,7 +67,7 @@ pub(crate) fn opening(request: &StartRequest, ports: &Ports<'_>) -> (Vec<Candida
         out.push(required(block(
             "task",
             "payload:task".into(),
-            format!("# Task\nYour task is {path}.\n{step_text}"),
+            format!("{}\n{step_text}", task.text()),
         )));
     }
     let handoff = request.payloads.iter().find_map(|p| match p {

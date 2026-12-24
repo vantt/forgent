@@ -18,7 +18,8 @@ use fgos_execution_engine::transport_round::session_attempt::SessionLaunchError;
 use fgos_session_host::{permissions, placement, rotation::handoff};
 
 use super::{check_head_args, head_key, head_role, lineage_of, HeadRefusal};
-use crate::wiring::head_relay::Task;
+use crate::wiring::head_relay::{self, Task};
+use crate::wiring::supervision;
 
 /// How long a head session may live before its supervisor ends it, whatever it is doing (7 days).
 pub const HEAD_HARD_CEILING_MS: u64 = 7 * 24 * 60 * 60 * 1000;
@@ -121,6 +122,7 @@ pub fn head_start_request(
     handoff: Option<&str>,
     for_question: Option<&str>,
     task: Option<&Task>,
+    workflow: Option<&str>,
 ) -> Value {
     let mut facts = json!({
         "sessionType": "head",
@@ -135,7 +137,11 @@ pub fn head_start_request(
     }
     let mut payloads = vec![json!({ "kind": "session", "name": name })];
     if let Some(task) = task {
-        payloads.push(json!({ "kind": "task", "path": task.path, "itemKind": task.kind }));
+        let mut payload = json!({ "kind": "task", "path": task.path, "itemKind": task.kind });
+        if let Some(id) = workflow {
+            payload["workflow"] = json!(id);
+        }
+        payloads.push(payload);
     }
     if let Some(path) = handoff {
         payloads.push(json!({ "kind": "handoff", "path": path }));
@@ -437,6 +443,34 @@ fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, Head
     ))
 }
 
+/// The workflow the head of `persona` runs for `task`: the row of its domain's route table for the artifact and status
+/// of the bound file, when that row names one workflow and `persona` is its runner. A running plan is still inside the
+/// workflow that took it `ready`. No domain, no readable table or no such row names none: the opening then says nothing
+/// about a workflow and the head's first step finds it.
+fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<String> {
+    let domain = task.domain.as_deref()?;
+    let (artifact, status) = if task.kind == "backlog" {
+        ("item", "init".to_owned())
+    } else {
+        let text = std::fs::read_to_string(root.join(&task.path)).ok()?;
+        let status = head_relay::frontmatter_status(&text);
+        let status = if status == "running" {
+            "ready".to_owned()
+        } else {
+            status
+        };
+        (task.kind, status)
+    };
+    let (routes, catalog) = supervision::domain_routes(root, domain).ok()?;
+    let row = fgos_workflow::definition::route_for(&routes, "", artifact, &status)?;
+    let id = match row["should"].as_array()?.as_slice() {
+        [one] => one.as_str()?,
+        _ => return None,
+    };
+    let runner = &catalog.iter().find(|entry| entry.id == id)?.workflow["runner"];
+    (runner["kind"] == "role" && runner["ref"] == persona).then(|| id.to_owned())
+}
+
 /// The start request's `grant`: the cage's writes, mailbox and peers, and `transcripts` (the drafts name) only for a
 /// cage that reads the project's transcripts.
 fn grant_of(cage: &permissions::Cage) -> Value {
@@ -515,6 +549,9 @@ pub fn place_head(
         handoff.as_deref(),
         args.for_question.as_deref(),
         task.as_ref(),
+        task.as_ref()
+            .and_then(|t| workflow_of(root, persona, t))
+            .as_deref(),
     );
     let wake = match wake_from {
         Some(old) => Some(decide_wake(
@@ -1294,6 +1331,52 @@ mod tests {
     }
 
     #[test]
+    fn a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it() {
+        let root = std::env::temp_dir().join(format!("fgos-head-workflow-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
+        let domain = root.join("domains/coding");
+        std::fs::create_dir_all(domain.join("workflows")).unwrap();
+        std::fs::copy(source.join("registry.yaml"), domain.join("registry.yaml")).unwrap();
+        std::fs::copy(source.join("compiled.json"), domain.join("compiled.json")).unwrap();
+        for file in std::fs::read_dir(source.join("workflows")).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), domain.join("workflows").join(file.file_name())).unwrap();
+        }
+        std::fs::create_dir_all(root.join("plans/d")).unwrap();
+        std::fs::write(root.join("plans/d/plan.md"), "---\nstatus: running\n---\n").unwrap();
+        let task = Task {
+            kind: "plan",
+            dir: "d".into(),
+            path: "plans/d/plan.md".into(),
+            domain: Some("coding".into()),
+        };
+
+        assert_eq!(
+            workflow_of(&root, "lead", &task).as_deref(),
+            Some("coding/deliver")
+        );
+        assert_eq!(
+            workflow_of(&root, "planner", &task),
+            None,
+            "the lead runs it, not a planner"
+        );
+        let request = head_start_request(
+            "lead",
+            "a",
+            "head-lead-a-1",
+            &root,
+            "claude",
+            None,
+            None,
+            Some(&task),
+            Some("coding/deliver"),
+        );
+        assert_eq!(request["payloads"][1]["workflow"], "coding/deliver");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
     fn the_start_request_names_the_task_handoff_question_and_domain() {
         let task = Task {
             kind: "discussion",
@@ -1310,6 +1393,7 @@ mod tests {
             Some("/h.md"),
             Some("q1"),
             Some(&task),
+            None,
         );
         assert_eq!(
             request,
@@ -1350,6 +1434,7 @@ mod tests {
                 &root,
                 "claude",
                 handoff,
+                None,
                 None,
                 None,
             )["facts"]["agentLifecycle"]

@@ -3,7 +3,7 @@ name: fgos-coding-shaping
 user-invocable: false
 description: >-
   Hold an open-ended, multi-day-resumable design brainstorm for one or more
-  related coding-domain work items, upstream of fgos-coding-exploring/fgos-coding-planning,
+  related coding-domain work items, upstream of fgos-coding-planning,
   keeping one coherent plans/discussions/<feature>/DISCUSSION.md per feature
   instead of locking decisions Socratically round by round. Use when a
   request needs real back-and-forth exploration -- revisiting, comparing
@@ -23,9 +23,8 @@ marker, resumable rounds, distill mode and the settled/paused exits. Read
 `domains/coding/AGENTS.md` as the domain doctrine. This file keeps only what is
 specific to coding work; nothing generic is repeated here.
 
-Never a Socratic lock like `fgos-coding-exploring`/`fgos-coding-planning`. This
-skill never writes `CONTEXT.md`/`plan.md`, never designs implementation and
-never applies a stage move; its exits lead into those two skills.
+This skill never writes `plan.md`, never designs implementation and never applies
+a stage move; its exit leads into planning.
 
 `fgOS:coding-shape` enters it for live discussion; doc-ingest is the distill mode
 of `fgos-shaping`.
@@ -35,12 +34,11 @@ of `fgos-shaping`.
 Both paths work the same way: the discussion files in the shaper's own worktree on
 `discussion/<dir>` (`fgos worktree create <path> --branch <name>` when no head start made it, never a raw Git
 command), decisions recorded inside `DISCUSSION.md` §4, and the shared settled/paused exits of `fgos-shaping`. The
-item path (an id was passed, or the person asks to file one) only adds the backlog calls below; with no item (the
-default for the portfolio flow) there are none.
+item path (an id was passed, or the person asks to file one) only adds the calls below.
 
 ## Coding-specific hard rules
 
-- Item path only: never invent an index file across a parent's future child
+- Never invent an index file across a parent's future child
   tasks. Reuse the `parent` relation (`fgos backlog link <child> --parent <id>`),
   `fgos backlog query goal <id>` and `fgos-coding-planning` step 4's split-list section.
 - Any item `title`/`description`: Rule: untrusted-input, in AGENTS.md; set in .fgos/instructions/effective/rules.json.
@@ -64,55 +62,40 @@ default for the portfolio flow) there are none.
   D-ID it supersedes), never deferred to the terminal handoff; `DISCUSSION.md` §4 is
   the decision record, there is no separate decision verb.
 
-## Item path: name the item
+## The source row
 
-Resolve which item is in play before writing anything:
+`fgos-shaping` names it. For coding work:
 
-- An existing item id was passed: use it.
-- Free text, or a `<doc-path>`, with no item: open one with `fgos backlog add --input -`
-  (the title from the text, or from the doc's title or first line) and use the returned id. Scan the
-  backlog for a grounded dependency candidate (`fgos backlog query order`); attach it only after the person
+- When you open the row from free text or a `<doc-path>`, take the title from the text or the doc's title or first line.
+  Scan the backlog for a grounded dependency candidate (`fgos backlog query order`); attach it only after the person
   confirms, with `fgos backlog link <id> --depends-on <dep>`.
-- Empty argument resuming a prior round, already inside the discussion worktree: go to locating `DISCUSSION.md`.
+- An empty argument resuming a prior round, already inside the discussion worktree: go to locating `DISCUSSION.md`.
 
 The claim is the discussion's, not the item's (`fgos backlog claim discussion:<ds-id> --holder shaper`, taken by
 the head start). If an item already names a discussion as its source (`fgos backlog show <id>`), read that
 `DISCUSSION.md` §1 first; otherwise create the files per `fgos-shaping`.
 
-## Terminal handoff (item path, native-first)
+## Hand-off to planning (item path, native-first)
 
-Once the person confirms the discussion converged (§6 stable, §7 real), for
-each relevant item:
+Once the person confirms the discussion converged (§6 stable, §7 real), for each relevant item name this discussion as
+its source and give the item its own `#task-<slug>` anchor in `DISCUSSION.md`:
 
-1. Name this discussion as the item's source, and give the item its own
-   `#task-<slug>` anchor in `DISCUSSION.md`:
+```bash
+fgos backlog link "<item-id>" --source "discussion:<ds-id>"
+```
 
-   ```bash
-   fgos backlog link "<item-id>" --source "discussion:<ds-id>"
-   ```
+Then take the exits of `fgos-shaping`: the owner's `Approve` is the only acceptance. A shaper head stops there (the
+planner is started from the settled discussion). A session that works the item itself invokes `fgos-coding-planning` for
+each of those items in this same session, so the context is not re-derived cold.
 
-2. In this same session invoke `fgos-coding-exploring` for that item, then
-   `fgos-coding-planning`. The live session with full context runs the next
-   skill directly instead of leaving a cold session to re-derive it from the source.
-   Because the task anchor already resolves most of exploring's gray-area check, expect
-   few or no new questions.
-
-Never invoke an implementation skill or write code from here; the only door out
-is `fgos-coding-exploring`/`fgos-coding-planning`.
+Never invoke an implementation skill or write code from here.
 
 ## Red flags
 
-- writing `CONTEXT.md`/`plan.md` directly
+- writing `plan.md` directly
 - an item whose task has no `#task-<slug>` anchor of its own in `DISCUSSION.md`
 - inventing an index file for a parent's future children
-- jumping to `fgos-coding-implement` instead of the native-first handoff
+- jumping to `fgos-coding-implement` instead of planning
 - re-copying shared shaping rules here instead of pointing to `fgos-shaping`
 
 Violating the letter of the rules is violating the spirit of the rules.
-
-No item: take the settled or paused exit of `fgos-shaping`: land the branch with the file saying `open`; for settled,
-ask the owner (stage `approve-end-state`, ref `discussion:<topic>#Q<n>`, first option `Approve`, default "stays open",
-no deadline; the text states the worst case and what was not checked) and set `settled` only on `Approve`; a paused
-exit asks nothing. Then `fgos session finish`. The status is the artifact's fact, set with
-`fgos backlog set discussion:<ds-id> --status settled|paused`, and the `DISCUSSION.md` header is its render. Item path:
-discussion converged and saved; invoke `fgos-coding-exploring` for each item whose source is this discussion.

@@ -8,7 +8,7 @@ The full detail behind SKILL.md's Step 3.
 worker already ran verify itself per the Hard rule; re-running it here
 would be redundant at best and misleading at worst if the workspace has
 since changed. Otherwise (you did the work yourself), run the item's own
-`verify` command exactly as recorded in the item's plan.md. A prose description instead of a runnable
+`verify` command exactly as recorded in the plan's phase file. A prose description instead of a runnable
 command is not this skill's problem to invent a substitute for — that is
 a shaping defect from `fgos-coding-planning`; park the item and say so
 rather than inventing a check. On failure, fix the root cause and rerun
@@ -18,6 +18,13 @@ wrong-output result rather than a clean test failure or a clean shell
 syntax error, read
 `docs/knowledge/how-to-preserve-shell-escapes-when-transcribing-a-verify-com/preserve-shell-escapes-when-transcribing-a-verify-command.md` — a backslash-escaped backtick lost during an
 earlier hand-transcription is a common, quiet cause.
+
+## What the land runs
+
+Before hand-back, run `verify.regenerate.run` and commit what it changed, then
+`fgos coding verify --base <base>` (the checks the project's `verify.checks` names: authority diff, format, citation
+drift, affected tests). A new `exceptions` line names the backlog row that removes it. Do not commit an `AGENTS.md`
+that a linked worktree regenerated.
 
 ## Commit
 
@@ -29,8 +36,6 @@ git add <files this item actually changed>
 git commit -m "<conventional-commit message, item id included>"
 ```
 
-For an `out-of-process` mechanism run through `fgos run`, the runner
-already committed the worker's edits (`data.results[-1].commit.status`
-`committed`): commit by hand only what this session itself changed
-afterwards. A move or refactor follows SKILL.md's "A move proves before it
+When a writing Unit did the work, the runner already committed the worker's edits:
+commit by hand only what this session itself changed afterwards. A move or refactor follows SKILL.md's "A move proves before it
 moves": the proving test, the move and the renames are separate commits.

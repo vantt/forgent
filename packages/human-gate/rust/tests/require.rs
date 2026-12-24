@@ -195,6 +195,28 @@ fn require_refuses_consent_missing_and_names_the_pending_ask() {
 }
 
 #[test]
+fn a_grant_recorded_for_the_retired_context_gate_still_reads_and_no_new_subject_takes_it() {
+    let (log, questions) = (MemLog::default(), FakeQuestions::default());
+    let old = json!({ "kind": "context", "ref": "work:w-1#contextApprove" });
+    log.append(
+        "human-gate.auto",
+        json!({
+            "subject": old,
+            "frame": { "paths": [], "capabilities": [], "riskClass": "low" },
+            "reasons": [],
+            "at": "2026-12-14T10:00:00.000Z"
+        }),
+    )
+    .unwrap();
+    let state = door(&log, &questions, &ASKS)
+        .show(Some("work:w-1#contextApprove"))
+        .unwrap();
+    assert_eq!(state[0].kind, SubjectKind::Context);
+    assert_eq!(state[0].grants[0].source, GrantSource::Policy);
+    assert_eq!(Subject::parse(&old).unwrap_err().code, "subject-invalid");
+}
+
+#[test]
 fn a_policy_auto_is_a_grant_and_an_ask_verdict_records_nothing() {
     let (log, questions) = (MemLog::default(), FakeQuestions::default());
     let subject = plan(&["docs/a.md"]);

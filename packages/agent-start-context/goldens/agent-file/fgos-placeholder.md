@@ -5,7 +5,6 @@ tools: Read
 skills:
   - fgos-coding-implement
   - fgos-coding-discovering
-  - fgos-coding-exploring
   - fgos-coding-planning
   - fgos-coding-validating
   - fgos-coding-knowledge

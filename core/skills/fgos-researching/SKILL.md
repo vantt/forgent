@@ -5,7 +5,7 @@ description: >-
   Turn an unresolved question into a grounded finding plus a clear/unclear
   verdict, without deciding anything a person should decide. Stage-agnostic:
   callable from stage `discovery`, from mid-conversation inside
-  `fgos-coding-exploring` when a named library or concept surfaces that the calling
+  `fgos-shaping` when a named library or concept surfaces that the calling
   session cannot resolve from what it already knows, and later from
   `fgos-coding-planning`/`fgos-coding-validating`. Never the source of Socratic questions
   or product decisions — those stay with the calling skill. Examples: "item

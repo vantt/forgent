@@ -10,6 +10,12 @@ source:
   - p-fkbm6ao62y
 footprint:
   - plans/261224-0020-fast-p-fkbm6ao62y/**
+  - packages/git/rust/src/wal.rs
+  - packages/git/rust/tests/incidents.rs
+  - docs/platform/git/spec.md
+  - changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md
+  - packages/git/rust/src/publication.rs
+  - packages/git/contracts/mutation-census.v1.json
 created: 2026-12-24
 ---
 
@@ -39,7 +45,7 @@ A periodic review on 2026-12-09 read fgos doctor --json (git-operation-journal, 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-fkbm6ao62y](phase-01-fast-lane.md) | - | `plans/261224-0020-fast-p-fkbm6ao62y/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-fkbm6ao62y](phase-01-fast-lane.md) | - | `plans/261224-0020-fast-p-fkbm6ao62y/**`, `packages/git/rust/src/wal.rs`, `packages/git/rust/tests/incidents.rs`, `docs/platform/git/spec.md`, `changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md`, `packages/git/rust/src/publication.rs`, `packages/git/contracts/mutation-census.v1.json` | 1 | ready |
 
 ## Unattended run
 
