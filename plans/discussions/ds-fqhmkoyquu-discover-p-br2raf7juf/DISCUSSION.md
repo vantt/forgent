@@ -16,7 +16,7 @@ discussion: open
 
 **Vòng 1 (2026-12-25).** Việc này muốn tách `src/runner/loop.mjs`, vòng lặp Node tự chọn việc rồi chạy, thành component
 riêng. File đó đã bị xoá ngày 2026-12-15 nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở
-Q1. Còn mở: Q1 (`Q1_ID`).
+Q1. Còn mở: Q1 (`q-uf5hvrcwzr`).
 
 ### Bằng chứng của vòng 1 (đọc trên worktree này và `origin/main`, 2026-12-25)
 
@@ -64,7 +64,7 @@ Quyết định số phận của việc p-br2raf7juf sau khi `loop.mjs` bị xo
 | "Done when" làm được như đã viết không? | Rõ: không, vì file cần tách đã bị xoá |
 | Món nợ trong bản đồ kiến trúc còn không? | Rõ: không, dòng ngoại lệ đã được xoá cùng file |
 | Có ai cần tách vòng chạy unit mới không? | Không tìm thấy (xem §1) |
-| Đóng việc hay viết lại? | Chờ owner: Q1 (`Q1_ID`), khuyến nghị đóng |
+| Đóng việc hay viết lại? | Chờ owner: Q1 (`q-uf5hvrcwzr`), khuyến nghị đóng |
 
 ## 4. Quyết định đã chốt
 
@@ -72,7 +72,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-25, shaper hỏi Q1 (`Q1_ID`): đóng việc (khuyến nghị), hay viết lại cho vòng chạy unit hiện nay. Không có trả lời
+- 2026-12-25, shaper hỏi Q1 (`q-uf5hvrcwzr`): đóng việc (khuyến nghị), hay viết lại cho vòng chạy unit hiện nay. Không có trả lời
   thì thảo luận và việc để mở. Chưa có trả lời.
 
 ## 6. Thiết kế đã chốt {#design}
