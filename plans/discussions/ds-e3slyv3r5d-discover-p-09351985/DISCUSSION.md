@@ -10,7 +10,28 @@ case: wf-run-1798149751794-f0cd5ed4
 
 # Discovery: Tách core verb-logic thành lib gọi được độc lập CLI
 
+discussion: open
+
 ## 1. Trạng thái hiện tại
+
+**Vòng 1 (2026-12-25).** Việc này viết ngày 2026-07-27, khi logic của các lệnh còn nằm trong CLI viết bằng Node. CLI đó đã
+bị xoá ngày 2026-12-16, nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở Q1. Còn mở: Q1.
+
+### Bằng chứng của vòng 1 (đọc trên worktree này, 2026-12-25)
+
+- **Đối tượng đã mất.** `git ls-files 'bin/*' 'src/*'` trả về 0 file; `package.json` có `"exports": {}`.
+- **Mục tiêu cha đi ngược yêu cầu.** `p-fu4fk62u5v` (owner duyệt 2026-12-21) là "Node verb logic is gone: every verb is
+  served by the Rust host". "Done when" của việc này lại đòi gọi được logic đó từ Node.
+- **Không thấy ai cần thư viện.** Gateway chạy `fgos` như tiến trình con (`apps/fgos-gateway/src/gateway.rs:359`,
+  `spawn_fgos_verb`). D-ADR0014 chốt 4 (`docs/platform/platform-foundations.md`) cũng buộc daemon đi qua CLI, không link
+  thư viện. Tìm chữ trong các việc còn mở không thấy việc nào khác nêu nhu cầu gọi cùng tiến trình; đây là tìm theo từ
+  khoá, không phải đọc hết từng việc.
+- **Đã từng kết luận là không chặn ai.** `ds-5i3t6na4ym`, vòng 9 và D5: việc này chỉ có giá trị khi có một consumer Node
+  cùng tiến trình.
+- **Phần còn lại nếu chuyển sang Rust.** `apps/fgos/src/wiring/` có 145 file, 105.150 dòng. Nhiều luật đã nằm trong các
+  crate dưới `packages/`; chưa đo bao nhiêu dòng trong `wiring/` là luật và bao nhiêu chỉ là nối dây.
+
+### Kết quả discovery (nguyên văn)
 
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
@@ -37,9 +58,33 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > apps/fgos-gateway/src/remote_invocation.rs:33 - the gateway already runs an operation in process through InvocationService, registered for build show
 > plans/backlog-archive/p-kfduy25qnm-t-ch-core-verb-logic-th-nh-lib-g-i-c-c-l-p-cli.md - a dropped copy of this row with the same text, created 2026-12-15, records no reason for dropping
 
+## 2. Mục tiêu & đề bài
+
+Quyết định số phận của việc p-09351985 sau khi CLI Node bị xoá: đóng, viết lại cho Rust, hay giữ yêu cầu gọi từ Node.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái |
+|---|---|
+| "Done when" làm được như đã viết không? | Rõ: không, vì logic Node đã bị xoá |
+| Có ai đang cần thư viện gọi cùng tiến trình không? | Không tìm thấy (xem §1) |
+| Đóng, chuyển sang Rust, hay giữ yêu cầu Node? | Chờ owner: Q1 |
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-25, shaper: hỏi Q1, khuyến nghị đóng việc.
+
+## 6. Thiết kế đã chốt {#design}
+
+Chưa có; phụ thuộc Q1.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Chưa có; phụ thuộc Q1.
 
 ## Hand-off
 
