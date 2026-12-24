@@ -148,7 +148,7 @@ Reached by a binary of its own, no async runtime, no network, and a ceiling on e
 |---|---|---|
 | Linux | systemd user service, always restarted | needs linger to run before login; doctor checks it and prints the command |
 | macOS | launchd agent | runs only after a screen login |
-| Windows | Task Scheduler, at logon and repeated every minute, ignored while running | the 72 h limit and both battery flags must be off; no window may show |
+| Windows | Task Scheduler, at logon and every minute (also in a session that was already open when it was written), ignored while running | the 72 h limit and both battery flags must be off; no window may show |
 | No systemd (WSL, container) | nothing: no pulse, as before | doctor says so |
 
 ## 8. Declaration of a part (agreed, not built)

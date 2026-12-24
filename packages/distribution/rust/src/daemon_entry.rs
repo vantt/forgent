@@ -163,7 +163,9 @@ pub fn render_launchd(program: &str) -> Result<String, String> {
 }
 
 /// The Task Scheduler definition for the account `user`: at log-on, repeated each minute and ignored while it
-/// runs, no time limit, both battery stops off.
+/// runs, no time limit, both battery stops off. A second trigger repeats from a date long past: the log-on
+/// trigger's repetition begins only at a log-on, so a task written in a running session would otherwise never
+/// start a dead guard again.
 pub fn render_task(program: &str, user: &str) -> Result<String, String> {
     timer::refuse_unsafe_unit_values(&[("bin", program), ("account", user)])?;
     let (program, user) = (timer::xml(program), timer::xml(user));
@@ -177,6 +179,11 @@ pub fn render_task(program: &str, user: &str) -> Result<String, String> {
         "      <Enabled>true</Enabled>",
         &format!("      <UserId>{user}</UserId>"),
         "    </LogonTrigger>",
+        "    <TimeTrigger>",
+        "      <Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>",
+        "      <StartBoundary>2020-01-01T00:00:00</StartBoundary>",
+        "      <Enabled>true</Enabled>",
+        "    </TimeTrigger>",
         "  </Triggers>",
         "  <Principals>",
         &format!("    <Principal id=\"Author\"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>"),
@@ -219,8 +226,11 @@ fn task_state(read_back: &str, program: &str) -> State {
         element(read_back, name).as_deref().unwrap_or(default) == want
     };
     let same = is("Description", "", MARKER)
-        && read_back.contains("<LogonTrigger>")
-        && is("Interval", "", "PT1M")
+        && ["LogonTrigger", "TimeTrigger"].iter().all(|trigger| {
+            element(read_back, trigger)
+                .and_then(|inside| element(&inside, "Interval"))
+                .is_some_and(|every| every == "PT1M")
+        })
         && is("Command", "", program)
         && is("Arguments", "", "guard")
         && is("RunLevel", "LeastPrivilege", "LeastPrivilege")
@@ -811,6 +821,7 @@ mod tests {
             ),
             ("PT1M", "PT5M"),
             ("LogonTrigger", "BootTrigger"),
+            ("TimeTrigger", "BootTrigger"),
             ("LeastPrivilege", "HighestAvailable"),
             ("fgosd.exe", "other.exe"),
         ] {
