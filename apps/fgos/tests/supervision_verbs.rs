@@ -1445,7 +1445,9 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
     );
     let scene = Scene::new("fast-lane", &config);
-    let _heads = scene.serve_heads();
+    let heads = scene.serve_heads();
+    // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
+    heads.keep_briefed_heads_running();
     // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
     scene.data(&[
         "backlog",
@@ -1586,7 +1588,9 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
         "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
     );
     let scene = Scene::new("fast-lane-twice", &config);
-    let _heads = scene.serve_heads();
+    let heads = scene.serve_heads();
+    // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
+    heads.keep_briefed_heads_running();
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
@@ -1689,6 +1693,18 @@ struct IdleHerdr {
     env: Vec<(String, String)>,
     dir: PathBuf,
     _server: UnixListener,
+}
+
+impl IdleHerdr {
+    /// Shows a working agent once a brief was typed, so the delivery is confirmed. A head whose brief stays
+    /// unconfirmed is cancelled a few seconds later, and its role goes free.
+    fn keep_briefed_heads_running(&self) {
+        fs::write(
+            self.dir.join("screen.after-brief.txt"),
+            "Working... (esc to interrupt)\n",
+        )
+        .unwrap();
+    }
 }
 
 impl Drop for IdleHerdr {
