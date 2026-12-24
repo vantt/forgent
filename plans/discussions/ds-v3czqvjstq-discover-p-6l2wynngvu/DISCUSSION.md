@@ -56,6 +56,8 @@ việc, origin làm trọng tài, ghim là cứng, gợi ý là mềm, không c�
 bước trước khi có kế hoạch (tìm hiểu, bàn thiết kế). Hôm nay hai bước này không giữ chỗ trên origin, nên hai máy làm trùng.
 Điều mới duy nhất owner cần cân: có giữ một việc ở nguyên một máy qua các bước hay không (D4; đề xuất: không).
 
+Câu hỏi đang chờ owner: `q-6qi3j7gcgn` (Q1, duyệt thiết kế, hỏi 2026-12-25 03:05; gồm cả lựa chọn cho D4).
+
 ## 2. Mục tiêu & đề bài
 
 Owner, 2026-12-20 (`ds-paus4buons` điểm 11): việc chọn việc tiếp theo gắn với máy nào làm và ưu tiên cho máy nào, qua mọi
@@ -73,6 +75,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F5 | Kết quả giữa các bước đi qua main, không nằm ở máy | đọc spec, git | thảo luận và kế hoạch đều land trước khi bước sau bắt đầu. Ngoại lệ: các vòng shaper chưa land nằm trên nhánh cục bộ (origin có 0 nhánh `discussion/*`) |
 | F6 | Gợi ý máy hiện chưa có tác dụng thật | đọc ref presence lúc 02:51 và 02:57 | cả hai máy chưa công bố `freeLeads`, nên gợi ý bị bỏ qua. Code đã có (plan `261222-1321`, done); cần bản phát hành mang nó |
 | F7 | Giá của một lần giữ chỗ | một phần đã đo | một lượt đọc origin khoảng 0,9 giây (`ds-dewrrfsb7k` vòng 18); trọn một lần claim chưa đo, ước 2-3 lượt |
+| Q1 | Duyệt thiết kế; có ưu tiên máy của bước trước hay không (D4) | chờ owner | `q-6qi3j7gcgn` |
 
 ## 4. Quyết định đã chốt
 
