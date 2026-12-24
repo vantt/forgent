@@ -152,6 +152,16 @@ Leads, planners and workers of every project on a machine take seats of one pool
 
 Proofs: `packages/supervision/rust/tests/wake.rs`, `keeper.rs`, `sources.rs`, `portfolio.rs` and `watcher.rs`; `free_leads_tests` in `apps/fgos/src/wiring/supervision.rs`; `the_presence_heartbeat_publishes_how_many_more_leads_this_machine_would_take` in `apps/fgos/tests/supervision_verbs.rs`; `head_marker_tests` in `apps/fgos/src/wiring/supervision.rs`; `seat_admission_holds_the_project_behind_in_the_order_and_its_marker_keeps_the_seat_for_it` in `apps/fgos/tests/supervision_verbs.rs`.
 
+### 1.4 How long a pass takes
+
+A watcher tick and a keeper run each record how long every step took: in the tick's and run's `--json` answer (`durationMs`, `steps`), in their log line, and on the spans `fgos.watcher.tick` and `fgos.keeper.run` (`fgos.watcher.duration`, `fgos.keeper.duration`, `fgos.*.steps`). A slow pass is diagnosed from these, not by tracing it again.
+
+A pass reads each shared source once: one verified history walk per tip, one read of each observe source per window across all definitions (which run at the same time), one read of the plans and of the unanswered approvals per keeper snapshot.
+
+A pass does not queue behind the claim-ref lock: the claim sweep waits 500 ms for presence and otherwise judges no claim; the next tick does.
+
+**One thing arrived.** `fgos watcher tick --arrived <record kind>,...` runs only the definitions whose query reads one of those kinds and raises their rows, with no fetch, sweep or pace, and leaves the tick state alone; `fgos keeper run --events` then applies only the event rules. The periodic full tick and run stay the safety net.
+
 ## 2. Shared entities
 
 | Entity | Meaning | Owner |

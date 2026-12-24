@@ -1735,7 +1735,11 @@ pub struct GitClaims<'a> {
     state: PathBuf,
     /// The calling session's Identity handle, as the door resolved it; written into the ref.
     handle: String,
+    lock_wait_ms: u64,
 }
+
+/// How long a ref read or write waits for the seal lock unless its caller asks for less.
+const CLAIM_LOCK_WAIT_MS: u64 = 10_000;
 
 /// The signature domain of a claim ref: a claim signature is never a valid signature of anything else.
 const CLAIM_DOMAIN: &str = "fgos-claim/1\n";
@@ -1821,7 +1825,13 @@ impl<'a> GitClaims<'a> {
             writer: writer.into(),
             state: state.to_path_buf(),
             handle: String::new(),
+            lock_wait_ms: CLAIM_LOCK_WAIT_MS,
         })
+    }
+
+    pub(crate) fn with_lock_wait(mut self, wait_ms: u64) -> Self {
+        self.lock_wait_ms = wait_ms;
+        self
     }
 
     fn reference(artifact: &str) -> Result<fgos_git::RefName, Refusal> {
@@ -1866,7 +1876,7 @@ impl<'a> GitClaims<'a> {
         let mut handle = match fgos_holder_lock::acquire(
             &fgos_holder_lock::Resource::new("event-seal", &seal),
             fgos_holder_lock::Mode::Ex,
-            fgos_holder_lock::Wait::Ms(10_000),
+            fgos_holder_lock::Wait::Ms(self.lock_wait_ms),
             2000,
         ) {
             fgos_holder_lock::Acquire::Acquired(handle) => handle,

@@ -16,6 +16,8 @@ use super::backlog_door::{refusal_text, GitClaims};
 #[derive(Debug, Default)]
 pub struct OriginPresence {
     at: Option<(PathBuf, PathBuf)>,
+    /// The longest wait for the lock the refs are read under; `None` is the claim door's own.
+    lock_wait_ms: Option<u64>,
 }
 
 fn unavailable(detail: impl Into<String>) -> Refusal {
@@ -52,7 +54,30 @@ pub fn standings(
     root: &std::path::Path,
     state: &std::path::Path,
 ) -> Result<Vec<Standing>, Refusal> {
-    let door = OriginPresence::at(root.to_path_buf(), state.to_path_buf());
+    survey(
+        OriginPresence::at(root.to_path_buf(), state.to_path_buf()),
+        state,
+    )
+}
+
+/// [`standings`] for a caller that must not stall: it waits at most `lock_wait_ms` for the lock the refs are read
+/// under, then refuses as [`is_lock_busy`].
+pub fn standings_within(
+    root: &std::path::Path,
+    state: &std::path::Path,
+    lock_wait_ms: u64,
+) -> Result<Vec<Standing>, Refusal> {
+    let mut door = OriginPresence::at(root.to_path_buf(), state.to_path_buf());
+    door.lock_wait_ms = Some(lock_wait_ms);
+    survey(door, state)
+}
+
+/// Whether a presence refusal says only that another process holds the lock.
+pub fn is_lock_busy(refusal: &Refusal) -> bool {
+    refusal.detail.starts_with("lock-busy")
+}
+
+fn survey(door: OriginPresence, state: &std::path::Path) -> Result<Vec<Standing>, Refusal> {
     fgos_identity::presence::survey(state, &door, now_secs(), door.stale_after_secs()?)
 }
 
@@ -72,6 +97,7 @@ impl OriginPresence {
     pub fn at(root: PathBuf, state: PathBuf) -> Self {
         Self {
             at: Some((root, state)),
+            lock_wait_ms: None,
         }
     }
 
@@ -94,7 +120,10 @@ impl OriginPresence {
         let machine = fgos_identity::machine::read(&state)
             .map_err(|e| unavailable(format!("machine id: {e}")))?;
         let writer = fgos_identity::resolve::resolve_current().id.to_string();
-        let claims = GitClaims::open(&main, &state, &machine, &writer).map_err(from_door)?;
+        let mut claims = GitClaims::open(&main, &state, &machine, &writer).map_err(from_door)?;
+        if let Some(wait) = self.lock_wait_ms {
+            claims = claims.with_lock_wait(wait);
+        }
         Ok((claims, state))
     }
 

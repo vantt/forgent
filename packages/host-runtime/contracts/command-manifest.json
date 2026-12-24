@@ -2246,10 +2246,15 @@
       ],
       "subcommands": {
         "tick": {
-          "description": "Run one watcher detection pass and print what it raised and found as duplicates.",
+          "description": "Run one watcher detection pass and print what it raised and found as duplicates. With --arrived, only the definitions that read those record kinds run.",
           "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "arrived": {
+                "type": "string",
+                "description": "--arrived <kind>[,<kind>...]: record kinds that just arrived (e.g. fgos.plan.status). Only the definitions reading one of them run; no fetch, sweep or pace, and the full tick's cadence is untouched."
+              }
+            },
             "required": []
           },
           "examples": [
@@ -2330,7 +2335,12 @@
           "description": "Run one keeper pass and print what its rules did: woke, notified, reviews started, claims taken over, and the problems of failed rules.",
           "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "events": {
+                "type": "boolean",
+                "description": "--events: apply only the rules over the open events, skipping the head, ticket, question and disk tending; what a caller runs right after `watcher tick --arrived`."
+              }
+            },
             "required": []
           },
           "examples": [

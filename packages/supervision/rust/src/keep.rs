@@ -3,6 +3,7 @@
 //! take a stale claim over, start the independent review, notify, stop a stuck supervisor and wake the
 //! supervisor. Every rule acts only through a door that already exists, and a rule that fails raises one event
 //! and lets the next rule run. The watcher (`crate::watcher`) only detects; it knows none of this.
+use crate::steps::Steps;
 use crate::{
     portfolio::HeldClaim,
     queue::{
@@ -281,6 +282,9 @@ pub struct Report {
     pub problems: Vec<String>,
     /// What the cleanup left alone, and why. Neither an error nor an event.
     pub kept: Vec<Kept>,
+    /// Milliseconds of each step that ran, in order, and of the whole run.
+    pub steps: Vec<(&'static str, u64)>,
+    pub duration_ms: u64,
 }
 
 impl Report {
@@ -303,6 +307,8 @@ impl Report {
             errors: 0,
             problems: Vec::new(),
             kept: Vec::new(),
+            steps: Vec::new(),
+            duration_ms: 0,
         }
     }
 
@@ -332,17 +338,21 @@ fn fail(
 pub fn run(ports: &Ports, settings: &Settings) -> Report {
     let mut r = Report::new();
     let now = ports.clock.now();
+    let mut laps = Steps::new();
     let mut state = ports.ledger.load().unwrap_or_default();
     settle_review(ports, settings, &mut state, now, &mut r);
+    laps.done("settle-review");
     let mut open = match ports.events.unhandled() {
         Ok(open) => open,
         Err(e) => {
             fail(ports, &mut r, "queue", "keeper", "unreadable", e);
             save_ledger(ports, &state, &mut r);
             r.outcome = Outcome::Error;
+            r.steps = laps.laps().to_vec();
             return r;
         }
     };
+    laps.done("queue-read");
     open.sort_by(|a, b| a.ts.cmp(&b.ts));
     state.notified.retain(|id| open.iter().any(|e| e.id == *id));
     // The `not-before` events whose owner got their mail: closed, so no supervisor wake rides on them.
@@ -366,6 +376,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             Action::WakeSupervisor | Action::None => {}
         }
     }
+    laps.done("events");
     // The stuck event stays open while the queue is not shrinking, so a busy supervisor is asked again next run.
     let stopped = match open.iter().find(|e| e.kind == STUCK_KIND) {
         Some(event) => match ports.wake.stop_stuck(&event.subject) {
@@ -385,6 +396,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
         },
         None => false,
     };
+    laps.done("stop-stuck");
     // A stopped supervisor is replaced by the next run's wake, not this one's. Only a kind whose action is
     // `wake-supervisor` may wake; a kind set to none, notify or review has its own route.
     let mut admitted = false;
@@ -413,7 +425,9 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
     if !admitted && ports.wake.head_waits() {
         ports.wake.admit_waiting();
     }
+    laps.done("wake");
     save_ledger(ports, &state, &mut r);
+    r.steps = laps.laps().to_vec();
     r.outcome = if r.errors > 0 {
         Outcome::Error
     } else if r.woke + r.notified + r.reviews_started + r.claims_taken + r.cleaned > 0 {

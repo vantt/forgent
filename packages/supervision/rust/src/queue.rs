@@ -5,6 +5,7 @@
 use fgos_event_store::{
     append::{append, AppendRequest, EventInput},
     checkpoint::Checkpoint,
+    clone::EventStoreClone,
     cursor::Cursor,
     errors::ErrorCode,
     identity::StoreIdentity,
@@ -25,11 +26,6 @@ const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";
 const CHECK_GREEN: &str = "supervision.release-check-green";
 const STREAM: &str = "project";
-/// The fold's checkpoint file, in the main checkout's `.fgos/cache/`. It is also the file the Node
-/// work-state read keeps: both ask the same query (the `project` stream, project order, this store
-/// as origin), so both readers continue from and refresh one history instead of rebuilding a file
-/// for each other, and a Node seal advances it for the fold too.
-const CHECKPOINT_FILE: &str = "event-history.json";
 const STALE: &str = "stale-view";
 const MAX_ATTEMPTS: usize = 8;
 
@@ -494,19 +490,6 @@ impl Queue {
         Ok((next, own))
     }
 
-    /// `<main checkout>/.fgos/cache/<CHECKPOINT_FILE>`. The common directory is the main
-    /// checkout's `.git`, so its parent is that checkout. `None` when the common directory has no
-    /// parent: the fold then reads from zero and caches nothing.
-    fn checkpoint_file(&self) -> Option<PathBuf> {
-        Some(
-            self.layout
-                .common_dir
-                .parent()?
-                .join(".fgos/cache")
-                .join(CHECKPOINT_FILE),
-        )
-    }
-
     fn fold(&self) -> Result<(Folded, String), QueueError> {
         let origin = match std::fs::symlink_metadata(self.layout.store()) {
             Ok(_) => {
@@ -527,7 +510,7 @@ impl Queue {
             folded: &[],
             project: true,
         };
-        let result = match self.checkpoint_file() {
+        let result = match EventStoreClone::checkpoint_file(&self.layout) {
             Some(path) => read_checkpointed(
                 &self.driver,
                 &self.repo,
