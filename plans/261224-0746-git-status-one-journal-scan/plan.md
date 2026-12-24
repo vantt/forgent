@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fgos git status answers in under 10 seconds"
-status: draft
+status: ready
 base: c94ffe9924f06e90920104c6e84efdc86fc21ffa
 blockedBy: []
 footprint:

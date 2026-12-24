@@ -1,7 +1,8 @@
 ---
 id: p-ktwlw3j2cs
 title: The main-checkout.lock wait has no visibility beyond a bare 'still waiting on main-checkout lock…
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task

@@ -1,7 +1,7 @@
 ---
 id: ds-63c3ts2sea
 title: "Discovery: The main-checkout.lock wait has no visibility beyond a bare 'still waiting on main-checkout lock…"
-status: open
+status: paused
 source:
   - p-ktwlw3j2cs
 created: 2026-12-24

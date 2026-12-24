@@ -1,7 +1,7 @@
 ---
 id: ds-k67yflabxj
 title: "Discovery: LTTO AC9: the land checks that the verified tree equals the landed tree"
-status: open
+status: settled
 source:
   - p-tf4smfnrei
 created: 2026-12-24

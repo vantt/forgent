@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "9872f7d0474fdc2b9db8ee258c2bea1a6d7b04e571eab7d081cc48f9ee8d865f",
+  "payloadDigest": "5fee5604e3e581a2d30748f83f52ee1bac530dc09430bba5256ebc29cb560014",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -1525,7 +1525,7 @@
     "packages/session-host/rust/src/rotation/handoff.rs": "ffb940868458ec6df610afa64e323f69eedb6a05add57a741942b1615cc0609d",
     "packages/session-host/rust/src/rotation/handoff_writer.rs": "c000baff07f095f03213d11f81a1e4672adc7657027753682a820332171493df",
     "packages/session-host/rust/src/rotation/last_message.rs": "e685c5322056440a8afe9586328f39eed1dd7fdf212462d235e1fbc3a389df33",
-    "packages/session-host/rust/src/rotation/measure.rs": "c0e06d1f7eb25f3b2325ef7bbd0c3a1633e073262b374f7b518d5d2b5bce30c5",
+    "packages/session-host/rust/src/rotation/measure.rs": "c7acd986b6e6594ef6fd1bee422d63291d53fc8dce70d43d9ea26f34ab6982a9",
     "packages/session-host/rust/src/rotation/mod.rs": "fc62243b27da040c855685807632f845db057b2de6eb8471b743779a51b559d1",
     "packages/session-host/rust/src/rotation/request.rs": "39119358a421a2ff84da23419d9bd8c96cf6a223c04763f3941a6ffcf4af4416",
     "packages/session-host/rust/src/route.rs": "e605ae52e53e1c5fffcccfdef615c77a465539294f28ccba1ffc2365843afa55",
