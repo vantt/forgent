@@ -1,5 +1,11 @@
 # Phase 1: Refuse a land with an unlanded sibling branch
 
+Parked: waits for the owner to approve the run frame (one case of 8 dispatches, 3 of them writing, and one reserve case of the same size); lifts: q-wg2qynlslh
+
+Path moved after this plan was written: `core/skills/fgos-lead/SKILL.md` no longer exists. Its land refusal table is
+`domains/coding/skills/fgos-coding-delivering/references/land-refusals.md` (footprint widened for criterion 4). The row
+for `land-sibling-unlanded` goes there and its generated copies are rebuilt; `fgos-lead` is not recreated.
+
 Capability: `code:implement`. Row: `p-z6zpggduby`. Acceptance criteria 1 to 5.
 
 ## Inputs

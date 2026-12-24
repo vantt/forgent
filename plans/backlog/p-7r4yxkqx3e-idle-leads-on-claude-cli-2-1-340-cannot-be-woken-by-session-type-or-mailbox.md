@@ -4,6 +4,8 @@ title: Idle leads on Claude CLI 2.1.340 cannot be woken by session type or mailb
 status: proposed
 priority: P1
 area: session-host
+source:
+  - discussion:ds-2zp4wajcnj
 parent: p-fs3fn3enlo
 goal: p-6oeh24yhvs
 ceiling: execute

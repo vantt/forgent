@@ -15,7 +15,7 @@
     "fgos.intake.reason": { "type": "string" },
     "fgos.seat.pool": { "type": "string", "values": ["lane", "gate-lane", "account"] },
     "fgos.release.outcome": { "type": "string" },
-    "fgos.git.trigger": { "type": "string", "values": ["sweep"] },
+    "fgos.git.trigger": { "type": "string", "values": ["sweep", "overdue"] },
     "fgos.git.pass_end": { "type": "string", "values": ["complete", "bound"] },
     "fgos.discussion.from": { "type": "string" },
     "fgos.discussion.to": { "type": "string" },

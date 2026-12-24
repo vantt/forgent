@@ -752,22 +752,23 @@ pub fn compact_git_journal(
     })
 }
 
-/// The sweep's rule for when finished chains are cleaned without anyone running `fgos git compact`: a pass is due
-/// when the operation directory holds more than this many entries. A clean journal measured 106 retained chains
-/// after a full compaction (11 of them a checkout still needs); the same journal at 1,886 took `fgos git status`
-/// about 7 minutes under load, against 8 seconds at 106. 256 sits well above the clean floor, so a healthy
-/// journal never triggers, and far below the measured bad point.
+/// The sweep's rule for a crowded journal: a pass is due when the operation directory holds more than this many
+/// entries. A clean journal measured 106 retained chains after a full compaction (11 of them a checkout still
+/// needs); the same journal at 1,886 took `fgos git status` about 7 minutes under load, against 8 seconds at 106.
+/// 256 sits well above the clean floor, so a healthy journal never triggers, and far below the measured bad point.
 pub const HOUSEKEEPING_ABOVE_CHAINS: usize = 256;
 
-/// One bounded housekeeping pass, if the journal is crowded: the sweep's door to `compact_git_journal`. It asks the
-/// cheap question first (one directory listing, no chain read), and only past `above` (the sweep passes
-/// `HOUSEKEEPING_ABOVE_CHAINS`) runs the
-/// same compaction and archive the verb runs, under `bound`, so a backlog is cleared over several passes and no
-/// pass stalls its caller. `Ok(None)` means nothing was due. Never call it from a land: the cost is fsyncs.
-pub fn compact_git_journal_when_crowded(
+/// One bounded housekeeping pass, if one is due: the sweep's door to `compact_git_journal`. A pass is due when it is
+/// `overdue` (the caller's clock: ledger entries age whether or not the directory is crowded) or when the operation
+/// directory is crowded past `above` (the sweep passes `HOUSEKEEPING_ABOVE_CHAINS`), asked with one directory
+/// listing and no chain read. It runs the same compaction and archive the verb runs, under `bound`, so a backlog is
+/// cleared over several passes and no pass stalls its caller. `Ok(None)` means nothing was due, or there is no
+/// repository or journal. Never call it from a land: the cost is fsyncs.
+pub fn compact_git_journal_when_due(
     state_root: &Path,
     cwd: &Path,
     now: std::time::SystemTime,
+    overdue: bool,
     above: usize,
     bound: &wal::PassBound,
 ) -> Result<Option<GitCompacted>, FactError> {
@@ -775,17 +776,18 @@ pub fn compact_git_journal_when_crowded(
     let Some((_, repo)) = open(state_root, cwd, &main, Door::Read)? else {
         return Ok(None);
     };
-    let crowded = match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
+    let due = match std::fs::symlink_metadata(repo.common_dir().join("fgos/git")) {
         Ok(_) => {
-            Wal::open_existing(repo.common_dir(), wal::OsFileSystem)
-                .and_then(|journal| journal.retained_entry_count())
-                .map_err(plain)?
-                > above
+            overdue
+                || Wal::open_existing(repo.common_dir(), wal::OsFileSystem)
+                    .and_then(|journal| journal.retained_entry_count())
+                    .map_err(plain)?
+                    > above
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
         Err(error) => return Err(plain(error)),
     };
-    if !crowded {
+    if !due {
         return Ok(None);
     }
     compact_git_journal(state_root, cwd, now, false, bound).map(Some)

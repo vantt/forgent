@@ -4,6 +4,8 @@ title: Settle whether fgosd is a real supervisor process or only a name for OS u
 status: proposed
 area: fgos-gateway
 workType: task
+source:
+  - discussion:ds-dewrrfsb7k
 created: 2026-12-22
 createdBy: shaper:fgos-yt2s@fg-server
 ---
