@@ -1,5 +1,7 @@
 # Phase 1: Carry the reviewed drain rule onto main
 
+Parked: waits for the owner to approve the run frame (8 dispatches, 3 of them writing); lifts: q-sqxoaegp7d
+
 Capability: code:implement
 
 ## Inputs
