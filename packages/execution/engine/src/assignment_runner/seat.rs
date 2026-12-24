@@ -120,6 +120,8 @@ pub struct SeatInput<'a> {
     pub request_socket: Option<&'a str>,
     pub retain_failed_pane_ms: Option<Value>,
     pub depth: u64,
+    /// A head that takes over from one about to end: seated over the level when needed.
+    pub replaces: bool,
 }
 
 /// What preparing the seat produced.
@@ -431,10 +433,23 @@ pub fn prepare_attempt_seat(
             .and_then(Value::as_u64)
             .unwrap_or(0)
     };
-    let lanes = fgos_run_supervisor::controller::launch::lane_transport(
-        Some(&seat.settings.lanes),
-        seat.depth,
-    );
+    // A worker's seat and a lead's or planner's carry their project; another session takes none.
+    let kind = match session {
+        Some(session) => fgos_run_supervisor::lanes::head_persona_of(session),
+        None => Some(fgos_run_supervisor::lanes::WORKER_KIND),
+    };
+    let lanes = kind.and_then(|kind| {
+        let project = fgos_run_supervisor::lanes::project_of(seat.root);
+        fgos_run_supervisor::controller::launch::lane_transport(
+            Some(&seat.settings.lanes),
+            seat.depth,
+            Some(&fgos_run_supervisor::controller::launch::SeatTag {
+                project: &project,
+                kind,
+                replaces: seat.replaces,
+            }),
+        )
+    });
     let cwd_lease_file = attempt
         .locks
         .as_ref()

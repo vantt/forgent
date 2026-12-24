@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fgos_execution_engine::confinement::policy::*;
+use fgos_run_supervisor::machine_capacity::inbox_dir;
 use serde_json::{json, Value};
 
 // ------------------------------------------------------------------ vectors and helpers
@@ -1363,6 +1364,95 @@ fn a_write_seat_binds_the_seat_target_read_write_replaces_a_tmp_target_and_never
         Some(&wanted)
     );
     assert_eq!(target[0].replaces.as_deref(), Some("/tmp/stray/target"));
+}
+
+/// No existing test proves this: the test-run inbox is a new mount of every assignment seat, whatever its grants.
+#[test]
+fn every_assignment_seat_binds_the_test_run_inbox_read_write_and_a_head_or_a_linked_directory_gets_none(
+) {
+    let template = mailbox_lock_template();
+    let fixture = Fixture::in_temp_dir(&json!({ "dirs": [
+        "main/.fgos", "main/work", "home/.fgos/private/proj/.fgos", "elsewhere",
+        "linked-capacity/.fgos/runtime", "linked-inbox/.fgos/runtime/capacity",
+    ] }));
+    let root = fixture.root.clone();
+    let resolve = |fgos: &str, access: Option<&str>, head: Option<&str>| {
+        let mut context = json!({
+            "fgosDir": format!("{root}/{fgos}"),
+            "repoRoot": format!("{root}/main/work"),
+            "assignmentLaunchContext": true,
+        });
+        if let Some(role) = head {
+            context["headKey"] = json!(role);
+        }
+        let grants: Vec<Value> = access
+            .map(|access| json!({ "resource": "workspace", "access": access }))
+            .into_iter()
+            .collect();
+        let input = json!({
+            "dispatchId": "d1",
+            "context": context,
+            "grants": grants,
+            "homeDir": format!("{root}/home"),
+            "claudeSocketBase": format!("{root}/sock"),
+        });
+        resolve_confinement_resources(&resolve_input(&fixture, &input, &template))
+            .expect("the inbox never refuses a launch")
+    };
+    let inboxes = |found: &[ResolvedResource]| -> Vec<(String, &'static str, String)> {
+        found
+            .iter()
+            .filter(|r| r.resource == "seat-test-inbox")
+            .map(|r| (r.host_target.clone().unwrap(), r.delivery, r.access.clone()))
+            .collect()
+    };
+    // Where the writer of test-run facts looks, so writer and mount cannot drift apart.
+    let inbox = inbox_dir(Path::new(&format!("{root}/main")))
+        .to_string_lossy()
+        .into_owned();
+    let wanted = vec![(inbox.clone(), "mount", "read-write".to_string())];
+
+    assert_eq!(
+        inboxes(&resolve("main/.fgos", Some("read-write"), None)),
+        wanted
+    );
+    assert!(Path::new(&inbox).is_dir());
+    let read_seat = resolve("main/.fgos", Some("read"), None);
+    assert_eq!(inboxes(&read_seat), wanted);
+    // Of a read-only seat's mounts it is the only writable one.
+    assert_eq!(
+        read_seat
+            .iter()
+            .filter(|r| r.delivery == "mount" && r.access != "read")
+            .count(),
+        1,
+        "{read_seat:?}"
+    );
+    assert!(inboxes(&resolve("main/.fgos", None, Some("supervisor"))).is_empty());
+    // An `.fgos` inside a machine-private root gets none.
+    assert!(inboxes(&resolve("home/.fgos/private/proj/.fgos", None, None)).is_empty());
+
+    #[cfg(unix)]
+    {
+        for (fgos, link) in [
+            (
+                "linked-capacity/.fgos",
+                "linked-capacity/.fgos/runtime/capacity",
+            ),
+            (
+                "linked-inbox/.fgos",
+                "linked-inbox/.fgos/runtime/capacity/inbox",
+            ),
+        ] {
+            symlink(&format!("{root}/elsewhere"), &fixture.at(link));
+            assert!(inboxes(&resolve(fgos, None, None)).is_empty(), "{link}");
+        }
+        assert_eq!(
+            fs::read_dir(fixture.at("elsewhere")).unwrap().count(),
+            0,
+            "nothing is made through a link"
+        );
+    }
 }
 
 /// No existing test proves this: the one `runner.confinement.seatTarget` setting gates both the seat target and the

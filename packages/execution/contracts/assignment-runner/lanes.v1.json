@@ -108,6 +108,30 @@
       },
       "depth": 2,
       "lanesField": null
+    },
+    {
+      "lanes": { "ceiling": 4, "laneWaitSec": 30 },
+      "depth": 0,
+      "seat": { "project": "p1", "kind": "worker" },
+      "lanesField": { "ceiling": 4, "waitMs": 30000, "project": "p1", "kind": "worker" }
+    },
+    {
+      "lanes": { "ceiling": 4, "laneWaitSec": 30 },
+      "depth": 1,
+      "seat": { "project": "p1", "kind": "worker" },
+      "lanesField": null
+    },
+    {
+      "lanes": { "ceiling": 4, "laneWaitSec": 30 },
+      "depth": 1,
+      "seat": { "project": "p1", "kind": "planner" },
+      "lanesField": { "ceiling": 4, "waitMs": 0, "project": "p1", "kind": "planner" }
+    },
+    {
+      "lanes": { "ceiling": 4, "laneWaitSec": 30 },
+      "depth": 0,
+      "seat": { "project": "p1", "kind": "lead", "replaces": true },
+      "lanesField": { "ceiling": 4, "waitMs": 0, "project": "p1", "kind": "lead", "replaces": true }
     }
   ]
 }

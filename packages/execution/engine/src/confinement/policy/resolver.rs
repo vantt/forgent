@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use fgos_run_supervisor::machine_capacity::inbox_dir;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -563,6 +564,42 @@ fn seat_target_resource(
     // The launch's own `CARGO_TARGET_DIR` is the value being replaced, never the host process's.
     res.replaces = replaced_tmp_target(input.context.launch_cargo_target_dir.as_deref());
     Some(res)
+}
+
+/// The one directory every assignment seat may write whatever its grants, so each test run it makes is recorded: the
+/// project's inbox of test-run facts. A head session gets none. **What a seat writes there is untrusted**, and every
+/// seat shares it, blind ones included. A directory that cannot be made real gives no mount, never a refused launch.
+fn seat_test_inbox_resource(
+    input: &ResolveInput,
+    machine_private: &[String],
+) -> Option<ResolvedResource> {
+    let context = &input.context;
+    if !context.assignment_launch_context || context.head_key.is_some() {
+        return None;
+    }
+    let real_fgos = real_dir(context.fgos_dir.as_deref().filter(|d| !d.is_empty())?)?;
+    if machine_private
+        .iter()
+        .any(|root| is_inside_root(&real_fgos, root))
+    {
+        return None;
+    }
+    // The writer's own path, taken relative to `.fgos`.
+    let rel = inbox_dir(Path::new(""))
+        .strip_prefix(".fgos")
+        .ok()?
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let inbox = ensure_real_dir(&real_fgos, &rel, 0o755, "seat-test-inbox").ok()?;
+    Some(mount(
+        "seat-test-inbox",
+        "seat-test-inbox".to_string(),
+        &inbox,
+        "none",
+        "read-write",
+    ))
 }
 
 /// The host binary a seat's dev-host route runs through, read-only, named as `FGOS_HOST_BIN`: a Node test in a linked
@@ -1213,6 +1250,7 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     } else if regenerate_host_binary_needed(input) {
         resolved.extend(seat_host_binary_resource(&machine_private));
     }
+    resolved.extend(seat_test_inbox_resource(input, &machine_private));
 
     Ok(resolved)
 }

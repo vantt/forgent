@@ -9,9 +9,10 @@ use fgos_supervision::{
     queue::{QueueError, RaisedEvent},
     supervisor::{self, Asker, Askers},
     wake::{
-        stop_stuck, wake, Activity, Admission, AdmitRefusal, Capacity, Clock, Drain, Holder,
-        Identity, Portfolio, Ports, Project, ProjectInfo, Settings, StartSession, StopSession,
-        StuckOutcome, Telemetry, Trigger, WakeLog, WakeOutcome, WakeSpan, WakeState,
+        admit_waiting, stop_stuck, wake, Activity, Admission, AdmitRefusal, Capacity, Clock, Drain,
+        HeldHead, Holder, Identity, Portfolio, Ports, Project, ProjectInfo, ScheduledPorts,
+        SeatPass, SeatWait, Settings, StartSession, StopSession, StuckOutcome, Telemetry, Trigger,
+        WakeLog, WakeOutcome, WakeSpan, WakeState,
     },
 };
 use fgos_work_item::model::item::Item;
@@ -70,6 +71,8 @@ struct Fake {
     /// Every id the fake queue ever raised (a handled one still answers `Duplicate`), and the goal-list limits.
     raised: RefCell<Vec<RaisedEvent>>,
     goal_limits: Option<GoalLimits>,
+    /// What each run told the head markers.
+    passes: RefCell<Vec<SeatPass>>,
 }
 
 /// A work item as the record folds it.
@@ -243,18 +246,22 @@ impl Admission for Fake {
             return Err(code.clone());
         }
         let capacity = if reads > 0 {
-            self.later_capacity.or(self.capacity)
+            self.later_capacity.as_ref().or(self.capacity.as_ref())
         } else {
-            self.capacity
+            self.capacity.as_ref()
         };
-        Ok(capacity.unwrap_or(Capacity {
+        Ok(capacity.cloned().unwrap_or(Capacity {
             max_leads: 4,
             fast_lane_leads: 0,
-            free_lanes: 4,
+            head_seats: 4,
+            due_leads: Default::default(),
         }))
     }
     fn capacity_hold(&self) -> Option<String> {
         self.capacity_hold.clone()
+    }
+    fn mark_held(&self, pass: &SeatPass) {
+        self.passes.borrow_mut().push(pass.clone());
     }
     fn admit(&self, plan: &Plan, role: &str) -> Result<(), AdmitRefusal> {
         self.publication_attempts
@@ -981,7 +988,8 @@ fn admission_fixture(max_leads: usize, free_lanes: usize) -> Fake {
     f.capacity = Some(Capacity {
         max_leads,
         fast_lane_leads: 0,
-        free_lanes,
+        head_seats: free_lanes,
+        due_leads: Default::default(),
     });
     // Reverse input order: the door, not the adapter, must order admissions.
     f.plans = vec![plan("beta", "ready"), plan("alpha", "ready")];
@@ -1149,7 +1157,8 @@ fn fast_lane_fixture(max_leads: usize, fast_lane_leads: usize, running: Vec<Plan
     f.capacity = Some(Capacity {
         max_leads,
         fast_lane_leads,
-        free_lanes: 4,
+        head_seats: 4,
+        due_leads: Default::default(),
     });
     for p in &running {
         if let Some(lead) = &p.lead {
@@ -1521,7 +1530,8 @@ fn admission_rechecks_caps_and_lane_availability_after_each_publication() {
         f.later_capacity = Some(Capacity {
             max_leads,
             fast_lane_leads: 0,
-            free_lanes,
+            head_seats: free_lanes,
+            due_leads: Default::default(),
         });
         assert_eq!(f.wake(), WakeOutcome::NothingAdmissible);
         assert_eq!(f.admitted.borrow().len(), 1);
@@ -1730,7 +1740,8 @@ fn admission_fact_errors_preserve_judgement_events_even_after_a_lead_started() {
                     actor: keeper::ActorState::Unknown,
                 }],
                 Caps {
-                    starts: 0,
+                    starts: 0.into(),
+                    takes: Default::default(),
                     held: Default::default(),
                     due: Default::default(),
                 },
@@ -2237,7 +2248,8 @@ fn a_keeper_mail_refused_for_a_full_share_is_a_recorded_hold_and_the_pass_goes_o
             Ok((
                 vec![record("a"), record("b")],
                 Caps {
-                    starts: 0,
+                    starts: 0.into(),
+                    takes: Default::default(),
                     held: Default::default(),
                     due: Default::default(),
                 },
@@ -2303,4 +2315,196 @@ fn a_keeper_mail_refused_for_a_full_share_is_a_recorded_hold_and_the_pass_goes_o
         .any(|d| d.item == "a" && d.action == Action::Hold && d.reason == "mail-full:a-session"));
     let (result, _) = run("mailbox-unreadable");
     assert!(result.is_err(), "any other refusal still fails the pass");
+}
+
+/// A keeper over one planner step that needs a head seat; `refusal` is what its start answers.
+struct HeadKeeper {
+    starts: usize,
+    refusal: Option<&'static str>,
+    history: RefCell<Vec<Decision>>,
+}
+
+const PLANNER: &str = "head:planner-forgent-topic";
+
+impl HeadKeeper {
+    fn new(starts: usize, refusal: Option<&'static str>) -> Self {
+        Self {
+            starts,
+            refusal,
+            history: Default::default(),
+        }
+    }
+    fn run(&self, f: &Fake) {
+        let admission = f.ports();
+        admit_waiting(
+            &ScheduledPorts {
+                admission: &admission,
+                keeper: keeper::Ports {
+                    snapshot: self,
+                    history: self,
+                    players: self,
+                    raise: self,
+                },
+            },
+            Trigger {
+                trigger: "seat-waiting",
+                subject: "keeper-run",
+            },
+        );
+    }
+}
+
+impl Snapshot for HeadKeeper {
+    fn read(&self) -> Result<(Vec<Input>, Caps), String> {
+        let input = Input {
+            record: serde_json::from_value(serde_json::json!({
+                "item": "topic", "step": "plan", "needs": {"kind": "role", "ref": PLANNER}
+            }))
+            .unwrap(),
+            item_closed: false,
+            actor: keeper::ActorState::NotLive,
+        };
+        let takes = [(input.record.key(), keeper::Seat::Head(PLANNER.into()))];
+        let caps = Caps {
+            starts: keeper::Starts::Seats {
+                heads: self.starts,
+                workers: 0,
+            },
+            takes: takes.into(),
+            held: Default::default(),
+            due: Default::default(),
+        };
+        Ok((vec![input], caps))
+    }
+}
+impl History for HeadKeeper {
+    fn read(&self) -> Result<Vec<Decision>, String> {
+        Ok(self.history.borrow().clone())
+    }
+    fn record(&self, d: &Decision) -> Result<(), String> {
+        self.history.borrow_mut().push(d.clone());
+        Ok(())
+    }
+}
+impl Players for HeadKeeper {
+    fn start(&self, _: &Decision, _: &Need) -> Result<(), String> {
+        self.refusal.map_or(Ok(()), |why| Err(why.into()))
+    }
+    fn wake(&self, _: &Decision, _: &Need) -> Result<(), String> {
+        panic!("no live head")
+    }
+}
+impl Raise for HeadKeeper {
+    fn raise(&self, _: &Decision, _: i64) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+fn lead_of(dir: &str) -> String {
+    format!("head:lead-{}", head_name(HANDLE, dir))
+}
+
+fn held(role: String, wait: SeatWait) -> HeldHead {
+    HeldHead { role, wait }
+}
+
+#[test]
+fn two_free_head_seats_admit_two_ready_plans_and_the_third_is_held_for_a_seat() {
+    let mut f = admission_fixture(5, 2);
+    f.plans = vec![
+        plan("gamma", "ready"),
+        plan("beta", "ready"),
+        plan("alpha", "ready"),
+    ];
+    f.wake();
+    assert_eq!(f.admitted.borrow().len(), 2);
+    assert_eq!(
+        f.passes.borrow()[0].held,
+        [held(lead_of("gamma"), SeatWait::Seat)]
+    );
+    // Without a keeper pass nothing may be given up.
+    assert!(!f.passes.borrow()[0].complete);
+}
+
+#[test]
+fn a_due_lead_without_a_seat_is_counted_before_a_new_plan_and_only_once() {
+    let due = |role: String| {
+        Some(Capacity {
+            max_leads: 5,
+            fast_lane_leads: 0,
+            head_seats: 2,
+            due_leads: [role].into(),
+        })
+    };
+    let mut f = admission_fixture(5, 2);
+    f.capacity = due("head:lead-forgent-running".into());
+    f.wake();
+    assert_eq!(f.admitted.borrow().len(), 1);
+    // A lead admitted in this wake shows as due at the next read; it takes one seat, not two.
+    let mut f = admission_fixture(5, 2);
+    f.later_capacity = due(lead_of("alpha"));
+    f.wake();
+    assert_eq!(f.admitted.borrow().len(), 2);
+}
+
+#[test]
+fn a_floor_hold_is_reported_for_a_marker_and_a_lead_cap_hold_is_not() {
+    let mut f = admission_fixture(5, 2);
+    f.plans = vec![plan("alpha", "ready")];
+    f.capacity_hold = Some("held-low-memory: 1 MiB available, floor 2 MiB".into());
+    f.wake();
+    assert_eq!(
+        f.passes.borrow()[0].held,
+        [held(lead_of("alpha"), SeatWait::Floor)]
+    );
+    let f = admission_fixture(0, 2);
+    f.wake();
+    assert!(f.passes.borrow()[0].held.is_empty());
+}
+
+#[test]
+fn a_run_that_woke_nobody_admits_once_room_is_back_and_never_starts_the_supervisor() {
+    let mut f = Fake::new().with_event("review-due");
+    f.plans = vec![plan("alpha", "ready")];
+    f.capacity_hold = Some("held-low-disk: 1 GiB free, floor 2 GiB".into());
+    let keeper = HeadKeeper::new(0, None);
+    keeper.run(&f);
+    assert!(f.admitted.borrow().is_empty());
+    f.capacity_hold = None;
+    keeper.run(&f);
+    assert_eq!(f.admitted.borrow().len(), 1);
+    assert!(f.started.borrow().is_empty(), "no supervisor");
+    assert_eq!(f.events.borrow().len(), 1, "no event is closed");
+}
+
+#[test]
+fn every_keeper_run_reports_the_heads_still_held_and_the_starts_that_failed() {
+    // An unchanged hold writes no new decision, yet the head still waits.
+    let f = Fake::new();
+    let keeper = HeadKeeper::new(0, None);
+    keeper.run(&f);
+    keeper.run(&f);
+    assert_eq!(keeper.history.borrow().len(), 1);
+    assert_eq!(f.passes.borrow().len(), 2);
+    for pass in f.passes.borrow().iter() {
+        assert_eq!(pass.held, [held(PLANNER.into(), SeatWait::Seat)]);
+        assert!(pass.complete);
+    }
+    // A start the pool refused leaves a hold; any other refusal gives the turn up.
+    let f = Fake::new();
+    HeadKeeper::new(1, Some("lane-pool-full: no seat")).run(&f);
+    assert_eq!(
+        f.passes.borrow()[0].held,
+        [held(PLANNER.into(), SeatWait::Seat)]
+    );
+    assert!(f.passes.borrow()[0].failed.is_empty());
+    let f = Fake::new();
+    HeadKeeper::new(1, Some("lease-refused")).run(&f);
+    assert_eq!(f.passes.borrow()[0].failed, [PLANNER]);
+    assert!(!f.passes.borrow()[0].complete);
+    // A withdrawn plan is in no pass: a complete one clears its marker.
+    let mut f = Fake::new();
+    f.plans = vec![plan("alpha", "withdrawn")];
+    HeadKeeper::new(1, None).run(&f);
+    assert!(f.passes.borrow()[0].held.is_empty() && f.passes.borrow()[0].complete);
 }

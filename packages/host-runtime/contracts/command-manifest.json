@@ -2106,7 +2106,7 @@
     {
       "name": "slots",
       "invoke": "fgos slots",
-      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
+      "description": "Read-only view of the machine's agent seats, served natively by the Rust host. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}, heads: {stranded}, pool: {mode, level, changedAt, measuredAt, thresholds: {low, high}, held: {workers, heads}, byProject: {<project>: {workers, heads}}, waiting: [<project>]}}. `lanes` is the worker pool alone; `ceiling` and `free` are null while workerSlots.ceiling is unset. `pool.mode` is `measured` while the machine's parallel level bounds the seats, else `fixed`; times are epoch seconds; a fact that cannot be read is null, never 0. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: its rows grow with the seats and projects of one machine, never a row set to page through.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -2360,16 +2360,17 @@
     },
     {
       "name": "presence",
-      "invoke": "fgos presence <heartbeat>",
-      "description": "This machine's presence on origin (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. Native Rust host command.",
+      "invoke": "fgos presence <heartbeat|measure>",
+      "description": "This machine as others see it (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. `measure` reads the machine (disk, memory and CPU pressure, free memory and disk, seats held), collects this project's test-run inbox, appends a sample and moves the machine's parallel level; the scheduler's `measure` job runs it every minute. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
           "sub": {
             "type": "string",
-            "description": "Sub-verb (positional); its own flags are under subcommands.heartbeat.parameters.",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "heartbeat"
+              "heartbeat",
+              "measure"
             ]
           }
         },
@@ -2382,7 +2383,8 @@
       },
       "examples": [
         "fgos presence heartbeat",
-        "fgos presence heartbeat --json"
+        "fgos presence heartbeat --json",
+        "fgos presence measure --json"
       ],
       "subcommands": {
         "heartbeat": {
@@ -2395,6 +2397,19 @@
           "examples": [
             "fgos presence heartbeat",
             "fgos presence heartbeat --json"
+          ],
+          "effect": "write"
+        },
+        "measure": {
+          "description": "Take one measurement of this machine, write its sample and level, and print the sample, the thresholds used, the level before and after and the reason.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos presence measure",
+            "fgos presence measure --json"
           ],
           "effect": "write"
         }

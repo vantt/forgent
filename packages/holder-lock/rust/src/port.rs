@@ -1776,11 +1776,7 @@ pub fn probe(resource: &Resource) -> io::Result<Probe> {
             drv.unsupported_detail(),
         ));
     }
-    let file = match OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(&resource.path)
-    {
+    let file = match open_for_probe(&resource.path) {
         Ok(file) => file,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Probe::Free),
         Err(err) => return Err(err),
@@ -1794,6 +1790,23 @@ pub fn probe(resource: &Resource) -> io::Result<Probe> {
     };
     drop(file);
     Ok(answer)
+}
+
+/// Read-write, and on Unix read-only where writing is refused (a sandbox whose state root is read-only):
+/// `flock` takes a shared lock through either.
+fn open_for_probe(path: &Path) -> io::Result<File> {
+    match OpenOptions::new().read(true).write(true).open(path) {
+        Err(err) if cfg!(unix) && probe_reopens_read_only(err.kind()) => File::open(path),
+        opened => opened,
+    }
+}
+
+/// The refusals of a read-write open that a read-only one can still pass.
+fn probe_reopens_read_only(kind: io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        io::ErrorKind::ReadOnlyFilesystem | io::ErrorKind::PermissionDenied
+    )
 }
 
 /// Who holds a lock on `resource`'s file.
@@ -2092,6 +2105,16 @@ pub fn drain_borrowed_description(
 #[cfg(all(test, target_os = "linux"))]
 mod proof_tests {
     use super::*;
+
+    /// A read-only mount cannot be made here, so the choice of refusals is proven alone; the file-mode case is
+    /// `probe_reads_a_read_only_lock_file` in `tests/multiprocess.rs`.
+    #[test]
+    fn a_probe_reopens_read_only_after_a_read_only_mount_or_file_mode_refusal_only() {
+        assert!(probe_reopens_read_only(io::ErrorKind::ReadOnlyFilesystem));
+        assert!(probe_reopens_read_only(io::ErrorKind::PermissionDenied));
+        assert!(!probe_reopens_read_only(io::ErrorKind::NotFound));
+        assert!(!probe_reopens_read_only(io::ErrorKind::Other));
+    }
 
     #[test]
     fn ffi_handover_retains_the_marks_the_owner_took_before_it_locked() {

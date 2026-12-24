@@ -1871,8 +1871,8 @@ fn presence_refs_round_trip_through_origin_between_two_machines_and_a_retirement
         Found::Absent,
         "a machine never seen has no presence"
     );
-    one.heartbeat("one").unwrap();
-    one.heartbeat("one").unwrap();
+    one.heartbeat("one", None).unwrap();
+    one.heartbeat("one", None).unwrap();
     let Found::Record(seen) = ask(&two, "m1") else {
         panic!("m2 reads m1's presence")
     };
@@ -1884,6 +1884,25 @@ fn presence_refs_round_trip_through_origin_between_two_machines_and_a_retirement
         panic!("m1 reads its own retirement")
     };
     assert_eq!(after.retired.unwrap().by, "m2");
+}
+
+#[test]
+fn one_projects_presence_publish_leaves_another_projects_due() {
+    use fgos_identity::presence::{Found, PresenceDoor};
+    let (a, b) = (Scene::new("due-a"), Scene::new("due-b"));
+    let state = machine_state(&a.base, "m1");
+    let due =
+        |scene: &Scene| presence::heartbeat_if_due(&scene.project, &state, 0, &|| None).unwrap();
+    for scene in [&a, &b] {
+        assert!(due(scene), "each origin has its own mark");
+        let door = presence::OriginPresence::at(scene.project.clone(), state.clone());
+        assert!(matches!(
+            door.read(&["m1".into()]).unwrap().pop(),
+            Some(Found::Record(_))
+        ));
+    }
+    assert!(!due(&a), "the same clone within the interval is not due");
+    assert!(!due(&b));
 }
 
 #[test]
@@ -3648,7 +3667,7 @@ fn the_staleness_threshold_is_the_config_key_and_a_retired_machine_judges_retire
         })
         .unwrap();
     fleet.claims("m2").read_holder(PLAN).unwrap();
-    one.heartbeat("one").unwrap();
+    one.heartbeat("one", None).unwrap();
     let verdict = |state: &Path, root: &Path| {
         presence::standings(root, state)
             .unwrap()

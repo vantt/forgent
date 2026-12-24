@@ -53,6 +53,8 @@ mod head_request;
 mod head_role_binding;
 #[path = "lanes.rs"]
 mod lanes;
+#[path = "machine_capacity.rs"]
+mod machine_capacity;
 #[path = "supervise_crash.rs"]
 mod supervise_crash;
 #[path = "supervise_guard.rs"]

@@ -19,7 +19,7 @@ use fgos_execution_engine::assignment_runner::seat::{CommandAsk, PaneAsk, PaneSe
 use fgos_execution_engine::assignment_runner::terminal_args::*;
 use fgos_execution_engine::assignment_runner::RunnerConfigError;
 use fgos_run_supervisor::adopt::Verdict;
-use fgos_run_supervisor::controller::launch::{lane_transport, LaneSettings};
+use fgos_run_supervisor::controller::launch::{lane_transport, LaneSettings, SeatTag};
 use serde_json::{json, Map, Value};
 
 fn vectors(name: &str) -> Value {
@@ -386,8 +386,17 @@ fn the_envelope_lanes_field_is_present_at_depth_zero_only() {
             ceiling: l.get("ceiling").and_then(Value::as_u64),
             lane_wait_sec: l["laneWaitSec"].as_u64().unwrap(),
         });
-        let got =
-            lane_transport(lanes.as_ref(), case["depth"].as_u64().unwrap()).unwrap_or(Value::Null);
+        let tag = case["seat"].as_object().map(|s| SeatTag {
+            project: s["project"].as_str().unwrap(),
+            kind: s["kind"].as_str().unwrap(),
+            replaces: s.get("replaces") == Some(&json!(true)),
+        });
+        let got = lane_transport(
+            lanes.as_ref(),
+            case["depth"].as_u64().unwrap(),
+            tag.as_ref(),
+        )
+        .unwrap_or(Value::Null);
         assert_eq!(got, case["lanesField"], "{case}");
     }
 }
@@ -1808,7 +1817,13 @@ mod end_to_end {
             serde_json::from_str(&std::fs::read_to_string(run_dir.join("envelope.json")).unwrap())
                 .unwrap();
         assert_eq!(envelope["launch"]["command"], json!(ports.agent));
-        assert_eq!(envelope["lanes"], json!({ "ceiling": 4, "waitMs": 7000 }));
+        assert_eq!(
+            envelope["lanes"],
+            json!({
+                "ceiling": 4, "waitMs": 7000, "kind": "worker",
+                "project": fgos_run_supervisor::lanes::project_of(&root),
+            })
+        );
         assert!(envelope["digest"].as_str().is_some());
         // The agent ran under the supervisor with the brief the controller rendered.
         assert_eq!(

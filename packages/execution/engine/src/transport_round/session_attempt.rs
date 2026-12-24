@@ -253,6 +253,8 @@ pub struct SessionSeat {
     pub launch_env: std::collections::BTreeMap<String, String>,
     /// The kept transcript this launch resumes (a woken head), or none.
     pub seed: Option<SessionSeed>,
+    /// A head that takes over from one about to end: seated over the level when needed.
+    pub replaces: bool,
 }
 
 /// The steps the assignment runner owns, in the order this module calls them. A driver keeps the attempt it
@@ -273,6 +275,9 @@ pub trait AttemptDriver {
     fn lease_account(&mut self) -> Result<Lease, SessionLaunchError>;
     /// Renew the leased login and return what the seat needs of it.
     fn renew_leased_login(&mut self, requirement: &Value) -> Result<(), SessionLaunchError>;
+    /// Whether the machine's seat pool would seat this head now, asked before a pane is allocated for it. A
+    /// session that takes no seat, and one that replaces another, is always answered yes.
+    fn ask_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError>;
     fn prepare_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError>;
     fn start_and_bind(&mut self) -> Result<Bound, SessionLaunchError>;
     /// The supervisor may have ended the attempt in the same breath: adopt judges what is on disk.
@@ -298,6 +303,8 @@ pub struct SessionLaunch<'a> {
     /// `cmd_<ms>_<8 hex>`, minted by the caller's clock and entropy.
     pub attempt_id: &'a str,
     pub seed: Option<SessionSeed>,
+    /// A head that takes over from one about to end.
+    pub replaces: bool,
 }
 
 /// Where a started session lives.
@@ -314,6 +321,16 @@ pub fn mint_attempt_id(now_ms: u128) -> std::io::Result<String> {
     let bytes = fgos_identity::text::random_bytes::<4>()?;
     let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     Ok(format!("cmd_{now_ms}_{hex}"))
+}
+
+/// The code of a head refused a seat of the machine pool.
+pub const POOL_FULL: &str = "lane-pool-full";
+
+/// Why the supervisor of the attempt in `run_dir` refused it a seat, when that is what it did.
+fn pool_full_note(run_dir: &Path) -> Option<String> {
+    let note: Value =
+        serde_json::from_slice(&fs::read(run_dir.join("start-refused.json")).ok()?).ok()?;
+    (note["code"] == POOL_FULL).then(|| note["why"].as_str().unwrap_or_default().to_string())
 }
 
 /// Starts the session attempt of `key` and returns once the supervisor has bound it; it never waits for the
@@ -347,6 +364,7 @@ pub fn launch_session_attempt(
         .map_err(|e| SessionLaunchError::new("run-dir-unwritable", e.to_string()))?;
 
     driver.open_attempt(&run_dir, &run_id, launch.attempt_id, launch.key)?;
+    let mut pool_full_after_handover = false;
     let result = (|| -> Result<(), SessionLaunchError> {
         driver.acquire_locks()?;
         refuse_used_key()?;
@@ -384,7 +402,7 @@ pub fn launch_session_attempt(
             HEAD_REQUEST_SOCKET_ENV.into(),
             request_socket.to_string_lossy().into_owned(),
         );
-        driver.prepare_seat(&SessionSeat {
+        let seat = SessionSeat {
             role: launch.role.into(),
             attempt_id: launch.attempt_id.into(),
             run_id: run_id.clone(),
@@ -399,11 +417,26 @@ pub fn launch_session_attempt(
             dispatch_batch_key: launch.beside.unwrap_or(launch.attempt_id).into(),
             launch_env,
             seed: launch.seed.clone(),
-        })?;
+            replaces: launch.replaces,
+        };
+        driver.ask_seat(&seat)?;
+        driver.prepare_seat(&seat)?;
         let bound = driver.start_and_bind()?;
         if bound.state != "bound" {
             if bound.state == "exited" {
                 driver.adopt(&run_dir);
+            }
+            // The seat can go to another taker between the question and the supervisor's own take.
+            if let Some(why) = (bound.state == "exited")
+                .then(|| pool_full_note(&run_dir))
+                .flatten()
+            {
+                pool_full_after_handover = true;
+                return Err(SessionLaunchError::new(
+                    POOL_FULL,
+                    format!("no seat for {}: {why}", launch.role),
+                )
+                .with("launchState", json!(bound.state)));
             }
             let exit = bound
                 .exit
@@ -422,9 +455,12 @@ pub fn launch_session_attempt(
         }
         Ok(())
     })();
-    if result.is_err() && !driver.handed_over() && driver.lease_selected() {
+    if result.is_err()
+        && (!driver.handed_over() || pool_full_after_handover)
+        && driver.lease_selected()
+    {
         // Before the handover the lease is this controller's to give back; after it, the attempt's own end
-        // reclaims it.
+        // reclaims it, except for a head refused a seat, whose lease goes back at once.
         driver.release_lease(&run_id);
     }
     driver.close();

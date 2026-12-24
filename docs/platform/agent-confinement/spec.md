@@ -825,6 +825,20 @@ của lồng vẫn chỉ đọc.
   nạp native door qua dev-host. Không cần đổi `bwrap.rs`. Chưa chạy live trong lồng; xem báo cáo
   `plans/261205-1653-stabilize-speed-resources-and-flaky-tests/reports/phase-15-seat-target.md`.
 
+**Hộp thư ghi của test run — `seat-test-inbox`.** **Mọi seat assignment**, seat chỉ đọc cũng vậy
+(`assignmentLaunchContext` có và không phải `session`), được bind đọc-ghi thêm đúng một thư mục:
+`<fgosDir>/runtime/capacity/inbox`, không cần grant. Lý do: mỗi lần `fgos coding test run`, kể cả của worker bị
+confine, phải để lại một bản ghi (số agent và pressure lúc chạy) cho máy tự học ngưỡng (plan
+`261222-1321-free-agent-slots-per-machine`, tiêu chí 7). Owner duyệt ranh giới này ở `q-qb5hgxn2ia` (amendment 3 của
+plan). Head session không nhận gì thêm.
+
+- **Những gì worker ghi vào đó là không tin cậy** (untrusted): bên đọc kiểm từng file, giới hạn kích thước và
+  khoảng giá trị.
+- Thư mục dùng chung cho mọi seat, kể cả seat blind, nên nó là một kênh giữa các seat: `hostRead: blind` (§9.2)
+  không đóng kênh này.
+- Thư mục được tạo thật, từng thành phần, không qua symlink, và không bao giờ nằm trong machine-private root. Không
+  làm được thì seat chỉ không có mount này; dispatch không bao giờ bị từ chối vì nó.
+
 ### 9.6 Build directory của head — một thư mục cargo ghi được cho mỗi role
 
 Lệnh verify mà head tự chạy (`cargo test --workspace`; `npm test` build node addon bằng cargo) cần một cây build ghi

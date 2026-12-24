@@ -107,6 +107,23 @@ fn wait_ms_times_out_and_nothing_is_kept() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// What a sandbox with a read-only state root needs: the answer does not depend on opening the file to write.
+#[test]
+fn probe_reads_a_read_only_lock_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let _serial = serial();
+    let dir = temp_dir("probe-ro");
+    let res = resource(&dir, "ro");
+    let ready = dir.join("ready");
+    let mut holder = spawn_role("multiprocess::child_entry", "holder", &res.path, &ready, "");
+    wait_ready(&ready, &mut holder);
+    fs::set_permissions(&res.path, fs::Permissions::from_mode(0o444)).unwrap();
+    assert_eq!(probe(&res).unwrap(), Probe::Held);
+    kill_and_reap(&mut holder);
+    assert_eq!(probe(&res).unwrap(), Probe::Free);
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn probes_are_shared_and_never_obstruct_each_other() {
     let _serial = serial();

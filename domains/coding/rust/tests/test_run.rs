@@ -7,13 +7,15 @@ use fgos_coding::test::depmap::{self, DEP_MAP_PATH};
 use fgos_coding::test::plan::{audit, plan, render_text, Checkout, PlanInput, PlanOutcome};
 use fgos_coding::test::run::{
     cargo_build_jobs, compile_cache_with, full_suite_queue, run, sccache_version, spawn_child,
-    ChildSpec, CompileCache, Hold, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT, CARGO_SLOTS,
-    DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
+    ChildSpec, CompileCache, Hold, PressureSnapshot, RunArgs, RunPorts, Seat, BUILD_SEAT_WAIT,
+    CARGO_SLOTS, DEP_RECORD_ENV, FAILED_FILES_ENV, HEAVY_CRATES, HEAVY_NODE_FILES, QUEUE_HELD_ENV,
     QUEUE_SWITCH_ENV, RUN_METRICS_PATH,
 };
 use fgos_coding::test::toolchain::{toolchains, Toolchain};
+use fgos_process::facts::{MachinePressure, PressureReading};
+use fgos_run_supervisor::machine_capacity::{inbox_dir, RunRecord};
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -231,6 +233,26 @@ impl Drop for Release {
     }
 }
 
+/// A machine whose pressure cannot be read.
+fn no_pressure() -> PressureSnapshot {
+    PressureSnapshot::default()
+}
+
+/// The records in the inbox of `root`, taken out of it.
+fn take_inbox(root: &Path) -> Vec<RunRecord> {
+    let Ok(entries) = fs::read_dir(inbox_dir(root)) else {
+        return Vec::new();
+    };
+    entries
+        .map(|entry| {
+            let path = entry.unwrap().path();
+            let record = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            fs::remove_file(path).unwrap();
+            record
+        })
+        .collect()
+}
+
 fn settings() -> TestSettings {
     TestSettings {
         node_run: Some(strings(&["runner", "--flag"])),
@@ -297,7 +319,34 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     write(&root, "Cargo.toml", "");
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let specs: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+    // A scripted machine: (seconds passed, disk microseconds waited). Each step takes 10 s; the disk is waited on
+    // for half of the runner's, nine tenths of a build-seat wait's and a tenth of cargo's. CPU pressure follows the
+    // same totals and memory pressure cannot be read.
+    let machine = Cell::new((0u64, 0u64));
+    let pass = |waited_seconds: u64| {
+        let (at, total) = machine.get();
+        machine.set((at + 10, total + waited_seconds * 1_000_000));
+    };
+    let pressure = || {
+        let (at, total_us) = machine.get();
+        let reading = Some(PressureReading {
+            avg300: 0.0,
+            total_us,
+        });
+        PressureSnapshot {
+            at: Duration::from_secs(at),
+            totals: MachinePressure {
+                disk: reading,
+                memory: None,
+                cpu: reading,
+            },
+        }
+    };
+    // Three seats held, one more at every later read.
+    let held = Cell::new(3u64);
+    let agents = || Some(held.replace(held.get() + 1));
     let spawn = |spec: &ChildSpec| {
+        pass(if spec.program == "cargo" { 1 } else { 5 });
         log.borrow_mut().push(spec.program.clone());
         specs.borrow_mut().push(spec.clone());
         if spec.program == "cargo" && cfg!(unix) {
@@ -315,6 +364,7 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         log.borrow_mut().push(match seat {
             Seat::Suite => "queue".into(),
             Seat::Build { wait } => {
+                pass(9);
                 assert_eq!(wait, BUILD_SEAT_WAIT);
                 "build-seat".into()
             }
@@ -331,6 +381,8 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &pressure,
+        agents: &agents,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &compile_cache,
@@ -382,6 +434,33 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         "no cache env when the cache is off"
     );
     assert_eq!(*cache_asked.borrow(), 1);
+    // One record per run. With a cargo child, the line carries the whole run (6 s waited of 20) and the record the
+    // cargo child alone (1 of 10), with its seconds.
+    let first: Value = serde_json::from_str(
+        fs::read_to_string(root.join(RUN_METRICS_PATH))
+            .unwrap()
+            .trim(),
+    )
+    .unwrap();
+    assert_eq!(
+        first["pressure"],
+        serde_json::json!({"disk": 30.0, "memory": null, "cpu": 30.0})
+    );
+    assert_eq!(first["agents"], serde_json::json!({"start": 3, "end": 4}));
+    let records = take_inbox(&root);
+    assert_eq!(records.len(), 1, "{records:?}");
+    let record = &records[0];
+    assert_eq!(
+        (record.pressure.disk, record.pressure.memory),
+        (Some(10.0), None)
+    );
+    assert_eq!((record.agents.start, record.agents.end), (Some(3), Some(4)));
+    assert!(
+        (record.seconds - first["cargoSeconds"].as_f64().unwrap()).abs() < 0.001,
+        "{record:?} {first}"
+    );
+    assert_eq!(record.cpu_seconds.is_some(), cfg!(unix));
+    assert!(record.standard, "a green uncached cargo run");
     *cache_answer.borrow_mut() = Some(CompileCache {
         env: vec![
             ("RUSTC_WRAPPER".to_owned(), "/bin/sccache".to_owned()),
@@ -414,6 +493,14 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
     assert_eq!(env_of(&taken[0], "RUSTC_WRAPPER"), None);
     assert_eq!(*cache_asked.borrow(), 2);
     *cache_answer.borrow_mut() = None;
+    // The wait for a build seat before cargo is in the line's pressure, not in the record's.
+    let records = take_inbox(&root);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].pressure.disk, Some(10.0));
+    assert!(
+        !records[0].standard,
+        "the compile cache served this cargo run"
+    );
     let lines: Vec<Value> = fs::read_to_string(root.join(RUN_METRICS_PATH))
         .unwrap()
         .lines()
@@ -442,6 +529,8 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         }
     }
     assert_eq!(lines[1]["counts"]["run"], 1);
+    // 5 s in the runner, 9 s waiting for the build seat, 1 s in cargo, of 30.
+    assert_eq!(lines[1]["pressure"]["disk"], 50.0);
     // The run line names the sccache version that served the cargo child.
     assert!(lines[0]["cargoCompileCache"].is_null(), "{}", lines[0]);
     assert_eq!(lines[1]["cargoCompileCache"], "0.21.0");
@@ -487,6 +576,30 @@ fn a_heavy_run_holds_the_full_suite_lock_across_node_and_cargo_and_marks_the_nod
         specs.borrow()[1].args,
         ["test", "--no-fail-fast", "--workspace"]
     );
+
+    // With no cargo child the record is the whole run's, without CPU seconds, and no standard run.
+    take_inbox(&root);
+    let node_only = RunArgs {
+        only: Some("node".into()),
+        ..args(false, &[])
+    };
+    log.borrow_mut().clear();
+    assert_eq!(run(&whole, &node_only, &settings(), &ports), Ok(0));
+    assert_eq!(*log.borrow(), ["runner"]);
+    let line: Value = serde_json::from_str(
+        fs::read_to_string(root.join(RUN_METRICS_PATH))
+            .unwrap()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    let records = take_inbox(&root);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(records[0].pressure.disk, Some(50.0));
+    assert!(records[0].seconds >= line["nodeSeconds"].as_f64().unwrap() - 0.001);
+    assert_eq!(records[0].cpu_seconds, None);
+    assert!(!records[0].standard);
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -512,6 +625,8 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
@@ -576,6 +691,8 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
@@ -602,11 +719,15 @@ fn a_recorded_run_updates_only_passing_entries_and_a_full_run_with_runner_args_r
 fn a_metrics_write_that_fails_only_warns() {
     let root = temp("metrics");
     fs::create_dir_all(root.join(RUN_METRICS_PATH)).unwrap();
+    // The inbox cannot be made either: its parent is a file.
+    write(&root, ".fgos/runtime/capacity", "");
     let spawn = |_: &ChildSpec| 0;
     let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
@@ -653,6 +774,8 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
@@ -674,6 +797,22 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
     )
     .unwrap();
     assert_eq!(line["cargoStatus"], 101);
+    // Facts that cannot be read are null, never 0, and a red cargo run is no standard run.
+    assert_eq!(
+        line["pressure"],
+        serde_json::json!({"disk": null, "memory": null, "cpu": null})
+    );
+    assert_eq!(
+        line["agents"],
+        serde_json::json!({"start": null, "end": null})
+    );
+    let records = take_inbox(&root);
+    assert_eq!(records.len(), 1, "{records:?}");
+    assert_eq!(
+        (records[0].pressure.disk, records[0].agents.start),
+        (None, None)
+    );
+    assert!(!records[0].standard);
     assert_eq!(
         line["cargoFailedTargets"],
         serde_json::json!(["-p one --lib", "-p one --test all"])
@@ -742,6 +881,8 @@ fn node_test_files_without_a_declared_runner_refuse_instead_of_a_green_empty_run
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,
@@ -768,6 +909,8 @@ fn recording_without_an_artifact_table_in_a_cargo_workspace_is_refused() {
     let ports = RunPorts {
         spawn: &spawn,
         queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
         root: root.clone(),
         main: root.clone(),
         compile_cache: &|| None,

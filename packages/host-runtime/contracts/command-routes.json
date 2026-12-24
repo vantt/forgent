@@ -1769,6 +1769,11 @@
         "dir",
         "json",
         "help"
+      ],
+      "measure": [
+        "dir",
+        "json",
+        "help"
       ]
     },
     "store": "open",

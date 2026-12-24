@@ -693,27 +693,24 @@ fn supervise(args: &SuperviseArgs, publisher: &WritePublisher) -> Result<i32, Re
         code: "envelope-invalid",
         why,
     })?;
-    // A top-level worker seat holds one lane of the machine pool from here to the end of `supervise`; the
-    // agent has exited by then. A head session and a nested dispatch carry no `lanes` and take none.
+    // A top-level worker seat, a lead and a planner hold one seat of the machine pool from here to the end of
+    // `supervise`; the agent has exited by then. Every other attempt carries no `lanes` and takes none.
     // The envelope's soft deadline counts the whole lane wait; only the time really waited stays in it. The hard
     // ceiling is the gate's own backstop, read from the digest-sealed envelope, and the gate takes the same unused wait off it (`record_unused_wait`).
     let lane_asked = Instant::now();
-    let _lane = match crate::lanes::take_for(&fgos_holder_lock::lock_root(), &envelope) {
+    let _lane = match crate::lanes::take_for(
+        &fgos_holder_lock::lock_root(),
+        &fgos_holder_lock::state_root().0,
+        &envelope,
+    ) {
         Ok(lane) => {
             watch.give_back(crate::lanes::unused_wait(&envelope, lane_asked.elapsed()));
             lane
         }
-        Err(crate::lanes::TakeError::PoolFull(full)) => {
-            return not_started(
-                &envelope,
-                &run_dir,
-                &watch,
-                locks,
-                "lane-pool-full",
-                &format!("{} seats are held on this machine", full.ceiling),
-            );
+        Err(crate::lanes::SeatError::Refused { why, .. }) => {
+            return not_started(&envelope, &run_dir, &watch, locks, "lane-pool-full", &why);
         }
-        Err(crate::lanes::TakeError::Unavailable(why)) => return Err(Refusal::internal(why)),
+        Err(crate::lanes::SeatError::Unavailable(why)) => return Err(Refusal::internal(why)),
     };
     if terminal {
         return supervise_terminal(&envelope, &run_dir, locks, &watch, publisher);

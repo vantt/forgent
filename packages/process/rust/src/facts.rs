@@ -478,6 +478,75 @@ pub fn memory_available_bytes() -> Option<u64> {
     }
 }
 
+/// One resource's "some" pressure line: the share of time at least one task waited for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PressureReading {
+    /// Mean percent over the last 300 seconds, as the kernel keeps it.
+    pub avg300: f64,
+    /// Total waited microseconds since boot; two readings give the mean of the time between them
+    /// ([`mean_pressure_percent`]).
+    pub total_us: u64,
+}
+
+/// How hard the machine is waiting. Each resource is `None` when it cannot be read ("unknown", never 0).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MachinePressure {
+    pub disk: Option<PressureReading>,
+    pub memory: Option<PressureReading>,
+    pub cpu: Option<PressureReading>,
+}
+
+/// The kernel's pressure readings (Linux). Every part is `None` off Linux, when the kernel has pressure
+/// accounting off, or when a line does not parse.
+pub fn machine_pressure() -> MachinePressure {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::machine_pressure()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        MachinePressure::default()
+    }
+}
+
+/// Mean percent of the time between two [`PressureReading::total_us`] readings spent waiting, `interval` apart.
+/// `None` for a zero interval or a total that went backwards (a reboot between the readings).
+pub fn mean_pressure_percent(
+    earlier_total_us: u64,
+    later_total_us: u64,
+    interval: std::time::Duration,
+) -> Option<f64> {
+    let waited = later_total_us.checked_sub(earlier_total_us)?;
+    let interval_us = interval.as_micros();
+    (interval_us > 0).then(|| (waited as f64 * 100.0 / interval_us as f64).min(100.0))
+}
+
+/// What this machine is made of; each part is `None` where it cannot be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hardware {
+    /// Logical processors.
+    pub cores: Option<u64>,
+    pub cpu_model: Option<String>,
+    pub memory_total_bytes: Option<u64>,
+    /// Model of the disk holding the asked path.
+    pub disk_model: Option<String>,
+    /// Size of that whole disk.
+    pub disk_size_bytes: Option<u64>,
+}
+
+/// The hardware of this machine and of the disk holding `path` (Linux; every part is `None` elsewhere).
+pub fn hardware(path: &std::path::Path) -> Hardware {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::hardware(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        Hardware::default()
+    }
+}
+
 const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
 
@@ -1206,6 +1275,14 @@ mod tests {
                 .as_deref(),
             Some("b1")
         );
+    }
+
+    #[test]
+    fn mean_pressure_is_the_waited_share_of_the_interval_and_unknown_when_it_cannot_be() {
+        let second = std::time::Duration::from_secs(1);
+        assert_eq!(mean_pressure_percent(1_000, 251_000, second), Some(25.0));
+        assert_eq!(mean_pressure_percent(0, 1, std::time::Duration::ZERO), None);
+        assert_eq!(mean_pressure_percent(10, 9, second), None);
     }
 
     #[test]
