@@ -10,11 +10,20 @@ case: wf-run-1798071228641-f7516cdd
 
 # Discovery: A land started from a background shell job ignores SIGINT in its gate children, so the host-interrupt bridge test fails the gate
 
+discussion: open
+
+## Hand-off
+
+- Exit: pause; nothing goes to a planner. The owner chose to close the row (`q-czwug77br3`, 2026-12-24).
+- Outcome: `p-g6izgqgrgf` is set `wontfix`. The reported failure can no longer happen; nothing was delivered.
+- Non-goals: no code change, no other row closed.
+- Known remainder, accepted by the owner's choice: the release check step spawn does not reset SIGINT or SIGQUIT. Open
+  a new row if a test that delivers a real SIGINT from Rust ever fails under a release check started in the background.
+
 ## 1. Trạng thái hiện tại
 
-Round 1 (2026-12-24). Finding: the problem the row describes can no longer happen in the form described. The shaper
-recommends closing the row as `wontfix` (obsolete, not delivered). That waives the row's written "Done when", so it is
-the owner's decision. Open: Q1 = `q-czwug77br3`, asked 2026-12-24 (see section 3). No plan is needed if the owner closes it.
+Finished (2026-12-24). The problem the row describes can no longer happen in the form described, and the owner decided
+to close the row as `wontfix` (obsolete, not delivered). No open point, no plan needed.
 
 ### Discovery's report
 
@@ -44,7 +53,7 @@ Discovery could not conclude from what it could find. The quoted text below is w
 | 2 | Does a land still run gate children? | Clear: no. The land door runs no command | `docs/platform/land/spec.md:140`; `packages/land/rust/src/land.rs:1886` |
 | 3 | Can the release check still hand an ignored SIGINT to its steps? | Clear: yes. The step spawn resets neither SIGINT nor SIGQUIT | `packages/run-supervisor/rust/src/head_request.rs`, the `pre_exec` of the gate step |
 | 4 | Does that break a test today? | No case found. The tests found that send a real SIGINT are Node tests, and Node resets inherited signals for itself and its children; no Rust test found sends one | `test/run-supervisor/resume-adopts.test.mjs:189`, `test/scripts/run-tests.test.mjs:1721`; probe below |
-| 5 | Close the row, or re-scope it to point 3? | Open: Q1 = `q-czwug77br3` | |
+| 5 | Close the row, or re-scope it to point 3? | Clear: close it | owner answer to `q-czwug77br3` |
 
 Probe for point 4 (2026-12-24, fg-server): started with SIGINT and SIGQUIT ignored, a plain child reads `SigIgn` 0x6
 (both ignored); a Node process started the same way reads neither as ignored, and its child reads 0x0.
@@ -52,14 +61,15 @@ Not checked: the two Node tests were read, not run from a background job (a shap
 
 ## 4. Quyết định đã chốt
 
-None yet. Q1 waits for the owner.
+- 2026-12-24, owner (`q-czwug77br3`): close `p-g6izgqgrgf` as `wontfix`; the release check remainder is not fixed now.
 
 ## 5. Q&A log
 
 - 2026-12-24, round 1: discovery's evidence rechecked at source and confirmed; points 1 to 4 of section 3 recorded.
 - 2026-12-24, round 1: asked `q-czwug77br3`: A close the row (recommended), B re-scope it to point 3. No answer: both stay open.
+- 2026-12-24, owner answered `q-czwug77br3`: "Đóng việc" (option A).
 
-## Hand-off
+## Source item, as discovery received it
 
 **Outcome (the item as written)**
 
