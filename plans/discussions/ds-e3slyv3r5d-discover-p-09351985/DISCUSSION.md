@@ -15,7 +15,7 @@ discussion: open
 ## 1. Trạng thái hiện tại
 
 **Vòng 1 (2026-12-25).** Việc này viết ngày 2026-07-27, khi logic của các lệnh còn nằm trong CLI viết bằng Node. CLI đó đã
-bị xoá ngày 2026-12-16, nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở Q1. Còn mở: Q1.
+bị xoá ngày 2026-12-16, nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở Q1. Còn mở: Q1 (`q-wwiaiyp6c2`).
 
 ### Bằng chứng của vòng 1 (đọc trên worktree này, 2026-12-25)
 
@@ -23,7 +23,7 @@ bị xoá ngày 2026-12-16, nên "Done when" không còn đối tượng. Shaper
 - **Mục tiêu cha đi ngược yêu cầu.** `p-fu4fk62u5v` (owner duyệt 2026-12-21) là "Node verb logic is gone: every verb is
   served by the Rust host". "Done when" của việc này lại đòi gọi được logic đó từ Node.
 - **Không thấy ai cần thư viện.** Gateway chạy `fgos` như tiến trình con (`apps/fgos-gateway/src/gateway.rs:359`,
-  `spawn_fgos_verb`). D-ADR0014 chốt 4 (`docs/platform/platform-foundations.md`) cũng buộc daemon đi qua CLI, không link
+  `spawn_fgos_verb`), bảng điều khiển terminal cũng vậy (`packages/herdr-fgos-common/rust/src/fgos.rs:112`). D-ADR0014 chốt 4 (`docs/platform/platform-foundations.md`) cũng buộc daemon đi qua CLI, không link
   thư viện. Tìm chữ trong các việc còn mở không thấy việc nào khác nêu nhu cầu gọi cùng tiến trình; đây là tìm theo từ
   khoá, không phải đọc hết từng việc.
 - **Đã từng kết luận là không chặn ai.** `ds-5i3t6na4ym`, vòng 9 và D5: việc này chỉ có giá trị khi có một consumer Node
@@ -68,7 +68,7 @@ Quyết định số phận của việc p-09351985 sau khi CLI Node bị xoá: 
 |---|---|
 | "Done when" làm được như đã viết không? | Rõ: không, vì logic Node đã bị xoá |
 | Có ai đang cần thư viện gọi cùng tiến trình không? | Không tìm thấy (xem §1) |
-| Đóng, chuyển sang Rust, hay giữ yêu cầu Node? | Chờ owner: Q1 |
+| Đóng, chuyển sang Rust, hay giữ yêu cầu Node? | Chờ owner: Q1 (`q-wwiaiyp6c2`) |
 
 ## 4. Quyết định đã chốt
 
@@ -76,7 +76,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-25, shaper: hỏi Q1, khuyến nghị đóng việc.
+- 2026-12-25, shaper: hỏi Q1 (`q-wwiaiyp6c2`), khuyến nghị đóng việc.
 
 ## 6. Thiết kế đã chốt {#design}
 
