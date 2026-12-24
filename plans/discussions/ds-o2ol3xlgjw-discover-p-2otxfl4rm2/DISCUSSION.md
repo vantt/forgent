@@ -12,7 +12,7 @@ case: wf-run-1798112755962-c12d2020
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-24, shaper): owner nói trong chat "đồng ý A" (sandbox đặt sẵn giới hạn job). Kho câu hỏi vẫn ghi q-gxx77ijvka là mở vì cửa từ chối shaper ghi hộ (`answer-not-owner`); cần owner tự ghi. Owner hỏi thêm: việc này là code hay cấu hình (§3 dòng 10). Bước tiếp: khi câu trả lời đã vào kho, viết §4, §6, §7 rồi xin duyệt.
+Vòng 3 (2026-12-24, shaper): owner đổi ý, muốn chỉnh cấu hình thay vì viết code. q-gxx77ijvka rút lại vì các lựa chọn không còn đúng. Đề xuất mới, chờ owner: đặt `[build] jobs = 8` trong file cấu hình cargo của máy (`~/.cargo/config.toml`), không sửa code fgOS. Chưa có quyết định nào được chốt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -30,8 +30,10 @@ Khi agent tự gõ `cargo` trong shell của nó, bản build đó dùng cả 24
 | 6 | Nhiều hơn 3 build gõ tay cùng lúc vẫn vượt số nhân (5 build là 40 job thay vì 120). Mức nghẽn khi đó chưa đo. | chưa rõ, không chặn | mục 7, "Not measured" |
 | 7 | Tải máy lúc 21:38 ngày 2026-12-24 khoảng 91-117 trên 24 nhân; sandbox không thấy tiến trình ngoài nó nên không biết bao nhiêu là do cargo gõ tay. | chưa rõ, không chặn | `/proc/loadavg` |
 | 8 | Row p-ffyk4lcxxl (cảnh báo hoặc chặn `cargo --workspace` và `--release` gõ tay) đã có discussion settled, còn chờ owner chọn chế độ lúc lập plan. Hai việc bổ sung nhau: việc kia bớt build lớn, việc này giới hạn mọi build còn lại. Không gộp. | rõ | `plans/discussions/ds-cdrcak465m-discover-p-ffyk4lcxxl/DISCUSSION.md` |
-| 9 | Chọn hướng nào | owner nói A trong chat; q-gxx77ijvka chưa được ghi trả lời | §5 |
+| 9 | Chọn hướng nào | owner muốn cấu hình; cách cụ thể (dòng 11) chờ owner xác nhận | §5 |
 | 10 | Code hay cấu hình: sandbox do code Rust của fgOS dựng. Cấu hình cũng có mục `env` cho từng executor, không cần code, nhưng phải khai ở từng executor và là số cố định, không tự tính theo số nhân. Chưa kiểm tra `env` đó có tới phiên head hay không. | rõ, trừ phần chưa kiểm tra | `core/config-schema/runner.schema.yaml:706`, `packages/execution/engine/src/confinement/request/launch.rs:1101` |
+| 11 | File cấu hình cargo của máy: `[build] jobs = 8` cho mọi cargo trên máy, trong và ngoài sandbox, mọi project. Thử bằng crate nhỏ: không có file thì `NUM_JOBS=24`, có file thì 8, biến `CARGO_BUILD_JOBS=5` thắng file (5), `-j 24` thắng file (24). Sandbox gắn `~/.cargo` chỉ đọc nên đọc được file; hiện file chưa có. Mỗi máy đặt một lần. | rõ (chưa thử với file thật) | thử ngày 2026-12-24 |
+| 12 | Khai `env` theo executor trong config của project hoặc của máy: danh sách `invocations` không gộp giữa các tầng, nên phải chép cả danh sách và không còn nhận thay đổi của bản fgOS mới. Khai ở config chuẩn của fgOS thì mọi nơi có mặc định, nhưng là số cố định cho mọi máy, lặp ở từng cách khởi động agent, và phải ra bản mới. | rõ, không đề xuất | `docs/platform/config/spec.md:71`, `core/config-standard/runner.yaml` |
 
 ## 4. Quyết định đã chốt
 
@@ -41,6 +43,7 @@ Chưa có.
 
 - 2026-12-24, vòng 1: shaper hỏi owner Q1 (q-gxx77ijvka): cargo agent gõ tay thì giới hạn cách nào. Lựa chọn: A sandbox đặt giới hạn job (đề xuất); B lệnh cargo bọc ngoài, vừa xếp hàng vừa giới hạn job; C ghi giới hạn vào cấu hình cargo của repo; D không giới hạn, ghi lý do.
 - 2026-12-24, vòng 2: owner trả lời trong chat: "đồng ý A. nhưng sandbox này là mình code hay cấu hình mà thêm 30 dòng". Shaper trả lời: là code của fgOS; cấu hình làm được một phần (§3 dòng 10), vẫn đề xuất code.
+- 2026-12-24, vòng 3: owner: "vậy thì chỉnh cấu hình thôi, hard code chi", rồi "config có default không", "có mà". Shaper: đúng là config của fgOS có mặc định (`core/config-standard`); đề xuất file cấu hình cargo của máy (§3 dòng 11).
 
 ## 6. Thiết kế đã chốt {#design}
 
