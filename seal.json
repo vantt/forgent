@@ -1,1 +1,1 @@
-{"count":3,"firstSeq":7313,"kind":"seal","lastSeq":7315,"machineId":"fg-server-sqs7es","origin":"b4be6b4b536d5b71195ab878c6ec43e0","scope":"project","sha256":"f1326bf00afe1a9f98e6347fd039577cb41fc758bf7c7244a4f19068e64b5e2a","stream":"project","v":1}
+{"count":2,"firstSeq":3175,"kind":"seal","lastSeq":3176,"machineId":"fg-server-sqs7es","origin":"b4be6b4b536d5b71195ab878c6ec43e0","scope":"project","sha256":"bbfcdb128ab50a9b399ae4d049208546faf133516cadfeee23aafcc62b87711b","stream":"project:work-item","v":1}
