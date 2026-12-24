@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A branch land already starts over when the target moves: confirm it on main and close the row"
-status: draft
-base: 21f35c7187f2d02d76c953d232a6ec70088dccce
+status: running
+lead: head:lead-forgent-261224-0747-branch-ce00b
+host: fg-server2-jdp2bv
+base: df10affaa278d7570b3968fba6ca52d4bbb6eb00
 blockedBy: []
 footprint:
   - plans/261224-0747-branch-land-retry-already-delivered/**
@@ -54,7 +56,7 @@ No code changes.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Confirm and record](phase-01-confirm-and-record.md) | - | plans/261224-0747-branch-land-retry-already-delivered/** | 1 | draft |
+| 1 | [Confirm and record](phase-01-confirm-and-record.md) | - | plans/261224-0747-branch-land-retry-already-delivered/** | 1 | running |
 
 ## Unattended run
 
@@ -79,6 +81,8 @@ One phase and one land: there is one thing to confirm and one report to write.
 
 - `q-x2cgjwxetu`: approve the plan, which confirms the retry on `main` and closes the row with the sync step left to
   `p-fll4en3jwm`. Answered Approve on 2026-12-24.
+- `q-al7q5fcmrv`: approve the run frame of at most 8 dispatches, 2 of them writing, and 8 seat launches per dispatch.
+  Answered Approve ("Duyệt khung") on 2026-12-24.
 
 ## Reality check
 

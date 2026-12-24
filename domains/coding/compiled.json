@@ -299,18 +299,6 @@
               }
             },
             {
-              "id": "validate-plan",
-              "taskSpec": "validate-plan",
-              "role": "reviewer",
-              "reason": "review",
-              "skills": [
-                "fgos-coding-validating"
-              ],
-              "policy": {
-                "rigor": "standard"
-              }
-            },
-            {
               "id": "implement-item",
               "taskSpec": "implement-item",
               "role": "implementer",
@@ -422,21 +410,6 @@
           }
         },
         {
-          "id": "validate-plan",
-          "operation": "executing/validate-plan",
-          "entry": [
-            "plan-validated"
-          ],
-          "produces": [
-            "plan-validated"
-          ],
-          "effects": "none",
-          "proof": "gate-verdict",
-          "unit": {
-            "pattern": "reviewed"
-          }
-        },
-        {
           "id": "implement-item",
           "operation": "executing/implement-item",
           "entry": [
@@ -532,7 +505,6 @@
           "should": "implement-item for each child with disjoint writes",
           "reason": "the reviewed pattern catches regressions before integration",
           "mayInstead": [
-            "validate-plan",
             "fix-verify-red",
             "scoped-subtask",
             "review-item"
@@ -1345,7 +1317,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "21136502393fad046e8128b3945aed321504f7187741cd9e78dece56275a2743"
+      "sha256": "bd4833d8d028e3a58308dbc709e145ae832edbfa664897de9c26a23c9964b469"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1371,5 +1343,14 @@
       "path": "domains/coding/workflows/shape.yaml",
       "sha256": "4d73bfaab28605a2d7aca9a8ccce07a4645339c7dd9c32c2e2e801936baa353b"
     }
+  },
+  "loosened": {
+    "coding/deliver": [
+      {
+        "activity": "validate-plan",
+        "change": "removed",
+        "question": "q-boyokgublg"
+      }
+    ]
   }
 }

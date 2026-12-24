@@ -122,14 +122,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row says "under 10 seconds" with no conditions. The live proof takes the second of two runs in a row, while the disk is not saturated (`some avg60` in `/proc/pressure/io` below 20). The supervisor tries it 24 hours after activation, and again each day for 3 days if the disk is busy; after that it records the time as it is and asks the owner. A first run after a long pause can still take about a minute. | pending: the approval question |
+| The row says "under 10 seconds" with no conditions. The live proof takes the second of two runs in a row, while the disk is not saturated (`some avg60` in `/proc/pressure/io` below 20). The supervisor tries it 24 hours after activation, and again each day for 3 days if the disk is busy; after that it records the time as it is and asks the owner. A first run after a long pause can still take about a minute. | q-kgpxyq6qqh |
 
 ### Split
 One phase and one land: the profile chooses the fix, both touch the same functions, and one revert undoes them.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- `q-kgpxyq6qqh` (approval of the plan, with the Beyond the rule item): the owner chose `Approve` on 2026-12-24.
 
 ## Reality check
 

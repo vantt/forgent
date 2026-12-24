@@ -1,8 +1,9 @@
 ---
 id: p-cdrhrfqyco
 title: "Trunk red: an affected-only node run that selects help-routes tests packages a stale release binary"
-status: proposed
-area: release
+status: done
+statusC: done
+area: packaging-distribution
 workType: task
 created: 2026-12-23
 createdBy: supervisor:fgos-zlrs@fg-server

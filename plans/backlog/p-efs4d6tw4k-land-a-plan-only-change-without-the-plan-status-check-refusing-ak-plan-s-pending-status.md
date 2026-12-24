@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: git
 workType: task
+source:
+  - discussion:ds-2wtoh47ykq
 goal: p-youvpexrrb
 ceiling: execute
 created: 2026-12-15

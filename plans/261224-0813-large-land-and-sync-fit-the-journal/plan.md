@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A land or sync of any number of files fits its journal record, and a pushed land never answers as failed"
-status: draft
-base: afd7f9fb3c7e3360231f148fd9ed8f11dd58d7e1
+status: running
+lead: head:lead-forgent-261224-0813-large-34505
+host: fg-server-sqs7es
+base: 34ee295a98b981708bd60aebc4aca2714804653d
 blockedBy: []
 footprint:
   - packages/git/rust/src/land.rs
@@ -151,8 +153,8 @@ impact-analysis: full (GitNexus present), but the evidence here is a text search
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Bounded land and sync records](phase-01-bounded-records.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/contracts/wal-record.v1.schema.json, docs/platform/git/spec.md | 1 | draft |
-| 2 | [A pushed land answers delivered](phase-02-pushed-land-answers-delivered.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md, apps/fgos/src/wiring/land.rs, domains/coding/skills/fgos-coding-delivering/references/land-refusals.md | 1 | draft |
+| 1 | [Bounded land and sync records](phase-01-bounded-records.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/contracts/wal-record.v1.schema.json, docs/platform/git/spec.md | 1 | running |
+| 2 | [A pushed land answers delivered](phase-02-pushed-land-answers-delivered.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md, apps/fgos/src/wiring/land.rs, domains/coding/skills/fgos-coding-delivering/references/land-refusals.md | 1 | running |
 | 3 | [Integrate and close](phase-03-integrate.md) | 1, 2 | packages/git/contracts/mutation-census.v1.json, .agents/skills/fgos-coding-delivering/references/land-refusals.md, plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md, changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md | 2 | draft |
 
 ## Unattended run

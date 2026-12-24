@@ -4,6 +4,8 @@ title: Unit verification and the census script build in a shared Cargo target th
 status: proposed
 area: execution
 workType: bug
+source:
+  - discussion:ds-bdhpy2vkim
 created: 2026-12-23
 createdBy: supervisor:fgos-tzo5@fg-server2
 ---

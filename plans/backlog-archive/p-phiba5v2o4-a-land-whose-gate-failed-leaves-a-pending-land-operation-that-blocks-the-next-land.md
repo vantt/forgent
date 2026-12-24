@@ -1,7 +1,8 @@
 ---
 id: p-phiba5v2o4
 title: A land whose gate failed leaves a pending Land operation that blocks the next land
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: git
 goal: p-youvpexrrb
