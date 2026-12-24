@@ -34,8 +34,9 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 22 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
-(`ds-64l3h22msc`): D7, D8, cùng Q7, Q8 ở §3. Giành việc nhanh đã có thảo luận trước, không chốt gì mới ở đây. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
+Vòng 25 (2026-12-24): D1-D8 đã chốt. Owner thêm yêu cầu chất lượng: `fgosd` là hệ trọng yếu, phải nhẹ bộ nhớ, nhanh, ổn định, và cơ chế điều phối các phần phải được
+thiết kế kỹ. Câu duyệt `q-gdhlaxfas5` đã huỷ vì tiêu chí nghiệm thu đổi. Bản nháp ở §3 "Chất lượng và bộ điều phối", đang nhờ cố vấn Fable phản biện.
+Phần nối máy thành cluster (D7, D8, Q7, Q8 ở §3) giao cho `ds-64l3h22msc`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -238,6 +239,44 @@ dùng cho mọi project trên máy; máy của người khác cùng project khô
 - Hệ quả phải nhớ: `fgosd` chết quá 30 phút thì máy trông như đã chết, dù agent trên đó vẫn chạy, và máy khác có thể giành việc của nó. Hôm nay nhịp hệ điều hành chết cũng
   vậy. Tiến trình canh và dòng doctor giảm nguy cơ này; nhiệm kỳ trên claim giữ main an toàn.
 
+### Chất lượng và bộ điều phối (vòng 25, nháp)
+
+Đo làm mốc (fg-server2, 2026-12-24): một tiến trình fgOS sống lâu (`fgos internal gate`) có RSS 12,7 MB, bộ nhớ riêng 0,09 MB, một luồng; file chạy `fgos` 88 MB. Một lệnh `fgos scheduler jobs`
+mất khoảng 0,18 giây.
+
+**Ngân sách đề xuất** (hai vai cộng lại, 20 project, không tính tiến trình nó mở):
+
+| Mặt | Mức |
+|---|---|
+| Bộ nhớ riêng | tối đa 10 MB; sau 24 giờ không tăng quá 1 MB |
+| CPU khi rảnh | dưới 0,1% một nhân |
+| File chạy | tối đa 5 MB |
+| Từ lúc bật tới lúc phát nhịp đầu | dưới 0,5 giây |
+| Phần con chết tới lúc được bật lại (lần đầu) | dưới 1 giây |
+
+Cách đạt: file chạy riêng, không gắn vào `fgos`; một luồng, không runtime bất đồng bộ, không mở mạng; chỉ dùng crate `process`, `holder-lock` và JSON; mọi danh sách trong bộ nhớ có trần.
+
+**Bộ điều phối.**
+
+1. **Quyết định tách khỏi hành động.** Một hàm thuần: (cần chạy gì, đang chạy gì, bây giờ là mấy giờ) → việc phải làm (bật, xin dừng, buộc dừng, báo). Một vòng lặp duy nhất gọi
+   hàm đó rồi làm. Thử được mọi tình huống bằng đồng hồ giả, không cần mở tiến trình.
+2. **So trạng thái, không đếm sự kiện.** Mỗi vòng so lại từ đầu, nên lỡ một tín hiệu thì vòng sau tự sửa. Lệnh của người dùng chỉ đổi "cần chạy gì".
+3. **Ngủ tới việc kế tiếp.** Vòng lặp chỉ thức khi tới giờ, khi một phần thoát, hoặc khi "cần chạy gì" đổi.
+4. **Trạng thái một phần:** tắt → đang bật → sẵn sàng → đang dừng → tắt; hỏng thì → chờ bật lại. Mỗi trạng thái có hạn giờ, không phần nào kẹt mãi.
+5. **Biết còn sống qua một ống nối riêng** giữa `fgosd` và từng phần, có trên cả ba hệ, không cần cổng mạng: phần báo "sẵn sàng" rồi báo nhịp đều; im quá hạn là treo. Ống đứt nghĩa là
+   bên kia đã chết.
+6. **`fgosd` chết thì các phần tự thoát** khi thấy ống đứt, `fgosd` mới bật lại từ đầu. Đơn giản hơn nhận con cũ, không có hai bản. Phiên agent không cầm ống này nên không bị ảnh hưởng.
+   Phần không chịu thoát còn giữ khoá của nó thì bị buộc dừng theo đúng pid và giờ khởi động.
+7. **Bật lại giãn dần:** 1, 2, 4... tối đa 60 giây, lệch ngẫu nhiên; chạy ổn 5 phút thì về 1 giây. Không bao giờ bỏ cuộc; hỏng 5 lần trong 10 phút thì báo một lần.
+8. **Phụ thuộc mềm.** Một phần có thể khai "bật sau" phần khác, chỉ để xếp thứ tự lúc bật. Phần này chết không kéo phần kia.
+9. **Dừng có trật tự:** xin dừng, chờ hạn, rồi buộc dừng; ngược thứ tự bật.
+10. **Trần bộ nhớ từng phần:** khai trong bản khai; vượt thì bật lại có trật tự, làm như nhau trên ba hệ.
+11. **Nhịp là việc của cùng vòng lặp đó:** mỗi project một mốc giờ, rải lệch nhau trong phút, nhiều nhất 4 lệnh cùng lúc, có hạn giờ.
+12. **Trạng thái và lệnh qua file:** `fgosd` ghi file trạng thái mỗi khi đổi, `fgos daemon status` chỉ đọc file. Lệnh bật, tắt ghi vào file "cần chạy gì"; `fgosd` xem file đó mỗi 2 giây.
+    Không có cổng hay socket riêng.
+
+Câu hỏi cho cố vấn: bộ điều phối nên được viết ngay đợt đầu (cùng một phần thật là gateway), hay để đợt gateway như đã ghi ở §7.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -335,6 +374,9 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 23) — Owner "ok" cho phần bổ sung `p-visehu5hoy`: phải chốt giữ hay thay luật "không có điều phối trực tuyến", hỏi cố vấn về ba tầng, dẫn tới
   `ds-wp7ibx6xtx` và số đo ở §3. Đã gửi `claude-xkmn@fg-server2` để ghi vào row.
 - 2026-12-24 (vòng 24) — Owner: "như vậy khi có fgosd thì tín hiệu còn sống sẽ thay thế bởi fgosd?" Shaper: không thay, chỉ đổi nơi gõ nhịp; cầu thêm tín hiệu nhanh (§3).
+
+- 2026-12-24 (vòng 25) — Owner: "thêm một yêu cầu về chất lượng: fgosd là hệ trọng yếu nên phải: memory footprint nhỏ nhẹ, tốc độ nhanh và ổn định. hãy làm thật kỹ, thiết kế thật
+  tốt đặc  biệt nó sẽ cần một cơ chế điều phối các phần từ khác cần thiết kế tốt." Shaper huỷ câu duyệt, đo mốc, viết nháp bộ điều phối, nhờ Fable phản biện.
 
 ## 6. Thiết kế đã chốt {#design}
 
