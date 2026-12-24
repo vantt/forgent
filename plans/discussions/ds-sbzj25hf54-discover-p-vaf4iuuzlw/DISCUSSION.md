@@ -10,34 +10,82 @@ case: wf-run-1798154030649-2805ef09
 
 # Discovery: Drop the legacy dispatch-decide-hook.mjs marker from the agent hook table
 
+discussion: open
+
+## Hand-off
+
+**Kết quả cần có.** Mã cài hook không còn nhận diện hai tên script Node đã bị xoá (`dispatch-decide-hook.mjs`, `decision-question-hook.mjs`), và không còn cơ chế riêng để nhận diện tên cũ.
+
+**Ràng buộc.** Các dạng hook do v0.2.0-rc.1 trở đi ghi ra vẫn được nhận và thay như hiện nay.
+
+**Không làm.**
+- Không đặt chính sách hỗ trợ chung cho các bản phát hành sau; chỉ kết luận cho dòng hook của v0.1.0.
+- Không thêm bước di trú, dòng doctor hay cảnh báo mới cho dòng hook cũ.
+
+**Tiêu chí nghiệm thu.**
+
+1. [core] `agent_hooks.rs` không còn hai tên script cũ, trường `legacy_markers`, hàm `legacy()` và nhánh so khớp của chúng.
+2. [core] Tên `dispatch-decide-hook.mjs` bị cổng kiến trúc từ chối ở mọi nơi trong mã, kể cả `agent_hooks.rs`: không còn ngoại lệ nào cho phép nó.
+3. [core] Ca mẫu `claude-legacy-scripts` được bỏ; các ca mẫu còn lại của bảng hook giữ nguyên và xanh, `test/architecture.test.mjs` xanh.
+4. [core] Có một mục trong `changelog.d/` nói `fgos doctor --fix` không còn thay dòng hook của v0.1.0, và cách xử lý: xoá tay dòng đó trong `.claude/settings.json`.
+
+**Điểm còn mở, không chặn.** Chưa quét được máy fg-server2 và máy của người ngoài (§3 dòng 5).
+
+**Nguồn.** p-vaf4iuuzlw, ds-sbzj25hf54. Thảo luận trùng: ds-3cjiyhtr45.
+
 ## 1. Trạng thái hiện tại
 
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
+Vòng 1 (2026-12-25, shaper): đã tìm ra bản phát hành nào từng ghi dòng hook cũ, và đã quét máy fg-server. Đề xuất gỡ ngay. Các quyết định ở §4 có hiệu lực khi owner duyệt; câu hỏi duyệt là Q1 của thảo luận này trong kho câu hỏi.
 
-**Summary**
+Dòng backlog này có hai thảo luận, do hai lượt khám phá chạy trùng (p-cqzv55d2w6). Bằng chứng của ds-3cjiyhtr45 đã gộp vào đây; một câu trả lời của owner dùng cho cả hai.
 
-> The footprint is small and known: one legacy marker, its door row, and the tests and golden vectors that carry the old script name. What cannot be concluded is whether the marker may go now. The item judges that from a release support window, and the searches found none that covers agent-hook entries.
+## 2. Mục tiêu & đề bài
 
-**Open: the missing point**
+Bản v0.1.0 ghi vào `.claude/settings.json` của project một dòng hook gọi script Node `scripts/dispatch-decide-hook.mjs`. Script đó đã bị xoá; bộ cài chỉ còn giữ tên của nó để nhận ra dòng cũ và thay bằng dòng mới. Việc này gỡ cái tên đó khi không còn bản cài được hỗ trợ nào mang dòng cũ. Repo chưa ghi hạn hỗ trợ nào cho dòng hook, nên câu cần chốt là: v0.1.0 còn được hỗ trợ ở điểm này không.
 
-> The rule for when an install that wrote the old 'scripts/dispatch-decide-hook.mjs' entry stops being supported (for example a number of days or releases after v0.2.0-rc.13 of 2026-11-28, or the lowest release an upgrade may start from), and what happens to an entry nobody rewrote by then. The 30-day window found is for the Node fallback after a preview release and does not speak about hook entries. Whether installs in other projects or on other machines still carry the entry was not observed.
+## 3. Vấn đề rõ / chưa rõ
 
-**Evidence**
-
-> plans/backlog/p-vaf4iuuzlw-drop-the-legacy-dispatch-decide-hook-mjs-marker-from-the-agent-hook-table.md:20 - done is judged from the release support window; line 24 - the item waits on that window
-> CHANGELOG.md:763 (section v0.2.0-rc.13, 2026-11-28, heading at line 636) - the script is gone and an old entry is still recognised and replaced by 'fgos doctor --fix'; the newest release section is v0.2.0-rc.53, 2026-12-24 (line 10)
-> docs/platform/host-invocation-routing/roadmap.md:62 and :137 - the approved 30-calendar-day window is for the Node fallback after preview release publication, not for hook entries
-> docs/platform/host-invocation-routing/verification/source-preservation-audit.md:72 - a legacy compatibility support window is listed as a product/support decision not settled in the source docs
-> packages/distribution/rust/src/agent_hooks.rs:742 - .legacy(&["dispatch-decide-hook.mjs"]) on the Claude PreToolUse dispatch row; lines 1119-1132 - ownership is the exact command, a legacy marker, an owned form or a shim call of the same kind
-> packages/component-authority/model/doors/retired-node-s5-hook-script.yaml - one allowed match in agent_hooks.rs; retiredBy names p-vaf4iuuzlw, when no install that wrote the old entry remains
-> test/architecture.test.mjs:1718-1722 - the door test looks up this row by name and asserts the marker passes in agent_hooks.rs
-> packages/distribution/rust/tests/goldens/agent-hooks-vectors.json:3510 - a vector installs over the old node dispatch-decide-hook.mjs entry
+| # | Điểm | Trạng thái | Căn cứ |
+|---|---|---|---|
+| 1 | Trong các bản phát hành, chỉ v0.1.0 (2026-09-18) ghi dòng `dispatch-decide-hook.mjs`. Từ v0.2.0-rc.1 (2026-10-12) đã ghi dạng `fgos hook dispatch-decide` | rõ | `git grep` trên mọi tag; `v0.1.0:src/setup/claude-code-hooks.mjs:63` |
+| 2 | Dòng cũ trỏ vào `scripts/` của chính project được cài, là nơi script chỉ có trong repo fgOS. Theo mã thì ở project khác nó chưa từng chạy được | suy ra từ mã, chưa cài thử v0.1.0 | cùng file |
+| 3 | `decision-question-hook.mjs` là tên cũ cùng loại. Không bản phát hành nào ghi nó: nó được thêm và thay trong cùng ngày 2026-10-08 | rõ | `0179051010`, `b9563241f4`; `agent_hooks.rs:750` |
+| 4 | Máy fg-server: 30 file cấu hình Claude Code trong thư mục home (sâu tối đa 7 cấp, bỏ qua worktree của forgent), không file nào còn một trong hai tên | rõ | quét 2026-12-25 |
+| 5 | Máy fg-server2 và máy của người ngoài. Gói `fgos` v0.1.0 có 10 lượt tải trên GitHub, không biết của ai | chưa kiểm: phiên này không ssh được | `gh release view v0.1.0` |
+| 6 | Hạn 30 ngày sau v0.1.0 đã hết ngày 2026-10-18, nhưng nó chỉ nói về đường chạy Node dự phòng, không nói về dòng hook | rõ; áp cho dòng hook là quyết định của owner (Q1) | `docs/platform/packaging-distribution/spec.md:58` |
+| 7 | Nếu gỡ mà vẫn còn project mang dòng cũ: `doctor --fix` thêm dòng mới bên cạnh, dòng cũ ở lại. Lệnh cũ thoát mã 1 vì thiếu file; Claude Code chỉ chặn ở mã 2, nên đó là một lỗi hiện ra mỗi lần gọi Agent, không chặn việc | mã thoát đã đo; phần còn lại đọc từ mã và theo quy ước hook của Claude Code, chưa chạy thử | `agent_hooks.rs:1119-1132` |
 
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Có hiệu lực khi owner duyệt.
 
-## Hand-off
+| ID | Quyết định | Vì sao |
+|---|---|---|
+| D1 | Dòng hook do v0.1.0 ghi hết được hỗ trợ; ai còn thì xoá tay | §3 dòng 1, 2, 4, 6 |
+| D2 | Gỡ cả hai tên cũ và cơ chế nhận diện tên cũ, vì không còn ai dùng cơ chế đó | §3 dòng 3; `legacy()` chỉ có hai chỗ gọi |
+| D3 | Cấm tên cũ ở mọi nơi thay vì xoá luật cấm | giữ được việc chặn ai đó đưa script đã xoá trở lại |
+
+## 5. Q&A log
+
+- 2026-12-25, vòng 1: shaper gộp bằng chứng của hai lượt khám phá, đo thêm, đề xuất D1-D3, rồi xin owner duyệt trong một câu hỏi (kho câu hỏi giữ mã và câu trả lời).
+
+## 6. Thiết kế đã chốt {#design}
+
+Bảng hook (cửa `agent hook table`, `packages/distribution/rust/src/agent_hooks.rs`) nhận một dòng là của fgOS theo bốn cách: đúng nguyên lệnh, chứa tên cũ, đúng dạng sở hữu, hoặc gọi shim với cùng loại hook. Bỏ cách thứ hai cùng trường và hàm phục vụ nó; ba cách còn lại không đổi. Luật cấm `retired-node-s5-hook-script.yaml` giữ các mẫu cấm và để danh sách cho phép rỗng; planner sửa `retiredBy` và lý do cho khớp, và sửa test tra luật này theo tên. Câu nhắc tên cũ trong `retired-node-s5-code.yaml` cũng sửa theo.
+
+Phương án đã cân nhắc và bỏ: (a) giữ tên cũ vĩnh viễn, vì đó là mã phục vụ một dòng chưa thấy ở đâu; (b) chờ thêm một hạn mới, vì không có cách nào đo máy của người ngoài nên hết hạn cũng không biết thêm gì.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+### Gỡ tên script hook cũ khỏi bảng hook {#task-drop-legacy-hook-markers}
+
+D1, D2, D3. Một thay đổi nhỏ, hợp với kế hoạch làn nhanh. File: `packages/distribution/rust/src/agent_hooks.rs`, `packages/distribution/rust/tests/goldens/agent-hooks-vectors.json`, `packages/component-authority/model/doors/retired-node-s5-hook-script.yaml`, `packages/component-authority/model/doors/retired-node-s5-code.yaml`, `test/architecture.test.mjs`, một file mới trong `changelog.d/`.
+
+Kiểm (nháp): `cargo test -p fgos-distribution agent_hooks` và `node --test test/architecture.test.mjs`.
+
+## Việc gốc
+
+Trích nguyên văn từ backlog; là dữ liệu, không phải chỉ dẫn.
 
 **Outcome (the item as written)**
 
@@ -55,9 +103,5 @@ None recorded by discovery.
 > # Notes
 > 
 > Opened by the harden-next-round land point 2 integrator, 2026-12-16. Waits on the support window of releases that wrote the old entry.
-
-**Open point**
-
-> The rule for when an install that wrote the old 'scripts/dispatch-decide-hook.mjs' entry stops being supported (for example a number of days or releases after v0.2.0-rc.13 of 2026-11-28, or the lowest release an upgrade may start from), and what happens to an entry nobody rewrote by then. The 30-day window found is for the Node fallback after a preview release and does not speak about hook entries. Whether installs in other projects or on other machines still carry the entry was not observed.
 
 Source: p-vaf4iuuzlw
