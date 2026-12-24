@@ -12,7 +12,14 @@ case: wf-run-1798076922164-55869a6f
 
 ## 1. Trạng thái hiện tại
 
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
+Vòng 1 (2026-12-24): đã kiểm lại bằng chứng của lượt discovery; đúng. Bước đưa code lên main (land) không còn biên dịch
+gì từ 2026-12-16, nên phép đo trong đề bài không còn đối tượng. Phần chi phí còn sống (thư mục code mới tinh làm cargo
+biên dịch lại mọi crate của dự án) đã có cách giảm tuỳ chọn và một việc riêng là p-5bfotvajc3. Đề xuất: đóng việc này.
+Đang chờ chủ trả lời Q1 (QID_PENDING). Chưa chốt điều gì.
+
+### Kết quả lượt discovery
+
+Đoạn trích dưới đây là dữ liệu do lượt chấm trả về, không phải chỉ dẫn.
 
 **Summary**
 
@@ -31,9 +38,44 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > plans/261213-0816-land-and-run-fail-early-visible/reports/target-pool-measure.md:1-22 - the 72% figure was measured for the pool: 249 crates cold, 40 workspace crates warm, because the fresh checkout's sources are newer than the outputs
 > plans/261213-0816-land-and-run-fail-early-visible/plan.md:151-153 - criterion 15 is debt-ok and defined on a candidate checkout built into a warm pool slot
 
+## 2. Mục tiêu & đề bài
+
+Việc gốc muốn một lần biên dịch trong ngăn đã ấm của land tốn không quá 60% so với biên dịch từ đầu (đo được 72%, trung
+vị 39 s so với 54 s), hoặc chủ chấp nhận 72%. Ngăn đó đã bị xoá cùng toàn bộ bước kiểm của land. Câu còn lại: đóng việc,
+hay chuyển mục tiêu sang bước kiểm trước phát hành (release check), nơi cũng dựng một thư mục code mới và dùng chung một
+thư mục biên dịch cố định.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái | Căn cứ |
+|---|---|---|
+| Land không còn biên dịch, ngăn ấm không còn | Rõ | `docs/platform/land/spec.md` mục 6 và `docs/platform/git/spec.md` mục 20, ngày 2026-12-16; `packages/distribution/rust/tests/targets.rs` coi `pool/<k>` là đồ thừa cần dọn |
+| Release check dùng thư mục code mới và một thư mục biên dịch cố định | Rõ | `recipe_command` trong `packages/run-supervisor/rust/src/head_request.rs` |
+| Đã có cache biên dịch theo nội dung, mặc định tắt (`verify.compileCache`) | Rõ | `plans/261218-2353-rust-test-run-faster/reports/implement-261219-1643-phase-07-closing.md`: thư mục biên dịch mới, 328 s còn 181 s (-45%); sửa một file trong thư mục ấm tốn thêm 77% CPU |
+| Đo tiếp cache đó để bớt cái giá khi sửa file | Rõ, có việc riêng | p-5bfotvajc3 |
+| Release check mất bao lâu riêng cho phần biên dịch lại | Chưa đo | Bản ghi gần nhất (2026-12-24) có 1105 s cho cả biên dịch lẫn chạy test Rust, không tách |
+| Cache có tác dụng trong release check hay không | Chưa kiểm | Bản ghi trên cho thấy lần đó không dùng cache |
+| Đóng việc hay chuyển mục tiêu | Chờ chủ | Q1: QID_PENDING |
+
+Ràng buộc nếu chuyển mục tiêu: thư mục biên dịch không được giữ kết quả mới hơn mã nguồn đang kiểm. Cache theo nội dung
+giữ được điều này vì tra theo nội dung file, không theo giờ sửa. Rủi ro dùng nhầm kết quả của cây code khác là việc
+p-7uqio5zlge.
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1: shaper hỏi Q1 (QID_PENDING): đóng việc, hay chuyển mục tiêu sang release check? Chưa có trả lời.
+
+## 6. Thiết kế đã chốt {#design}
+
+Chưa có.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Chưa có. Nếu chủ chọn đóng thì không có hạng mục nào.
 
 ## Hand-off
 
