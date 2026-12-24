@@ -328,6 +328,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 
 - 2026-12-24 (vòng 21-22) — Owner hỏi cơ chế git đã ổn chưa và có giống ở đây không; shaper kiểm và trả lời (§3). Owner: "ok" → mở `p-psb6nbdcin` (nhịp "còn
   sống" lỗi vì khoá bận), nhờ supervisor xếp `p-6xmkj55ktp`. "ok" này không phải duyệt `fgosd`.
+- 2026-12-24 (vòng 23) — Owner "ok" cho phần bổ sung `p-visehu5hoy`: phải chốt giữ hay thay luật "không có điều phối trực tuyến", hỏi cố vấn về ba tầng, dẫn tới
+  `ds-wp7ibx6xtx` và số đo ở §3. Đã gửi `claude-xkmn@fg-server2` để ghi vào row.
 
 ## 6. Thiết kế đã chốt {#design}
 
