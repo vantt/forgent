@@ -30,7 +30,7 @@ status, never the record. This skill invokes no planning or implementation skill
   `discussion: paused` through the door, then `fgos session finish`.
 
 `fgos session finish` is a shaper head's last step (another session has none). It answers one `FINISHED` line, and the
-host closes the pane and removes the delivered worktree. `finish-outstanding` lists what still keeps the session open:
+host closes the pane and frees the build output; the delivered worktree stays for `cleanup.ttlDays` days, then the keeper removes it. `finish-outstanding` lists what still keeps the session open:
 deal with each and call again. Any other answer (the active release does not know the verb yet): cancel a question the
 call filed, raise `coordination-help` and stop.
 

@@ -4,6 +4,10 @@
   "reason": "carried over from config.json, reason never recorded",
   "retired": [
     {
+      "path": "cleanup.leafTtlDays",
+      "reason": "A delivered worktree now stays cleanup.ttlDays days, so no separate idle age is read."
+    },
+    {
       "path": "lock.predecessorKillWaitMs",
       "reason": "Holder-lock stopped reading it when its Node facade moved onto the in-process door.",
       "commit": "a620881e7"

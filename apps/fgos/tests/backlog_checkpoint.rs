@@ -2478,7 +2478,6 @@ mod verb {
                 writer_is_dead: &dead,
                 wait_ms: 30_000,
                 slot_wait_ms: 30_000,
-                worktree_removal: None,
                 load_1m: None,
                 capacity: None,
                 consent: None,

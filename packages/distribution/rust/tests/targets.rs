@@ -690,3 +690,65 @@ mod running_processes {
         assert!(!in_use_by_process(&other));
     }
 }
+
+// Why no existing test proves it: the other cases list cargo targets beside the worktrees, never inside one.
+#[test]
+fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_the_idle_age() {
+    let root = std::env::temp_dir().join(format!("fgos-worktree-builds-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let worktree = root.join("project-worktrees/lane");
+    let tagged = |dir: &std::path::Path| {
+        std::fs::create_dir_all(dir).unwrap();
+        fgos_git::write_cachedir_tag(dir).unwrap();
+    };
+    let target = worktree.join("target");
+    let nested = worktree.join("apps/x/target");
+    let stage = worktree.join(".fgos/runtime/git-addon");
+    let head = root.join("project-worktrees/targets/head-head_lead-x");
+    for dir in [&target, &nested, &head] {
+        tagged(dir);
+    }
+    // Not build output: a source directory that only carries the name, and a stage-like directory in the sources.
+    std::fs::create_dir_all(worktree.join("src/target")).unwrap();
+    std::fs::create_dir_all(&stage).unwrap();
+    std::fs::create_dir_all(worktree.join("git-addon")).unwrap();
+
+    let found = fgos_distribution::targets::worktree_builds(&worktree);
+    assert_eq!(found, [nested.clone(), target.clone(), stage.clone()]);
+
+    let listed = list(
+        &root.join("project-worktrees"),
+        &root.join("land"),
+        &root.join("release"),
+        &root.join("seat"),
+        std::slice::from_ref(&worktree),
+        &|_| false,
+    );
+    let day = std::time::Duration::from_secs(24 * 3600);
+    let builds = listed
+        .into_iter()
+        .filter(|t| t.kind == TargetKind::Build)
+        .collect();
+    for reaped in reap(builds, day, &|_| panic!("a recent build stays")) {
+        assert_eq!(reaped.outcome, Outcome::Kept("build-recent"));
+    }
+
+    let clean = |dir: &std::path::Path| {
+        assert!(
+            dir.join("CACHEDIR.TAG").is_file(),
+            "cargo clean needs the marker"
+        );
+        std::fs::remove_dir_all(dir).map_err(|e| e.to_string())
+    };
+    let done = fgos_distribution::targets::free_builds(
+        Some(&head),
+        std::slice::from_ref(&worktree),
+        &|dir| dir == nested,
+        &clean,
+    );
+    assert_eq!(done.len(), 4);
+    assert!(!head.exists() && !target.exists() && !stage.exists());
+    assert!(nested.is_dir(), "a directory a process uses is kept");
+    assert!(worktree.join("src/target").is_dir());
+    std::fs::remove_dir_all(&root).unwrap();
+}

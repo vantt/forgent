@@ -104,7 +104,7 @@
           "effect": "write"
         },
         "targets": {
-          "description": "List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one's lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept. The `<worktrees>/devhost-target` directory is reaped the same way when no build holds it.",
+          "description": "List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one's lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept. Head directories and the build output inside a linked worktree (marked `target` directories, `.fgos/runtime/git-addon` and `dev-host`) are removed once no process uses them and nothing in them was built within `cleanup.ttlDays`. The `<worktrees>/devhost-target` directory is reaped the same way when no build holds it.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -5033,7 +5033,7 @@
           "effect": "write"
         },
         "finish": {
-          "description": "From inside a confined planner or shaper head: end this session, and no other, when nothing is outstanding. Refused finish-outstanding, naming each thing: a shaper's discussion neither settled nor paused; no plan naming the planner's discussion or backlog row, or that plan still draft; a question this role asked that is open (allowed for a paused discussion, and for a settled one whose hand-off block lists it) or answered but not acked; a running ticket; uncommitted changes or commits not in the trunk in the session's linked worktree; a fact that cannot be read. Otherwise it prints one line, FINISHED <role>: <artifact> is <state>, nothing outstanding (--json: {finished, line, stopping}); after the answer the host stops the head with reason finished and removes its delivered linked worktree and merged branch.",
+          "description": "From inside a confined planner or shaper head: end this session, and no other, when nothing is outstanding. Refused finish-outstanding, naming each thing: a shaper's discussion neither settled nor paused; no plan naming the planner's discussion or backlog row, or that plan still draft; a question this role asked that is open (allowed for a paused discussion, and for a settled one whose hand-off block lists it) or answered but not acked; a running ticket; uncommitted changes or commits not in the trunk in the session's linked worktree; a fact that cannot be read. Otherwise it prints one line, FINISHED <role>: <artifact> is <state>, nothing outstanding (--json: {finished, line, stopping}); after the answer the host stops the head with reason finished, which frees its build output and removes no worktree.",
           "parameters": {
             "type": "object",
             "properties": {},

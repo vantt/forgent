@@ -9,7 +9,6 @@
   },
   "cleanup": {
    "ttlDays": 7,
-   "leafTtlDays": 0,
    "landTargetBudgetGb": 60,
    "releaseTargetBudgetGb": 60,
    "seatTargetBudgetGb": 20,

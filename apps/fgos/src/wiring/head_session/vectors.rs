@@ -195,6 +195,10 @@ impl StopPorts for World {
         self.text("retire").map_or(Ok(()), |c| Err(c.to_owned()))
     }
     fn end_cli(&self, _: &Value) {}
+    fn work_ended(&self, _: &str, _: &str) -> bool {
+        false
+    }
+    fn free_builds(&self, _: &str, _: Option<(&str, &str)>, _: Option<&Value>) {}
 }
 
 impl RotatePorts for World {

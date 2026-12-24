@@ -20,7 +20,6 @@ use fgos_holder_lock::BorrowedHandle;
 use sha2::{Digest, Sha256};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Times the remote may move under a branch land's push (or a paths land's) after the first attempt before
@@ -59,21 +58,12 @@ pub struct LandCommand {
     pub squash: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeptWorktree {
-    pub path: String,
-    pub code: String,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LandOutcome {
     pub main_sha: String,
     pub landed_paths: Vec<String>,
     /// The races this land lost before it landed: the remote or the target moved first.
     pub retries: u32,
-    pub worktrees_removed: Vec<String>,
-    pub worktrees_kept: Vec<KeptWorktree>,
-    pub worktree_list_error: Option<String>,
     /// Set when the land delivered but its push record stayed open; names the record and the
     /// recovery verb. The land itself is not failed.
     pub push_record_warning: Option<String>,
@@ -290,9 +280,6 @@ pub struct LandPorts<'a> {
     /// Bound on waiting for the target's merge slot where it is the first lock the land takes and
     /// nothing else is held: the slot a prepare, a paths land or a catch-up takes.
     pub slot_wait_ms: u64,
-    /// With the port, after a successful branch land, the land door removes the worktree that has the
-    /// landed branch checked out through this function, passing the worktree path and the landed target ref.
-    pub worktree_removal: Option<&'a WorktreeRemovalFn<'a>>,
     /// The machine's 1-minute load average, read when a delivered land releases its slot. `None` reads none.
     pub load_1m: Option<&'a dyn Fn() -> Option<f64>>,
     /// The machine's capacity hold (free disk or memory under its floor), asked at the start of every branch attempt
@@ -330,11 +317,6 @@ pub struct ConsentRefusal {
 
 /// What the composition root supplies to ask for the consent of a land onto the trunk.
 pub type ConsentFn<'a> = dyn Fn(&TrunkChange) -> Result<(), ConsentRefusal> + 'a;
-
-/// What the composition root supplies to remove a worktree whose branch just landed.
-/// Passed the worktree path and the landed target ref (e.g. `refs/heads/main`).
-/// Returns `Ok(())` if removed, or `Err(code)` with the refusal code if kept.
-pub type WorktreeRemovalFn<'a> = dyn Fn(&Path, &str) -> Result<(), String> + 'a;
 
 /// The target's merge slot, held by a caller across its own work and a paths land: taken by
 /// [`with_target_slot`], lent to [`land_paths_held`] and [`sync_held`], freed when the closure returns.
@@ -527,63 +509,6 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
         }
     }
     (!parts.is_empty()).then(|| parts.join("; "))
-}
-
-/// Remove any worktree that had the landed branch checked out, or record why it was kept.
-/// A failure to list worktrees records `worktree_list_error` in `outcome`, never failing the land.
-pub fn clean_landed_worktree(
-    ports: &LandPorts<'_>,
-    branch: &str,
-    target_branch: &str,
-    outcome: &mut LandOutcome,
-) {
-    let Some(remove) = ports.worktree_removal else {
-        return;
-    };
-    let full_branch_ref = format!(
-        "refs/heads/{}",
-        branch.strip_prefix("refs/heads/").unwrap_or(branch)
-    );
-    let target_ref = format!(
-        "refs/heads/{}",
-        target_branch
-            .strip_prefix("refs/heads/")
-            .unwrap_or(target_branch)
-    );
-    let mut worktrees = Vec::new();
-    let mut cursor = None;
-    loop {
-        match ports.git.list_worktrees(ports.repo, cursor, 4096) {
-            Ok(page) => {
-                worktrees.extend(page.entries);
-                if page.complete {
-                    break;
-                }
-                cursor = page.next_cursor;
-            }
-            Err(err) => {
-                outcome.worktree_list_error = Some(err.cause);
-                break;
-            }
-        }
-    }
-    for wt in worktrees {
-        if wt.branch.as_ref().map(|b| b.as_str()) == Some(full_branch_ref.as_str()) {
-            let wt_path_str = lossy(&wt.path);
-            let wt_path = Path::new(&wt_path_str);
-            match remove(wt_path, &target_ref) {
-                Ok(()) => {
-                    outcome.worktrees_removed.push(wt_path_str);
-                }
-                Err(code) => {
-                    outcome.worktrees_kept.push(KeptWorktree {
-                        path: wt_path_str,
-                        code,
-                    });
-                }
-            }
-        }
-    }
 }
 
 /// What one branch attempt ended in.
@@ -1539,9 +1464,6 @@ impl Lander<'_> {
             }
             match attempt {
                 Attempt::Landed(mut outcome) => {
-                    self.hold.step("remove-worktree", || {
-                        clean_landed_worktree(self.ports, branch, &target, &mut outcome)
-                    });
                     self.hold.step("delete-branch", || {
                         self.delete_merged_branch(branch, &target, &mut outcome)
                     });
@@ -2529,9 +2451,6 @@ fn outcome(main_sha: &str, landed_paths: Vec<String>, retries: u32) -> LandOutco
         main_sha: main_sha.into(),
         landed_paths,
         retries,
-        worktrees_removed: Vec::new(),
-        worktrees_kept: Vec::new(),
-        worktree_list_error: None,
         push_record_warning: None,
         checkout_warning: None,
         retained_note: None,

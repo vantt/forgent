@@ -70,12 +70,10 @@ plan branch: the land door runs no check of its own, so that verification is wha
 point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the closing gate
 and leaves the target coherent (no later wave must still change what this wave left half-done); say in your report which
 you chose and why. **Refresh** the plan branch against the target as the doctrine says, between waves and once before a
-land point; a phase branch never refreshes itself. After a successful land the clean worktree is removed
-(`worktreesRemoved`); removal also accepts a tip whose tree equals a commit on the target that the tip does not contain,
-so a squash land's clean worktree is removed, and content that never reached the target is refused
-`worktree-delivery-unproven`. Ask nobody about a worktree the land kept (`worktreesKept`): the keeper retries it, and the
-`fgos keeper run` output and `.fgos/runtime/keeper/cleanup-kept.json` of the main checkout name what stays, with the
-refusal code.
+land point; a phase branch never refreshes itself. A land removes no worktree: the landed one and its branch stay, and
+the keeper removes a delivered, clean one once it has been idle for `cleanup.ttlDays` days (a squash land's worktree
+counts as delivered by its content). Ask nobody about a worktree: the `fgos keeper run` output and
+`.fgos/runtime/keeper/cleanup-kept.json` of the main checkout name what stays, with the refusal code.
 
 A run result's `selfWidened` lists plan-footprint paths the worker wrote beyond its `--writes`. A path that belongs to
 another phase of the same wave is a land-conflict risk: land those phases one after the other.

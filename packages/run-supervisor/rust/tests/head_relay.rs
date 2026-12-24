@@ -25,7 +25,7 @@ struct Fake {
     role: String,
     id: String,
     host: RefCell<Vec<(Vec<String>, Option<String>)>>,
-    stops: RefCell<Vec<(String, Option<String>)>>,
+    stops: RefCell<Vec<String>>,
 }
 
 impl RelayPorts for Fake {
@@ -98,10 +98,8 @@ impl RelayPorts for Fake {
         )
     }
 
-    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool {
-        self.stops
-            .borrow_mut()
-            .push((reason.into(), worktree.map(str::to_string)));
+    fn stop_self(&self, reason: &str) -> bool {
+        self.stops.borrow_mut().push(reason.into());
         true
     }
 
@@ -111,7 +109,6 @@ impl RelayPorts for Fake {
             artifact: finish["artifact"].as_str().unwrap_or_default().into(),
             state: finish["state"].as_str().unwrap_or_default().into(),
             outstanding: serde_json::from_value(finish["outstanding"].clone()).unwrap_or_default(),
-            worktree: finish["worktree"].as_str().map(str::to_string),
         }
     }
 
@@ -399,12 +396,12 @@ fn a_runner_admits_only_a_running_ticket_of_a_head_folder_whose_argv_the_head_ma
 }
 
 #[test]
-fn a_head_with_nothing_outstanding_is_answered_finished_and_then_stopped_with_its_worktree() {
+fn a_head_with_nothing_outstanding_is_answered_finished_and_then_stopped() {
     for persona in ["planner", "shaper"] {
         let role = format!("head:{persona}-x");
         let fake = Fake {
             fixture: json!({ "finish": { "artifact": "plan:261216-0000-own", "state": "ready",
-                "outstanding": [], "worktree": "/w/proj-worktrees/own" } }),
+                "outstanding": [] } }),
             tickets: PathBuf::from("/nowhere"),
             role: role.clone(),
             id: "f1".into(),
@@ -424,12 +421,6 @@ fn a_head_with_nothing_outstanding_is_answered_finished_and_then_stopped_with_it
             json!({ "finished": true, "stopping": true, "line": format!(
                 "FINISHED {role}: plan:261216-0000-own is ready, nothing outstanding") })
         );
-        assert_eq!(
-            *fake.stops.borrow(),
-            [(
-                "finished".to_string(),
-                Some("/w/proj-worktrees/own".to_string())
-            )]
-        );
+        assert_eq!(*fake.stops.borrow(), ["finished".to_string()]);
     }
 }

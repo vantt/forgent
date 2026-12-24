@@ -866,8 +866,7 @@ Resolver thêm resource `head-cargo-target` **không cần grant** (cùng loại
   (`TargetKind::Head`, `head_dirs`), có ngân sách riêng `cleanup.headTargetBudgetGb` (mặc định 15,
   `core/config-standard/cleanup.yaml`): khi không tiến trình nào dùng và vượt ngân sách, nó được cắt cùng các target
   được giữ khác (land, release-check, seat), kết quả nêu trong `headTargets`; thư mục đang có tiến trình dùng được
-  giữ nguyên (`in-use`). `--reap` không còn xoá cả thư mục head: nó được giữ với lý do `head-target`, nên head kế
-  tiếp của role đó gặp lại cây build ấm.
+  giữ nguyên (`in-use`). `--reap` xoá cả thư mục head khi không tiến trình nào dùng và không có gì được build trong đó suốt `cleanup.ttlDays` ngày (phần sót sau crash). Khi vai trò kết thúc hẳn, `session stop` xoá thư mục này ngay (session-host spec §8.9); xoay head giữ nguyên.
 
 **Addon đã stage (2026-12-21, p-na6mvie6vs):** `npm test` trong head cần addon + host đã stage tại `.fgos/runtime/git-addon/<checkout>/<digest>`, nơi lồng chỉ đọc. `scripts/run-tests.mjs` dùng lại bản stage còn tươi (cùng digest nguồn); nếu không có thì dừng với `git-addon-unavailable` nêu thư mục và lệnh `node scripts/git-addon.mjs` (chạy ngoài lồng). Không nới đường ghi nào của lồng; bản stage đổi digest sau mỗi lần land nên phải stage lại ngoài lồng trước khi head chạy test. Chưa kiểm sống trong head.
 

@@ -698,6 +698,22 @@ fn toolchain_cache_resources(
     out
 }
 
+/// The directory name of a head role's cargo build directory under `<worktrees>/targets`: the role as one plain name
+/// (anything but a name character is flattened, never a path step). `None` for an empty role.
+pub fn head_cargo_target_name(role: &str) -> Option<String> {
+    let key: String = role
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    (!key.is_empty()).then(|| format!("head-{key}"))
+}
+
 /// The cargo build directory of a head role: `<worktrees>/targets/head-<key>`, where `<worktrees>` is the
 /// `<project>-worktrees` directory beside the project (the place `fgos worktree targets` lists and reaps lane targets
 /// from). Real disk, outside `.fgos`, `.git`, every machine-private root and confinement root, and keyed by the
@@ -718,23 +734,10 @@ fn head_cargo_target_resource(
     ) else {
         return None;
     };
-    // The key becomes one directory name: anything but a plain name character is flattened, never a path step.
-    let key: String = key
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if key.is_empty() {
-        return None;
-    }
+    let name = head_cargo_target_name(key)?;
     let project = dirname(&resolve(fgos_dir));
     let parent = real_or_null(&dirname(&project))?;
-    let rel = format!("{}-worktrees/targets/head-{key}", basename(&project));
+    let rel = format!("{}-worktrees/targets/{name}", basename(&project));
     // An unwritable project parent, or a `<project>-worktrees`/`targets` that is a symlink, leaves the head without a
     // build directory instead of refusing to start it.
     let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target").ok()?;
@@ -757,7 +760,7 @@ fn head_cargo_target_resource(
     let _ = fgos_git::write_cachedir_tag(Path::new(&dir));
     let mut res = mount(
         "head-cargo-target",
-        format!("head-cargo-target:{key}"),
+        format!("head-cargo-target:{}", &name["head-".len()..]),
         &dir,
         "none",
         "read-write",

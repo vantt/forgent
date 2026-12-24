@@ -847,16 +847,21 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
     assert_eq!(done["done"], true, "{done}");
 }
 
-/// Sets the modification time of `path` (a directory or a file) two days back; a missing path is skipped.
-fn make_old(path: &Path) {
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+/// Sets the modification time of `path` (a directory or a file) `days` days back; a missing path is skipped.
+fn make_old(path: &Path, days: u64) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
     if let Ok(file) = fs::File::open(path) {
         file.set_modified(old).unwrap();
     }
 }
 
-/// Makes a linked worktree look untouched for two days: its directory, link file and registration files.
+/// Makes a linked worktree look untouched for eight days, past the default `cleanup.ttlDays`.
 fn age_worktree(project: &Path, path: &Path, name: &str) {
+    age_worktree_by(project, path, name, 8);
+}
+
+/// Makes a linked worktree look untouched for `days` days: its directory, link file and registration files.
+fn age_worktree_by(project: &Path, path: &Path, name: &str, days: u64) {
     let admin = project.join(".git/worktrees").join(name);
     for p in [
         path.to_path_buf(),
@@ -865,7 +870,7 @@ fn age_worktree(project: &Path, path: &Path, name: &str) {
         admin.join("HEAD"),
         admin.join("index"),
     ] {
-        make_old(&p);
+        make_old(&p, days);
     }
 }
 
@@ -876,8 +881,8 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         eprintln!("skip: a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_the_disk_far_above_the_floor_and_only_report_the_rest: running under the fgOS gate");
         return;
     }
-    // A one-day idle age reports what was never delivered; no disk floor is set, so no sweep gate is open.
-    let config = format!("{WATCHER_CONFIG}cleanup:\n  ttlDays: 1\n");
+    // Delivered worktrees go after three idle days; no disk floor is set, so no sweep gate is open.
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  ttlDays: 3\n");
     let scene = Scene::new("disk-sweep", &config);
     let project = scene.project();
     let worktrees = scene.root.join("project-worktrees");
@@ -887,6 +892,7 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     for name in [
         "idle",
         "fresh",
+        "young",
         "used",
         "undelivered",
         "dirty",
@@ -905,7 +911,8 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     fs::write(undelivered.join("work.txt"), "unmerged\n").unwrap();
     git(&undelivered, &["add", "work.txt"]);
     git(&undelivered, &["commit", "-q", "-m", "unmerged work"]);
-    // Everything but the fresh one has been untouched for two days; a process keeps its directory as its own.
+    // All but the fresh and the young one have been untouched past the three days; a process keeps its directory.
+    age_worktree_by(&project, &worktrees.join("young"), "young", 2);
     for name in ["idle", "used", "undelivered", "dirty", running.as_str()] {
         age_worktree(&project, &worktrees.join(name), name);
     }
@@ -946,7 +953,7 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     assert_eq!(
         (
             alive("idle"),
-            alive("fresh"),
+            alive("fresh") && alive("young"),
             alive("used"),
             alive("undelivered")
         ),
