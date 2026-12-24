@@ -1,0 +1,1 @@
+- Fixed: finished fetch and push receipts in the Git journal are archived about hourly where the keeper runs, not only when the operation directory is crowded, and compacting chains no longer uses up the archive's time. `fgos git compact --json` now shows `stoppedAtBound` under `archived`.
