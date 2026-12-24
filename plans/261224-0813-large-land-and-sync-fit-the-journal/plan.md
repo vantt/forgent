@@ -156,7 +156,7 @@ impact-analysis: full (GitNexus present), but the evidence here is a text search
 |---|---|---|---|---|---|
 | 1 | [Bounded land and sync records](phase-01-bounded-records.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/contracts/wal-record.v1.schema.json, docs/platform/git/spec.md, `packages/git/rust/src/driver.rs` | 1 | done |
 | 2 | [A pushed land answers delivered](phase-02-pushed-land-answers-delivered.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md, apps/fgos/src/wiring/land.rs, domains/coding/skills/fgos-coding-delivering/references/land-refusals.md | 1 | done |
-| 3 | [Integrate and close](phase-03-integrate.md) | 1, 2 | packages/git/contracts/mutation-census.v1.json, .agents/skills/fgos-coding-delivering/references/land-refusals.md, plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md, changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md | 2 | parked |
+| 3 | [Integrate and close](phase-03-integrate.md) | 1, 2 | packages/git/contracts/mutation-census.v1.json, .agents/skills/fgos-coding-delivering/references/land-refusals.md, plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md, changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md | 2 | running |
 
 ## Unattended run
 

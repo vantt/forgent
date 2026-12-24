@@ -1,7 +1,7 @@
 ---
 id: ds-s2k4giu2ti
 title: "Discovery: A confined head's private /tmp lives in RAM and the agent CLI's task outputs fill it (13 GB in one lead), exhausting host memory"
-status: open
+status: paused
 source:
   - p-7svdtjfsij
 created: 2026-12-24
