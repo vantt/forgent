@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land is refused by name while another origin branch of the same plan holds unlanded commits"
-status: draft
+status: ready
 base: 778d3f3682216d5fa23f14db1434bd59f15d8748
 blockedBy: []
 footprint:
@@ -149,17 +149,18 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks to refuse when another origin branch "carries commits of the same plan". The plan ties a branch to a plan by its name only, so a branch named freely, as `stabilize-install/a3` was in the incident behind the row, is not seen. | pending: the approval question |
-| The check is silent when the plan cannot be told from the branch name: the plan is not marked running, two running plans share the slug, or the work-item record cannot be read. | pending: the approval question |
-| Work that exists only inside a merge commit of the other branch is not counted. | pending: the approval question |
-| The row asks that the capacity floor growth guard be made or recorded as removed. It is recorded as removed. Test runs and the release check keep it as row `p-hpxdx4w2rf`; compiles of heads and worker seats keep only their start gate, budgets and the keeper's sweep. | pending: the approval question |
+| The row asks to refuse when another origin branch "carries commits of the same plan". The plan ties a branch to a plan by its name only, so a branch named freely, as `stabilize-install/a3` was in the incident behind the row, is not seen. | q-2tmb4tsbdu |
+| The check is silent when the plan cannot be told from the branch name: the plan is not marked running, two running plans share the slug, or the work-item record cannot be read. | q-2tmb4tsbdu |
+| Work that exists only inside a merge commit of the other branch is not counted. | q-2tmb4tsbdu |
+| The row asks that the capacity floor growth guard be made or recorded as removed. It is recorded as removed. Test runs and the release check keep it as row `p-hpxdx4w2rf`; compiles of heads and worker seats keep only their start gate, budgets and the keeper's sweep. | q-2tmb4tsbdu |
 
 ### Split
 One phase and one land: the port, the check and the host's answer do not work apart, and one revert undoes them.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- `q-2tmb4tsbdu` (approve-end-state), answered `Approve` by the owner on 2026-12-24: "Duyệt kế hoạch: từ chối đưa
+  code lên main khi origin còn phần việc bị sót của cùng kế hoạch?" The four rows of Beyond the rule were named in it.
 
 ## Reality check
 

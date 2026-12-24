@@ -1,1 +1,0 @@
-- Fixed: a `CACHEDIR.TAG` left empty or half written in an fgOS cargo cache, for example because the disk was full, is now completed, so `cargo clean` no longer refuses that cache.

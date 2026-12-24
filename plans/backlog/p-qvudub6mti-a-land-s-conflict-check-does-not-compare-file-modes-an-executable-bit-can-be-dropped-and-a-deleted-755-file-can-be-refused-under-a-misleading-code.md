@@ -4,7 +4,7 @@ title: "A land's conflict check does not compare file modes: an executable bit c
 status: proposed
 priority: P3
 area: supervision
-workType: task
+workType: bug
 discoveredFrom: p-2sckfs43kh
 goal: p-youvpexrrb
 ceiling: execute

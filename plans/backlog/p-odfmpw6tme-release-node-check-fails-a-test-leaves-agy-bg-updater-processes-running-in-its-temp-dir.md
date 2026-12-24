@@ -22,3 +22,5 @@ The node suite run by `fgos coding test run --only node` leaves no agy updater p
 # Notes
 
 Log: .fgos/runtime/head-tickets/supervisor-forgent/c-608311-1797649426101.log (tail). Find the test that spawns agy with a temp HOME/app dir; likely an agent-CLI probe or setup test.
+
+2026-12-24, reported by the lead of plan 261224-0717 from gate c-17247-1798086066081: seen again, the node check exited 1 with 834 passed and 0 failed because four agy --bg-updater processes were left in the suite temp dir. It was also red at the branch point.

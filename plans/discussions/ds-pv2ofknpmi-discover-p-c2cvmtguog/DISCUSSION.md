@@ -16,8 +16,7 @@ Chủ đã quyết ngày 2026-12-24: đóng việc p-c2cvmtguog (`wontfix`). Bư
 2026-12-16, nên phép đo trong đề bài không còn đối tượng. Thảo luận này đã gắn làm nguồn của p-5bfotvajc3, việc đo tiếp
 cache biên dịch. Không còn gì để lập kế hoạch.
 
-Còn lại một bước sổ sách: q-o3d5b5cpng vẫn hiện `open` trong kho câu hỏi, vì cửa ghi câu trả lời từ chối phiên này
-(`answer-not-owner` khi có `--dir`; bị chặn vì thư mục làm việc phụ khi không có).
+Câu trả lời "Đóng việc" cho q-o3d5b5cpng đã nằm trong kho câu hỏi từ 2026-12-24. Không còn câu nào mở.
 
 ### Kết quả lượt discovery
 
@@ -73,6 +72,7 @@ p-7uqio5zlge.
 
 - 2026-12-24, vòng 1: shaper hỏi Q1 (q-o3d5b5cpng): đóng việc, hay chuyển mục tiêu sang release check?
 - 2026-12-24, vòng 2: chủ trả lời trong chat: "A", đóng việc. Đã đóng p-c2cvmtguog và gắn thảo luận này vào p-5bfotvajc3.
+- 2026-12-24, vòng 3: kho câu hỏi ghi câu trả lời của chủ cho q-o3d5b5cpng: "Đóng việc", trùng với quyết định ở mục 4.
 
 ## 6. Thiết kế đã chốt {#design}
 

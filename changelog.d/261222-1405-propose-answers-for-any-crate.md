@@ -1,2 +1,0 @@
-- Fixed: `fgos workflow propose` answers whole for a slice whose code is named by very many tests. Past 30 tests to add, an expansion is a count and its trees (`wide: true`), and those tests are run, not added to the write scope or the commands.
-- Fixed: a forwarded verb that prints more than the head-request relay reads is refused `reply-too-large` with its size, no longer `host-output-unreadable`.

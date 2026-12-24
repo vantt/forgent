@@ -1,1 +1,0 @@
-- Fixed: the keeper no longer tries to start, or asks a supervisor about, workflow steps that a lead or the run's own proposer drives, or steps of a failed run; `fgos supervisor records` shows why each such step is held.
