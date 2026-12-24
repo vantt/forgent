@@ -6,7 +6,6 @@ use std::sync::OnceLock;
 
 use fgos_distribution::daemon_install::Release;
 use fgos_distribution::to_canonical_json;
-use fgos_process::test_support::install_script;
 use sha2::{Digest, Sha256};
 
 pub const EXE: &str = std::env::consts::EXE_SUFFIX;
@@ -97,6 +96,14 @@ pub fn release(under: &Path, bytes: &[u8], created: Option<&str>) -> Release {
     }
 }
 
+/// Writes `bytes` as a program that can be started.
+fn install(to: &Path, bytes: &[u8]) {
+    #[cfg(unix)]
+    fgos_process::test_support::install_script(to, bytes);
+    #[cfg(windows)]
+    std::fs::write(to, bytes).unwrap();
+}
+
 /// Makes `project` name a ready release under `releases` that ships `fgosd` and whose host is the stand-in.
 pub fn activate(releases: &Path, project: &Path, daemon: &[u8]) {
     let digest = "c".repeat(64);
@@ -109,7 +116,7 @@ pub fn activate(releases: &Path, project: &Path, daemon: &[u8]) {
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     let host = dir.join("bin").join(format!("fgos{EXE}"));
     if !host.exists() {
-        install_script(&host, &built().1);
+        install(&host, &built().1);
     }
     let (manifest, _) = manifest(&sha256(daemon), None);
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
