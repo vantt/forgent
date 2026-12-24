@@ -233,6 +233,10 @@ dùng cho mọi project trên máy; máy của người khác cùng project khô
   phút, quá mốc 30 phút mà máy khác được giành lại. Giành nhầm không làm hỏng main (máy cũ bị chặn bằng nhiệm kỳ) nhưng làm phí việc.
 - So với ở đây: cùng nguyên tắc (origin quyết, tín hiệu nhanh chỉ là bằng chứng). `fgosd` không thay cơ chế này; nó phát nhịp đều hơn, và cầu thêm tín hiệu nhanh.
   Lỗi khoá bận là chuyện của kho sự kiện và git tại máy, `fgosd` không tự chữa được.
+- Tín hiệu "còn sống" khi có `fgosd` (owner hỏi, vòng 24): không bị thay. Đợt đầu chỉ đổi nơi gõ nhịp: việc `presence` của scheduler vẫn ghi lên origin. Khi có cầu thì thêm tín hiệu
+  nhanh giữa các máy, để biết sớm; giành lại việc vẫn chỉ dựa vào tín hiệu trên origin (`ds-czb3fvckeo` D2), vì cầu im có thể chỉ là đứt mạng.
+- Hệ quả phải nhớ: `fgosd` chết quá 30 phút thì máy trông như đã chết, dù agent trên đó vẫn chạy, và máy khác có thể giành việc của nó. Hôm nay nhịp hệ điều hành chết cũng
+  vậy. Tiến trình canh và dòng doctor giảm nguy cơ này; nhiệm kỳ trên claim giữ main an toàn.
 
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
@@ -330,6 +334,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   sống" lỗi vì khoá bận), nhờ supervisor xếp `p-6xmkj55ktp`. "ok" này không phải duyệt `fgosd`.
 - 2026-12-24 (vòng 23) — Owner "ok" cho phần bổ sung `p-visehu5hoy`: phải chốt giữ hay thay luật "không có điều phối trực tuyến", hỏi cố vấn về ba tầng, dẫn tới
   `ds-wp7ibx6xtx` và số đo ở §3. Đã gửi `claude-xkmn@fg-server2` để ghi vào row.
+- 2026-12-24 (vòng 24) — Owner: "như vậy khi có fgosd thì tín hiệu còn sống sẽ thay thế bởi fgosd?" Shaper: không thay, chỉ đổi nơi gõ nhịp; cầu thêm tín hiệu nhanh (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
