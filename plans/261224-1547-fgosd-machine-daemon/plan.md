@@ -302,8 +302,8 @@ release **in every listed project** restores the per-project timers, because tha
 ## Owner questions
 
 - q-7unthrvp6b: approve the component rows of the gateway cluster, `fgosd` among them. Answered A.
-- q-nb6luxsk3o: approve this plan with the seven points above that differ from or add to the discussion? The owner wrote
-  "Approve" in the planner's session on 2026-12-24 at 16:38; the answer in the question store is what counts.
+- q-nb6luxsk3o: approve this plan with the seven points above that differ from or add to the discussion? Answered by the
+  owner: Approve, 2026-12-24T10:01:10Z.
 
 ## Reality check
 
