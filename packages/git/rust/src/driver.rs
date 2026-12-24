@@ -861,6 +861,20 @@ impl GitDriver {
         input: &[u8],
         hooks: bool,
     ) -> Result<Output> {
+        self.checkout_call_borrowed_within(repo, h, args, input, hooks, PATH_LIMIT)
+    }
+
+    /// [`Self::checkout_call_borrowed`] for a read whose size the caller knows:
+    /// `limit` is how many bytes of stdout it accepts.
+    pub(crate) fn checkout_call_borrowed_within(
+        &self,
+        repo: &RepoHandle,
+        h: &fgos_holder_lock::Handle,
+        args: &[&str],
+        input: &[u8],
+        hooks: bool,
+        limit: usize,
+    ) -> Result<Output> {
         self.preflight(repo)?;
         let root = repo
             .work_tree
@@ -889,7 +903,7 @@ impl GitDriver {
             },
             Some(h),
             true,
-            PATH_LIMIT,
+            limit,
             TREE_WALK_DEADLINE,
             input,
         );

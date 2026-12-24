@@ -955,12 +955,12 @@ pub enum Phase {
     },
     Intent(Intent),
     Prepared,
-    SyncState {
-        conflicts: Vec<String>,
-        staged: Vec<String>,
+    SyncState(SyncLists),
+    /// [`Phase::SyncState`] whose lists do not fit one record: they are a Git
+    /// blob, held by the operation's `state` pin.
+    SyncStateStored {
+        blob: String,
         index_digest: String,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        clean_modes: Vec<(String, u32)>,
     },
     /// Durable one-shot barrier before Sync invokes its ref-moving commit.
     SyncCommitAttempt {
@@ -978,6 +978,39 @@ pub enum Phase {
         next: Tip,
     },
     PinReleased,
+}
+impl Phase {
+    /// Either step that records what a Sync's merge staged.
+    pub fn is_sync_state(&self) -> bool {
+        matches!(self, Self::SyncState(_) | Self::SyncStateStored { .. })
+    }
+}
+/// What a Sync's merge left: the paths it may resolve or restore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncLists {
+    pub conflicts: Vec<String>,
+    pub staged: Vec<String>,
+    pub index_digest: String,
+    /// Permission bits of staged paths, which Git cannot restore.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub clean_modes: Vec<(String, u32)>,
+}
+impl SyncLists {
+    pub fn is_valid(&self) -> bool {
+        digest_valid(&self.index_digest)
+            && self.clean_modes.iter().all(|(p, mode)| {
+                self.staged.contains(p) && !self.conflicts.contains(p) && *mode <= 0o177777
+            })
+            && self
+                .conflicts
+                .iter()
+                .all(|p| crate::fgos_scope_literal(p).is_ok())
+            && self
+                .staged
+                .iter()
+                .all(|p| crate::literal_repo_path(p).is_ok())
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -1477,6 +1510,13 @@ impl Chain {
             _ => unreachable!("validated chain"),
         }
     }
+    /// The blob a stored Sync state names, which the operation's `state` pin holds.
+    pub(crate) fn stored_sync_blob(&self) -> Option<&str> {
+        self.records.iter().find_map(|r| match &r.phase {
+            Phase::SyncStateStored { blob, .. } => Some(blob.as_str()),
+            _ => None,
+        })
+    }
     pub fn outcome(&self) -> Option<&Outcome> {
         self.records.iter().find_map(|r| {
             if let Phase::Outcome(o) = &r.phase {
@@ -1589,7 +1629,10 @@ fn validate_transition(records: &[Record], phase: &Phase) -> WalResult<()> {
                 )
         }
         (
-            Phase::TargetAttempt { .. } | Phase::SyncState { .. } | Phase::SyncCommitAttempt { .. },
+            Phase::TargetAttempt { .. }
+            | Phase::SyncState(_)
+            | Phase::SyncStateStored { .. }
+            | Phase::SyncCommitAttempt { .. },
             Phase::Outcome(Outcome::CommitRejected { cause }),
         ) if cause == "foreign-checkout-effect-unknown" => matches!(
             i.kind,
@@ -1628,31 +1671,22 @@ fn validate_transition(records: &[Record], phase: &Phase) -> WalResult<()> {
         ) => {
             !matches!(i.kind, OperationKind::Land(_)) && expected == &i.expected && next == &i.next
         }
-        (
-            Phase::TargetAttempt { .. },
-            Phase::SyncState {
-                conflicts,
-                staged,
-                index_digest,
-                clean_modes,
-            },
-        ) => {
+        (Phase::TargetAttempt { .. }, Phase::SyncState(lists)) => {
+            matches!(i.kind, OperationKind::Sync(_)) && lists.is_valid()
+        }
+        (Phase::TargetAttempt { .. }, Phase::SyncStateStored { blob, index_digest }) => {
             matches!(i.kind, OperationKind::Sync(_))
+                && Oid::parse(blob, i.object_format).is_ok()
                 && digest_valid(index_digest)
-                && clean_modes.iter().all(|(p, mode)| {
-                    staged.contains(p) && !conflicts.contains(p) && *mode <= 0o177777
-                })
-                && conflicts
-                    .iter()
-                    .all(|p| crate::fgos_scope_literal(p).is_ok())
-                && staged.iter().all(|p| crate::literal_repo_path(p).is_ok())
         }
-        (Phase::SyncState { .. }, Phase::SyncCommitAttempt { tree }) => {
-            matches!(i.kind, OperationKind::Sync(_)) && Oid::parse(tree, i.object_format).is_ok()
-        }
+        (
+            Phase::SyncState(_) | Phase::SyncStateStored { .. },
+            Phase::SyncCommitAttempt { tree },
+        ) => matches!(i.kind, OperationKind::Sync(_)) && Oid::parse(tree, i.object_format).is_ok(),
         (
             Phase::TargetAttempt { .. }
-            | Phase::SyncState { .. }
+            | Phase::SyncState(_)
+            | Phase::SyncStateStored { .. }
             | Phase::SyncCommitAttempt { .. }
             | Phase::RestoreApplied { .. },
             Phase::Outcome(o),
@@ -2836,6 +2870,22 @@ pub(crate) fn journal_names(common: &Path) -> WalResult<JournalNames> {
 /// measures it, so a caller can split work before any record exists.
 pub fn intent_fits(id: &str, intent: &Intent) -> WalResult<bool> {
     match check_record_bound(&make_record(id, 0, None, Phase::Intent(intent.clone()))?) {
+        Ok(()) => Ok(true),
+        Err(WalError::RecordTooLarge) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+/// Whether `phase` fits one record as the next of `chain`, measured exactly as
+/// `append` measures it.
+pub(crate) fn phase_fits(chain: &Chain, phase: &Phase) -> WalResult<bool> {
+    let last = chain.last();
+    let record = make_record(
+        &last.operation_id,
+        chain.records().len(),
+        Some(last.digest.clone()),
+        phase.clone(),
+    )?;
+    match check_record_bound(&record) {
         Ok(()) => Ok(true),
         Err(WalError::RecordTooLarge) => Ok(false),
         Err(e) => Err(e),

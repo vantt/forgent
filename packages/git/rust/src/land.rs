@@ -8,7 +8,10 @@ use crate::{
 };
 use fgos_holder_lock::{BorrowedHandle, LockScope, Wait};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+};
 
 /// The Cargo target every land and release check command builds into, under the main checkout: it outlives each
 /// candidate or check checkout.
@@ -2361,9 +2364,28 @@ fn land_outcome_receipt(
     )
 }
 
+/// What a land's recovery needs to know about the main checkout, at a size
+/// that does not grow with the number of changed paths.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CheckoutProof {
+    changed: usize,
+    /// One digest over the changed paths and their fingerprints before the
+    /// land, and one after it; `None` when that side could not be proven.
+    old: Option<String>,
+    next: Option<String>,
+    old_index_tree: String,
+    #[serde(default)]
+    next_index_digest: Option<String>,
+    #[serde(default)]
+    old_index: Option<PathFingerprint>,
+    #[serde(default)]
+    old_index_digest: Option<String>,
+}
+/// The proof earlier records hold, listing every path and fingerprint.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ListedProof {
     paths: Vec<Vec<u8>>,
     old: Vec<PathFingerprint>,
     next: Vec<PathFingerprint>,
@@ -2375,24 +2397,63 @@ struct CheckoutProof {
     #[serde(default)]
     old_index_digest: Option<String>,
 }
-fn fingerprints(root: &std::path::Path, paths: &[Vec<u8>]) -> Result<Vec<PathFingerprint>> {
-    if paths.len() > 4096 {
-        return Err(recovery("land-fingerprint-bound"));
-    }
-    let mut remaining = 64 * 1024 * 1024;
-    paths
-        .iter()
-        .map(|p| {
-            if p.is_empty()
-                || p.contains(&0)
-                || p.split(|b| *b == b'/')
-                    .any(|p| p.is_empty() || p == b"." || p == b".." || p == b".git")
-            {
-                return Err(recovery("land-fingerprint-path"));
-            }
-            crate::inspect::fingerprint(root, p, &mut remaining)
+impl CheckoutProof {
+    /// Reads either recorded form into the digest form.
+    fn read(record: &str) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(record).map_err(failure)?;
+        if value.get("paths").is_none() {
+            return serde_json::from_value(value).map_err(failure);
+        }
+        let listed: ListedProof = serde_json::from_value(value).map_err(failure)?;
+        if listed.paths.len() != listed.old.len() || listed.paths.len() != listed.next.len() {
+            return Err(recovery("land-checkout-fingerprints-invalid"));
+        }
+        Ok(Self {
+            changed: listed.paths.len(),
+            old: side_digest(&listed.paths, &listed.old)?,
+            next: side_digest(&listed.paths, &listed.next)?,
+            old_index_tree: listed.old_index_tree,
+            next_index_digest: listed.next_index_digest,
+            old_index: listed.old_index,
+            old_index_digest: listed.old_index_digest,
         })
-        .collect()
+    }
+}
+/// One digest over the sorted pairs of path and fingerprint; `None` when an
+/// entry is unreadable or of an unsupported type.
+fn side_digest(paths: &[Vec<u8>], prints: &[PathFingerprint]) -> Result<Option<String>> {
+    if prints.iter().any(|p| {
+        matches!(
+            p,
+            PathFingerprint::Type { .. } | PathFingerprint::Unreadable { .. }
+        )
+    }) {
+        return Ok(None);
+    }
+    let mut pairs: Vec<_> = paths.iter().zip(prints).collect();
+    pairs.sort_by(|a, b| a.0.cmp(b.0));
+    Ok(Some(wal::canonical_digest(&pairs)?))
+}
+/// [`side_digest`] of what `root` holds now. Content past the read limit
+/// leaves the side unproven instead of failing.
+fn checkout_digest(root: &std::path::Path, paths: &[Vec<u8>]) -> Result<Option<String>> {
+    let mut remaining = 64 * 1024 * 1024;
+    let mut prints = Vec::with_capacity(paths.len());
+    for p in paths {
+        if p.is_empty()
+            || p.contains(&0)
+            || p.split(|b| *b == b'/')
+                .any(|p| p.is_empty() || p == b"." || p == b".." || p == b".git")
+        {
+            return Err(recovery("land-fingerprint-path"));
+        }
+        match crate::inspect::fingerprint(root, p, &mut remaining) {
+            Ok(print) => prints.push(print),
+            Err(error) if error.cause == "snapshot-byte-limit" => return Ok(None),
+            Err(error) => return Err(error),
+        }
+    }
+    side_digest(paths, &prints)
 }
 fn compact_land_intent<F: wal::FileSystem>(
     wal: &Wal<F>,
@@ -2441,13 +2502,14 @@ fn compact_land_intent<F: wal::FileSystem>(
     Ok(intent)
 }
 impl GitDriver {
-    fn land_checkout_proof(
+    /// The paths a land changes, as Git lists them between the pinned target
+    /// and candidate.
+    fn land_changed_paths(
         &self,
         repo: &RepoHandle,
-        candidate: &RepoHandle,
         scope: &LockScope<'_>,
         c: &LandCandidate,
-    ) -> Result<String> {
+    ) -> Result<Vec<Vec<u8>>> {
         let out = self.land_call(
             repo,
             scope,
@@ -2465,12 +2527,21 @@ impl GitDriver {
         if !out.success {
             return Err(out.error("land-fingerprint-diff"));
         }
-        let paths: Vec<Vec<u8>> = out
+        Ok(out
             .stdout
             .split(|b| *b == 0)
             .filter(|p| !p.is_empty())
             .map(|p| p.to_vec())
-            .collect();
+            .collect())
+    }
+    fn land_checkout_proof(
+        &self,
+        repo: &RepoHandle,
+        candidate: &RepoHandle,
+        scope: &LockScope<'_>,
+        c: &LandCandidate,
+    ) -> Result<String> {
+        let paths = self.land_changed_paths(repo, scope, c)?;
         let old_index_tree = self.land_text(repo, scope, &["write-tree"], &[])?;
         // Two-tree read-tree retains staged entries outside the changed paths.
         // Capture that expected index explicitly, rather than assuming candidate tree equality.
@@ -2497,9 +2568,10 @@ impl GitDriver {
             return Err(candidate_entries.error("land-index-entries-failed"));
         }
         let mut next_entries = entries(&old_entries.stdout)?;
-        next_entries.retain(|path, _| !paths.iter().any(|changed| path == changed));
+        let changed: BTreeSet<&[u8]> = paths.iter().map(Vec::as_slice).collect();
+        next_entries.retain(|path, _| !changed.contains(path.as_slice()));
         for (path, entry) in entries(&candidate_entries.stdout)? {
-            if paths.contains(&path) {
+            if changed.contains(path.as_slice()) {
                 next_entries.insert(path, entry);
             }
         }
@@ -2514,8 +2586,9 @@ impl GitDriver {
             next_index_digest: Some(wal::canonical_digest(&next_entries)?),
             old_index: None,
             old_index_digest: Some(wal::canonical_digest(&old_entries.stdout)?),
-            old: fingerprints(repo.trusted_main_root(), &paths)?,
-            next: fingerprints(
+            changed: paths.len(),
+            old: checkout_digest(repo.trusted_main_root(), &paths)?,
+            next: checkout_digest(
                 candidate
                     .work_tree
                     .as_ref()
@@ -2523,7 +2596,6 @@ impl GitDriver {
                 &paths,
             )?,
             old_index_tree,
-            paths,
         };
         serde_json::to_string(&proof).map_err(failure)
     }
@@ -2822,19 +2894,15 @@ impl GitDriver {
             let Some(proof) = proof else {
                 return Err(recovery("land-checkout-fingerprints-missing"));
             };
-            let proof: CheckoutProof = serde_json::from_str(proof).map_err(failure)?;
-            if proof.paths.len() != proof.old.len()
-                || proof.paths.len() != proof.next.len()
-                || proof.old.iter().chain(&proof.next).any(|p| {
-                    matches!(
-                        p,
-                        PathFingerprint::Type { .. } | PathFingerprint::Unreadable { .. }
-                    )
-                })
-            {
+            let proof = CheckoutProof::read(proof)?;
+            if proof.old.is_none() || proof.next.is_none() {
                 return Err(recovery("land-checkout-fingerprints-invalid"));
             }
-            let actual = fingerprints(repo.trusted_main_root(), &proof.paths)?;
+            let paths = self.land_changed_paths(repo, &scope, c)?;
+            if paths.len() != proof.changed {
+                return Err(recovery("land-checkout-fingerprints-invalid"));
+            }
+            let actual = checkout_digest(repo.trusted_main_root(), &paths)?;
             let next_index_matches = |driver: &GitDriver| -> Result<bool> {
                 if let Some(expected) = &proof.next_index_digest {
                     let out =
@@ -2866,7 +2934,7 @@ impl GitDriver {
                 )?;
                 if !out.success
                     || !next_index_matches(self)?
-                    || fingerprints(repo.trusted_main_root(), &proof.paths)? != proof.next
+                    || checkout_digest(repo.trusted_main_root(), &paths)? != proof.next
                 {
                     return Err(recovery("land-checkout-recovery-required"));
                 }
