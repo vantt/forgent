@@ -1,7 +1,8 @@
 ---
 id: p-djw435fsb4
 title: The Git journal ledger grows without a cleanup pass, so fgos git status and every whole-journal read take over 40 minutes
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 workType: task
