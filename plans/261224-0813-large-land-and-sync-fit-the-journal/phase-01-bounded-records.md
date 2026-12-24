@@ -1,5 +1,7 @@
 # Phase 1: Bounded land and sync records
 
+Parked: waits for the owner to approve the run frame (three cases of 8 dispatches, 3 of them writing); lifts: q-6qpw77ggxa
+
 Capability: code:implement. Decisions: D1, D3, D4. Criteria: 1 to 5, and the Git half of 7.
 
 ## Inputs
