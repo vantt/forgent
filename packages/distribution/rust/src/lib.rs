@@ -7,6 +7,7 @@ pub mod agent_hooks;
 pub mod bin_cache;
 pub mod canonical;
 pub mod coexistence;
+pub mod daemon_entry;
 pub mod doctor;
 pub mod extract;
 pub mod fetch;

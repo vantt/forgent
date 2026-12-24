@@ -8,8 +8,9 @@
 //! turned its schedule off and never touches a unit it did not write.
 //!
 //! The platform is a value chosen at run time ([`Host::platform`]), so the units and plists of both systems are
-//! rendered and tested on any host; only the `systemctl` and `launchctl` calls are platform work, and they go
-//! through the one bounded runner of the process door.
+//! rendered and tested on any host; only the `systemctl`, `launchctl` and `schtasks` calls are platform work, and
+//! they go through the one bounded runner of the process door (the machine daemon's entry, [`crate::daemon_entry`],
+//! uses it too).
 
 use fgos_config::machine::home_dir;
 use sha2::{Digest, Sha256};
@@ -137,7 +138,7 @@ impl Schedule {
 
     /// The service's environment. A job reads PATH to find the provider CLIs and the head tools, starts heads
     /// that need account homes (HOME) and the runtime socket directory; nothing secret.
-    fn service_vars(self, host: &Host) -> Vec<(String, String)> {
+    pub(crate) fn service_vars(self, host: &Host) -> Vec<(String, String)> {
         let mut vars = vec![
             ("PATH".to_string(), host.wake_path()),
             ("HOME".to_string(), host.home.to_string_lossy().into_owned()),
@@ -185,7 +186,7 @@ impl Schedule {
 /// `path` made absolute against the process directory and lexically normalised (Node's `path.resolve`). The
 /// text is read by the rules of the platform it names, never the host's: a `/`-rooted path keeps `/`, a drive or
 /// UNC path keeps `\`, so a unit renders and hashes the same on every host.
-fn absolute(path: &Path) -> String {
+pub(crate) fn absolute(path: &Path) -> String {
     let text = path.to_string_lossy();
     let (root, rest, sep) = split_root(&text);
     let (root, rest, sep) = if root.is_empty() {
@@ -287,7 +288,7 @@ fn unit_values<'a>(
     values
 }
 
-fn quote(text: &str) -> String {
+pub(crate) fn quote(text: &str) -> String {
     let mut out = String::from("\"");
     for c in text.chars() {
         if c == '"' || c == '\\' {
@@ -299,7 +300,7 @@ fn quote(text: &str) -> String {
     out
 }
 
-fn xml(text: &str) -> String {
+pub(crate) fn xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
@@ -462,7 +463,7 @@ pub struct Host {
 
 /// The binaries a watcher wake launches: the payload's Node, herdr and the agent CLIs the runner starts, and
 /// cargo, which a head's land regeneration needs to build the git addon.
-const WAKE_TOOLS: [&str; 5] = ["node", "herdr", "claude", "codex", "cargo"];
+pub(crate) const WAKE_TOOLS: [&str; 5] = ["node", "herdr", "claude", "codex", "cargo"];
 
 /// The directories of `tools` found on `path_var`, first match per tool, de-duplicated.
 fn resolve_tool_dirs(path_var: &str, tools: &[&str]) -> Vec<String> {
@@ -510,7 +511,7 @@ impl Host {
     }
 
     /// Whether a project lives in a throwaway folder (a scratch or benchmark checkout) and not under `home`.
-    fn is_scratch_project(&self, project_root: &Path) -> bool {
+    pub(crate) fn is_scratch_project(&self, project_root: &Path) -> bool {
         !project_root.starts_with(&self.home)
             && self
                 .scratch_roots
@@ -524,7 +525,7 @@ impl Host {
     }
 
     /// The folders a user-level CLI install lands in; a timer's service starts with a bare system PATH.
-    fn probe_path(&self) -> String {
+    pub(crate) fn probe_path(&self) -> String {
         let mut dirs = vec![
             // The unit is a Unix file whatever host wrote it, so the folder is joined with `/`.
             format!(
@@ -573,7 +574,7 @@ impl Host {
         }
     }
 
-    fn domain(&self) -> String {
+    pub(crate) fn domain(&self) -> String {
         format!("gui/{}", self.uid)
     }
 }
@@ -604,31 +605,53 @@ fn current_uid() -> u32 {
 /// One scheduler call: a program and its arguments; the error is the message a failed call gives.
 pub type Run<'a> = &'a dyn Fn(&str, &[String]) -> Result<(), String>;
 
-/// The scheduler calls of a real run: a cleared environment plus the few variables a per-user service
-/// manager needs to find its bus, bounded by [`SCHEDULER_TIMEOUT`]. The only programs started are the two
-/// scheduler front ends.
+/// The scheduler calls of a real run: see [`call_scheduler`]; the output is not needed here.
 pub fn run_scheduler_call(program: &str, args: &[String]) -> Result<(), String> {
-    if program != "systemctl" && program != "launchctl" {
+    call_scheduler(program, args).map(drop)
+}
+
+/// The one place that calls the OS service manager: a cleared environment plus the few variables a per-user
+/// service manager needs, bounded by [`SCHEDULER_TIMEOUT`]. The only programs started are the three scheduler
+/// front ends. The answer is what the call printed.
+pub(crate) fn call_scheduler(program: &str, args: &[String]) -> Result<String, String> {
+    if !["systemctl", "launchctl", "schtasks"].contains(&program) {
         return Err(format!("a managed timer does not start {program}"));
     }
-    let mut env = vec![(
-        "PATH".to_string(),
-        "/usr/local/bin:/usr/bin:/bin".to_string(),
-    )];
-    for key in [
-        "HOME",
-        "USER",
-        "LOGNAME",
-        "XDG_RUNTIME_DIR",
-        "DBUS_SESSION_BUS_ADDRESS",
-    ] {
-        if let Some(value) = std::env::var(key).ok().filter(|v| !v.is_empty()) {
-            env.push((key.to_string(), value));
+    let var = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
+    let path = if cfg!(windows) {
+        let root = var("SystemRoot").unwrap_or_else(|| "C:\\Windows".to_string());
+        format!("{root}\\System32;{root}")
+    } else {
+        "/usr/local/bin:/usr/bin:/bin".to_string()
+    };
+    let mut vars = vec![("PATH".to_string(), path)];
+    let kept: &[&str] = if cfg!(windows) {
+        &[
+            "SystemRoot",
+            "USERPROFILE",
+            "USERNAME",
+            "USERDOMAIN",
+            "TEMP",
+        ]
+    } else {
+        &[
+            "HOME",
+            "USER",
+            "LOGNAME",
+            "XDG_RUNTIME_DIR",
+            "DBUS_SESSION_BUS_ADDRESS",
+        ]
+    };
+    for key in kept {
+        if let Some(value) = var(key) {
+            vars.push((key.to_string(), value));
         }
     }
     let command_line = format!("{program} {}", args.join(" "));
-    match fgos_process::spawn::run_bounded(program, args, &env, None, None, SCHEDULER_TIMEOUT) {
-        Ok(fgos_process::spawn::Outcome::Exited(out)) if out.status.success() => Ok(()),
+    match fgos_process::spawn::run_bounded(program, args, &vars, None, None, SCHEDULER_TIMEOUT) {
+        Ok(fgos_process::spawn::Outcome::Exited(out)) if out.status.success() => {
+            Ok(decode_output(&out.stdout))
+        }
         Ok(fgos_process::spawn::Outcome::Exited(_)) => {
             Err(format!("Command failed: {command_line}"))
         }
@@ -640,6 +663,19 @@ pub fn run_scheduler_call(program: &str, args: &[String]) -> Result<(), String> 
         }
         Err(e) => Err(format!("spawnSync {program} {e}")),
     }
+}
+
+/// `schtasks` may print UTF-16; everything else prints bytes that read as UTF-8.
+fn decode_output(bytes: &[u8]) -> String {
+    if let Some(rest) = bytes.strip_prefix(&[0xff, 0xfe]) {
+        let units: Vec<u16> = rest
+            .chunks(2)
+            .filter_map(|pair| pair.try_into().ok())
+            .map(u16::from_le_bytes)
+            .collect();
+        return String::from_utf16_lossy(&units);
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn strings(parts: &[&str]) -> Vec<String> {
@@ -1052,6 +1088,21 @@ fn pin_installed_caller_env(
     stem: &str,
     schedule: Schedule,
 ) -> Host {
+    let Some(vars) = installed_vars(chosen, stem, schedule) else {
+        return host.clone();
+    };
+    let fixed: Vec<String> = host.probe_path().split(':').map(str::to_string).collect();
+    pin_vars(host, &vars, &fixed, ':', &WAKE_TOOLS, &|dir, tool| {
+        is_executable_path(&Path::new(dir).join(tool))
+    })
+}
+
+/// The variables of this project's installed unit of `schedule`; `None` without a unit that carries the marker.
+pub(crate) fn installed_vars(
+    chosen: &Scheduler,
+    stem: &str,
+    schedule: Schedule,
+) -> Option<Vec<(String, String)>> {
     let installed = match chosen.kind {
         Kind::Systemd => {
             std::fs::read_to_string(chosen.dir.join(format!("{stem}.service"))).map(|t| (t, true))
@@ -1059,11 +1110,9 @@ fn pin_installed_caller_env(
         Kind::Launchd => std::fs::read_to_string(chosen.dir.join(format!("dev.fgos.{stem}.plist")))
             .map(|t| (t, false)),
     };
-    let Ok((text, systemd)) = installed else {
-        return host.clone();
-    };
+    let (text, systemd) = installed.ok()?;
     if !text.contains(schedule.marker()) {
-        return host.clone();
+        return None;
     }
     let mut vars: Vec<(String, String)> = Vec::new();
     for line in text.lines() {
@@ -1099,13 +1148,25 @@ fn pin_installed_caller_env(
             }
         }
     }
-    let fixed: Vec<String> = host.probe_path().split(':').map(str::to_string).collect();
+    Some(vars)
+}
+
+/// `host` with the tool folders and herdr variables of the installed variables `vars` in place of the caller's.
+/// `fixed` and `separator` are the platform's search path rules; `holds` says whether a folder holds a tool.
+pub(crate) fn pin_vars(
+    host: &Host,
+    vars: &[(String, String)],
+    fixed: &[String],
+    separator: char,
+    tools: &[&str],
+    holds: &dyn Fn(&str, &str) -> bool,
+) -> Host {
     let mut pinned = host.clone();
     pinned.tool_dirs = vars
         .iter()
         .find(|(k, _)| k == "PATH")
         .map(|(_, v)| {
-            v.split(':')
+            v.split(separator)
                 .filter(|d| !d.is_empty() && !fixed.iter().any(|f| f == d))
                 .map(str::to_string)
                 .collect()
@@ -1113,28 +1174,21 @@ fn pin_installed_caller_env(
         .unwrap_or_default();
     // A wake tool the installed PATH cannot reach at all (a release that starts needing one) is the one
     // thing the caller adds, so such a unit reads as drifted and the fix renders it once.
-    let reaches = |dirs: &[String], tool: &str| {
-        dirs.iter()
-            .chain(fixed.iter())
-            .any(|d| is_executable_path(&Path::new(d).join(tool)))
-    };
-    for tool in WAKE_TOOLS {
+    let reaches = |dirs: &[String], tool: &str| dirs.iter().chain(fixed).any(|d| holds(d, tool));
+    for tool in tools {
         if reaches(&pinned.tool_dirs, tool) {
             continue;
         }
-        if let Some(dir) = host
-            .tool_dirs
-            .iter()
-            .find(|d| is_executable_path(&Path::new(d).join(tool)))
-        {
+        if let Some(dir) = host.tool_dirs.iter().find(|d| holds(d, tool)) {
             if !pinned.tool_dirs.contains(dir) {
                 pinned.tool_dirs.push(dir.clone());
             }
         }
     }
     pinned.herdr_env = vars
-        .into_iter()
+        .iter()
         .filter(|(k, _)| k == "HERDR_SOCKET_PATH" || k == "HERDR_SESSION")
+        .cloned()
         .collect();
     pinned
 }

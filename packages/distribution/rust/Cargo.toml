@@ -10,6 +10,7 @@ autotests = false
 [dependencies]
 fgos-git = { path = "../../git/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
+fgos-fgosd = { path = "../../fgosd/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-process = { path = "../../process/rust" }
