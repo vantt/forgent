@@ -53,32 +53,37 @@ was written, who holds the lock and for how long. Every lock's hold time is reco
 
 ## Acceptance criteria
 
-1. [core] No holder keeps `work-item-record` while git lands or syncs, origin is contacted, a merge slot is waited on, a
-   similarity search runs, or an owner question is filed. Proofs, each of which completes a second write while the first
-   command is stopped inside its slow step: `a_backlog_write_lands_while_a_checkpoint_is_landing` (backlog_checkpoint.rs),
-   `a_backlog_write_lands_while_a_claim_is_being_pushed` (backlog_door.rs),
-   `a_backlog_write_lands_while_an_add_is_searching` (backlog_add.rs), and
-   `a_backlog_write_lands_while_a_session_write_is_landing` (backlog_checkpoint.rs).
+1. [core] No holder keeps `work-item-record` while git lands, syncs or runs a write admission, origin is contacted, a
+   merge slot is waited on, the whole record is read, a similarity search runs, or an owner question is filed. Proofs, each
+   of which completes a second write while the first command is stopped inside its slow step:
+   `a_backlog_write_lands_while_a_checkpoint_is_landing` and `a_backlog_write_lands_while_a_session_write_is_landing`
+   (backlog_checkpoint.rs), `a_backlog_write_lands_while_a_claim_is_being_pushed` (backlog_door.rs),
+   `a_backlog_write_lands_while_an_add_is_searching` (backlog_add.rs).
 2. [core] A write made between a checkpoint's render and its settle is neither lost nor recorded as rendered: the next
-   checkpoint renders it. A deferred write of the checkpoint whose target changed meanwhile is not applied over it; the
-   answer's warnings name it. Proof: `a_write_between_render_and_settle_is_kept_and_rendered_next` (backlog_checkpoint.rs).
+   checkpoint renders it, and a later hand edit of the same field asks the owner instead of replacing it. A deferred write
+   whose target changed meanwhile is not applied over it; the answer's warnings name it. Proof:
+   `a_write_between_render_and_settle_is_kept_and_rendered_next` (backlog_checkpoint.rs).
 3. [core] `fgos supervisor widen --withdraw` never answers success for a path a checkpoint is landing. Proof:
    `a_withdraw_waits_for_a_landing_checkpoint` (supervision_verbs.rs).
-4. [core] A claim or release whose origin step succeeded and whose record step did not is completed by running the same
-   command again, by the same holder on the same machine. Another holder is still refused. Proof:
-   `a_repeated_claim_completes_a_missing_record_fact` (backlog_door.rs).
-5. [core] Two adds of one idea at once end with one row and one `near-duplicate` refusal, even when one search takes 15 s.
+4. [core] Of two sessions on one machine that claim one plan at once, exactly one succeeds. Proof:
+   `two_claims_on_one_machine_end_with_one_holder` (backlog_door.rs).
+5. [core] When the origin step of a claim, `--advance`, `--release`, `--handoff`, `--take-over` or a claim-ending
+   `set --status` succeeded and its record step did not, the same command run again by the same holder completes it. Another
+   holder is still refused, and a late release never clears a newer claim. Proof:
+   `a_repeated_claim_command_completes_a_missing_record_fact`, one case per command (backlog_door.rs).
+6. [core] Two adds of one idea at once end with one row and one `near-duplicate` refusal, also when a search takes 15 s.
    Proof: `two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_duplicate` passes 20 of 20 runs with
    `TMPDIR` on disk, its assertions unchanged, plus a case with a slowed search (backlog_add.rs).
-6. [core] A writer that meets a busy record lock waits up to 40 s by itself, then answers one `lock-busy` that names the
-   holder's pid, its verb and how long it has held the lock, and says nothing was written. Proof:
+7. [core] A backlog write waits for busy locks by itself, 45 s in all, then answers one `lock-busy` that names the
+   holder's pid, its verb with the subcommand (`fgos backlog checkpoint`) and how long it has held the lock, and says
+   nothing was written, or which command to run again after a finished origin step. Proof:
    `a_busy_lock_names_its_holder_and_how_long_it_has_held` (scope_rank.rs) and the refusal case in backlog_door.rs.
-7. [core] The time each lock is held is recorded when it is released, for every lock taken through holder-lock. Proof:
+8. [core] The time a registry lock is held is recorded when its exclusive holder lets it go. Proof:
    `a_released_lock_records_its_hold` (scope_rank.rs).
-8. [core][live-proof: supervisor] On fg-server2, the longest hold of `work-item-record` in 24 hours of normal use after
-   the release is activated is under one second, read from `.fgos/locks/work-item-record.lock.holds.jsonl`.
-9. [core] `docs/platform/work-state/spec.md`, `docs/platform/supervision/spec.md`, `docs/platform/holder-lock/spec.md` and
-   the lock registry state the new rules.
+9. [core][live-proof: supervisor] On fg-server2, the longest hold of `work-item-record` in 24 hours of normal use after
+   the release is activated is under one second, read from `.fgos/locks/work-item-record.holds.jsonl`.
+10. [core] `docs/platform/work-state/spec.md`, `docs/platform/supervision/spec.md`, `docs/platform/holder-lock/spec.md` and
+    the lock registry state the new rules.
 
 ## Non-goals
 
@@ -93,9 +98,9 @@ was written, who holds the lock and for how long. Every lock's hold time is reco
 | New thing | Model row | Note |
 |---|---|---|
 | Hold stamp, hold record and held time in the busy text | `holder-lock` | at the one place a handle is made and dropped; at: packages/holder-lock/rust/src/port.rs |
-| Registry row `backlog-add` (rank 56) | `holder-lock/lock-registry.v1` | orders adds among themselves; the record lock stays the only lock of the record |
+| Registry rows `backlog-add` and `item-claim` (rank 56) | `holder-lock/lock-registry.v1` | order adds among themselves and claims among themselves; the record lock stays the only lock of the record |
 | Read before the lock, checked under it | `work-item` | uses the event store's own stale-position check; at: apps/fgos/src/wiring/identity_log.rs |
-| Claim publication outside the record lock | `work-item` | origin's compare-and-swap is the exclusion already; at: apps/fgos/src/wiring/backlog_door.rs |
+| Claim publication outside the record lock | `work-item` | origin decides between machines, `item-claim` between sessions of one machine; at: apps/fgos/src/wiring/backlog_door.rs |
 | Checkpoint from one snapshot, settled against it | `work-item` | reuses the snapshot, overlay and render position that exist; at: apps/fgos/src/wiring/backlog_checkpoint.rs |
 
 ## Design
@@ -105,32 +110,40 @@ was written, who holds the lock and for how long. Every lock's hold time is reco
 closing `set`, through `with_door` in `backlog_host.rs` and `GitClaims` in `backlog_door.rs`; `add_row` in `portfolio.rs`
 (search). `run_withdraw` in `supervision.rs` holds it briefly.
 
-**A write.** Read and fold the stream before the lock. Under it, compare the stream's own position: unchanged means the
-checks still hold, so append. Changed means release, read again and repeat; after three rounds read once under the lock,
-so a writer cannot starve. The event store already refuses an append at a stale position (`StaleCursor`);
-`StoreLog::append` removes that position from its cursor today, and the new path keeps it. Only this machine's writers
-need the lock; writes of other machines are settled by the fold, as now.
+**A write.** Before the lock: run the git write admission, read and fold the record, read any plan files the verb needs. Under
+the lock: compare the stream's own position. Unchanged means what was read is still true, so the whole verb, all its checks
+and all its appends, runs in this one hold against the kept read. Changed means let go, read again, retry until the time
+budget ends; the whole record is never read under the lock. The event store already refuses an append at a stale position
+(`StaleCursor`); `StoreLog::append` drops that position from its cursor today, and the new path keeps it. After letting go,
+one fresh read confirms the event was accepted: another machine's event may have won, and that answers
+`stale-base-version`, as now.
 
-**A claim.** Check, then move the ref on origin, then append the fact under the lock. The ref is a compare-and-swap, so it
-decides between holders without the lock. The gap between push and fact exists today (a crash there); criterion 4 closes it.
+**Time budget.** A head's verb is stopped after 60 s, so all lock waits of one command share one deadline of 45 s.
 
-**An add.** Adds take `backlog-add` around search and record, so two adds never both pass the search and no add rebuilds the
-index while another reads it. The record lock covers only the record step, so no other writer waits for a search.
+**A claim.** `item-claim` is held from the first origin step until the fact is appended; only claim commands wait on it.
+The record lock covers the append alone. The push names the shared local ref, so a session could push another's commit and
+be told it succeeded. The lock prevents that among new binaries, and a check that origin holds this command's own commit
+(its `nonce`) also covers an old binary running beside it. A release is recorded only while the recorded claim is still
+the one released.
 
-**A checkpoint.** The merge slot still orders checkpoints and `session write`. Under the record lock it takes one
-snapshot: pending files, pending widens, events. It renders and lands from that snapshot with the lock free. It settles
-each deferred write under its own short hold, with the version the snapshot had as its base. A target that moved is left
-without a render record, the path `unsettled_rows` already uses, so the next checkpoint reads it again. Owner questions
-are filed with no lock held.
+**An add.** Adds hold `backlog-add` around search and record. The record lock covers the record step alone.
 
-**A withdraw** takes the merge slot, then the record lock. While a checkpoint lands, it waits or refuses `lock-busy` with
-nothing changed: the answer it gives today.
+**A checkpoint.** The merge slot still orders checkpoints and `session write`. It reads the record first, then under the
+record lock checks the position and lists pending files and widens: one snapshot. It renders and lands from that snapshot
+with the lock free. Deferred writes settle in short holds, each against the version the snapshot had, with one 30 s budget
+for all their waits because the merge slot is held. What does not settle becomes a warning and keeps no render record, so
+the next checkpoint reads it again. The position saved with a render is found in the real stream: the first event that is
+neither in the snapshot nor written by this settle, or the end. Owner questions are filed with no lock held.
 
-**Hold time.** Taking a lock sets the lock file's modification time; a refusal reads it. Dropping the handle appends one
-line (`at`, `heldMs`, `pid`, `verb`) to `<lock file>.holds.jsonl` while the lock is still held, so no second lock is
-needed. The file is cut to its newer half at 256 KiB. A failed write is ignored: recording never breaks a lock.
+**A withdraw** takes the merge slot, then the record lock. This is a change: it now also waits behind any other land on that
+branch, up to its budget, then refuses `lock-busy` with nothing changed.
 
-**Alternatives rejected.** A longer wait alone: writers would still stand behind a land of minutes. A queue in the run
+**Hold time.** Taking a lock exclusively sets the lock file's modification time; a refusal reads it, and leaves it out when
+it is older than the holder's process. Letting go appends one line (`at`, `heldMs`, `pid`, `verb`) to
+`<registry name>.holds.jsonl` beside the lock file, before the unlock. One file per registry name, not per lock file, so
+single-use locks add no files. At 1 MiB the newer half is kept. A failed write is ignored.
+
+**Alternatives rejected.** Origin alone deciding a claim: false within one clone (above). A longer wait alone: writers would still stand behind a land of minutes. A queue in the run
 supervisor (`wait_busy`): it serves heads only and answers later. Observe records for holds: one file per process, a
 folder `p-n6navlplnv` already names as too large.
 
@@ -145,17 +158,19 @@ impact-analysis: full (GitNexus present). Callers were cross-checked by text sea
 |---|---|---|
 | A check judged on a stale read | high | existing `concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest_refused`, unchanged |
 | Checkpoint loses or overwrites a write | high | criterion 2; existing `a_row_blocked_between_load_and_settle_keeps_its_value_and_never_stops_a_later_land` and `a_checkpoint_started_while_another_settles_waits_and_cannot_revert_its_import` |
-| Claim pushed, fact missing | medium | criterion 4 |
-| A re-read under the lock on an overloaded machine passes one second | medium | criterion 8 |
+| Two holders on one machine | high | criterion 4 |
+| Claim moved on origin, fact missing | medium | criterion 5 |
+| A hold passes one second: slow disk sync, or up to 5 s on the store's own `event-append` lock | medium | criterion 9 |
 
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Record and name lock holds](phase-01-lock-holds.md) | - | packages/holder-lock/rust/src/port.rs, packages/holder-lock/rust/src/scope.rs, packages/holder-lock/rust/tests/scope_rank.rs, packages/holder-lock/contracts/lock-registry.v1.json, packages/holder-lock/contracts/holder-lock.port.v1.json, test/holder-lock/registry-contract.test.mjs, docs/platform/holder-lock/spec.md | 1 | draft |
-| 2 | [Short writes, claims and adds](phase-02-short-writes.md) | 1 | apps/fgos/src/wiring/identity_log.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json | 2 | draft |
-| 3 | [Checkpoint, session write and withdraw](phase-03-checkpoint.md) | 2 | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/supervision_verbs.rs | 3 | draft |
-| 4 | [Integrate and close](phase-04-integrate.md) | 3 | docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, changelog.d/261224-2126-short-record-lock-holds.md | 4 | draft |
+| 2 | [Short writes and adds](phase-02-short-writes.md) | 1 | apps/fgos/src/wiring/identity_log.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/src/wiring/portfolio.rs, apps/fgos/tests/backlog_add.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json | 2 | draft |
+| 3 | [Claims outside the record lock](phase-03-claims.md) | 2 | apps/fgos/src/wiring/backlog_door.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_door.rs, apps/fgos/tests/backlog_door_schema.rs, packages/work-item/contracts/backlog-door.v1.json | 3 | draft |
+| 4 | [Checkpoint, session write and withdraw](phase-04-checkpoint.md) | 3 | apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/session_write_publish.rs, apps/fgos/src/wiring/supervision.rs, apps/fgos/src/wiring/backlog_host.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/supervision_verbs.rs | 4 | draft |
+| 5 | [Integrate and close](phase-05-integrate.md) | 4 | docs/platform/work-state/spec.md, docs/platform/supervision/spec.md, packages/work-item/contracts/backlog-door.v1.json, packages/host-runtime/contracts/command-manifest.json, changelog.d/261224-2126-short-record-lock-holds.md | 5 | draft |
 
 ## Unattended run
 
@@ -171,20 +186,55 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Criterion 7 is narrower than the row: a hold that ends because its process was killed leaves no record. The busy refusal still shows how long such a holder has held while it lives. | pending |
+| Criterion 8 is narrower than "the time each lock is held is recorded": a hold ended by killing its process, a shared hold, the `hot-mutex` locks and locks taken through the Node addon leave no record. | pending |
+| Criteria 6 and 7 are narrower than "whatever the disk speed" and "queued or retried": the wait ends at 45 s, so an add behind searches that take longer in total is refused `lock-busy` with nothing written. | pending |
 
 ### Split
-Four serial phases and one land: each layer stands on the one below, and one revert undoes all of it, because no stored
+Five serial phases and one land: each layer stands on the one below, and one revert undoes all of it, because no stored
 format changes.
 
 ## Owner questions
 
 None asked yet.
 
+## Reality check
+
+Reader: two fresh agents that did not write the plan and wrote no file: a reality check and a red team. Both read the first
+landed draft (01a6868070); this text is the revision after them and was not read again by them.
+Worst case: a hold still passes one second when the disk sync stalls or the store's `event-append` lock is busy (up to 5 s);
+one such hold in the day fails criterion 9. In a queue of adds with 15 s searches, about the fourth is refused after 45 s.
+A checkpoint takes as long as before (about 3 minutes once, `p-b2gs5epuy2`) but no longer blocks writers.
+Not checked: no build or test was run and no race was reproduced, all are from reading; real hold times (none are recorded
+today, and a 55 s sample saw no hold); how many record writes happen in a day; the time of one record read under load.
+
+| finding | disposition |
+|---|---|
+| Both: two claims on one machine can both succeed, because the push reads the shared local ref | accepted: checked in `remote.rs`; `item-claim` lock, own-commit check, criterion 4 |
+| Red team: a late release clears a newer holder's claim | accepted: checked in `view.rs`; same lock and a re-check, criterion 5 |
+| Red team: without the re-read, a dropped write is answered as written | accepted: the re-read stays, after the lock |
+| Red team: the saved render position counts deferred writes and can skip another writer's | accepted: position taken from the real stream, criterion 2 extended |
+| Red team: locking each append makes "nothing was written" untrue | accepted: one hold covers all appends of a command |
+| Reality check: the snapshot, the fallback read and the git admission stay under the lock | accepted: all three moved out; the fallback is gone |
+| Both: waits add up past the 60 s limit | accepted: one 45 s deadline per command, 30 s for a settle |
+| Both: handoff, takeover and `set ready` cannot be completed by a repeat | accepted: criterion 5 names every command |
+| Red team: an old withdraw beside a new checkpoint can still answer success | accepted: the checkpoint warns about it, and the risk note is corrected |
+| Both: withdraw now waits behind other lands, and `merge-slot-busy` is not mapped | accepted: stated as a change; mapped to `lock-busy` |
+| Both: the refusal prints `fgos backlog` without the subcommand | accepted: criterion 7 |
+| Both: hold files pile up for single-use locks | accepted: one file per registry name |
+| Reality check: 256 KiB may not cover a day | accepted: 1 MiB; the closing report states the time span the file covers |
+| Reality check: an add's search can miss a row while a checkpoint moves it | accepted: pending files are read first, phase 2 |
+| Reality check: four narrowings of the rows are not listed | accepted: two fixed in the criteria, two put to the owner |
+| Reality check: phase 2 is too large and does not say where the lock sits | accepted: split; the lock stays in `backlog_host.rs` |
+| Reality check: four active plans share files | accepted: named under Risks |
+| Red team: the supervision spec and a comment say the fast-lane check runs under the lock | accepted: phases 4 and 5 |
+| Red team: the runner spec's RUL45 text may need a change | rejected: it states once-per-run and deduplication, and both still hold |
+
 ## Risks and rollback
 
-- An old and a new binary running together stay safe: both take the same lock and append through the same store. The old
-  one may still hold the lock for long until every session uses the new release.
-- Adds of an old and a new binary at the same moment could both pass the search, because only the new one takes
-  `backlog-add`. The result is two similar rows, which a person can merge.
-- Rollback: revert the one land commit. The hold files are plain logs and can stay.
+- Until every session runs the new release, an old binary can hold the lock for long, an old withdraw can answer success for
+  a path being landed (the checkpoint then warns), and an old and a new add at one moment can both pass the search, which
+  leaves two similar rows to merge.
+- Active plans that share files: `261222-1321-free-agent-slots-per-machine` (port.rs, registry, supervision.rs),
+  `261224-0738-land-refuses-second-plan-branch` (session_write_publish.rs), `261224-1020-paths-land-clean-no-op`
+  (backlog_checkpoint.rs) and `261224-1547-fgosd-machine-daemon` (registry). Refresh between waves and before the land.
+- Rollback: revert the one land commit. No stored format changes; the hold files are plain logs and can stay.

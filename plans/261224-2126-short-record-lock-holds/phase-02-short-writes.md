@@ -1,14 +1,12 @@
-# Phase 2: Short writes, claims and adds
+# Phase 2: Short writes and adds
 
-Capability: `code:implement`. Serves criteria 1, 4, 5 and 6.
+Capability: `code:implement`. Serves criteria 1, 6 and 7.
 
 ## Inputs
 
-- `../../apps/fgos/src/wiring/identity_log.rs`: `StoreLog::append`, `read_stream`.
+- `../../apps/fgos/src/wiring/identity_log.rs`: `StoreLog::append`, `admit_write`, `read_stream`.
 - `../../apps/fgos/src/wiring/backlog_host.rs`: `StoreItemLog`, `with_door`, `serialize_write`, `hold_write`, `add_env`.
-- `../../apps/fgos/src/wiring/backlog_door.rs`: `append_all`, `add`, `set_artifact`, `claim`, `advance`, `handoff`,
-  `take_over`, `release`, `record_claim`, `GitClaims`.
-- `../../apps/fgos/src/wiring/portfolio.rs`: `add_row`, `BacklogAddEnv`.
+- `../../apps/fgos/src/wiring/portfolio.rs`: `add_row`, `open_rows`, `BacklogAddEnv`.
 - `../../packages/event-store/rust/src/append.rs`: the `StaleCursor` check (read only).
 
 ## Files this phase may write
@@ -17,30 +15,27 @@ The footprint of row 2 in `plan.md`.
 
 ## Steps
 
-1. Let `StoreItemLog` keep the read it made before the lock and reuse it under the lock while the stream's own position
-   is unchanged. Append with that position in the cursor, and extend the kept read with the appended event instead of
-   reading the stream again. Other users of `StoreLog` keep today's behaviour.
-2. Take the record lock around the position check, the checks that depend on the record, and the append; not around the
-   whole verb. On a changed position release, read again and repeat; after three rounds read once under the lock. A
-   caller's own `--base` still refuses `stale-base-version`.
-3. Move every origin step of a claim, and the ref deletion of a closing `set`, before the lock. Remove
-   `with_record_lock` and the `held` field of `GitClaims`. The fact after a successful origin step is appended against
-   the current version: it never pushes twice.
-4. A claim refused because origin already names this holder and this machine, while the record holds no such claim,
-   records the missing fact and succeeds. A release that finds no ref, while the record still holds this holder's claim,
-   records the release.
-5. In `add_row`, take `backlog-add` (wait 40 s) around search and record, and the record lock around the record step only.
-6. Raise `WRITE_WAIT_MS` to 40 s, below the 60 s limit of a head's verb. The final `lock-busy` says nothing was written;
-   after a successful origin step it says which command to run again.
-7. Replace `host_claim_publication_and_release_obey_the_record_lock_order` with the proof of criterion 1 for claims: the
-   order it proved no longer exists. Keep its checks of the three recorded facts and of the free lock at the end.
+1. `StoreItemLog` gets a kept read: made before the lock together with the write admission, reused under the lock, and
+   extended with each appended event. Its appends carry the stream's own position. "No position yet" (a new store) is
+   compared as a value of its own. Other users of `StoreLog` keep today's behaviour.
+2. In `with_door`, which stays the owner of the lock: read, take the lock, compare the position, and run the whole verb in
+   that one hold. On a changed position let go, read again and retry until the deadline. Read the plan files a
+   `set --status done` needs (`citing_of`) before the lock. Claim commands keep today's path until phase 3.
+3. After letting go, confirm with one fresh read that the written keys were accepted; else answer `stale-base-version`,
+   and for an add take its pending file back, as today.
+4. One deadline of 45 s per command, shared by every lock wait, replaces `WRITE_WAIT_MS`. The final `lock-busy` says that
+   nothing was written. `hold_write` keeps its signature, so the checkpoint is unchanged in this phase.
+5. In `add_row`, take `backlog-add` around search and record, and the record lock for the record step only.
+6. `open_rows` reads the pending files before the tracked ones and skips a file that vanished in between, so a row that a
+   checkpoint is moving is always seen.
 
 ## Verify
 
 `cargo test -p fgos --test backlog_add --test backlog_door` and `cargo test -p fgos --test all backlog_door_schema`, then
-`fgos coding test run --base 261224-2126-short-record-lock-holds/plan`. For criterion 5, run the named test 20 times with
-`TMPDIR` on disk, in batches that run side by side. Pass: all green, with the assertions of the two existing concurrency
-tests unchanged. Record the longest hold the tests wrote in the phase report.
+`fgos coding test run --base 261224-2126-short-record-lock-holds/plan`. For criterion 6, run the named test 20 times with
+`TMPDIR` on disk, a few side by side. Pass: all green, with the assertions of
+`concurrent_writers_through_the_record_lock_end_with_one_accepted_and_the_rest_refused` unchanged. Record the longest hold
+the tests wrote in the phase report.
 
 ## Rollback
 

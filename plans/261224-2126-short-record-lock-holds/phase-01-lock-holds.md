@@ -1,6 +1,6 @@
 # Phase 1: Record and name lock holds
 
-Capability: `code:implement`. Serves criteria 6, 7 and 9.
+Capability: `code:implement`. Serves criteria 7, 8 and 10.
 
 ## Inputs
 
@@ -17,15 +17,18 @@ The footprint of row 1 in `plan.md`.
 
 1. On a successful exclusive acquire, set the lock file's modification time through the held file and keep the start
    instant in the `Handle`. Ignore a failure.
-2. When an exclusive handle ends, append one line to `<lock file>.holds.jsonl` before the kernel lock is let go: `at`
-   (UTC), `heldMs`, `pid`, `verb` (from `holder_verb`, never the command line). A lent handle writes its line when this
-   copy ends. At 256 KiB keep the newer half, by writing a temporary file and renaming it. Ignore every failure.
-3. In the busy text, add `held_ms=<n>` once, after the holders, from the modification time. Leave it out when no holder
-   is listed or the time cannot be read.
-4. Add the registry row `backlog-add`: kind `mutex`, scope `repo`, rank 56, owner `work-item`, path
-   `<fgosDir>/locks/backlog-add.lock`. Add rank 56 to the rank table. Rewrite the notes of rank 57 and
-   `work-item-record`: the lock covers the position check and the append; claim publication and the search run outside it.
-5. State the stamp, the hold file, its bound and `held_ms` in the port contract and the spec.
+2. When an exclusive handle of a registry lock ends, append one line to `<registry name>.holds.jsonl` in the lock file's
+   directory before the kernel lock is let go: `at` (UTC), `heldMs`, `pid`, `verb`. A lent handle writes its line when
+   this copy ends. At 1 MiB keep the newer half, by writing a temporary file and renaming it; locks of one name that run
+   side by side may lose a few lines then. Ignore every failure.
+3. `holder_verb` keeps the word after the verb for `fgos` when it is not a flag (`fgos backlog checkpoint`), never more of
+   the command line.
+4. In the busy text, add `held_ms=<n>` once, after the holders. Leave it out when no holder is listed, the time cannot be
+   read, or it is older than the holder's process.
+5. Add the registry rows `backlog-add` and `item-claim`: kind `mutex`, scope `repo`, rank 56, owner `work-item`, paths
+   `<fgosDir>/locks/backlog-add.lock` and `<fgosDir>/locks/item-claim.lock`. Add rank 56 to the rank table. Rewrite the
+   notes of rank 57 and `work-item-record`: the lock covers the position check, the checks and the appends of one write.
+6. State the stamp, the hold file, its bound, what it does not record and `held_ms` in the port contract and the spec.
 
 ## Verify
 
