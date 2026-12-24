@@ -79,6 +79,8 @@ One phase and one land: there is one thing to confirm and one report to write.
 
 - `q-x2cgjwxetu`: approve the plan, which confirms the retry on `main` and closes the row with the sync step left to
   `p-fll4en3jwm`. Answered Approve on 2026-12-24.
+- `q-al7q5fcmrv`: approve the run frame of at most 8 dispatches, 2 of them writing, and 8 seat launches per dispatch.
+  Answered Approve ("Duyệt khung") on 2026-12-24.
 
 ## Reality check
 
