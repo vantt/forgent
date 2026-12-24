@@ -107,6 +107,21 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
     assert.equal(fgctlFile.mode, '755');
     assert.equal(fgctlFile.digest, hashFile(path.join(tempOut, manifest.entries.fgctl)));
     assert.equal(fgctlFile.digest, hashFile(releaseBinaryPath(releaseOutputDir(), 'fgctl')));
+    // The release ships the machine daemon, at most 5 MB, its digest in files[].
+    const fgosdPath = releaseBinaryPath(releaseOutputDir(), 'fgosd');
+    assert.equal(manifest.entries.fgosd, `bin/${path.basename(fgosdPath)}`);
+    const fgosdFile = manifest.files.find((f) => f.path === manifest.entries.fgosd);
+    assert.ok(fgosdFile, 'entries.fgosd must have a files[] entry');
+    assert.equal(fgosdFile.mode, '755');
+    assert.equal(fgosdFile.digest, hashFile(path.join(tempOut, manifest.entries.fgosd)));
+    assert.equal(fgosdFile.digest, hashFile(fgosdPath));
+    assert.ok(fs.statSync(path.join(tempOut, manifest.entries.fgosd)).size <= 5 * 1024 * 1024, 'fgosd is at most 5 MB');
+    // The manifest says which commit was packaged and when that commit was made.
+    const head = spawnSync('git', ['-C', REPO_ROOT, 'log', '-1', '--no-show-signature', '--format=%H %ct'], { encoding: 'utf8' });
+    assert.equal(head.status, 0, head.stderr);
+    const [revision, seconds] = head.stdout.trim().split(' ');
+    assert.equal(manifest.sourceRevision, revision);
+    assert.equal(manifest.createdAt, new Date(Number(seconds) * 1000).toISOString());
     // Exactly one payload entry, whose digest binds the files[] rows under its root (contract section 10).
     assert.deepEqual(Object.keys(manifest.components), ['payload']);
     assert.equal(manifest.components.payload.root, PAYLOAD_ROOT);
@@ -172,6 +187,7 @@ test('a failed build removes what it staged and a non-empty output directory is 
     // The builder asks this host for the source payload (`fgos internal source-payload`), so it is the suite's real host.
     fs.copyFileSync(releaseBinaryPath(releaseOutputDir(), 'fgos'), releaseBinaryPath(path.join(output, 'release'), 'fgos'));
     fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgctl'), 'fixture fgctl');
+    fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgosd'), 'fixture daemon');
     fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgos-coding'), 'fixture pack');
     const env = { ...process.env, CARGO_TARGET_DIR: output };
     const build = (outDir) => buildRustDistribution({ repoRoot: repo, outDir, env });
@@ -185,6 +201,22 @@ test('a failed build removes what it staged and a non-empty output directory is 
     assert.deepEqual(fs.readdirSync(empty), [], 'a failed build empties a pre-created out dir again');
     declare();
     assert.ok(build(empty).fileCount > 0, 'a second stage into the emptied directory succeeds');
+    const manifestOf = (dir) => JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    const outsideGit = manifestOf(empty);
+    assert.ok(!('createdAt' in outsideGit) && !('sourceRevision' in outsideGit), 'outside a git checkout both are omitted');
+    // One commit, one manifest: the time is the commit's, not the build's.
+    const git = (...args) => spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
+      env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-02T03:04:05+07:00', GIT_COMMITTER_DATE: '2026-01-02T03:04:05+07:00' },
+      encoding: 'utf8',
+    });
+    for (const args of [['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'fixture']]) assert.equal(git(...args).status, 0, args[0]);
+    const [first, second] = ['commit-a', 'commit-b'].map((name) => {
+      build(path.join(temp, name));
+      return manifestOf(path.join(temp, name));
+    });
+    assert.equal(first.createdAt, '2026-01-01T20:04:05.000Z');
+    assert.equal(first.sourceRevision, git('rev-parse', 'HEAD').stdout.trim());
+    assert.deepEqual(second, first);
     const occupied = path.join(temp, 'failed-occupied');
     fs.mkdirSync(occupied);
     fs.writeFileSync(path.join(occupied, 'keep'), 'mine');

@@ -96,10 +96,10 @@ Schema version 1 is frozen as shown here. Schema version 2 (section 10) replaces
 | `artifactDigest` | string | Yes | Canonical SHA-256 tree digest over manifest without `artifactDigest`. |
 | `digestKind` | string | Optional | Defaults to `"sha256"` if omitted. |
 | `releaseVersion` | string | Optional | Semantic release version (e.g. `"0.1.0"`). |
-| `sourceRevision` | string | Optional | Git commit hash from which release was built. |
-| `createdAt` | string | Optional | ISO 8601 UTC timestamp of build. |
+| `sourceRevision` | string | Optional | Git commit hash from which release was built (section 11). |
+| `createdAt` | string | Optional | ISO 8601 UTC time of the source commit, not of the build (section 11). |
 | `target` | object | Yes | Target platform info (`os`, `arch`, optional `libc`). |
-| `entries` | object | Yes | Native executable entry points (`fgos`, optional `fgosRunner`, optional `fgctl`; see section 9). |
+| `entries` | object | Yes | Native executable entry points (`fgos`, optional `fgosRunner`, optional `fgctl`, `fgosd`; see sections 9 and 11). |
 | `components` | object | Yes | Payload component locators (see sections 4 and 10). Exactly one payload entry. |
 | `requires` | object | Yes in V1, optional in V2 | System prerequisites (optional `node`, `git` semver range strings). `node` is a V1 field. |
 | `stateSchemas` | object | Optional | Work-state schema compatibility (`read`, `write`, `migrations`). In V1, `migrations` is reserved and must be empty. |
@@ -254,6 +254,22 @@ builder (`scripts/build-rust-distribution.mjs`) writes V2 since 2026-12-16: the 
 under `bin/` and the content payload under `share/fgos` (the files `package.json` declares),
 with no Node code, no production dependencies and no native addon. V1 is read only so an
 older release can still be activated by `fgctl repair` or a rollback.
+
+## 11. Shipped fgosd and the source commit
+
+`entries.fgosd` is optional and omitted when absent (never `null`), so the digest of a
+release built before it is unchanged. When present it is the release-relative path of the
+machine daemon (`<release>/bin/fgosd`, or `<release>/bin/fgosd.exe` on a Windows target), under the path and
+`files[]` rules of `entries.fgctl` (section 9), refused at every manifest read when
+broken. The shipped binary is at most 5 MB. A reader without the field ignores the entry
+name and reads the rest of the manifest, so an older `fgctl` can stage and activate the
+release.
+
+The builder writes `sourceRevision` (the HEAD commit of the packaged checkout) and
+`createdAt` (that commit's committer time, UTC). Both are omitted when the packaged
+directory is not a git checkout. One commit therefore gives the same manifest on every
+build of the same binaries. Both fields are part of `artifactDigest`, so each commit
+gives a new release digest, even when no shipped byte changed.
 
 ## Retained Runtime Identity And Activation Source Detail
 

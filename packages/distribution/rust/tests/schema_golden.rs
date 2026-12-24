@@ -138,6 +138,8 @@ fn test_release_manifest_minimal_backward_compatible() {
     assert_eq!(manifest.entries.fgos_runner, None);
     assert_eq!(manifest.entries.fgctl, None);
     assert_eq!(manifest.fgctl_file(), Ok(None));
+    assert_eq!(manifest.entries.fgosd, None);
+    assert_eq!(manifest.fgosd_file(), Ok(None));
     assert_eq!(manifest.components.runner, None);
     assert_eq!(manifest.components.workshop, None);
     assert_eq!(manifest.requires.node, None);
@@ -278,6 +280,33 @@ fn test_release_manifest_read_boundary_rejects_unsupported_v1_semantics() {
     assert_eq!(
         manifest.fgctl_file().unwrap().map(|f| f.digest.as_str()),
         Some("sha256:8888888888888888888888888888888888888888888888888888888888888888")
+    );
+
+    // The daemon follows the fgctl rule; its entry carries the digest and mode.
+    let with_fgosd = |fgosd: &str| {
+        GOLDEN_RELEASE_MANIFEST_MINIMAL
+            .replace(
+                "\"fgos\": \"bin/fgos\"",
+                &format!("\"fgos\": \"bin/fgos\", \"fgosd\": \"{fgosd}\""),
+            )
+            .replace(
+                "\"files\": []",
+                r#""files": [{"path": "bin/fgosd", "kind": "file", "digest": "sha256:9999999999999999999999999999999999999999999999999999999999999999", "mode": "755", "class": "immutable-entry"}]"#,
+            )
+    };
+    for fgosd in ["bin/missing-fgosd", "../fgosd", "bin//fgosd", "C:/fgosd"] {
+        std::fs::write(&manifest_path, with_fgosd(fgosd)).unwrap();
+        assert!(read_manifest_from_path(&manifest_path).is_err(), "{fgosd}");
+    }
+    std::fs::write(&manifest_path, with_fgosd("bin/fgosd")).unwrap();
+    let manifest = read_manifest_from_path(&manifest_path).unwrap();
+    let file = manifest.fgosd_file().unwrap().unwrap();
+    assert_eq!(
+        (file.digest.as_str(), file.mode.as_str()),
+        (
+            "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+            "755"
+        )
     );
 
     // A pack binary follows the fgctl rule, and its name is a lowercase word; a release without packs has none.
@@ -421,6 +450,18 @@ fn a_manifest_newer_than_the_reader_is_refused_by_its_version_and_names_the_fgct
     let error = parse_manifest_str(future).unwrap_err().to_string();
     assert!(error.contains("schemaVersion is unsupported"), "{error}");
     assert!(error.contains("newer fgctl"), "{error}");
+}
+
+#[test]
+fn a_reader_accepts_an_entry_name_it_does_not_know() {
+    // What lets a release add an executable: an `fgctl` built before the entry existed still reads the manifest.
+    let manifest = parse_manifest_str(&GOLDEN_RELEASE_MANIFEST_V2.replacen(
+        "\"entries\": {",
+        "\"entries\": { \"aLaterBinary\": \"bin/later\",",
+        1,
+    ))
+    .expect("an unknown entry name is ignored");
+    assert_eq!(manifest.entries.fgos, "bin/fgos");
 }
 
 /// The manifest shape `fgctl` releases read before version 2 existed: `components.legacyNode`
@@ -727,6 +768,7 @@ fn historical_manifest_digests_are_unchanged_without_native_addon() {
     let mut value = serde_json::to_value(&manifest).unwrap();
     assert!(value["components"].get("nativeAddon").is_none());
     assert!(value["entries"].get("fgctl").is_none());
+    assert!(value["entries"].get("fgosd").is_none());
     assert!(value.get("capabilities").is_none());
     value.as_object_mut().unwrap().remove("artifactDigest");
     assert_eq!(

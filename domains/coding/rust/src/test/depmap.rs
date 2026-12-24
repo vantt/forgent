@@ -5,7 +5,7 @@
 //! A recorded path that a run produced is no dependency, except a built artifact the project's artifact table
 //! (`verify.tests.rust.artifacts`) names: under a cargo `target/` directory any artifact of the table, under run
 //! output (`.fgos/runtime/`, `.fgos/logs/`) only a native library (`.node`, `.so`, `.dylib`, `.dll`), which a test
-//! loads; a staged executable counts only when a test starts it (`rust:bin:<package>`).
+//! loads; a staged executable counts only when a test starts it (`rust:bin:<binary>`).
 
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,7 +54,9 @@ pub fn normalize_dep(dep: &str, artifacts: &BTreeMap<String, String>) -> Option<
     if dep.starts_with("cmd:") {
         return Some("rust:workspace".to_owned());
     }
-    if let Some(package) = dep.strip_prefix("rust:bin:") {
+    if let Some(binary) = dep.strip_prefix("rust:bin:") {
+        // A binary the table does not name is taken to be its own package.
+        let package = artifacts.get(binary).map_or(binary, String::as_str);
         return Some(format!("rust:{package}"));
     }
     let is_target = dep.starts_with("target/") || dep.contains("/target/");
@@ -304,6 +306,7 @@ mod tests {
         [
             ("fgos", "fgos"),
             ("fgctl", "fgctl"),
+            ("fgosd", "fgos-fgosd"),
             ("fgos-coding", "fgos-coding"),
             ("fgos.node", "fgos-node-addon"),
             ("libfgos_node_addon.so", "fgos-node-addon"),
@@ -342,6 +345,11 @@ mod tests {
         assert_eq!(
             normalize_dep("rust:bin:fgos", &a).as_deref(),
             Some("rust:fgos")
+        );
+        // A binary whose package has another name maps through the table.
+        assert_eq!(
+            normalize_dep("rust:bin:fgosd", &a).as_deref(),
+            Some("rust:fgos-fgosd")
         );
         assert_eq!(
             normalize_dep("cmd:cargo", &a).as_deref(),
