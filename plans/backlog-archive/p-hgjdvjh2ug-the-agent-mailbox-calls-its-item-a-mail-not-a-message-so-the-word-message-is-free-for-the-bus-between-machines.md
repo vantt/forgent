@@ -1,7 +1,8 @@
 ---
 id: p-hgjdvjh2ug
 title: The agent mailbox calls its item a mail, not a message, so the word message is free for the bus between machines
-status: proposed
+status: done
+statusC: done
 area: agent-mailbox
 workType: task
 created: 2026-12-24

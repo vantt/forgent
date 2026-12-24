@@ -31,3 +31,9 @@ created: 2026-12-24
 On 2026-12-24 the owner chose, in the chat session, to close p-jjusaqtge3 although the plan
 `261203-0800-tier-2-git-terminal-rotation-one-door` listed it under `keepOpen` while its cause was unproven. This plan
 removes that entry.
+
+## Phases
+
+| id | title | depends-on | footprint | wave | status |
+|---|---|---|---|---|---|
+| 1 | Record the evidence and close the rows | - | `plans/261224-2241-close-first-batch-red-rows/**` | 1 | done |

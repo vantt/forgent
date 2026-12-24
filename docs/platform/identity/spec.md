@@ -39,7 +39,7 @@ This component answers four questions with one authority. Every answer is global
 3. **Which agent session is this, and on which machine?**
 4. **How does one agent address another**, on the same machine or on another one, so that the address resolves to exactly one live session or to a clear "not found"?
 
-A fifth question, **is this message really from who it claims**, is in scope as a later rung (section 7). The first rungs give attribution only, like Session Identity today.
+A fifth question, **is this mail really from who it claims**, is in scope as a later rung (section 7). The first rungs give attribution only, like Session Identity today.
 
 It also answers a sixth question for every other owner: **which id does this new record get**, so that work items, decisions, backlog rows, run and claim ids never collide across machines (section 4a). The record stays with its owner; only the id comes from here.
 
@@ -173,7 +173,7 @@ Pushes and ref writes go through the Git component, like every other git mutatio
 | I2 | Machine id ownership moves here; Event Store reads it through this component; aliases | Event Store suite unchanged and green; crate tests | I0 |
 | I3 | Session full id and short handle, local directory, `resolve` and `list` on one machine (implemented) | crate tests; two live sessions on one machine resolve each other | I1, I2 |
 | I4 | Shared directory through the Event Store; resolution across two machines (implemented, section 5) | a session on machine A resolves a session on machine B after one fetch; crate tests and a two-clone CLI test; the real two-machine run is the landing proof | I3, Event Store publication |
-| I5 | Sender authenticity: a per-machine signing key minted by Identity, `sign` and `verify`, first-seen keys pinned per machine in local state (`seen`, then `confirmed` by the owner); signed directory entries and messages ride on I4 | a forged entry is rejected | mechanism decided 2026-10-23 (section 10); key, `sign`, `verify` and pins implemented (section 5a); signed entries carried across machines by I4 (section 5) |
+| I5 | Sender authenticity: a per-machine signing key minted by Identity, `sign` and `verify`, first-seen keys pinned per machine in local state (`seen`, then `confirmed` by the owner); signed directory entries and mails ride on I4 | a forged entry is rejected | mechanism decided 2026-10-23 (section 10); key, `sign`, `verify` and pins implemented (section 5a); signed entries carried across machines by I4 (section 5) |
 
 ## 7a. Local session (writer id)
 

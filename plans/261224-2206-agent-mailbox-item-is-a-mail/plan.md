@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The agent mailbox calls its item a mail, not a message"
-status: draft
+status: done
 blockedBy: []
 base: 6f996ca29459657e38ef20380507b42d3c8208e5
 footprint:

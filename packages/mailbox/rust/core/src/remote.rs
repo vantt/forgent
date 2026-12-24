@@ -2,7 +2,7 @@
 //! (its signature, the signer's pinned machine, the age, the recipient's
 //! published id): the core only decides whether this record takes it, under
 //! the caps the same-machine mailbox has, applied to each verified sender on
-//! its own (`remote.v1.json`, `perSenderCaps`). A taken message becomes a
+//! its own (`remote.v1.json`, `perSenderCaps`). A taken mail becomes a
 //! header like any other, marked with its [`Origin`]; it never has a parent,
 //! and a refusal of it reaches its sender through the Event Store, not as a
 //! local notice (the sender has no head here). It wakes only when its signed
@@ -11,9 +11,9 @@
 use crate::counters::remote_account;
 use crate::counters::CounterReason;
 use crate::delivery::Refusal;
-use crate::envelope::{Header, MessageState, Origin};
+use crate::envelope::{Header, MailState, Origin};
 use crate::frame;
-use crate::ids::{Cli, Generation, IdSource, MessageId, WriterKey};
+use crate::ids::{Cli, Generation, IdSource, MailId, WriterKey};
 use crate::limits::Limits;
 use crate::policy::{check_sender_key, LifetimeKey};
 use crate::state::MailboxState;
@@ -21,17 +21,17 @@ use crate::time::Timestamp;
 use crate::wake::{WakeDrop, WakeParties, WakeSender};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How long past the header horizon a taken message's id is remembered, so
+/// How long past the header horizon a taken mail's id is remembered, so
 /// a replay inside the acceptance window (the ingest's maximum age plus its
 /// clock tolerance) is still recognised.
 const SEEN_MARGIN_SEC: u64 = 3600;
 
-/// One verified message from another machine.
+/// One verified mail from another machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteMail<'a> {
     /// The signer's machine id.
     pub machine: &'a str,
-    /// The message id its machine gave it.
+    /// The mail id its machine gave it.
     pub id: &'a str,
     /// The sender's session id on its own machine: the part of its full
     /// session id after `<machine>/`, which the host checked against `machine`.
@@ -51,8 +51,8 @@ pub struct RemoteMail<'a> {
     /// The signed acknowledgement request: the sender needs a reply within
     /// this many seconds. Only shown to the recipient; the sender judges it.
     pub ack_within_sec: Option<u64>,
-    /// The id the signer's own machine gave the message this one answers
-    /// (never an id of this record). A verified reply naming a message the
+    /// The id the signer's own machine gave the mail this one answers
+    /// (never an id of this record). A verified reply naming a mail the
     /// signer's machine is watched for marks that watch acknowledged.
     pub reply_to: Option<&'a str>,
     /// The CLIs whose `Stop` takes mail, and those whose idle head can be
@@ -61,7 +61,7 @@ pub struct RemoteMail<'a> {
     pub nudge_clis: &'a BTreeSet<Cli>,
 }
 
-/// A message from another machine the host dropped before the core saw it:
+/// A mail from another machine the host dropped before the core saw it:
 /// the reason, and the signer machine it claimed (for the counters' party).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteDrop<'a> {
@@ -69,7 +69,7 @@ pub struct RemoteDrop<'a> {
     pub machine: &'a str,
 }
 
-/// What a message from another machine came to, for its sender.
+/// What a mail from another machine came to, for its sender.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Settlement {
     /// The recipient's head was offered it.
@@ -79,21 +79,21 @@ pub enum Settlement {
     Refused(&'static str),
 }
 
-/// A recorded message from another machine whose sender was not told yet.
+/// A recorded mail from another machine whose sender was not told yet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unsettled {
-    pub id: MessageId,
+    pub id: MailId,
     pub origin: Origin,
     pub settlement: Settlement,
 }
 
-/// What a taken message's wake came to, for the host to nudge on.
+/// What a taken mail's wake came to, for the host to nudge on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteWake {
     pub effective: bool,
     /// Why the wake the sender asked for did not take effect.
     pub dropped: Option<WakeDrop>,
-    /// The head the message is for, and its CLI.
+    /// The head the mail is for, and its CLI.
     pub to_key: WriterKey,
     pub to_cli: Cli,
     /// The head's process identity, as the binding stores it.
@@ -104,11 +104,11 @@ pub struct RemoteWake {
     pub outstanding: bool,
 }
 
-/// What ingest did with one message.
+/// What ingest did with one mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ingested {
     /// Recorded here under this local id.
-    Recorded { id: MessageId, wake: RemoteWake },
+    Recorded { id: MailId, wake: RemoteWake },
     /// Already taken or refused before; nothing changed.
     Duplicate,
 }
@@ -153,7 +153,7 @@ impl MailboxState {
         changed
     }
 
-    /// Counts a message from another machine the host dropped.
+    /// Counts a mail from another machine the host dropped.
     pub fn count_remote_drop(&mut self, drop: &RemoteDrop<'_>, now: Timestamp, limits: &Limits) {
         let now = self.advance(now);
         let from = format!("~{}", drop.machine);
@@ -161,8 +161,8 @@ impl MailboxState {
             .bump(drop.reason, &from, "~remote", now, limits);
     }
 
-    /// Takes one verified message from another machine, or refuses it. A
-    /// refused message is remembered like a taken one, so it is never judged
+    /// Takes one verified mail from another machine, or refuses it. A
+    /// refused mail is remembered like a taken one, so it is never judged
     /// twice; a refusal bumps the counters. `dead` holds the heads the store
     /// judged dead, as for a send.
     pub fn ingest_remote(
@@ -183,7 +183,7 @@ impl MailboxState {
         // A verified reply is the acknowledgement, whether or not this record
         // goes on to take it; the seen mark above makes it count once.
         if let Some(watched) = mail.reply_to {
-            self.mark_acked(&MessageId::from_text(watched), Some(mail.machine));
+            self.mark_acked(&MailId::from_text(watched), Some(mail.machine));
         }
         let account = remote_account(mail.machine, mail.from);
         self.count_attempt_for(
@@ -239,7 +239,7 @@ impl MailboxState {
             now,
             limits,
         );
-        let id = MessageId::mint(ids);
+        let id = MailId::mint(ids);
         let wake = RemoteWake {
             effective,
             dropped,
@@ -249,7 +249,7 @@ impl MailboxState {
             to_nudge,
             outstanding,
         };
-        self.messages.push(Header {
+        self.mails.push(Header {
             id: id.clone(),
             from: mail.from.clone(),
             from_generation: None,
@@ -269,7 +269,7 @@ impl MailboxState {
             changed_at: now,
             offers: 0,
             answered: false,
-            state: MessageState::Recorded,
+            state: MailState::Recorded,
             origin: Some(Origin {
                 machine: mail.machine.to_string(),
                 id: mail.id.to_string(),
@@ -284,34 +284,34 @@ impl MailboxState {
         Ok(Ingested::Recorded { id, wake })
     }
 
-    /// Check 4 for a reply to a message from another machine: `hint` must
-    /// name a message from `to_machine` that was offered to `from`'s current
+    /// Check 4 for a reply to a mail from another machine: `hint` must
+    /// name a mail from `to_machine` that was offered to `from`'s current
     /// generation (`from_generation`). Returns the id its machine gave it,
-    /// which is what the reply names on the wire; `None` when no such message
+    /// which is what the reply names on the wire; `None` when no such mail
     /// exists. Changes nothing: the original is marked answered with
     /// [`MailboxState::mark_answered`] only once the reply has left.
     pub fn remote_reply_parent(
         &self,
         from: &WriterKey,
         from_generation: Option<Generation>,
-        hint: &MessageId,
+        hint: &MailId,
         to_machine: &str,
     ) -> Option<String> {
-        self.messages
+        self.mails
             .iter()
             .find(|h| {
                 &h.id == hint
                     && &h.to == from
                     && Some(h.to_generation) == from_generation
-                    && matches!(h.state, MessageState::Offered { .. })
+                    && matches!(h.state, MailState::Offered { .. })
                     && h.origin.as_ref().is_some_and(|o| o.machine == to_machine)
             })
             .and_then(|h| h.origin.as_ref().map(|o| o.id.clone()))
     }
 
-    /// Marks the message `id` answered. Returns whether anything changed.
-    pub fn mark_answered(&mut self, id: &MessageId) -> bool {
-        match self.messages.iter_mut().find(|h| &h.id == id) {
+    /// Marks the mail `id` answered. Returns whether anything changed.
+    pub fn mark_answered(&mut self, id: &MailId) -> bool {
+        match self.mails.iter_mut().find(|h| &h.id == id) {
             Some(header) if !header.answered => {
                 header.answered = true;
                 true
@@ -320,16 +320,16 @@ impl MailboxState {
         }
     }
 
-    /// The messages from other machines that were offered or refused since
+    /// The mails from other machines that were offered or refused since
     /// their sender was last told, oldest first.
     pub fn unsettled_remote(&self) -> Vec<Unsettled> {
-        self.messages
+        self.mails
             .iter()
             .filter_map(|header| {
                 let origin = header.origin.as_ref().filter(|origin| !origin.settled)?;
                 let settlement = match &header.state {
-                    MessageState::Offered { .. } => Settlement::Offered,
-                    MessageState::Refused { reason, .. } => {
+                    MailState::Offered { .. } => Settlement::Offered,
+                    MailState::Refused { reason, .. } => {
                         Settlement::Refused(CounterReason::from(*reason).code())
                     }
                     _ => return None,
@@ -343,7 +343,7 @@ impl MailboxState {
             .collect()
     }
 
-    /// Keeps a refusal of a message that never became a header until its
+    /// Keeps a refusal of a mail that never became a header until its
     /// sender is told; the oldest are dropped past the counters' key bound.
     pub fn queue_remote_refusal(&mut self, id: &str, code: &str, limits: &Limits) {
         self.remote.refusals.push(crate::state::RemoteRefusal {
@@ -362,7 +362,7 @@ impl MailboxState {
         &self.remote.refusals
     }
 
-    /// Forgets the refusals of the messages `ids`, whose senders were told.
+    /// Forgets the refusals of the mails `ids`, whose senders were told.
     /// Returns whether anything changed.
     pub fn clear_remote_refusals(&mut self, ids: &[String]) -> bool {
         let before = self.remote.refusals.len();
@@ -371,9 +371,9 @@ impl MailboxState {
     }
 
     /// Marks the sender of each of `ids` as told. Returns whether anything changed.
-    pub fn mark_remote_settled(&mut self, ids: &[MessageId]) -> bool {
+    pub fn mark_remote_settled(&mut self, ids: &[MailId]) -> bool {
         let mut changed = false;
-        for header in &mut self.messages {
+        for header in &mut self.mails {
             if let Some(origin) = header.origin.as_mut() {
                 if !origin.settled && ids.contains(&header.id) {
                     origin.settled = true;
@@ -384,7 +384,7 @@ impl MailboxState {
         changed
     }
 
-    /// Forgets the ids of taken messages past the ingest horizon, and the
+    /// Forgets the ids of taken mails past the ingest horizon, and the
     /// oldest ones past the counters' key bound.
     pub(crate) fn forget_old_remote(&mut self, now: Timestamp, limits: &Limits) {
         let horizon = limits.header_horizon_sec().saturating_add(SEEN_MARGIN_SEC);

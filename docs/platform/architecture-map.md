@@ -153,7 +153,7 @@ flowchart TD
 - `T4-agent-runtime`: Agent runtime environment: run-supervisor, launch-gate, agent-mailbox
   - `run-supervisor`: Supervises single-attempt worker processes, enforces deadlines, and provides attempt adoption and cleanup.
   - `launch-gate`: Holds the confined agent process root, applies environment scrubbing, and awaits the GO signal before exec.
-  - `agent-mailbox`: Routes and delivers inter-agent messages and wake notices to registered live agent heads.
+  - `agent-mailbox`: Routes and delivers inter-agent mail and wake notices to registered live agent heads.
 - `T3-event`: Event Store, Observe, session host, questions, agent protocol, agent context engine, agent start context
   - `event-store`: Seals fgOS events into durable git object streams under refs/fgos/* and reads them back in causal order.
   - `observe`: Collects telemetry, friction entries, and case lifecycle journals to compute entity scorecards.

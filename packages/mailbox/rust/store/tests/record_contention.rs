@@ -1,7 +1,7 @@
 //! The record under real processes contending for it (spec §11, the V2
 //! Core-suite items; §8 item 7): the mailbox mutex serializes every hold,
 //! so no update is lost, one remaining wake allowance is spent once, one
-//! message is claimed once, two heads registering at once never share a
+//! mail is claimed once, two heads registering at once never share a
 //! generation, and a hold that cannot get the lock within the wait cap
 //! changes nothing.
 #![cfg(unix)]
@@ -210,10 +210,10 @@ fn two_senders_racing_lose_no_update() {
     }
     assert_eq!(sent.len(), 2 * budget as usize);
     let state = rec::read_state(&record);
-    let stored: BTreeSet<String> = state.messages().map(|h| h.id.to_string()).collect();
+    let stored: BTreeSet<String> = state.mails().map(|h| h.id.to_string()).collect();
     assert_eq!(stored.len(), 2 * budget as usize, "an update was lost");
     assert_eq!(stored, sent.iter().cloned().collect::<BTreeSet<_>>());
-    for header in state.messages() {
+    for header in state.mails() {
         assert!(record
             .body(&header.id, header.body_bytes, &limits)
             .is_some());
@@ -271,7 +271,7 @@ fn two_senders_never_spend_one_remaining_wake_allowance() {
 }
 
 #[test]
-fn two_drains_never_claim_the_same_message() {
+fn two_drains_never_claim_the_same_mail() {
     let fgos = TempFgos::new("race-claim");
     let record = fgos.record();
     let limits = common::limits();
@@ -310,7 +310,7 @@ fn two_drains_never_claim_the_same_message() {
         .lines()
         .map(str::to_string)
         .collect();
-    assert!(one.is_disjoint(&two), "a message was claimed twice");
+    assert!(one.is_disjoint(&two), "a mail was claimed twice");
     assert_eq!(&one | &two, pending);
 }
 

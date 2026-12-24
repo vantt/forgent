@@ -22,7 +22,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use super::mailbox_remote::{ago, WIRE_MAX_BODY_BYTES};
 use fgos_event_store::clone::{self as event_store_clone, EventStoreClone};
 
-/// What the mirror holds for one message header.
+/// What the mirror holds for one mail header.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Resolved {
     /// The blob is there and its bytes are the body the header signed.
@@ -363,7 +363,7 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// How long a blob with no message that names it is spared after the newest commit of the ref. A
+/// How long a blob with no mail that names it is spared after the newest commit of the ref. A
 /// send pushes its body before it appends the event, so a blob may lead its header by a moment; a
 /// blob still without one after this long is the leftover of a send that never recorded.
 const ORPHAN_GRACE_SECS: u64 = 600;
@@ -395,8 +395,8 @@ pub struct Retention<'a> {
 }
 
 impl Retention<'_> {
-    /// Splits `entries` into those kept and the count dropped. A body is kept while the message that
-    /// names it was sent less than the lifetime ago. A body no message names is dropped once
+    /// Splits `entries` into those kept and the count dropped. A body is kept while the mail that
+    /// names it was sent less than the lifetime ago. A body no mail names is dropped once
     /// `orphans_expired`, otherwise kept for now.
     fn split(&self, entries: Vec<TreeEntry>, orphans_expired: bool) -> (Vec<TreeEntry>, usize) {
         let total = entries.len();
@@ -517,15 +517,15 @@ fn stage_rotation(
 #[derive(Debug, PartialEq, Eq)]
 pub struct Held {
     pub count: usize,
-    /// When the oldest body whose message is known was sent, in seconds.
+    /// When the oldest body whose mail is known was sent, in seconds.
     pub oldest_sent_secs: Option<u64>,
-    /// Bodies no message names.
+    /// Bodies no mail names.
     pub unnamed: usize,
 }
 
 impl Held {
     /// The `fgos mailbox status` line for a machine whose `bodyRef` is on: how many bodies its ref
-    /// keeps and how old the oldest is, by the send time of the message that names it.
+    /// keeps and how old the oldest is, by the send time of the mail that names it.
     pub fn text(&self, now_secs: u64, lifetime_secs: u64) -> String {
         let head = "cross-machine: mail bodies are kept in this machine's mail-body ref (mailbox.remote.bodyRef is on)";
         if self.count == 0 {
@@ -539,7 +539,7 @@ impl Held {
             None => "the age of none is known".to_owned(),
         };
         let unnamed = if self.unnamed > 0 && self.oldest_sent_secs.is_some() {
-            format!(", {} with no message that names it", self.unnamed)
+            format!(", {} with no mail that names it", self.unnamed)
         } else {
             String::new()
         };
@@ -628,7 +628,7 @@ impl<'a> BodyMirror<'a> {
     }
 
     /// The body `hash` names in `machine`'s mirror, checked against `hash` and `bytes`. An `Err`
-    /// is a Git read that failed, never a verdict on the message.
+    /// is a Git read that failed, never a verdict on the mail.
     pub fn resolve(&mut self, machine: &str, hash: &str, bytes: u64) -> Result<Resolved, String> {
         if !fgos_identity::machine::valid_machine_id(machine) {
             return Ok(Resolved::Malformed);
@@ -982,7 +982,7 @@ mod tests {
     }
 
     #[test]
-    fn a_body_is_kept_while_the_message_naming_it_is_younger_than_the_lifetime_and_a_nameless_one_only_until_the_grace_ends(
+    fn a_body_is_kept_while_the_mail_naming_it_is_younger_than_the_lifetime_and_a_nameless_one_only_until_the_grace_ends(
     ) {
         use super::Retention;
         use fgos_git::{Oid, TreeEntry};

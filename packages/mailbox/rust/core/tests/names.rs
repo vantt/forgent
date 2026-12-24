@@ -86,7 +86,7 @@ fn exact_short_name_wins_over_a_longer_name_it_prefixes() {
         matches!(to_dead_key, Err(Refusal::UnknownName { .. })),
         "the exact key of a dead head went to {to_dead_key:?}"
     );
-    assert_eq!(state.messages().count(), 0);
+    assert_eq!(state.mails().count(), 0);
 }
 
 #[test]
@@ -314,7 +314,7 @@ fn a_name_whose_only_binding_is_judged_dead_is_unknown_and_a_shared_prefix_resol
         "{to_dead:?}"
     );
     let by_prefix = send(&mut state, "forgent-codex", &["k-dead"], &mut ids).unwrap();
-    assert_eq!(state.message(&by_prefix.id).unwrap().to.as_str(), "k-live");
+    assert_eq!(state.mail(&by_prefix.id).unwrap().to.as_str(), "k-live");
     // Judged alive, the same prefix is ambiguous as before.
     let ambiguous = send(&mut state, "forgent-codex", &[], &mut ids);
     assert!(
@@ -370,10 +370,7 @@ fn a_reply_to_an_ended_role_holder_reaches_the_next_holder_of_the_role() {
     let mut reply = plain("a", &first_name, "the answer");
     reply.dead_keys = dead.clone();
     let sent = state.send(reply, t(4), &limits, &mut ids).unwrap();
-    assert_eq!(
-        state.message(&sent.id).unwrap().to_role.as_deref(),
-        Some(role)
-    );
+    assert_eq!(state.mail(&sent.id).unwrap().to_role.as_deref(), Some(role));
     assert_eq!(sent.to_inherited_role.as_deref(), Some(role));
     assert!(!sent.to_nudge);
 
@@ -467,10 +464,7 @@ fn a_role_alias_held_on_an_ended_anchor_is_claimed_by_the_roles_next_holder() {
     let sent = state
         .send(to_role_alias("a", role, &["s1"]), t(3), &limits, &mut ids)
         .unwrap();
-    assert_eq!(
-        state.message(&sent.id).unwrap().to_role.as_deref(),
-        Some(role)
-    );
+    assert_eq!(state.mail(&sent.id).unwrap().to_role.as_deref(), Some(role));
     register_new(
         &mut state,
         request("s3", "claude", Some("s3"), "hs3"),
@@ -540,6 +534,6 @@ fn a_from_role_that_is_too_long_or_outside_the_alphabet_is_not_stamped() {
         let mut ask = plain("s1", "a", "question");
         ask.from_role = Some(bad.to_string());
         let sent = state.send(ask, t(2 + n as u64), &limits, &mut ids).unwrap();
-        assert_eq!(state.message(&sent.id).unwrap().reply_role, None, "{bad}");
+        assert_eq!(state.mail(&sent.id).unwrap().reply_role, None, "{bad}");
     }
 }

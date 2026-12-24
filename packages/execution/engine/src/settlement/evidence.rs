@@ -327,6 +327,8 @@ pub fn declare_report(
 pub struct DeclaredScope {
     pub declared_writes: Option<Vec<String>>,
     pub edited_sync_conflicts: Vec<String>,
+    /// Every conflict of the merge the run left open for this writing worker, edited or not.
+    pub sync_conflicts: Vec<String>,
 }
 
 pub fn declared_scope_of(
@@ -346,6 +348,11 @@ pub fn declared_scope_of(
         None
     } else {
         strings("writes").filter(|w| !w.is_empty())
+    };
+    let sync_conflicts = if is_read_only {
+        Vec::new()
+    } else {
+        strings("syncConflicts").unwrap_or_default()
     };
     let edited = match (
         &declared_writes,
@@ -367,6 +374,7 @@ pub fn declared_scope_of(
     DeclaredScope {
         declared_writes,
         edited_sync_conflicts: edited,
+        sync_conflicts,
     }
 }
 

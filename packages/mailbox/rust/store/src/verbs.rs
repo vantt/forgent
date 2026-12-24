@@ -15,7 +15,7 @@ use fgos_mailbox_core::{
     delivery_report, nudge_sentence, record_error_text, refusal_text, Limits, NudgeReport,
     RemoteSend, RemoteWake, SendOutcome, SendRequest, Timestamp, VersionClause, WriterKey,
 };
-use fgos_mailbox_core::{inbox_text, Cli, Liveness, MessageId, ShortName};
+use fgos_mailbox_core::{inbox_text, Cli, Liveness, MailId, ShortName};
 use std::collections::BTreeMap;
 use std::io::Write;
 
@@ -23,13 +23,13 @@ use std::io::Write;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendAnswer {
     pub text: String,
-    /// Whether the message was recorded.
+    /// Whether the mail was recorded.
     pub recorded: bool,
     /// Actual delivery path of a recorded send; absent on refusal.
     pub path: Option<&'static str>,
 }
 
-/// Records a message, or answers why not: the delivery report of a
+/// Records a mail, or answers why not: the delivery report of a
 /// recorded send (with the recipient's CLI version read from `versions`
 /// after the hold, outside the lock), the refusal text of a refused one,
 /// and the record-error text when the hold failed.
@@ -102,17 +102,17 @@ pub fn send_with(
     }
 }
 
-/// Admits a message bound for another machine in one hold, so the attempt
+/// Admits a mail bound for another machine in one hold, so the attempt
 /// is counted (and saved) before the caller writes the event: the new
-/// message id, or the text that says why not (a refusal, or the record
-/// error). Nothing is recorded for the message itself.
+/// mail id, or the text that says why not (a refusal, or the record
+/// error). Nothing is recorded for the mail itself.
 pub fn admit_remote(
     record: &Record,
     req: &RemoteSend<'_>,
     wait: Wait,
     now: Timestamp,
     limits: &Limits,
-) -> Result<MessageId, String> {
+) -> Result<MailId, String> {
     let held = record
         .hold(wait, now, limits, |state, ids| {
             Reported::changing(state.admit_remote(req, now, limits, ids))
@@ -294,7 +294,7 @@ fn nudge_report(
     )
 }
 
-/// The nudge a message taken from another machine came to, or `None` when
+/// The nudge a mail taken from another machine came to, or `None` when
 /// its wake did not take effect or its recipient cannot be nudged. Runs after
 /// the record's hold is released, in the sync child.
 pub fn nudge_remote(
@@ -349,12 +349,14 @@ fn nudge_target(
     if target.outstanding {
         return Some(NudgeReport::Pending);
     }
-    let Some(version) = recipient_version(target.cli, target.head, versions) else {
-        return Some(NudgeReport::Refused("version-unreadable".into()));
-    };
-    let channels = tested.nudge_channels_for(target.cli.as_str(), &version);
+    let version = recipient_version(target.cli, target.head, versions);
+    let channels = tested.nudge_channels_for(target.cli.as_str(), version.as_deref());
     let head = crate::head::record_of_head_text(target.head);
-    let mut refused = "version-not-tested".to_string();
+    let mut refused = match version {
+        Some(_) => "version-not-tested",
+        None => "version-unreadable",
+    }
+    .to_string();
     for channel in channels {
         match nudge.nudge(channel, target.key, &head) {
             Ok(()) => {
@@ -387,7 +389,7 @@ fn version_clause(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct InboxClaimed {
     /// The ids of the claimed items, in frame order.
-    pub claimed: Vec<MessageId>,
+    pub claimed: Vec<MailId>,
     /// Whether the frames, or the empty or no-address line, were written.
     pub written: bool,
     /// Whether the claim was finished: only after a successful write.
@@ -558,16 +560,16 @@ fn rank(sorted: &[u64], percent: usize) -> u64 {
 }
 
 /// The spec §9 signals one snapshot gives: 1 recorded to offered, 2
-/// refusals per reason, 3 offers per message, 5 queue depth and oldest
+/// refusals per reason, 3 offers per mail, 5 queue depth and oldest
 /// age, 9 heads with mail pending and no drain since it arrived, 10
 /// offered and never answered.
 fn signals(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_json::Value {
-    use fgos_mailbox_core::MessageState;
+    use fgos_mailbox_core::MailState;
     let age = |at: Timestamp| now.as_millis().saturating_sub(at.as_millis());
     let mut latency: Vec<u64> = state
-        .messages()
+        .mails()
         .filter_map(|h| match h.state {
-            MessageState::Offered { at } => {
+            MailState::Offered { at } => {
                 Some(at.as_millis().saturating_sub(h.recorded_at.as_millis()))
             }
             _ => None,
@@ -590,21 +592,14 @@ fn signals(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_jso
         .map(|(reason, count)| (reason.code().to_string(), count.into()))
         .collect();
     let pending = |h: &&fgos_mailbox_core::Header| {
-        matches!(
-            h.state,
-            MessageState::Recorded | MessageState::InFlight { .. }
-        )
+        matches!(h.state, MailState::Recorded | MailState::InFlight { .. })
     };
-    let oldest_pending = state
-        .messages()
-        .filter(pending)
-        .map(|h| h.recorded_at)
-        .min();
+    let oldest_pending = state.mails().filter(pending).map(|h| h.recorded_at).min();
     let undrained: Vec<serde_json::Value> = state
         .bindings()
         .filter_map(|b| {
             let mine: Vec<&fgos_mailbox_core::Header> = state
-                .messages()
+                .mails()
                 .filter(pending)
                 .filter(|h| h.to == b.key && h.to_generation == b.generation)
                 .collect();
@@ -620,18 +615,18 @@ fn signals(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_jso
         })
         .collect();
     let offered: Vec<&fgos_mailbox_core::Header> = state
-        .messages()
-        .filter(|h| matches!(h.state, MessageState::Offered { .. }))
+        .mails()
+        .filter(|h| matches!(h.state, MailState::Offered { .. }))
         .collect();
     serde_json::json!({
         "offerLatencyMs": latency,
         "refusals": refusals,
         "offers": {
-            "max": state.messages().map(|h| h.offers).max().unwrap_or(0),
-            "repeated": state.messages().filter(|h| h.offers > 1).count(),
+            "max": state.mails().map(|h| h.offers).max().unwrap_or(0),
+            "repeated": state.mails().filter(|h| h.offers > 1).count(),
         },
         "queue": {
-            "pending": state.messages().filter(pending).count(),
+            "pending": state.mails().filter(pending).count(),
             "oldestAgeMs": oldest_pending.map(age),
         },
         "undrained": undrained,
@@ -646,7 +641,7 @@ fn signals(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_jso
 /// The acknowledgement requests this machine's senders made: still waiting,
 /// acknowledged (also late), and past their deadline with no acknowledgement.
 /// Read from the snapshot as the sweep left it, plus the deadlines that
-/// passed since, so `status` stays a read; a watch on a message to another
+/// passed since, so `status` stays a read; a watch on a mail to another
 /// machine is overdue only when its own sweep said so.
 fn ack_signal(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_json::Value {
     let (mut awaiting, mut acked) = (0u64, 0u64);
@@ -715,7 +710,7 @@ fn status_text(json: &serde_json::Value) -> String {
         ),
         format!("refusals: {refusals}"),
         format!(
-            "offers per message: max={} repeated={}",
+            "offers per mail: max={} repeated={}",
             s["offers"]["max"], s["offers"]["repeated"]
         ),
         format!(

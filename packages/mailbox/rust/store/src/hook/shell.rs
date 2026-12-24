@@ -6,7 +6,7 @@
 //!
 //! The order: read stdin with a cap (a larger payload skips the drain); resolve the writer and the head;
 //! read the ancestry again and check that the caller is that head; hold 1
-//! runs `begin` and reads each claimed message's size; the bodies are
+//! runs `begin` and reads each claimed mail's size; the bodies are
 //! read outside the lock and rendered; stdout is written and flushed; only
 //! after a successful write, hold 2 runs `finish`. After a failed write the
 //! claim is never finished: it expires and the mail is offered again (the
@@ -21,7 +21,7 @@ use crate::adapters::TestedClis;
 use crate::head::{caller_is_head, Ancestry, NoHead};
 use crate::record::{Paths, Record, RecordError, Reported, Wait};
 use crate::verbs::InboxClaimed;
-use fgos_mailbox_core::{Binding, Limits, MessageId, Timestamp, WriterKey};
+use fgos_mailbox_core::{Binding, Limits, MailId, Timestamp, WriterKey};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -170,7 +170,7 @@ pub struct ShellOutcome {
     /// was refused, or a payload that was not the head's, binds none).
     pub bound: Option<BoundHead>,
     /// The ids of the claimed items, in frame order.
-    pub claimed: Vec<MessageId>,
+    pub claimed: Vec<MailId>,
     /// Whether hold 1 installed a new snapshot.
     pub state_written: bool,
     pub stdout_written: bool,
@@ -329,7 +329,7 @@ fn through_door(
 /// and at a Stop its block count is already zero. Any doubt (a record that
 /// cannot be read, a head not bound yet) asks the door.
 fn nothing_to_take(input: &ShellInput<'_>, key: &WriterKey, at: ClaimAt) -> bool {
-    use fgos_mailbox_core::MessageState;
+    use fgos_mailbox_core::MailState;
     let Ok(Some(existing)) = Record::read_existing(input.fgos_dir, input.limits) else {
         return false;
     };
@@ -338,16 +338,10 @@ fn nothing_to_take(input: &ShellInput<'_>, key: &WriterKey, at: ClaimAt) -> bool
         return false;
     };
     let pending = |h: &&fgos_mailbox_core::Header| {
-        matches!(
-            h.state,
-            MessageState::Recorded | MessageState::InFlight { .. }
-        )
+        matches!(h.state, MailState::Recorded | MailState::InFlight { .. })
     };
     state.inbox(key).is_empty()
-        && !state
-            .messages()
-            .filter(pending)
-            .any(|h| h.to_role.is_some())
+        && !state.mails().filter(pending).any(|h| h.to_role.is_some())
         && !(matches!(at, ClaimAt::Stop { .. }) && binding.stop_blocks > 0)
 }
 
@@ -519,7 +513,7 @@ pub(crate) struct Emitted {
 pub(crate) fn emit_and_finish(
     emit: &Emit<'_>,
     claimed: &Claimed,
-    sizes: &BTreeMap<MessageId, u64>,
+    sizes: &BTreeMap<MailId, u64>,
     stdout: &mut dyn Write,
 ) -> Emitted {
     let mut emitted = Emitted {
@@ -527,7 +521,7 @@ pub(crate) fn emit_and_finish(
         finished: false,
         warnings: Vec::new(),
     };
-    let bodies: BTreeMap<MessageId, String> = sizes
+    let bodies: BTreeMap<MailId, String> = sizes
         .iter()
         .filter_map(|(id, bytes)| {
             emit.record
@@ -568,13 +562,13 @@ pub(crate) fn emit_and_finish(
 pub(crate) fn claimed_sizes(
     state: &fgos_mailbox_core::MailboxState,
     claimed: &Claimed,
-) -> BTreeMap<MessageId, u64> {
+) -> BTreeMap<MailId, u64> {
     claimed
         .items
         .iter()
         .filter_map(|item| {
             state
-                .message(&item.id)
+                .mail(&item.id)
                 .map(|h| (item.id.clone(), h.body_bytes))
         })
         .collect()

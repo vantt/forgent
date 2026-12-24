@@ -12,7 +12,7 @@ use crate::record::registry::EmbeddedDeclaration;
 use crate::record::store::{RecordDoor, WriteOutcome, RECORDS_STORE};
 use crate::record::types::{AttrValue, Basis, Record, SubjectRef, RECORD_VERSION};
 use crate::shard::{self, StoredRecord, UnsafeShard};
-use crate::store_lock::acquire_store_lock;
+use crate::store_lock::{acquire_store_lock, ACQUIRE_TIMEOUT};
 use crate::time::now_iso;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use serde_json::{json, Map, Value};
@@ -108,17 +108,14 @@ pub fn dispatch_snapshot(
 
     // Two processes sharing a writer id share a shard; the append is one
     // observe-lock critical section so their lines cannot interleave.
-    let lock = acquire_store_lock(&req.root).map_err(|e| e.to_string())?;
-    let outcome = snapshot_door(&req.root)
-        .write_all_held(&lock, vec![record])
-        .into_iter()
-        .next();
-    match outcome {
-        Some(WriteOutcome::Written | WriteOutcome::Duplicate) => {}
-        Some(WriteOutcome::Rejected(e) | WriteOutcome::Failed(e)) => {
+    match snapshot_door(&req.root)
+        .with_lock_wait(ACQUIRE_TIMEOUT)
+        .write(record)
+    {
+        WriteOutcome::Written | WriteOutcome::Duplicate => {}
+        WriteOutcome::Rejected(e) | WriteOutcome::Failed(e) => {
             return Err(format!("cannot write snapshot: {e}"));
         }
-        None => return Err("cannot write snapshot: the door stored nothing".to_owned()),
     }
     let shard_file = shard::shard_path(&req.root, RECORDS_STORE)
         .map_err(|e| format!("cannot write snapshot: {e}"))?;

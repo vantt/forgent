@@ -34,8 +34,8 @@ use crate::adapters::{Shape, TestedClis};
 use crate::head::{head_text, is_complete, judge_stored, record_of_head_text};
 use fgos_mailbox_core::{
     render, too_large_pointer, AttemptToken, Binding, Checkpoint, ClaimedItem, ClaimedWhat, Cli,
-    Finished, Generation, IdSource, Limits, MailboxState, MessageId, RegisterRefusal,
-    RegisterRequest, Registered, Timestamp, WriterKey, FRAME_SEPARATOR,
+    Finished, Generation, IdSource, Limits, MailId, MailboxState, RegisterRefusal, RegisterRequest,
+    Registered, Timestamp, WriterKey, FRAME_SEPARATOR,
 };
 use fgos_process::facts::Record;
 
@@ -374,7 +374,7 @@ pub fn begin_with_roles(
 /// here, through `handle_of`, for the frame header only.
 pub fn render_reply(
     claimed: &Claimed,
-    bodies: &dyn Fn(&MessageId) -> Option<String>,
+    bodies: &dyn Fn(&MailId) -> Option<String>,
     handle_of: &HandleOf<'_>,
     limits: &Limits,
 ) -> HookReply {
@@ -513,10 +513,10 @@ fn stop_wakes_fit(
 ) -> bool {
     let around = 2_048 + 4 * u64::from(limits.frame.max_header_chars);
     let mut total = 0u64;
-    for header in state.messages() {
+    for header in state.mails() {
         if header.to != *key
             || header.to_generation != generation
-            || header.state != fgos_mailbox_core::MessageState::Recorded
+            || header.state != fgos_mailbox_core::MailState::Recorded
             || !header.effective_wake
         {
             continue;

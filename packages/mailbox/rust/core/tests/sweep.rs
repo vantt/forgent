@@ -2,7 +2,7 @@ use crate::common;
 
 use crate::common::{key, t, Pair, A_NAME, B_NAME};
 use fgos_mailbox_core::{
-    Checkpoint, CounterReason, Generation, Kind, MessageState, NoticeReason, NoticeState,
+    Checkpoint, CounterReason, Generation, Kind, MailState, NoticeReason, NoticeState,
     RefusalReason,
 };
 
@@ -17,7 +17,7 @@ fn notices_to(pair: &Pair, key_text: &str) -> Vec<(NoticeReason, String)> {
 }
 
 #[test]
-fn an_in_flight_message_whose_deadline_passes_at_the_last_allowed_offer_is_refused_with_one_notice_to_its_sender(
+fn an_in_flight_mail_whose_deadline_passes_at_the_last_allowed_offer_is_refused_with_one_notice_to_its_sender(
 ) {
     let mut pair = Pair::new(t(0));
     let ttl = pair.limits.in_flight_ttl_sec;
@@ -33,10 +33,10 @@ fn an_in_flight_message_whose_deadline_passes_at_the_last_allowed_offer_is_refus
     assert_eq!(last.items[0].attempt, pair.limits.max_offers);
     pair.sweep(Pair::after(now, ttl));
 
-    let header = pair.state.message(&id).unwrap();
+    let header = pair.state.mail(&id).unwrap();
     assert!(matches!(
         header.state,
-        MessageState::Refused {
+        MailState::Refused {
             reason: RefusalReason::OfferCap,
             ..
         }
@@ -51,7 +51,7 @@ fn an_in_flight_message_whose_deadline_passes_at_the_last_allowed_offer_is_refus
 }
 
 #[test]
-fn a_recorded_message_older_than_the_record_ttl_is_refused_with_a_notice() {
+fn a_recorded_mail_older_than_the_record_ttl_is_refused_with_a_notice() {
     for role in [None, Some("head:supervisor-main")] {
         let mut pair = Pair::new(t(0));
         let mut request = common::plain("a", B_NAME, "hello");
@@ -63,10 +63,7 @@ fn a_recorded_message_older_than_the_record_ttl_is_refused_with_a_notice() {
         }
         let id = pair.try_send(request, t(10)).unwrap().id;
         pair.sweep(t(10).plus_secs(pair.limits.record.ttl_sec));
-        assert_eq!(
-            pair.state.message(&id).unwrap().state,
-            MessageState::Recorded
-        );
+        assert_eq!(pair.state.mail(&id).unwrap().state, MailState::Recorded);
         let expired = Pair::after(t(10), pair.limits.record.ttl_sec);
         if role.is_some() {
             let successor = pair.take_over("b", "codex", t(11));
@@ -86,10 +83,10 @@ fn a_recorded_message_older_than_the_record_ttl_is_refused_with_a_notice() {
         } else {
             pair.sweep(expired);
         }
-        let header = pair.state.message(&id).unwrap();
+        let header = pair.state.mail(&id).unwrap();
         assert!(matches!(
             header.state,
-            MessageState::Refused {
+            MailState::Refused {
                 reason: RefusalReason::RecordTtl,
                 ..
             }
@@ -103,8 +100,7 @@ fn a_recorded_message_older_than_the_record_ttl_is_refused_with_a_notice() {
 }
 
 #[test]
-fn a_refused_message_whose_sender_has_no_head_or_a_newer_generation_creates_no_notice_and_counts_it(
-) {
+fn a_refused_mail_whose_sender_has_no_head_or_a_newer_generation_creates_no_notice_and_counts_it() {
     let mut pair = Pair::new(t(0));
     pair.send("the-fgos-cli", B_NAME, "from a sender with no head", t(0));
     pair.send("a", B_NAME, "from the first process of a", t(0));
@@ -234,13 +230,13 @@ fn the_body_reference_goes_after_body_retention_and_the_header_after_the_longest
     pair.state.finish(&key("b"), G1, &token, t(1));
 
     pair.sweep(t(1).plus_secs(retention));
-    assert!(pair.state.message(&id).unwrap().body_kept);
+    assert!(pair.state.mail(&id).unwrap().body_kept);
     pair.sweep(Pair::after(t(1), retention));
-    assert!(!pair.state.message(&id).unwrap().body_kept);
+    assert!(!pair.state.mail(&id).unwrap().body_kept);
     pair.sweep(t(1).plus_secs(longest));
-    assert!(pair.state.message(&id).is_some());
+    assert!(pair.state.mail(&id).is_some());
     pair.sweep(Pair::after(t(1), longest));
-    assert!(pair.state.message(&id).is_none());
+    assert!(pair.state.mail(&id).is_none());
 
     // With the contract values both rules fall on the same instant.
     let mut spec = Pair::new(t(0));
@@ -249,12 +245,12 @@ fn the_body_reference_goes_after_body_retention_and_the_header_after_the_longest
     let changed = Pair::after(t(0), spec.limits.record.ttl_sec);
     spec.sweep(changed);
     spec.sweep(changed.plus_secs(ret));
-    assert!(spec.state.message(&id).unwrap().body_kept);
+    assert!(spec.state.mail(&id).unwrap().body_kept);
     spec.sweep(Pair::after(changed, ret));
-    assert!(spec.state.message(&id).is_none());
+    assert!(spec.state.mail(&id).is_none());
 }
 
-/// A's message to B expires unread, so A holds one notice about it.
+/// A's mail to B expires unread, so A holds one notice about it.
 fn pair_with_notice_for_a() -> (Pair, fgos_mailbox_core::Timestamp) {
     let mut pair = Pair::new(t(0));
     pair.send("a", B_NAME, "never read", t(0));
@@ -407,7 +403,7 @@ fn one_saturated_sender_stops_growing_at_the_derived_header_ceiling() {
         }
         pair.deliver("a", now);
         pair.deliver("b", now);
-        counts.push(pair.state.messages().count());
+        counts.push(pair.state.mails().count());
     }
 
     let most = *counts.iter().max().unwrap();
@@ -428,9 +424,9 @@ fn persisted(state: &fgos_mailbox_core::MailboxState) -> serde_json::Value {
 fn a_time_rule_is_due_exactly_when_a_sweep_would_change_the_state() {
     let mut pair = Pair::new(t(100));
     let l = pair.limits.clone();
-    // Every rule gets an item: a claim left in flight, a message never read
+    // Every rule gets an item: a claim left in flight, a mail never read
     // (refused at the record TTL, which leaves a notice and its mark), and a
-    // message offered and settled (its body and then its header retire).
+    // mail offered and settled (its body and then its header retire).
     let lost = pair.send("a", B_NAME, "claimed, never finished", t(100));
     let claim = pair.state.claim(
         &key("b"),
@@ -458,8 +454,8 @@ fn a_time_rule_is_due_exactly_when_a_sweep_would_change_the_state() {
         t(122),
     );
     assert!(matches!(
-        pair.state.message(&read).unwrap().state,
-        fgos_mailbox_core::MessageState::Offered { .. }
+        pair.state.mail(&read).unwrap().state,
+        fgos_mailbox_core::MailState::Offered { .. }
     ));
     pair.send("b", A_NAME, "never read", t(130));
 
@@ -476,14 +472,10 @@ fn a_time_rule_is_due_exactly_when_a_sweep_would_change_the_state() {
         (
             100 + ttl + 2,
             None,
-            "the claimed-then-expired message passes its record TTL",
+            "the claimed-then-expired mail passes its record TTL",
         ),
-        (122 + ttl + 1, None, "the offered message retires"),
-        (
-            130 + ttl + 1,
-            None,
-            "the unread message passes its record TTL",
-        ),
+        (122 + ttl + 1, None, "the offered mail retires"),
+        (130 + ttl + 1, None, "the unread mail passes its record TTL"),
         (
             100 + ttl + 2 + window + 1,
             None,
@@ -527,7 +519,7 @@ fn a_time_rule_is_due_exactly_when_a_sweep_would_change_the_state() {
     assert_eq!(due_seen, 7);
 }
 
-fn ask(pair: &mut Pair, now: fgos_mailbox_core::Timestamp) -> fgos_mailbox_core::MessageId {
+fn ask(pair: &mut Pair, now: fgos_mailbox_core::Timestamp) -> fgos_mailbox_core::MailId {
     let mut req = common::plain("a", B_NAME, "please read");
     req.need_ack = Some(600);
     pair.try_send(req, now).unwrap().id
@@ -538,7 +530,7 @@ fn reasons(pair: &Pair) -> Vec<NoticeReason> {
 }
 
 #[test]
-fn an_unacknowledged_flagged_message_notifies_its_sender_once_at_its_deadline_and_a_second_overdue_to_the_same_recipient_asks_for_the_user(
+fn an_unacknowledged_flagged_mail_notifies_its_sender_once_at_its_deadline_and_a_second_overdue_to_the_same_recipient_asks_for_the_user(
 ) {
     let mut pair = Pair::new(t(0));
     let first = ask(&mut pair, t(0));
@@ -571,7 +563,7 @@ fn an_unacknowledged_flagged_message_notifies_its_sender_once_at_its_deadline_an
 }
 
 #[test]
-fn a_flagged_message_never_offered_by_its_deadline_says_not_offered_and_once_offered_the_watch_restarts_and_says_not_acknowledged(
+fn a_flagged_mail_never_offered_by_its_deadline_says_not_offered_and_once_offered_the_watch_restarts_and_says_not_acknowledged(
 ) {
     let mut pair = Pair::new(t(0));
     let id = ask(&mut pair, t(0));
@@ -612,7 +604,7 @@ fn a_reply_before_the_deadline_stops_the_watch_and_a_reply_after_it_still_marks_
     pair.deliver("b", t(20_001));
     pair.sweep(Pair::after(t(20_001), 600));
     assert_eq!(reasons(&pair), vec![NoticeReason::AckOverdue]);
-    // Past the loop window nothing is derived, so the reply names the message.
+    // Past the loop window nothing is derived, so the reply names the mail.
     let mut reply = common::plain("b", A_NAME, "sorry, read");
     reply.reply_to = Some(late.clone());
     pair.try_send(reply, t(22_000)).unwrap();
@@ -629,8 +621,7 @@ fn a_reply_before_the_deadline_stops_the_watch_and_a_reply_after_it_still_marks_
 }
 
 #[test]
-fn a_finished_watch_is_kept_for_the_header_horizon_and_a_watch_whose_message_was_refused_is_dropped(
-) {
+fn a_finished_watch_is_kept_for_the_header_horizon_and_a_watch_whose_mail_was_refused_is_dropped() {
     let mut pair = Pair::new(t(0));
     let kept = ask(&mut pair, t(0));
     pair.deliver("b", t(5));

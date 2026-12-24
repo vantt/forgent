@@ -1,10 +1,10 @@
 //! Mail to a session on another machine: the recipient is found in the
-//! shared directory Identity folds from `project:identity`, the message is
+//! shared directory Identity folds from `project:identity`, the mail is
 //! counted against the sender's caps, signed with this machine's key and
 //! appended to stream `project:mailbox` as `mailbox.message-sent`
 //! (`packages/mailbox/contracts/remote.v1.json`), then the detached sync
 //! child is started to push it. The answer says "recorded", never
-//! "delivered": the message reaches the recipient after that machine's next
+//! "delivered": the mail reaches the recipient after that machine's next
 //! fetch. A local head always wins: this runs only for a name no head of
 //! this record answers.
 //!
@@ -26,7 +26,7 @@ use fgos_identity::{project, signing, Refusal, Signature};
 use fgos_mailbox::record::{Paths, Record, Reported, Wait};
 use fgos_mailbox::verbs;
 use fgos_mailbox_core::{
-    record_error_text, refusal_text, Limits, MessageId, Refusal as MailRefusal, RemoteAck,
+    record_error_text, refusal_text, Limits, MailId, Refusal as MailRefusal, RemoteAck,
     RemoteOffer, RemoteRefusedAck, RemoteSend, Timestamp, WriterKey,
 };
 use serde_json::{json, Value};
@@ -34,8 +34,8 @@ use std::path::Path;
 
 /// The stream of cross-machine mail and the type of the event a send appends.
 pub const STREAM: &str = "project:mailbox";
-pub const MESSAGE_SENT: &str = "mailbox.message-sent";
-pub const MESSAGE_SETTLED: &str = "mailbox.message-settled";
+pub const MAIL_SENT: &str = "mailbox.message-sent";
+pub const MAIL_SETTLED: &str = "mailbox.message-settled";
 /// Prefix of the signed bytes, so a mail signature is never valid for another purpose.
 pub const SENT_DOMAIN: &str = "fgos-mailbox-message/1\n";
 /// Only a send that asks for a wake is signed under this domain, as payload version 2; every other
@@ -50,7 +50,8 @@ pub const ACCEPTED_PAYLOAD_VERSIONS: [u64; 3] = [1, 2, 3];
 pub const SETTLED_DOMAIN: &str = "fgos-mailbox-settled/1\n";
 /// `mailbox.remote.maxBodyBytes` of the wire contract.
 pub const WIRE_MAX_BODY_BYTES: u64 = 2048;
-/// The kind a message of the same-machine mailbox has.
+/// The signed value of `kind`: always the literal `message`, though the mailbox calls the item a
+/// mail. An older receiver drops any other value.
 const KIND: &str = "message";
 
 /// A session of another machine, as the shared directory names it.
@@ -126,7 +127,7 @@ fn resolve(
     })))
 }
 
-/// What one message says, apart from who it is for.
+/// What one mail says, apart from who it is for.
 struct Outgoing<'a> {
     id: &'a str,
     /// The sender's full session id.
@@ -141,8 +142,8 @@ struct Outgoing<'a> {
     body_ref: bool,
 }
 
-/// The event payload of one message, signed. A message whose body is kept in the mail-body ref is
-/// version 3 under its own domain, a wake being a signed field of it; otherwise a message that
+/// The event payload of one mail, signed. A mail whose body is kept in the mail-body ref is
+/// version 3 under its own domain, a wake being a signed field of it; otherwise a mail that
 /// asks for a wake is version 2 under its own domain and any other is version 1.
 fn sent_payload(
     root: &Path,
@@ -176,14 +177,14 @@ fn sent_payload(
     if wake {
         payload["wake"] = Value::Bool(true);
     }
-    // The request rides whichever version the message is, under that version's domain.
+    // The request rides whichever version the mail is, under that version's domain.
     if let Some(secs) = msg.ack_within {
         payload["ackWithinSec"] = Value::from(secs);
     }
     sign_payload(root, domain, payload)
 }
 
-/// The signed event that tells a sender what its message came to on this machine: `outcome` is
+/// The signed event that tells a sender what its mail came to on this machine: `outcome` is
 /// `offered`, or `refused` with the refusal's code.
 pub fn settled_payload(
     root: &Path,
@@ -209,7 +210,7 @@ pub struct SentSummary {
     pub waiting: usize,
     /// Refusals by the receiver's reason code.
     pub refused: std::collections::BTreeMap<String, usize>,
-    /// The most recent sends, oldest first, one per message.
+    /// The most recent sends, oldest first, one per mail.
     pub recent: Vec<SentRow>,
 }
 
@@ -310,7 +311,7 @@ impl SentSummary {
     }
 }
 
-/// Text from a message body or a receiver's reason reaches the terminal on one row: a control
+/// Text from a mail body or a receiver's reason reaches the terminal on one row: a control
 /// character (newline, escape) becomes a space so it can neither split the row nor drive the terminal.
 fn printable(text: &str) -> String {
     text.chars()
@@ -326,11 +327,11 @@ pub(super) fn ago(secs: u64) -> String {
     }
 }
 
-/// What a receiving machine signed about one message this machine sent.
+/// What a receiving machine signed about one mail this machine sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedSettlement {
     pub id: String,
-    /// The machine that signed it, which is the one the message went to.
+    /// The machine that signed it, which is the one the mail went to.
     pub machine: String,
     /// `offered` or `refused`.
     pub outcome: String,
@@ -339,7 +340,7 @@ pub struct VerifiedSettlement {
     pub at: u64,
 }
 
-/// The settlement `payload` carries, when `wanted(id, machine)` names a message and the machine
+/// The settlement `payload` carries, when `wanted(id, machine)` names a mail and the machine
 /// it went to and the signature verifies under the settled domain as that machine's own. The
 /// signature is checked last, only for a settlement somebody asked about.
 fn verified_settlement(
@@ -364,20 +365,20 @@ fn verified_settlement(
     })
 }
 
-/// What the machines `watched` messages went to signed for them.
+/// What the machines `watched` mails went to signed for them.
 #[derive(Debug, Default)]
 pub struct SignedSettlements {
     pub offers: Vec<RemoteOffer>,
     pub refusals: Vec<RemoteRefusedAck>,
 }
 
-/// The settlements the machines `watched` messages went to signed for them, read from the shared
+/// The settlements the machines `watched` mails went to signed for them, read from the shared
 /// log: each `(id, machine)` of `watched` that the machine itself reported offered (with the time
 /// it signed) or refused. Only a verified settlement under the settled domain counts.
 pub fn signed_settlements(
     main: &Path,
     root: &Path,
-    watched: &[(MessageId, String)],
+    watched: &[(MailId, String)],
 ) -> Result<SignedSettlements, String> {
     let refusal = |r: Refusal| format!("{}: {}", r.reason, r.detail);
     let machine = machine_info(root).map_err(refusal)?.id;
@@ -394,11 +395,11 @@ pub fn signed_settlements(
             .any(|(watched_id, to)| watched_id.as_str() == id && to == by)
     };
     let mut found = SignedSettlements::default();
-    for event in events.iter().filter(|e| e.event_type == MESSAGE_SETTLED) {
+    for event in events.iter().filter(|e| e.event_type == MAIL_SETTLED) {
         let Some(settlement) = verified_settlement(root, &event.payload, wanted) else {
             continue;
         };
-        let id = MessageId::from_text(&settlement.id);
+        let id = MailId::from_text(&settlement.id);
         if settlement.outcome == "refused" {
             found.refusals.push(RemoteRefusedAck {
                 id,
@@ -409,7 +410,7 @@ pub fn signed_settlements(
         if settlement.outcome != "offered" || settlement.at == 0 {
             continue;
         }
-        // The earliest offer a machine signed for a message is when it was first offered.
+        // The earliest offer a machine signed for a mail is when it was first offered.
         let at = Timestamp::from_millis(settlement.at.saturating_mul(1000));
         match found
             .offers
@@ -430,7 +431,7 @@ pub fn signed_settlements(
 /// This machine's sends of the last day and their settlements, read from the shared log. A send
 /// counts only when it is in this machine's own origin; a settlement counts only when it verifies
 /// under the settled domain and its signer is the machine the send went to. The latest settlement
-/// of a message in the store's order decides.
+/// of a mail in the store's order decides.
 pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSummary, String> {
     let refusal = |r: Refusal| format!("{}: {}", r.reason, r.detail);
     let machine = machine_info(root).map_err(refusal)?.id;
@@ -450,7 +451,7 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
     let mut answered_at: std::collections::BTreeMap<String, u64> = Default::default();
     for event in events
         .iter()
-        .filter(|e| e.event_type == MESSAGE_SENT && e.origin == own_origin && recent(&e.ts))
+        .filter(|e| e.event_type == MAIL_SENT && e.origin == own_origin && recent(&e.ts))
     {
         let payload = &event.payload;
         if let (Some(id), Some(to)) = (payload["id"].as_str(), payload["to"]["machine"].as_str()) {
@@ -470,7 +471,7 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
             });
         }
     }
-    for event in events.iter().filter(|e| e.event_type == MESSAGE_SETTLED) {
+    for event in events.iter().filter(|e| e.event_type == MAIL_SETTLED) {
         let wanted = |id: &str, by: &str| sent.get(id).is_some_and(|(to, _)| to == by);
         let Some(settlement) = verified_settlement(root, &event.payload, wanted) else {
             continue;
@@ -516,7 +517,7 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
 /// this machine's key: a header another machine or a forger wrote keeps no body alive. The time is
 /// the event's signed `sentAt`; an event that lacks one falls back to the store's timestamp. A hash
 /// no such event names is absent. The newest send decides because the same text sent twice is one
-/// blob that both messages need.
+/// blob that both mails need.
 pub fn body_sent_times(
     main: &Path,
     root: &Path,
@@ -531,7 +532,7 @@ pub fn body_sent_times(
         return Ok(times);
     };
     let (events, _) = log.envelopes().map_err(refusal)?;
-    for event in events.iter().filter(|e| e.event_type == MESSAGE_SENT) {
+    for event in events.iter().filter(|e| e.event_type == MAIL_SENT) {
         let payload = &event.payload;
         let Some(hash) = payload["bodyHash"].as_str() else {
             continue;
@@ -622,7 +623,7 @@ pub struct Context<'a> {
     pub now: Timestamp,
 }
 
-/// The id `machine` gave the message that `hint` names in this record, when `from` was offered it
+/// The id `machine` gave the mail that `hint` names in this record, when `from` was offered it
 /// from that machine; nothing is marked. A hint that names nothing of the kind is refused like a
 /// same-machine hint is.
 fn reply_parent(
@@ -638,7 +639,7 @@ fn reply_parent(
             Reported::unchanged(state.remote_reply_parent(
                 from,
                 generation,
-                &MessageId::from_text(hint),
+                &MailId::from_text(hint),
                 machine,
             ))
         })
@@ -648,13 +649,13 @@ fn reply_parent(
         .ok_or_else(|| refusal_text(&MailRefusal::ReplyToNotOffered, ctx.limits))
 }
 
-/// Marks the message `hint` names answered, after the reply has left. A failure to record the mark
+/// Marks the mail `hint` names answered, after the reply has left. A failure to record the mark
 /// does not undo the sent reply; the original then stays unanswered, as before.
 fn mark_answered(ctx: &Context<'_>, hint: &str) {
     let _ = ctx
         .record
         .hold(ctx.wait, ctx.now, ctx.limits, |state, _| Reported {
-            changed: state.mark_answered(&MessageId::from_text(hint)),
+            changed: state.mark_answered(&MailId::from_text(hint)),
             value: (),
         });
 }
@@ -695,7 +696,7 @@ pub fn send(
             return Outcome::Refused(format!("not recorded: {}", refusal_line(&refusal)))
         }
     };
-    // A reply names the message it answers by this record's id; the recipient's machine knows it by
+    // A reply names the mail it answers by this record's id; the recipient's machine knows it by
     // the id that machine gave it, which is what goes on the wire.
     let hint = reply_to;
     let reply_to = match hint {
@@ -718,7 +719,7 @@ pub fn send(
         .id
         .split_once('/')
         .and_then(|(_, local)| WriterKey::new(local).ok());
-    let hint_id = hint.map(MessageId::from_text);
+    let hint_id = hint.map(MailId::from_text);
     let ack = match (need_ack, to_key.as_ref()) {
         (None, _) => None,
         (Some(within_sec), Some(to)) => Some(RemoteAck {
@@ -782,7 +783,7 @@ pub fn send(
                 detail: "this clone has no Event Store".into(),
                 candidates: Vec::new(),
             })?;
-        log.append(MESSAGE_SENT, payload)
+        log.append(MAIL_SENT, payload)
     })();
     match appended {
         Ok(()) => {

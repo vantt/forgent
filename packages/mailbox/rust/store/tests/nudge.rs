@@ -82,6 +82,11 @@ fn a_codex_head_is_queued_the_fixed_line_through_its_own_account_home() {
     let _ = child.wait();
 
     assert_eq!(result, Ok(()));
+    // The words a woken session reads.
+    assert_eq!(
+        NUDGE_LINE,
+        "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim"
+    );
     let args = std::fs::read_to_string(&out).expect("the program ran");
     assert_eq!(
         args.lines().collect::<Vec<_>>(),
@@ -124,7 +129,7 @@ fn a_refused_a_too_slow_and_an_unknown_head_are_each_named() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn only_the_measured_clis_have_a_nudge_channel_and_only_on_the_versions_they_were_measured_on() {
+fn a_push_channel_is_used_only_at_a_measured_version_and_the_typed_channel_at_any() {
     let tested = crate::common::tested_here();
     assert_eq!(
         tested.nudge_for("claude", "2.1.309"),
@@ -138,7 +143,10 @@ fn only_the_measured_clis_have_a_nudge_channel_and_only_on_the_versions_they_wer
         tested.nudge_for("claude", "2.1.314"),
         Some(NudgeChannel::ClaudeSocket)
     );
-    assert_eq!(tested.nudge_for("claude", "2.1.311"), None);
+    assert_eq!(
+        tested.nudge_for("claude", "2.1.311"),
+        Some(NudgeChannel::Typed)
+    );
     assert_eq!(
         tested.nudge_clis(),
         [
@@ -163,7 +171,10 @@ fn only_the_measured_clis_have_a_nudge_channel_and_only_on_the_versions_they_wer
         tested.nudge_for("codex", "0.166.0"),
         Some(NudgeChannel::CodexQueue)
     );
-    assert_eq!(tested.nudge_for("codex", "9.9.9"), None);
+    assert_eq!(
+        tested.nudge_for("codex", "9.9.9"),
+        Some(NudgeChannel::Typed)
+    );
 }
 
 /// Counts what it is asked to send; never sends.
@@ -233,46 +244,28 @@ fn a_wake_taken_from_another_machine_is_nudged_through_the_same_gates_as_a_send_
     );
     assert!(stub.0.borrow().is_empty());
 
-    // A version no contract lists, or one that cannot be read, is refused by name.
+    // A version no contract lists, or one that cannot be read, is never pushed to: only typed.
     let untested = versions(program(
         &scratch("remote-untested"),
         "echo 'codex-cli 9.9.9'",
     ));
-    assert_eq!(
-        fgos_mailbox::verbs::nudge_remote_with(
-            &remote_wake(true, true, false),
-            &untested,
-            &stub,
-            crate::common::tested_here()
-        ),
-        Some(NudgeReport::Refused("version-not-tested".into()))
-    );
     let missing = versions(dir.join("no-such-codex"));
-    assert_eq!(
-        fgos_mailbox::verbs::nudge_remote_with(
-            &remote_wake(true, true, false),
-            &missing,
-            &stub,
-            crate::common::tested_here()
-        ),
-        Some(NudgeReport::Refused("version-unreadable".into()))
-    );
-    assert!(stub.0.borrow().is_empty());
-
-    // On a tested version the head's channel is asked once, for the head's own key.
-    assert_eq!(
-        fgos_mailbox::verbs::nudge_remote_with(
-            &remote_wake(true, true, false),
-            &tested,
-            &stub,
-            crate::common::tested_here()
-        ),
-        Some(NudgeReport::Sent)
-    );
-    assert_eq!(
-        *stub.0.borrow(),
-        vec![(NudgeChannel::CodexQueue, "019a-thread".to_string())]
-    );
+    for source in [&untested, &missing] {
+        assert_eq!(
+            fgos_mailbox::verbs::nudge_remote_with(
+                &remote_wake(true, true, false),
+                source,
+                &stub,
+                crate::common::tested_here()
+            ),
+            Some(NudgeReport::Typed)
+        );
+    }
+    assert!(stub
+        .0
+        .borrow()
+        .iter()
+        .all(|(channel, _)| *channel == NudgeChannel::Typed));
 }
 
 /// A Claude Code stand-in: a shell holding the given command-line words and a

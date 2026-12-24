@@ -1,10 +1,10 @@
 //! The notices lane (spec §5.3): machine-made notes to the sender of a
-//! message the sweep refused, or whose requested acknowledgement is overdue. A notice goes only to the generation that
-//! sent the message, never wakes, is never replied to, never counts toward
+//! mail the sweep refused, or whose requested acknowledgement is overdue. A notice goes only to the generation that
+//! sent the mail, never wakes, is never replied to, never counts toward
 //! the loop guard and is never offered twice.
 use crate::counters::CounterReason;
 use crate::envelope::RefusalReason;
-use crate::ids::{AttemptToken, Generation, IdSource, MessageId, WriterKey};
+use crate::ids::{AttemptToken, Generation, IdSource, MailId, WriterKey};
 use crate::limits::Limits;
 use crate::state::MailboxState;
 use crate::time::Timestamp;
@@ -28,9 +28,9 @@ pub enum NoticeState {
 pub enum NoticeReason {
     RecordTtl,
     OfferCap,
-    /// The deadline passed and the recipient was never offered the message.
+    /// The deadline passed and the recipient was never offered the mail.
     AckNotOffered,
-    /// The recipient was offered the message and did not acknowledge it in time.
+    /// The recipient was offered the mail and did not acknowledge it in time.
     AckOverdue,
     /// An earlier reminder to the same recipient also went unanswered: the
     /// sender asks its user instead of sending again.
@@ -70,15 +70,15 @@ impl From<RefusalReason> for NoticeReason {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Notice {
-    pub id: MessageId,
-    /// The sender of the message the notice is about.
+    pub id: MailId,
+    /// The sender of the mail the notice is about.
     pub to: WriterKey,
-    /// The generation that sent that message.
+    /// The generation that sent that mail.
     pub to_generation: Generation,
     pub reason: NoticeReason,
-    /// The message the notice is about.
-    pub about: MessageId,
-    /// The recipient of that message.
+    /// The mail the notice is about.
+    pub about: MailId,
+    /// The recipient of that mail.
     pub about_to: WriterKey,
     /// How the sender named that recipient, when it is on another machine;
     /// a record written without it reads as `None`.
@@ -103,13 +103,13 @@ impl NoticeMark {
     }
 }
 
-/// The facts of a message that a notice is about.
+/// The facts of a mail that a notice is about.
 pub(crate) struct NoticeAbout {
     pub from: WriterKey,
     pub from_generation: Option<Generation>,
     pub to: WriterKey,
     pub to_label: Option<String>,
-    pub about: MessageId,
+    pub about: MailId,
     pub reason: NoticeReason,
 }
 
@@ -119,7 +119,7 @@ impl MailboxState {
         self.notices.iter()
     }
 
-    /// Creates the notice about a message, unless its sender cannot receive
+    /// Creates the notice about a mail, unless its sender cannot receive
     /// it or got one of the same reason inside the window.
     pub(crate) fn notify(
         &mut self,
@@ -157,7 +157,7 @@ impl MailboxState {
         }
         self.notice_last.insert(mark, now);
         self.notices.push(Notice {
-            id: MessageId::mint(ids),
+            id: MailId::mint(ids),
             to: refused.from.clone(),
             to_generation: generation,
             reason: refused.reason,

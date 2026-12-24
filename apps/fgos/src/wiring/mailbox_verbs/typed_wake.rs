@@ -4,13 +4,16 @@ use fgos_identity::directory::{resolve, NoTerminal};
 use fgos_mailbox::{
     adapters::{
         version::{recipient_version, VersionSources},
-        NudgeChannel, TestedClis,
+        NudgeChannel,
     },
     nudge::{Nudge, SystemNudge, NUDGE_LINE},
 };
 use fgos_mailbox_core::{Cli, WriterKey};
 use fgos_process::facts::{judge_here, Record, Verdict};
-use fgos_session_host::pane_io::{PaneIo, TypedWake};
+use fgos_session_host::{
+    known_versions::FileVersionRecord,
+    pane_io::{PaneIo, TypedWake},
+};
 
 pub(crate) struct HostNudge {
     pub push: SystemNudge,
@@ -47,20 +50,24 @@ impl Nudge for HostNudge {
         }
         let cli = Cli::new(&session.cli).map_err(|_| "unknown")?;
         let version = recipient_version(&cli, &head.to_json().to_string(), &self.versions);
-        if !version.as_ref().is_some_and(|version| {
-            TestedClis::embedded()
-                .nudge_channels_for(cli.as_str(), version)
-                .contains(&NudgeChannel::Typed)
-        }) {
-            return Err("unknown".into());
-        }
         let cwd = std::env::current_dir().map_err(|_| "unknown")?;
         let fgos_dir =
             super::super::mailbox_root::mailbox_fgos_dir(None, &cwd).map_err(|_| "unknown")?;
         let backend = fgos_run_supervisor::terminal_slot::Backend::from_env(&fgos_dir);
         let core = backend.core();
-        match PaneIo::new(&core, &pane).typed_wake(cli.as_str(), version.as_deref(), NUDGE_LINE) {
+        let known = FileVersionRecord::at(&super::state_root().ok_or("unknown")?);
+        match PaneIo::new(&core, &pane).typed_wake(
+            cli.as_str(),
+            version.as_deref(),
+            NUDGE_LINE,
+            &known,
+        ) {
             TypedWake::Submitted => Ok(()),
+            TypedWake::ReadbackMismatch { version } => Err(format!(
+                "composer-readback-mismatch at {cli} {}, the line is left in the composer",
+                version.as_deref().unwrap_or("(version unreadable)"),
+                cli = cli.as_str(),
+            )),
             other => Err(other.cause().into()),
         }
     }

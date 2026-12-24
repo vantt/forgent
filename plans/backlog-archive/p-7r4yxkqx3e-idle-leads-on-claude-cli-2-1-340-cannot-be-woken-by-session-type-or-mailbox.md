@@ -1,7 +1,8 @@
 ---
 id: p-7r4yxkqx3e
 title: Idle leads on Claude CLI 2.1.340 cannot be woken by session type or mailbox
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: session-host
 source:

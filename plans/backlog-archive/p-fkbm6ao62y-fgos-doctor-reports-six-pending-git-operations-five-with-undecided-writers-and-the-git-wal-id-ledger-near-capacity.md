@@ -1,7 +1,8 @@
 ---
 id: p-fkbm6ao62y
 title: fgos doctor reports six pending Git operations, five with undecided writers, and the Git WAL id ledger near capacity
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 goal: p-youvpexrrb

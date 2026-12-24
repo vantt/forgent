@@ -1,18 +1,18 @@
 //! Acknowledgement requests (`send --need-ack`): the sender's watch on a
-//! flagged message. Acknowledged is the recipient having replied: the reply
-//! (derived, or naming the message with `--reply-to`) marks the watch.
+//! flagged mail. Acknowledged is the recipient having replied: the reply
+//! (derived, or naming the mail with `--reply-to`) marks the watch.
 //!
 //! Two stages, one reply-by. A recipient session sees mail only when it next
 //! runs a tool, so a deadline counted from the send alone would blame a
-//! recipient that was never offered the message. The watch is therefore due
-//! at `sent + reply-by`; when the message was not offered by then the sender
+//! recipient that was never offered the mail. The watch is therefore due
+//! at `sent + reply-by`; when the mail was not offered by then the sender
 //! is told so (`ack-not-offered`). Once it is offered, the watch restarts at
-//! `offered + reply-by`, and a message still unacknowledged then is reported
+//! `offered + reply-by`, and a mail still unacknowledged then is reported
 //! as offered but not acknowledged (`ack-overdue`). When an earlier watch
 //! from the same sender to the same recipient already fired, the notice asks
 //! the sender to ask its user instead (`ack-overdue-again`).
-use crate::envelope::MessageState;
-use crate::ids::{Generation, IdSource, MessageId, WriterKey};
+use crate::envelope::MailState;
+use crate::ids::{Generation, IdSource, MailId, WriterKey};
 use crate::limits::Limits;
 use crate::notices::{NoticeAbout, NoticeReason};
 use crate::state::MailboxState;
@@ -25,19 +25,19 @@ use serde::{Deserialize, Serialize};
 pub enum AckStage {
     /// Nothing fired yet.
     Waiting,
-    /// The sender was told the message was not offered in time; the watch
+    /// The sender was told the mail was not offered in time; the watch
     /// waits for the offer and then restarts.
     NotOffered,
-    /// The sender was told the offered message is not acknowledged: final.
+    /// The sender was told the offered mail is not acknowledged: final.
     Overdue,
 }
 
-/// The sender's watch on one flagged message.
+/// The sender's watch on one flagged mail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AckWatch {
-    /// The flagged message.
-    pub id: MessageId,
+    /// The flagged mail.
+    pub id: MailId,
     pub from: WriterKey,
     /// The sender generation that is told; `None` for a sender with no head.
     pub from_generation: Option<Generation>,
@@ -53,9 +53,9 @@ pub struct AckWatch {
     pub to_label: Option<String>,
     pub reply_by_sec: u64,
     /// When the watch next turns overdue: `sent + reply-by`, then
-    /// `offered + reply-by` once the message is offered.
+    /// `offered + reply-by` once the mail is offered.
     pub due: Timestamp,
-    /// When the recipient was first offered the message.
+    /// When the recipient was first offered the mail.
     pub offered_at: Option<Timestamp>,
     pub stage: AckStage,
     /// Whether the recipient replied, even after the deadline.
@@ -70,7 +70,7 @@ impl AckWatch {
     }
 
     /// Whether the deadline `now` is past owes the sender a notice. The
-    /// first deadline fires once while the message is unoffered; the
+    /// first deadline fires once while the mail is unoffered; the
     /// restarted one fires once.
     fn overdue(&self, now: Timestamp) -> bool {
         !self.finished()
@@ -79,7 +79,7 @@ impl AckWatch {
     }
 
     /// Whether the watch counts as late at `now` for a status read, which
-    /// never judges: a watch on a message to another machine is late only
+    /// never judges: a watch on a mail to another machine is late only
     /// once a sync said so, never by the clock alone.
     pub fn late(&self, now: Timestamp) -> bool {
         match self.stage {
@@ -89,27 +89,27 @@ impl AckWatch {
         }
     }
 
-    /// Whether the sweep owes the sender a notice now: only a message to a
+    /// Whether the sweep owes the sender a notice now: only a mail to a
     /// session of this machine, whose offer this record saw itself.
     fn firing(&self, now: Timestamp) -> bool {
         self.to_machine.is_none() && self.overdue(now)
     }
 }
 
-/// That the recipient's machine told the sender it offered the message `id`
+/// That the recipient's machine told the sender it offered the mail `id`
 /// (a settlement it signed), at the time it gave.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteOffer {
-    pub id: MessageId,
+    pub id: MailId,
     pub machine: String,
     pub at: Timestamp,
 }
 
-/// That the recipient's machine signed a refusal of the message `id`: it was
+/// That the recipient's machine signed a refusal of the mail `id`: it was
 /// never, or no longer, going to be read there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteRefusedAck {
-    pub id: MessageId,
+    pub id: MailId,
     pub machine: String,
 }
 
@@ -126,7 +126,7 @@ pub struct RemoteAckFacts<'a> {
     pub skew_sec: u64,
     pub offers: &'a [RemoteOffer],
     /// Refusals the recipients' machines signed; such a watch is dropped
-    /// without a notice, as a local watch on a refused message is.
+    /// without a notice, as a local watch on a refused mail is.
     pub refusals: &'a [RemoteRefusedAck],
     /// Machines whose latest mail was held unread by this sync (a body not
     /// yet fetched): a reply from one may be among it, so none of their
@@ -140,7 +140,7 @@ impl MailboxState {
         self.ack_watch.iter()
     }
 
-    /// Starts watching the flagged message `id` sent at `now`.
+    /// Starts watching the flagged mail `id` sent at `now`.
     pub(crate) fn watch_ack(&mut self, watch: AckWatch, limits: &Limits) {
         self.ack_watch.push(watch);
         while self.ack_watch.len() > limits.counters.max_keys as usize {
@@ -153,10 +153,10 @@ impl MailboxState {
         }
     }
 
-    /// Marks the watch on `id` (a message to `machine`, `None` for this
+    /// Marks the watch on `id` (a mail to `machine`, `None` for this
     /// machine) acknowledged, also after its deadline. Returns whether
     /// anything changed.
-    pub fn mark_acked(&mut self, id: &MessageId, machine: Option<&str>) -> bool {
+    pub fn mark_acked(&mut self, id: &MailId, machine: Option<&str>) -> bool {
         let at = self.last_now;
         let Some(watch) = self
             .ack_watch
@@ -175,12 +175,7 @@ impl MailboxState {
 
     /// Records that the recipient of `id` was first offered it at `at`: the
     /// watch restarts and is due `reply-by` after that.
-    pub(crate) fn mark_ack_offered(
-        &mut self,
-        id: &MessageId,
-        machine: Option<&str>,
-        at: Timestamp,
-    ) {
+    pub(crate) fn mark_ack_offered(&mut self, id: &MailId, machine: Option<&str>, at: Timestamp) {
         if let Some(watch) = self
             .ack_watch
             .iter_mut()
@@ -214,7 +209,7 @@ impl MailboxState {
 
     /// Takes what a sync learned about mail sent to other machines, then
     /// tells the senders whose acknowledgement is overdue by that fetch's
-    /// reckoning. The only judge of a watch on a message to another machine.
+    /// reckoning. The only judge of a watch on a mail to another machine.
     pub fn judge_remote_ack_watches(
         &mut self,
         facts: &RemoteAckFacts<'_>,
@@ -302,7 +297,7 @@ impl MailboxState {
 
     /// Whether `watch` is no longer needed: finished and past the header
     /// horizon (kept that long so a later watch to the same recipient can
-    /// tell an earlier one fired), or still open but its message is gone or
+    /// tell an earlier one fired), or still open but its mail is gone or
     /// refused, which its own notice already told the sender.
     fn ack_watch_retires(&self, watch: &AckWatch, now: Timestamp, limits: &Limits) -> bool {
         if watch.finished() {
@@ -314,12 +309,8 @@ impl MailboxState {
             return now.is_past(watch.due, limits.header_horizon_sec());
         }
         !matches!(
-            self.message(&watch.id).map(|h| &h.state),
-            Some(
-                MessageState::Recorded
-                    | MessageState::InFlight { .. }
-                    | MessageState::Offered { .. }
-            )
+            self.mail(&watch.id).map(|h| &h.state),
+            Some(MailState::Recorded | MailState::InFlight { .. } | MailState::Offered { .. })
         )
     }
 

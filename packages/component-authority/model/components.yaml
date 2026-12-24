@@ -997,8 +997,8 @@
     - hòm thư agent
     - peer-agent-mailbox
     - inter-agent-messaging
-  meaning: Placing a message from one agent session into context of the right live head.
-  summary: "Routes and delivers inter-agent messages and wake notices to registered live agent heads."
+  meaning: Placing a mail from one agent session into context of the right live head.
+  summary: "Routes and delivers inter-agent mail and wake notices to registered live agent heads."
   hexagon: domain
   stack: T4-agent-runtime
   orchestration-ring: none
@@ -1008,7 +1008,7 @@
   exceptions:
     - path: packages/mailbox/rust/store/
       hexagon: infra
-      reason: persistence, adapters, hooks, and delivery recording for mailbox messages
+      reason: persistence, adapters, hooks, and delivery recording for mailbox mail
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:
