@@ -11,11 +11,11 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 24 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy; D6 `fgosd` giữ
-`message-bus` sống.
+Vòng 26 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy; D6 `fgosd` giữ
+`message-bus` sống; D7 nhanh trọn đường, phần watcher và keeper ở `p-n6navlplnv`.
 
 Đang mở: thư gửi một bản qua cầu (đề xuất, §3); thư viện cho cầu (iroh hoặc `quinn`, chờ phép thử `p-ond3qatb7k`, chưa chạy); component
-nào sở hữu cửa nhận lệnh; mốc "biết ngay" (watcher và keeper đang chậm, §3); ghép máy thứ n; Windows.
+nào sở hữu cửa nhận lệnh; ghép máy thứ n; Windows.
 
 ## 2. Mục tiêu & đề bài
 
@@ -253,7 +253,7 @@ ngay cả lượt watcher khi có tin thì vẫn mất vài phút.
 
 Đề xuất: watcher có thêm lối vào "xử lý đúng một tin", chỉ xét phần liên quan tới tin đó; lượt đầy đủ vẫn chạy theo nhịp làm lưới đỡ. Keeper nhanh tới đâu thuộc `p-5hwg6mwj5z`.
 
-Mốc "biết ngay" (tạm, owner nghiêng về B ở vòng 25): nhanh tới lúc máy kia làm xong bước đầu, gồm cả keeper. Phần tăng tốc watcher, keeper và xem lại Event Store là việc riêng `p-n6navlplnv`, để không kéo
+Mốc "biết ngay" (chốt, D7): nhanh tới lúc máy kia làm xong bước đầu, gồm cả keeper. Phần tăng tốc watcher, keeper và xem lại Event Store là việc riêng `p-n6navlplnv`, để không kéo
 vào kế hoạch nối máy; mốc trọn đường của `message-bus` phụ thuộc việc đó.
 
 Đo thêm: một câu `fgos metrics query` mất 5,2 giây và mở 38.721 file trong `.fgos/observe/records` (mỗi tiến trình từng chạy để lại một file, không được gom). Nhật ký watcher có 251 dòng chờ khoá đủ 10
@@ -286,6 +286,7 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 | D4 | Mỗi loại hàng có một người nhận, `message-bus` gọi thẳng và người đó tự hành động. Người nhận là component sở hữu loại hàng, không phải agent hay người: thư tới hộp thư, tin báo tới watcher, tình trạng máy tới sổ máy của Identity, lệnh và câu hỏi tới cửa nhận lệnh (phần mới, từ nấc 2). Tin báo thì watcher nêu, keeper quyết; tạo lịch là hành động nên do keeper làm. Thay phần "bus đánh thức watcher, hàng đợi, mailbox, questions" ở D6, D15 của `ds-64l3h22msc` | 19→22 | owner đồng ý vòng 20 (tạo lịch), vòng 22 |
 | D5 | Cửa nhận lệnh tin theo máy: lệnh từ một máy đã ghép, có trong danh sách cho phép, thì chạy ngay; ghi lại máy nào và ai nhờ (lời khai của máy gửi). Không có bảng quyền theo người nhờ ở máy nhận; bảng quyền của agent ở máy gửi vẫn áp dụng. Danh sách lệnh owner duyệt riêng trước nấc 3. Nối tiếp Q8 = A của `ds-dewrrfsb7k` | 9→23 | owner chọn A, vòng 23 |
 | D6 | `fgosd` giữ `message-bus` sống; `message-bus` là phần con đầu tiên của nó và dùng danh sách project của nó. Thiết kế, phép thử và code làm song song, chỉ bước bật chạy thật chờ `fgosd`. Kế hoạch này làm luôn phần giữ tiến trình con (N2 của `ds-dewrrfsb7k`), vì kế hoạch `fgosd` để lại cho người dùng đầu tiên. Nới lời owner "không phải chờ `fgosd`" thành "không chờ để làm, chỉ chờ để bật" | 23→24 | owner chọn A, vòng 24 |
+| D7 | "Biết ngay" là nhanh trọn đường: tới lúc máy kia làm xong bước đầu, gồm cả keeper. Chia hai việc: `message-bus` đưa tin tới người nhận trong vài giây; `p-n6navlplnv` làm watcher và keeper xong trong vài giây. Lời hứa trọn đường chỉ đạt khi cả hai xong; thư nhanh ngay vì không qua keeper | 24→26 | owner chọn B, vòng 26 |
 
 ## 5. Q&A log
 
@@ -351,6 +352,8 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 - 2026-12-24 (vòng 24) — Owner: "A" (`fgosd` giữ). Chốt D6. Shaper đo thấy watcher và keeper mất vài phút một lượt; hỏi mốc "biết ngay".
 
 - 2026-12-24 (vòng 25) — Owner: việc tất định mà hơn 2 phút là tệ, cân nhắc B; hỏi có tạo việc khác để tăng tốc watcher, keeper, và xem lại Event Store không. Shaper: đo, mở `p-n6navlplnv`.
+
+- 2026-12-24 (vòng 26) — Owner: "B". Chốt D7.
 
 ## 6. Thiết kế đã chốt {#design}
 
