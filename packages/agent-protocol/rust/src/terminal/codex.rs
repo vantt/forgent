@@ -7,9 +7,6 @@ use crate::Inspection;
 /// brief goes through the prompt door (bracketed paste plus submit) instead.
 pub const PROFILE: Profile = Profile {
     cli: "codex",
-    pinned_version: "0.166.0",
-    also_tested: &[],
-    version_marker: Some("codex (v"),
     exit: ExitCommand::Text("/quit"),
     enter_gap_ms: 600,
     submit_by_prompt_door: true,
@@ -20,6 +17,7 @@ pub const PROFILE: Profile = Profile {
     start_banners: &[],
     setup_markers: &["hooks need review"],
     composer_state,
+    composer_text,
 };
 
 fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
@@ -27,17 +25,7 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
         return ComposerState::NotEmpty;
     }
     let lines: Vec<&str> = screen.lines().collect();
-    // The model/status footer is outside the composer. Keep all preceding
-    // lines, including a long draft whose prompt has scrolled above the tail.
-    let composer_end = lines
-        .iter()
-        .rposition(|line| line.contains(" · ") && !line.contains("· ? for shortcuts"))
-        .or_else(|| {
-            lines
-                .iter()
-                .rposition(|line| line.contains("· ? for shortcuts"))
-        })
-        .unwrap_or(lines.len());
+    let composer_end = composer_end(&lines);
     for (index, line) in lines[..composer_end].iter().enumerate().rev() {
         let trimmed = line.trim();
         if let Some(prompt_text) = trimmed.strip_prefix('›') {
@@ -58,4 +46,36 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
         }
     }
     ComposerState::Unknown
+}
+
+/// Where the composer ends: at the model/status footer. All preceding lines are kept, including a long
+/// draft whose prompt has scrolled above the tail.
+fn composer_end(lines: &[&str]) -> usize {
+    lines
+        .iter()
+        .rposition(|line| line.contains(" · ") && !line.contains("· ? for shortcuts"))
+        .or_else(|| {
+            lines
+                .iter()
+                .rposition(|line| line.contains("· ? for shortcuts"))
+        })
+        .unwrap_or(lines.len())
+}
+
+/// The text from the last `›` down to the status footer; a screen with no footer is not read.
+fn composer_text(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let end = composer_end(&lines);
+    if end == lines.len() {
+        return None;
+    }
+    let start = lines[..end]
+        .iter()
+        .rposition(|line| line.trim_start().starts_with('›'))?;
+    let mut text = lines[start].trim_start().trim_start_matches('›').to_owned();
+    for line in &lines[start + 1..end] {
+        text.push('\n');
+        text.push_str(line);
+    }
+    Some(text)
 }

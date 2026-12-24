@@ -1204,7 +1204,7 @@ fn a_hook_payload_over_the_read_cap_leaves_its_reason_in_the_hook_outcome_file()
 }
 
 #[test]
-fn a_send_with_wake_to_a_codex_head_on_an_untested_version_says_it_could_not_be_nudged_and_never_promises_its_turn_end(
+fn a_send_with_wake_to_a_codex_head_with_no_pane_at_an_untested_version_says_it_could_not_be_nudged_and_never_promises_its_turn_end(
 ) {
     let scene = Scene::new("codex-no-stop");
     let _head = CodexHead::start(&scene, WRITER);
@@ -1232,10 +1232,7 @@ fn a_send_with_wake_to_a_codex_head_on_an_untested_version_says_it_could_not_be_
         text.contains("queued: it sees it at its next tool call."),
         "{text}"
     );
-    assert!(
-        text.contains("It could not be nudged (version-not-tested)"),
-        "{text}"
-    );
+    assert!(text.contains("It could not be nudged (no-pane)"), "{text}");
     assert!(!text.contains("or when its turn ends."), "{text}");
 }
 

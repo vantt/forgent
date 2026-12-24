@@ -3680,10 +3680,7 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     ]);
     // The pane's foreground process is a Claude whose executable sits in `versions/<pin>`; the verb takes
     // the version from that process, not from the head's identity record.
-    let pin = fgos_agent_protocol::terminal::adapter_for("claude")
-        .unwrap()
-        .pinned_version()
-        .to_string();
+    let pin = "99.0.1".to_string();
     let folder = scene.root.join("claude-exe/versions");
     fs::create_dir_all(&folder).unwrap();
     let exe = folder.join(&pin);

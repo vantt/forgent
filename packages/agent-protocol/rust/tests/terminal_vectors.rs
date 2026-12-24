@@ -288,16 +288,6 @@ fn terminal_every_cli_vector_resolves_as_recorded() {
                 }
                 other => panic!("{name}: unknown step {other}"),
             };
-            if let Some(v) = vector.get("version").and_then(Value::as_str) {
-                if !adapter.accepts_version(v) {
-                    assert_eq!(
-                        got.get("composerState").or_else(|| got.get("outcome")),
-                        Some(&json!("unknown")),
-                        "{name}: fixture version {v} differs from pinned {} and must yield unknown",
-                        adapter.pinned_version()
-                    );
-                }
-            }
             let mut want = expect.clone();
             if let Some(map) = want.as_object_mut() {
                 for key in [

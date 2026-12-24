@@ -988,10 +988,23 @@ fn a_wake_to_a_codex_head_nudges_it_once_and_an_unread_wake_adds_no_second_nudge
 }
 
 #[test]
-fn a_wake_whose_recipient_version_is_unreadable_is_not_nudged_and_says_why() {
+fn a_wake_whose_recipient_version_is_unreadable_is_not_pushed_and_goes_to_the_typed_channel() {
     let fgos = TempFgos::new("verb-nudge-version");
     let name = with_codex_head(&fgos, "head-c");
-    let nudge = RecordingNudge::default();
+    // Records nothing but the channel asked for, and refuses it.
+    struct Refusing(std::sync::Mutex<Vec<NudgeChannel>>);
+    impl Nudge for Refusing {
+        fn nudge(
+            &self,
+            channel: NudgeChannel,
+            _: &fgos_mailbox_core::WriterKey,
+            _: &fgos_process::facts::Record,
+        ) -> Result<(), String> {
+            self.0.lock().unwrap().push(channel);
+            Err("composer-not-empty".into())
+        }
+    }
+    let nudge = Refusing(Default::default());
 
     let answer = send(
         &fgos.record(),
@@ -1007,9 +1020,9 @@ fn a_wake_whose_recipient_version_is_unreadable_is_not_nudged_and_says_why() {
     assert!(
         answer
             .text
-            .contains("could not be nudged (version-unreadable)"),
+            .contains("could not be nudged (composer-not-empty)"),
         "{}",
         answer.text
     );
-    assert!(nudge.0.lock().unwrap().is_empty());
+    assert_eq!(*nudge.0.lock().unwrap(), vec![NudgeChannel::Typed]);
 }

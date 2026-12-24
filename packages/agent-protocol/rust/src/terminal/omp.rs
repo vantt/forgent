@@ -9,9 +9,6 @@ use crate::Inspection;
 /// land mid-typing, leaving the rest in the pane shell.
 pub const PROFILE: Profile = Profile {
     cli: "omp",
-    pinned_version: "18.11.2",
-    also_tested: &[],
-    version_marker: None,
     exit: ExitCommand::Keys(&["C-d"]),
     enter_gap_ms: 300,
     submit_by_prompt_door: true,
@@ -19,6 +16,7 @@ pub const PROFILE: Profile = Profile {
     start_banners: &[],
     setup_markers: &["ctrl+c exit setup"],
     composer_state,
+    composer_text,
 };
 
 /// The composer's own line starts with `╰─`; its right edge may carry a hint.
@@ -64,4 +62,25 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
     } else {
         ComposerState::NotEmpty
     }
+}
+
+/// The composer line and what wraps under it, without a right-aligned hint.
+fn composer_text(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let mark = lines
+        .iter()
+        .rposition(|line| line.trim_start().starts_with(COMPOSER_MARK))?;
+    let mut text = lines[mark].trim_start()[COMPOSER_MARK.len()..].to_owned();
+    for line in &lines[mark + 1..] {
+        text.push('\n');
+        text.push_str(line);
+    }
+    let mut text = text.trim();
+    for hint in KNOWN_HINTS {
+        text = text.strip_suffix(hint).unwrap_or(text);
+    }
+    Some(text.to_owned())
 }

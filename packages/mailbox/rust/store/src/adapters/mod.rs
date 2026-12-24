@@ -194,14 +194,11 @@ struct RawFacts {
     nudge: Option<RawNudge>,
 }
 
-/// A typed wake channel. `versions` absent: the CLI's agent-protocol terminal profile
-/// is the one list of tested versions.
+/// A typed wake channel. It names no versions: the host's gate reads the screen at any version.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawTypedNudge {
     channel: String,
-    #[serde(default)]
-    versions: Option<Vec<String>>,
     #[serde(rename = "source")]
     _source: String,
 }
@@ -292,7 +289,7 @@ pub struct TestedClis {
     facts: BTreeMap<String, AdapterFacts>,
     /// The platform each CLI's facts were measured on.
     platforms: BTreeMap<String, String>,
-    typed_nudges: BTreeMap<String, Option<Vec<String>>>,
+    typed_nudges: BTreeSet<String>,
 }
 
 impl TestedClis {
@@ -344,17 +341,16 @@ impl TestedClis {
             .into_iter()
             .map(|t| (t.cli, t.version))
             .collect();
-        let mut typed_nudges = BTreeMap::new();
+        let mut typed_nudges = BTreeSet::new();
         for (cli, nudge) in raw.typed_nudges {
             if !matches!(cli.as_str(), "claude" | "codex" | "agy" | "pi" | "omp")
                 || nudge.channel != "typed"
-                || nudge.versions.as_ref().is_some_and(Vec::is_empty)
             {
                 return Err(ContractError(format!(
                     "typedNudges.{cli}: invalid typed channel"
                 )));
             }
-            typed_nudges.insert(cli, nudge.versions);
+            typed_nudges.insert(cli);
         }
         Ok(Self {
             clis,
@@ -428,16 +424,18 @@ impl TestedClis {
             .filter(|cli| self.facts_here(cli).is_some_and(|f| f.nudge.is_some()))
             .chain(
                 self.typed_nudges
-                    .keys()
+                    .iter()
                     .filter(|_| std::env::consts::OS == "linux"),
             )
             .filter_map(|cli| Cli::new(cli).ok())
             .collect()
     }
 
-    /// The first allowed channel, preferring push to typed at its separately measured version.
+    /// The first allowed channel, preferring push at its measured version to typed.
     pub fn nudge_for(&self, cli: &str, version: &str) -> Option<NudgeChannel> {
-        self.nudge_channels_for(cli, version).into_iter().next()
+        self.nudge_channels_for(cli, Some(version))
+            .into_iter()
+            .next()
     }
 
     fn push_for(&self, cli: &str, version: &str) -> Option<NudgeChannel> {
@@ -449,20 +447,14 @@ impl TestedClis {
             .then_some(nudge.channel)
     }
 
-    /// Push first, then the typed channel at its separately recorded terminal version.
+    /// Push first, only at a measured version; then the typed channel at any version, readable or not.
     /// Typed facts do not enable hooks for a CLI whose hooks remain deferred.
-    pub fn nudge_channels_for(&self, cli: &str, version: &str) -> Vec<NudgeChannel> {
-        let mut channels: Vec<_> = self.push_for(cli, version).into_iter().collect();
-        if std::env::consts::OS == "linux"
-            && self
-                .typed_nudges
-                .get(cli)
-                .is_some_and(|listed| match listed {
-                    Some(versions) => versions.iter().any(|v| v == version),
-                    None => fgos_agent_protocol::terminal::adapter_for(cli)
-                        .is_some_and(|terminal| terminal.accepts_version(version)),
-                })
-        {
+    pub fn nudge_channels_for(&self, cli: &str, version: Option<&str>) -> Vec<NudgeChannel> {
+        let mut channels: Vec<_> = version
+            .and_then(|version| self.push_for(cli, version))
+            .into_iter()
+            .collect();
+        if std::env::consts::OS == "linux" && self.typed_nudges.contains(cli) {
             channels.push(NudgeChannel::Typed);
         }
         channels

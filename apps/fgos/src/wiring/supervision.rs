@@ -7396,6 +7396,7 @@ fn type_into_session(
     text: &str,
     submit: bool,
 ) -> Result<Value, CategorisedRefusal> {
+    use fgos_session_host::known_versions::FileVersionRecord;
     use fgos_session_host::pane_io::{PaneIo, TypedWake};
     let session = session_of(target)?;
     let open = open_queue(root)?.unhandled().map_err(queue_refusal)?;
@@ -7452,7 +7453,9 @@ fn type_into_session(
     // The CLI version is read from process ancestry and the mailbox's version sources, which exist only on unix.
     #[cfg(not(unix))]
     let version: Option<String> = None;
-    let answer = PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text);
+    let known = FileVersionRecord::at(&fgos_holder_lock::state_root::state_root().0);
+    let answer =
+        PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text, &known);
     record_coordination(root, payload_root, "type", subject, answer.cause());
     match answer {
         TypedWake::Submitted => Ok(json!({"session": session.handle, "submitted": true})),
@@ -7469,7 +7472,13 @@ fn type_into_session(
         )),
         other => Err(refused(
             other.cause(),
-            match other {
+            match &other {
+                TypedWake::ReadbackMismatch { version } => format!(
+                    "{}: the line was typed but the composer of {} {} did not read back as that line alone, so Enter was not pressed; the text is left in the composer",
+                    session.handle,
+                    session.cli,
+                    version.as_deref().unwrap_or("(version unreadable)")
+                ),
                 TypedWake::DeliveryUnknown => format!(
                     "{}: the line was typed but the pane did not confirm the CLI took it",
                     session.handle

@@ -349,12 +349,14 @@ fn nudge_target(
     if target.outstanding {
         return Some(NudgeReport::Pending);
     }
-    let Some(version) = recipient_version(target.cli, target.head, versions) else {
-        return Some(NudgeReport::Refused("version-unreadable".into()));
-    };
-    let channels = tested.nudge_channels_for(target.cli.as_str(), &version);
+    let version = recipient_version(target.cli, target.head, versions);
+    let channels = tested.nudge_channels_for(target.cli.as_str(), version.as_deref());
     let head = crate::head::record_of_head_text(target.head);
-    let mut refused = "version-not-tested".to_string();
+    let mut refused = match version {
+        Some(_) => "version-not-tested",
+        None => "version-unreadable",
+    }
+    .to_string();
     for channel in channels {
         match nudge.nudge(channel, target.key, &head) {
             Ok(()) => {
