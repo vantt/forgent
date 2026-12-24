@@ -24,11 +24,7 @@ pub fn own_path() -> io::Result<PathBuf> {
 
 /// Digest of the image this process runs. Linux reads the running image itself, even when its path was replaced.
 pub fn own_digest(path: &Path) -> io::Result<String> {
-    if cfg!(target_os = "linux") {
-        digest(Path::new("/proc/self/exe"))
-    } else {
-        digest(path)
-    }
+    digest(&facts::running_image(path))
 }
 
 fn digest(path: &Path) -> io::Result<String> {

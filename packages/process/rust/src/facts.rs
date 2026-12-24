@@ -416,6 +416,20 @@ pub fn uptime_ms() -> Option<u64> {
     }
 }
 
+/// The file to read for the image this process runs, `started_as` being the path it was started by. Linux can
+/// still open the running image after that path was replaced; elsewhere the path is all there is.
+pub fn running_image(started_as: &std::path::Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = started_as;
+        crate::platform::linux::running_image()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        started_as.to_path_buf()
+    }
+}
+
 /// Total and available bytes of the filesystem holding a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskSpace {

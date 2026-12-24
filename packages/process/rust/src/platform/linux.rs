@@ -611,6 +611,10 @@ pub fn memory_available_bytes() -> Option<u64> {
     meminfo_available_bytes(&fs::read_to_string("/proc/meminfo").ok()?)
 }
 
+pub(crate) fn running_image() -> std::path::PathBuf {
+    "/proc/self/exe".into()
+}
+
 /// The 1-minute load average of the machine (`/proc/loadavg`).
 pub fn private_bytes(pid: ProcId) -> Option<u64> {
     rollup_private_bytes(&fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?)
