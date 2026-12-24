@@ -596,6 +596,7 @@ impl GitDriver {
                 }
                 if let Err(error) = (|| -> Result<()> {
                     if matches!(chain.intent().kind, OperationKind::Sync(_)) {
+                        crate::refs::release_state_pin(self, repo, handle(scope, repo)?, &chain)?;
                         crate::refs::release_pin(self, repo, handle(scope, repo)?, wal, &chain)?;
                         chain = wal.inspect(&chain.last().operation_id)?;
                     }
@@ -674,6 +675,7 @@ impl GitDriver {
             if self.merge_head(repo, scope)?.is_some() {
                 return Err(recovery("sync-rejected-merge-recovery-required"));
             }
+            crate::refs::release_state_pin(self, repo, handle(scope, repo)?, &terminal)?;
             crate::refs::release_pin(self, repo, handle(scope, repo)?, wal, &terminal)?;
             terminal = wal.inspect(&chain.last().operation_id)?;
         }
@@ -1415,10 +1417,8 @@ impl GitDriver {
             if state.state == "in-progress" || state.state == "rejected-open" {
                 own.extend(state.resolver_grant);
                 let chain = wal.inspect(id)?;
-                for record in chain.records() {
-                    if let Phase::SyncState { staged, .. } = &record.phase {
-                        own.extend(staged.iter().cloned());
-                    }
+                if let Some(lists) = self.sync_lists(repo, &scope, &chain)? {
+                    own.extend(lists.staged);
                 }
             }
         }
