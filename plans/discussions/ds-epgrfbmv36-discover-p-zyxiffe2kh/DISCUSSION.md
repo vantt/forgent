@@ -12,6 +12,12 @@ case: wf-run-1798115969947-84ece701
 
 ## 1. Trạng thái hiện tại
 
+**Vòng 1 (2026-12-24).** Tiền đề "bản sao kẹt vì đổi tên nhà cung cấp" của việc này không đúng với mã nguồn. Đề nghị: đóng việc,
+không xây gì, giữ luật "fgOS không tự xoá bản sao đăng nhập có thể là bản duy nhất còn dùng được". Đang chờ chủ trả lời
+(mã câu hỏi ở §3, dòng 1). Chưa chốt điều gì.
+
+Phần dưới đây là kết quả của bước discovery, giữ nguyên văn.
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -32,9 +38,25 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > apps/fgos/src/wiring/doctor/confinement.rs:873-886 - an account absent from the inventory is judged Stranded; 'disabled' is not consulted.
 > apps/fgos/src/wiring/doctor/confinement.rs:801-823 - the inventory passed to the copies row keeps only each account's store CLIs, not whether it is disabled.
 
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Điểm | Trạng thái | Căn cứ |
+|---|---|---|---|
+| 1 | Có cho `fgos doctor --fix` xoá bản sao của tài khoản vắng mặt hoặc bị tắt không? | Chờ chủ: Q1 | Đề nghị không xoá và đóng việc |
+| 2 | `openai-codex` có phải tên cũ còn sót sau đổi tên không? | Rõ: không | `packages/execution/rust/src/accounts.rs:16-20` (`legacy_state_key`): nhóm `openai` dùng thư mục `openai-codex`, hôm nay và cả ở bản `b91c1436e` đang chạy lúc sự cố. Kiểm kê tài khoản dùng đúng khoá đó |
+| 3 | Vì sao hai bản sao nằm lại? | Suy luận | Tài khoản bị tắt từ 2026-11-17 (nhật ký chương trình, dòng 2026-11-19 22:23). Tài khoản bị tắt không được cấp cho lượt chạy nào (`packages/execution/engine/src/accounts/state.rs:793`), mà bản sao chỉ được áp dụng khi có lượt chạy |
+| 4 | Dòng kiểm tra lúc đó có thật sự đỏ không? | Chưa rõ | Nếu tài khoản còn khai kho `pi` thì mã lúc đó chỉ cảnh báo; nếu không khai thì báo lỗi. Hai bản sao đã xoá, không kiểm lại được |
+| 5 | Lời báo với tài khoản bị tắt | Rõ: sai | Doctor viết "a dispatch for that account applies them", nhưng tài khoản bị tắt không có lượt chạy. Bản kiểm kê đưa vào dòng này không mang cờ `disabled` (`apps/fgos/src/wiring/doctor/confinement.rs:801-823`) |
+| 6 | Có lặp lại không? | Chỉ thấy một lần | Một dòng nhật ký 2026-11-19. Trên máy của phiên này, doctor không báo bản sao nào kẹt hay chờ; dòng đó đang đỏ vì 5 thư mục tạm của các lần chạy thử, là chuyện khác. Máy còn lại chưa kiểm |
+
 ## 4. Quyết định đã chốt
 
 None recorded by discovery.
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1, shaper: đọc mã, luật RUL75 và RUL80 (bản sao chưa chứng minh được là thừa thì không bao giờ tự xoá), nhật ký sự cố;
+  gửi chủ câu Q1 với ba hướng: đóng việc; chỉ sửa lời báo cho tài khoản bị tắt; cho phép tự xoá như việc đã viết.
 
 ## Hand-off
 
