@@ -42,7 +42,7 @@ No change to the merge itself, to the refusal codes, or to which paths a sync ad
 
 | New thing | Model row | Note |
 |---|---|---|
-| merge-conflict exception to the vanished refusal, passed from the assignment's `syncConflicts` | - | no new decision owner, door, contract or file: it extends `classify_pre_existing_dirt` and `declared_scope_of` |
+| merge-conflict exception to the vanished refusal, passed from the assignment's `syncConflicts` | run-result | no new decision owner, door, contract or file: it extends `classify_pre_existing_dirt` and `declared_scope_of` |
 
 ## Phases
 
