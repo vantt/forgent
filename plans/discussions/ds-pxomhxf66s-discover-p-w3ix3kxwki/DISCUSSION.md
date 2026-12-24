@@ -8,57 +8,77 @@ created: 2026-12-24
 case: wf-run-1798079393894-cd471b17
 ---
 
+<!-- discussion: open -->
+
 # Discovery: Small leftovers of the land and ticket work: old wait text in two skills, three untested refusals, one trim test gap
-
-## 1. Trạng thái hiện tại
-
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
-
-**Summary**
-
-> The item predates the removal of gates, regeneration and the target slot pool from fgos land, so its scope needs to be narrowed or the item closed.
-
-**Open: the missing point**
-
-> The item's Done-when no longer matches the code, so its scope must be re-decided. Three of its four points (land-target-busy and slot release, the trim test taking slot 0 through the land's lock, refusal of regeneration edits outside declared files) concern land mechanisms that were removed. The first point is moot in the two named skill files, but the old --wait 50 text remains in core/skills/_shared/head-doors.md:17. Options: (a, recommended and default) narrow the item to updating head-doors.md to --wait 110 plus the settle mail, a one-line text change; (b) drop the whole item as superseded, leaving that line as it is.
-
-**Evidence**
-
-> CHANGELOG.md:283 - fgos land is a trunk transaction only: it runs no gate and no regenerate step.
-> CHANGELOG.md:284 - land.gates and the config section land are removed; land.regenerate moved to verify.regenerate.
-> apps/fgos/src/wiring/land.rs:8 - land runs no command; commit ed522e57c1 (2026-12-16) deleted the legacy land door.
-> packages/holder-lock/contracts/lock-registry.v1.json:1 - no land-target slot row remains, and git grep finds no land-target-busy in any *.rs, *.json or core file.
-> packages/distribution/rust/tests/targets.rs:108 - the pool directories are now only leftovers of the retired gate pool, listed and reaped.
-> apps/fgos/src/wiring/worktree.rs:383 - the land target trim runs under the trunk merge slot, not under a target slot lock.
-> core/skills/fgos-supervisor/SKILL.md:62 - no --wait text remains here, nor anywhere in core/skills/fgos-shaping/SKILL.md.
-> core/skills/_shared/head-doors.md:17 - still says `fgos request result <id> --wait 50` and names no settle mail; core/skills/fgos-shaping/SKILL.md:66 sends a lock refusal to this file.
-> core/skills/fgos-workflow/references/leading-a-plan.md:67 - already says at most 110 and that the runner mails when the ticket settles.
-
-## 4. Quyết định đã chốt
-
-None recorded by discovery.
 
 ## Hand-off
 
-**Outcome (the item as written)**
+**Outcome.** The shared text that tells a head what to do after a `lock-busy` refusal (`core/skills/_shared/head-doors.md`,
+section "Lock refusals") matches the running system: one read waits up to 110 seconds, and the text says which tickets
+mail the head when they settle and which do not.
 
-> Small leftovers of the land and ticket work: old wait text in two skills, three untested refusals, one trim test gap
-> 
-> 
-> # Why
-> 
-> Deferred findings of the 2026-12-16 reviews of plan 261213-0816-land-and-run-fail-early-visible; none blocks.
-> 
-> # Done when
-> 
-> fgos-supervisor and fgos-shaping skills say --wait 110 and name the settle wake; land-target-busy and slot release after a failed attempt have a test; the trim test takes slot 0 through the land's own lock and checks release; an edit the regeneration makes outside its declared files is refused naming the regeneration.
-> 
-> # Notes
-> 
-> core/skills/fgos-supervisor/SKILL.md:62, core/skills/fgos-shaping/SKILL.md:64; dispositions in reports/lead-261216-0930-late-phase-reviews.md of that plan.
+**Constraints.** Text only; no change to a verb, a wait cap or a mail. The source is edited, never the rendered copies.
+A fast-lane plan (`lane: fast`) fits: one phase, one source file plus what is derived from it.
 
-**Open point**
+**Non-goals.** Tests for the removed land mechanisms (§3 rows 2 to 4). Adding a mail to a busy `session write` ticket.
+Changing the `--wait 30` lines of the release texts: 30 is a valid shorter wait there, not a stale cap.
 
-> The item's Done-when no longer matches the code, so its scope must be re-decided. Three of its four points (land-target-busy and slot release, the trim test taking slot 0 through the land's lock, refusal of regeneration edits outside declared files) concern land mechanisms that were removed. The first point is moot in the two named skill files, but the old --wait 50 text remains in core/skills/_shared/head-doors.md:17. Options: (a, recommended and default) narrow the item to updating head-doors.md to --wait 110 plus the settle mail, a one-line text change; (b) drop the whole item as superseded, leaving that line as it is.
+**Acceptance criteria**
 
-Source: p-w3ix3kxwki
+1. `[core]` "Lock refusals" gives `fgos request result <id> --wait 110`, and no `--wait 50` remains under `core/` or `domains/`.
+2. `[core]` The same section says that a `land` ticket mails the head when it settles, so the head may end its turn, and
+   that a busy `session write` ticket sends no mail, so the head reads the ticket again.
+3. `[core]` The derived files (rendered skill copies, the digest of this file in
+   `packages/git/contracts/mutation-census.v1.json`) agree with the source, and the closing gate shows no new red.
+
+**Open points.** Only the owner's approval of this narrowed scope (§3 row 6). **Source:** p-w3ix3kxwki.
+
+## 1. Trạng thái hiện tại
+
+Đã kiểm lại từng bằng chứng của lượt discovery trên mã ở nhánh này (2026-12-24). Ba trong bốn điểm của đề bài nói về cơ
+chế đã bị xoá khỏi `fgos land`; điểm còn lại chuyển sang file khác và chỉ là sửa chữ. Phát hiện thêm: câu "có thư báo khi
+xong" chỉ đúng với phiếu `land`, không đúng với phiếu `session write` chờ khoá. Còn chờ: chủ duyệt đề bài đã thu hẹp.
+
+## 2. Mục tiêu & đề bài
+
+Việc p-w3ix3kxwki gom các điểm sót sau đợt review ngày 2026-12-16 của kế hoạch 261213-0816. Từ đó `fgos land` đã được rút
+gọn thành một giao dịch với trunk: không chạy gate, không sinh lại file, không còn nhóm chỗ biên dịch riêng. Đề bài cũ vì
+vậy phần lớn hết đối tượng. Đề bài mới chỉ còn: đoạn hướng dẫn chung cho các phiên head khi gặp khoá bận phải nói đúng
+thời gian chờ và đúng việc có thư báo hay không.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Điểm | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 1 | Chữ `--wait` cũ | Còn, ở file khác | `core/skills/_shared/head-doors.md:17` ghi `--wait 50`; trần thật là 110 (`CONFINED_WAIT_CAP_SECS`, `apps/fgos/src/wiring/supervision.rs:7120`); `leading-a-plan.md:121` đã ghi 110 |
+| 2 | Test cho `land-target-busy` và nhả chỗ | Hết đối tượng | Mã từ chối đã nghỉ (`docs/platform/land/spec.md`, đoạn "Retired with this split"); không còn trong mã Rust |
+| 3 | Test dọn thư mục biên dịch lấy chỗ số 0 | Hết đối tượng | Việc dọn nay giữ khoá merge của trunk (`trim_land_target`, `apps/fgos/src/wiring/worktree.rs:383`) |
+| 4 | Từ chối sửa ngoài file đã khai khi sinh lại | Hết đối tượng | `fgos land` không còn bước sinh lại (`CHANGELOG.md`, mục "`fgos land` is a trunk transaction only") |
+| 5 | Phiếu nào gửi thư khi xong | Rõ | Phiếu do host chạy (`land`, `run`) gửi thư (`apps/fgos/src/wiring/head_relay.rs`, khoảng dòng 1730); phiếu `session write` chờ khoá kết thúc trong `wait_busy` (`packages/run-supervisor/rust/src/head_request.rs`) mà không gửi |
+| 6 | Thu hẹp hay đóng việc | Chờ chủ | câu hỏi duyệt của thảo luận này (Q1) |
+
+Chưa kiểm: đọc mã, chưa chạy thử một phiếu chờ khoá thật; chưa tìm xem ba hành vi thay thế ở hàng 2 đến 4 có test hay không.
+
+## 4. Quyết định đã chốt
+
+Chưa có D-ID: phạm vi thu hẹp chờ chủ duyệt.
+
+## 5. Q&A log
+
+- 2026-12-24: chưa có trao đổi với chủ. Lượt discovery trả về "unclear" và đề nghị (a) thu hẹp, (b) bỏ việc. Shaper kiểm
+  lại, giữ hướng (a), sửa nội dung câu chữ theo §3 hàng 5.
+
+## 6. Thiết kế đã chốt {#design}
+
+Đề xuất, có hiệu lực khi chủ duyệt. Đoạn "Lock refusals" giữ nguyên cấu trúc. Lệnh đọc phiếu đổi sang `--wait 110`. Thêm ý:
+phiếu `land` gửi thư khi xong nên head có thể kết thúc lượt; phiếu `session write` không gửi thư nên head đọc lại phiếu
+tới khi xong, tối đa 15 phút. Sau đó sinh lại các bản sao.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+### Sửa đoạn "Lock refusals" {#task-lock-refusal-text}
+
+- Mục tiêu: tiêu chí 1 đến 3 ở Hand-off. Công sức S, rủi ro thấp. Không có task liên quan.
+- Kiểm (nháp): `git grep -n -e "--wait 50" -- core domains` không ra dòng nào; rồi các bước "Pre-land verification" của
+  `domains/coding/AGENTS.md`.
