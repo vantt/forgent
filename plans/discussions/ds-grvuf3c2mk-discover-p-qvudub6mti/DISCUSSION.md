@@ -12,8 +12,9 @@ case: wf-run-1798078249149-32f4fd07
 
 ## 1. Trạng thái hiện tại
 
-Lỗi trong đề bài không còn: lệnh đưa code lên main (land) nay từ chối mọi file xung đột, kể cả khi hai bên chỉ khác quyền
-chạy (755 và 644). Còn mở một câu: đóng việc, hay viết thêm hai bài test giữ hành vi này (câu hỏi Q1, q-z3iasmth2y, mục 3).
+Lỗi trong đề bài không còn xảy ra qua lệnh đưa code lên main (land), nhưng cơ chế gây lỗi vẫn còn trong `packages/git`: nơi
+gọi khai sẵn nội dung file để đè lên xung đột, không kèm quyền chạy. Không mã chạy thật nào còn dùng nó. Chủ thấy đóng việc là
+chưa triệt để; hướng đề nghị là xoá cơ chế đó. Còn mở: Q2 (q-gvr3hw2dqh), thay cho Q1 (q-z3iasmth2y).
 
 ### Kết quả lượt discovery
 
@@ -53,11 +54,15 @@ main đã sửa. Đề bài viết cho cách cũ: land tự sinh lại file xung
 | Trường hợp 2: nhánh xoá file 755 mà main đã sửa | Rõ: Git báo xung đột modify/delete, mã thoát 1, nêu tên file | Cùng lần thử |
 | Chỉ nhánh đổi quyền chạy, main không đụng file | Rõ: gộp sạch, giữ 755 | Cùng lần thử |
 | Chạy chính lệnh land với hai trường hợp trên | Chưa chạy | Suy ra từ hai điều trên: land gọi đúng lệnh Git này và từ chối khi có file xung đột |
-| `LandFile` trong `packages/git` vẫn không mang quyền chạy | Rõ, hiện không gây hại qua land | `branch_request` truyền danh sách file rỗng; tìm trong mã Node không thấy nơi nào truyền file |
-| Q1: đóng việc hay viết hai bài test | Mở | q-z3iasmth2y, chờ chủ trả lời |
+| Cơ chế "file khai sẵn" (`LandFile`, trường `files`) còn trong land và sync của `packages/git`, không mang quyền chạy | Rõ | `packages/git/rust/src/land.rs`: file khai sẵn che được xung đột; `packages/git/rust/src/sync.rs`, `apply_declared_files`: ghi cứng `100644` cho đường skip-worktree |
+| Ai còn dùng cơ chế đó | Rõ: chỉ test | `branch_request` của land truyền rỗng; engine gọi `start_sync`, vốn truyền rỗng; bench và fixture Node truyền `files: []`; `prepare_sync` chỉ còn addon Node và test gọi |
+| Nhật ký cũ có thể còn ghi file khai sẵn | Rõ: phải giữ phần đọc | `IntentFile` trong `packages/git/rust/src/wal.rs` |
+| Dựng lại lỗi ở tầng `packages/git` | Chưa làm | Chỉ đọc mã |
+| Q1: đóng việc hay viết hai bài test | Bỏ | Chủ hỏi vì sao viết test trùng, rồi thấy đóng việc chưa triệt để; q-z3iasmth2y được thay |
+| Q2: xoá cơ chế, sửa cơ chế, hay đóng việc | Mở | q-gvr3hw2dqh, chờ chủ trả lời |
 
-Phương án C của discovery (thêm quyền chạy vào `LandFile`) không đưa ra hỏi: nó đổi một định dạng đã ghi vào nhật ký để
-phục vụ đường mà land không dùng.
+Liên quan: kế hoạch 261224-0813 sửa cùng `land.rs`, `sync.rs`, `wal.rs`, nên việc này làm sau nó. Việc p-eugmkzzdpa xoá cả crate
+addon Node; việc này không làm thay.
 
 ## 4. Quyết định đã chốt
 
@@ -66,6 +71,10 @@ Chưa có.
 ## 5. Q&A log
 
 - 2026-12-24: kiểm lại bằng chứng của discovery và thử hai trường hợp bằng Git; gửi Q1 (q-z3iasmth2y) cho chủ.
+- 2026-12-24, chủ: "nếu trùng tại sao vẫn phải viết test, mà trùng thì sao test cũ không phát hiện được." Trả lời: bài test
+  chung ra đời ngày 16/12 cùng quy tắc từ chối mọi xung đột, sau khi lỗi được tìm ra; không cần thêm test riêng.
+- 2026-12-24, chủ: "cảm thấy còn cấn vì chưa giải quyết triệt để, nhìn kỹ lại xem có thể giải quyết theo cách nào?" Soát lại
+  thấy cơ chế gây lỗi còn trong `packages/git`; gửi Q2 (q-gvr3hw2dqh).
 
 ## Hand-off
 
