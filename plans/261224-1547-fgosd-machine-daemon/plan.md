@@ -4,6 +4,8 @@ title: "fgosd: one always-alive daemon per user account pulses every project, on
 status: draft
 blockedBy: []
 footprint:
+  - packages/fgosd/rust/src/files.rs
+  - packages/fgosd/contracts/machine-files.v1.json
   - scripts/lib/git-one-door-declarations.v1.json
   - packages/distribution/rust/src/source_payload.rs
   - packages/distribution/contracts/internal-route.source-payload.v1.json
