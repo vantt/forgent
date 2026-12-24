@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A backlog write waits for a short append, never for a git land, a push or a search"
-status: draft
+status: withdrawn
 blockedBy: []
 base: a8ee012430f5b4c919ba992c329a5af011cd8df4
 footprint:
