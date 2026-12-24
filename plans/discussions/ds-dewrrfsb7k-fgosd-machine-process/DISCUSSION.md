@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 11 (2026-12-24): phần `fgosd` xong, D1-D6 đã chốt, câu duyệt `q-gdhlaxfas5` đang mở. Owner mở sang việc nối máy thành cluster: nêu yêu cầu thứ nhất
-(cầu truyền dẫn trung lập), chưa nói yêu cầu thứ hai. Phần này là đầu vào cho cụm gateway (`ds-64l3h22msc`), ghi ở §3; chưa quyết bàn tiếp ở đâu.
+Vòng 11 (2026-12-24): phần `fgosd` xong, D1-D6 đã chốt, câu duyệt `q-gdhlaxfas5` đang mở. Owner mở sang việc nối máy thành cluster: nêu hai yêu cầu:
+(1) cầu truyền dẫn trung lập, (2) những thứ sẽ được truyền trên đó. Phần này là đầu vào cho cụm gateway (`ds-64l3h22msc`), ghi ở §3; chưa quyết bàn tiếp ở đâu.
 
 ## 2. Mục tiêu & đề bài
 
@@ -135,6 +135,19 @@ Thiết kế cũ chưa đạt: connector chở đúng byte của sự kiện Eve
 - **Cầu vẫn phải biết quyền:** chỉ nhận từ máy đã xác nhận, và mỗi kênh nói rõ máy nào được gửi. Trung lập về nội dung, không trung lập về ai được nói.
 - **Kéo theo:** phép thử thư viện (Zenoh, iroh) đang chỉ đo sự kiện 1 KB; phải thêm luồng dài chạy cùng lúc với tin ngắn.
 
+**Yêu cầu 2 của owner:** những thứ sẽ được truyền trên cầu. Hiện các máy chỉ trao đổi qua origin (`git ls-remote`, 2026-12-24): sự kiện của chín nơi dùng Event
+Store (`packages/event-store/contracts/consumers.v1.json`), claim, presence, nội dung thư, bộ đếm, và code. Đề xuất xếp theo "mất thì sao":
+
+| Nhóm | Gồm | Kiểu chở | Mất thì sao |
+|---|---|---|---|
+| K1 Tin báo | main đã đổi; "tôi định lấy việc X"; máy còn sống; còn bao nhiêu chỗ | tin ngắn | chậm về nhịp 60 giây |
+| K2 Bản sao nhanh | thư, câu hỏi, việc, phiên đang mở: sự kiện đã ghi bền ở máy gửi | tin ngắn | git đưa tới sau |
+| K3 Hỏi và đáp | "máy kia đang chạy gì"; mở hoặc dừng một phiên ở máy kia; sổ giành việc nhanh | hỏi và đáp | bên hỏi biết là không được trả lời |
+| K4 Luồng dài | màn hình và log trực tiếp của phiên ở máy khác; nhánh và commit đi thẳng giữa hai máy; file của bản fgOS | luồng dài | nối lại hoặc lấy từ origin |
+
+Cầu chở được mọi thứ, nhưng fgOS không gửi: khoá, mật khẩu, tài khoản LLM. Quyết định cuối về claim vẫn ở origin (D21 cũ); cầu chỉ báo sớm.
+Đang hỏi owner: nhóm nào cần có trước.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -205,6 +218,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 11) — Owner: "ứng dụng tiếp theo quan trọng nhất của fgosd là nối các máy thành cluster (connector/bus). chổ này anh thấy có 2 thứ quan
   trọng: 1) cầu truyền dẫn giữ liệu, anh muốn nó thật là generic, domain/data/record/format/schema agnostic, tức là truyền gì cũng được, các loại
   thông tin sau này có thể được thêm bớt, mở rộng trên cầu truyền dẫn này không chỉ là events". Shaper đề xuất đảo tầng (§3); hỏi thứ hai là gì.
+
+- 2026-12-24 (vòng 11, tiếp) — Owner: "à cái thứ 2 là những thứ sẽ được truyền trên đó". Shaper xếp bốn nhóm K1-K4 và hỏi nhóm nào cần trước.
 
 ## 6. Thiết kế đã chốt {#design}
 
