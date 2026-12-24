@@ -8,15 +8,25 @@ created: 2026-12-24
 case: wf-run-1798093145749-116aa347
 ---
 
+discussion: open
+
+## Hand-off
+
+Không có gì để lập kế hoạch: không planner nào cần nhận thảo luận này.
+
+- Kết quả: owner chọn đóng việc (2026-12-24, q-n67rl52qdd, phương án A). p-zczlfzaymo đã đặt `wontfix`; không sửa mã.
+- Ngoài phạm vi: bài test `two_concurrent_lands_into_one_target_serialize` hay đỏ khi nặng tải là việc riêng p-nnb5zlde5n.
+- Nguồn: p-zczlfzaymo.
+
 # Discovery: Make the root-into-main merge-gate test independent of wall-clock under load
 
 ## 1. Trạng thái hiện tại
 
 Vòng 1 (2026-12-24): đã đối chiếu bằng chứng của discovery với mã, lịch sử Git và bản ghi các lần chạy test. Bài test mà việc này đòi sửa đã bị xoá cùng đường đưa code lên main (land) cũ viết bằng Node. Điều nó kiểm nay có test Rust riêng, không chờ theo đồng hồ. Shaper đề xuất đóng việc.
 
-Vòng 2 (2026-12-24): owner yêu cầu kiểm thật trước khi đóng. Đã chạy các test thay thế, đều đạt (§3). Đề xuất không đổi; owner chưa chọn phương án.
+Vòng 2 (2026-12-24): owner yêu cầu kiểm thật trước khi đóng. Đã chạy các test thay thế, đều đạt (§3). Đề xuất không đổi.
 
-Còn mở: Q1 (q-kz2ag7jzdm), đóng việc hay đổi đề bài.
+Vòng 3 (2026-12-24): owner chọn A, đóng việc. p-zczlfzaymo đã đặt `wontfix`. Không còn điểm nào mở; thảo luận dừng ở `paused` vì không có gì để giao cho planner.
 
 ## 2. Mục tiêu & đề bài
 
@@ -32,7 +42,7 @@ Một lần phát hành từ main không được dừng vì một bài test ph�
 | 4 | Lượt có thật sự chặn land thứ hai không, và có test không? | Rõ: có, chờ bằng 0 | `packages/git/rust/tests/land.rs:219`, `:250` |
 | 5 | Các test thay thế có xanh khi chạy thật không? | Rõ: xanh, xem dưới bảng | Chạy thật ở vòng 2; `.fgos/runtime/test-affected-runs.jsonl` của main checkout |
 | 6 | Còn test land nào khác hay đỏ khi nặng tải không? | Rõ: có một, đã là việc riêng p-nnb5zlde5n; không thuộc việc này | `packages/land/rust/tests/land.rs:1539` |
-| 7 | Đóng việc hay đổi đề bài? | Mở: Q1 (q-kz2ag7jzdm) | |
+| 7 | Đóng việc hay đổi đề bài? | Rõ: owner chọn đóng việc (q-n67rl52qdd) | |
 
 Kết quả shaper tự chạy ở vòng 2 (2026-12-24, theo yêu cầu của owner, trên fg-server, mã của nhánh này):
 
@@ -53,12 +63,13 @@ Thành phần sở hữu hành vi này: `land` (`fgos coding authority locate`).
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+Không có quyết định thiết kế nào. Owner chọn đóng việc (q-n67rl52qdd, phương án A).
 
 ## 5. Q&A log
 
 - 2026-12-24, vòng 1: gửi Q1 (q-kz2ag7jzdm). Thảo luận ds-jieg7xav5m (p-du5zzobkqm) hỏi một câu cùng dạng về một bài test khác bị xoá trong cùng commit; hai việc khác nhau nên hai câu riêng.
 - 2026-12-24, vòng 2, owner: "kiểm đi ông, kiểm rồi mới dám đóng chứ". Đã chạy test thật, kết quả ở §3. Lời này là yêu cầu kiểm, chưa phải câu trả lời cho Q1.
+- 2026-12-24, vòng 3, owner: "A". Kho câu hỏi không nhận câu trả lời cho q-kz2ag7jzdm (lỗi đã biết, p-xlsrv65xxn), nên cùng câu đó được hỏi lại dưới tên ngắn là q-n67rl52qdd và ghi câu trả lời ở đó.
 
 ## 6. Thiết kế đã chốt {#design}
 
