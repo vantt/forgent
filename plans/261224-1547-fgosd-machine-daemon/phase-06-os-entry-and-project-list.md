@@ -14,7 +14,7 @@ The phase row's footprint in `plan.md`. Not `manifest.rs`: phase 5 owns it in th
 ## Steps
 
 1. New `daemon_entry.rs`. It renders, compares, enables and removes one entry, as data on any host, marker `fgos-managed: fgosd`:
-   - systemd `fgosd.service`: `Restart=always` (a plain `kill` counts as a clean exit under `on-failure`), `RestartSec=1`, no start limit,
+   - systemd `fgosd.service`: `Restart=always` (a plain `kill` counts as a clean exit under `on-failure`), `RestartSec=3`, no start limit,
      `KillMode=process`, `OOMPolicy=continue`, `TasksMax=infinity`, `WantedBy=default.target`;
    - launchd `dev.fgos.fgosd`: `RunAtLoad`, `KeepAlive=true`, `AbandonProcessGroup`, `ThrottleInterval` 1;
    - Task Scheduler `fgOS\fgosd`: at log-on, repeated each minute, ignore while running, no time limit, both battery flags off.
@@ -28,7 +28,7 @@ The phase row's footprint in `plan.md`. Not `manifest.rs`: phase 5 owns it in th
 5. Functions for `present and current`, `write`, `remove`, `list`, and `gone directories`.
 6. Golden and unit tests: the three entry texts; read-back of the Windows settings; environment equality for systemd and
    launchd units; values holding `%`, `$` or control characters are refused as today.
-7. Extend the door row and its architecture cases to the new file and `schtasks`. `timer.rs` still serves its callers until phase 8.
+7. Extend the door row and its architecture cases to the new file and `schtasks`. `timer.rs` still serves its callers until phase 10.
 
 ## Verify
 

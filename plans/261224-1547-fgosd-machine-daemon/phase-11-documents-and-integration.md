@@ -4,7 +4,7 @@ All criteria on the combined tree, 5 above all.
 
 ## Inputs
 
-- The merged plan branch; the reports of phases 1 to 10; `core/skills/_shared/write-door.md`.
+- The merged plan branch; the reports of the other phases; `core/skills/_shared/write-door.md`.
 
 ## Files it may write
 
@@ -14,7 +14,7 @@ The phase row's footprint in `plan.md`.
 
 1. One test of the whole move in `packages/distribution/rust/tests/`: two projects with old timers, one release without `fgosd`; activate the
    new release in one, then in the other. Check one OS entry at the end, no 120 s without a pulse started or running, the older project's timer untouched
-   until its own turn, and after `uninstall` nothing of `fgosd` left.
+   until its own turn, and after `uninstall` nothing of `fgosd` left but the kept copy of the entries.
 2. Bring the documents to the built state: scheduler spec (who sends the pulse), supervision spec (pulse rows, Windows row, unit
    drift), packaging spec (timer section, release content, decision history: per-project timers replaced, D3), fgosd spec
    (measured budget).

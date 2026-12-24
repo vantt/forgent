@@ -105,7 +105,7 @@ plan does not edit.
   `systemctl --user` still reaches the real user manager. Per-project unit names are hashes, so this never collided; a
   unit named `fgosd` would. The install door must refuse when `HOME` is not the account's own home.
 - **Not writable from a cage.** The state root, `~/.local/bin` and `~/.config/systemd/user` are read-only inside a confined
-  head (checked from this session). The project list names programs `fgosd` runs outside any cage, so it lives there.
+  head (checked from this session). The project list decides what `fgosd` runs outside any cage, so it lives there.
 - **Process door.** `spawn_mapped` (Unix) and `platform::windows_spawn::spawn` give a child the caller can reap and leak no
   handle; `spawn_detached` never reaps. There is a pidfd helper on Linux only (`control::exit_descriptor`); nothing waits
   on several children. `spawn_detached` on Windows uses `DETACHED_PROCESS`, whose console grandchildren open windows.
@@ -186,20 +186,24 @@ root, whatever `FGOS_STATE_HOME` says):
 | File | Writer | Meaning |
 |---|---|---|
 | `projects/<stem>.json` | the install door | one project: directory and environment, never a program. One file each, so two activations never lose each other's write |
-| `wanted.json` | only `fgos daemon start, stop, restart, uninstall` | the owner's wish; absent means run, so starting never needs free disk |
+| `wanted.json` | only `fgos daemon start, stop, restart` and an uninstall | the owner's wish; absent means run, so starting never needs free disk |
 | `installed.json` | the install door | the installed binary: digest, source time, and `trying`, `good` or a `rejected` digest |
 | `status.json` | the worker | a view only; the lock `locks/fgosd.lock` is the truth |
+| `guard.json` | the guard | a view only: which guard runs |
 
 **Stopping and starting without the OS.** The guard stays alive when the owner stops `fgosd`: it ends the worker and waits. The OS entry can therefore say
 "always restart" on all three systems, no exit code carries meaning for the OS, and starting again works from any shell.
 
-**Replacing without the OS.** The install door swaps the file. The worker and the guard each notice within 2 s that their own file changed; the
-worker ends and the guard becomes the new file. No service manager is needed, nothing says "stopped" meanwhile, and a door killed
-halfway leaves either version running or a `trying` record that the next `fgos doctor --fix` settles. If the new guard dies at
-once, the OS keeps restarting whatever is at that path, so putting the old file back is enough.
+**Replacing without the OS.** The install door swaps the file. The guard notices within 2 s, starts the new worker, and becomes the
+new file only after that worker has finished one turn; otherwise it runs the previous file. No service manager is needed, nothing says "stopped" meanwhile, and a door killed
+halfway leaves either version running or a `trying` record that the next `fgos doctor --fix` settles. If the new guard itself dies
+later, the OS keeps restarting whatever is at that path, so putting the old file back is enough.
 
 **Which release pulses a project** is decided at each pulse by `activated_host_bin`. A rollback, an uninstall by an older release or a deleted
-release can then never leave `fgosd` running the wrong program, and the list file cannot name a program at all.
+release can then never leave `fgosd` running the wrong program, and the list file cannot name a program at all. The question is asked in a short
+child process per pulse, so a project file that never answers stops only its own project.
+
+**Capacity.** With 4 young pulses at a time and pulses of 114 s, about 5 projects can start per minute; with pulses under 10 s, more than 20.
 
 **The move never waits for a pulse in the foreground.** A detached helper waits up to 15 minutes for the first good pulse and then removes the old timer.
 
@@ -240,14 +244,18 @@ then install, verbs, documents, integration. `fgos backlog query top-unblock` ra
 | 1 | [Process door: reapable children and waiting for any of them](phase-01-process-door.md) | - | packages/process/rust | 1 | draft |
 | 2 | [Windows facts: can a normal user's task keep it alive](phase-02-windows-facts.md) | - | tools/platform-probe/windows-logon-task.ps1, .github/workflows/platform-probe.yml | 1 | draft |
 | 3 | [Component, contract, spec and the pure coordinator](phase-03-coordinator-core.md) | - | Cargo.toml, Cargo.lock, packages/fgosd/rust/Cargo.toml, packages/fgosd/rust/src/lib.rs, packages/fgosd/rust/src/decide.rs, packages/fgosd/rust/src/files.rs, packages/fgosd/contracts, packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/holder-lock/contracts, docs/platform/fgosd/spec.md, docs/platform/README.md, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/reading-map.md | 1 | draft |
-| 4 | [The binary: guard, worker, pulses, budget, CI on three systems](phase-04-daemon-binary.md) | 1, 3 | packages/fgosd/rust, Cargo.lock, .github/workflows/fgosd.yml | 2 | draft |
+| 4 | [The binary: guard, worker, pulses](phase-04-daemon-binary.md) | 1, 3 | packages/fgosd/rust, Cargo.lock | 2 | draft |
 | 5 | [The release ships fgosd and says when it was built](phase-05-release-ships-fgosd.md) | 4 | packages/distribution/rust/src/manifest.rs, packages/distribution/rust/src/canonical.rs, packages/distribution/rust/src/verify.rs, packages/distribution/rust/tests/schema_golden.rs, scripts/build-rust-distribution.mjs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, domains/coding/rust/src/test/depmap.rs, test/rust-host/release-tree.test.mjs, .github/workflows/ci.yml, .github/workflows/release-assets.yml, docs/platform/packaging-distribution/contracts/release-manifest.md | 3 | draft |
 | 6 | [One OS entry, the project list, and the old timer's removal half](phase-06-os-entry-and-project-list.md) | 2, 4 | packages/distribution/rust/Cargo.toml, packages/distribution/rust/src/lib.rs, packages/distribution/rust/src/daemon_entry.rs, packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model/doors/managed-timer.yaml, test/architecture.test.mjs, Cargo.lock | 3 | draft |
-| 7 | [Install, replace and put back fgosd](phase-07-install-door.md) | 5, 6 | packages/distribution/rust, Cargo.lock | 4 | draft |
+| 7 | [Install, replace and put back fgosd](phase-07-install-door.md) | 5, 6, 12 | packages/distribution/rust, Cargo.lock | 4 | draft |
 | 8 | [Move from the old timer, uninstall, the real OS entry in CI](phase-08-move-and-uninstall.md) | 7 | packages/distribution/rust, Cargo.lock, .github/workflows/fgosd.yml | 5 | draft |
 | 9 | [The fgos daemon verbs, doctor rows and project uninstall](phase-09-verbs-and-doctor.md) | 8 | apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/src/wiring, apps/fgos/tests/daemon_verbs.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/doors/managed-timer.yaml, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/rust/src/catalog.rs, test/architecture.test.mjs, test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fixtures/store-declaration-vectors.json, test/rust-host/vectors/envelope/version.json, test/setup/doctor-registry.test.mjs, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, Cargo.lock | 6 | draft |
-| 10 | [Delete the per-project timer writer](phase-10-old-timer-removal.md) | 9 | packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model, packages/scheduler/authority-row.json, packages/scheduler/rust/src/ports.rs, test/architecture.test.mjs, docs/platform/architecture-map.md, docs/platform/component-boundary.md | 7 | draft |
+| 10 | [Delete the per-project timer writer](phase-10-old-timer-removal.md) | 9 | packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model, packages/scheduler/authority-row.json, packages/scheduler/rust/src/ports.rs, test/architecture.test.mjs, apps/fgos/src/wiring/doctor/mailbox.rs, apps/fgos/src/wiring/scheduler.rs, docs/platform/architecture-map.md, docs/platform/component-boundary.md | 7 | draft |
 | 11 | [Documents, the whole move end to end, closing gate](phase-11-documents-and-integration.md) | 10 | docs/platform/fgosd/spec.md, docs/platform/scheduler/spec.md, docs/platform/supervision/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261224-1547-fgosd-machine-daemon.md, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, packages/distribution/rust/tests, plans/261224-1547-fgosd-machine-daemon/reports | 8 | draft |
+| 12 | [Budget, and the workflow on three systems](phase-12-budget-and-workflow.md) | 4 | packages/fgosd/rust/tests/budget.rs, packages/fgosd/rust/Cargo.toml, .github/workflows/fgosd.yml | 3 | draft |
+
+Phase 12 runs in wave 3. The mutation census is a generated file: the lead regenerates it on the plan
+branch after each merge, and phase 11 checks it whole.
 
 Estimate: about 3,000 lines of source and 3,200 of tests added, about 500 removed from `timer.rs`.
 
@@ -273,12 +281,12 @@ Standing rule.
 | item | question |
 |---|---|
 | New component `fgosd` | q-7unthrvp6b |
-| A new always-running program on every user's machine that starts other programs outside any cage. It runs only each listed project's active release, and only host-side doors can write the list | pending: the approval question of this plan |
+| A new always-running program on every user's machine that starts other programs outside any cage. It runs only each listed project's active release from the machine's release store, and only host-side doors can write the list | pending: the approval question of this plan |
 | A1: `fgosd` is ordered by the time of the source commit in the release manifest, because releases carry no version number | pending: the approval question of this plan |
 | A2: uninstalling the last project also removes `fgosd` | pending: the approval question of this plan |
 | Criteria 3 and 5 are judged by when a pulse is sent: a project whose own pulse runs past 60 s gets its next one later, as today | pending: the approval question of this plan |
-| The limit of 4 pulses at once counts only pulses younger than 45 s, else four slow projects would hold up all others | pending: the approval question of this plan |
-| Stopping leaves the guard alive and waiting, and the guard reads that one file; the design said to stop the guard first and that it reads no configuration | pending: the approval question of this plan |
+| The limit of 4 pulses at once counts only pulses younger than 45 s, else four slow projects would hold up all others; a healthy project can still wait up to 45 s when many hang together, and pulses are spread out only gradually after a start | pending: the approval question of this plan |
+| Stopping leaves the guard alive and waiting, and the guard reads that one file; the design said to stop the guard first and that it reads no configuration. A replace runs under a lock of its own instead of the machine's install lock, which never waits | pending: the approval question of this plan |
 | The three Windows facts are first proved on GitHub's Windows machine under a normal, non-admin account; the owner's own Windows machine comes after the release, as criterion 13 | pending: the approval question of this plan |
 
 If phase 2 finds that Windows fails one of the three facts, phases 6 to 11 stop for Windows only and the owner is asked, as the
@@ -297,8 +305,8 @@ release **in every listed project** restores the per-project timers, because tha
 
 ## Reality check
 
-Reader: two fresh agents that did not write this plan, on 2026-12-24: one did the reality check (verdict on the first draft: NOT READY), one the red team. The
-findings below were accepted into this revision; the pulse timings, the systemd rule and the lock's single try were checked again by the planner.
+Reader: two fresh agents that did not write this plan, on 2026-12-24: one did the reality check (verdict on the first draft: NOT READY), one the red team. Both read the
+revision again. The findings below were accepted into this revision; the pulse timings, the systemd rule and the lock's single try were checked again by the planner.
 Worst case: `fgosd` or its replacement does not run, and every project on the machine has no clock until someone runs `fgos doctor --fix`; after 30 minutes other
 machines may take over this machine's claims. With pulses as slow as today (median 114 s) this project is pulsed about every two minutes, as now.
 Not checked: anything on a real Windows or macOS machine; launchd's real restart delay; the log-on session of GitHub's Windows machine; why pulses are slow; the
@@ -330,6 +338,18 @@ memory and CPU budget, which has nothing to measure yet.
 | Phases 7 and 8 were too large | accepted: split into 7 to 10 |
 | Phase 2 may read "no session" as "not permitted", and misses the orphan case | accepted: both added to phase 2 |
 | Order of stopping, stand-in releases in criterion 3, survival through the real OS entry | accepted: order put to the owner; criterion 2 also runs in phase 8; stand-ins are activated releases of two versions |
+| Second reading: a restarted worker forgets running pulses and starts them twice | accepted: running pulses recorded and recognised |
+| Second reading: "all within 10 s" contradicts the limit of 4 | accepted: rule dropped, capacity stated |
+| Second reading: the move helper has no command, takes no lock, and makes doctor fail during a normal upgrade | accepted: `fgos internal daemon-move`, the lock, "move in progress" |
+| Second reading: one project's unreadable `activation.json` stops every project | accepted: read in a child process per pulse |
+| Second reading: replace while stopped, or on a sick machine, rejects a good binary | accepted: `guard.json`; rejected only when the old one works again |
+| Second reading: nothing starts a dead guard | accepted: `ensure` and `start` do |
+| Second reading: the binary could land inside a sealed release | accepted: path never derived from the running binary |
+| Second reading: guard path, "changed" and takeover undefined; a bad new guard has nobody to undo it | accepted: digest rule, the old guard proves the new worker first, detached swap |
+| Second reading: `restart` or a crashed uninstall leaves the machine stopped; uninstall cannot finish on Windows | accepted: restart id, "uninstall" as its own wish, new order |
+| Second reading: a failed first install restarts forever | accepted: entry and binary removed |
+| Second reading: phase 4 too large, phase 10 misses two files, text slips | accepted: phase 12, footprint and wording corrected |
+| Second reading: let the entry also pin the release digest, because whoever writes `activation.json` picks among staged releases | rejected: plain `fgos` follows the same file by the same rule, and a pin would stop pulses after every activation until doctor runs |
 | Start each pulse in its own systemd scope | rejected: agent runs already get their own scope (`packages/run-supervisor/rust/src/controller/scope.rs`), and it would need the user bus at each pulse |
 
 ## Risks and rollback
@@ -341,6 +361,7 @@ memory and CPU budget, which has nothing to measure yet.
 | Windows ends the task's children, or a window flashes each minute | high | Phase 2 before any Windows code; criterion 13 on a real desktop |
 | An upgrade leaves no working `fgosd` | high | Phase 7: candidate run before the swap, put back within 30 s, tests that kill the door after each step |
 | Slow pulses (`p-5hwg6mwj5z`) on many projects at once load the machine | medium | At most 4 young pulses at a time; never two for one project |
+| Power fails just after a new guard took over and that guard alone is faulty: no clock until `fgos doctor --fix` | low | The new worker of the same file was proved first; doctor fails in every project |
 | The memory watcher of Linux (`systemd-oomd`) ends the whole `fgosd` unit with every project's direct jobs | medium | The unit restarts by itself; agent runs live in scopes of their own |
 | An older release's doctor writes its timer again on a shared machine | low | Accepted by the design: the scheduler tolerates a double pulse, and both run the same active release |
 

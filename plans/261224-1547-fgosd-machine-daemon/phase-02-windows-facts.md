@@ -31,7 +31,8 @@ Section 7 of the discussion: these must be tried before Windows code is written.
 ## Verify
 
 The job is green and the report answers F-a, F-b and F-c with evidence. **If F-a fails, or no way keeps children alive in F-b,
-stop the Windows part and ask the owner** (discussion sections 3 and 7). Ending the task may kill children: the design never
+stop the Windows part and ask the owner** (discussion sections 3 and 7). If a living child blocks the restart of the task and no setting
+avoids it, that is the same stop. Ending the task may kill children: the design never
 ends it, so that answer alone is not a failure. F-c "no desktop to judge" is not a failure either; criterion 13 covers it.
 
 ## Rollback
