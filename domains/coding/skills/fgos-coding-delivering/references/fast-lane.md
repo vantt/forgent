@@ -13,7 +13,7 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
    `frame-over-fast-lane` above that frame or without both counts: open the case with the frame the phase file states,
    each count named once. A spent frame is `fast-lane-escalated` (below), never a second case.
    A `plan-validated` refusal `receipt-evidence-missing` names `evidenceGaps`: fix only those lines (the form is in
-   the task-spec of the activity refused, `check-plan` or `validate-plan` under `domains/coding/task-specs/`) and rerun
+   `domains/coding/task-specs/check-plan.md`) and rerun
    once; it is a shape refusal, never a finding about the plan.
 3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
    `fgos land <branch>`; a fast plan runs no `fgos release check`. After the land set the plan `done`
