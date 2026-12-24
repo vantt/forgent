@@ -307,7 +307,7 @@ Standing rule.
 
 | item | question |
 |---|---|
-| New guard: a workflow change that loosens (drops a proof, adds a write right, frees a role from read-only) needs an owner question answered `Approve`. The approval of this plan is that answer for `validate-plan` leaving `deliver` | pending |
+| New guard: a workflow change that loosens (drops a proof, adds a write right, frees a role from read-only) needs an owner question answered `Approve`. The approval of this plan was to be that answer for `validate-plan` leaving `deliver`; the plan stayed draft, so it was asked on its own | `q-boyokgublg`: Approve |
 
 ### Split
 
