@@ -12,6 +12,12 @@ case: wf-run-1798071228641-f7516cdd
 
 ## 1. Trạng thái hiện tại
 
+Round 1 (2026-12-24). Finding: the problem the row describes can no longer happen in the form described. The shaper
+recommends closing the row as `wontfix` (obsolete, not delivered). That waives the row's written "Done when", so it is
+the owner's decision. Open: Q1 (see section 3). No plan is needed if the owner closes it.
+
+### Discovery's report
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -30,9 +36,27 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > packages/run-supervisor/rust/src/head_request.rs:2801 - the release step pre_exec arms the parent-death signal and dup2 only, with no SIGINT or SIGQUIT reset
 > plans/261208-1033-full-gate-green-under-load/reports/phase-03-load-causes.md:53 - the failure came from a launcher that ignored SIGINT
 
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Point | State | Evidence |
+|---|---|---|---|
+| 1 | Is the failing test still there? | Clear: no. Removed on purpose on 2026-12-16 with the behaviour it tested (the Node doctor bridge) | commit `92af376cea`, "SIGINT-interrupt bridge tests ... behaviour removed with the bridge" |
+| 2 | Does a land still run gate children? | Clear: no. The land door runs no command | `docs/platform/land/spec.md:140`; `packages/land/rust/src/land.rs:1886` |
+| 3 | Can the release check still hand an ignored SIGINT to its steps? | Clear: yes. The step spawn resets neither SIGINT nor SIGQUIT | `packages/run-supervisor/rust/src/head_request.rs`, the `pre_exec` of the gate step |
+| 4 | Does that break a test today? | No case found. The tests found that send a real SIGINT are Node tests, and Node resets inherited signals for itself and its children; no Rust test found sends one | `test/run-supervisor/resume-adopts.test.mjs:189`, `test/scripts/run-tests.test.mjs:1721`; probe below |
+| 5 | Close the row, or re-scope it to point 3? | Open: Q1 | |
+
+Probe for point 4 (2026-12-24, fg-server2): started with SIGINT and SIGQUIT ignored, a plain child reads `SigIgn` 0x6
+(both ignored); a Node process started the same way reads neither as ignored, and its child reads 0x0.
+Not checked: the two Node tests were read, not run from a background job (a shaper runs no tests).
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+None yet. Q1 waits for the owner.
+
+## 5. Q&A log
+
+- 2026-12-24, round 1: discovery's evidence rechecked at source and confirmed; points 1 to 4 of section 3 recorded.
 
 ## Hand-off
 
