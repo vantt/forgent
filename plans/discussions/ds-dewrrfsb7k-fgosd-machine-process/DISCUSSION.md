@@ -21,7 +21,7 @@ thêm bước cài nào. `fgosd` không làm việc nghiệp vụ. Khởi độn
 **Không làm.** Giữ gateway, bus, connector (cụm gateway gắn vào sau); nhịp cho máy không có systemd; đổi việc của scheduler
 hay watcher.
 
-**Tiêu chí nghiệm thu.** Mười bốn tiêu chí ở cuối §6.
+**Tiêu chí nghiệm thu.** Mười tám tiêu chí ở cuối §6.
 
 **Còn mở, chỉ chặn một phần.**
 
@@ -34,8 +34,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 22 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
-(`ds-64l3h22msc`): D7, D8, cùng Q7, Q8 ở §3. Giành việc nhanh đã có thảo luận trước, không chốt gì mới ở đây. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
+Vòng 27 (2026-12-24): thiết kế xong, D1-D8 đã chốt; bộ điều phối và ngân sách chất lượng ở §6 đã qua hai lượt cố vấn Fable, lượt cuối đồng ý duyệt. Đang chờ owner `Approve`. Phần nối
+máy thành cluster (D7, D8, Q7, Q8 ở §3) giao cho `ds-64l3h22msc`, không thuộc phạm vi câu duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -233,6 +233,33 @@ dùng cho mọi project trên máy; máy của người khác cùng project khô
   phút, quá mốc 30 phút mà máy khác được giành lại. Giành nhầm không làm hỏng main (máy cũ bị chặn bằng nhiệm kỳ) nhưng làm phí việc.
 - So với ở đây: cùng nguyên tắc (origin quyết, tín hiệu nhanh chỉ là bằng chứng). `fgosd` không thay cơ chế này; nó phát nhịp đều hơn, và cầu thêm tín hiệu nhanh.
   Lỗi khoá bận là chuyện của kho sự kiện và git tại máy, `fgosd` không tự chữa được.
+- Tín hiệu "còn sống" khi có `fgosd` (owner hỏi, vòng 24): không bị thay. Đợt đầu chỉ đổi nơi gõ nhịp: việc `presence` của scheduler vẫn ghi lên origin. Khi có cầu thì thêm tín hiệu
+  nhanh giữa các máy, để biết sớm; giành lại việc vẫn chỉ dựa vào tín hiệu trên origin (`ds-czb3fvckeo` D2), vì cầu im có thể chỉ là đứt mạng.
+- Hệ quả phải nhớ: `fgosd` chết quá 30 phút thì máy trông như đã chết, dù agent trên đó vẫn chạy, và máy khác có thể giành việc của nó. Hôm nay nhịp hệ điều hành chết cũng
+  vậy. Tiến trình canh và dòng doctor giảm nguy cơ này; nhiệm kỳ trên claim giữ main an toàn.
+
+### Chất lượng và bộ điều phối (vòng 25-26)
+
+Thiết kế nằm ở §6 "Bộ điều phối" và "Ngân sách". Mốc đo (fg-server2, 2026-12-24): `fgos internal gate`, một tiến trình sống lâu, có RSS 12,7 MB nhưng bộ nhớ riêng 0,09 MB; `fgctl` nặng 4,6 MB, `fgos`
+92 MB; một lệnh nhẹ `fgos scheduler jobs` tốn 0,18 giây CPU.
+
+Cố vấn Fable phản biện bản nháp 12 điểm; shaper kiểm các bằng chứng trong code:
+
+| # | Phát hiện | Xử lý |
+|---|---|---|
+| B1 | Bắt mỗi phần báo nhịp đều: khó trên Windows, dễ giết nhầm phần đang bận | nhận: bỏ; phần bị treo tự thoát, như `fgosd` |
+| B2 | Biết phần chết bằng việc tiến trình thoát, không bằng ống đứt | nhận; ống chỉ để báo "sẵn sàng" và để phần biết `fgosd` đã chết |
+| B3 | Mở mọi tiến trình qua cửa của `packages/process`, không để lọt ống sang phiên agent (`windows_spawn.rs:3-8`, `mapped.rs:6-15`); không dùng `spawn_detached` (`mapped.rs:297-299`) | nhận |
+| B4 | Khoá mới là sự thật, file trạng thái chỉ để xem | nhận |
+| B5 | Bật lại lần đầu sau 1 giây trái với ngân sách "dưới 1 giây" | nhận: lần đầu 0,1 giây |
+| B6 | Mỗi hệ một cách chờ, đặt trong `packages/process`; một luồng làm việc cộng một luồng canh treo | nhận |
+| B7 | Mỗi phần một file "cần chạy gì", để hai lệnh cùng lúc không mất nhau | nhận |
+| B8 | Bỏ phụ thuộc giữa các phần; dừng song song thay vì theo thứ tự | nhận |
+| B9 | Trần bộ nhớ từng phần: để tới khi có phần thật | nhận |
+| B10 | Mọi hạn giờ theo đồng hồ đơn điệu; máy ngủ dậy thì đặt lại hạn; đĩa đầy không được làm `fgosd` thoát; dòng khai hỏng thì bỏ qua và báo | nhận |
+| B11 | Làm ngay đợt đầu phần lõi (quyết định, trạng thái, bật lại, vòng lặp): tiến trình canh và nhịp dùng thật; phần còn lại làm cùng gateway | nhận |
+
+Chi phí lớn không nằm ở `fgosd` mà ở lệnh nó gọi: ước 20 project x 0,18 giây mỗi phút là khoảng 6% một nhân. Hôm nay cũng vậy; tách thành việc riêng.
 
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
@@ -328,6 +355,13 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 
 - 2026-12-24 (vòng 21-22) — Owner hỏi cơ chế git đã ổn chưa và có giống ở đây không; shaper kiểm và trả lời (§3). Owner: "ok" → mở `p-psb6nbdcin` (nhịp "còn
   sống" lỗi vì khoá bận), nhờ supervisor xếp `p-6xmkj55ktp`. "ok" này không phải duyệt `fgosd`.
+- 2026-12-24 (vòng 23) — Owner "ok" cho phần bổ sung `p-visehu5hoy`: phải chốt giữ hay thay luật "không có điều phối trực tuyến", hỏi cố vấn về ba tầng, dẫn tới
+  `ds-wp7ibx6xtx` và số đo ở §3. Đã gửi `claude-xkmn@fg-server2` để ghi vào row.
+- 2026-12-24 (vòng 24) — Owner: "như vậy khi có fgosd thì tín hiệu còn sống sẽ thay thế bởi fgosd?" Shaper: không thay, chỉ đổi nơi gõ nhịp; cầu thêm tín hiệu nhanh (§3).
+
+- 2026-12-24 (vòng 25) — Owner: "thêm một yêu cầu về chất lượng: fgosd là hệ trọng yếu nên phải: memory footprint nhỏ nhẹ, tốc độ nhanh và ổn định. hãy làm thật kỹ, thiết kế thật
+  tốt đặc  biệt nó sẽ cần một cơ chế điều phối các phần từ khác cần thiết kế tốt." Shaper huỷ câu duyệt, đo mốc, viết nháp bộ điều phối, nhờ Fable phản biện.
+- 2026-12-24 (vòng 26) — Shaper nhận B1-B11, viết bộ điều phối và ngân sách vào §6, thêm tiêu chí 15-18. Cố vấn soát lại: đồng ý, thêm luật 8 và sửa tiêu chí 14.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -357,7 +391,7 @@ flowchart TD
   dùng (đổi `FGOS_STATE_HOME` không tạo ra `fgosd` thứ hai); bản thứ hai thấy khoá thì thoát.
 - **Danh sách project của máy.** Mỗi dòng: thư mục project và môi trường cần để chạy việc (PATH thêm, biến của herdr). Thư mục mất hoặc đã dời
   thì bỏ qua, báo lên, và doctor dọn.
-- **Nhịp.** Mỗi 60 giây, `fgosd` gọi song song `fgos scheduler pulse --dir <project>` cho từng project, bằng bản fgOS của project đó, trong tiến trình
+- **Nhịp.** Mỗi 60 giây, `fgosd` gọi (rải lệch nhau trong phút, nhiều nhất 4 lệnh cùng lúc) `fgos scheduler pulse --dir <project>` cho từng project, bằng bản fgOS của project đó, trong tiến trình
   riêng, môi trường riêng, có hạn giờ. Giữa `fgosd` và project chỉ có đúng lệnh này và mã thoát của nó. Máy ngủ dậy thì phát một nhịp, không
   phát bù. Việc của scheduler, trong đó có watcher, không đổi.
 - **Không giết việc đang chạy.** `fgosd` dừng, chết hay nâng cấp thì các việc và phiên agent do nhịp mở vẫn sống.
@@ -374,6 +408,34 @@ flowchart TD
 - **Cài và gỡ.** Người dùng không thêm bước nào: `fgctl init` như hiện nay ghi mục cài đặt và thêm project vào danh sách. `fgos daemon uninstall` gỡ
   hết.
 - **Khi `fgosd` hỏng hẳn.** Việc định kỳ của mọi project trên máy dừng; `fgos doctor` ở bất kỳ project nào báo lỗi kèm cách sửa. Dữ liệu không mất.
+
+**Bộ điều phối.** Hệ trọng yếu nên nhỏ và đoán trước được. Tám luật:
+
+1. **Quyết định tách khỏi hành động.** Một hàm thuần nhận (cần chạy gì, đang chạy gì, đồng hồ) và trả việc phải làm. Mọi tình huống hỏng thử được bằng đồng hồ giả.
+2. **So trạng thái, không đếm sự kiện.** Mỗi vòng so lại từ đầu; lỡ một tín hiệu thì vòng sau tự sửa. Người dùng chỉ đổi "cần chạy gì".
+3. **Một vòng lặp, ngủ tới việc kế tiếp.** Một luồng làm việc, một luồng canh treo. Thức khi tới giờ hoặc khi một tiến trình thoát; xem "cần chạy gì" mỗi 2 giây, đợt gateway thay bằng tín hiệu đánh thức.
+4. **Trạng thái có hạn giờ:** tắt, đang bật, sẵn sàng, đang dừng, chờ bật lại, không dừng được. Quá hạn thì chuyển, không kẹt. "Không dừng được" thì báo một lần và không bật bản thứ hai
+   khi khoá của nó còn bị giữ; trạng thái này không có hạn, `fgosd` xem lại khoá đó mỗi vòng.
+5. **Bật lại giãn dần:** 0,1 giây, rồi 1, 2, 4... tối đa 60 giây; ổn 5 phút thì về đầu. Không bỏ cuộc; hỏng 5 lần trong 10 phút thì báo một lần.
+6. **Khoá là sự thật.** `fgosd` và từng phần giữ khoá riêng suốt đời chạy; file trạng thái chỉ để xem. Không ghi được file (đĩa đầy) thì bỏ qua và thử lại, không thoát.
+7. **Đồng hồ đơn điệu.** Đổi giờ hay máy ngủ dậy không bị hiểu là treo.
+8. **Một cửa mở tiến trình.** Mọi tiến trình mở qua cửa của `packages/process`, không chờ chặn vòng lặp, và được vòng lặp dọn khi thoát. Không dùng `spawn_detached` hay `run_bounded`.
+
+Cho các phần con, làm cùng gateway: phần báo "sẵn sàng" một lần; tự thoát khi `fgosd` chết hoặc khi chính nó treo; phần này hỏng không kéo phần khác; dừng là xin dừng tất cả cùng lúc, chờ
+một hạn chung, rồi buộc dừng; mỗi phần một file "cần chạy gì". Nâng cấp `fgosd` làm mọi phần khởi động lại; phiên agent thì không.
+
+**Ngân sách** (hai vai cộng lại, 20 project, không tính tiến trình được gọi):
+
+| Mặt | Mức | Cách đo |
+|---|---|---|
+| Bộ nhớ riêng | tối đa 10 MB | số đo riêng của từng hệ, không dùng RSS |
+| Rò bộ nhớ | tăng tối đa 256 KB giữa vòng 1.000 và 10.000 | test với đồng hồ giả |
+| CPU khi rảnh | dưới 0,06 giây CPU mỗi phút (0,1% một nhân) | giây CPU của tiến trình qua một số vòng tương đương một phút |
+| File chạy | tối đa 5 MB | kích thước file phát hành |
+| Vào chương trình tới lần gọi nhịp đầu | dưới 50 ms | đo bên trong; thời gian hệ điều hành mở tiến trình chỉ ghi lại, không làm CI đỏ |
+| Thấy một tiến trình chết tới lúc bật lại lần đầu | dưới 1 giây | đo bên trong |
+
+Cách đạt: file chạy riêng, không gắn vào `fgos`; không runtime bất đồng bộ, không mở mạng; mọi danh sách và log có trần.
 
 Riêng từng hệ điều hành:
 
@@ -412,8 +474,12 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 11. `[core]` Máy ngủ rồi dậy thì mỗi project nhận một nhịp, không phát bù (test với đồng hồ giả).
 12. `[core][live-proof: supervisor]` Khởi động lại máy fg-server2 sau khi kích hoạt bản mới thì nhịp tự có lại.
 13. `[core][live-proof: supervisor]` Trên một máy Windows thật: đăng nhập lại thì nhịp tự có lại, và không cửa sổ nào hiện ra khi phát nhịp.
-14. `[core]` Giết riêng tiến trình canh thì hệ điều hành dựng lại nó (10 giây trên Linux và macOS, 90 giây trên Windows), và không lúc nào có hai
-    `fgosd` phát nhịp.
+14. `[core]` Giết riêng tiến trình canh thì nhịp vẫn chạy; giết tiếp `fgosd` thì nhịp có lại trong 10 giây trên Linux và macOS, 90 giây trên Windows; không lúc nào có
+    hai `fgosd` phát nhịp.
+15. `[core]` Ngân sách ở §6 đạt trên cả ba hệ với 20 project; vượt thì CI đỏ.
+16. `[core]` Bộ điều phối qua hết bảng tình huống bằng đồng hồ giả: chết liên tục, không dừng được, máy ngủ dậy, đổi giờ, đĩa đầy, dòng khai hỏng, tiến trình canh bật lại khi `fgosd` còn sống.
+17. `[core]` `fgos daemon status` báo "không chạy" khi khoá trống, dù file trạng thái ghi gì.
+18. `[core][live-proof: supervisor]` Chạy 24 giờ trên fg-server2: `fgosd` không tự chết lần nào, bộ nhớ riêng không tăng quá 1 MB.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
@@ -421,11 +487,11 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 
 - **Mục tiêu:** tiến trình canh, `fgosd`, danh sách project của máy, nhịp cho mọi project, mục cài đặt trên ba hệ, chuyển từ nhịp cũ, nâng cấp, `fgos daemon`, dòng doctor.
 - **Quyết định:** D1-D6.
-- **Năng lực trong đợt này:** N1, N3, N4, và N5 cho cả nhóm. N2 (giữ các phần) và N5 cho từng phần làm cùng phần đầu tiên cần tới nó, là gateway; bản khai
+- **Năng lực trong đợt này:** N1, N3, N4, và N5 cho cả nhóm; lõi bộ điều phối (tám luật ở §6), được tiến trình canh và nhịp dùng thật. N2 (giữ các phần) và N5 cho từng phần làm cùng phần đầu tiên cần tới nó, là gateway; bản khai
   đã chốt hình dạng ở §6 để lúc đó không thiết kế lại.
 - **Không gồm:** giữ gateway, bus, connector. Cụm gateway (`ds-64l3h22msc`, `p-i33nf2avje`) gắn vào sau, vì release chưa kèm file chạy của gateway (F9),
   còn bus và connector chưa chọn thư viện. Đợt này không viết trước code giữ tiến trình con vì chưa có con nào để thử.
-- **Dùng lại:** `packages/process` (mở tiến trình), `packages/holder-lock` (khoá), `packages/distribution/rust/src/timer.rs` (cửa ghi mục cài đặt),
+- **Dùng lại:** `packages/process` (mở tiến trình; cách chờ tiến trình thoát của từng hệ cũng đặt ở đây), `packages/holder-lock` (khoá), `packages/distribution/rust/src/timer.rs` (cửa ghi mục cài đặt),
   cách thay file chạy của `fgctl upgrade`.
 - **Phải thử trước trên Windows thật:** người dùng thường tự đăng ký được tác vụ bật khi đăng nhập không; dừng tác vụ có giết tiến trình con không;
   có hiện cửa sổ không. Không đạt thì quay lại hỏi, vì đổi cách cài.
