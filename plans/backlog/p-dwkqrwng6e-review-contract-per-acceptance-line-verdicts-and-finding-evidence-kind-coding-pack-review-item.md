@@ -18,7 +18,7 @@ review-item judges a diff and a finding table but nothing checks the review agai
 
 # Notes
 
-Order from the owner choice of 2026-12-24: group (a) of three. RUL104: add fields inside the existing finding-table door, no new mechanism (L10). Unverified: whether plan-contract-check already exposes acceptance lines to the reviewer.
+Order from the owner choice of 2026-12-24: group (a) of three. RUL104 (better, not bigger): add fields inside the existing finding-table door, no new mechanism (L10). Unverified: whether plan-contract-check already exposes acceptance lines to the reviewer.
 
 Research evidence (2026-12-24; full text: plans/reports/research-261224-1305-six-structural-differences-archon-vs-fgos.md, point 3; also plans/reports/research-261224-1259-workflow-config-components-archon-vs-fgos.md section 8):
 
