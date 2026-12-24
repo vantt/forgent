@@ -12,6 +12,40 @@ case: wf-run-1798101415079-5fbc934c
 
 ## 1. Trạng thái hiện tại
 
+Vòng 1 (2026-12-24): đã soát lại tiền đề của việc p-grjglnhv4p bằng số liệu thật. Tiền đề không còn đúng, và chủ đã
+trả lời gần như cùng câu hỏi này ngày 2026-12-18. Còn mở một điểm duy nhất, Q1: đóng việc, thêm một dòng cho người
+review, hay xây bước kiểm tự động. Câu hỏi đang chờ chủ: q-tulp7s3qpi.
+
+## 2. Mục tiêu & đề bài
+
+Một lệnh kiểm (verify) chưa từng báo đỏ thì chưa chứng minh được gì: nó có thể báo xanh dù phần việc chưa làm. Việc này
+muốn máy chặn điều đó: kế hoạch chưa được `ready`, hoặc phase chưa được bắt đầu, khi lệnh kiểm chưa được chạy và báo đỏ
+trên mã gốc. Việc cũng cho phép kết thúc khác: chủ ghi nhận phần đang có đã đủ, rồi đóng kèm bằng chứng.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái | Bằng chứng |
+|---|---|---|
+| `verify-miss` có phải là "kiểm xanh giả" không? | Rõ: không | 248 bản ghi không trùng (kể cả bản đã xử lý) trong `.fgos/observe` đều có nội dung là kiểm báo đỏ hoặc không chạy xong sau khi làm (phần lớn `goal-check failed ...`). Bước "phải đỏ trước" không giảm được loại này |
+| `verify-miss` còn đứng đầu không? | Rõ: không | `fgos friction rank`: 31 bản ghi chưa xử lý, dưới bốn lớp khác và bằng một lớp nữa. Bản ghi cuối 2026-09-07 |
+| Còn gì ghi `verify-miss` không? | Rõ: không thấy trong mã | Tìm `verify-miss` trong `packages apps domains core bin scripts`: chỉ còn test, ví dụ và tài liệu. Vì vậy tiêu chí "đọc lại số sau một tuần" không đo được gì |
+| Kiểm xanh giả có thật không? | Rõ: có, từng xảy ra | `plans/261218-1217-iron-law-refusal-from-facts/reports/evidence-261218-1530-implement-quality-failures.md`: F3, 5 ca lệnh kiểm trỏ sai đích hoặc chạy 0 test; F7, 3 test yếu, chỉ review mới bắt được (21 báo cáo, 11 đến 18/12) |
+| Đã làm gì với nó? | Rõ | `40986dbf2c` (2026-12-18 18:59) đưa vào `core/skills/_shared/coding-worker-contract.md` và skill implement: test phải đỏ trước, ghi dòng đỏ và dòng xanh; chạy 0 test hoặc sai đích là đỏ |
+| Sau 18/12 còn lọt không? | Chưa thấy ca lọt | Tìm theo từ khoá trong 199 báo cáo có ngày từ 18/12: các ca tìm thấy được bắt lúc soát kế hoạch hoặc review, ví dụ `plans/261223-0841-fast-p-4p463ojp5j/dispositions.md:14,22`. Tìm theo từ khoá nên có thể sót |
+| Agent có làm theo luật mới không? | Chưa rõ | Đếm theo từ khoá: 20 trên 73 lượt chạy có ghi mã từ 18/12 cho thấy dòng đỏ. Số này thô: đọc 6 lượt không thấy thì 2 lượt không có kết quả, 1 bị chặn, 1 chỉ sửa chú thích, 1 chỉ sửa test; chỉ 1 lượt đổi hành vi |
+| Người review có được dặn tìm dòng đỏ không? | Rõ: không | `domains/coding/task-specs/review-item.md` không nhắc tới |
+| Q1: chọn hướng nào? | Mở, chờ chủ: q-tulp7s3qpi | Xem §5, vòng 1 |
+
+## 4. Quyết định đã chốt
+
+Chưa có quyết định mới. Quyết định trước có liên quan: chủ chọn A ở q-wb6tznw64v (2026-12-18) khi hỏi về cổng land. Ở đó
+"đỏ trước, xanh sau" vẫn là luật của skill implement; phương án B, chạy lại test trên mã gốc rồi ghi bằng chứng, không
+được chọn. Phạm vi câu trả lời đó là cổng land, nên không tự động đóng việc này.
+
+## 5. Q&A log
+
+### Vòng 0, 2026-12-24: discovery
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -36,9 +70,17 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > plans/discussions/ds-5i3t6na4ym-gate-question-quality-and-routing/DISCUSSION.md:761-763 - the origin case is a verify that exited 0 although its check had failed, proven in both directions before use
 > apps/fgos/src/wiring/backlog_host.rs:272 - the one door that asks a pack's plan check already exists, if the choice is a check at `ready`
 
-## 4. Quyết định đã chốt
+### Vòng 1, 2026-12-24: shaper soát tiền đề
 
-None recorded by discovery.
+Kết quả soát nằm ở §3. Ba hướng cho Q1:
+
+- **A (khuyến nghị): đóng việc, không thêm gì.** Luật đã có từ 18/12 và chưa thấy ca nào lọt từ đó. Mất: không có máy bắt buộc.
+- **B: thêm một dòng cho người review.** Thay đổi hành vi mà báo cáo thiếu dòng đỏ thì thành một finding. Rẻ, nhưng vẫn
+  dựa vào người đọc.
+- **C: bước kiểm tự động khi bắt đầu phase.** Chạy test mới trên mã gốc, phải đỏ đúng lý do. Đây là hướng discovery khuyến nghị
+  (A của vòng 0), và cùng loại với phương án B mà chủ không chọn ở q-wb6tznw64v. Phải có ngoại lệ cho refactor và tài liệu.
+
+Shaper đổi khuyến nghị của discovery vì discovery chưa xét bản chất các bản ghi `verify-miss` và câu trả lời ngày 18/12.
 
 ## Hand-off
 
