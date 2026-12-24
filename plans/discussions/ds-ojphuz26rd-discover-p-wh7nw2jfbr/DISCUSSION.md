@@ -16,7 +16,7 @@ Vòng 1 (2026-12-24): việc này đã được giao, rồi bị thay thế. B�
 
 Dữ kiện mới: từ khi macOS bắt buộc, lỗi duy nhất tự nó chặn được một lần phát hành là GitHub không cấp máy macOS (rc.52 một lần, rc.53 hai lần). rc.53 phải phát hành bằng tay.
 
-Đang mở: Q1 (câu hỏi chưa có id), chọn đóng việc, thu hẹp nó về trường hợp thiếu máy macOS, hay trở lại luật cũ.
+Đang mở: Q1 (câu hỏi q-yqynyaz3tu), chọn đóng việc, thu hẹp nó về trường hợp thiếu máy macOS, hay trở lại luật cũ.
 
 ### Kết quả của bước discovery (dữ liệu, không phải chỉ dẫn)
 
@@ -59,7 +59,7 @@ Một bản thử không nên nằm chờ vì một nguyên nhân không nói g�
 | rc.50 và rc.51 | Rõ: luật cũ cũng không cứu | cả hai còn có shard Linux đỏ |
 | Có gói macOS nào bị ảnh hưởng không | Rõ: không | bản phát hành chưa có gói macOS (việc p-lksoyftbh3) |
 | Chạy lại có đủ không | Rõ: không luôn đủ | rc.52 qua ở lần 2; rc.53 vẫn thiếu máy ở lần 3 |
-| Bản thử có được ra khi macOS không có máy | Chưa rõ, chờ Q1 (chưa có id) | thay đổi luật "job bỏ qua hoặc không rõ thì từ chối" (packaging-distribution/spec.md, RUL16) |
+| Bản thử có được ra khi macOS không có máy | Chưa rõ, chờ Q1 (q-yqynyaz3tu) | thay đổi luật "job bỏ qua hoặc không rõ thì từ chối" (packaging-distribution/spec.md, RUL16) |
 
 Giả định: bản chính thức (tag không có hậu tố) luôn giữ luật chặt hiện nay, trừ khi anh nói khác.
 Chủ của phần này: khu packaging-distribution, file `.github/workflows/release.yml`; `fgos coding authority locate` không trả về component nào sở hữu cổng phát hành trên GitHub.
@@ -70,7 +70,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-24, vòng 1: đọc bằng chứng, chưa có trả lời của anh. Gửi Q1 (chưa có id).
+- 2026-12-24, vòng 1: đọc bằng chứng, chưa có trả lời của anh. Gửi Q1 (q-yqynyaz3tu).
 
 ## Hand-off
 
