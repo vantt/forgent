@@ -32,13 +32,13 @@ Changing the `--wait 30` lines of the release texts: 30 is a valid shorter wait 
 3. `[core]` The derived files (rendered skill copies, the digest of this file in
    `packages/git/contracts/mutation-census.v1.json`) agree with the source, and the closing gate shows no new red.
 
-**Open points.** Only the owner's approval of this narrowed scope (§3 row 6). **Source:** p-w3ix3kxwki.
+**Open points.** Only the owner's approval of this narrowed scope (q-5v42crdcyn, §3 row 6). **Source:** p-w3ix3kxwki.
 
 ## 1. Trạng thái hiện tại
 
 Đã kiểm lại từng bằng chứng của lượt discovery trên mã ở nhánh này (2026-12-24). Ba trong bốn điểm của đề bài nói về cơ
 chế đã bị xoá khỏi `fgos land`; điểm còn lại chuyển sang file khác và chỉ là sửa chữ. Phát hiện thêm: câu "có thư báo khi
-xong" chỉ đúng với phiếu `land`, không đúng với phiếu `session write` chờ khoá. Còn chờ: chủ duyệt đề bài đã thu hẹp.
+xong" chỉ đúng với phiếu `land`, không đúng với phiếu `session write` chờ khoá. Còn chờ: chủ trả lời q-5v42crdcyn.
 
 ## 2. Mục tiêu & đề bài
 
@@ -56,7 +56,7 @@ thời gian chờ và đúng việc có thư báo hay không.
 | 3 | Test dọn thư mục biên dịch lấy chỗ số 0 | Hết đối tượng | Việc dọn nay giữ khoá merge của trunk (`trim_land_target`, `apps/fgos/src/wiring/worktree.rs:383`) |
 | 4 | Từ chối sửa ngoài file đã khai khi sinh lại | Hết đối tượng | `fgos land` không còn bước sinh lại (`CHANGELOG.md`, mục "`fgos land` is a trunk transaction only") |
 | 5 | Phiếu nào gửi thư khi xong | Rõ | Phiếu do host chạy (`land`, `run`) gửi thư (`apps/fgos/src/wiring/head_relay.rs`, khoảng dòng 1730); phiếu `session write` chờ khoá kết thúc trong `wait_busy` (`packages/run-supervisor/rust/src/head_request.rs`) mà không gửi |
-| 6 | Thu hẹp hay đóng việc | Chờ chủ | câu hỏi duyệt của thảo luận này (Q1) |
+| 6 | Thu hẹp hay đóng việc | Chờ chủ | câu hỏi q-5v42crdcyn |
 
 Chưa kiểm: đọc mã, chưa chạy thử một phiếu chờ khoá thật; chưa tìm xem ba hành vi thay thế ở hàng 2 đến 4 có test hay không.
 
