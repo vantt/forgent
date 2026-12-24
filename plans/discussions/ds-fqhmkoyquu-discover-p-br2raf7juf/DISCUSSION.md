@@ -10,7 +10,28 @@ case: wf-run-1798152423225-f1bdf134
 
 # Discovery: Split the runner loop src/runner/loop.mjs from runner
 
+discussion: open
+
 ## 1. Trạng thái hiện tại
+
+**Vòng 1 (2026-12-25).** Việc này muốn tách `src/runner/loop.mjs`, vòng lặp Node tự chọn việc rồi chạy, thành component
+riêng. File đó đã bị xoá ngày 2026-12-15 nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở
+Q1. Còn mở: Q1 (`Q1_ID`).
+
+### Bằng chứng của vòng 1 (đọc trên worktree này và `origin/main`, 2026-12-25)
+
+- **Đối tượng đã mất, có chủ ý.** Commit `6943966d04` (đã ở trên `origin/main`) xoá `loop.mjs` và `bin/fgos-runner.mjs`, lý do
+  ghi trong commit: "delete Work, port none". `src/runner/` không còn file nào trên `origin/main`.
+- **Lý do gốc đã mất.** Món nợ là một dòng `exceptions` của `runner` giữ hợp đồng CTR003 nên bị gắn `split-candidate`
+  (`plans/261209-1119-component-authority-every-stage/reports/phase-05-report.md`, mục "Proposed backlog rows"). Cùng commit
+  trên xoá dòng đó. Component `runner` nay chỉ còn đường dẫn `docs/platform/runner/`, không còn ngoại lệ.
+- **Phần việc còn lại đã có chủ.** CTR003 nay do `execution-core` cung cấp (`contracts.yaml`), và component này ghi rõ sở hữu
+  "unit run execution loop". Điều phối các kế hoạch thuộc `supervision` (`components.yaml`).
+- **Không thấy ai đòi tách vòng lặp mới.** Tìm theo từ khoá trong `plans/backlog` và `docs/platform`; không đọc hết từng việc.
+- **Cỡ của hướng viết lại.** Hai thư mục `packages/execution/engine/src` và `packages/execution/rust/src/loops` có khoảng 47.600
+  dòng Rust. Chưa đo bao nhiêu phần trong đó là vòng lặp.
+
+### Kết quả discovery (nguyên văn)
 
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
@@ -32,9 +53,35 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > packages/component-authority/model/components.yaml:666 - the execution component owns 'unit run execution loop'
 > domains/coding/rust/tests/authority_check_rules.rs:327 - still names src/runner/loop.mjs, as a string in a test fixture only
 
+## 2. Mục tiêu & đề bài
+
+Quyết định số phận của việc p-br2raf7juf sau khi `loop.mjs` bị xoá: đóng, hay viết lại cho vòng chạy unit hiện nay.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái |
+|---|---|
+| "Done when" làm được như đã viết không? | Rõ: không, vì file cần tách đã bị xoá |
+| Món nợ trong bản đồ kiến trúc còn không? | Rõ: không, dòng ngoại lệ đã được xoá cùng file |
+| Có ai cần tách vòng chạy unit mới không? | Không tìm thấy (xem §1) |
+| Đóng việc hay viết lại? | Chờ owner: Q1 (`Q1_ID`), khuyến nghị đóng |
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-25, shaper hỏi Q1 (`Q1_ID`): đóng việc (khuyến nghị), hay viết lại cho vòng chạy unit hiện nay. Không có trả lời
+  thì thảo luận và việc để mở. Chưa có trả lời.
+
+## 6. Thiết kế đã chốt {#design}
+
+Chưa có; chờ Q1.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Chưa có; chờ Q1.
 
 ## Hand-off
 
