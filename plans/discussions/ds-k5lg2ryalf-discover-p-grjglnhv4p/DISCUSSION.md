@@ -82,6 +82,12 @@ Kết quả soát nằm ở §3. Ba hướng cho Q1:
 
 Shaper đổi khuyến nghị của discovery vì discovery chưa xét bản chất các bản ghi `verify-miss` và câu trả lời ngày 18/12.
 
+### Vòng 2, 2026-12-24: chủ hỏi "cơ chế này là TDD sao lại bỏ"
+
+Trả lời: không bỏ TDD. Luật "test phải đỏ trước" giữ nguyên ở cả ba hướng; Q1 chỉ hỏi có thêm người hoặc máy soát luật đó
+không. Câu hỏi cho thấy chủ coi trọng TDD, còn hiện không ai được dặn soát nó và chưa đo chắc được mức làm theo, nên shaper
+nghiêng sang B. Chủ chưa chọn; q-tulp7s3qpi vẫn mở.
+
 ## Hand-off
 
 **Outcome (the item as written)**
