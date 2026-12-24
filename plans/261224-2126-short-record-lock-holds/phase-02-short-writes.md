@@ -24,8 +24,10 @@ The footprint of row 2 in `plan.md`.
 3. After letting go, confirm with one fresh read that the written keys were accepted; else answer `stale-base-version`,
    and for an add take its pending file back, as today.
 4. One deadline of 45 s per command, shared by every lock wait, replaces `WRITE_WAIT_MS`. The final `lock-busy` says that
-   nothing was written. `hold_write` keeps its signature, so the checkpoint is unchanged in this phase.
-5. In `add_row`, take `backlog-add` around search and record, and the record lock for the record step only.
+   nothing was written, and that the record kept changing when no holder was met. `hold_write` keeps its signature, so the checkpoint is unchanged in this phase.
+5. In `add_row`, take `backlog-add` around search and record, waiting at most 30 s for it, and the
+   record lock for the record step only, which always gets at least 5 s. The add tests stop passing `hold_write` as the
+   outer hold.
 6. `open_rows` reads the pending files before the tracked ones and skips a file that vanished in between, so a row that a
    checkpoint is moving is always seen.
 

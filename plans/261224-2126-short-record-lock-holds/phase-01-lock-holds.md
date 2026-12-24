@@ -25,8 +25,9 @@ The footprint of row 1 in `plan.md`.
    the command line.
 4. In the busy text, add `held_ms=<n>` once, after the holders. Leave it out when no holder is listed, the time cannot be
    read, or it is older than the holder's process.
-5. Add the registry rows `backlog-add` and `item-claim`: kind `mutex`, scope `repo`, rank 56, owner `work-item`, paths
-   `<fgosDir>/locks/backlog-add.lock` and `<fgosDir>/locks/item-claim.lock`. Add rank 56 to the rank table. Rewrite the
+5. Add the registry rows `backlog-add` (rank 56) and `item-claim` (rank 35, because a push may take `worktree-admin`,
+   rank 40): kind `mutex`, scope `repo`, owner `work-item`, paths
+   `<fgosDir>/locks/backlog-add.lock` and `<fgosDir>/locks/item-claim.lock`. Add ranks 35 and 56 to the rank table. Rewrite the
    notes of rank 57 and `work-item-record`: the lock covers the position check, the checks and the appends of one write.
 6. State the stamp, the hold file, its bound, what it does not record and `held_ms` in the port contract and the spec.
 

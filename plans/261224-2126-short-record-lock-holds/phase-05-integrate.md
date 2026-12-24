@@ -23,7 +23,8 @@ The footprint of row 5 in `plan.md`.
 3. Correct the checkpoint text in `backlog-door.v1.json` and in the command manifest together; the schema test compares them.
 4. Write the changelog fragment.
 5. Run the pre-land verification of `domains/coding/AGENTS.md`, then the closing gate, then land.
-6. In the closing report name the live proof (criterion 9): owner supervisor, due 24 hours after activation. Ask the
+6. In the closing report name the live proof (criterion 9): owner supervisor, due 24 hours after activation. The reading
+   counts only when the oldest line of the hold file is at least 24 hours old. Ask the
    secretary for its backlog row.
 
 ## Verify
