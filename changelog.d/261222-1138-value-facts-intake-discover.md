@@ -1,3 +1,0 @@
-- Added: a new backlog row gets its value facts at the stage that knows them. Intake writes mission and tier when it opens the row, discover's effort and risk are written by the session that dispatched it, and exploring refreshes them.
-- Added: `fgos backlog add` takes an optional `value` block (`mission`, `tier`, `effort`, `risk`, each with evidence), written with the row; a refused fact creates no row.
-- Removed: `fgos backlog classify`.

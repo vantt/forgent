@@ -503,11 +503,10 @@ mod tests {
         let late = sidecar.clone();
         let writer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
-            std::fs::write(
+            replace(
                 &late,
-                format!("{}\n", rec(u64::MAX / 2, "s", 100_000, 1_000_000)),
-            )
-            .unwrap();
+                &format!("{}\n", rec(u64::MAX / 2, "s", 100_000, 1_000_000)),
+            );
         });
         let m = measure(
             &sources(Some(&sidecar), None, 1),
@@ -518,6 +517,13 @@ mod tests {
         assert_eq!((m.source, m.fraction), (Source::Sidecar, 0.1));
     }
 
+    /// Swaps the whole file in one step, so a reader polling it never sees it empty.
+    fn replace(path: &std::path::Path, text: &str) {
+        let staged = path.with_extension("staged");
+        std::fs::write(&staged, text).unwrap();
+        std::fs::rename(&staged, path).unwrap();
+    }
+
     #[test]
     fn a_record_that_lands_in_an_existing_sidecar_while_waiting_is_taken() {
         let d = dir("c2");
@@ -525,11 +531,10 @@ mod tests {
         let late = sidecar.clone();
         let writer = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
-            std::fs::write(
+            replace(
                 &late,
-                format!("{}\n", rec(u64::MAX / 2, "s", 200_000, 1_000_000)),
-            )
-            .unwrap();
+                &format!("{}\n", rec(u64::MAX / 2, "s", 200_000, 1_000_000)),
+            );
         });
         let m = measure(
             &sources(Some(&sidecar), None, 1),

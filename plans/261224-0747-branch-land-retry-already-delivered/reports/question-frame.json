@@ -1,0 +1,34 @@
+{
+ "stage": "execute",
+ "ref": "plan:261224-0747-branch-land-retry-already-delivered",
+ "boundary": "grant",
+ "headline": "Duyệt khung chạy cho kế hoạch xác nhận lệnh đưa nhánh lên main đã tự làm lại khi main đổi?",
+ "blocks": "Kế hoạch 261224-0747 (việc p-vy7ovg75de): chưa chạy test và chưa viết báo cáo cho tới khi anh duyệt. Không việc nào khác phải chờ.",
+ "parts": {
+  "what": "Sáng nay anh đã duyệt mục tiêu của kế hoạch này: chạy lại test trên main, ghi một báo cáo, đóng việc, không sửa mã. Trước khi giao cho worker, em cần anh duyệt trần số lượt chạy. Đây là câu hỏi khung duy nhất của kế hoạch.",
+  "cause": "Kế hoạch không thuộc làn nhanh, nên theo quy định trần số lượt phải do anh duyệt; lần duyệt sáng nay chưa nói tới trần này. Lệnh tính khung (fgos workflow propose) cho ra: tối đa 8 lượt, trong đó 2 lượt ghi. Kế hoạch chỉ có một phần việc và ghi một tệp báo cáo.",
+  "options": [
+   {
+    "label": "Duyệt khung",
+    "recommended": true,
+    "does": "Em giao worker đọc lại kế hoạch, chạy test, viết báo cáo, cho một agent khác đọc lại, rồi đưa báo cáo lên main và đóng việc.",
+    "gain": "Việc đi tới lúc đóng mà không phải hỏi lại trong khung này.",
+    "harm": "Có thể tốn tới 8 lượt cho một báo cáo ngắn; lượt không dùng thì không tốn.",
+    "cost": "Trần 8 lượt, 2 lượt ghi, mỗi lượt tối đa 8 lần khởi động agent. Không có dòng mã nào."
+   },
+   {
+    "label": "Chưa chạy",
+    "does": "Kế hoạch nằm chờ, em không giao việc nào.",
+    "gain": "Không tốn lượt chạy nào.",
+    "harm": "Việc p-vy7ovg75de vẫn mở dù phần chính đã có trong mã.",
+    "cost": "Không tốn thêm."
+   }
+  ],
+  "recommendation": "Duyệt khung: đúng mục tiêu anh đã duyệt, chỉ thêm một báo cáo và lùi lại được bằng một lệnh revert.",
+  "default": "Không có câu trả lời thì kế hoạch nằm chờ; em không giao việc nào.",
+  "scope": {
+   "allows": "Chạy kế hoạch này trong trần trên, ghi trong thư mục của kế hoạch, và đưa báo cáo lên main khi kiểm tra xanh.",
+   "forbids": "Sửa mã, test hoặc tài liệu đặc tả; vượt trần; áp dụng cho kế hoạch khác."
+  }
+ }
+}

@@ -1,1 +1,0 @@
-- Fixed: the land, release, seat and head build caches are now marked `CACHEDIR.TAG` before the trim, so a cache fgOS created before cargo is trimmed to its budget; a cache cargo is still using, also while its test binaries run, is left whole; and below the disk floor a cache that stays over its budget raises one event a day that names it.
