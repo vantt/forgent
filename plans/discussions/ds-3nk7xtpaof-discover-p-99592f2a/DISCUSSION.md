@@ -12,6 +12,10 @@ case: wf-run-1798127338992-832aa8d4
 
 ## 1. Trạng thái hiện tại
 
+**Vòng 1 (2026-12-24).** Phiên shaper đã kiểm lại kết luận của lượt discovery và đồng ý: cổng chống lặp mà việc này đòi sửa đã bị xoá, và không có chỗ nào đang chạy kế thừa lỗi đó. Đề nghị đóng việc p-99592f2a là không làm. Đang mở: Q1, chờ chủ trả lời (mã câu hỏi ở mục 3).
+
+### Kết quả lượt discovery (trích nguyên văn)
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -30,9 +34,36 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > rg over packages, apps, test, scripts for human-intervention, since_last_human, max_visits, visits_since - no match
 > docs/platform/runner/subcomponents/h-6979005beaf7/spec.md:56 - RUL29 is still written as a current rule although its code is gone
 
+## 2. Mục tiêu & đề bài
+
+Cổng chống lặp cũ (`src/runner/anti-loop.mjs`) chặn một việc đã được giao chạy quá 3 lần, và đếm lại từ đầu khi có người can thiệp. Nó đoán "có người can thiệp" từ vai `human` cộng với `answer` hoặc `reason` trên sự kiện. Việc này đòi thay cách đoán đó bằng một dấu hiệu tường minh. Câu hỏi của thảo luận: sau khi cổng bị xoá, còn mục tiêu nào đáng giữ không.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái | Bằng chứng |
+|---|---|---|
+| Cổng cũ còn không | Rõ: không | `src/` không còn; commit cuối chạm file là `c59e306753` (2026-12-16, xoá lõi Work của Node) |
+| Giới hạn lặp đang chạy có đoán theo vai người không | Rõ: không | `keeper::rounds` và `at_round_cap` (`packages/supervision/rust/src/keeper.rs`, `apps/fgos/src/wiring/supervision.rs`) đếm số lần keeper tự khởi động một bước của một việc; chạm trần thì báo `round-cap`. Tìm trong mã Rust của workflow, work-item, session-host, execution, questions và host: không chỗ nào suy ra can thiệp từ vai người |
+| Giới hạn mới có tự đếm lại khi người can thiệp không | Rõ: không thấy; đây là hành vi khác, việc này không đòi | Như trên |
+| RUL29 vẫn viết như luật hiện hành | Rõ: tài liệu lỗi thời, ngoài phạm vi thảo luận; chưa mở được việc riêng: `fgos backlog add` trả `verb-timeout` hai lần, không thấy bản ghi nào; mở lại ở vòng sau | `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md:56`, `docs/platform/runner/spec.md:93`, `:158-159`. Cần: gỡ hoặc đánh dấu đã bỏ mọi luật chỉ mô tả bộ chạy Work đã xoá |
+| Thảo luận trùng ds-eydma2xjff (máy fg-server2, cùng việc) | Rõ: q-2quuz5b5iu phủ cả hai; đã báo giám sát (sự kiện 49bb7959a40a4257) | Nguyên nhân đã có việc p-cqzv55d2w6 |
+| Q1: đóng việc hay giữ một mục tiêu mới | Mở, q-2quuz5b5iu | Chỉ chủ quyết được |
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1: shaper kiểm lại bằng chứng, hỏi chủ Q1 (q-2quuz5b5iu).
+
+## 6. Thiết kế đã chốt {#design}
+
+Chưa có. Nếu Q1 là đóng việc thì không cần thiết kế.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Chưa có.
 
 ## Hand-off
 
