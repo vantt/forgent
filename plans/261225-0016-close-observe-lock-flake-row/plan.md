@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Close the observe store-lock flake row"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-754tnyv3e3

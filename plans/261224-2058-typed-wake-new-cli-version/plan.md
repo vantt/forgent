@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Wake an idle agent session on a CLI version no list names"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - packages/agent-protocol/rust/src/terminal/

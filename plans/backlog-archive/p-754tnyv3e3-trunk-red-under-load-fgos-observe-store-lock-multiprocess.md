@@ -1,7 +1,8 @@
 ---
 id: p-754tnyv3e3
 title: "Trunk red under load: fgos-observe store_lock_multiprocess"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: observe
 workType: task

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A sync run may resolve a modify/delete conflict by deleting the file"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-u6zqkzhrtu
