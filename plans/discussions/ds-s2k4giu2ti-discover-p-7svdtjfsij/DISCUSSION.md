@@ -14,7 +14,7 @@ case: wf-run-1798115018000-bc84dbbb
 
 **Vòng 1 (2026-12-24).** Tác hại trong tên việc (RAM cạn vì `/tmp` của head) đã hết: `/tmp` nằm trên đĩa từ
 `dee0cfb63d` (có trong `v0.2.0-rc.24`). Phần còn lại của "Done when" là dọn đầu ra tác vụ của agent CLI và một trần
-dung lượng. Đo thật cho thấy đầu ra tác vụ không phải thứ làm đầy `/tmp`. Đang mở: Q1, đóng việc hay giữ lại để thêm
+dung lượng. Đo thật cho thấy đầu ra tác vụ không phải thứ làm đầy `/tmp`. Đang mở: Q1 (`q-fl5265i74s`), đóng việc hay giữ lại để thêm
 cảnh báo dung lượng.
 
 ### Bằng chứng của vòng 1 (đo trên fg-server, 2026-12-24 khoảng 19:40)
@@ -58,8 +58,8 @@ Discovery could not conclude from what it could find. The quoted text below is w
 | Điểm | Trạng thái |
 |---|---|
 | `/tmp` ăn RAM | Rõ: đã sửa, `/tmp` nằm trên đĩa |
-| Dọn đầu ra tác vụ của agent CLI | Rõ về số đo: vài chục KB, dọn không đem lại gì đáng kể. Bỏ tiêu chí này là việc của owner (Q1) |
-| Trần dung lượng `/tmp` | Mở (Q1). Trần cứng không được đề nghị: nó làm hỏng build đang chạy |
+| Dọn đầu ra tác vụ của agent CLI | Rõ về số đo: vài chục KB, dọn không đem lại gì đáng kể. Bỏ tiêu chí này là việc của owner (`q-fl5265i74s`) |
+| Trần dung lượng `/tmp` | Mở (`q-fl5265i74s`). Trần cứng không được đề nghị: nó làm hỏng build đang chạy |
 | Sandbox còn sót sau khi head chết không sạch | Ngoài phạm vi: `p-exymdhjk7h` |
 | Mục tiêu `p-o63guh5vrp` ghi "/tmp stay under their budgets" | Mở: đóng việc này thì chưa có ngân sách riêng cho `/tmp` của head |
 
