@@ -3,6 +3,7 @@ contract: plan-v1
 title: "fgosd: one always-alive daemon per user account pulses every project, on Linux, macOS and Windows"
 status: draft
 blockedBy: []
+base: 1ef7077500b946c479c1acdc919ee85cef7f8e26
 footprint:
   - plans/261224-1547-fgosd-machine-daemon/**
   - Cargo.toml
@@ -281,13 +282,13 @@ Standing rule.
 | item | question |
 |---|---|
 | New component `fgosd` | q-7unthrvp6b |
-| A new always-running program on every user's machine that starts other programs outside any cage. It runs only each listed project's active release from the machine's release store, and only host-side doors can write the list | pending: the approval question of this plan |
-| A1: `fgosd` is ordered by the time of the source commit in the release manifest, because releases carry no version number | pending: the approval question of this plan |
-| A2: uninstalling the last project also removes `fgosd` | pending: the approval question of this plan |
-| Criteria 3 and 5 are judged by when a pulse is sent: a project whose own pulse runs past 60 s gets its next one later, as today | pending: the approval question of this plan |
-| The limit of 4 pulses at once counts only pulses younger than 45 s, else four slow projects would hold up all others; a healthy project can still wait up to 45 s when many hang together, and pulses are spread out only gradually after a start | pending: the approval question of this plan |
-| Stopping leaves the guard alive and waiting, and the guard reads that one file; the design said to stop the guard first and that it reads no configuration. A replace runs under a lock of its own instead of the machine's install lock, which never waits | pending: the approval question of this plan |
-| The three Windows facts are first proved on GitHub's Windows machine under a normal, non-admin account; the owner's own Windows machine comes after the release, as criterion 13 | pending: the approval question of this plan |
+| A new always-running program on every user's machine that starts other programs outside any cage. It runs only each listed project's active release from the machine's release store, and only host-side doors can write the list | q-nb6luxsk3o |
+| A1: `fgosd` is ordered by the time of the source commit in the release manifest, because releases carry no version number | q-nb6luxsk3o |
+| A2: uninstalling the last project also removes `fgosd` | q-nb6luxsk3o |
+| Criteria 3 and 5 are judged by when a pulse is sent: a project whose own pulse runs past 60 s gets its next one later, as today | q-nb6luxsk3o |
+| The limit of 4 pulses at once counts only pulses younger than 45 s, else four slow projects would hold up all others; a healthy project can still wait up to 45 s when many hang together, and pulses are spread out only gradually after a start | q-nb6luxsk3o |
+| Stopping leaves the guard alive and waiting, and the guard reads that one file; the design said to stop the guard first and that it reads no configuration. A replace runs under a lock of its own instead of the machine's install lock, which never waits | q-nb6luxsk3o |
+| The three Windows facts are first proved on GitHub's Windows machine under a normal, non-admin account; the owner's own Windows machine comes after the release, as criterion 13 | q-nb6luxsk3o |
 
 If phase 2 finds that Windows fails one of the three facts, phases 6 to 12 stop for Windows only and the owner is asked, as the
 discussion says; that answer is not assumed here.
@@ -301,7 +302,8 @@ release **in every listed project** restores the per-project timers, because tha
 ## Owner questions
 
 - q-7unthrvp6b: approve the component rows of the gateway cluster, `fgosd` among them. Answered A.
-- The approval question of this plan: asked after this revision; its id goes here and in the table above.
+- q-nb6luxsk3o: approve this plan with the seven points above that differ from or add to the discussion? The owner wrote
+  "Approve" in the planner's session on 2026-12-24 at 16:38; the answer in the question store is what counts.
 
 ## Reality check
 
