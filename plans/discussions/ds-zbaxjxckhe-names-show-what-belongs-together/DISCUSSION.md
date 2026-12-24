@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 14 (2026-12-24): owner chọn dời `work-item` và xếp thứ tự ở item riêng: `p-mekssqwdnq`. Owner nêu thêm orchestration sẽ là một pack riêng: ghi thành item `p-qofizegss3`, chưa phân tích. Hạng mục này chỉ còn: đặt tên, luật một item một discussion một plan, và quy trình gom nhóm, xử lý trùng, tách. Tên pack `portfolio` vẫn chờ xác nhận. Shaper khảo sát tiếp: giới hạn độ dài tên head, chi tiết nhãn pane, đường quay về `draft` của plan đang chạy.
+Vòng 15 (2026-12-24): pack tên là `work` (D7), thay cho `portfolio`. Chỗ nào ở nhật ký và ở tiêu đề hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`. Phạm vi còn lại: đặt tên; luật một item một discussion một plan; quy trình gom nhóm, xử lý trùng, tách. Shaper khảo sát tiếp: giới hạn độ dài tên head, chi tiết nhãn pane, đường quay về `draft` của plan đang chạy.
 
 Giả định đang dùng, owner chưa trả lời: khi tách row quá rộng, discussion đã có ở lại với item gốc.
 
@@ -90,7 +90,7 @@ Xem 11 plan bị rút: 10 là plan fast lane. 7 trong số đó được thay b�
 
 Nơi chứa workflow:
 
-- **Chọn (D3): pack riêng `domains/portfolio`.** Owner: quản lý việc là một mảng riêng, không phải core. Dạng giống `domains/council`: `AGENTS.md`, `workflows/`, `compiled.json`, không có Rust. Bắt đầu bằng một workflow, ba hoạt động: gom nhóm, xử lý trùng, tách. Tên `portfolio` là đề xuất của shaper, owner chưa chốt tên.
+- **Chọn (D3, D7): pack riêng `domains/work`.** Owner: quản lý việc là một mảng riêng, không phải core. Dạng giống `domains/council`: `AGENTS.md`, `workflows/`, `compiled.json`, không có Rust. Bắt đầu bằng một workflow, ba hoạt động: gom nhóm, xử lý trùng, tách. Workflow đó tên `backlog-refinement`, từ quen thuộc của Scrum cho đúng việc này (đề xuất của shaper).
 - Đã xét và bỏ: `core/workflows` (chạy được về kỹ thuật, nhưng owner xác định đây không phải core); `domains/coding` (item của domain khác không dùng được).
 - Pack giữ quy trình; bản ghi và luật đúng đắn của item vẫn ở component `work-item` theo D1.
 - Cần `fgos coding authority declare` cho pack khi hình dạng đã ổn, căn cứ là D3.
@@ -105,7 +105,7 @@ Hai tầng lập kế hoạch:
 
 Shaper hay planner thấy item quá rộng hoặc trùng thì gọi sang quy trình portfolio, không tự xử lý.
 
-Quan hệ với thành phần đã có: `work-item` là bản ghi từng item (cửa `fgos backlog`); portfolio là cả tập item cùng plan. `packages/supervision/rust/src/portfolio.rs` đọc phần plan của tập đó, `apps/fgos/src/wiring/portfolio.rs` kiểm và tạo dòng của tập đó. Tên `portfolio` vì vậy cùng nghĩa, không phải nghĩa khác như vòng 6 nói; `pm` thì không rõ là project hay product.
+Quan hệ với thành phần đã có: `work-item` là bản ghi từng item (cửa `fgos backlog`); portfolio là cả tập item cùng plan. `packages/supervision/rust/src/portfolio.rs` đọc phần plan của tập đó, `apps/fgos/src/wiring/portfolio.rs` kiểm và tạo dòng của tập đó. Tên pack: xem D7.
 
 Đã có sẵn, phải dời chứ không chép: bước gộp hai item trùng nằm ở skill của thư ký (`core/skills/fgos-secretary/references/row-facts-and-order.md`: `--merged-into` rồi `--status wontfix`). Chưa thấy bước nào cho gộp nhóm và tách. `fgos-coding-shaping` trỏ tới phần "split-list" ở bước 4 của `fgos-coding-planning`, nhưng tìm trong skill đó không thấy; con trỏ có vẻ đã cũ.
 
@@ -178,6 +178,7 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 | D4 | Một item có đúng một plan, và cập nhật plan đó tại chỗ. Plan fast lane vượt khung thì chính nó về `draft` và thành plan đầy đủ; đổi kết quả cuối đã duyệt thì xin duyệt lại. `withdrawn` chỉ khi bỏ hẳn item hoặc item đã gộp vào item khác. Tên plan là `<id item>-<tên ngắn>`, không có ngày-giờ. | 2026-12-24 | Bàn từ vòng 8, sửa ở vòng 10 theo câu hỏi của owner, owner "đồng ý" ở vòng 11 |
 | D5 | Component `work-item` và việc xếp thứ tự việc thuộc pack quản lý việc. `graph` ở lại core. Workflow engine phải chạy được khi không có work-item. | 2026-12-24 | Owner nêu ở vòng 12, xác nhận ở vòng 13; số đo ở §3 |
 | D6 | Dời `work-item` và xếp thứ tự vào pack là item riêng (`p-mekssqwdnq`), không thuộc phạm vi hạng mục này. | 2026-12-24 | Shaper đề xuất ở vòng 12 và 13, owner chọn ở vòng 14 |
+| D7 | Pack quản lý việc tên là `work`. | 2026-12-24 | Owner thấy `portfolio` không quen và chọn `work`. Kiểm: chưa có lệnh, component hay domain nào trùng tên; `work:<id>` trong mã đã chỉ đúng work-item |
 
 ## 5. Q&A log
 
@@ -208,6 +209,10 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 - 2026-12-24, shaper: ghi D5. Hỏi lại: dời mã ở item riêng hay trong item này.
 - 2026-12-24, owner: "để xuất là item riêng. thậm chí orchestration sẽ là một pack riêng."
 - 2026-12-24, shaper: mở `p-mekssqwdnq` (dời work-item và xếp thứ tự) và `p-qofizegss3` (orchestration thành pack riêng, đi sau). Ghi D6.
+- 2026-12-24, owner: "sao anh cảm thấy portfolio không thân quen. thế giới dùng tên gì"
+- 2026-12-24, shaper: portfolio thường chỉ tầng nhiều dự án; đề xuất `work-management`.
+- 2026-12-24, owner: "work được không"
+- 2026-12-24, shaper: được, ghi D7.
 
 ## 6. Thiết kế đã chốt {#design}
 
