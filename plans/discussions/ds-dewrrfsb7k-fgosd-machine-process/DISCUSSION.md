@@ -18,10 +18,10 @@ máy đó, trên Linux, macOS và Windows. Nó thay mọi nhịp hệ điều h�
 **Ràng buộc.** D1-D3 ở §4. Hệ điều hành chỉ dùng vừa đủ: một mục cài đặt để bật và dựng lại `fgosd`. Không cần quyền admin. Người dùng không
 thêm bước cài nào. `fgosd` không làm việc nghiệp vụ. Khởi động lại nó không giết phiên agent.
 
-**Không làm.** Giữ gateway, bus, connector (cụm gateway gắn vào sau); tiến trình canh; nhịp cho máy không có systemd; đổi việc của scheduler
+**Không làm.** Giữ gateway, bus, connector (cụm gateway gắn vào sau); nhịp cho máy không có systemd; đổi việc của scheduler
 hay watcher.
 
-**Tiêu chí nghiệm thu.** Mười ba tiêu chí ở cuối §6.
+**Tiêu chí nghiệm thu.** Mười bốn tiêu chí ở cuối §6.
 
 **Còn mở, chỉ chặn một phần.**
 
@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 6 (2026-12-24): thiết kế xong, D1-D3 đã chốt. Cố vấn Fable phản biện hai lượt; lượt hai đồng ý duyệt và nêu sáu chỗ cần viết rõ, đã
-sửa. Đang chờ owner `Approve`.
+Vòng 7 (2026-12-24): đưa tiến trình canh trở lại, ở dạng nhỏ nhất, sau câu hỏi của owner; ngược với lời khuyên của cố vấn (A2). D1-D3 không đổi.
+Đang chờ owner `Approve` bản này.
 
 ## 2. Mục tiêu & đề bài
 
@@ -80,7 +80,7 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 | # | Phát hiện | Bằng chứng shaper đã kiểm | Xử lý |
 |---|---|---|---|
 | A1 | Khởi động lại `fgosd` không được giết phiên agent mà một việc đã mở | `timer.rs:132-135`, `:337-339`, `:406-408` | nhận |
-| A2 | Bỏ tiến trình canh: Linux và macOS tự dựng lại nhanh; Windows chỉ lợi vài chục giây; thêm nguy cơ hai `fgosd` cùng chạy | F3; phần còn lại là lập luận | nhận |
+| A2 | Bỏ tiến trình canh: Linux và macOS tự dựng lại nhanh; Windows chỉ lợi vài chục giây; thêm nguy cơ hai `fgosd` cùng chạy | F3; phần còn lại là lập luận | nhận ở vòng 6, **không nhận nữa từ vòng 7**: nguy cơ hai `fgosd` đã do khoá ở A9 chặn; gateway, bus, connector chắc chắn đến sau nên 1 phút trên Windows sẽ là mất cả cụm |
 | A3 | Mỗi project cần môi trường riêng (PATH, herdr); một daemon chỉ có một môi trường | `timer.rs:139-153` | nhận |
 | A4 | "Chạy bản mới nhất, hỏng thì tự lùi" không có ai làm: tiến trình hỏng không tự lùi được, và thư mục release có thể bị xoá | `packaging-distribution/spec.md:195` | nhận |
 | A5 | Gỡ nhịp cũ theo từng project, không theo máy: project dùng bản cũ sẽ tự cài lại nhịp, bản trước 2026-12-21 còn chưa có lệnh `scheduler pulse` | commit `38d0684a48` | nhận |
@@ -100,7 +100,6 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 - Linux và macOS để hệ điều hành giữ, chỉ Windows có `fgosd` thật: phải nuôi hai cơ chế cho cùng một việc.
 - Không daemon, chỉ một nhịp hệ điều hành cho cả máy: đơn giản nhất cho riêng phần nhịp, nhưng gateway, bus, connector vẫn cần một nơi giữ sống,
   và trên Windows không có trình giữ dịch vụ cho người dùng thường (theo cố vấn, chưa kiểm).
-- Tiến trình canh đứng giữa hệ điều hành và `fgosd` (đề xuất vòng 2): bỏ theo A2.
 
 ## 4. Quyết định đã chốt
 
@@ -132,6 +131,10 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
   không. mục tiêu quan trọng; nhanh, ổn định, ít phục thuộc, dễ cài đặt." Cố vấn Fable phản biện (A1-A12); shaper kiểm bằng chứng, sửa §6, §7.
   Lượt soát lại: cố vấn đồng ý duyệt; shaper làm rõ chỗ đặt khoá, thứ tự phiên bản, khoá lúc thay bản và cách chứng minh bốn tiêu chí.
 
+- 2026-12-24 (vòng 7) — Owner: "ủa sao bỏ tiến trình canh?", rồi "chắc chắn các thứ khác sẽ xuất hiện sau fgosd vì nó là thứ phải có trước. ý là
+  với lợi ích của tiến trình canh thì điều gì quá quan trọng khiến bỏ nó đi?" Shaper: không có điều gì như vậy; đưa trở lại ở dạng nhỏ nhất
+  (A2). Câu duyệt trước (`q-gqutbwhban`) thay bằng câu mới.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mỗi máy có đúng một `fgosd` (D2; nói chính xác: một cho mỗi tài khoản người dùng trên máy). Nó là một daemon của fgOS (D1), phát nhịp cho mọi
@@ -139,7 +142,8 @@ project trên máy (D3), và là nơi giữ gateway, bus, connector ở đợt s
 
 ```mermaid
 flowchart TD
-  OS[Hệ điều hành: một mục cài đặt] -->|bật, dựng lại| F[fgosd]
+  OS[Hệ điều hành: một mục cài đặt] -->|bật, dựng lại| G[Tiến trình canh]
+  G -->|dựng lại sau vài giây| F[fgosd]
   R[(Danh sách project của máy)] --> F
   F -->|nhịp 60 giây| P1[scheduler của project 1, bản fgOS của project 1]
   F -->|nhịp 60 giây| P2[scheduler của project 2, bản fgOS của project 2]
@@ -148,8 +152,13 @@ flowchart TD
   F -.đợt sau.-> C[connector]
 ```
 
-- **Giữ sống.** Hệ điều hành bật `fgosd` và dựng lại khi nó chết: vài giây trên Linux và macOS, trong khoảng 1 phút trên Windows. `fgosd` tự theo
-  dõi vòng làm việc của mình; bị treo thì tự thoát để được dựng lại. Không có tiến trình canh riêng.
+- **Giữ sống.** Hệ điều hành bật tiến trình canh và dựng lại nó khi nó chết. Tiến trình canh chỉ có một việc: `fgosd` thoát thì chạy lại, giãn dần
+  khi hỏng liên tiếp nhưng không bỏ cuộc. Nó là cùng một file chạy với `fgosd`, không đọc cấu hình, không mở mạng. Nhờ nó cả ba hệ khôi phục
+  `fgosd` trong vài giây theo cùng một cách, không dựa vào khả năng riêng của từng hệ.
+- **Bị treo.** `fgosd` tự theo dõi vòng làm việc của mình và tự thoát khi treo; tiến trình canh không phải dò treo.
+- **Tiến trình canh chết mà `fgosd` còn sống.** `fgosd` chạy tiếp, nhịp không dừng. Hệ điều hành dựng lại tiến trình canh; nó thử chạy `fgosd`, thấy khoá
+  đang bị giữ thì chờ và thử lại, nên không có `fgosd` thứ hai. Không buộc hai tiến trình chết cùng nhau.
+- **Dừng và nâng cấp** luôn dừng tiến trình canh trước, rồi tới `fgosd`.
 - **Mỗi người dùng một `fgosd`.** Nó giữ một khoá của nhân hệ điều hành suốt đời chạy, đặt ở thư mục state mặc định của người
   dùng (đổi `FGOS_STATE_HOME` không tạo ra `fgosd` thứ hai); bản thứ hai thấy khoá thì thoát.
 - **Danh sách project của máy.** Mỗi dòng: thư mục project và môi trường cần để chạy việc (PATH thêm, biến của herdr). Thư mục mất hoặc đã dời
@@ -190,8 +199,8 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 
 ### Tiêu chí nghiệm thu
 
-1. `[core]` Giết `fgosd` thì nhịp có lại: trong 10 giây trên Linux và macOS, trong 90 giây trên Windows. Phần tự thoát khi bị treo được chứng minh
-   bằng test của crate với đồng hồ giả, không thêm công tắc gây treo vào sản phẩm.
+1. `[core]` Giết `fgosd` thì nó chạy lại trong 10 giây trên cả ba hệ. Phần tự thoát khi bị treo được chứng minh bằng test của crate với đồng hồ
+   giả, không thêm công tắc gây treo vào sản phẩm.
 2. `[core]` Một phiên agent do một việc mở vẫn sống sau khi `fgosd` bị giết, dừng hoặc nâng cấp, trên cả ba hệ.
 3. `[core]` Hai project dùng hai bản fgOS khác nhau đều nhận nhịp mỗi 60 giây (lệch không quá 5 giây); làm treo một project không làm trễ project kia.
 4. `[core]` Một việc do `fgosd` phát nhịp tìm ra `node`, `claude`, herdr ở đúng đường dẫn như khi còn nhịp riêng của project đó.
@@ -205,12 +214,14 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 11. `[core]` Máy ngủ rồi dậy thì mỗi project nhận một nhịp, không phát bù (test với đồng hồ giả).
 12. `[core][live-proof: supervisor]` Khởi động lại máy fg-server2 sau khi kích hoạt bản mới thì nhịp tự có lại.
 13. `[core][live-proof: supervisor]` Trên một máy Windows thật: đăng nhập lại thì nhịp tự có lại, và không cửa sổ nào hiện ra khi phát nhịp.
+14. `[core]` Giết riêng tiến trình canh thì hệ điều hành dựng lại nó (10 giây trên Linux và macOS, 90 giây trên Windows), và không lúc nào có hai
+    `fgosd` phát nhịp.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Daemon và nhịp {#task-daemon-and-pulse}
 
-- **Mục tiêu:** `fgosd`, danh sách project của máy, nhịp cho mọi project, mục cài đặt trên ba hệ, chuyển từ nhịp cũ, nâng cấp, `fgos daemon`, dòng doctor.
+- **Mục tiêu:** tiến trình canh, `fgosd`, danh sách project của máy, nhịp cho mọi project, mục cài đặt trên ba hệ, chuyển từ nhịp cũ, nâng cấp, `fgos daemon`, dòng doctor.
 - **Quyết định:** D1, D2, D3.
 - **Không gồm:** giữ gateway, bus, connector. Cụm gateway (`ds-64l3h22msc`, `p-i33nf2avje`) gắn vào sau, vì release chưa kèm file chạy của gateway (F9),
   còn bus và connector chưa chọn thư viện. Đợt này không viết trước code giữ tiến trình con.
