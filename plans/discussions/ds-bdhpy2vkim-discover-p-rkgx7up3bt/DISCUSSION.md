@@ -17,8 +17,9 @@ case: wf-run-1798074602927-9c815923
 - The same fault can still happen where checkouts share a Cargo target. That is already its own item, p-7uqio5zlge.
 - Decided by the owner on 2026-12-24: close the item (D1). p-rkgx7up3bt is `wontfix`; this discussion is linked as a
   source of p-7uqio5zlge, which owns what remains. Nothing here is left to plan.
-- Bookkeeping left: q-j7ocf5rwak still shows open in the question store, because the store refused to record the answer
-  from this session's worktree.
+- The discussion ends paused, not settled: settling would start a planner, and there is nothing to plan.
+- The owner's answer is recorded on q-dzuum2qot4, the same question asked again with the short ref, because the store
+  refused it on q-j7ocf5rwak (p-xlsrv65xxn). q-j7ocf5rwak and its duplicate q-f6bhbtp5qj are cancelled.
 
 ## 2. Mục tiêu & đề bài
 
