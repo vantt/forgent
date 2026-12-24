@@ -34,6 +34,7 @@ Khi agent tự gõ `cargo` trong shell của nó, bản build đó dùng cả 24
 | 10 | Code hay cấu hình: sandbox do code Rust của fgOS dựng. Cấu hình cũng có mục `env` cho từng executor, không cần code, nhưng phải khai ở từng executor và là số cố định, không tự tính theo số nhân. Chưa kiểm tra `env` đó có tới phiên head hay không. | rõ, trừ phần chưa kiểm tra | `core/config-schema/runner.schema.yaml:706`, `packages/execution/engine/src/confinement/request/launch.rs:1101` |
 | 11 | File cấu hình cargo của máy: `[build] jobs = 8` cho mọi cargo trên máy, trong và ngoài sandbox, mọi project. Thử bằng crate nhỏ: không có file thì `NUM_JOBS=24`, có file thì 8, biến `CARGO_BUILD_JOBS=5` thắng file (5), `-j 24` thắng file (24). Sandbox gắn `~/.cargo` chỉ đọc nên đọc được file; hiện file chưa có. Mỗi máy đặt một lần. | rõ (chưa thử với file thật) | thử ngày 2026-12-24 |
 | 12 | Khai `env` theo executor trong config của project hoặc của máy: danh sách `invocations` không gộp giữa các tầng, nên phải chép cả danh sách và không còn nhận thay đổi của bản fgOS mới. Khai ở config chuẩn của fgOS thì mọi nơi có mặc định, nhưng là số cố định cho mọi máy, lặp ở từng cách khởi động agent, và phải ra bản mới. | rõ, không đề xuất | `docs/platform/config/spec.md:71`, `core/config-standard/runner.yaml` |
+| 13 | Giữ kiến thức khi file cấu hình nằm ngoài repo: ghi lý do ngay trong file bằng chú thích, và thêm một đoạn vào tài liệu Rust của domain coding (nơi đã có quy tắc build Rust), gồm cách đặt, số đo và công thức số nhân chia 3. | đề xuất, chờ owner | `domains/coding/instructions/coding-rust-compile-loop.md` |
 
 ## 4. Quyết định đã chốt
 
@@ -44,6 +45,7 @@ Chưa có.
 - 2026-12-24, vòng 1: shaper hỏi owner Q1 (q-gxx77ijvka): cargo agent gõ tay thì giới hạn cách nào. Lựa chọn: A sandbox đặt giới hạn job (đề xuất); B lệnh cargo bọc ngoài, vừa xếp hàng vừa giới hạn job; C ghi giới hạn vào cấu hình cargo của repo; D không giới hạn, ghi lý do.
 - 2026-12-24, vòng 2: owner trả lời trong chat: "đồng ý A. nhưng sandbox này là mình code hay cấu hình mà thêm 30 dòng". Shaper trả lời: là code của fgOS; cấu hình làm được một phần (§3 dòng 10), vẫn đề xuất code.
 - 2026-12-24, vòng 3: owner: "vậy thì chỉnh cấu hình thôi, hard code chi", rồi "config có default không", "có mà". Shaper: đúng là config của fgOS có mặc định (`core/config-standard`); đề xuất file cấu hình cargo của máy (§3 dòng 11).
+- 2026-12-24, vòng 4: owner hỏi cấu hình cargo hay sandbox đúng hơn, và làm vậy có mất kiến thức không, hay đây là kiến thức riêng của Rust. Shaper: cấu hình cargo của máy đúng hơn; kiến thức là của Rust, nên ghi ở tài liệu Rust của domain coding (§3 dòng 13).
 
 ## 6. Thiết kế đã chốt {#design}
 
