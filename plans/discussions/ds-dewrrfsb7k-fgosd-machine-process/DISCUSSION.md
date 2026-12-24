@@ -12,9 +12,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-24): shaper đọc quyết định cũ, code và tài liệu Windows; chưa chốt gì. Đang chờ owner trả lời Q1 (`q-tz6crnvy2a`):
-`fgosd` là tiến trình thật nhưng rất mỏng (shaper khuyên), hay hệ điều hành giữ từng tiến trình và `fgosd` chỉ là tên nhóm. Q1 chặn gần
-hết phần còn lại; các câu ở §3 ghi "sau Q1" chờ câu này.
+Vòng 2 (2026-12-24): owner trả lời Q1 trong hội thoại: `fgosd` là một daemon thật, là đơn vị nội bộ nắm cách dựng các cơ chế còn lại, để ít phụ
+thuộc vào cài đặt trên hệ điều hành. Chưa mint D-ID vì mới qua một vòng. Đang hỏi Q2 trong hội thoại: bỏ hẳn nhịp hệ điều hành
+của từng project hay giữ làm lưới an toàn. Sổ câu hỏi còn ghi `q-tz6crnvy2a` đang mở: cửa trả lời từ chối phiên này, đã nhờ ghi hộ.
 
 ## 2. Mục tiêu & đề bài
 
@@ -45,12 +45,22 @@ Quyết định cũ nằm ở `ds-64l3h22msc`, ở đây chỉ dẫn mã, không
 
 | Vấn đề | Trạng thái |
 |---|---|
-| Q1: tiến trình thật hay chỉ là tên nhóm | hỏi owner, `q-tz6crnvy2a`; shaper nghiêng về tiến trình thật, rất mỏng |
-| Nhịp hệ điều hành trên Linux và macOS có giữ làm lưới an toàn khi đã có `fgosd` không (D8 của `ds-64l3h22msc`) | sau Q1 |
-| `fgosd` chạy bản release nào khi các project dùng bản khác nhau (F8), và nâng cấp nó ra sao | sau Q1; giả định: gọi scheduler của từng project bằng bản release của project đó |
+| Q1: tiến trình thật hay chỉ là tên nhóm | owner chọn tiến trình thật (vòng 2); mint D-ID khi giữ qua thêm một vòng |
+| Q2: bỏ nhịp hệ điều hành của từng project khi đã có `fgosd`, hay giữ làm lưới an toàn (D8 của `ds-64l3h22msc`) | đang hỏi owner; shaper khuyên bỏ |
+| `fgosd` chạy bản release nào khi các project dùng bản khác nhau (F8), và nâng cấp nó ra sao | chưa bàn; giả định: gọi scheduler của từng project bằng bản release của project đó |
 | Scheduler mỗi project một hay mỗi máy một | giả định: vẫn mỗi project một bảng việc và một bộ khoá (F4); chỉ nguồn nhịp đổi |
-| `fgosd` chết thì các tiến trình con chết theo hay được nhận lại | sau Q1; cho planner nếu owner không quan tâm |
+| `fgosd` chết thì các tiến trình con chết theo hay được nhận lại | cho planner; hành vi cần có: dựng lại xong thì mọi phần chạy lại, không có bản thứ hai của cùng một phần |
 | Cách Windows giữ `fgosd` sống: Task Scheduler theo người dùng, có cần quyền admin không, có chạy khi chưa đăng nhập không | chưa kiểm |
+
+### Hình dạng đề xuất (vòng 2, chưa chốt)
+
+1. **Hệ điều hành chỉ làm một việc:** giữ `fgosd` sống, bằng một mục cài đặt cho mỗi máy.
+2. **`fgosd` nắm phần còn lại:** nó biết máy này cần có gì (project nào, máy nào đã ghép, phần nào bật), so với cái đang chạy, rồi tự
+   bật, tắt, dựng lại cho khớp. Nó không làm việc nghiệp vụ.
+3. **Khôi phục sớm nhất, giống nhau trên ba hệ:** tách `fgosd` làm hai tiến trình. Một tiến trình canh rất nhỏ, chỉ dựng lại tiến trình
+   chính khi nó chết hoặc treo; hệ điều hành chỉ phải lo khi chính tiến trình canh chết. Nhờ vậy Windows cũng khôi phục trong vài
+   giây ở trường hợp thường gặp, thay vì 1 phút (F3). Thay phần "phát hiện treo" riêng cho từng hệ của D18.
+4. **Cài lần đầu:** `fgctl init` hoặc `fgos doctor --fix` đặt mục cài đặt duy nhất đó và ghi project vào danh sách của máy.
 
 ### Phương án đã loại
 
@@ -63,6 +73,11 @@ Quyết định cũ nằm ở `ds-64l3h22msc`, ở đây chỉ dẫn mã, không
 
 - 2026-12-24 11:55 (vòng 1) — Shaper khảo sát (F1-F8) và hỏi Q1 (`q-tz6crnvy2a`). Khuyên tiến trình thật, rất mỏng; ngược với lời khuyên của
   shaper trước (`ds-64l3h22msc` D17, `ds-wp7ibx6xtx` vòng 6), vì Windows (F1-F3) và chỗ hở bật tắt connector (F7) chưa được tính khi đó.
+
+- 2026-12-24 (vòng 2) — Owner: "đầu tiên là cần 1 daemon luôn được sống và được khôi phục sớm nhất và nó hiểu và biết cách để setup các
+  cơ chế còn lại. tại sao cần? -> vì ít phụ thuộc quá nhiều vào setup trên hệ điều hành. tất nhiên không chối bỏ việc sử dụng vừa phải, vừa đủ
+  vào hệ điều hành. nhưng vì đó logic riêng nên nếu có 1 đơn vị nội bộ nắm sẽ tốt hơn." Shaper hiểu là chọn A của Q1, đề xuất hình dạng ở §3
+  và hỏi Q2.
 
 ## 6. Thiết kế đã chốt {#design}
 
