@@ -28,11 +28,11 @@ test.
 
 1. [core] A Rust test of the `fgos` crate reads the registry the host embeds and fails when `main-checkout-hook-wired`
    is not of scope `release`; its failure message names `test/rust-host/closing-block.test.mjs`. Proof: the test passes
-   with `cargo test -p fgos <its name>`, and the phase report quotes its red output from a temporary change of that
-   scope to `project`.
-2. [core] The checks before a land run that test for a change of the registry alone. Proof: with only
-   `packages/distribution/contracts/doctor-registry.v1.json` changed, `fgos coding test plan --base HEAD --json` lists
-   `fgos` under `crates.tests`; the phase report quotes it.
+   with `cargo test -p fgos <its name>`, and the phase report quotes its red output while it temporarily names
+   `workflow-case-bindings`, a row of scope `project`.
+2. [core] The checks before a land run that test for a change of the registry alone. Proof: in a scratch clone where
+   only `packages/distribution/contracts/doctor-registry.v1.json` differs, `fgos coding test plan` lists `fgos` under
+   `crates.tests` (commands and first measurement: Facts); the phase report quotes a repeat.
 3. [core] `test/rust-host/closing-block.test.mjs` passes with its assertions untouched.
 
 ## Non-goals
@@ -61,7 +61,8 @@ only the one scope the end-to-end test relies on.
 
 **Why one row is enough.** The closing-block test names one doctor row by id. Its other cases expect either `Ready` with
 no `Note:` line, so no row fails and no scope matters, or the repair of a missing gateway token, which follows the row's
-fix and not its scope. `fgctl-init.test.mjs` takes the ready state from the run, and the `ready-degraded` cases of
+fix and not its scope (that case checks only the start of the output, so a new `Note:` line would not break it).
+`fgctl-init.test.mjs` takes the ready state from the run, and the `ready-degraded` cases of
 `fgctl-init-preflight-tail.test.mjs` and `fgctl-upgrade.test.mjs` break a tail step, not a row.
 
 **Alternatives rejected.** Running deferred tests when their input file changed: a registry edit defers 24 heavy tests
@@ -86,7 +87,9 @@ the limit, so it could be deferred later without anyone noticing.
 Standing rule.
 
 ### Beyond the rule
-None.
+| item | question |
+|---|---|
+| The row asks that "a scope change cannot reach main with a stale test". The plan guards the one row an existing test depends on, not every row; a future slow test that relies on another row's scope needs its own check. | pending: the approval question |
 
 ### Split
 One phase and one land: a small test and the comment that points to it; one revert undoes both.
@@ -97,7 +100,19 @@ The approval question is asked after the reality check.
 
 ## Reality check
 
-Pending.
+Reader: a fresh agent started for this check, which did not write the plan and wrote no file in the repository.
+Worst case: the closing-block test later moves to another row and the Rust test is not updated; a scope change of that new
+row then passes the checks before a land and only a full run finds the stale test, as on 2026-12-11.
+Not checked: no build, lint or test was run, so the new test and the closing-block test are unproven; whether a worker's
+cage can run the closing-block test; macOS and Windows, where its failing-row case can be skipped.
+
+| finding | disposition |
+|---|---|
+| The fallback proof of criterion 2 asked the lead to edit the registry, which a lead may not do | accepted: the worker proves it in a scratch clone |
+| The temporary registry edit was outside the footprint | accepted: the red run now changes only the new test, and the registry changes only in the scratch clone |
+| One guarded row is narrower than the text of the backlog row | accepted: listed under Beyond the rule and put to the owner in the approval question |
+| The row id lives in two tests, tied only by a comment | accepted: kept as a named risk and stated as the worst case |
+| "No `Note:` line" is not checked by the repair case | accepted: the sentence in Design now says so |
 
 ## Risks and rollback
 
@@ -111,5 +126,8 @@ Pending.
 - The rule itself is proven over made-up rows in `packages/distribution/rust/src/init.rs`
   (`only_a_failing_release_scope_row_stops_a_release_and_a_scopeless_row_counts_as_one`). Only the deferred end-to-end
   test ties it to the real registry.
-- Measured on `base` in a scratch clone with one scope flipped: `fgos coding test plan` deferred 24 heavy tests, the
-  closing-block test among them, and listed the crates `fgctl`, `fgos`, `fgos-distribution` and `fgos-event-store`.
+- Measured on `base`, and repeated by the reader: `fgos coding test plan` deferred 24 heavy tests, the closing-block test
+  among them, and listed `fgctl`, `fgos`, `fgos-distribution` and `fgos-event-store` under `crates.tests`. Commands:
+  `git clone --shared <main checkout> <scratch>/probe`; copy `.fgos/runtime/test-deps.json` of the main checkout to the
+  same path in the clone; change one scope in the clone's registry; from the main checkout run
+  `fgos coding test plan --dir <scratch>/probe --base HEAD --json`.

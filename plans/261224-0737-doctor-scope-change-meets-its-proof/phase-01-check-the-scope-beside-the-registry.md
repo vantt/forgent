@@ -25,14 +25,12 @@ Capability: code:implement
    another release row if this scope changes.
 2. In the closing-block case, extend the comment above the hook setup: the row must be a release row, and a test in
    `apps/fgos/src/wiring/doctor/mod.rs` checks that. Change no assertion.
-3. Commit, then see the test fail: set the scope of that row to `project` in
-   `packages/distribution/contracts/doctor-registry.v1.json`, run the new test and keep the red output. In the same state
-   run `fgos coding test plan --base HEAD --json` and keep `crates.tests`. Undo the scope change with an edit and check
-   that `git status` no longer lists the registry.
-4. Run the project's `verify.regenerate.run` (`.fgos/config.yaml`) and commit what it changed.
-
-A worker that may not commit does step 3 before handing over and leaves the commits to the runner; `crates.tests` then
-also reflects its other edits, so the lead repeats that one command on the committed tree.
+3. See the test fail without leaving this phase's files: make the new test look up `workflow-case-bindings` (scope
+   `project`), run it, keep the red output, and put the right id back.
+4. Repeat the selection measurement of `plan.md`, Facts, in a scratch clone under your own temp directory, and keep
+   `crates.tests`. Never edit the registry in the worktree. If the cage refuses the clone or the command, say so and
+   quote the measurement in Facts; the selection code does not change in this plan.
+5. Run the project's `verify.regenerate.run` (`.fgos/config.yaml`) and commit what it changed.
 
 Write no plan id, phase number or decision label in code comments or test names.
 
