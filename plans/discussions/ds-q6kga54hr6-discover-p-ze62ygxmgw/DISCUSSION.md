@@ -114,7 +114,7 @@ Discovery could not conclude from what it could find. The quoted text below is w
 
 | Branches | What main never had | Verdict |
 |---|---|---|
-| A, 28 branches | 24: only checksum lines of the generated file `mutation-census.v1.json`. 3: nothing. `shape/work-data-model`: one heading, reworded on main | Delete |
+| A, 28 branches | 23: only checksum lines of the generated file `mutation-census.v1.json`. 4: nothing. `shape/work-data-model`: one heading, reworded on main | Delete |
 | `backup/main-checkout-20261118` | One line, an earlier wording of row `p-mnymjukvqd`; main has the row's work as plan `261118-1847` | Delete |
 | `cook/zombie-land`, `mail/live-confined-zombie` | The zombie fix, its test and its report; the script they fix was deleted from main on 2026-12-15 (S6) | Delete |
 | `execution-read-door/parity-runner` | A second version of a phase main took from another branch (`227eedcfe0`, `211ba24c13`). Its code, report and Node tests are replaced. **39 cases in `bind.v1.json` have no case of that name in any version on main** | **Pick up the 39 cases**, then delete |
