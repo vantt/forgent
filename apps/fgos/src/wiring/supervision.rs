@@ -130,7 +130,7 @@ pub enum Verb {
     Tick,
     /// `keeper run`: the keeper's tending steps and event rules over the open events.
     Keep,
-    /// `keeper digest`: the daily mailbox message listing the report-only cleanup findings.
+    /// `keeper digest`: the daily mail listing the report-only cleanup findings.
     Digest,
     /// `presence heartbeat`: this machine's presence on origin, published when due (the scheduler's `presence` job).
     Heartbeat,
@@ -6154,7 +6154,7 @@ impl keep::Ledger for KeeperLedger {
     }
 }
 
-/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mailbox message.
+/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mail.
 fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
     let queue = open_queue(root)?;
     let notifier = MailboxNotifier::new(

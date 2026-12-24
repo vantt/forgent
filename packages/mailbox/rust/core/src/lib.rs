@@ -35,15 +35,15 @@ pub use ack::{AckStage, AckWatch, RemoteAckFacts, RemoteOffer, RemoteRefusedAck}
 pub use counters::{Account, BoundedCounters, CounterReason, Party, PartyKey, UNREGISTERED};
 pub use delivery::{
     AliasCandidate, AliasRefusal, Checkpoint, Claim, ClaimedItem, ClaimedWhat, Finished, MailFrom,
-    MessageView, NoticeFacts, Recipient, Refusal, SendOutcome, SendRequest,
+    MailView, NoticeFacts, Recipient, Refusal, SendOutcome, SendRequest,
 };
-pub use envelope::{Header, Kind, MessageState, Origin, RefusalReason};
+pub use envelope::{Header, Kind, MailState, Origin, RefusalReason};
 pub use frame::{
     bounded_len, frame_sections, pointer_reserve, render, rendered_body_len, too_large_pointer,
     worst_case_len, FRAME_SEPARATOR,
 };
 pub use ids::{
-    AttemptToken, Cli, Generation, IdSource, InvalidValue, MessageId, ShortName, WriterKey,
+    AttemptToken, Cli, Generation, IdSource, InvalidValue, MailId, ShortName, WriterKey,
 };
 pub use limits::{
     AckLimits, ChainLimits, CounterLimits, FrameLimits, HumanLimits, Limits, LoopLimits,

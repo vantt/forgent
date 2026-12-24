@@ -69,7 +69,7 @@ fn with_head(fgos: &TempFgos, writer: &str) -> String {
 }
 
 #[test]
-fn send_records_the_message_and_answers_with_the_delivery_report() {
+fn send_records_the_mail_and_answers_with_the_delivery_report() {
     let fgos = TempFgos::new("verb-send");
     let name = with_head(&fgos, "head-a");
 
@@ -92,7 +92,7 @@ fn send_records_the_message_and_answers_with_the_delivery_report() {
 }
 
 #[test]
-fn a_refused_send_records_no_message_and_answers_with_the_refusal_text() {
+fn a_refused_send_records_no_mail_and_answers_with_the_refusal_text() {
     let fgos = TempFgos::new("verb-refused");
     let name = with_head(&fgos, "head-a");
 
@@ -136,7 +136,7 @@ fn inbox_lists_pending_mail_with_its_state_and_never_writes_the_snapshot() {
 
     let line = listed.lines().next().unwrap();
     assert!(
-        line.contains(" message from=") && line.ends_with(" state=recorded offers=0"),
+        line.contains(" mail from=") && line.ends_with(" state=recorded offers=0"),
         "{line}"
     );
     assert_eq!(std::fs::read(&snapshot).unwrap(), bytes);
@@ -609,7 +609,7 @@ fn inbox_claim_claims_emits_and_finishes_like_a_drain_and_a_failed_write_never_f
 }
 
 #[test]
-fn inbox_claim_offers_every_pending_message_once() {
+fn inbox_claim_offers_every_pending_mail_once() {
     let fgos = TempFgos::new("verb-inbox-claim-all");
     let name = with_head(&fgos, "head-a");
     for body in ["first", "second", "third"] {

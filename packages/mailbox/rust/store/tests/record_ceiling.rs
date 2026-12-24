@@ -71,7 +71,7 @@ fn the_shared_senders_full_ceiling_population_reads_under_the_snapshot_cap() {
         .value;
 
     assert_eq!(
-        built.messages().count() as u64,
+        built.mails().count() as u64,
         limits.sender_header_ceiling(),
         "the population is the full ceiling's steady state"
     );

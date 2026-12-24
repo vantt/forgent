@@ -16,8 +16,8 @@ use fgos_mailbox::hook::{
 };
 use fgos_mailbox_core::Cli;
 use fgos_mailbox_core::{
-    Generation, MailboxState, MessageId, MessageState, RegisterRefusal, RegisterRequest,
-    SendRequest, Timestamp, WriterKey,
+    Generation, MailId, MailState, MailboxState, RegisterRefusal, RegisterRequest, SendRequest,
+    Timestamp, WriterKey,
 };
 use fgos_process::facts::{identity_of, self_identity, Record};
 use fgos_process::ProcId;
@@ -83,7 +83,7 @@ fn own_record() -> Record {
 struct Drain {
     adapter: Adapter,
     state: MailboxState,
-    bodies: BTreeMap<MessageId, String>,
+    bodies: BTreeMap<MailId, String>,
     ids: SeqIds,
     writer: WriterKey,
     head: HeadFacts,
@@ -189,7 +189,7 @@ impl Drain {
 
     /// A peer sends to the head; wake mail must take effect when the head's
     /// CLI takes mail at its Stop.
-    fn send(&mut self, from: &str, body: &str, wake: bool) -> MessageId {
+    fn send(&mut self, from: &str, body: &str, wake: bool) -> MailId {
         let now = self.tick();
         let to = self.name();
         let outcome = self
@@ -239,8 +239,8 @@ impl Drain {
         self.state.binding(&self.writer).unwrap().stop_blocks
     }
 
-    fn state_of(&self, id: &MessageId) -> MessageState {
-        self.state.message(id).unwrap().state.clone()
+    fn state_of(&self, id: &MailId) -> MailState {
+        self.state.mail(id).unwrap().state.clone()
     }
 
     /// The head is registered by its first hook, with nothing pending.
@@ -288,7 +288,7 @@ fn accepted(adapter: Adapter, file: &str, text: &str) -> Value {
     value
 }
 
-fn frames_of(claimed: &Claimed, bodies: &BTreeMap<MessageId, String>) -> String {
+fn frames_of(claimed: &Claimed, bodies: &BTreeMap<MailId, String>) -> String {
     claimed
         .items
         .iter()
@@ -347,7 +347,7 @@ fn a_recorded_post_tool_use_offers_pending_mail_in_the_shape_the_cli_injected() 
             0,
             "only a Stop delivery counts as a Stop block"
         );
-        assert!(matches!(drain.state_of(&id), MessageState::Offered { .. }));
+        assert!(matches!(drain.state_of(&id), MailState::Offered { .. }));
     }
 }
 
@@ -371,7 +371,7 @@ fn a_recorded_stop_blocks_with_wake_mail_and_passes_without_it() {
             drain.hook(HookEvent::Stop, files::STOP_CONTINUED),
             quiet(QuietReason::NothingEligible)
         );
-        assert_eq!(drain.state_of(&plain), MessageState::Recorded);
+        assert_eq!(drain.state_of(&plain), MailState::Recorded);
         assert_eq!(drain.stop_blocks(), 0, "a Stop that passes ends the run");
         // Again with the count already at zero: the drain still swept and
         // stamped the pending mail, and the harness checks it says so.
@@ -479,7 +479,7 @@ fn a_stored_dead_head_is_replaced_and_its_old_mail_never_offered() {
         );
         let binding = drain.state.binding(&drain.writer).unwrap();
         assert_eq!(binding.generation, Generation::FIRST.next().unwrap());
-        assert_eq!(drain.state_of(&old), MessageState::Recorded);
+        assert_eq!(drain.state_of(&old), MailState::Recorded);
     }
 }
 
@@ -548,7 +548,7 @@ fn stop_blocks_at_most_the_configured_times_in_a_row_counting_only_finished_bloc
             drain.hook(HookEvent::Stop, files::STOP_CONTINUED),
             quiet(QuietReason::StopBlockCap)
         );
-        assert_eq!(drain.state_of(&held), MessageState::Recorded);
+        assert_eq!(drain.state_of(&held), MailState::Recorded);
         assert_eq!(drain.stop_blocks(), 0);
 
         // Claimed but never finished: the shell's write failed.
@@ -585,10 +585,10 @@ fn a_missing_body_is_framed_honestly_and_the_rest_of_the_claim_is_delivered() {
         let stdout = drain.deliver(&claimed);
 
         assert!(stdout.contains("| this one is readable"));
-        assert!(stdout.contains("The text of this message could not be read"));
+        assert!(stdout.contains("The text of this mail could not be read"));
         assert!(!stdout.contains("this one is lost"));
         for id in [kept, lost] {
-            assert!(matches!(drain.state_of(&id), MessageState::Offered { .. }));
+            assert!(matches!(drain.state_of(&id), MailState::Offered { .. }));
         }
     }
 }
@@ -749,11 +749,8 @@ fn a_step_drain_takes_what_fits_its_cli_bound_and_ends_with_the_pointer_for_the_
             context.ends_with(&fgos_mailbox_core::too_large_pointer(1)),
             "{adapter:?}: the reply ends with the pointer line"
         );
-        assert!(matches!(
-            drain.state_of(&small),
-            MessageState::Offered { .. }
-        ));
-        assert_eq!(drain.state_of(&big), MessageState::Recorded);
+        assert!(matches!(drain.state_of(&small), MailState::Offered { .. }));
+        assert_eq!(drain.state_of(&big), MailState::Recorded);
     }
 }
 
@@ -779,14 +776,14 @@ fn a_step_drain_with_only_too_large_mail_prints_the_pointer_alone_and_finishes_n
                 &fgos_mailbox_core::too_large_pointer(1)
             )
         );
-        let header = drain.state.message(&big).unwrap();
-        assert_eq!(header.state, MessageState::Recorded);
+        let header = drain.state.mail(&big).unwrap();
+        assert_eq!(header.state, MailState::Recorded);
         assert_eq!(header.offers, 0);
     }
 }
 
 #[test]
-fn a_too_large_wake_message_is_still_taken_by_a_stop_drain() {
+fn a_too_large_wake_mail_is_still_taken_by_a_stop_drain() {
     for adapter in stop_draining() {
         let bound = step_bound(adapter);
         let mut drain = Drain::registered(adapter);
@@ -829,7 +826,7 @@ fn a_cli_without_a_measured_step_bound_drains_nothing_at_post_tool_use_and_keeps
             drain.hook(HookEvent::PostToolUse, files::POST_TOOL_USE),
             quiet(QuietReason::NoStepBound)
         );
-        assert_eq!(drain.state_of(&id), MessageState::Recorded);
+        assert_eq!(drain.state_of(&id), MailState::Recorded);
     }
 }
 
@@ -849,7 +846,7 @@ fn a_codex_stop_with_eligible_wake_mail_claims_nothing_and_is_quiet_stop_channel
         assert!(!begun.state_changed(), "{file}");
         assert_eq!(drain.state, before, "{file} touched the record");
     }
-    assert_eq!(drain.state_of(&id), MessageState::Recorded);
+    assert_eq!(drain.state_of(&id), MailState::Recorded);
     let next = take(drain.hook(HookEvent::PostToolUse, files::POST_TOOL_USE));
     assert_eq!(next.items[0].id, id, "the next tool call takes it");
 }
@@ -986,10 +983,7 @@ fn a_claim_left_in_flight_beside_too_large_mail_is_offered_again_once_its_deadli
         first.items.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
         vec![small.clone()]
     );
-    assert!(matches!(
-        drain.state_of(&small),
-        MessageState::InFlight { .. }
-    ));
+    assert!(matches!(drain.state_of(&small), MailState::InFlight { .. }));
 
     drain.now += limits().in_flight_ttl_sec + 1;
     let again = take(drain.hook(HookEvent::PostToolUse, files::POST_TOOL_USE));
@@ -1005,7 +999,7 @@ fn a_claim_left_in_flight_beside_too_large_mail_is_offered_again_once_its_deadli
 }
 
 #[test]
-fn a_pointer_call_past_a_messages_record_ttl_refuses_it_writes_once_and_then_changes_nothing() {
+fn a_pointer_call_past_a_mails_record_ttl_refuses_it_writes_once_and_then_changes_nothing() {
     let too_large = "x".repeat(step_bound(Adapter::Codex) as usize);
     let (mut drain, body) = (Drain::registered(Adapter::Codex), too_large);
     drain.add_peer("peer");
@@ -1019,7 +1013,7 @@ fn a_pointer_call_past_a_messages_record_ttl_refuses_it_writes_once_and_then_cha
     assert!(late.state_changed(), "the due refusal is written");
     assert!(matches!(
         drain.state_of(&id),
-        MessageState::Refused {
+        MailState::Refused {
             reason: fgos_mailbox_core::RefusalReason::RecordTtl,
             ..
         }

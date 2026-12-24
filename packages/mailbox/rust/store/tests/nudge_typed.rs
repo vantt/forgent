@@ -140,7 +140,7 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
         };
         let sent = send(
             &record,
-            request("message body never enters the nudge port"),
+            request("mail body never enters the nudge port"),
             Wait::Try,
             T0,
             &limits(),
@@ -166,7 +166,7 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
         if expected_path == "local-typed" {
             let second = send(
                 &record,
-                request("second message"),
+                request("second mail"),
                 Wait::Try,
                 T0,
                 &limits(),

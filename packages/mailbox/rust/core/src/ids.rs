@@ -76,8 +76,8 @@ macro_rules! opaque_id {
 }
 
 opaque_id!(
-    /// Opaque unique id of a message or notice (spec §5.1).
-    MessageId
+    /// Opaque unique id of a mail or notice (spec §5.1).
+    MailId
 );
 opaque_id!(
     /// Opaque token of one claim (spec §5.2).

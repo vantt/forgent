@@ -63,7 +63,7 @@ fn ingested_mail_is_saved_with_its_body_and_cursor_and_a_replay_after_a_reread_i
     let state = read_state(&record);
     assert_eq!(state.remote_cursor().get("origin-a"), Some(&7));
     assert!(state.remote_baselined());
-    let header = state.message(id).unwrap();
+    let header = state.mail(id).unwrap();
     assert_eq!(
         record.body(id, header.body_bytes, &limits()).as_deref(),
         Some("hello remote")
@@ -71,7 +71,7 @@ fn ingested_mail_is_saved_with_its_body_and_cursor_and_a_replay_after_a_reread_i
 
     let again = record.ingest(&batch, Wait::Try, T0, &limits()).unwrap();
     assert_eq!(again.value.value, vec![Ok(Ingested::Duplicate)]);
-    assert_eq!(read_state(&record).messages().count(), 1);
+    assert_eq!(read_state(&record).mails().count(), 1);
 }
 
 #[test]

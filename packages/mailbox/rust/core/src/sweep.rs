@@ -2,7 +2,7 @@
 //! operation runs next applies every time rule, in the order listed in
 //! [`MailboxState::sweep`].
 use crate::counters::CounterReason;
-use crate::envelope::{MessageState, RefusalReason};
+use crate::envelope::{MailState, RefusalReason};
 use crate::ids::IdSource;
 use crate::limits::Limits;
 use crate::notices::{NoticeAbout, NoticeState};
@@ -13,12 +13,12 @@ impl MailboxState {
     /// Applies every time rule as of `now`. Bindings are never removed.
     pub fn sweep(&mut self, now: Timestamp, limits: &Limits, ids: &mut dyn IdSource) {
         let now = self.advance(now);
-        self.expire_message_claims(now, limits, ids);
+        self.expire_mail_claims(now, limits, ids);
         self.drop_unfinished_notices(now, limits);
         self.expire_notices(now, limits);
         self.refuse_stale_records(now, limits, ids);
         self.judge_ack_watches(now, limits, ids);
-        self.retire_settled_messages(now, limits);
+        self.retire_settled_mails(now, limits);
         self.retire_ack_watches(now, limits);
         self.forget_old_notice_marks(now, limits);
         self.forget_old_remote(now, limits);
@@ -31,19 +31,16 @@ impl MailboxState {
     pub fn time_rule_due(&self, now: Timestamp, limits: &Limits) -> bool {
         let now = self.last_now.max(now);
         let claim_expired = self
-            .messages
+            .mails
             .iter()
-            .any(|h| matches!(h.state, MessageState::InFlight { deadline, .. } if now > deadline));
-        let stale_record = self.messages.iter().any(|h| {
-            h.state == MessageState::Recorded && now.is_past(h.recorded_at, limits.record.ttl_sec)
+            .any(|h| matches!(h.state, MailState::InFlight { deadline, .. } if now > deadline));
+        let stale_record = self.mails.iter().any(|h| {
+            h.state == MailState::Recorded && now.is_past(h.recorded_at, limits.record.ttl_sec)
         });
-        let settled = |state: &MessageState| {
-            matches!(
-                state,
-                MessageState::Offered { .. } | MessageState::Refused { .. }
-            )
+        let settled = |state: &MailState| {
+            matches!(state, MailState::Offered { .. } | MailState::Refused { .. })
         };
-        let retiring = self.messages.iter().any(|h| {
+        let retiring = self.mails.iter().any(|h| {
             settled(&h.state)
                 && (now.is_past(h.changed_at, limits.header_horizon_sec())
                     || (h.body_kept && now.is_past(h.changed_at, limits.record.body_retention_sec)))
@@ -65,23 +62,23 @@ impl MailboxState {
             || self.ack_rule_due(now, limits)
     }
 
-    /// An in-flight message past its deadline returns to `recorded` (its
+    /// An in-flight mail past its deadline returns to `recorded` (its
     /// offer was counted at the claim), or is refused once it has used
     /// every allowed offer.
-    fn expire_message_claims(&mut self, now: Timestamp, limits: &Limits, ids: &mut dyn IdSource) {
+    fn expire_mail_claims(&mut self, now: Timestamp, limits: &Limits, ids: &mut dyn IdSource) {
         let mut refused = Vec::new();
-        for header in &mut self.messages {
-            if let MessageState::InFlight { deadline, .. } = header.state {
+        for header in &mut self.mails {
+            if let MailState::InFlight { deadline, .. } = header.state {
                 if now > deadline {
                     header.changed_at = now;
                     if header.offers >= limits.max_offers {
-                        header.state = MessageState::Refused {
+                        header.state = MailState::Refused {
                             reason: RefusalReason::OfferCap,
                             at: now,
                         };
                         refused.push(refused_facts(header, RefusalReason::OfferCap));
                     } else {
-                        header.state = MessageState::Recorded;
+                        header.state = MailState::Recorded;
                     }
                 }
             }
@@ -128,15 +125,15 @@ impl MailboxState {
         }
     }
 
-    /// A message still recorded after the record TTL is refused; mail of an
+    /// A mail still recorded after the record TTL is refused; mail of an
     /// older generation leaves this way too.
     fn refuse_stale_records(&mut self, now: Timestamp, limits: &Limits, ids: &mut dyn IdSource) {
         let mut refused = Vec::new();
-        for header in &mut self.messages {
-            if header.state == MessageState::Recorded
+        for header in &mut self.mails {
+            if header.state == MailState::Recorded
                 && now.is_past(header.recorded_at, limits.record.ttl_sec)
             {
-                header.state = MessageState::Refused {
+                header.state = MailState::Refused {
                     reason: RefusalReason::RecordTtl,
                     at: now,
                 };
@@ -147,20 +144,17 @@ impl MailboxState {
         self.settle_refusals(refused, now, limits, ids);
     }
 
-    /// An offered or refused message loses its body reference after the
+    /// An offered or refused mail loses its body reference after the
     /// body retention, and its header after the longest window that may
     /// still read it; a body is never kept without its header.
-    fn retire_settled_messages(&mut self, now: Timestamp, limits: &Limits) {
+    fn retire_settled_mails(&mut self, now: Timestamp, limits: &Limits) {
         let header_keep = limits.header_horizon_sec();
-        let settled = |state: &MessageState| {
-            matches!(
-                state,
-                MessageState::Offered { .. } | MessageState::Refused { .. }
-            )
+        let settled = |state: &MailState| {
+            matches!(state, MailState::Offered { .. } | MailState::Refused { .. })
         };
-        self.messages
+        self.mails
             .retain(|h| !(settled(&h.state) && now.is_past(h.changed_at, header_keep)));
-        for header in &mut self.messages {
+        for header in &mut self.mails {
             if settled(&header.state)
                 && now.is_past(header.changed_at, limits.record.body_retention_sec)
             {

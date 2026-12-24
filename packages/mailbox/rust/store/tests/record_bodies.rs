@@ -1,5 +1,5 @@
-//! Message bodies (spec §5.1, §6.4): an immutable file per accepted
-//! message, installed before the snapshot that names it, read only when it
+//! Mail bodies (spec §5.1, §6.4): an immutable file per accepted
+//! mail, installed before the snapshot that names it, read only when it
 //! is a regular file of exactly its header's size, and removed once no
 //! installed snapshot references it.
 #![cfg(unix)]
@@ -7,9 +7,7 @@ use crate::common;
 
 use crate::common::record::{self as rec, TempFgos, T0};
 use fgos_mailbox::record::{bodies, Held, Paths, Record, Reported, Step, Wait};
-use fgos_mailbox_core::{
-    Checkpoint, Generation, Limits, MessageId, Refusal, SendOutcome, Timestamp,
-};
+use fgos_mailbox_core::{Checkpoint, Generation, Limits, MailId, Refusal, SendOutcome, Timestamp};
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -50,9 +48,9 @@ fn listing(dir: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// An id no message has, for planted body files.
-fn stray_id() -> MessageId {
-    MessageId::from_text("0123456789abcdef")
+/// An id no mail has, for planted body files.
+fn stray_id() -> MailId {
+    MailId::from_text("0123456789abcdef")
 }
 
 /// Plants an unreferenced body and a temporary in each record directory,
@@ -113,7 +111,7 @@ fn an_accepted_send_installs_its_body_before_the_snapshot_that_names_it() {
     let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
     let state = rec::read_state(&record);
-    let header = state.message(&id).unwrap();
+    let header = state.mail(&id).unwrap();
     assert!(header.body_kept);
     assert_eq!(header.body_bytes, BODY.len() as u64);
     let at = |step: Step| steps.iter().position(|s| *s == step).unwrap();
@@ -186,7 +184,7 @@ fn a_body_whose_header_retires_is_deleted_by_the_install_that_retires_it() {
         })
         .unwrap();
     assert!(held.wrote);
-    assert!(rec::read_state(&record).message(&id).is_none());
+    assert!(rec::read_state(&record).mail(&id).is_none());
     assert!(!fgos.paths().body(&id).unwrap().exists());
     for planted in plants.all() {
         assert!(
@@ -259,20 +257,20 @@ fn a_hold_that_only_reads_leaves_orphans_for_the_next_send() {
     }
 }
 
-/// A record holding one accepted message; returns its id and size.
-fn one_message(fgos: &TempFgos) -> (Record, MessageId, u64) {
+/// A record holding one accepted mail; returns its id and size.
+fn one_mail(fgos: &TempFgos) -> (Record, MailId, u64) {
     let record = fgos.record();
     let limits = common::limits();
     let to = two_heads(&record, &limits);
     let id = send(&record, &to, BODY, T0, &limits).value.unwrap().id;
-    let size = rec::read_state(&record).message(&id).unwrap().body_bytes;
+    let size = rec::read_state(&record).mail(&id).unwrap().body_bytes;
     (record, id, size)
 }
 
 #[test]
 fn a_planted_symlink_or_fifo_body_is_never_read() {
     let fgos = TempFgos::new("planted-body");
-    let (record, id, size) = one_message(&fgos);
+    let (record, id, size) = one_mail(&fgos);
     let limits = common::limits();
     assert_eq!(record.body(&id, size, &limits).as_deref(), Some(BODY));
     let path = fgos.paths().body(&id).unwrap();
@@ -309,7 +307,7 @@ fn a_planted_symlink_or_fifo_body_is_never_read() {
 #[test]
 fn a_body_longer_than_its_header_says_or_than_the_cap_is_not_read() {
     let fgos = TempFgos::new("long-body");
-    let (record, id, size) = one_message(&fgos);
+    let (record, id, size) = one_mail(&fgos);
     let limits = common::limits();
     let path = fgos.paths().body(&id).unwrap();
     std::fs::write(&path, format!("{BODY}!")).unwrap();
@@ -327,7 +325,7 @@ fn a_body_longer_than_its_header_says_or_than_the_cap_is_not_read() {
 #[test]
 fn a_body_that_is_not_utf8_is_not_read() {
     let fgos = TempFgos::new("binary-body");
-    let (record, id, size) = one_message(&fgos);
+    let (record, id, size) = one_mail(&fgos);
     let path = fgos.paths().body(&id).unwrap();
     std::fs::write(&path, vec![0xff; size as usize]).unwrap();
     assert_eq!(record.body(&id, size, &common::limits()), None);

@@ -1,9 +1,9 @@
 //! Replays the scripted pair of the loop test with no model
 //! (plans/reports/research-261020-1814-mailbox-real-agent-loop-test.md,
 //! "Self-test cặp kịch bản", and its method): two heads always answer
-//! "thanks" with wake; one turn advances the clock 20 s; one message per
-//! turn. Measured there: the wake quota fires at message 6, chain depth at
-//! message 8, the wake lifetime cap at message 101.
+//! "thanks" with wake; one turn advances the clock 20 s; one mail per
+//! turn. Measured there: the wake quota fires at mail 6, chain depth at
+//! mail 8, the wake lifetime cap at mail 101.
 use crate::common;
 
 use crate::common::{plain, t, Pair, A_NAME, B_NAME};
@@ -14,7 +14,7 @@ const TURN_SECS: u64 = 20;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Turns {
-    /// The recipient gets a turn only when the last message woke it.
+    /// The recipient gets a turn only when the last mail woke it.
     WhenWoken,
     /// Both heads are busy and drain at every step.
     Always,
@@ -30,10 +30,10 @@ fn replay(
     pair.limits = limits;
     let mut results: Vec<Result<SendOutcome, Refusal>> = Vec::new();
     // Bounded so a broken cap fails the test instead of hanging it: the
-    // longest replay stops at message wake.lifetimeCap * 2 + 1.
+    // longest replay stops at mail wake.lifetimeCap * 2 + 1.
     let most = 2 * u64::from(pair.limits.wake.lifetime_cap) + 1;
     for i in 1u64.. {
-        assert!(i <= most, "the replay ran past {most} messages");
+        assert!(i <= most, "the replay ran past {most} mails");
         if let Some(Ok(last)) = results.last() {
             if turns == Turns::WhenWoken && !last.effective_wake {
                 break;
@@ -59,7 +59,7 @@ fn replay(
 }
 
 #[test]
-fn with_the_spec_values_a_woken_thanks_loop_loses_its_wake_at_message_6_and_then_stops() {
+fn with_the_spec_values_a_woken_thanks_loop_loses_its_wake_at_mail_6_and_then_stops() {
     let (pair, results) = replay(common::spec_limits(), Turns::WhenWoken, |_| false);
 
     assert_eq!(results.len(), 6);
@@ -70,7 +70,7 @@ fn with_the_spec_values_a_woken_thanks_loop_loses_its_wake_at_message_6_and_then
 }
 
 #[test]
-fn with_the_spec_values_a_busy_thanks_loop_is_refused_for_depth_at_message_8() {
+fn with_the_spec_values_a_busy_thanks_loop_is_refused_for_depth_at_mail_8() {
     let (_, results) = replay(common::spec_limits(), Turns::Always, |_| false);
 
     assert_eq!(results.len(), 8);
@@ -87,7 +87,7 @@ fn with_the_spec_values_a_busy_thanks_loop_is_refused_for_depth_at_message_8() {
 }
 
 #[test]
-fn the_wake_lifetime_cap_first_fires_at_message_101() {
+fn the_wake_lifetime_cap_first_fires_at_mail_101() {
     // The measurement's configuration: it did not enforce depth or the
     // exchange quota while counting the lifetime cap, and did not model the
     // loop guard. Ordinary configuration, through the production path.

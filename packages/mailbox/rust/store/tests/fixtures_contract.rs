@@ -549,7 +549,7 @@ fn every_drained_cli_lists_both_channel_facts_and_only_a_channel_not_reaching_th
         }
     }
     let tested = crate::common::tested_here();
-    // Codex hands a Stop block reason to the model as a user message, so its
+    // Codex hands a Stop block reason to the model as a user mail, so its
     // Stop takes no mail; Claude Code's Stop still does.
     assert!(!tested.facts(Adapter::Codex).unwrap().stop_delivers);
     assert_eq!(

@@ -1,0 +1,1 @@
+- Changed: the agent mailbox calls its item a mail, not a message: the frame tag is `<mailbox-mail>`, and the inbox, status and help texts say mail. Stored and signed names are unchanged, so existing records are read and older releases still exchange mail.

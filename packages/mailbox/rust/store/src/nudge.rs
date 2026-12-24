@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// What the woken session reads first: the label says the line is not the
 /// user's, and the command is the pointer flow (`inbox --claim`).
-pub const NUDGE_LINE: &str = "[fgOS: message from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
+pub const NUDGE_LINE: &str = "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
 
 const POLL: Duration = Duration::from_millis(10);
 
@@ -106,7 +106,7 @@ impl SystemNudge {
 /// How long a socket write may block.
 const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The one wire line of a socket write: a user message whose content is the
+/// The one wire line of a socket write: a user mail whose content is the
 /// nudge, with no `session_id` and no body.
 fn socket_line() -> String {
     format!(
