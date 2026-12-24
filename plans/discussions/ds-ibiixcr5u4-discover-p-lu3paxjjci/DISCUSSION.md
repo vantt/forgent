@@ -8,59 +8,46 @@ created: 2026-12-24
 case: wf-run-1798109410932-37db2b2f
 ---
 
+discussion: open
+
 # Discovery: Gc of dead runs does not handle the PID-namespace case
 
 ## 1. Trạng thái hiện tại
 
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
+Vòng 1 (2026-12-24): đã rõ việc này được ghi do đọc nhầm, và không tìm thấy trường hợp thật nào của lỗi mà nó mô tả. Đề nghị đóng việc, không sửa mã.
 
-**Summary**
+Đang mở: q-qja2hnvu5f (đóng việc, hay đổi nó thành việc cho ca test nâng cấp). Chưa có câu trả lời thì không đóng gì.
 
-> The item's stated source does not support its title. land-and-disk-reliability has criteria 1 to 9 only. The 'PID-namespace gc case (criterion 11)' in the same audit belongs to full-gate-green-under-load, where it is the fgctl upgrade/repair test about a background `git gc` behind the holder-lock gate, which the production quiesce scan refuses inside a non-initial PID namespace. That debt is already written on row p-k4tf5aerpc and the owner ruled out a scan option (q-hpop5mji6y). Separately, the process judge does answer Unknown for a record from another PID namespace unless its anchor is dead, so an anchorless record could stay unresolved, but no observed run cleanup failure of that kind was found.
+Khi trả lời là đóng: đặt p-lu3paxjjci `wontfix`, ghi quyết định vào §4, land, đặt thảo luận `paused` (không có gì để giao planner).
 
-**Open: the missing point**
+## 2. Mục tiêu & đề bài
 
-> Which work this item is meant to be: (a) a real defect in cleaning up dead runs (name the command or sweep, for example run adopt or unit-run retention, and a case where an anchorless foreign-namespace record is kept forever), or (b) only the fgctl gc test debt from full-gate-green-under-load criterion 11, which the owner already ruled out fixing with a production scan option, so the item would be closed or merged into p-k4tf5aerpc. Under (a), 'never keep a dead one forever' also needs a decision on what evidence may prove death when there is no anchor, since the judge refuses to guess.
+Việc p-lu3paxjjci đòi: dọn run có pid ở namespace khác thì không được giải phóng run còn sống, cũng không giữ run đã chết mãi mãi. Thảo luận cần trả lời: đó có phải lỗi thật không, hay chỉ là phần nợ của một ca test bị ghi nhầm.
 
-**Evidence**
+## 3. Vấn đề rõ / chưa rõ
 
-> plans/backlog/p-lu3paxjjci-gc-of-dead-runs-does-not-handle-the-pid-namespace-case.md:16 - the item cites 'land-and-disk-reliability criterion 11'
-> plans/reports/plan-audit-261211-0830-group-a.md:92-108 - the audit section for 261209-0854-land-and-disk-reliability lists criteria 1 to 9 only
-> plans/reports/plan-audit-261211-0830-group-a.md:12-30 - criterion 11 'PID-namespace gc case impossible by owner answer q-hpop5mji6y' is under 261208-1033-full-gate-green-under-load
-> plans/261208-1033-full-gate-green-under-load/plan.md:152-154 - criterion 11 is the fgctl gc case run in a test-owned PID namespace, plus umask runs
-> test/rust-host/fgctl-upgrade.test.mjs:721 - the gc case is a git that leaves a background gc while borrowing a lock, across upgrade and repair
-> packages/holder-lock/rust/src/route.rs:1121 - the quiesce scan refuses when the observer is not in the initial PID namespace
-> plans/261208-1033-full-gate-green-under-load/reports/lead-261209-0620-closing-report.md:23 - the debt is named; owner answer q-hpop5mji6y rules out a scan option
-> plans/reports/plan-audit-261211-0830-group-a.md:53 - the audit says this debt is covered only by the p-k4tf5aerpc row text
-> packages/process/rust/src/facts.rs:230-235 - a record from another PID namespace is Unknown unless its anchor is dead
-> packages/run-supervisor/rust/src/adopt.rs:233-240 - for a best-effort domain, an agent not provably dead keeps the domain non-empty
-> packages/run-supervisor/rust/src/controller/sweep.rs:104-121 - unit-run retention keeps any run with an unclosed attempt
+| # | Điểm | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 1 | Việc này từ đâu ra | Rõ: đọc nhầm. Bản soát đề nghị "Open one row for the PID-namespace gc case (criterion 11 debt)" của kế hoạch full-gate-green-under-load. "gc" ở đó là `git gc` chạy nền trong ca test nâng cấp. Dòng việc lại ghi kế hoạch land-and-disk-reliability (chỉ có tiêu chí 1-9) và hiểu thành dọn run | `plans/reports/plan-audit-261211-0830-group-a.md` mục 1 (chưa commit, chỉ có ở main checkout); `plans/261208-1033-full-gate-green-under-load/plan.md` tiêu chí 11; `test/rust-host/fgctl-upgrade.test.mjs:721` |
+| 2 | Dọn run có giữ mãi run chết vì namespace không | Không thấy trường hợp nào. Adopt chỉ hỏi bản ghi của agent khi domain là `best-effort`; domain `kernel` được phán qua gate | `packages/run-supervisor/rust/src/adopt.rs`: `adopt_one`, `best_effort_agent` |
+| 3 | Số liệu thật | 5.995 attempt có supervisor binding: mọi gate và supervisor ghi namespace của máy chủ. 2.377 attempt `best-effort`: agent đều ở namespace máy chủ. 3.618 attempt `kernel`: agent ở namespace riêng, nhưng adopt không dùng bản ghi đó | Đọc `.fgos/assignments` của main checkout, fg-server2, 2026-12-24 |
+| 4 | Có giải phóng nhầm run còn sống không | Luật hiện tại: khác namespace mà không có anchor đã chết thì là `unknown`, tức là giữ | `packages/process/rust/src/facts.rs`, hàm `judge`; `docs/platform/process/spec.md` |
+| 5 | Nợ của ca test nâng cấp | Còn một phần: bước quét vẫn từ chối khi có tiến trình bị ẩn hoàn toàn. Đã nhẹ đi nhờ quét lại trước khi từ chối (f9e70d6a3d, c6081fa263). Owner đã chọn không thêm tuỳ chọn quét trong kế hoạch 261204-0915 (q-hpop5mji6y). p-k4tf5aerpc đã `done`. Lệnh quét nay nhận `--process-table` (3cb27baa8e), nhưng bước kiểm tra lúc nâng cấp không truyền nó | `packages/holder-lock/rust/src/route.rs`; không có `--process-table` trong `packages/distribution` |
+| 6 | Run đã chết mà vẫn mở | Có thật, nguyên nhân khác: 18 attempt từ trước lần khởi động máy gần nhất có `receipt.json` mà không có `closed.json`; 12 cái có host binary đã bị xoá nên bước kết thúc không chạy được. Đã mở việc riêng p-lwl774so4o | Như dòng 3 |
+| 7 | Chưa kiểm | Số liệu đọc từ file, trong sandbox; chưa chạy adopt thật trên máy chủ. Chưa xem fg-server và các project khác | |
 
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
 
-## Hand-off
+## 5. Q&A log
 
-**Outcome (the item as written)**
+- 2026-12-24, vòng 1: đã hỏi owner q-qja2hnvu5f: A. Đóng việc (đề nghị); B. Giữ, đổi thành việc cho ca test nâng cấp. Chưa trả lời.
 
-> Gc of dead runs does not handle the PID-namespace case
-> 
-> 
-> # Why
-> 
-> land-and-disk-reliability criterion 11 named the case where a run's pid belongs to another PID namespace and liveness cannot be judged; it stays unhandled.
-> 
-> # Done when
-> 
-> A gc over runs whose pid is in another namespace neither frees a live run nor keeps a dead one forever.
-> 
-> # Notes
-> 
-> found by the plan audit of 2026-12-11
+## 6. Thiết kế đã chốt {#design}
 
-**Open point**
+Không có thiết kế: phương án đề nghị là không sửa mã.
 
-> Which work this item is meant to be: (a) a real defect in cleaning up dead runs (name the command or sweep, for example run adopt or unit-run retention, and a case where an anchorless foreign-namespace record is kept forever), or (b) only the fgctl gc test debt from full-gate-green-under-load criterion 11, which the owner already ruled out fixing with a production scan option, so the item would be closed or merged into p-k4tf5aerpc. Under (a), 'never keep a dead one forever' also needs a decision on what evidence may prove death when there is no anchor, since the judge refuses to guess.
+## 7. Danh mục hạng mục / task {#tasks}
 
-Source: p-lu3paxjjci
+Không có, trừ khi owner chọn B.
