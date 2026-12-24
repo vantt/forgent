@@ -12,9 +12,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-24): owner trả lời Q1 trong hội thoại: `fgosd` là một daemon thật, là đơn vị nội bộ nắm cách dựng các cơ chế còn lại, để ít phụ
-thuộc vào cài đặt trên hệ điều hành. Chưa mint D-ID vì mới qua một vòng. Đang hỏi Q2 trong hội thoại: bỏ hẳn nhịp hệ điều hành
-của từng project hay giữ làm lưới an toàn. Sổ câu hỏi còn ghi `q-tz6crnvy2a` đang mở: cửa trả lời từ chối phiên này, đã nhờ ghi hộ.
+Vòng 4 (2026-12-24): `fgosd` là một daemon thật, mỗi máy một cái, canh mọi project trên máy; hệ điều hành vẫn canh lớp ngoài cùng của nó.
+Q2 (bỏ nhịp hệ điều hành của từng project) owner chưa chọn; shaper viết tạm theo phương án bỏ. Chưa mint D-ID. Sổ câu hỏi còn ghi
+`q-tz6crnvy2a` đang mở: cửa trả lời từ chối phiên này, đã nhờ ghi hộ.
 
 ## 2. Mục tiêu & đề bài
 
@@ -25,6 +25,8 @@ Quyết định cũ nằm ở `ds-64l3h22msc`, ở đây chỉ dẫn mã, không
 - Mở lại để bàn: D7, D10, D17, D18, D8, D9. D11 đã bị `ds-5o4n4rmclt` D7 thay.
 - Giữ ở gateway: REST và MCP, bus, connector, ghép máy, việc chạy một lần cho mỗi project.
 - Discussion gateway không sửa; khi mở lại, nó đọc kết quả ở đây.
+
+Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi project trên máy đó.
 
 ## 3. Vấn đề rõ / chưa rõ
 
@@ -62,6 +64,13 @@ Quyết định cũ nằm ở `ds-64l3h22msc`, ở đây chỉ dẫn mã, không
    giây ở trường hợp thường gặp, thay vì 1 phút (F3). Thay phần "phát hiện treo" riêng cho từng hệ của D18.
 4. **Cài lần đầu:** `fgctl init` hoặc `fgos doctor --fix` đặt mục cài đặt duy nhất đó và ghi project vào danh sách của máy.
 
+5. **Một `fgosd` cho mọi project (ràng buộc owner, vòng 4), kéo theo:**
+   - Gateway, bus, connector: mỗi máy một cái, dùng chung cho mọi project. Nhịp: `fgosd` phát cho từng project.
+   - Danh sách project nằm ở cấp máy, không nằm trong project nào. Thêm hoặc bớt project không phải khởi động lại `fgosd`.
+   - Project hỏng (thư mục mất, cấu hình sai, việc treo) chỉ project đó bị bỏ qua và được báo; các project khác vẫn có nhịp đúng giờ.
+   - `fgosd` không nạp code hay cấu hình của project vào trong nó: nó gọi bản `fgos` mà project đó đã kích hoạt, trong tiến trình riêng.
+   - Bản `fgosd` là của máy, không theo project nào. Còn mở: ai nâng cấp nó (F8).
+
 ### Phương án đã loại
 
 - Gộp gateway và bus vào trong cùng một tiến trình `fgosd`: owner đã chọn mỗi phần một tiến trình con (`ds-64l3h22msc`, 27/11 17:38).
@@ -78,6 +87,11 @@ Quyết định cũ nằm ở `ds-64l3h22msc`, ở đây chỉ dẫn mã, không
   cơ chế còn lại. tại sao cần? -> vì ít phụ thuộc quá nhiều vào setup trên hệ điều hành. tất nhiên không chối bỏ việc sử dụng vừa phải, vừa đủ
   vào hệ điều hành. nhưng vì đó logic riêng nên nếu có 1 đơn vị nội bộ nắm sẽ tốt hơn." Shaper hiểu là chọn A của Q1, đề xuất hình dạng ở §3
   và hỏi Q2.
+
+- 2026-12-24 (vòng 3) — Owner: "vậy không nhờ OS canh fgosd?" Shaper: vẫn nhờ, một mục cho mỗi máy: bật lúc máy khởi động và dựng lại lớp
+  ngoài cùng. Q2 chỉ bỏ nhịp riêng của từng project.
+- 2026-12-24 (vòng 4) — Owner: "cần nhớ 1 điểm quan trọng: fgosd là canh mọi project trên cùng 1 máy." Ghi thành ràng buộc ở §2 và hệ quả
+  ở §3. Q2 chưa được trả lời trực tiếp; viết tạm theo phương án bỏ.
 
 ## 6. Thiết kế đã chốt {#design}
 
