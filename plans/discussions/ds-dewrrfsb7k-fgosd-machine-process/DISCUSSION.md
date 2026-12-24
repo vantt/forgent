@@ -32,7 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 10 (2026-12-24): thiết kế xong, D1-D6 đã chốt; năm năng lực của `fgosd` và bản khai mở cho project đã vào §6. Đang chờ owner `Approve`.
+Vòng 11 (2026-12-24): phần `fgosd` xong, D1-D6 đã chốt, câu duyệt `q-gdhlaxfas5` đang mở. Owner mở sang việc nối máy thành cluster: nêu yêu cầu thứ nhất
+(cầu truyền dẫn trung lập), chưa nói yêu cầu thứ hai. Phần này là đầu vào cho cụm gateway (`ds-64l3h22msc`), ghi ở §3; chưa quyết bàn tiếp ở đâu.
 
 ## 2. Mục tiêu & đề bài
 
@@ -119,6 +120,21 @@ Không nằm trong `fgosd`:
 Q5: ngoài các phần của fgOS, project có được khai tiến trình sống lâu của riêng nó (ví dụ một bot, một nơi nhận webhook) để `fgosd` giữ không? Tiền
 lệ: `ds-5o4n4rmclt` D3 cho project thêm việc định kỳ vào bảng của scheduler, đợt đầu chỉ làm việc nội bộ. Shaper khuyên theo đúng tiền lệ đó.
 
+### Nối máy thành cluster (vòng 11, đầu vào cho `ds-64l3h22msc`, chưa chốt)
+
+**Yêu cầu 1 của owner:** cầu truyền dẫn thật sự trung lập: không biết domain, dữ liệu, bản ghi, định dạng, schema; truyền gì cũng được; loại
+thông tin mới thêm bớt được trên cầu, không chỉ sự kiện.
+
+Thiết kế cũ chưa đạt: connector chở đúng byte của sự kiện Event Store kèm mã băm (D2, D3 của `ds-64l3h22msc`) và đi qua bus. Đề xuất:
+
+- **Đảo tầng:** cầu nằm dưới, bus chỉ là một người dùng của cầu. Sự kiện, tin "main đã đổi", ghép máy đều là các kênh trên cầu.
+- **Cầu chỉ đọc phong bì:** từ máy nào, tới máy nào, kênh nào, dài bao nhiêu. Ruột là byte, cầu không mở.
+- **Ba kiểu chở** thay cho loại dữ liệu: tin ngắn; luồng dài (file, log, màn hình trực tiếp); hỏi và đáp. Luồng dài không được làm nghẽn tin ngắn.
+- **Thêm loại thông tin là thêm kênh**, do nơi sở hữu dữ liệu khai và tự lo định dạng, phiên bản. Máy chưa biết kênh đó thì bỏ qua và báo, không hỏng.
+- **Cầu không hứa bền.** Đứt thì mất phần đang chở; kênh nào cần bền thì chủ kênh tự ghi trước, như luật của Event Store (D5 cũ).
+- **Cầu vẫn phải biết quyền:** chỉ nhận từ máy đã xác nhận, và mỗi kênh nói rõ máy nào được gửi. Trung lập về nội dung, không trung lập về ai được nói.
+- **Kéo theo:** phép thử thư viện (Zenoh, iroh) đang chỉ đo sự kiện 1 KB; phải thêm luồng dài chạy cùng lúc với tin ngắn.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -185,6 +201,10 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   câu duyệt `q-hphlgybgsc`; đề xuất N1-N5, phép thử và hỏi Q5.
 
 - 2026-12-24 (vòng 10) — Owner: "A" (Q5: thiết kế bản khai cho cả project, mở sau). Mint D5, D6; xin duyệt lại.
+
+- 2026-12-24 (vòng 11) — Owner: "ứng dụng tiếp theo quan trọng nhất của fgosd là nối các máy thành cluster (connector/bus). chổ này anh thấy có 2 thứ quan
+  trọng: 1) cầu truyền dẫn giữ liệu, anh muốn nó thật là generic, domain/data/record/format/schema agnostic, tức là truyền gì cũng được, các loại
+  thông tin sau này có thể được thêm bớt, mở rộng trên cầu truyền dẫn này không chỉ là events". Shaper đề xuất đảo tầng (§3); hỏi thứ hai là gì.
 
 ## 6. Thiết kế đã chốt {#design}
 
