@@ -418,6 +418,15 @@
     "runner",
     "capabilities",
     "code:implement",
+    "description"
+   ],
+   "reason": "the pinned copy still cites a retired per-feature context file in this description; the standard dropped the citation"
+  },
+  {
+   "path": [
+    "runner",
+    "capabilities",
+    "code:implement",
     "prefer"
    ],
    "reason": "the standard ends this list with openai so a machine holding only Codex can serve it; this repository keeps its own list, which never falls back to Codex"

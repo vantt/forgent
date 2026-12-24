@@ -21,7 +21,9 @@ use crate::ledger::state::{assign, key_of};
 use crate::ledger::write::{append_event, now_iso};
 use crate::ledger::{event_type, fgos_dir, payload, read_events, run_dir, LedgerError};
 use crate::lock::AdvanceHold;
-use crate::projection::{guide_of_events, items, project_case, CurrentDigests};
+use crate::projection::{
+    decision_for, guide_of_events, items, project_case, work_type_of, CurrentDigests,
+};
 
 /// The id prefix of the Unit run a case gate makes; a gate has no unit record to resume.
 pub const GATE_RUN_PREFIX: &str = "gate-run-";
@@ -379,8 +381,10 @@ pub fn gate_mode_of_step(events: &[Value], step_id: &str) -> Option<&'static str
         return Some(mode(gate.get("mode").and_then(Value::as_str)));
     }
     let guide = guide_of_events(events);
+    let work_type = work_type_of(events);
     items(guide.get("decisions"))
         .iter()
+        .map(|d| decision_for(d, work_type))
         .find(|d| {
             js::truthy(d.get("gate"))
                 && items(d.get("should"))

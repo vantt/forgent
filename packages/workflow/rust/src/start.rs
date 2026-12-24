@@ -159,6 +159,9 @@ pub struct NewRun {
     pub request: Option<String>,
     pub stance_options: Vec<Value>,
     pub context_refs: Vec<Value>,
+    /// The work type of the item the case is opened for, which picks a decision's variant; `None` for a case of
+    /// no item.
+    pub work_type: Option<String>,
     pub seats: Option<Value>,
     pub effort: Option<String>,
     pub timeout_ms: Option<u64>,
@@ -214,6 +217,9 @@ pub fn create_workflow_run(
         Value::Array(run.stance_options.clone()),
     );
     p.insert("contextRefs".into(), Value::Array(run.context_refs.clone()));
+    if let Some(work_type) = run.work_type.as_ref().filter(|t| !t.is_empty()) {
+        p.insert("workType".into(), json!(work_type));
+    }
     if let Some(seats) = run.seats.as_ref().filter(|s| truthy(Some(s))) {
         p.insert("seats".into(), seats.clone());
     }

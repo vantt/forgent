@@ -1,6 +1,6 @@
 {
   "contract": "owner-signals.v1",
-  "note": "Provisional: the coach refines these phrases from the friction it reads. The text-detectable owner reaction signals of core/skills/_shared/owner-communication.md (section Reaction signals). The owner-reaction hook (apps/fgos/src/wiring/owner_reaction_hook.rs) matches each phrase case-insensitively, as whole words where a phrase starts or ends with a letter or digit, against the owner's prompt, and records one friction per matched signature: kind awkward, layer owner-communication, class the signature. T2, T7, T10, T11 and T12 stay with the agents' own recording.",
+  "note": "Provisional: the coach refines these phrases from the friction it reads. The text-detectable owner reaction signals of core/skills/_shared/owner-communication-signals.md (section Reaction signals). The owner-reaction hook (apps/fgos/src/wiring/owner_reaction_hook.rs) matches each phrase case-insensitively, as whole words where a phrase starts or ends with a letter or digit, against the owner's prompt, and records one friction per matched signature: kind awkward, layer owner-communication, class the signature. T2, T7, T10, T11 and T12 stay with the agents' own recording.",
   "signals": [
     { "id": "T1", "signature": "owner-irritated", "phrases": ["!!", "đã nói rồi"] },
     { "id": "T3", "signature": "unexplained-id", "phrases": ["là gì", "ai", "cái nào", "khoan"] },

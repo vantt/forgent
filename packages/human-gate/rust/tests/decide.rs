@@ -1,4 +1,4 @@
-//! `decide` on the axes that are not risk: the size the gate-bypass level covers, the gated artifact's open items,
+//! `decide` on the axes that are not risk: the size the gate-bypass level covers, the plan's open items,
 //! the plan gate's cost verdict, and the kinds that always ask. The size, open-item and cost rows are those of the
 //! retired `test/state/gate-bypass.test.mjs`. Risk from facts, raised reasons and missing facts: `tests/facts.rs`.
 
@@ -30,28 +30,13 @@ fn with_hint(kind: SubjectKind, hint: Hint) -> Subject {
     }
 }
 
-fn context(work: WorkFacts, artifact: Option<&str>, level: &str) -> Decision {
-    decide(
-        &with_hint(
-            SubjectKind::Context,
-            Hint {
-                work: Some(work),
-                artifact_text: artifact.map(str::to_owned),
-                ..Hint::default()
-            },
-        ),
-        level,
-        &[],
-    )
-}
-
-fn plan(work: WorkFacts, plan: &str, cost: Option<&str>, level: &str) -> Decision {
+fn plan(work: WorkFacts, plan: Option<&str>, cost: Option<&str>, level: &str) -> Decision {
     decide(
         &with_hint(
             SubjectKind::Plan,
             Hint {
                 work: Some(work),
-                plan_text: Some(plan.to_owned()),
+                plan_text: plan.map(str::to_owned),
                 cost: cost.map(str::to_owned),
                 ..Hint::default()
             },
@@ -84,7 +69,12 @@ fn a_level_covers_its_own_size_and_every_lighter_one_and_off_covers_nothing() {
         ("light", "nonexistent", false),
     ];
     for (size, level, want) in rows {
-        let got = context(toggle(size), Some(CLEAR_ARTIFACT), level);
+        let got = plan(
+            toggle(size),
+            Some(CLEAR_ARTIFACT),
+            Some(COST_REVERSIBLE),
+            level,
+        );
         assert_eq!(auto(&got), want, "size={size} level={level}: {got:?}");
         assert_eq!(
             got.reasons.contains(&"size-not-covered".to_owned()),
@@ -95,7 +85,7 @@ fn a_level_covers_its_own_size_and_every_lighter_one_and_off_covers_nothing() {
 }
 
 #[test]
-fn an_artifact_with_a_real_marker_a_real_question_or_no_section_has_open_items() {
+fn a_plan_with_a_real_marker_a_real_question_or_no_section_has_open_items() {
     let rows = [
         ("clear", Some(CLEAR_ARTIFACT), false),
         ("TODO: marker", Some(OPEN_ARTIFACT_TODO), true),
@@ -135,7 +125,7 @@ fn an_artifact_with_a_real_marker_a_real_question_or_no_section_has_open_items()
         ),
     ];
     for (case, artifact, want) in rows {
-        let got = context(toggle("light"), artifact, "heavy");
+        let got = plan(toggle("light"), artifact, Some(COST_REVERSIBLE), "heavy");
         assert_eq!(
             got.reasons.contains(&"open-items".to_owned()),
             want,
@@ -206,19 +196,10 @@ fn the_plan_gate_asks_unless_the_cost_is_exactly_reversible_and_every_other_axis
         ),
     ];
     for (case, item, plan_text, cost, level, want) in rows {
-        let got = plan(item, plan_text, cost, level);
+        let got = plan(item, Some(plan_text), cost, level);
         assert_eq!(got.reasons, want, "{case}");
         assert_eq!(auto(&got), want.is_empty(), "{case}");
     }
-}
-
-#[test]
-fn the_context_gate_reads_no_cost() {
-    assert!(auto(&context(
-        toggle("light"),
-        Some(CLEAR_ARTIFACT),
-        "standard"
-    )));
 }
 
 #[test]

@@ -1,0 +1,88 @@
+# Admission and planner starts
+
+For the supervisor: a ready plan, a freed lane, an owner notice, the standing order, a settled discussion and a planner
+or shaper that waits.
+
+## Admission judgement only
+
+The wake door admits a ready plan only when an item it answers carries a `ceiling` of `execute` or later (otherwise
+`held-no-ceiling` or `held-ceiling:<stage>`; a `lane: fast` plan is exempt), in the one pull order, enforces `supervisor.maxLeads` and the lane ceiling, writes
+`status: running` and the claim (`lead`, `host`, `base`) through the work-item door; it starts no lead. The keeper
+starts the lead of a `running` plan on its next pass. Known live leads waiting on open
+owner questions keep the existing slot exemption; unknown Identity never means a free slot. Capacity-only events
+(`lane-freed`), `plan-became-ready` and `pull-jump` are handled in code when no judgement is needed. Never repeat admission or bypass a hold here. A held-no-ceiling plan is the owner's commitment to make, never yours: do not set a ceiling.
+
+The keeper also prepares committed items in the same pull order; which step each one gets is the route table's. A
+`pull-jump` event (work taken
+ahead of the goal order) is a decided report: the watcher closes it, and you only mention it in your wake report.
+
+**Owner reminders.** An `owner-notice` event is the pull asking the owner (the goal list, a P0 over a waiting
+flow-blocker, a goal order that fights the graph, a flow-blocker waiting across wakes). Its `subject` is the ref and its
+`reason` the fact. Skip it when an open question already carries that ref (`fgos questions list --json`); otherwise ask
+once in the five-part decision form through `fgos questions ask` with the event's `subject` as the question's `ref`,
+then mark the event handled. The pull never
+waits for the answer and you never edit the goal list or a ceiling yourself.
+
+`fgos supervisor plans --json` is the read view (`admissible`, `headName`, `leadLive` or `leadUnnamed`, `leadsLive`,
+`leadsWaiting`, `maxLeads`, `overlaps`). The read view lists `overlaps` as advice; the supervisor admits regardless
+and may mention the overlap to the lead of the newly admitted plan. Use it to judge what the keeper cannot classify:
+ties, an invalid plan, a role collision or a failed start. Apply the owner/secretary priority order; correct a portfolio decision through
+the work-item door when it is a fact (a status, a claim, a link) and `fgos land --paths` when it is text, or ask the
+owner if intent is missing. A failed start leaves its plan running with the named
+lead: use the running-plan recovery of `plans-and-releases.md`, never admit it a second time. Admission claims the plan through the
+work-item door (no `land --paths` commit of `status: running`). A refused claim records
+`admission-claim-refused:<code>` followed by `item=<id> rule=<rule>` pairs (or `plan=plans/<dir>/plan.md source=[<ids>]` when the door named no item), leaves the plan ready and stops further admissions for that wake. It is not a failed
+session start: resolve the claim refusal before retrying admission in priority order.
+
+## Standing order: the next step's planner
+
+The keeper runs this rule, not you: on every tick its `standing-orders` source reads the newest dated section of
+`plans/standing-orders.md`, finds the first step that no plan's `source:` names and whose row is not `done`, and starts
+that step's planner within the cap (the tighter of `maxLeads` and 2) with no wake (supervision spec, section 1.2). You
+handle only the step it reports as needing judgement: one that names no item a planner can bind to. First check that the
+order step is in force (an order whose stages start only after named plans are done is not yet in force: start
+nothing). Then raise it once: skip when an open `coordination-help` with this standing-order ref is already on the queue;
+otherwise raise
+`fgos supervisor raise --kind coordination-help --ref <the step's row id or plan dir> --reason "standing order step <n> has no planner input to plan it"`
+and mail `head:secretary-*` the same line: the secretary opens the discussion, and its planner follows from the
+keeper. A planner claim refused (`row-not-ready`, `discussion-not-settled`) is a `coordination-help` raise as well, with
+the refusals and their one-raise rule in the "Waiting planners and shapers" section. An exhausted order is
+`standing-order-exhausted`: start nothing, invent no work; an order is only replaced by a newer section in that file.
+
+A plan that exists only as a `draft` (no settled discussion to plan from) is taken to ready by a planner started on the
+plan itself: `fgos session start planner --name <headName>` (`<handle>-<plan dir>`, cut by the headName rule). A planner name that matches no discussion binds to the
+one plan it names when that plan's status is `draft`; any other status or no match is refused as before. Run
+`fgos session list` first and start none when a planner for that plan is already live.
+
+You never write `plans/standing-orders.md`, never open a plan or a plan draft, and never start a plan's lead: the order
+chooses the step, the planner writes the plan, the wake door admits it, and the keeper starts its lead.
+
+## Proposed edges
+
+A machine never writes a blocking edge (`waitsFor`, `dependsOn`, `supersedes`) unless it is `--proposed`; a proposed edge changes nothing in `ready` or the pull order until a head keeps it. At admission, read `fgos backlog show <row>` of each source row of the plan you admit. For each proposed edge decide once: keep it with `fgos backlog link <row> --accept --<relation> <id> --evidence "<why>"`, or drop it with `fgos backlog link <row> --remove --<relation> <id>`. A proposal marked `stale` (either row's title moved) is re-read before it is kept. A `related` edge never orders work: keep it held when it helps a reader. Never accept an edge you did not read.
+
+Sweep (only on a release that carries plan `261220-1731-backlog-meaning-graph`): run `fgos backlog query health`, then `fgos backlog query suggest` over the open rows; write a non-blocking `related` edge held, with `--evidence`; write every blocking candidate only with `--proposed --evidence`; run `health` again and record both outputs in a sweep report. Exact argv: `plans/261220-1731-backlog-meaning-graph/reports/sweep-runbook.md`.
+
+## Settled discussion
+
+You start no planner for a settled discussion on your own account: the keeper computes it each tick from the trunk and
+starts it (one round; a second is raised as `round-cap`). A `discussion-settled` event is only a report, closed with
+`fgos supervisor handled`. No wake close step stops a planner: it ends itself with `fgos session finish`.
+
+## Waiting planners and shapers
+
+A planner or shaper asks the owner before its plan goes `ready` or its discussion `settled`: a question at stage
+`approve-end-state`. An idle one whose role asked such a question that is still open, or defaulted and not yet answered,
+is waiting, not stuck: leave it alone (no type, stop or restart) and mark its `session-idle` event handled. The answer
+reaches it as any answered owner question does (`answers-and-help.md`).
+
+When you do start one by hand, `fgos session start planner` claims the discussion on origin before anything is placed
+(supervision spec §1.2), and so does a rotation successor of that planner; a refusal places no session at all:
+
+- `held-other-machine:<host>`: another machine holds this discussion. Start nothing here, and record the holder in
+  your wake report.
+- `held-claimed:<planner>`: this machine holds it under another planner name. Never take the claim over: raise it
+  once with `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason "claimed by <planner>: <what you saw>"`
+  and mark the event handled only after it is answered.
+- A claim whose planner is gone is the same case: the claim stays, it is raised once the same way, and a person changes
+  `host`. `claimed` and `ours` are the only answers that mean a planner may run.

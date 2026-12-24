@@ -26,7 +26,7 @@ Related:
 
 ## 1. Purpose and owned decisions
 
-Some steps must not run without a human: accepting the context of an item, accepting its plan, merging its work, a
+Some steps must not run without a human: accepting the plan of an item, merging its work, a
 Workflow step marked for consent. The decision whether such a step needs a human, and the proof that a human agreed,
 live in one place that an agent cannot write for itself by typing a flag.
 
@@ -67,9 +67,9 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
 
 | Entity | Meaning |
 |---|---|
-| Subject | What a gate is about: its kind (`context`, `plan`, `merge`, `workflow-step`), its ref, the facts of the action (`writes`, `deletes`, `capabilities`, `outsideReach`, `sizeLines`), an optional digest and the reasons a caller raised. A text hint (the Work item's size, the gated artifact, the cost verdict, a merge's approved scope) feeds `decide` only and is never recorded |
+| Subject | What a gate is about: its kind (`plan`, `merge`, `workflow-step`; `context` is retired and only read from recorded grants), its ref, the facts of the action (`writes`, `deletes`, `capabilities`, `outsideReach`, `sizeLines`), an optional digest and the reasons a caller raised. A text hint (the Work item's size, the plan, the cost verdict, a merge's approved scope) feeds `decide` only and is never recorded |
 | Approved scope | For a merge: path globs a host says were approved before the change, and the text naming their source (`plan:<dir>@<base>` from the land). The door never reads where they came from; a grant on them records `approved-scope:<source>` |
-| Ref | `work:<id>#contextApprove` (kind `context`), `work:<id>#validateApprove` (kind `plan`), `work:<id>` (kind `merge`), `case:<run>#<step>` (kind `workflow-step`). A grant is matched by kind and exact ref |
+| Ref | `work:<id>#validateApprove` (kind `plan`), `work:<id>` (kind `merge`), `case:<run>#<step>` (kind `workflow-step`). A grant is matched by kind and exact ref |
 | Frame | What a grant allows, fixed when the door asks or the policy grants: the paths and capabilities the subject may touch, the highest risk class it may carry, and for a digest-bound subject the exact digest |
 | Digest | For a merge: `git patch-id --stable` of the diff from the merge base to the branch tip, read through the Git door's `Inspect::patch_id` (a binary edit changes it too; an empty diff is `empty`). A clean rebase keeps it; any content change changes it. For a Workflow step: the step subject's digest (`stepSubjectDigest`) |
 | Ask | One owner question asked through the questions door for a subject (its ref set to the subject's), with the option that approves (the input's first option) |
@@ -98,7 +98,7 @@ Work view (`fgos show` (retired before 468c61e7a6), `fgos list`), the dashboard 
 
 | Sub-command | What it does |
 |---|---|
-| `check <id> --gate contextApprove\|validateApprove [--artifact <f>] [--plan <f>] [--children <json>] [--cost <v>]` | `decide` for a skill gate of a Work item; answers `{decision: auto\|ask\|deny, reasons}` (a skill continues on `auto`, asks through `ask` and a channel on `ask`, stops and reports on `deny`). An `auto` is recorded as `human-gate.auto`; when the clone has no store or Identity names no caller the answer stands, `recorded: false` is set and a warning names why. An unknown item is refused `work-item-unknown` |
+| `check <id> --gate validateApprove --plan <f> [--children <json>] --cost <v>` | `decide` for a skill gate of a Work item; answers `{decision: auto\|ask\|deny, reasons}` (a skill continues on `auto`, asks through `ask` and a channel on `ask`, stops and reports on `deny`). An `auto` is recorded as `human-gate.auto`; when the clone has no store or Identity names no caller the answer stands, `recorded: false` is set and a warning names why. An unknown item is refused `work-item-unknown` |
 | `check --subject <file\|->` | `merge_consent` for a merge subject (section 8); answers `{consent: {by: policy\|grant\|caller, ...}}` |
 | `ask --subject <file\|-> --input <file>` | asks the owner through the questions door and records `human-gate.asked`; prints the `[q-<id>]` marker and the option labels to copy into a Claude `AskUserQuestion` prompt |
 | `grant --subject <file\|-> [--option <label>]` | grants a subject as the owner: answers its pending ask (default: its approving option), or, for a subject with no pending ask, asks a fixed question (options `approve`/`decline`) and answers it. An ask already put is answered through the questions door, `fgos questions answer <q-id> --option <approving label>`, which `ask` and `merge-consent-missing` print with the ask's approving label |
@@ -111,7 +111,10 @@ Ports of the crate: `log::GateLog` (the door's Event Store stream, wired to the 
 `ops::Clock`, and `ops::Policy` (the project's level and `riskPaths` classes). A `work:` ref is checked against the
 work-item record (the backlog row of that id) before `ask`, `grant --subject` and `check`
 (`work-item-unknown`); the row's facts are the gate's Work facts, and a row carries no size or footprint, so a
-context or plan gate on it asks a person.
+plan gate on it asks a person.
+
+There is no context gate: `--gate contextApprove` is refused as an unknown gate, and a new subject of kind `context` is
+refused `subject-invalid`. A grant of kind `context` recorded before still reads in `show`.
 
 A fast-lane plan (`lane: fast`) takes no `validateApprove` grant: its admission approved the case frame
 ([supervision spec](../supervision/spec.md), Fast lane; owner answer q-wwwuhluzns, option A). `check` itself is unchanged.
@@ -138,10 +141,10 @@ A fast-lane plan (`lane: fast`) takes no `validateApprove` grant: its admission 
   patterns start with `**` (`**/migrations/**`, `**/*.sql`, the secrets patterns) is named only by a concrete entry.
   One listed file of a class does not open the rest of the class through a wide glob. A merge below `high` runs alone
   as before, with no reason.
-- A context or plan gate without the Work item's facts is denied (`work-facts-missing`).
+- A plan gate without the Work item's facts is denied (`work-facts-missing`).
 - Otherwise: `risk:<class>` (with `deletes-tracked-files`, `outside-reach` and `risk-path:<name>` naming why) for a
   class above `low`, `size-not-covered` when the level does not cover the item's size (`off` covers nothing; any
-  other level covers its own size and every lighter one), `open-items` when the gated artifact has a real
+  other level covers its own size and every lighter one), `open-items` when the plan has a real
   `TODO:`/`FIXME(` marker or no `## Outstanding questions` section starting with `None`, `cost-not-reversible` (plan
   gate) for any cost verdict but exactly `REVERSIBLE`, then `raised:<reason>` for each reason the caller raised.
 - The plan gate's writes include its children's footprints (`child_footprints`), as facts.
@@ -241,13 +244,6 @@ step; the skill prose no longer asks the agent to obey anything. `merge next` re
 `{picked, blocked: 'merge-consent'}` and goes on to the next candidate. A pass-through verdict and the tiny/small skip
 write no child and are not gated at materialize; the merge check on the real diff covers them.
 
-**Both context advances ask.** The locked-context path of `fgos discover` (retired before 468c61e7a6) and a clear verdict out of the
-exploring-phase step (`fgos discover <id> --verdict clear` (retired before 468c61e7a6) at `exploring`, or any domain's step playing that phase)
-both call `require` on `work:<id>#contextApprove` before anything is written; without a grant they answer
-`gate-refused` with the door's code and the pending `q-` id. A clear verdict at `discovery` (skipping exploring) and a
-parked item are not asked: the former is the researcher's verdict before any context exists, the latter is refused
-until its question is answered.
-
 **Work and Workflow callers.** `fgos answer <id> --approve` (retired before 468c61e7a6) grants each pending ask of the item through the door
 (`gateGrantPendingOf`) and answers `granted: [q-...]`, or warns `no-pending-gate`; it no longer writes an `approved`
 flag. `fgos move --approve` and `fgos gate-approve` are removed (`7c71fc5633`). `fgos workflow answer --approve` cites a grant that
@@ -308,6 +304,11 @@ built: an unguarded consent outside a repository would be a second consent sourc
 | C | create a repository for the run | contradicts "nothing creates one" of the same decision |
 
 ## 12. Lịch sử quyết định
+
+- **2026-12-23 — the context gate is removed.** `fgos gate check --gate contextApprove` and its `--artifact` input are
+  gone, and no new subject of kind `context` is accepted. Its guarded step left with the Node discovery path
+  (`471aa547aa`), so nothing enforced a grant of it. Recorded grants are not rewritten and still read. `validateApprove`
+  is unchanged.
 
 - **2026-10-30 — owner decision 55** (`plans/261021-1118-harden-low-layers-bottom-up/plan.md` item 55, «1a, 2a, 3a,
   4a»): human gates in two levels: one Rust gate door decides and enforces at the guarded step, Work only shows; a

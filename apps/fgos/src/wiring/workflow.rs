@@ -251,6 +251,7 @@ pub fn project_request(
     if call.sub_word() == Some("start") {
         return start_request(&call, dir, (detached, outcome_exit), swallowed, &field);
     }
+    let named_root = dir.is_some();
     let root = match dir {
         Some(dir) => {
             std::path::absolute(&dir).map_err(|e| validation(format!("--dir {dir}: {e}")))?
@@ -344,11 +345,16 @@ pub fn project_request(
                 None => call.value("id").map_err(validation)?,
             };
             Ok(WorkflowRead::Show {
+                // The definition in force is the main checkout's, also for a caller in a linked worktree.
+                root: if named_root {
+                    root
+                } else {
+                    main_checkout_of(root)
+                },
                 workflow_id: id.filter(|id| !id.is_empty()).ok_or_else(|| {
                     validation("workflow show requires a workflow id: fgos workflow show <id>")
                 })?,
                 json: call.switch("json").map_err(validation)?,
-                root,
             })
         }
         Some("resume") => {
@@ -777,6 +783,19 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let exit = i32::from(data["ok"] != Value::Bool(true));
     let text = (!ask.json).then(|| render_proposal_text(&data));
     Ok(VerbAnswer { data, exit, text })
+}
+
+/// The main checkout of the linked worktree rooted at `root`; any other root is its own.
+fn main_checkout_of(root: PathBuf) -> PathBuf {
+    let Some(repo) = fgos_git::GitDriver::topology_at(&root).ok().flatten() else {
+        return root;
+    };
+    let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
+    if repo.work_tree().is_some_and(|tree| same(tree, &root)) {
+        repo.trusted_main_root().to_path_buf()
+    } else {
+        root
+    }
 }
 
 /// `workflow show <id>`: the one definition in force for the project at `root`.

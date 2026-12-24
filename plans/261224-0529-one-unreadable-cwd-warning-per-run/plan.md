@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A run prints at most one warning about processes whose working directory it cannot read"
-status: draft
-base: a64a088d205aea45272860543d4c26e61dc1852b
+status: running
+lead: head:lead-forgent-261224-0529-one-un-ca1a4
+host: fg-server-sqs7es
+base: 6e465c5a12dc9434c2d3a4f031dd5159d0b0d849
 blockedBy: []
 footprint:
   - packages/git/rust/src/worktree.rs
@@ -82,7 +84,7 @@ and reclaim doors and all their callers for a stderr line.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Print the warning once per process](phase-01-warn-once-per-process.md) | - | packages/git/rust/src/worktree.rs, packages/git/contracts/mutation-census.v1.json, test/git/worktree.test.mjs, docs/platform/git/spec.md, changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md | 1 | draft |
+| 1 | [Print the warning once per process](phase-01-warn-once-per-process.md) | - | packages/git/rust/src/worktree.rs, packages/git/contracts/mutation-census.v1.json, test/git/worktree.test.mjs, docs/platform/git/spec.md, changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md | 1 | parked |
 
 ## Unattended run
 
@@ -98,14 +100,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Decision D2 says the line names the unreadable processes found. The line names those found by the check that prints it; one that first appears later in the same run is not named. | pending: the approval question |
+| Decision D2 says the line names the unreadable processes found. The line names those found by the check that prints it; one that first appears later in the same run is not named. | q-c4gsuhktod |
 
 ### Split
 One phase and one land: the function, its proof and its contract line change together, and one revert undoes them.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- q-c4gsuhktod: approve the plan, with the narrowing of D2 named under Beyond the rule.
 
 ## Reality check
 

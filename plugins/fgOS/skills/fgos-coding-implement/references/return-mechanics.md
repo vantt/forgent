@@ -33,12 +33,12 @@ verified branch and the hand-back note instead of landing yourself.
 
 Written in the item's report (or the `[DONE]` text the caller reads), from what was run, never from memory:
 
-- **Footprint:** `git diff --name-only <base>` against the unit's footprint; every file outside it named. (F1)
+- **Footprint:** `git diff --name-only <base>` against the unit's footprint; every file outside it named.
 - **Failing and passing lines:** the owning test's failing line before the change and its passing line after it,
-  pasted from the real output; for a move, the commit at the old place that passed alone. (F7, F8)
+  pasted from the real output; for a move, the commit at the old place that passed alone.
 - **Checks:** for each check run on the final commit, its command, exit code and pass count copied from its last
   lines; a check not run is written "not run", never "passed". A red not caused by the change names its re-run alone
-  and at the branch point, or the backlog row of the known flake. (F3, F4, F6)
+  and at the branch point, or the backlog row of the known flake.
 - **Reuse:** what `fgos coding authority locate` returned and what you searched for and reused (Hard rules).
 
 ## A red verify

@@ -4,28 +4,35 @@
 id: coding/shape
 title: Shape an open coding discussion until its decisions are locked
 
-input: { artifact: discussion, status: open, stage: exploring }
+input: { artifact: discussion, status: open, stage: shape }
 output:
   - { artifact: discussion, status: settled }
+  - { artifact: discussion, status: paused }
+  - { items: discoveredFrom }
 runner: { kind: role, ref: shaper, maxRounds: 1 }
 
 steps:
-  - id: exploring
-    title: Exploring
-    phase: exploring
-    skill: fgos-coding-exploring
+  - id: shape
+    title: Shape
+    phase: shape
+    skill: fgos-coding-shaping
     operations:
-      - id: lock-decisions
+      - id: shape-discussion
         primary: true
-        taskSpec: lock-decisions
+        taskSpec: shape-discussion
         role: implementer
-        skills: [fgos-coding-exploring]
+        skills: [fgos-coding-shaping]
+      - id: investigate-cause
+        taskSpec: investigate-cause
+        role: researcher
+        reason: consult
+        skills: [fgos-coding-investigating]
       - id: answer-question
         taskSpec: answer-question
         role: advisor
         reason: advise
         dispatch: human-only
-        skills: [fgos-coding-exploring]
+        skills: [fgos-coding-shaping]
       - id: resolve-question
         taskSpec: resolve-question
         role: researcher
@@ -35,15 +42,25 @@ steps:
 kind: guide
 purpose: Turn an open coding discussion into locked product decisions with the owner.
 milestones:
-  - { id: request-received, subject: the open discussion, evidence: discovery verdict unclear, acceptedBy: runner }
-  - { id: decisions-locked, subject: the decisions artifact, evidence: the exploring gate answer, acceptedBy: owner }
+  - { id: request-received, subject: the open discussion, evidence: "discovery verdict unclear, or an investigation that left the discussion open", acceptedBy: runner }
+  - { id: cause-proven, subject: the investigation report, evidence: a report whose verdict is rooted, carried by the discussion or returned by investigate-cause, acceptedBy: reviewer or owner }
+  - { id: decisions-locked, subject: the settled discussion, evidence: the discussion settled on the owner's Approve at stage approve-end-state, acceptedBy: owner }
 activities:
-  - { id: lock-decisions, operation: exploring/lock-decisions, entry: [request-received], produces: [decisions-locked], effects: none, proof: none, unit: { pattern: solo } }
-  - { id: answer-question, operation: exploring/answer-question, entry: [request-received], produces: [], effects: none, proof: none }
-  - { id: resolve-question, operation: exploring/resolve-question, entry: [request-received], produces: [], effects: none, proof: none }
+  - { id: shape-discussion, operation: shape/shape-discussion, entry: [request-received], produces: [decisions-locked], effects: none, proof: none, unit: { pattern: solo } }
+  - { id: investigate-cause, operation: shape/investigate-cause, entry: [request-received], produces: [cause-proven], effects: none, proof: none, unit: { pattern: solo } }
+  - { id: answer-question, operation: shape/answer-question, entry: [request-received], produces: [], effects: none, proof: none }
+  - { id: resolve-question, operation: shape/resolve-question, entry: [request-received], produces: [], effects: none, proof: none }
 decisions:
   - at: request-received
-    should: lock-decisions
+    should: shape-discussion
     reason: the owner settles what the machine pass could not
     mayInstead: [resolve-question, answer-question]
+    variants:
+      bug:
+        should: investigate-cause
+        reason: a bug is shaped on a proven cause; a discussion that already carries a rooted report has it
+        mayInstead: [resolve-question, answer-question]
+  - at: cause-proven
+    should: shape-discussion
+    reason: the owner settles what the fix trades away
 closure: [decisions-locked]

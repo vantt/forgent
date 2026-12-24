@@ -1,0 +1,18 @@
+{
+  "request": "Deliver plans/261224-0813-large-land-and-sync-fit-the-journal (row p-jratddrj7p): a land or sync of any number of files fits its journal record, and a pushed land never answers as failed. This case carries phase 2, the land answer.",
+  "slices": [
+    {
+      "id": "pushed-land-delivered",
+      "objective": "Phase 2: follow phase-02-pushed-land-answers-delivered.md steps 1 to 6 and the Design of plan.md. Acceptance criterion 6 and the land half of 7. The generated copies of land-refusals.md are rebuilt in phase 3: do not write them. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/land/rust/src/land.rs",
+        "packages/land/rust/tests/land.rs",
+        "docs/platform/land/spec.md",
+        "apps/fgos/src/wiring/land.rs",
+        "domains/coding/skills/fgos-coding-delivering/references/land-refusals.md"
+      ],
+      "verify": "cargo test -p fgos-land",
+      "inputs": ["plans/261224-0813-large-land-and-sync-fit-the-journal/plan.md", "plans/261224-0813-large-land-and-sync-fit-the-journal/phase-02-pushed-land-answers-delivered.md"]
+    }
+  ]
+}

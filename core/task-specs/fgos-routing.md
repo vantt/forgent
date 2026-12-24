@@ -5,7 +5,7 @@ domain: core | role: session | scope: lifecycle-entry | requires-skill: fgos-rou
 ## Input
 - Workspace context and state view (`fgos backlog query ready|order|top-unblock|stale-blocked|goal`, `fgos backlog show <id>`).
 - The plan or discussion that carries the item's work (`plan:<dir>`, `discussion:<ds-id>`).
-- The domain's workflow (`domains/<domain>/workflows/<workflow>.yaml`, each step's `skill`).
+- The domain's workflow, as `fgos workflow show <domain>/<workflow>` prints it (each step's `skill`).
 
 ## Output
 - Active claim held on the item's plan or discussion (`fgos backlog claim plan:<dir>|discussion:<ds-id> --holder <role>`).

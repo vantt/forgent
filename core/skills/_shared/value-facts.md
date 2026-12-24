@@ -9,8 +9,8 @@ How to judge and write the value facts of a backlog row. Cite this file from a s
 |---|---|---|---|
 | mission | `project`, `workflow`, `self` | whom the item serves (Rule: mission-boundary, in AGENTS.md; set in .fgos/instructions/effective/rules.json) | intake |
 | tier | `ship-faster`, `release-humans`, `dod`, `polish` | its main benefit (Rule: product-priority-order, in AGENTS.md; set in .fgos/instructions/effective/rules.json) | intake |
-| effort | `S`, `M`, `L` | discover's `size`: how much work | discover; exploring refreshes |
-| risk | `low`, `medium`, `high` | discover's `rigor`: the consequence of being wrong | discover; exploring refreshes |
+| effort | `S`, `M`, `L` | discover's `size`: how much work | discover; shaping refreshes |
+| risk | `low`, `medium`, `high` | discover's `rigor`: the consequence of being wrong | discover; shaping refreshes |
 
 The `row-*` kinds of `core/choice/kinds.yaml` are only the model's prior, never the criterion.
 
@@ -40,8 +40,7 @@ nothing.
 
 A session that can write the event store writes its facts itself.
 
-A dispatched discover cannot. It puts this one line, in exactly this form, in its report and in the `## Discovery`
-verdict of `CONTEXT.md`:
+A dispatched discover cannot. It puts this one line, in exactly this form, in its report:
 
 `value-facts: effort=<S|M|L> risk=<low|medium|high> level=<from text only|researched|from decisions locked> evidence=<one line>`
 

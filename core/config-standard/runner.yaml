@@ -435,7 +435,7 @@ runner:
         - openai
       tier: advanced
     "code:implement":
-      description: "Canonical coding implementation capability -- compliance-driven coding execution before implementation (D1/D2, docs/history/capability-aware-dispatch-activation/CONTEXT.md)"
+      description: "Canonical coding implementation capability -- compliance-driven coding execution before implementation"
       prefer:
         - executor: gemini
           invocation: agy-herdr-bwrap

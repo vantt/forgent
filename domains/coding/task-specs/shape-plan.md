@@ -3,40 +3,30 @@
 domain: coding | stage: planning | role: implementer | requires-skill: fgos-coding-planning
 
 ## Input
-- `CONTEXT.md` with its locked decisions table (the only source of truth
-  this task may assume).
-- The lane `fgos-routing`'s Mode-gate step already decided
-  (tiny/small/standard/high-risk/spike), or the direct-entry fallback.
+- The settled discussion (its decisions table is the only source of truth this task may assume), or the bound backlog
+  row or shaping report it names.
+- The lane `fgos-routing`'s Mode-gate step already decided (tiny/small/standard/high-risk/spike), if any.
 
 ## Output
-- `docs/history/<feature>/plan.md`: the literal token `Mode: <lane>` —
-  later readers look for this exact string, so it is never renamed to
-  `Lane:`. Approach, risk map, concrete cases worth proving, and — if the
-  item needs a split — child specs as a fenced JSON array (`title`,
-  `verify`, `action` citing a real D-ID, `footprint`); for one honest
-  piece, its verify, action and footprint in one place.
-- The doc MUST end with a literal `## Outstanding questions` heading, same
-  contract as `lock-decisions`' own CONTEXT.md.
+- `plans/<dir>/plan.md` and its phase files per `core/skills/_shared/plan-contract.md`, with the literal token
+  `Mode: <lane>` (later readers look for this exact string, so it is never renamed to `Lane:`): approach, risk map,
+  concrete cases worth proving, and phases each with one canonical capability, its files, its decisions and its verify.
+
+- A discussion that carries a cause report (a bug's) gives the plan one acceptance criterion made of its reproduction:
+  the failure shows before the fix and is gone after it.
 
 ## Gates
-- None owned here — `validate-plan` (below) owns the single gate in this
-  stage.
+- None owned here. A normal plan becomes `ready` only on the owner's `Approve`.
 
 ## Verify-template
-- Each child spec's own `verify` is a real, runnable command — never a
-  placeholder; validate-plan rejects the whole split over one missing
-  verify.
+- Each phase's verify command is real and runnable, never a placeholder.
 
 ## Collaboration
 
 | Trigger | Call | To | Reason | Bóng về mang |
 |---|---|---|---|---|
 | A named library/pattern/precedent the session cannot resolve from context | consult (sync) | researcher | consult | finding |
-| No trigger matches | — write the plan, hand off to validate-plan — | | | |
+| No trigger matches | — write the plan, hand it to a fresh reader — | | | |
 
-**No direct `advise` call from this task.** A material `CONTEXT.md` gap
-hands back to `lock-decisions` (a skill dispatch, not a park) — THAT
-task's own `advise` row is what fires, only if its own Socratic re-entry
-genuinely needs to park on an owner question (`fgos questions ask`). Firing `advise` here, before
-knowing that, would be wrong on every gap that resolves live (tsk-2t9c
-D14 correction — found wiring this skill for real).
+A gap the discussion left open goes back to the discussion: the repair of `fgos-shaping` decides whether the owner is
+asked (`fgos questions ask`). This task has no `advise` call of its own.

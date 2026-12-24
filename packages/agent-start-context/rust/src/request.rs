@@ -51,7 +51,12 @@ pub enum Payload {
     /// Execution's rendered assignment block.
     Assignment { text: String },
     /// A head's bound item.
-    Task { path: String, item_kind: ItemKind },
+    Task {
+        path: String,
+        item_kind: ItemKind,
+        /// The workflow the head runs for the item, when its route names one.
+        workflow: Option<String>,
+    },
     /// The rotation handoff for a successor head: its path, its text, or both.
     Handoff {
         path: Option<String>,
@@ -81,7 +86,15 @@ impl Payload {
             Payload::Assignment { text } => text.clone(),
             Payload::Handoff { text, .. } => text.clone().unwrap_or_default(),
             Payload::Session { name } => format!("You are the long-lived head session \"{name}\"."),
-            Payload::Task { path, .. } => format!("# Task\nYour task is {path}."),
+            Payload::Task { path, workflow, .. } => {
+                let mut text = format!("# Task\nYour task is {path}.");
+                if let Some(id) = workflow {
+                    text.push_str(&format!(
+                        "\nIts workflow is {id}: read it with `fgos workflow show {id}`."
+                    ));
+                }
+                text
+            }
             Payload::ForQuestion { question_id } => format!(
                 "You continue question {question_id}: write its answer back to its origin, then `fgos questions ack {question_id}` (or `cancel`)."
             ),
@@ -136,7 +149,11 @@ impl Payload {
                 })
             }
             "task" => {
-                only(&["kind", "path", "itemKind"])?;
+                only(&["kind", "path", "itemKind", "workflow"])?;
+                let workflow = match object.get("workflow") {
+                    Some(_) => Some(field("workflow")?),
+                    None => None,
+                };
                 let item_kind = match field("itemKind")?.as_str() {
                     "plan" => ItemKind::Plan,
                     "discussion" => ItemKind::Discussion,
@@ -151,6 +168,7 @@ impl Payload {
                 Ok(Payload::Task {
                     path: field("path")?,
                     item_kind,
+                    workflow,
                 })
             }
             "for-question" => {

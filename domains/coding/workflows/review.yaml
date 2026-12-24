@@ -13,14 +13,14 @@ steps:
   - id: executing
     title: Executing
     phase: execute
-    skill: fgos-coding-validating
+    skill: fgos-quality-check
     operations:
       - id: review-item
         primary: true
         taskSpec: review-item
         role: reviewer
         reason: review
-        skills: [fgos-coding-validating]
+        skills: [fgos-quality-check]
 
 kind: guide
 purpose: Judge one existing branch against its verify result and hand back a finding table, changing nothing.

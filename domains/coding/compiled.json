@@ -23,7 +23,7 @@
             "mode": "sync"
           }
         ],
-        "exploring": [
+        "shape": [
           {
             "from": "implementer",
             "to": "advisor",
@@ -201,8 +201,7 @@
         {
           "id": "cleanup",
           "title": "Cleanup",
-          "phase": "cleanup",
-          "skill": "fgos-lead"
+          "phase": "cleanup"
         }
       ],
       "kind": "guide",
@@ -285,19 +284,11 @@
           "id": "executing",
           "title": "Executing",
           "phase": "execute",
-          "skill": "fgos-coding-implement",
+          "skill": "fgos-coding-delivering",
           "operations": [
             {
-              "id": "judge-ambiguity",
-              "taskSpec": "judge-ambiguity",
-              "role": "implementer",
-              "skills": [
-                "fgos-coding-discovering"
-              ]
-            },
-            {
-              "id": "validate-plan",
-              "taskSpec": "validate-plan",
+              "id": "check-plan",
+              "taskSpec": "check-plan",
               "role": "reviewer",
               "reason": "review",
               "skills": [
@@ -309,7 +300,6 @@
             },
             {
               "id": "implement-item",
-              "primary": true,
               "taskSpec": "implement-item",
               "role": "implementer",
               "skills": [
@@ -322,7 +312,7 @@
               "role": "reviewer",
               "reason": "review",
               "skills": [
-                "fgos-coding-validating"
+                "fgos-quality-check"
               ]
             },
             {
@@ -373,16 +363,10 @@
           "acceptedBy": "runner"
         },
         {
-          "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "discovery verdict clear",
-          "acceptedBy": "reviewer or owner"
-        },
-        {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant, except on a lane: fast plan, whose admission approved the frame",
-          "acceptedBy": "reviewer and owner; the reviewer alone on a lane: fast plan"
+          "evidence": "check-plan verdict: the plan is still needed and still true against the code",
+          "acceptedBy": "reviewer"
         },
         {
           "id": "child-verified",
@@ -411,33 +395,18 @@
       ],
       "activities": [
         {
-          "id": "judge-ambiguity",
-          "operation": "executing/judge-ambiguity",
+          "id": "check-plan",
+          "operation": "executing/check-plan",
           "entry": [
             "request-received"
-          ],
-          "produces": [
-            "decisions-locked"
-          ],
-          "effects": "none",
-          "proof": "none",
-          "unit": {
-            "pattern": "solo"
-          }
-        },
-        {
-          "id": "validate-plan",
-          "operation": "executing/validate-plan",
-          "entry": [
-            "decisions-locked"
           ],
           "produces": [
             "plan-validated"
           ],
           "effects": "none",
-          "proof": "gate-verdict",
+          "proof": "plan-check",
           "unit": {
-            "pattern": "reviewed"
+            "pattern": "solo"
           }
         },
         {
@@ -495,7 +464,7 @@
           "id": "scout-blast-radius",
           "operation": "executing/scout-blast-radius",
           "entry": [
-            "decisions-locked"
+            "request-received"
           ],
           "produces": [],
           "effects": "none",
@@ -525,13 +494,8 @@
       "decisions": [
         {
           "at": "request-received",
-          "should": "judge-ambiguity",
-          "reason": "one machine pass confirms the plan handed in is still clear before anything is spent on it"
-        },
-        {
-          "at": "decisions-locked",
-          "should": "validate-plan",
-          "reason": "a validated plan is the frame the children run under",
+          "should": "check-plan",
+          "reason": "one short read confirms the plan is still needed and still true before anything is spent on it",
           "mayInstead": [
             "scout-blast-radius"
           ]
@@ -748,14 +712,15 @@
       ],
       "runner": {
         "kind": "case",
-        "ref": "coding:investigate"
+        "ref": "coding:investigate",
+        "maxRounds": 3
       },
       "steps": [
         {
           "id": "investigation",
           "title": "Investigation",
           "phase": "discover",
-          "skill": "fgos-researching",
+          "skill": "fgos-coding-investigating",
           "operations": [
             {
               "id": "investigate-cause",
@@ -763,7 +728,7 @@
               "taskSpec": "investigate-cause",
               "role": "researcher",
               "skills": [
-                "fgos-researching"
+                "fgos-coding-investigating"
               ]
             }
           ]
@@ -781,7 +746,7 @@
         {
           "id": "cause-proven",
           "subject": "the investigation report",
-          "evidence": "a reproduction and a cause with evidence",
+          "evidence": "a report whose verdict is rooted",
           "acceptedBy": "reviewer or owner"
         }
       ],
@@ -810,11 +775,11 @@
         }
       ],
       "frameDefaults": {
-        "dispatches": "set-at-approval",
+        "dispatches": 12,
         "mutatingDispatches": 0,
         "fallbackPerSeat": 2,
         "deviationsBeforeAsk": 2,
-        "rigorFloor": "set-at-approval"
+        "rigorFloor": "low"
       },
       "closure": [
         "cause-proven"
@@ -893,14 +858,14 @@
       "milestones": [
         {
           "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "discovery verdict clear or the exploring gate answer",
+          "subject": "the settled discussion",
+          "evidence": "the discussion settled",
           "acceptedBy": "reviewer or owner"
         },
         {
           "id": "plan-validated",
           "subject": "plan.md",
-          "evidence": "validate-plan verdict plus the human gate door's validateApprove grant",
+          "evidence": "the plan's Reality check section plus the owner's Approve at stage approve-end-state",
           "acceptedBy": "reviewer and owner"
         }
       ],
@@ -1092,7 +1057,7 @@
           "id": "executing",
           "title": "Executing",
           "phase": "execute",
-          "skill": "fgos-coding-validating",
+          "skill": "fgos-quality-check",
           "operations": [
             {
               "id": "review-item",
@@ -1101,7 +1066,7 @@
               "role": "reviewer",
               "reason": "review",
               "skills": [
-                "fgos-coding-validating"
+                "fgos-quality-check"
               ]
             }
           ]
@@ -1172,12 +1137,19 @@
       "input": {
         "artifact": "discussion",
         "status": "open",
-        "stage": "exploring"
+        "stage": "shape"
       },
       "output": [
         {
           "artifact": "discussion",
           "status": "settled"
+        },
+        {
+          "artifact": "discussion",
+          "status": "paused"
+        },
+        {
+          "items": "discoveredFrom"
         }
       ],
       "runner": {
@@ -1187,18 +1159,27 @@
       },
       "steps": [
         {
-          "id": "exploring",
-          "title": "Exploring",
-          "phase": "exploring",
-          "skill": "fgos-coding-exploring",
+          "id": "shape",
+          "title": "Shape",
+          "phase": "shape",
+          "skill": "fgos-coding-shaping",
           "operations": [
             {
-              "id": "lock-decisions",
+              "id": "shape-discussion",
               "primary": true,
-              "taskSpec": "lock-decisions",
+              "taskSpec": "shape-discussion",
               "role": "implementer",
               "skills": [
-                "fgos-coding-exploring"
+                "fgos-coding-shaping"
+              ]
+            },
+            {
+              "id": "investigate-cause",
+              "taskSpec": "investigate-cause",
+              "role": "researcher",
+              "reason": "consult",
+              "skills": [
+                "fgos-coding-investigating"
               ]
             },
             {
@@ -1208,7 +1189,7 @@
               "reason": "advise",
               "dispatch": "human-only",
               "skills": [
-                "fgos-coding-exploring"
+                "fgos-coding-shaping"
               ]
             },
             {
@@ -1229,20 +1210,27 @@
         {
           "id": "request-received",
           "subject": "the open discussion",
-          "evidence": "discovery verdict unclear",
+          "evidence": "discovery verdict unclear, or an investigation that left the discussion open",
           "acceptedBy": "runner"
         },
         {
+          "id": "cause-proven",
+          "subject": "the investigation report",
+          "evidence": "a report whose verdict is rooted",
+          "carried by the discussion or returned by investigate-cause": null,
+          "acceptedBy": "reviewer or owner"
+        },
+        {
           "id": "decisions-locked",
-          "subject": "the decisions artifact",
-          "evidence": "the exploring gate answer",
+          "subject": "the settled discussion",
+          "evidence": "the discussion settled on the owner's Approve at stage approve-end-state",
           "acceptedBy": "owner"
         }
       ],
       "activities": [
         {
-          "id": "lock-decisions",
-          "operation": "exploring/lock-decisions",
+          "id": "shape-discussion",
+          "operation": "shape/shape-discussion",
           "entry": [
             "request-received"
           ],
@@ -1256,8 +1244,23 @@
           }
         },
         {
+          "id": "investigate-cause",
+          "operation": "shape/investigate-cause",
+          "entry": [
+            "request-received"
+          ],
+          "produces": [
+            "cause-proven"
+          ],
+          "effects": "none",
+          "proof": "none",
+          "unit": {
+            "pattern": "solo"
+          }
+        },
+        {
           "id": "answer-question",
-          "operation": "exploring/answer-question",
+          "operation": "shape/answer-question",
           "entry": [
             "request-received"
           ],
@@ -1267,7 +1270,7 @@
         },
         {
           "id": "resolve-question",
-          "operation": "exploring/resolve-question",
+          "operation": "shape/resolve-question",
           "entry": [
             "request-received"
           ],
@@ -1279,12 +1282,27 @@
       "decisions": [
         {
           "at": "request-received",
-          "should": "lock-decisions",
+          "should": "shape-discussion",
           "reason": "the owner settles what the machine pass could not",
           "mayInstead": [
             "resolve-question",
             "answer-question"
-          ]
+          ],
+          "variants": {
+            "bug": {
+              "should": "investigate-cause",
+              "reason": "a bug is shaped on a proven cause; a discussion that already carries a rooted report has it",
+              "mayInstead": [
+                "resolve-question",
+                "answer-question"
+              ]
+            }
+          }
+        },
+        {
+          "at": "cause-proven",
+          "should": "shape-discussion",
+          "reason": "the owner settles what the fix trades away"
         }
       ],
       "closure": [
@@ -1295,11 +1313,11 @@
   "sources": {
     "cleanup": {
       "path": "domains/coding/workflows/cleanup.yaml",
-      "sha256": "2dc429ff02fa5854c2fe7e12a2d89b042d14d754366072ba9bfc0c0761e679a4"
+      "sha256": "b65d223c45684620f6bdaecf09ab5e91c403edf410cb8069afa8f1ad62a06aa0"
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "845d970d908adb129cf5966013b7f07a876ada64e7e12fb6cd59199d70fa4550"
+      "sha256": "bd4833d8d028e3a58308dbc709e145ae832edbfa664897de9c26a23c9964b469"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1307,11 +1325,11 @@
     },
     "investigate": {
       "path": "domains/coding/workflows/investigate.yaml",
-      "sha256": "d8eb40429450c52e33146c54d95886fbc58d85cfd966d93e481e299e7daf9cd4"
+      "sha256": "9460e4ca0d68b3d202bd9ff65e1c65feb29b3fc05b39066005200a3ef0f39e12"
     },
     "plan": {
       "path": "domains/coding/workflows/plan.yaml",
-      "sha256": "83cc3c67fef08824307c0242688faa9ed2a9d8ebd6c5d45ed83ecd4cb97c077f"
+      "sha256": "e59f1817b49c1796fdd28fee2db36cee3dc063065f6c25120b6e4fe7339f519a"
     },
     "retro": {
       "path": "domains/coding/workflows/retro.yaml",
@@ -1319,11 +1337,20 @@
     },
     "review": {
       "path": "domains/coding/workflows/review.yaml",
-      "sha256": "b737b30f8d2b5169748b11cee0b1063502cf76d951729f8120071be27d4db919"
+      "sha256": "b477a008e500060d0cfc79503e1214dc1eeb5d3ad2057f1f30c4e4624c80d90f"
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",
-      "sha256": "e79f4d5945a288e7ab9d82fc92d2eb1cd2735d60c5f2269dec66967f89fe1cd5"
+      "sha256": "4d73bfaab28605a2d7aca9a8ccce07a4645339c7dd9c32c2e2e801936baa353b"
     }
+  },
+  "loosened": {
+    "coding/deliver": [
+      {
+        "activity": "validate-plan",
+        "change": "removed",
+        "question": "q-boyokgublg"
+      }
+    ]
   }
 }

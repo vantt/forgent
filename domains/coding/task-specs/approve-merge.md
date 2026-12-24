@@ -1,6 +1,6 @@
 # task-spec: approve-merge
 
-domain: coding | role: reviewer | reason: review | authority: hard-gate | requires-skill: fgos-coding-validating
+domain: coding | role: reviewer | reason: review | authority: hard-gate | requires-skill: fgos-quality-check
 
 ## Input
 - An item at `awaiting-approval`, review already rendered by `review-item`.

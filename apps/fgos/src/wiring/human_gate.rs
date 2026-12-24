@@ -92,7 +92,7 @@ pub fn reads_stdin(args: &[OsString]) -> bool {
 }
 
 const CHECK_USAGE: &str =
-    "fgos gate check <id> --gate <contextApprove|validateApprove> [--artifact <path>] [--plan <path>] [--children <json>] [--cost <REVERSIBLE|EXPENSIVE>] | fgos gate check --subject <file|->";
+    "fgos gate check <id> --gate validateApprove --plan <path> [--children <json>] --cost <REVERSIBLE|EXPENSIVE> | fgos gate check --subject <file|->";
 
 /// One `fgos gate` call as the projector read it; the door checks it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -102,7 +102,6 @@ pub struct GateRequest {
     pub sub: Option<String>,
     pub id: Option<String>,
     pub gate: Option<String>,
-    pub artifact: Option<String>,
     pub plan: Option<String>,
     pub children: Option<String>,
     pub cost: Option<String>,
@@ -131,7 +130,6 @@ pub fn project_request(
         sub: call.sub_word().map(str::to_owned),
         id: call.arguments().into_iter().next().or_else(|| value("id")),
         gate: value("gate"),
-        artifact: value("artifact"),
         plan: value("plan"),
         children: value("children"),
         cost: value("cost"),
@@ -490,10 +488,10 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
     let gate = request
         .gate
         .as_deref()
-        .ok_or_else(|| refuse("--gate <contextApprove|validateApprove> is required"))?;
+        .ok_or_else(|| refuse("--gate validateApprove is required"))?;
     let kind = SubjectKind::from_gate(gate).ok_or_else(|| {
         refuse(&format!(
-            "--gate must be \"contextApprove\" or \"validateApprove\", got \"{gate}\""
+            "--gate must be \"validateApprove\", got \"{gate}\""
         ))
     })?;
     let read_text = |path: &str, flag: &str| {
@@ -503,30 +501,20 @@ fn check(request: &GateRequest, root: &Path, door: &Door<'_>) -> Result<Value, C
     };
     let mut subject = Subject::new(kind, format!("work:{id}#{gate}"));
     let mut child_writes = Vec::new();
-    match kind {
-        SubjectKind::Plan => {
-            let path = request
-                .plan
-                .as_deref()
-                .ok_or_else(|| refuse("--gate validateApprove requires --plan <path>"))?;
-            subject.hint.plan_text = Some(read_text(path, "plan")?);
-            if let Some(children) = &request.children {
-                let parsed: Value = serde_json::from_str(children)
-                    .map_err(|e| refuse(&format!("--children is not valid JSON: {e}")))?;
-                child_writes = child_footprints(&parsed);
-            }
-            subject.hint.cost = Some(request.cost.clone().ok_or_else(|| {
-                refuse("--gate validateApprove requires --cost <REVERSIBLE|EXPENSIVE>")
-            })?);
-        }
-        _ => {
-            let path = request
-                .artifact
-                .as_deref()
-                .ok_or_else(|| refuse("--gate contextApprove requires --artifact <path>"))?;
-            subject.hint.artifact_text = Some(read_text(path, "artifact")?);
-        }
+    let path = request
+        .plan
+        .as_deref()
+        .ok_or_else(|| refuse("--gate validateApprove requires --plan <path>"))?;
+    subject.hint.plan_text = Some(read_text(path, "plan")?);
+    if let Some(children) = &request.children {
+        let parsed: Value = serde_json::from_str(children)
+            .map_err(|e| refuse(&format!("--children is not valid JSON: {e}")))?;
+        child_writes = child_footprints(&parsed);
     }
+    subject.hint.cost =
+        Some(request.cost.clone().ok_or_else(|| {
+            refuse("--gate validateApprove requires --cost <REVERSIBLE|EXPENSIVE>")
+        })?);
     let item = work_item(root, id).ok_or_else(|| unknown_item("check", id))?;
     let work = WorkFacts::from_item(&item);
     // What the step will write: the item's footprint and, at the plan gate, each child's.

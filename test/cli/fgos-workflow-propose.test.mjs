@@ -23,11 +23,13 @@ seedFileLocalBwrapRegistry();
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, '../..');
 
-// The report carries the evidence shape a validate-plan verdict needs (RUL-WF-43): the six reality-gate dimensions,
-// each scored with a citation; the fixture plan names no medium+ risk.
+// The report carries the evidence both plan reads need (RUL-WF-43): the two plan-check answers, and the six
+// reality-gate dimensions of a validate-plan verdict, each with a citation; the fixture plan names no medium+ risk.
 const REPORT = [
   '# Report',
   'The request is clear enough to plan from; no decision is open.',
+  '- still needed: yes plans/p/plan.md',
+  '- still true: yes git status',
   '- Mode fit: PASS plans/p/plan.md',
   '- Repo fit: PASS git status',
   '- Assumptions: PASS plans/p/plan.md',

@@ -1886,7 +1886,7 @@ fn the_golden_fast_lane_fixture_passes_and_an_unknown_lane_is_refused_at_any_sta
 
 #[test]
 fn a_fast_plan_breaks_each_smallness_rule_by_name_and_reports_every_broken_rule() {
-    let six = "  - AGENTS.md\n  - .agents/skills/fgos-lead/SKILL.md\n  - src/a.mjs\n  - src/b.mjs\n  - src/c.mjs\n  - src/d.mjs\n  - src/e.mjs\n  - src/f.mjs";
+    let six = "  - AGENTS.md\n  - .agents/skills/fgos-run/SKILL.md\n  - src/a.mjs\n  - src/b.mjs\n  - src/c.mjs\n  - src/d.mjs\n  - src/e.mjs\n  - src/f.mjs";
     assert!(
         fast_errors(&widened(six)).is_empty(),
         "six code paths plus the own directory and generated files pass"

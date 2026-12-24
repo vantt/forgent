@@ -28,6 +28,10 @@ Superseded by: None recorded
 
 Bộ nhớ công việc tự quản của forgent: nơi duy nhất ghi nhận "đang có việc gì, việc nào ở trạng thái nào, quyết định nào đã chốt". Người dùng: người vận hành repo và agent làm việc trong repo — cả hai thao tác qua đúng một cửa lệnh `fgos`. Sự thật nằm ở **nhật ký sự kiện** append-only trong **Event Store** (changeset niêm phong lên `refs/fgos/events/<machine-id>`, chia sẻ giữa các máy bằng `fgos events sync`; `docs/platform/event-store/spec.md`), không còn là file tracked trong cây làm việc; **bản chiếu trạng thái** hiện hành chỉ là dẫn xuất (`.fgos/cache/state.json`), xóa đi dựng lại được nguyên vẹn.
 
+Work-state holds the facts triage ranks work by; it does not decide when a session starts or what a piece of work does
+next. The boundary of triage, orchestration and Workflow is stated once, in the
+[workflow spec, section 5.0](../workflow/spec.md#50-ba-hệ-điều-phối).
+
 ## 1a. The Work Item Record
 
 Component `work-item` (the former `work-state` row; `work-state` stays as an alias and keeps its decision kind). It owns the record of a backlog item, the one write door, the view and the queries. Prose stays markdown; structured facts live in the Event Store. This section is the current model; sections 2-16 describe the frozen Work store.

@@ -705,3 +705,40 @@ mod seam {
         );
     }
 }
+
+// Owns the work-type variant of a decision: which activity the engine says is next for a case of that work type.
+#[test]
+fn a_case_of_a_work_type_reads_the_variant_of_a_decision_and_any_other_case_the_row_itself() {
+    let guide = json!({
+        "milestones": [{ "id": "asked" }],
+        "activities": [
+            { "id": "draft", "entry": ["asked"], "produces": [] },
+            { "id": "measure", "entry": ["asked"], "produces": [] }
+        ],
+        "decisions": [{
+            "at": "asked", "should": ["draft"], "reason": "a draft first", "mayInstead": [],
+            "variants": { "survey": { "should": ["measure"], "reason": "numbers first", "mayInstead": ["draft"] } }
+        }]
+    });
+    let next = |work_type: Option<&str>| {
+        let mut start = json!({ "workflow": { "id": "t/sample", "steps": [], "guide": guide } });
+        if let Some(work_type) = work_type {
+            start["workType"] = json!(work_type);
+        }
+        let events = [json!({ "seq": 1, "type": "workflow.start", "payload": start })];
+        let read = project_case(&events, &Default::default(), &json!({}), &guide);
+        let point = &read["routePoints"][0];
+        (
+            point["should"].clone(),
+            point["mayInstead"].clone(),
+            point["reason"].clone(),
+        )
+    };
+    let row = (json!(["draft"]), json!([]), json!("a draft first"));
+    assert_eq!(next(None), row);
+    assert_eq!(next(Some("chore")), row);
+    assert_eq!(
+        next(Some("survey")),
+        (json!(["measure"]), json!(["draft"]), json!("numbers first"))
+    );
+}

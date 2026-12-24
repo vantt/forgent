@@ -19,8 +19,8 @@ Holds a conversational design discussion — never a Socratic lock — and keeps
 one living `DISCUSSION.md` per feature; open owner questions live in the owner question store. This
 skill never designs implementation and never applies a stage move: it produces
 the material a planner consumes. A domain overlay (for coding:
-`fgos-coding-shaping`) adds the parts that only that domain has; everything
-below is shared and lives only here.
+`fgos-coding-shaping`) adds the parts that only that domain has: where the domain's `shape` workflow names one, load it
+before the first round. Everything below is shared and lives only here.
 
 ## Where things live
 
@@ -47,8 +47,11 @@ below is shared and lives only here.
 - Never force convergence with a structured-choice tool. Ask in open
   conversational prose; forcing an answer into pre-made options only surfaces
   what the session already imagined.
-- Scout before asking, every round a genuinely new question comes up; cite what
-  was found. A question with no scout evidence behind it is not ready to ask.
+- Scout before asking, every round a genuinely new question comes up, and pass each question through three filters:
+  **material** (the answer changes scope, behavior, data shape or acceptance criteria), **grounded** (it cites what the
+  scout found or a concrete uncertainty) and **answerable** (the person can pick, approve a default or point at a
+  reference; an open answer counts). A question that fails one is not asked: pin it as a labeled assumption, or leave it
+  to the planner when only the builder cares.
 - Present analysis in visible text before asking a decision question.
 - One `DISCUSSION.md` per feature, never one file per task. Per-task scoping
   uses in-file anchors (`#task-<slug>`).
@@ -60,28 +63,11 @@ below is shared and lives only here.
   `fgos session save plans/discussions/<dir>/DISCUSSION.md --message "<round summary>"`, naming the files you edited
   (save commits exactly the literal paths it is given, not a directory). Nothing lands per round (Rule: writes-to-main, in AGENTS.md; set in .fgos/instructions/effective/rules.json).
   A round that ends waiting for the owner saves and stops. When the discussion is ready to settle or pause, run
-  `fgos land --branch discussion/<dir>` (see Exits); a shaper lands only its own discussion branch. A `lock-busy`
-  refusal means the request is waiting on its ticket, not broken: read it with `fgos request result <id> --wait 50`
-  (the wait is bounded by the 15-minute ceiling `BUSY_CEILING_MS`). A `lock-unavailable` refusal means
-  the lock cannot be taken at all: raise `fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason
-  "lock-unavailable <lock>: <reason and cause>"`. Neither is ever an owner question.
-- A door that refuses you (`verb-not-granted`, `argv-not-allowed`, `host-failed`, any other refusal) is never a
-  reason to wait or to retry in a loop. The host already raised one `coordination-help` incident for the shaper,
-  `<door>: <refusal>`, once per distinct refusal; read the refusal, go on with the part of the discussion that still
-  moves, and raise by hand (`fgos supervisor raise --kind coordination-help --ref discussion:<dir> --reason "<door>:
-  <what you need>"`) only when you know something the refusal does not say. A refused `questions ask` is also mailed to
-  the secretary in the five-part form with your original input; do not ask the owner another way. To record what the
-  owner said about a question of your own discussion, run `fgos questions answer <id> --option <letter>` (or `--text`);
-  it is the owner's word, written down, never your own decision, and it is refused for any other discussion's question.
-- A gap the discussion exposes (something real that must not be lost and is not this design) becomes a backlog row
-  you open yourself with `fgos backlog add --input -` (supervision spec §4.3): one JSON object on stdin carrying
-  `title`, `why`, `doneWhen`, `notes` and `area` (no `priority`: P1-P3 are retired); the door mints the id, stamps `created` and `createdBy`
-  from your own Identity and leaves the row's file pending until the next `fgos backlog checkpoint` renders and lands
-  it with the index.
-  Never open a row with `fgos session write`, which edits a row's prose only, and never edit the index
-  `plans/backlog.md`. A row you keep as the discussion's source is named with `fgos backlog link <id> --source
-  discussion:<ds-id>`. Mail the secretary only for a row
-  that needs the owner's own wording.
+  `fgos land --branch discussion/<dir>` (`references/exits.md`); a shaper lands only its own discussion branch. A `lock-busy` or
+  `lock-unavailable` refusal: `../_shared/head-doors.md`.
+- A door that refuses you is never a reason to wait or to retry in a loop, and a gap the discussion exposes (real, and
+  not this design) becomes a backlog row you open yourself: open [`references/doors-and-rows.md`](references/doors-and-rows.md)
+  when either happens.
 - A discussion that reached `settled` is final. To keep talking about a topic whose plan is already `done` or
   running, open a new discussion with a new id and cite the old one in its §1; never set the settled one back to
   `open`. The settled copy on main stays as the plan's source, and settling it a second time would start no planner
@@ -108,8 +94,11 @@ the hand-off block are required.
 
 Ask the owner only with `fgos questions ask --input <file|-> --ref <origin>` (five-part form of `../_shared/owner-communication.md#decision-question`). Inside a head the
 CLI goes through the request socket, which carries `questions ask`, `questions ack` and `questions cancel` for every
-head and `questions answer` for the secretary only. Every question with options carries `parts.default` in the input file: what you do, and when, if no answer comes. A shaper never answers; the owner does, through the secretary or
-S04.
+head; `questions answer` is the secretary's, and yours for a question of your own discussion only. Every question with
+options carries `parts.default` in the input file: what you do, and when, if no answer comes. You never decide an answer;
+the owner does, in your chat, through the secretary or S04. When the owner says it to you, record it with
+`fgos questions answer <id> --option <letter>` (or `--text`): the owner's word, written down; any other discussion's
+question is refused.
 
 - Write the `q-` id into the origin (the §1 open list and the §3 row it belongs to), then keep shaping whatever the
   question does not block.
@@ -123,7 +112,9 @@ S04.
 1. **Locate or create.** Read the domain doctrine, then locate or create
    `DISCUSSION.md` (all seven headers present, even if empty) and
    the owner question store. If `DISCUSSION.md` exists, read §1 first and `fgos questions` for its open ids.
-2. **Scout, then discuss.** Scout product source, docs and related work and
+2. **Name the source row** of a new discussion before its first round: use the row you are bound to or were sent, else open one with
+   `fgos backlog add --input -`, then `fgos backlog link <id> --source discussion:<ds-id>`.
+3. **Scout, then discuss.** Scout product source, docs and related work and
    cite it. Hold the conversation as open prose: propose framings, name
    trade-offs, disagree when the evidence warrants it, let the person revise.
    Update §1/§3/§5 after every exchange that changes them.
@@ -134,57 +125,21 @@ S04.
    needs the owner's answered question) and run it once the shape
    is settled. Where the project has no model, `locate` answers
    `authority: inactive`: note `authority: inactive` in the discussion and go on.
-3. **Mint a D-ID only once a point is stable** (held across more than one
+4. **Mint a D-ID only once a point is stable** (held across more than one
    round). A point still in flux stays in §3/§5.
-4. **Regenerate §6** after a shape-changing decision.
-5. **Fill §7** once the shape is concrete. A single-piece design gets a single
+5. **Regenerate §6** after a shape-changing decision.
+6. **Fill §7** once the shape is concrete. A single-piece design gets a single
    entry; never force a split.
-6. **Save** at the end of every round; **land** the branch at the exit, and again only after a revision (see the rules).
+7. **Save** at the end of every round; **land** the branch at the exit, and again only after a revision (see the rules).
 
-## Distill mode
+## Other situations
 
-Same shape, same exits. Read the supplied document in full, then extract §2,
-§3 (settled versus open), §4 (decisions the source already makes), §6
-(synthesised fresh, never copy-pasted) and §7. §5 gets exactly one entry
-recording the extraction (source path, timestamp, what was extracted). A
-material gap the source leaves open goes to `fgos questions ask`,
-never guessed.
-
-## Exits
-
-Both exits write the `discussion:` marker and a `## Hand-off` block at the top of `DISCUSSION.md`, save it and land the
-branch with `fgos land --branch discussion/<dir>`. A discussion lands saying `open`, in its `status:` and its
-`discussion:` marker alike: a landed file never carries `settled` into the record. The status goes through the door
-(`fgos backlog set discussion:<ds-id> --status paused|settled`), and the marker in the file is the render of that
-status, never the record. This skill invokes no planning or implementation skill itself.
-
-- **Settled, hand to the planner.** Every point is either settled with a D-ID
-  or listed as open with what blocks it. The block holds: outcome, constraints,
-  non-goals, acceptance criteria; the open points that block only some parts (with the `q-` id of each question still
-  open: `session finish` lets only the listed ones stay); and the source ids. A separate planner run
-  takes it, per `core/skills/_shared/plan-contract.md`. In this order:
-  1. Save and land. Set `settled` only after the branch has landed and `DISCUSSION.md` is on `main`: never wake a
-     planner on a discussion that is not there yet.
-  2. Ask the owner and end the turn: `fgos questions ask --input <file|-> --ref "discussion:<topic>#Q<n>"` (the topic
-     or directory name, never the short id), in the five-part form, at stage `approve-end-state`, the first option
-     labelled exactly `Approve`, `parts.default` "The discussion stays open.", no `deadline`. The text states the worst
-     case and what was not checked, and carries everything that needs the owner's word. Changing the outcome or a
-     criterion after approval means asking again.
-  3. On `Approve`: `fgos questions ack <q-id>`, set `settled` through the door, then `fgos session finish`. This answer
-     is not written back into the file: the question store holds it, and `session finish` refuses a worktree with
-     work that is not in the trunk.
-  4. On anything else: ack it, revise, save, land and ask again. On no answer (the default applied): the discussion
-     stays open; do not ack, set or finish.
-- **Pause.** No approval question. Update the §1 recap so the thread can resume days later, save, land, set
-  `discussion: paused` through the door, then `fgos session finish`.
-
-`fgos session finish` is a shaper head's last step (another session has none). It answers one `FINISHED` line, and the
-host closes the pane and removes the delivered worktree. `finish-outstanding` lists what still keeps the session open:
-deal with each and call again. Any other answer (the active release does not know the verb yet): cancel a question the
-call filed, raise `coordination-help` and stop.
-
-A domain overlay may add its own exits (for coding, a native-first hand-off
-into exploring and planning for an existing work item).
+- A design document to distil instead of a live discussion: open [`references/distill-mode.md`](references/distill-mode.md).
+- The discussion is ready to settle or pause: open [`references/exits.md`](references/exits.md) before you write
+  the hand-off block. A shaper asks the owner to `Approve` and ends with `fgos session finish`; this skill invokes no
+  planning or implementation skill.
+- A planner meets a gap in a settled discussion: open
+  [`references/gap-while-planning.md`](references/gap-while-planning.md).
 
 ## Red flags
 

@@ -1002,7 +1002,7 @@ pub(crate) fn frontmatter_field(text: &str, key: &str) -> String {
 }
 
 /// The `status` a plan's frontmatter names (quotes dropped), empty when it names none.
-fn frontmatter_status(text: &str) -> String {
+pub fn frontmatter_status(text: &str) -> String {
     frontmatter_field(text, "status")
 }
 
