@@ -31,6 +31,12 @@ when that build fails. The exported builder function is unchanged for callers th
 
 - Any change to the release recipe, to CI packaging or to what a release contains.
 
+## Authority map
+
+| New thing | Model row | Note |
+|---|---|---|
+| fix for p-vfx35d5fdn | `packaging-distribution` | fast lane: modifies the release build command |
+
 ## Phases
 
 | id | title | depends-on | footprint | wave | status |
