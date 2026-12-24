@@ -88,6 +88,7 @@ Chủ của phần này: khu packaging-distribution, file `.github/workflows/rel
 
 - 2026-12-24, vòng 1: đọc bằng chứng, chưa có trả lời của anh. Gửi Q1 (q-yqynyaz3tu).
 - 2026-12-24, vòng 2: anh hỏi "thảo luận này về việc gì"; đã giải thích ngắn. Anh trả lời "A". Kho câu hỏi không nhận câu trả lời do agent ghi (`answer-not-owner`), nên Q1 được rút với lý do nêu lựa chọn, và lựa chọn A nằm trong câu xin duyệt.
+- 2026-12-24, ghi chú: bản trước đó của file này trên main (land 588c45cdac, 18:04) do một phiên shaper thứ hai trên fg-server2 viết. Nó đề xuất giữ luật ba hệ và đóng việc, và hỏi q-o7pcrnw32c. Bản này thay bản đó, vì anh chọn A ở phiên fg-server. Supervisor giao thảo luận cho phiên fg-server.
 
 ## 6. Thiết kế đã chốt {#design}
 
