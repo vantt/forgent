@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Close the trunk-red rows that no longer fail"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-2gepw5ndww
