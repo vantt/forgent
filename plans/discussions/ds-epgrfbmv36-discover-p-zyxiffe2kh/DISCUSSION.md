@@ -1,7 +1,7 @@
 ---
 id: ds-epgrfbmv36
 title: "Discovery: The login-copies fix strands copies of a renamed or disabled account (runner, priority low; source: lead:OPC, 2026-11-19, doctor credential-copies-retained)"
-status: open
+status: paused
 source:
   - p-zyxiffe2kh
 created: 2026-12-24

@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "Finished claim and presence transfers leave the Git journal"
-status: running
-lead: head:lead-forgent-261224-0717-git-jo-9210d
-host: fg-server2-jdp2bv
-base: df10affaa278d7570b3968fba6ca52d4bbb6eb00
+status: done
 blockedBy: []
 footprint:
   - packages/git/rust/src/wal.rs
@@ -89,7 +86,7 @@ were spent. Its findings and answers are in `plans/261224-0020-fast-p-fkbm6ao62y
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Carry the reviewed drain rule onto main](phase-01-carry-the-drain-rule.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/tests/incidents.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md | 1 | running |
+| 1 | [Carry the reviewed drain rule onto main](phase-01-carry-the-drain-rule.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/tests/incidents.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md | 1 | done |
 
 ## Unattended run
 

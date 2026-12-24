@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "fgosd: one always-alive daemon per user account pulses every project, on Linux, macOS and Windows"
-status: ready
+status: draft
 blockedBy: []
-base: 1ef7077500b946c479c1acdc919ee85cef7f8e26
 footprint:
   - plans/261224-1547-fgosd-machine-daemon/**
   - Cargo.toml
@@ -75,6 +74,8 @@ source:
 keepOpen:
   - p-kseqejvrjg
 created: 2026-12-24
+lead: lead
+host: fg-server2-jdp2bv
 ---
 
 # fgosd: one always-alive daemon per user account
