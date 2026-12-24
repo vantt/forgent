@@ -12,9 +12,11 @@ case: wf-run-1798110952361-b8b8118f
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1, 2026-12-24. Đã đo lại tiền đề của việc. fg-server2 lên 48 GB RAM từ tối 2026-12-22, chưa tới mốc 64 GB. Sau lần nâng, không thấy lượt `release check` nào lỗi vì thiếu tài nguyên; ba lần máy cạn RAM đều do một tiến trình `fgos` phình tới khoảng 40 GB (đã mở `p-gpvhdblttq`).
+Vòng 2, 2026-12-24. Chủ chọn A cho q-7ngro7ceen, trong chat với shaper: dừng ở 48 GB RAM và đóng `p-7slvgtud4b`. Không mua thêm phần cứng, không có việc code, nên không cần kế hoạch. Thảo luận tạm dừng (`paused`).
 
-Đang mở: q-7ngro7ceen (Q1), chủ chọn dừng ở 48 GB, lên 64 GB, hay dùng máy riêng. Chưa có gì được chốt.
+Mở lại khi: máy fg-server2 cạn RAM dưới tải thường ngày mà không phải do một tiến trình `fgos` phình bất thường (`p-gpvhdblttq`).
+
+Còn treo: câu trả lời chưa ghi được vào kho câu hỏi, vì `fgos questions answer` từ chối shaper cả hai đường (có `--dir`: `answer-not-owner`; không có: từ chối linked worktree).
 
 ## 2. Mục tiêu & đề bài
 
@@ -34,13 +36,15 @@ Kiểm tra trước phát hành phải chạy xong dưới tải song song thư�
 | Lượt đỏ còn lại | đọc một phần: test đỏ, có test chờ khóa quá hạn (`lock-busy` sau 10 s, `observe-lock-timeout` sau 4 s) | nhật ký ticket; liên quan `p-lkankv25yz`, `p-pe3zvyr3sk` |
 | Kiểm tra từ xa | discovery không tìm thấy cơ chế | `packages/session-host/rust/src/release.rs:573` |
 | "Tải song song thường ngày" | chưa định nghĩa; tạm hiểu là tải thật của các phiên trong hai ngày đo | giả định |
-| Hướng phần cứng | chờ chủ | q-7ngro7ceen |
+| Hướng phần cứng | rõ: chủ chọn dừng ở 48 GB | q-7ngro7ceen, lựa chọn A |
 
 ## 4. Quyết định đã chốt
 
-| D-ID | Quyết định |
+| Nguồn | Quyết định |
 |---|---|
-| - | Chưa có. |
+| q-7ngro7ceen, A (chủ, trong chat, 2026-12-24) | Dừng ở 48 GB RAM, bỏ mốc 64 GB và phương án máy riêng; đóng `p-7slvgtud4b`. Lỗi một tiến trình `fgos` phình tới khoảng 40 GB theo dõi riêng ở `p-gpvhdblttq`. |
+
+Không cấp D-ID: đây là một câu trả lời duy nhất, và không có thiết kế nào đi sau nó.
 
 ## 5. Q&A log
 
@@ -68,35 +72,22 @@ Kiểm tra trước phát hành phải chạy xong dưới tải song song thư�
 
 - 2026-12-24 (vòng 1): đo lại máy và các lượt kiểm tra, mở `p-gpvhdblttq`, hỏi chủ q-7ngro7ceen.
 
+- 2026-12-24 (vòng 2): chủ hỏi lại thảo luận này bàn gì; giải thích lại bằng lời thường. Chủ trả lời A.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có; chờ câu trả lời của q-7ngro7ceen.
+Không có thiết kế: hướng được chọn là không làm gì thêm về phần cứng.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; phụ thuộc hướng được chọn.
+Không có.
 
 ## Hand-off
 
-**Outcome (the item as written)**
-
-> Hardware for land gates: 64 GB RAM or a separate gate machine
-> 
-> 
-> # Why
-> 
-> Named follow-up of plan 261213-0816-stop-self-congestion (owner action from 2A): land gates take 20 to 30 minutes on this machine and fail under memory pressure (ETIMEDOUT, host timeouts) when several run at once.
-> 
-> # Done when
-> 
-> This machine has 64 GB of RAM or more, or release and land gates run on a separate machine, and a land gate under the usual parallel load finishes without a resource failure.
-> 
-> # Notes
-> 
-> Owner action; no code change. Detail: plans/261213-0816-stop-self-congestion/reports/closing-report.md, Named follow-ups.
-
-**Open point**
-
-> Owner decision: (a, recommended) raise this machine to 64 GB or more, which needs no code, and restate the proof as 'a release check plus pre-land verification under the usual parallel load finishes without a resource failure'; (b) use a separate gate machine, which needs new work to run the release check remotely; (c) close the row if the heavy-job queue and the removal of the land gate have already ended the resource failures. It is not measured whether such failures still happen today, and 'usual parallel load' is not defined.
+- **Outcome:** không nâng phần cứng thêm; fg-server2 dừng ở 48 GB RAM.
+- **Constraints:** không sửa code, không đổi hàng đợi kiểm tra.
+- **Non-goals:** lên 64 GB; máy riêng để chạy kiểm tra; sửa lỗi phình RAM (`p-gpvhdblttq`).
+- **Acceptance:** `p-7slvgtud4b` đóng với lý do nêu q-7ngro7ceen.
+- **Open points:** không điểm nào chặn việc khác.
 
 Source: p-7slvgtud4b
