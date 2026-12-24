@@ -11,10 +11,11 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 23 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy.
+Vòng 24 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy; D6 `fgosd` giữ
+`message-bus` sống.
 
 Đang mở: thư gửi một bản qua cầu (đề xuất, §3); thư viện cho cầu (iroh hoặc `quinn`, chờ phép thử `p-ond3qatb7k`, chưa chạy); component
-nào sở hữu cửa nhận lệnh; keeper phải được gọi ngay sau watcher; ghép máy thứ n; ai giữ tiến trình sống khi chưa có `fgosd`; danh sách project của máy; Windows.
+nào sở hữu cửa nhận lệnh; mốc "biết ngay" (watcher và keeper đang chậm, §3); ghép máy thứ n; Windows.
 
 ## 2. Mục tiêu & đề bài
 
@@ -237,13 +238,22 @@ Luật chọn người nhận (vòng 21): là component sở hữu loại hàng 
 
 Hở: component nào sở hữu cửa nhận lệnh; hai bản của một thư tới gần như cùng lúc.
 
-### Ai giữ `message-bus` sống (vòng 23, đang hỏi owner)
+### Ai giữ `message-bus` sống (chốt A, D6)
 
 Sự thật (kế hoạch `261224-1547-fgosd-machine-daemon`, đang nháp): `fgosd` giữ một danh sách project của máy, đúng thứ watcher và cửa nhận lệnh cần. Kế hoạch đó không làm phần giữ tiến trình con; phần
 này được để lại cho người dùng thật đầu tiên. Cũng ở đó: nhịp hôm nay trên máy đo có trung vị 114 giây, lâu nhất 394 giây (`p-5hwg6mwj5z`), nên "chậm về nhịp 60 giây" thực tế có thể là vài phút.
 
 - A (shaper khuyên): `fgosd` giữ; `message-bus` là phần con đầu tiên. Thiết kế, phép thử và code làm song song, chỉ bước bật chạy thật mới chờ `fgosd`.
 - B: tự có một mục cài đặt trong hệ điều hành, sau chuyển sang `fgosd`. Không chờ, nhưng phần đó bỏ đi sau, và cần tự có danh sách project.
+
+### Watcher và keeper quá chậm cho việc "biết ngay" (vòng 24)
+
+Đo trên fg-server2 lúc 16:35-16:38 ngày 2026-12-24, một mẫu, tải máy khoảng 20 trên 24 nhân: một lượt `detect` ghi dòng cuối sau 135 giây; lượt `keep` mở cùng lúc chưa ghi gì sau hơn 150 giây. Gọi
+ngay cả lượt watcher khi có tin thì vẫn mất vài phút.
+
+Đề xuất: watcher có thêm lối vào "xử lý đúng một tin", chỉ xét phần liên quan tới tin đó; lượt đầy đủ vẫn chạy theo nhịp làm lưới đỡ. Keeper nhanh tới đâu thuộc `p-5hwg6mwj5z`.
+
+Đang hỏi owner: mốc "biết ngay" tính tới đâu.
 
 ### Câu cần chốt
 
@@ -252,7 +262,7 @@ này được để lại cho người dùng thật đầu tiên. Cũng ở đó
 | Thư viện cho cầu | đề xuất: iroh, chờ đo. D8 chỉ cần gửi một chiều, hỏi có trả lời, và luồng dài: đúng thứ QUIC có sẵn. Zenoh và iroh-gossip là phát tin theo chủ đề, cầu không cần; vài máy thì gửi thẳng từng máy. `quinn` là phương án dự phòng |
 | Thư viện cho bus | đề xuất: không cần. Theo F2, bus chỉ gồm: thấy file sự kiện đổi (`notify`), gộp trong một khoảng ngắn, chạy ngay việc của người nghe |
 | Bus và cầu: một hay hai tiến trình | một, D2 |
-| Ai giữ `message-bus` sống | đang hỏi, xem "Ai giữ `message-bus` sống" |
+| Ai giữ `message-bus` sống | `fgosd`, D6 |
 | Khoá máy dùng thẳng cho cầu hay sinh khoá riêng được khoá máy ký | chưa rõ; phép thử trả lời phần kỹ thuật. Việc này chạm ranh giới tin cậy của Identity |
 | Lệnh gửi tới máy đang tắt | tạm: báo ngay là không tới được, không xếp hàng chờ |
 | Danh sách kênh đầu tiên | chưa bàn. Ứng viên: "main đã đổi", sự kiện Event Store, còn sống |
@@ -271,6 +281,7 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 | D3 | Đích là nấc 3: điều khiển được máy khác (mở, dừng, đánh thức phiên; giao việc). Làm nấc 1 trước; nấc 4 (chở nặng) lâu hơn | 8→17 | owner, vòng 9 |
 | D4 | Mỗi loại hàng có một người nhận, `message-bus` gọi thẳng và người đó tự hành động. Người nhận là component sở hữu loại hàng, không phải agent hay người: thư tới hộp thư, tin báo tới watcher, tình trạng máy tới sổ máy của Identity, lệnh và câu hỏi tới cửa nhận lệnh (phần mới, từ nấc 2). Tin báo thì watcher nêu, keeper quyết; tạo lịch là hành động nên do keeper làm. Thay phần "bus đánh thức watcher, hàng đợi, mailbox, questions" ở D6, D15 của `ds-64l3h22msc` | 19→22 | owner đồng ý vòng 20 (tạo lịch), vòng 22 |
 | D5 | Cửa nhận lệnh tin theo máy: lệnh từ một máy đã ghép, có trong danh sách cho phép, thì chạy ngay; ghi lại máy nào và ai nhờ (lời khai của máy gửi). Không có bảng quyền theo người nhờ ở máy nhận; bảng quyền của agent ở máy gửi vẫn áp dụng. Danh sách lệnh owner duyệt riêng trước nấc 3. Nối tiếp Q8 = A của `ds-dewrrfsb7k` | 9→23 | owner chọn A, vòng 23 |
+| D6 | `fgosd` giữ `message-bus` sống; `message-bus` là phần con đầu tiên của nó và dùng danh sách project của nó. Thiết kế, phép thử và code làm song song, chỉ bước bật chạy thật chờ `fgosd`. Kế hoạch này làm luôn phần giữ tiến trình con (N2 của `ds-dewrrfsb7k`), vì kế hoạch `fgosd` để lại cho người dùng đầu tiên. Nới lời owner "không phải chờ `fgosd`" thành "không chờ để làm, chỉ chờ để bật" | 23→24 | owner chọn A, vòng 24 |
 
 ## 5. Q&A log
 
@@ -332,6 +343,8 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 - 2026-12-24 (vòng 22) — Owner: "ok". Chốt D4; viết lại §6.
 
 - 2026-12-24 (vòng 23) — Owner: "A" (tin theo máy). Chốt D5.
+
+- 2026-12-24 (vòng 24) — Owner: "A" (`fgosd` giữ). Chốt D6. Shaper đo thấy watcher và keeper mất vài phút một lượt; hỏi mốc "biết ngay".
 
 ## 6. Thiết kế đã chốt {#design}
 
