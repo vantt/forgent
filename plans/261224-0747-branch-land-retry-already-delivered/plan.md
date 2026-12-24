@@ -95,6 +95,7 @@ step (it is read from the code, one test and two earlier lead reports); `fgos re
 | Criterion 1 claimed every move before the merge slot, but its test covers only the moves after the sync step | accepted: criterion 1 reworded to what the test proves |
 | The retry already existed in the source on the day of the incident, so the row's diagnosis does not match it | accepted: added to Facts, and the report must say the original cause was not reproduced |
 | The last fact named a cause that a branch land cannot reach and hid the race on the tracking ref | accepted: the fact is rewritten |
+| Recheck of the revision: the list of causes of `land-remote-diverged` left out a fetch that simply fails | accepted: added to Facts |
 | The land record facts left out the outcomes that count against the plan | accepted: added to Facts |
 
 ## Risks and rollback
@@ -127,6 +128,7 @@ step (it is read from the code, one test and two earlier lead reports); `fgos re
 - Before 2026-12-17, branch lands ended `land-target-ahead` once (2026-12-11), `resource-busy` three times (2026-12-12
   and twice on 2026-12-16) and `land-retries-exhausted` once (`semantic-search-space/land`, 2026-12-16, 1,106 s).
 - In the sync step of a branch land, `land-remote-diverged` means that another fetch moved the tracking ref meanwhile,
-  that installing the fetched ref was refused, or that the ref is missing after the fetch. `land-target-ahead` means that
+  that the fetch itself failed or its result could not be installed, or that the ref is missing after the fetch; the
+  code alone does not prove that `main` moved. `land-target-ahead` means that
   local `main` has commits the remote lacks: a paths land of another session between commit and push, or a commit made by
   hand.
