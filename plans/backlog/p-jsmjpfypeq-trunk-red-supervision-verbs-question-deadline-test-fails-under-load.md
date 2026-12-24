@@ -22,3 +22,4 @@ Both tests pass in five consecutive whole-file runs of supervision_verbs at load
 # Notes
 
 Found while landing 261218-1049-merge-consent-plan-footprint. Related flake rows: p-754tnyv3e3. Plan 261218-1525-land-gate-failure-causes may absorb it.
+Gate c-24578-1798097094994 (2026-12-24, plan 261224-0717, tip 8e9b13134a) was red on this test and green in the branch-point rerun: ask refused 'deadline: must be later than now' (supervision_verbs.rs:476, 5 s deadline); the test is now named a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none.
