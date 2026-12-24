@@ -106,7 +106,7 @@ fn read_health_file(path: &Path) -> Option<Health> {
 
 /// Adds `delta` to this writer's counters. The caller holds the observe lock, which serializes every process and
 /// thread writing this file. Best effort: the caller keeps the delta on a failure, since a counter must never change
-/// the outcome of the write it describes.
+/// the outcome of the write it describes. Not fsynced: the lock is held, and a counter lost in a crash is no record.
 pub(super) fn bump(root: &Path, delta: &Delta) -> io::Result<()> {
     // The records store directory is checked component by component by the shard door.
     let store = crate::shard::shard_path(root, RECORDS_STORE)?
@@ -137,7 +137,7 @@ pub(super) fn bump(root: &Path, delta: &Delta) -> io::Result<()> {
     }
     health.updated_at = now_iso();
     let bytes = serde_json::to_vec(&health).map_err(io::Error::other)?;
-    fgos_durable_file::replace_durably(&dir, &format!("{writer}.json"), &bytes)
+    fgos_durable_file::replace_unsynced(&dir, &format!("{writer}.json"), &bytes)
         .map(|_| ())
         .map_err(|e| io::Error::other(e.to_string()))
 }

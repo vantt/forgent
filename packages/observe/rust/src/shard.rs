@@ -209,6 +209,29 @@ pub fn append_lines(
     tail: TornTail,
     lines: &[Vec<u8>],
 ) -> io::Result<PathBuf> {
+    let (path, appended) = append_lines_unsynced(root, store, tail, lines)?;
+    appended.sync()?;
+    Ok(path)
+}
+
+/// Appended lines that are not on disk yet.
+#[must_use]
+pub(crate) struct Unsynced(File);
+
+impl Unsynced {
+    pub(crate) fn sync(self) -> io::Result<()> {
+        self.0.sync_all()
+    }
+}
+
+/// [`append_lines`] without the sync: the caller syncs what is returned, which it may do after releasing the
+/// store lock so that no other writer waits on the disk.
+pub(crate) fn append_lines_unsynced(
+    root: &Path,
+    store: &str,
+    tail: TornTail,
+    lines: &[Vec<u8>],
+) -> io::Result<(PathBuf, Unsynced)> {
     let path = shard_path(root, store)?;
     let mut file = open_regular(
         &path,
@@ -235,8 +258,7 @@ pub fn append_lines(
         buffer.extend_from_slice(line);
     }
     file.write_all(&buffer)?;
-    file.sync_all()?;
-    Ok(path)
+    Ok((path, Unsynced(file)))
 }
 
 /// Retains at most cap+1 bytes of a logical line, draining an overflowing one
