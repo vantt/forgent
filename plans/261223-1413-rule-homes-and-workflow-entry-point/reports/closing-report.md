@@ -1,8 +1,14 @@
-# Closing report (draft): rule homes and the workflow entry point
+# Closing report: rule homes and the workflow entry point
 
-Measured 2026-12-24 on branch `261223-1413-rule-homes/skills`, which has not landed. The engine part is already on
-`origin/main` (`1923add328`); the rest (one `shape`, the new skills, the two plan checks, the bug milestones) is not.
-The branch is 9 commits behind `origin/main`; nothing was merged in this session.
+Measured 2026-12-24. Phases 1 to 11 and 13 to 17 are on `origin/main`. What this phase adds after that (the removal
+below and this report) is on branch `261223-1413-rule-homes/skills`, not landed.
+
+## Owner approval
+
+`q-boyokgublg` ("Cho bỏ bước validate-plan khỏi workflow deliver?"), answered `Approve` by the owner at
+2026-12-24T01:31:28Z. It allows removing `validate-plan` from `coding/deliver` and no other loosening.
+`fgos workflow compile --loosened-by q-boyokgublg` reported that one loosening only and recorded it in
+`domains/coding/compiled.json`. `plan.yaml` keeps its own `validate-plan`.
 
 ## Criteria
 
@@ -26,7 +32,7 @@ The branch is 9 commits behind `origin/main`; nothing was merged in this session
 | 14 | branch | `workflow-edit-trial.md` |
 | 15 | branch | `wc -c`: four above 10240, all listed in `plan.md`: secretary 10816, shaping 11060, advise 10394, workflow 10431 |
 | 16 | **not provable here** | live proof, follow-up below |
-| 17 | **partly** | `cargo test -p fgos-coding --test all plan_check` 45 passed; `cargo test -p fgos-workflow propose` 25 passed. `check-plan` is first and a `blocked` claim sends the plan to draft. But `validate-plan` is kept, so `propose --guide coding/deliver` launches `check-plan` **and** the reviewed `validate-plan` (seen with a main checkout holding the branch): every plan still pays the second read until its removal is approved |
+| 17 | branch | `cargo test -p fgos-coding --test all plan_check`, `cargo test -p fgos-workflow propose` green. `deliver` has no `validate-plan`; `propose --guide coding/deliver`, with a main checkout holding this branch, launches one read (`check-plan`), and `seatLaunchesPerDispatch` of that proposal went from 8 to 2. A blocked check sends the plan to draft; a fast-lane plan is read once, inside `check-plan`, with the `validate-plan` criteria |
 | 18 | branch | `cargo test -p fgos-workflow`; `compile_puts_an_edit_in_force_and_refuses_a_loosening_that_names_no_approved_question`; `fgos workflow compile --check`: "the compiled form is in step" |
 | 19 | branch | `workflow_verbs` green; `git grep -nE 'compiled\.json\|domains/[^ ]*workflows/[^ ]*yaml' -- core/skills core/agents core/instructions 'domains/*/skills'`: one hit, `quality-standard.md:40`, for someone who changes a workflow. `show` read the linked worktree's files while `start` and `propose` read the main checkout's; fixed in this session. `show coding/deliver` is 4139 bytes against 6057 of YAML. The head-session and confined-seat proofs were not repeated |
 
@@ -50,12 +56,11 @@ the shaper-head finding is fixed now. Open:
 | id | sev | finding |
 |---|---|---|
 | Q1 | P2 | `plan.yaml` `must validate-report-shape` asks for a validate verdict with the reality gate and a feasibility matrix, while the milestone's evidence is the Reality check section plus `Approve`, and a one-phase plan gets the four checks only. A planner session has no case, so nothing enforces either. Changing a `must` row is a loosening and needs the owner |
-| Q2 | P2 | `deliver` runs both reads while `validate-plan` stays (criterion 17) |
 | Q3 | P2 | `resolve-question` uses `fgos-researching`, which appends to `docs/history/<feature>/RESEARCH.md`; the activity declares `effects: none` and a shaper never writes outside `plans/discussions` |
 | Q4 | P3 | `investigate-cause.md` has a `consult` row, `investigate.yaml` declares no researcher operation |
 | Q5 | P3 | `propose`'s note for a continued case still says it drops the decision-locking read (`propose/mod.rs`); `judge-ambiguity.md` carries `fgos workflow` syntax |
 
-## Fixed in this session
+## Fixed while integrating
 
 - A started shaper is told to load the skill its domain's `discussion:open` workflow names.
 - `fgos workflow show` reads the main checkout's form from a linked worktree (its test extended).
@@ -69,14 +74,14 @@ the shaper-head finding is fixed now. Open:
    `coordination-help` for the row at the land.
 3. Q1 and Q3, one row each. Q4 and Q5 can share one.
 
-Not a new row: removing `validate-plan` from `deliver` waits for the owner's approval of the plan's Beyond-the-rule
-item (still `pending` in `plan.md`); the compile then needs `--loosened-by <q-id>`.
+`implement-item` stays without `primary: true`: the primary operation of a step must list the step's skill, which is
+now `fgos-coding-delivering`, so this did not depend on `validate-plan`.
 
 ## What remains before close
 
-- The active release on every machine must carry the engine land before this branch lands.
-- Refresh against `origin/main`, then `verify.regenerate.run` and `fgos coding verify --base main` (not run here: it
-  writes evidence into the main checkout). Run here on the branch and clean: `cargo fmt --check`,
-  `coding plan check --diff`, `coding authority check --diff`, citation drift.
-- Closing gate `fgos release check --worktree <path>`, then the land, then the plan and phase statuses (the phase table
-  in `plan.md` still shows `draft` / `parked`).
+- Verification of the tip that carries this report: `fgos coding verify --base origin/main`; its evidence is in the
+  main checkout under `.fgos/runtime/coding/verify/`.
+- Closing gate `fgos release check --worktree <path>` and the land of this branch.
+- An activated release that carries the change, on every machine, before the ceiling `shape` is set.
+- Acknowledge `q-boyokgublg`, write it beside the Beyond-the-rule item of `plan.md` (still `pending`), then the plan and
+  phase statuses.
