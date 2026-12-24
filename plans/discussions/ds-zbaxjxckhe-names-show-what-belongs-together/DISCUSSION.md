@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 13 (2026-12-24): owner chốt việc xếp thứ tự thuộc pack, `graph` ở lại core (D5). Đang hỏi owner: phần dời mã làm ở item riêng (đề xuất) hay gộp vào item này. Tên pack `portfolio` vẫn chờ xác nhận. Còn mở: giới hạn độ dài tên head, chi tiết nhãn pane, đường quay về `draft` của plan đang chạy.
+Vòng 14 (2026-12-24): owner chọn dời `work-item` và xếp thứ tự ở item riêng: `p-mekssqwdnq`. Owner nêu thêm orchestration sẽ là một pack riêng: ghi thành item `p-qofizegss3`, chưa phân tích. Hạng mục này chỉ còn: đặt tên, luật một item một discussion một plan, và quy trình gom nhóm, xử lý trùng, tách. Tên pack `portfolio` vẫn chờ xác nhận. Shaper khảo sát tiếp: giới hạn độ dài tên head, chi tiết nhãn pane, đường quay về `draft` của plan đang chạy.
 
 Giả định đang dùng, owner chưa trả lời: khi tách row quá rộng, discussion đã có ở lại với item gốc.
 
@@ -177,6 +177,7 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 | D3 | Quy trình quản lý việc (gom nhóm, xử lý trùng, tách item) là một pack riêng, không nằm trong core. | 2026-12-24 | Owner nói thẳng ở vòng 9, là chỉ đạo chứ không phải câu trả lời thăm dò |
 | D4 | Một item có đúng một plan, và cập nhật plan đó tại chỗ. Plan fast lane vượt khung thì chính nó về `draft` và thành plan đầy đủ; đổi kết quả cuối đã duyệt thì xin duyệt lại. `withdrawn` chỉ khi bỏ hẳn item hoặc item đã gộp vào item khác. Tên plan là `<id item>-<tên ngắn>`, không có ngày-giờ. | 2026-12-24 | Bàn từ vòng 8, sửa ở vòng 10 theo câu hỏi của owner, owner "đồng ý" ở vòng 11 |
 | D5 | Component `work-item` và việc xếp thứ tự việc thuộc pack quản lý việc. `graph` ở lại core. Workflow engine phải chạy được khi không có work-item. | 2026-12-24 | Owner nêu ở vòng 12, xác nhận ở vòng 13; số đo ở §3 |
+| D6 | Dời `work-item` và xếp thứ tự vào pack là item riêng (`p-mekssqwdnq`), không thuộc phạm vi hạng mục này. | 2026-12-24 | Shaper đề xuất ở vòng 12 và 13, owner chọn ở vòng 14 |
 
 ## 5. Q&A log
 
@@ -205,6 +206,8 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 - 2026-12-24, shaper: engine gần như không cần, còn `supervision` và host thì cần. Nên dời, nhưng là một item riêng.
 - 2026-12-24, owner: "à, đúng gom việc xếp thứ tự vào pack này luôn là đúng. graph thì vẫn là core nha."
 - 2026-12-24, shaper: ghi D5. Hỏi lại: dời mã ở item riêng hay trong item này.
+- 2026-12-24, owner: "để xuất là item riêng. thậm chí orchestration sẽ là một pack riêng."
+- 2026-12-24, shaper: mở `p-mekssqwdnq` (dời work-item và xếp thứ tự) và `p-qofizegss3` (orchestration thành pack riêng, đi sau). Ghi D6.
 
 ## 6. Thiết kế đã chốt {#design}
 
