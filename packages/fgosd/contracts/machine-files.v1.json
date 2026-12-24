@@ -39,9 +39,15 @@
       "meaning": "A view only.",
       "fields": {
         "at": "required wall-clock text",
+        "version": "required string, the worker binary's version",
+        "digest": "required string, sha256:<hex> of the worker's running binary",
+        "startedAt": "required wall-clock text",
+        "turns": "required number of finished loop turns; the guard takes 1 or more from its own child as that worker being up",
+        "memoryStartBytes": "optional number, the worker's private memory at start",
+        "memoryBytes": "optional number, the same sampled every 10 minutes",
         "bootId": "boot of every monotonic value in the file; absent where the platform has none",
         "worker": "optional {pid, startTime}",
-        "projects": "required object, stem to {lastStartMs, lastStartAt, note}, all optional; lastStartMs is monotonic, lastStartAt is text for people",
+        "projects": "required object, stem to {lastStartMs, lastStartAt, lastEndAt, lastExit, note}, all optional; lastStartMs is milliseconds since boot, the At fields are text for people, note says why no pulse ran or that one still runs",
         "running": "required list of {project, pid, startTime, startedMs}: pulses running at the write",
         "problems": "required list of {file, reason}: files that were skipped"
       }
@@ -49,8 +55,17 @@
     "guard.json": {
       "writer": "the guard",
       "write": "atomic replace without a disk flush",
-      "meaning": "A view only: which guard runs.",
-      "fields": { "pid": "required number", "startTime": "required string", "bootId": "optional string" }
+      "meaning": "A view only: which guard runs and how its worker has fared.",
+      "fields": {
+        "pid": "required number",
+        "startTime": "required string",
+        "bootId": "optional string",
+        "version": "required string, the guard binary's version",
+        "digest": "required string, sha256:<hex> of the guard's running binary",
+        "restarts": "required number of workers started after the first",
+        "lastDeathAt": "optional wall-clock text",
+        "lastDeath": "optional string, how the last worker ended"
+      }
     }
   }
 }

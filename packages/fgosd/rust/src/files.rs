@@ -90,14 +90,18 @@ pub struct ProcessRef {
     pub start_time: String,
 }
 
-/// The last pulse started for one project.
+/// The last pulse of one project.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectStatus {
     /// Monotonic milliseconds of the start, meaningful only under the file's boot id.
     pub last_start_ms: Option<u64>,
     /// The same instant as wall-clock text, for people only.
     pub last_start_at: Option<String>,
-    /// What the worker has to say about the project, such as "last pulse still running".
+    /// Wall-clock text of the last end a worker saw.
+    pub last_end_at: Option<String>,
+    /// Exit code of that end; `None` when it is not known.
+    pub last_exit: Option<i32>,
+    /// What the worker has to say about the project, such as why no pulse ran.
     pub note: Option<String>,
 }
 
@@ -121,6 +125,18 @@ pub struct Status {
     pub boot_id: Option<String>,
     /// The worker that wrote it.
     pub worker: Option<ProcessRef>,
+    /// Version of the worker's binary.
+    pub version: String,
+    /// Digest of the worker's running binary.
+    pub digest: String,
+    /// Wall-clock text of the worker's start.
+    pub started_at: String,
+    /// Loop turns the worker has finished.
+    pub turns: u64,
+    /// The worker's own private memory when it started.
+    pub memory_start_bytes: Option<u64>,
+    /// The same, at the last sample.
+    pub memory_bytes: Option<u64>,
     /// Per project stem.
     pub projects: BTreeMap<String, ProjectStatus>,
     /// Pulses running at the write.
@@ -129,13 +145,23 @@ pub struct Status {
     pub problems: Vec<Problem>,
 }
 
-/// `guard.json`: a view saying which guard runs.
+/// `guard.json`: a view saying which guard runs and how its worker has fared.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GuardView {
     /// The guard process.
     pub process: ProcessRef,
     /// Its boot.
     pub boot_id: Option<String>,
+    /// Version of the guard's binary.
+    pub version: String,
+    /// Digest of the guard's running binary.
+    pub digest: String,
+    /// Workers started after the first one.
+    pub restarts: u64,
+    /// Wall-clock text of the last death of a worker.
+    pub last_death_at: Option<String>,
+    /// How that worker ended.
+    pub last_death: Option<String>,
 }
 
 impl Machine {
@@ -154,6 +180,12 @@ impl Machine {
     /// The directory of the files.
     pub fn dir(&self) -> PathBuf {
         self.state_root.join("fgosd")
+    }
+
+    /// The project entry `stem`, or why it cannot be used.
+    pub fn read_entry(&self, stem: &str) -> Result<ProjectEntry, String> {
+        let file = self.entry_path(stem);
+        entry_of(&file, &read_value(&file)?.ok_or("no such project entry")?)
     }
 
     /// The file of the project entry `stem`.
@@ -258,6 +290,11 @@ impl Machine {
             Ok(GuardView {
                 process: process_of(value)?,
                 boot_id: optional_text(value, "bootId")?,
+                version: text(value, "version")?,
+                digest: text(value, "digest")?,
+                restarts: number(value, "restarts")?,
+                last_death_at: optional_text(value, "lastDeathAt")?,
+                last_death: optional_text(value, "lastDeath")?,
             })
         })
     }
@@ -266,7 +303,12 @@ impl Machine {
     pub fn write_guard(&self, guard: &GuardView) -> io::Result<()> {
         let mut value = process_value(&guard.process);
         value["v"] = json!(VERSION);
+        value["version"] = json!(guard.version);
+        value["digest"] = json!(guard.digest);
+        value["restarts"] = json!(guard.restarts);
         put(&mut value, "bootId", guard.boot_id.as_deref());
+        put(&mut value, "lastDeathAt", guard.last_death_at.as_deref());
+        put(&mut value, "lastDeath", guard.last_death.as_deref());
         swap(&self.dir().join("guard.json"), value.to_string().as_bytes())
     }
 }
@@ -446,6 +488,10 @@ fn status_value(status: &Status) -> Value {
                 row["lastStartMs"] = json!(ms);
             }
             put(&mut row, "lastStartAt", project.last_start_at.as_deref());
+            put(&mut row, "lastEndAt", project.last_end_at.as_deref());
+            if let Some(exit) = project.last_exit {
+                row["lastExit"] = json!(exit);
+            }
             put(&mut row, "note", project.note.as_deref());
             (stem.clone(), row)
         })
@@ -469,11 +515,21 @@ fn status_value(status: &Status) -> Value {
     let mut value = json!({
         "v": VERSION,
         "at": status.at,
+        "version": status.version,
+        "digest": status.digest,
+        "startedAt": status.started_at,
+        "turns": status.turns,
         "projects": projects,
         "running": running,
         "problems": problems,
     });
     put(&mut value, "bootId", status.boot_id.as_deref());
+    if let Some(bytes) = status.memory_start_bytes {
+        value["memoryStartBytes"] = json!(bytes);
+    }
+    if let Some(bytes) = status.memory_bytes {
+        value["memoryBytes"] = json!(bytes);
+    }
     if let Some(worker) = &status.worker {
         value["worker"] = process_value(worker);
     }
@@ -491,6 +547,10 @@ fn status_of(value: &Value) -> Result<Status, String> {
                 ProjectStatus {
                     last_start_ms: row["lastStartMs"].as_u64(),
                     last_start_at: optional_text(row, "lastStartAt")?,
+                    last_end_at: optional_text(row, "lastEndAt")?,
+                    last_exit: row["lastExit"]
+                        .as_i64()
+                        .and_then(|exit| i32::try_from(exit).ok()),
                     note: optional_text(row, "note")?,
                 },
             ))
@@ -527,10 +587,23 @@ fn status_of(value: &Value) -> Result<Status, String> {
         at: text(value, "at")?,
         boot_id: optional_text(value, "bootId")?,
         worker,
+        version: text(value, "version")?,
+        digest: text(value, "digest")?,
+        started_at: text(value, "startedAt")?,
+        turns: number(value, "turns")?,
+        memory_start_bytes: value["memoryStartBytes"].as_u64(),
+        memory_bytes: value["memoryBytes"].as_u64(),
         projects,
         running,
         problems,
     })
+}
+
+/// The file kept beside an installed binary to run when that one cannot: `<path>.prev`.
+pub fn previous_of(binary: &Path) -> PathBuf {
+    let mut name = binary.as_os_str().to_owned();
+    name.push(".prev");
+    PathBuf::from(name)
 }
 
 fn parent_of(file: &Path) -> io::Result<(&Path, &str)> {
@@ -604,11 +677,19 @@ mod tests {
             at: "noon".into(),
             boot_id: Some("boot".into()),
             worker: Some(process.clone()),
+            version: "1".into(),
+            digest: "d".into(),
+            started_at: "noon".into(),
+            turns: 3,
+            memory_start_bytes: Some(1),
+            memory_bytes: Some(2),
             projects: [(
                 "one".to_owned(),
                 ProjectStatus {
                     last_start_ms: Some(5),
                     last_start_at: Some("noon".into()),
+                    last_end_at: Some("noon".into()),
+                    last_exit: Some(1),
                     note: Some("last pulse still running".into()),
                 },
             )]
@@ -626,6 +707,11 @@ mod tests {
         let guard = GuardView {
             process,
             boot_id: None,
+            version: "1".into(),
+            digest: "d".into(),
+            restarts: 2,
+            last_death_at: Some("noon".into()),
+            last_death: Some("exit status: 1".into()),
         };
         machine.write_guard(&guard).unwrap();
         assert_eq!(machine.read_guard(), Ok(Some(guard)));

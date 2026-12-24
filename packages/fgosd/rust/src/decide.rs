@@ -943,6 +943,9 @@ pub(crate) mod tests {
         let mut writer = StatusWriter::default();
         let status = Status {
             at: "noon".into(),
+            version: "1".into(),
+            digest: "d".into(),
+            started_at: "noon".into(),
             ..Status::default()
         };
         assert!(writer.write(&machine, &status).is_err());

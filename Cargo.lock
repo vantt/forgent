@@ -838,7 +838,11 @@ name = "fgos-fgosd"
 version = "0.2.0"
 dependencies = [
  "fgos-durable-file",
+ "fgos-holder-lock",
+ "fgos-host-runtime",
+ "fgos-process",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
