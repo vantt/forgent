@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 15 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: chốt D7, D8; danh sách lệnh (Q7) owner tạm
-đồng ý; năm luật chống phiền; danh sách nằm trong cấu hình của máy, không trong code (§3). Phần này là đầu vào cho cụm gateway
+Vòng 16 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: chốt D7, D8; danh sách lệnh (Q7) owner tạm
+đồng ý; năm luật chống phiền; danh sách nằm trong cấu hình của máy, không trong code (§3); cách ghép máy giữ như D23 cũ, đang hỏi Q8 về nghĩa của "ghép". Phần này là đầu vào cho cụm gateway
 (`ds-64l3h22msc`), không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
@@ -187,6 +187,13 @@ landed code change") và lệnh không có dòng nào thì thành câu hỏi cho
 
 Chốt chặn chỉ đặt ở việc khó đảo ngược hoặc nói thay owner; việc đảo ngược được thì cho làm và ghi lại.
 
+**Ghép máy (vòng 16).** Cách tìm thấy và xác nhận giữ nguyên D23, D26 của `ds-64l3h22msc`: không có bước tìm; tự xác nhận khi cùng tài khoản Tailscale, không thì so mã 6 số
+một lần. Đã kiểm trên fg-server2 (`fgos identity pins`): ba máy design-lap, fg-server, fg-server2 đều đã `confirmed`, nên lần nối đầu tiên giữa chúng không cần xác nhận lại.
+Còn thiếu: địa chỉ để gọi tới nhau.
+
+Điều mới: từ khi có command (D8), "đã ghép" cho nhiều quyền hơn lúc D23 được chốt. Q8 (đang hỏi): ghép nghĩa là gì. Shaper khuyên: "máy này là của tôi", một mức duy nhất,
+dùng cho mọi project trên máy; máy của người khác cùng project không ghép, vẫn trao đổi qua git như nay.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -268,6 +275,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   process/workflow bảo an không tốt dẫn tới rất nhiều phiền nhiếu và làm chậm." Shaper đề xuất năm luật (§3).
 - 2026-12-24 (vòng 15) — Owner: "ok, có chổ nào để dễ dàng thêm bớt lệnh mà không phải hard-code, ý là dễ thêm bớt và logic của code ít thay đổi." Shaper: danh sách
   là cấu hình của máy, code chỉ có bốn bước chung (§3).
+- 2026-12-24 (vòng 16) — Owner: "ok." Shaper đọc lại quyết định cũ về ghép máy, giữ nguyên, hỏi Q8.
 
 ## 6. Thiết kế đã chốt {#design}
 
