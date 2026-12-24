@@ -4,6 +4,8 @@ title: "fgosd: one always-alive daemon per user account pulses every project, on
 status: draft
 blockedBy: []
 footprint:
+  - packages/component-authority/model/doors/process-facts-proc.yaml
+  - packages/component-authority/model/doors/run-bounded-child.yaml
   - plans/261224-1547-fgosd-machine-daemon/**
   - Cargo.toml
   - Cargo.lock
