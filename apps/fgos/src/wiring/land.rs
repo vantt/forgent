@@ -647,6 +647,7 @@ fn record_land_attempt(
     elapsed: std::time::Duration,
 ) {
     let outcome = match result {
+        Ok(data) if data.get("checkoutWarning").is_some() => "landed-checkout-warning".to_owned(),
         Ok(_) => "landed".to_owned(),
         Err(refusal) => refusal::code_of(refusal),
     };
@@ -1013,6 +1014,19 @@ mod tests {
         assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
         assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
         assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
+        record_land_attempt(
+            &root,
+            no_payload,
+            &command,
+            &Ok(json!({ "checkoutWarning": "the local branch did not move" })),
+            std::time::Duration::from_millis(2),
+        );
+        let warned = fgos_observe::record::store::RecordStoreSource
+            .records(&root, &fgos_observe::Window::default())
+            .unwrap();
+        assert!(warned.iter().any(|r| r.kind == "fgos.land.attempt"
+            && r.attrs["fgos.land.outcome"]
+                == AttrValue::Str("landed-checkout-warning".to_owned())));
         record_land_attempt(
             &root,
             no_payload,
