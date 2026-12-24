@@ -117,6 +117,11 @@ One phase and one land: the rule, its proof and its spec text change together, a
 - `q-irwx5pquiw`: "Duyệt kế hoạch: dọn các lượt fetch/push đã xong đang dồn lại trong nhật ký Git của fgOS?"
   Answered `Approve` on 2026-12-24, with both items under Beyond the rule accepted.
 - `q-sqxoaegp7d`: the run frame of phase 1, at most 8 dispatches, 3 of them writing. Answered `Approve` on 2026-12-24.
+- `q-rxu63ua7n4`: close the first case and open a second with 4 dispatches, 3 of them writing, to merge main. Answered A on
+  2026-12-24.
+- `q-catvndz5nq`: for this plan only, land when every new red of the closing gate is one of four known flaky tests with its
+  recorded symptom (rows `p-ln6kvsltgm`, `p-jad2fnogoq`, `p-jsmjpfypeq`, `p-6adhm5lsgo`). Answered A on 2026-12-24.
+- `q-cqegfcdael`: the owner makes the last merge commit by hand, because the runner refuses it. Answered A on 2026-12-24.
 
 ## Reality check
 
