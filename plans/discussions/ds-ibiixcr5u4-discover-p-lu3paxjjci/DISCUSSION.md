@@ -12,11 +12,31 @@ discussion: open
 
 # Discovery: Gc of dead runs does not handle the PID-namespace case
 
+## Hand-off
+
+**Kết quả.** Khi vùng PID chứa một run đã mất (container khởi động lại hoặc bị thay, hay máy đã khởi động lại), lần dọn kế tiếp đóng được run đó. Run còn sống không bao giờ bị đóng nhầm.
+
+**Ràng buộc.**
+- Không thêm cơ chế, file trạng thái hay khoá cấu hình mới: dùng khoá `attempt.lock` đã có.
+- Không chứng minh được thì vẫn giữ. Máy khác (khác cả tên máy và `bootId`) vẫn là `unknown`.
+- Chỉ áp dụng cho Linux; Windows và macOS giữ nguyên hành vi.
+
+**Ngoài phạm vi.** Run có host binary đã bị xoá (p-lwl774so4o); bản ghi phiên và các khoá không thuộc một run; ca test nâng cấp; hỗ trợ chính thức việc chạy fgOS trong container.
+
+**Tiêu chí nghiệm thu.**
+1. [core] Cùng tên máy, `bootId` đã cũ: run được coi là đã chết dù bản ghi ở vùng PID nào. Có ca trong `process-facts.judge.v1.json`.
+2. [core] Cùng `bootId`, vùng PID của gate đã mất, `attempt.lock` trống: lần dọn đóng được run, cả khi tên máy đã đổi, với cả `linux-gate` và `linux-pgroup`. Chứng minh bằng test dùng hai vùng PID thật.
+3. [core] Gate ở vùng PID khác còn sống: run được giữ và không tiến trình nào bị dừng. Chứng minh bằng test với gate sống thật.
+4. [core] Khác cả tên máy và `bootId`: vẫn giữ.
+5. [core] Trước khi land, thử với container thật trên một project thử: bắt đầu run, khởi động lại container, rồi thay container; cả hai lần run cũ được đóng. Khi container cũ còn chạy thì run của nó được giữ. Kết quả ghi vào báo cáo của plan.
+
+**Điểm còn mở cho planner.** Ai được chạy phép thử Docker ở tiêu chí 5 (sandbox của shaper không dùng được Docker); chỗ đặt luật để `adopt` và luật miền của holder trước (`predecessor.rs`) dùng chung một phán đoán.
+
+**Nguồn.** p-lu3paxjjci.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-24): owner bác đề nghị đóng việc ("chưa kiểm thật sao kêu đóng"). Đã thử thật: lỗi có trong mã. Khi chính fgOS chạy trong vùng PID riêng (ví dụ container) và vùng đó mất đi, run dở bị coi là còn chạy mãi, kể cả sau khi máy khởi động lại. Chưa thấy lần nào xảy ra trên fg-server2. Đề nghị đóng việc của vòng 1 đã rút.
-
-Đang mở: câu hỏi Q2 trong kho câu hỏi (thay q-qja2hnvu5f): sửa phần nào. Chưa có câu trả lời thì không đóng và không sửa gì.
+Vòng 3 (2026-12-24): owner chọn sửa cả ca container khởi động lại (q-qkgrnpxv6a). Thiết kế đã xong, dùng khoá sẵn có. Đang chờ owner duyệt kết quả và tiêu chí ở phần Hand-off.
 
 ## 2. Mục tiêu & đề bài
 
@@ -35,6 +55,8 @@ Việc p-lu3paxjjci đòi: dọn run có pid ở namespace khác thì không đ�
 | 7 | Vì sao giữ cả khi máy đã khởi động lại | `judge` xét vùng PID trước `bootId`. `process-facts.judge.v1.json` không có ca nào vừa khác vùng PID vừa khác `bootId` | `judge` trong `facts.rs` |
 | 8 | Có gặp ngoài đời chưa | Không thấy trên fg-server2: cả 6.033 attempt có supervisor binding đều có gate và domain ở vùng PID của máy chủ. Không tìm thấy tài liệu nào nói fgOS được chạy trong container | Đọc `.fgos/assignments`, 2026-12-24 |
 | 9 | Chưa kiểm | Chưa thử trong container thật. Chưa dò được các run đang mở trên máy chủ: sandbox chỉ đọc nên không mở được khoá. Chưa xem fg-server | |
+| 10 | Có dấu hiệu nào chứng minh gate ở vùng PID khác đã chết | Có: gate giữ `attempt.lock` tới khi nó thoát, và khoá của nhân thấy được qua mọi vùng PID trên cùng máy. Từ sandbox (vùng PID khác): khoá của run đang sống báo đang giữ, khoá của hai run đã chết báo trống | `packages/run-supervisor/rust/src/gate/unix.rs`, `held_locks`; thử 2026-12-24 |
+| 11 | Khoá trống có đủ cho mức `best-effort` không | Gần đủ. Gate chết thì agent bị nhân dừng theo (`die_with_parent`). Lệnh con mà agent đã gọi có thể còn chạy nếu gate chết đột ngột trong lúc container cũ vẫn chạy | `gate/unix.rs`, `MappedControl` |
 
 ### 3a. Kết quả thử
 
@@ -54,17 +76,34 @@ Bên dò chạy trong sandbox và đóng vai "máy chủ"; mọi pid trong hồ 
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+- **D1 (owner, q-qkgrnpxv6a, 2026-12-24).** Sửa cả ca container khởi động lại, không chỉ ca máy khởi động lại. Lý do: có run bị giữ mãi khi dùng fgOS trong container.
+- **D2 (shaper).** Cùng tên máy mà `bootId` khác là đã chết, xét trước vùng PID. Lý do: không tiến trình nào sống qua lần khởi động lại máy.
+- **D3 (shaper).** Trên Linux, cùng `bootId` và `attempt.lock` trống là bằng chứng gate đã chết, dù khác vùng PID hay tên máy. Lý do: gate giữ khoá tới khi thoát, và cùng `bootId` nghĩa là cùng một nhân. Đã loại cách quét inode vùng PID: container mới không thấy tiến trình của container cũ.
+- **D4 (shaper, chờ owner duyệt).** Áp dụng D3 cho cả `best-effort`, chấp nhận rủi ro ở mục 3 dòng 11. Lý do: container thường không cho tạo vùng PID con nên rơi vào mức này; bỏ nó thì D1 gần như không có tác dụng.
 
 ## 5. Q&A log
 
 - 2026-12-24, vòng 1: đã hỏi owner q-qja2hnvu5f: A. Đóng việc (đề nghị); B. Giữ, đổi thành việc cho ca test nâng cấp. Chưa trả lời.
 - 2026-12-24, vòng 2: owner không đồng ý: "chưa kiểm thật sao kêu đóng". Đã thử thật, rút đề nghị đóng, hỏi lại bằng Q2: A. Sửa ca máy đã khởi động lại (đề nghị); B. Sửa cả ca container khởi động lại; C. Đóng việc.
+- 2026-12-24, vòng 3: owner chọn B, "Sửa cả ca container khởi động lại". Phương án B có hứa thử trong container thật trước khi lập kế hoạch; shaper không dùng được Docker nên việc đó thành tiêu chí 5, phải đạt trước khi land.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có. Hướng của phương án A: cùng máy mà `bootId` khác thì là đã chết, xét trước vùng PID.
+Khi dọn một run Linux, sau khi đã thấy `attempt.lock` trống:
+
+| Bản ghi của gate so với bên dọn | Kết luận |
+|---|---|
+| Cùng tên máy, khác `bootId` | đã chết |
+| Cùng `bootId`, cùng vùng PID | như hiện nay |
+| Cùng `bootId`, khác vùng PID hoặc khác tên máy | đã chết, vì khoá trống |
+| Khác tên máy và khác `bootId` | không biết: giữ |
+
+Khoá đang có người giữ thì run còn chạy, như hiện nay. Luật khoá chỉ dùng ở nơi đang xét khoá của chính run đó; hàm `judge` chung chỉ đổi thứ tự xét `bootId`.
+
+Trường hợp xấu nhất: hai container cùng mở một project, gate trong container cũ bị dừng đột ngột (ví dụ hết RAM) mà container đó vẫn chạy. Khi đó run bị đóng trong lúc một lệnh con của agent có thể còn ghi file.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có, chờ owner chọn.
+- Luật `bootId` và ca kiểm hợp đồng (tiêu chí 1, 4).
+- Luật khoá trống khi dọn run (tiêu chí 2, 3).
+- Thử với container thật (tiêu chí 5).
