@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 16 (2026-12-24): đã khảo sát ba điểm kỹ thuật còn lại và viết bản thiết kế đầy đủ (§6, §7) để owner đọc. Chưa xin duyệt chính thức, vì còn phải đọc nội dung gốc của row và land nhánh này. Pack tên `work` (D7); hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`.
+Vòng 17 (2026-12-24): đã đọc nội dung gốc của row (owner dán từ fg-server) và bổ sung ba ý còn thiếu vào §6: luật tên nhánh do component Convention giữ, lệnh tra cả nhóm từ một tên bất kỳ, và nhãn pane của worker. Bước tiếp: land nhánh này rồi xin owner duyệt. Pack tên `work` (D7); hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`.
 
 Giả định đang dùng, owner chưa trả lời: khi tách row quá rộng, discussion đã có ở lại với item gốc.
 
@@ -19,7 +19,7 @@ Vướng về quy trình, đã báo supervisor (sự kiện `313e61d41790d71a`),
 
 - Đã xong: bản trùng `ds-6bnithjpxv-related-work-names` đã được rút khỏi main (`ece09a4cfb`); chỉ còn bản này.
 - Nhánh của bản này được cắt trước khi file mở đầu lên main; supervisor không có cửa để dời nhánh. Các vòng được lưu trên nền cũ, nên lúc land sẽ xung đột ở đúng file này: giữ bản trên nhánh, vì nó mới hơn và còn nguyên phần mở đầu.
-- Nội dung đầy đủ của row `p-p2fgejsyoe` chưa đọc được từ fg-server2: row tạo trên fg-server và chưa checkpoint. Phần dưới dựa trên tiêu đề row và mã nguồn; đọc lại khi có nội dung.
+- Đã xong: nội dung đầy đủ của row `p-p2fgejsyoe` đã đọc ở vòng 17.
 
 ## 2. Mục tiêu & đề bài
 
@@ -218,6 +218,8 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 - 2026-12-24, shaper: có, theo cơ chế pack sẵn có (`domains/<pack>/pack.yaml`, binary `fgos-<pack>`). Chỉ có khi `work-item` đã dời, tức thuộc `p-mekssqwdnq`; hạng mục này chưa tạo lệnh mới. Hướng đề xuất cho item đó: `fgos backlog <verb>` thành `fgos work <verb>`, chuyển mọi nơi gọi và xoá tên cũ cùng lúc (L10); khoảng 90 file đang nhắc `fgos backlog`.
 - 2026-12-24, owner: "ok đồng ý, giờ còn gì thảo luận không"
 - 2026-12-24, shaper: không còn chủ đề lớn. Khảo sát xong ba điểm kỹ thuật, viết §6 và §7.
+- 2026-12-24, owner dán nội dung gốc của row `p-p2fgejsyoe` từ fg-server. "Done when" có ba ý: từ một thứ bất kỳ nhận ra việc và tìm được các thứ kia mà không mở file; tên nhánh plan và phase có một chủ là Convention; quyết định rõ với tên đã có.
+- 2026-12-24, shaper: bổ sung ba ý thiếu vào §6 và tiêu chí 2, 6.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -231,6 +233,11 @@ Mỗi việc có một item, và mọi thứ sinh ra từ việc đó mang cùng
 | Worktree | `<tên>`, `<tên>-plan`, `<tên>-p01` |
 | Head | `lead-<tên>`, `planner-<tên>`, `shaper-<tên>`; vừa 32 ký tự nên không cắt và không cần mã băm |
 | Nhãn tab herdr | `<vai>: <tên ngắn> · <id item>`; nếu phải cắt thì mất phần id, không mất chữ |
+| Nhãn pane của worker | `<vai> · <tên ngắn> · <model>` |
+
+Luật sinh tên và tên nhánh có một chủ: component Convention (`fgos convention`). Tạo, đẩy và land nhánh plan đều hỏi luật đó. Hiện nay tên nhánh chỉ là văn xuôi trong `core/skills/_shared/plan-contract.md` và skill giao hàng, còn mã đọc theo hai cách khác nhau: `apps/fgos/src/wiring/plan_branch_push.rs` và `land_plan` trong `apps/fgos/src/wiring/land.rs`.
+
+Tra cả nhóm: `fgos backlog show` nhận bất kỳ tên nào trong bảng trên (item, discussion, plan, nhánh, head, nhãn tab) và in ra các thứ còn lại, dựng từ quan hệ đã ghi trên item, để người không phải mở file.
 
 Luật một-một (D2, D4): một item có tối đa một discussion và đúng một plan. Plan được cập nhật tại chỗ; plan nhanh vượt khung thì về `draft` và thành plan đầy đủ. `withdrawn` chỉ khi bỏ item hoặc item đã gộp. Cửa item từ chối cái thứ hai và nêu tên cái đang có, có hiệu lực giữa các máy nhờ claim theo id item trên origin.
 
@@ -244,7 +251,9 @@ Pack `domains/work` (D3, D7) giữ workflow `backlog-refinement` với ba hoạt
 
 Bàn tiếp sau khi đã `settled`: item mới, `discovered-from` item cũ.
 
-Phân chia (D1): Rust giữ luật đúng đắn; workflow giữ quy trình. Thứ cũ giữ nguyên tên; bộ đọc hiểu cả hai dạng.
+Phân chia (D1): Rust giữ luật đúng đắn; workflow giữ quy trình.
+
+Thứ đã có: giữ nguyên tên và id, không đổi hàng loạt, vì id đã đi qua nhiều máy và được trích dẫn. Bộ đọc hiểu cả hai dạng.
 
 ```mermaid
 flowchart TD
@@ -261,17 +270,18 @@ Không làm ở đây: dời `work-item` và xếp thứ tự (`p-mekssqwdnq`), 
 Tiêu chí nghiệm thu:
 
 1. [core] Với item mới, discussion, plan, nhánh, worktree, head và nhãn tab đều chứa cùng id item và cùng tên ngắn.
-2. [core] Từ một tên bất kỳ ở trên, máy tra ra đúng item, discussion và plan; tên kiểu cũ vẫn tra được.
+2. [core] Đưa một tên bất kỳ ở trên cho `fgos backlog show` thì in ra item, discussion, plan, nhánh và head của cùng việc; tên kiểu cũ vẫn tra được.
 3. [core] Mở discussion hoặc plan thứ hai cho một item bị từ chối và nêu tên cái đang có, kể cả khi hai máy cùng mở.
 4. [core] Plan nhanh vượt khung được viết thành plan đầy đủ trong chính thư mục đó, không sinh plan thứ hai.
 5. [core] Workflow `backlog-refinement` biên dịch được và chạy được cả ba hoạt động trên item của `coding`; bước gộp ở skill thư ký chỉ còn trỏ sang đây.
-6. [debt-ok] Khi tab bị cắt, phần còn lại vẫn đọc được tên ngắn.
+6. [core] Tên nhánh plan và phase có một luật do Convention giữ; tạo, đẩy và land nhánh plan cùng dùng luật đó, không nơi nào tự đọc tên nhánh theo cách riêng.
+7. [debt-ok] Khi tab bị cắt, phần còn lại vẫn đọc được tên ngắn.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Một tên cho cả nhóm {#task-one-name}
 
-Trường tên ngắn trên item, một luật sinh tên và một luật tra ngược, áp cho discussion, plan, nhánh, worktree, head và nhãn tab. Căn cứ §6 bảng tên; D4. Kiểm nháp: test sở hữu của `portfolio::head_name`, `resolve_discussion`, `Display::tab_label` và `fgos convention path`.
+Trường tên ngắn trên item, một luật sinh tên ở Convention, một luật tra ngược và lệnh tra cả nhóm, áp cho discussion, plan, nhánh, worktree, head và nhãn tab. Căn cứ §6 bảng tên; D4. Kiểm nháp: test sở hữu của `portfolio::head_name`, `resolve_discussion`, `Display::tab_label` và `fgos convention path`.
 
 ### Một item, một discussion, một plan {#task-one-each}
 
