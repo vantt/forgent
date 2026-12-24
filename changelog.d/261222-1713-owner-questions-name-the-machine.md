@@ -1,1 +1,0 @@
-- Added: `fgos questions` (list, `--json`, `show` and the open gates) names the machine each question was asked on, and `fgos questions ask` refuses an option that asks the owner to run a command without naming a machine known here (`question-unclear`).

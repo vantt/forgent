@@ -1,1 +1,0 @@
-- Changed: The coach skill now anchors its owner questions to the run's `case:` and writes the answer into its report, and records misreads under the declared friction class `misread-goal`; the supervisor skill cancels an owner question whose premise is a machine condition its wake measured as cleared (owner answer A to q-3qc67rv74i).
