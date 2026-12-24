@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "A branch land already starts over when the target moves: confirm it on main and close the row"
-status: running
-lead: head:lead-forgent-261224-0747-branch-ce00b
-host: fg-server2-jdp2bv
-base: df10affaa278d7570b3968fba6ca52d4bbb6eb00
+status: done
 blockedBy: []
 footprint:
   - plans/261224-0747-branch-land-retry-already-delivered/**
@@ -56,7 +53,7 @@ No code changes.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Confirm and record](phase-01-confirm-and-record.md) | - | plans/261224-0747-branch-land-retry-already-delivered/** | 1 | running |
+| 1 | [Confirm and record](phase-01-confirm-and-record.md) | - | plans/261224-0747-branch-land-retry-already-delivered/** | 1 | done |
 
 ## Unattended run
 

@@ -4,6 +4,8 @@ title: "Restore the gateway, split it into components, and join gateways of many
 status: proposed
 priority: P1
 area: fgos-gateway
+dependsOn:
+  - p-feeimsknln
 created: 2026-11-27
 ---
 

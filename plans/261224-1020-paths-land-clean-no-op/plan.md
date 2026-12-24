@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A paths land with nothing to change answers a clean no-op, without holding up other lands"
-status: draft
+status: ready
 base: 3ef8f0ce626d6181e28a061804be6d543bec4a5c
 blockedBy: []
 footprint:
@@ -148,19 +148,20 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks for a no-op whenever the named paths have no change. A call naming a path that main does not hold is still refused `land-paths-empty`. That covers a mistyped path, an ignored file and a repeated land of a deletion that is already on main. | pending: the approval question |
+| The row asks for a no-op whenever the named paths have no change. A call naming a path that main does not hold is still refused `land-paths-empty`. That covers a mistyped path, an ignored file and a repeated land of a deletion that is already on main. | q-nlxc66m7xx, answered Approve on 2026-12-24 |
 
 ### Split
 One phase and one land: the door's new answer and the callers that read the old code must change together.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- `q-nlxc66m7xx`: approve the plan, with a named path that main does not hold still refused. Answered Approve on
+  2026-12-24.
 
 ## Reality check
 
 Reader: a fresh agent started for this check, which did not write the plan and wrote no file. The changes below were
-made after its reading and were not read again.
+made after its reading and were not read again; nor was the look's one read of origin when the tracking ref lags.
 Worst case: as first drafted, a new file in a named `.fgos/` directory would be reported as already on main and never
 landed; those entries now go through the slot. What stays: a no-op that needs the slot (`.fgos/` files, or local main
 behind) still runs the closing step, which took up to 2,428 s on 2026-12-18, after the slot was released.

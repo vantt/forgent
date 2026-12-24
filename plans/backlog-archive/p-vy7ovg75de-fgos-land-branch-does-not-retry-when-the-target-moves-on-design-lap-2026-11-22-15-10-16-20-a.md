@@ -1,7 +1,8 @@
 ---
 id: p-vy7ovg75de
 title: "fgos land <branch> does not retry when the target moves: on design-lap 2026-11-22 15:10-16:20 a…"
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: unplaced
 workType: task

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land is refused by name while another origin branch of the same plan holds unlanded commits"
-status: draft
+status: ready
 base: 778d3f3682216d5fa23f14db1434bd59f15d8748
 blockedBy: []
 footprint:

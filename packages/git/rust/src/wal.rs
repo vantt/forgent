@@ -3530,25 +3530,24 @@ pub struct PassBound {
     pub max_chains: usize,
     /// The most ledger entries one pass moves to the archive.
     pub max_ledger_moves: usize,
-    /// After this instant no further chain is started.
-    pub deadline: Option<std::time::Instant>,
+    /// How long one pass may go on starting chains, counted from the start of the chain drain.
+    pub chain_budget: Option<std::time::Duration>,
+    /// How long one pass may go on reading the ledger for entries to archive, counted from the start of the archive,
+    /// so a drain that used all its time still leaves the archive its own.
+    pub ledger_budget: Option<std::time::Duration>,
 }
 
 impl PassBound {
     pub const UNBOUNDED: PassBound = PassBound {
         max_chains: usize::MAX,
         max_ledger_moves: usize::MAX,
-        deadline: None,
+        chain_budget: None,
+        ledger_budget: None,
     };
+}
 
-    fn past_deadline(&self) -> bool {
-        self.deadline
-            .is_some_and(|at| std::time::Instant::now() >= at)
-    }
-
-    fn spent(&self, done: usize) -> bool {
-        done >= self.max_chains || self.past_deadline()
-    }
+fn used_up(budget: Option<std::time::Duration>, started: std::time::Instant) -> bool {
+    budget.is_some_and(|budget| started.elapsed() >= budget)
 }
 
 /// What one drain of finished Worktree, Refs and remote-transfer chains did.
@@ -3620,6 +3619,8 @@ pub struct Archived {
     pub left: Vec<DrainSkip>,
     /// The record of the move, or none when nothing moved.
     pub record: Option<String>,
+    /// The archive stopped at its bound with ledger entries still unvisited; the next pass continues.
+    pub stopped_at_bound: bool,
 }
 
 impl<F: FileSystem> Wal<F> {
@@ -3631,6 +3632,7 @@ impl<F: FileSystem> Wal<F> {
         keep: &dyn Fn(&Chain) -> bool,
         bound: &PassBound,
     ) -> WalResult<Drained> {
+        let started = std::time::Instant::now();
         let mut drained = Drained::default();
         for chain in self.retained(WAL_SCAN_BOUND)? {
             let id = chain.last().operation_id.clone();
@@ -3641,7 +3643,9 @@ impl<F: FileSystem> Wal<F> {
                 drained.kept.push(id);
                 continue;
             }
-            if bound.spent(drained.compacted.len() + drained.skipped.len()) {
+            if drained.compacted.len() + drained.skipped.len() >= bound.max_chains
+                || used_up(bound.chain_budget, started)
+            {
                 drained.stopped_at_bound = true;
                 break;
             }
@@ -3674,10 +3678,12 @@ impl<F: FileSystem> Wal<F> {
         max_age: &dyn Fn(&str) -> std::time::Duration,
         bound: &PassBound,
     ) -> WalResult<Archived> {
+        let started = std::time::Instant::now();
         let mut archived = Archived::default();
         let mut due = Vec::new();
         for entry in fs::read_dir(self.ledger.path())? {
-            if due.len() >= bound.max_ledger_moves || bound.past_deadline() {
+            if due.len() >= bound.max_ledger_moves || used_up(bound.ledger_budget, started) {
+                archived.stopped_at_bound = true;
                 break;
             }
             let entry = entry?;

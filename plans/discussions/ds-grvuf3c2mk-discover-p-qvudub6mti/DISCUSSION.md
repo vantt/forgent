@@ -1,7 +1,7 @@
 ---
 id: ds-grvuf3c2mk
 title: "Discovery: A land's conflict check does not compare file modes: an executable bit can be dropped, and a deleted 755 file can be refused under a misleading code"
-status: open
+status: settled
 source:
   - p-qvudub6mti
 created: 2026-12-24

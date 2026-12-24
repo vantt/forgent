@@ -1,0 +1,24 @@
+{
+  "request": "Deliver plans/261224-0811-git-ledger-archived-by-age (row p-djw435fsb4): old Git journal receipts are archived on time, crowded or not. This case carries phase 1, the only phase.",
+  "slices": [
+    {
+      "id": "pass-due-by-time",
+      "objective": "Phase 1: follow phase-01-pass-due-by-time.md steps 1 to 6 and the Design of plan.md. Acceptance criteria 1 to 5. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/git/rust/src/wal.rs",
+        "packages/git/rust/src/incidents.rs",
+        "packages/git/rust/tests/incidents.rs",
+        "apps/fgos/src/wiring/git_housekeeping.rs",
+        "packages/supervision/rust/observe-kinds.json",
+        "packages/git/contracts/mutation-census.v1.json",
+        "docs/platform/git/spec.md",
+        "changelog.d/261224-0811-git-ledger-archived-by-age.md"
+      ],
+      "verify": "cargo test -p fgos-git",
+      "inputs": [
+        "plans/261224-0811-git-ledger-archived-by-age/plan.md",
+        "plans/261224-0811-git-ledger-archived-by-age/phase-01-pass-due-by-time.md"
+      ]
+    }
+  ]
+}

@@ -1,7 +1,8 @@
 ---
 id: p-rzxmumkgyd
 title: main-checkout.lock's wait/error messaging labels contention as 'likely your own session's other…
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task
