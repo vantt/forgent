@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 14 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: chốt D7, D8; owner tạm đồng ý danh sách
-lệnh (Q7) và yêu cầu bảo an không được gây phiền hay làm chậm; shaper đề xuất năm luật (§3). Phần này là đầu vào cho cụm gateway
+Vòng 15 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: chốt D7, D8; danh sách lệnh (Q7) owner tạm
+đồng ý; năm luật chống phiền; danh sách nằm trong cấu hình của máy, không trong code (§3). Phần này là đầu vào cho cụm gateway
 (`ds-64l3h22msc`), không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
@@ -168,10 +168,22 @@ cấu hình hay quyền, đưa code lên main, kích hoạt bản mới.
 
 1. **Hỏi người đúng một lần, lúc ghép máy.** Sau đó không có câu xin phép nào cho từng lệnh.
 2. **Chỉ có được hoặc không, trả lời ngay.** Không có trạng thái "chờ duyệt". Từ chối phải kèm cách làm được.
-3. **Kiểm một lần, ở máy nhận, bằng bảng quyền đang có** (`packages/session-host/contracts/head-permissions.v1.json`): "máy đã ghép" là thêm một vai trong bảng đó,
-   không phải lớp kiểm mới. Máy gửi không kiểm trước.
-4. **Nới bằng một dòng.** Danh sách là dữ liệu; thêm lệnh không phải sửa code. Lệnh bị từ chối nhiều lần mà hợp lý thì tự hiện ra cho owner thấy để nới.
+3. **Kiểm một lần, ở máy nhận.** Máy gửi không kiểm trước. Dùng lại cách viết dòng và cách so khớp của bảng quyền đang có
+   (`packages/session-host/contracts/head-permissions.v1.json`, `permissions.rs`), không viết bộ kiểm thứ hai.
+4. **Thêm bớt bằng một dòng cấu hình** (mục dưới).
 5. **Đo sự phiền.** Tiêu chí: sau khi ghép, 0 câu hỏi owner vì lý do quyền; phần kiểm quyền thêm không quá 50 ms mỗi lệnh (con số đề xuất, chưa đo).
+
+**Danh sách lệnh nằm ở đâu (vòng 15).** Sửa điều shaper nói ở vòng 14: bảng quyền hiện nay biên dịch cứng vào file chạy (`permissions.rs:18`, "changes only through a
+landed code change") và lệnh không có dòng nào thì thành câu hỏi cho owner; cả hai đều không hợp ở đây. Đề xuất:
+
+- Command trên cầu là nguyên một lệnh `fgos` (tên và tham số). Code chỉ làm bốn bước chung cho mọi lệnh: nhận, so với danh sách, chạy, trả kết quả. Không có
+  nhánh code riêng cho lệnh nào.
+- Danh sách mặc định đi kèm bản fgOS (`core/config-standard`); chủ máy thêm hoặc tắt từng dòng ở `~/.fgos/config.yaml`. Có hiệu lực ở lệnh kế tiếp, không
+  phải khởi động lại.
+- Mỗi dòng: tên lệnh, cho hay không, tham số bị cấm (nếu có). Không có dòng thì từ chối ngay, không hỏi owner.
+- Chỉ đọc từ cấu hình của máy, không từ cấu hình project: tải một project về không được tự mở quyền. Agent không sửa được mục này
+  (thêm vào `protectedConfigPaths`).
+- Giới hạn: chỉ thêm được lệnh `fgos` đã có. Việc chưa có lệnh thì phải viết lệnh đó trước; phần cầu vẫn không đổi.
 
 Chốt chặn chỉ đặt ở việc khó đảo ngược hoặc nói thay owner; việc đảo ngược được thì cho làm và ghi lại.
 
@@ -254,6 +266,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 13) — Owner: "đồng ý ba loại event, command, query và 2 loại ở cầu". Mint D7, D8. Hỏi lại Q7 kèm danh sách cụ thể.
 - 2026-12-24 (vòng 14) — Owner: "tạm thời đồng ý danh ách lệnh. nhưng làm sao để đừng bị quan liêu và phiền quá. đồng ý là an toàn nhưng nếu
   process/workflow bảo an không tốt dẫn tới rất nhiều phiền nhiếu và làm chậm." Shaper đề xuất năm luật (§3).
+- 2026-12-24 (vòng 15) — Owner: "ok, có chổ nào để dễ dàng thêm bớt lệnh mà không phải hard-code, ý là dễ thêm bớt và logic của code ít thay đổi." Shaper: danh sách
+  là cấu hình của máy, code chỉ có bốn bước chung (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
