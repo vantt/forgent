@@ -131,7 +131,8 @@ qua: land luôn từ chối xung đột và nêu tên file.
 4. [core] `cargo test -p fgos-git -p fgos-land` qua, và `docs/platform/git/spec.md` không còn mô tả file khai sẵn như một khả
    năng đang có.
 
-**Open points.** Không có điểm nào chặn kế hoạch. Planner cần xem: id thao tác cũ đã nén có tính cả file khai sẵn trong mã băm
-(`sync_request_digest`), nên phải giữ mã băm của yêu cầu không có file như cũ.
+**Open points.** Không có điểm nào chặn kế hoạch. Planner cần xem: mã băm nhận diện yêu cầu land được tính trên cả yêu cầu, gồm
+trường `files` rỗng (`canonical_digest(&(req, writer))` trong `packages/git/rust/src/land.rs`). Bỏ trường này mà không giữ mã băm
+cũ thì lần gọi lại cùng id của một land trước đó bị từ chối `operation-id-reused`. Sync không gặp, vì nó bỏ `files` rỗng khi băm.
 
 Source: p-qvudub6mti
