@@ -87,7 +87,7 @@ pub struct LandOutcome {
     /// holding it (a branch land's ask includes the prepare's own setup before the slot is taken).
     pub slot_wait_ms: u64,
     /// Milliseconds from the merge slot's release to the end of the land call: the closing work of a delivered
-    /// land (candidate and worktree removal, branch deletion, freeing earlier candidates).
+    /// land (candidate removal, branch deletion, freeing earlier candidates).
     pub tail_ms: u64,
     /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
     pub tail_steps: Vec<TailStep>,

@@ -1,6 +1,6 @@
 //! The composition root of the `land` component: `fgos land [<branch>|--paths ...]` and `fgos land --catch-up`. It
 //! reads the verb, builds the ports of the `fgos-land` crate (the Git door, the writer identity, the human gate's merge
-//! consent, the worktree removal, the machine's capacity floor) and calls it, then shapes the answer and records the
+//! consent, the machine's capacity floor) and calls it, then shapes the answer and records the
 //! attempt in Observe.
 //!
 //! Land is a trunk transaction only: it runs no command and reads no rendered file. At its consent step it reads the
@@ -707,8 +707,8 @@ fn record_land_attempt(
     }
 }
 
-/// The root the land's records are kept under: the project's main checkout, found before the land runs because a
-/// delivered branch land removes the worktree it was called from, and a record kept there would go with it.
+/// The root the land's records are kept under: the project's main checkout, so records from a land called in a
+/// linked worktree stay with the main checkout alongside every other attempt.
 fn record_root(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()

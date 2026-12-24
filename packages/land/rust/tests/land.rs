@@ -388,13 +388,7 @@ fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_
         &format!("echo local > {}\n", f.main.join("a").display()),
     );
     let before = f.local_tip();
-    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
-    let remove = |_: &Path, _: &str| -> Result<(), String> { panic!("the worktree stays") };
-    let ports = LandPorts {
-        worktree_removal: Some(&remove),
-        ..ports(&f.env, &next, 30_000)
-    };
-    let out = land(&branch("topic"), &ports).unwrap();
+    let out = f.land(&branch("topic")).unwrap();
 
     let candidate = f.remote_tip();
     assert_ne!(candidate, before);
@@ -1798,13 +1792,7 @@ fn a_trunk_read_that_fails_after_the_publish_keeps_the_branch_and_its_worktree()
         &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
     );
     fs::write(f.temp.join("fail-trunk-read"), "").unwrap();
-    let next = || format!("op-{}", f.ids.fetch_add(1, Ordering::Relaxed));
-    let remove = |_: &Path, _: &str| -> Result<(), String> { panic!("the worktree stays") };
-    let ports = LandPorts {
-        worktree_removal: Some(&remove),
-        ..ports(&f.env, &next, 30_000)
-    };
-    let out = land(&branch("topic"), &ports).unwrap();
+    let out = f.land(&branch("topic")).unwrap();
 
     assert!(!f.temp.join("fail-trunk-read").exists(), "the read failed");
     assert_eq!(out.main_sha, f.remote_tip());
