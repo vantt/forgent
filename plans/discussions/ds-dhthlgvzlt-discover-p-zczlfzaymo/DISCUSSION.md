@@ -14,7 +14,7 @@ case: wf-run-1798093145749-116aa347
 
 Vòng 1 (2026-12-24): đã đối chiếu bằng chứng của discovery với mã, lịch sử Git và bản ghi các lần chạy test. Bài test mà việc này đòi sửa đã bị xoá cùng đường đưa code lên main (land) cũ viết bằng Node. Điều nó kiểm nay có test Rust riêng, không chờ theo đồng hồ. Shaper đề xuất đóng việc.
 
-Còn mở: Q1 (QID), đóng việc hay đổi đề bài.
+Còn mở: Q1 (q-kz2ag7jzdm), đóng việc hay đổi đề bài.
 
 ## 2. Mục tiêu & đề bài
 
@@ -30,7 +30,7 @@ Một lần phát hành từ main không được dừng vì một bài test ph�
 | 4 | Lượt có thật sự chặn land thứ hai không, và có test không? | Rõ: có, chờ bằng 0 | `packages/git/rust/tests/land.rs:219`, `:250` |
 | 5 | Các test thay thế có xanh khi chạy thật không? | Rõ trong phạm vi bản ghi, xem dưới bảng | `.fgos/runtime/test-affected-runs.jsonl` của main checkout |
 | 6 | Còn test land nào khác hay đỏ khi nặng tải không? | Rõ: có một, đã là việc riêng p-nnb5zlde5n; không thuộc việc này | `packages/land/rust/tests/land.rs:1539` |
-| 7 | Đóng việc hay đổi đề bài? | Mở: Q1 (QID) | |
+| 7 | Đóng việc hay đổi đề bài? | Mở: Q1 (q-kz2ag7jzdm) | |
 
 Kết quả chạy thật (đọc từ bản ghi, shaper không tự chạy). Mã và test của `packages/land/rust` và `packages/git/rust` ở cả ba bản dưới đây giống hệt nhánh này:
 
@@ -48,7 +48,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-24, vòng 1: gửi Q1 (QID). Thảo luận ds-jieg7xav5m (p-du5zzobkqm) hỏi một câu cùng dạng về một bài test khác bị xoá trong cùng commit; hai việc khác nhau nên hai câu riêng.
+- 2026-12-24, vòng 1: gửi Q1 (q-kz2ag7jzdm). Thảo luận ds-jieg7xav5m (p-du5zzobkqm) hỏi một câu cùng dạng về một bài test khác bị xoá trong cùng commit; hai việc khác nhau nên hai câu riêng.
 
 ## 6. Thiết kế đã chốt {#design}
 
