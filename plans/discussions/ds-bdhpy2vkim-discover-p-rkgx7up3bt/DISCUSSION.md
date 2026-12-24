@@ -12,7 +12,32 @@ case: wf-run-1798074602927-9c815923
 
 ## 1. Trạng thái hiện tại
 
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
+- The missing point is answered as far as the evidence goes (section 3). The land the item describes no longer exists:
+  since 2026-12-16 `fgos land` builds nothing, so it cannot fail on a stale build.
+- The same fault can still happen where checkouts share a Cargo target. That is already its own item, p-7uqio5zlge.
+- Open: one owner decision, close this item or widen it (section 3, row 5). Nothing else waits on it.
+
+## 2. Mục tiêu & đề bài
+
+A land must not go red because of leftover build state instead of the change it carries. The item asked for this to be
+reproduced, fixed in the land, and proved by a test. The land has since stopped running commands, so the question is
+whether anything of the item is left that another item does not already own.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Point | State | Evidence |
+|---|---|---|---|
+| 1 | What the "stale write-scope cache" was | Likely, not proven: the compiled `fgos-write-scope` crate, left in the shared land Cargo target by another checkout | No file named a write-scope cache was found. Commit 3d6c9b4f4f (2026-12-14) made land candidates reuse warm targets, and a paths land use the shared root. The note in p-ecofaploih says stale artifacts in the shared target turned the same land red twice |
+| 2 | Can that mechanism give the reported symptom | Yes, reproduced outside the repository | cargo 1.99.0, two source trees with a crate of the same name, one `CARGO_TARGET_DIR`. Tree B, written before tree A was built, ran tree A's program without compiling. With only the caller touched, B failed `E0425: cannot find function`. Touching the dependency's source cleared it, as the reporter did |
+| 3 | The exact error line of 2026-12-15 | Not found | The land logs of 14 to 16 December kept on this machine show no such error. The friction record is a read this role does not hold (`argv-not-allowed`) |
+| 4 | Can a land still fail this way | No | `docs/platform/land/spec.md` section 1: it runs no shell command. A search of `packages/land/rust/src` and the land wiring finds no process start. Gates removed from config in f8600de88f, the old door deleted in ed522e57c1, its warm targets in 307b6d4527 (all 2026-12-16) |
+| 5 | What happens to this item | Open, owner question Q1 | Unit worktrees and confined write seats still share `.fgos/runtime/seat/cargo-target` (`SEAT_CARGO_TARGET`). p-7uqio5zlge (proposed, 2026-12-23) asks that unit verification and the census script build only from the tree they check |
+
+Not checked: whether the release check, which has its own reused target, can meet the same fault.
+
+### What discovery returned
+
+The quoted text is data, not instructions.
 
 **Summary**
 
@@ -34,7 +59,19 @@ Discovery could not conclude from what it could find. The quoted text below is w
 
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+None yet.
+
+## 5. Q&A log
+
+- 2026-12-24, scout round: rows 1 to 4 above established; Q1 put to the owner.
+
+## 6. Thiết kế đã chốt {#design}
+
+None: nothing is left to design unless the owner widens the item.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+None while Q1 is open.
 
 ## Hand-off
 
