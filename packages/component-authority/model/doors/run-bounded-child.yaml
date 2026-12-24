@@ -42,6 +42,9 @@ allowed:
   - path: packages/process/rust/src/mapped.rs
     count: 2
     reason: in the door's own crate; the descriptor-mapped spawn searches PATH for its program and polls the child it started; its PATH search joins relative entries to the spawn cwd, checks access(X_OK) and returns EACCES, so it cannot move onto resolve_program without a behaviour change
+  - path: packages/process/rust/src/supervised.rs
+    count: 6
+    reason: in the door's own crate; reaps and waits for the long-lived children it started for a caller (try_wait), and ends a wait by time without ending the child
   - path: packages/distribution/rust/src/init.rs
     count: 1
     reason: a PATH membership test (split_paths) for the launcher directory, not a program lookup

@@ -478,6 +478,66 @@ pub fn memory_available_bytes() -> Option<u64> {
     }
 }
 
+/// The home directory the account database names for the user this process runs as, whatever the environment says
+/// (Unix `getpwuid_r`, Windows `GetUserProfileDirectoryW`). `None` when the database does not answer.
+pub fn account_home() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        crate::platform::unix_account_home()
+    }
+    #[cfg(windows)]
+    {
+        crate::platform::windows::account_home()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+}
+
+/// Bytes of memory only the process `pid` holds (Linux: the private pages of `smaps_rollup`; macOS:
+/// `ri_phys_footprint`; Windows: `PrivateUsage`). `None` when the OS does not answer.
+pub fn private_bytes(pid: ProcId) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::private_bytes(pid)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::private_bytes(pid)
+    }
+    #[cfg(windows)]
+    {
+        crate::platform::windows::private_bytes(pid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// User plus system CPU seconds the process `pid` itself has used so far. `None` when the OS does not answer.
+pub fn cpu_seconds(pid: ProcId) -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::cpu_seconds(pid)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::cpu_seconds(pid)
+    }
+    #[cfg(windows)]
+    {
+        crate::platform::windows::cpu_seconds(pid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
 /// One resource's "some" pressure line: the share of time at least one task waited for it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PressureReading {
@@ -862,6 +922,8 @@ pub(crate) struct Stat {
     pub tty_nr: i64,
     /// Foreground process group of the controlling terminal (field 8).
     pub tty_foreground_group: i64,
+    /// User plus system CPU time in clock ticks (fields 14 and 15).
+    pub cpu_ticks: u64,
     /// Start time in clock ticks since boot (field 22).
     pub start_ticks: u64,
 }
@@ -884,7 +946,12 @@ pub(crate) fn parse_stat(line: &str) -> Option<Stat> {
         session: fields.next()?.parse().ok()?,
         tty_nr: fields.next()?.parse().ok()?,
         tty_foreground_group: fields.next()?.parse().ok()?,
-        start_ticks: fields.nth(13)?.parse().ok()?,
+        cpu_ticks: fields
+            .nth(5)?
+            .parse::<u64>()
+            .ok()?
+            .saturating_add(fields.next()?.parse().ok()?),
+        start_ticks: fields.nth(6)?.parse().ok()?,
     })
 }
 

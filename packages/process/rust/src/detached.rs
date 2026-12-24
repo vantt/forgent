@@ -3,10 +3,10 @@
 use crate::platform::windows_spawn::{spawn, ChildStdio, SpawnSpec};
 use std::ffi::{OsStr, OsString};
 use std::io;
-use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
+use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW};
 
-/// Start `argv` as a child nobody waits for. It has no console of the caller (`DETACHED_PROCESS`, so no window and no
-/// console handle is shared) and leads its own process group (a Ctrl-C or Ctrl-Break aimed at the caller's group never
+/// Start `argv` as a child nobody waits for. It has no console of the caller: it gets its own hidden one
+/// (`CREATE_NO_WINDOW`), so a console program it starts inherits that one instead of opening a window. It leads its own process group (a Ctrl-C or Ctrl-Break aimed at the caller's group never
 /// reaches it); it reads nothing, writes its output to `log` (opened append, created if missing) or to nowhere without
 /// one, and keeps the caller's environment, minus the variables named in `env_remove` and plus `env`. Returns the
 /// child's pid and drops the handle at once, so the child outlives the caller.
@@ -49,7 +49,7 @@ pub fn spawn_detached(
         args: args.to_vec(),
         cwd: Some(cwd.to_path_buf()),
         env: Some(child_env),
-        creation_flags: DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
+        creation_flags: CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP,
         stdin: ChildStdio::Null,
         stdout: out,
         stderr: err,

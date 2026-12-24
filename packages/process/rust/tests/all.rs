@@ -39,5 +39,8 @@ mod spawn_fds_leak;
 #[path = "spawn_session_stdio.rs"]
 mod spawn_session_stdio;
 
+#[path = "supervised.rs"]
+mod supervised;
+
 #[path = "sweep.rs"]
 mod sweep;
