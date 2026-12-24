@@ -225,6 +225,15 @@ dùng cho mọi project trên máy; máy của người khác cùng project khô
 - Điểm phải giải ở đó: sổ nhanh có một máy điều phối, trong khi luật đang có là "không có điều phối trực tuyến" (`docs/platform/event-store/spec.md`, owner 2026-10-17) và "không
   leader, không lease" (`ds-64l3h22msc` §6). Muốn làm thì phải thay luật đó một cách tường minh.
 
+**Cơ chế git hiện nay đã ổn chưa (vòng 21, kiểm trên fg-server2 ngày 2026-12-24).**
+
+- Đang chạy thật: 92 claim trên origin, hai máy đang phát tín hiệu còn sống; claim mới có nhiệm kỳ và chữ ký. Không thấy ca nào hai máy cùng thắng một claim.
+- Chưa chứng minh: thử thật giữa hai máy (cắt một máy, máy kia giành lại, máy cũ bị chặn) còn là việc mở `p-6xmkj55ktp`.
+- Yếu nhất: nhịp "còn sống". Trong 2.489 dòng ghi của việc `presence`, 227 dòng là lỗi (189 vì khoá bận). 400 lần phát gần nhất: trung vị cách nhau 5,2 phút, lâu nhất 41
+  phút, quá mốc 30 phút mà máy khác được giành lại. Giành nhầm không làm hỏng main (máy cũ bị chặn bằng nhiệm kỳ) nhưng làm phí việc.
+- So với ở đây: cùng nguyên tắc (origin quyết, tín hiệu nhanh chỉ là bằng chứng). `fgosd` không thay cơ chế này; nó phát nhịp đều hơn, và cầu thêm tín hiệu nhanh.
+  Lỗi khoá bận là chuyện của kho sự kiện và git tại máy, `fgosd` không tự chữa được.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
