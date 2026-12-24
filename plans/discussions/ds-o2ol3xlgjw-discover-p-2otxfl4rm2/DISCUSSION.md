@@ -10,9 +10,32 @@ case: wf-run-1798112755962-c12d2020
 
 # Discovery: Agents' own cargo calls outside the fgOS commands are not capped on the machine
 
+discussion: open
+
+## Hand-off
+
+**Kết quả cần có.** Agent chạy trong sandbox gõ `cargo` thì mỗi build chỉ dùng tối đa một phần ba số nhân của máy, mặc định, không ai phải khai; người dùng thấy và đổi được mức này trong cấu hình sandbox của fgOS.
+
+**Ràng buộc.** Không cấp thêm quyền nào cho sandbox. Không tạo thành phần mới. Chủ sở hữu: `agent-confinement`.
+
+**Không làm.** Hàng chờ build cho cargo gõ tay (D3). Cargo chạy ngoài sandbox. Ngôn ngữ khác Rust. Cảnh báo hoặc chặn `--workspace`/`--release` (p-ffyk4lcxxl). Đổi giới hạn của `fgos coding test run`.
+
+**Tiêu chí nghiệm thu.**
+
+1. [core] Không khai gì: agent trong sandbox có `CARGO_BUILD_JOBS` bằng số nhân chia 3, ít nhất 1; một test chứng minh.
+2. [core] Khai một số nguyên dương trong cấu hình thì agent nhận đúng số đó; khai `off` thì sandbox không đặt biến. Giá trị khác bị từ chối khi kiểm tra cấu hình.
+3. [core] Biến `CARGO_BUILD_JOBS` khai riêng ở `env` của một cách khởi động agent thắng khoá này (hiện biến do sandbox đặt ghi đè biến khai riêng, `packages/execution/engine/src/confinement/driver/bwrap.rs:1174`).
+4. [core] Khoá có trong schema và cấu hình chuẩn, kèm lời giải thích để người dùng biết nó tồn tại và đổi thế nào.
+5. [debt-ok] Tài liệu Rust của domain coding ghi lý do, số đo và cách đổi; hồ sơ p-2otxfl4rm2 ghi vì sao không lấy chỗ trong hàng chờ.
+6. [core][live-proof: lead] Sau khi bản mới được kích hoạt, một agent trong sandbox trên máy 24 nhân build với 8 job.
+
+**Điểm còn mở, không chặn.** Tên chính xác của khoá và nơi đặt công thức chung với `fgos coding test run` (một nguồn duy nhất) do planner chọn. Chưa đo: hơn 3 build gõ tay cùng lúc; phiên ngoài sandbox.
+
+**Nguồn.** p-2otxfl4rm2, ds-o2ol3xlgjw.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 6 (2026-12-24, shaper): owner nhắc shaper đang đồng ý với mọi thứ, yêu cầu nghĩ kỹ. Kết luận sau khi cân lại: đặt giới hạn trong file cấu hình cargo của máy (§3 dòng 11) và ghi kiến thức vào tài liệu Rust (dòng 13); chưa xây khoá cấu hình trong fgOS (dòng 14). Chờ owner xác nhận; chưa có quyết định nào được chốt.
+Vòng 7 (2026-12-24, shaper): owner chọn đặt giới hạn trong cấu hình sandbox của fgOS, vì mục cấu hình giúp người dùng nhớ là chỉnh được. Thiết kế ở §6, việc ở §7. Không còn câu hỏi chặn; bước tiếp là owner duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -30,17 +53,21 @@ Khi agent tự gõ `cargo` trong shell của nó, bản build đó dùng cả 24
 | 6 | Nhiều hơn 3 build gõ tay cùng lúc vẫn vượt số nhân (5 build là 40 job thay vì 120). Mức nghẽn khi đó chưa đo. | chưa rõ, không chặn | mục 7, "Not measured" |
 | 7 | Tải máy lúc 21:38 ngày 2026-12-24 khoảng 91-117 trên 24 nhân; sandbox không thấy tiến trình ngoài nó nên không biết bao nhiêu là do cargo gõ tay. | chưa rõ, không chặn | `/proc/loadavg` |
 | 8 | Row p-ffyk4lcxxl (cảnh báo hoặc chặn `cargo --workspace` và `--release` gõ tay) đã có discussion settled, còn chờ owner chọn chế độ lúc lập plan. Hai việc bổ sung nhau: việc kia bớt build lớn, việc này giới hạn mọi build còn lại. Không gộp. | rõ | `plans/discussions/ds-cdrcak465m-discover-p-ffyk4lcxxl/DISCUSSION.md` |
-| 9 | Chọn hướng nào | owner muốn cấu hình; cách cụ thể (dòng 11) chờ owner xác nhận | §5 |
+| 9 | Chọn hướng nào | rõ: khoá trong cấu hình sandbox (D1) | §4 |
 | 10 | Code hay cấu hình: sandbox do code Rust của fgOS dựng. Cấu hình cũng có mục `env` cho từng executor, không cần code, nhưng phải khai ở từng executor và là số cố định, không tự tính theo số nhân. Chưa kiểm tra `env` đó có tới phiên head hay không. | rõ, trừ phần chưa kiểm tra | `core/config-schema/runner.schema.yaml:706`, `packages/execution/engine/src/confinement/request/launch.rs:1101` |
 | 11 | File cấu hình cargo của máy: `[build] jobs = 8` cho mọi cargo trên máy, trong và ngoài sandbox, mọi project. Thử bằng crate nhỏ: không có file thì `NUM_JOBS=24`, có file thì 8, biến `CARGO_BUILD_JOBS=5` thắng file (5), `-j 24` thắng file (24). Sandbox gắn `~/.cargo` chỉ đọc nên đọc được file; hiện file chưa có. Mỗi máy đặt một lần. | rõ (chưa thử với file thật) | thử ngày 2026-12-24 |
 | 12 | Khai `env` theo executor trong config của project hoặc của máy: danh sách `invocations` không gộp giữa các tầng, nên phải chép cả danh sách và không còn nhận thay đổi của bản fgOS mới. Khai ở config chuẩn của fgOS thì mọi nơi có mặc định, nhưng là số cố định cho mọi máy, lặp ở từng cách khởi động agent, và phải ra bản mới. | rõ, không đề xuất | `docs/platform/config/spec.md:71`, `core/config-standard/runner.yaml` |
-| 13 | Giữ kiến thức khi file cấu hình nằm ngoài repo: ghi lý do ngay trong file bằng chú thích, và thêm một đoạn vào tài liệu Rust của domain coding (nơi đã có quy tắc build Rust), gồm cách đặt, số đo và công thức số nhân chia 3. | đề xuất, chờ owner | `domains/coding/instructions/coding-rust-compile-loop.md` |
-| 14 | Khoá cấu hình mới cạnh `seatTarget` trong `runner.confinement`: mặc định `auto` (số nhân chia 3), đổi bằng một dòng config; sandbox đặt `CARGO_BUILD_JOBS` ở chỗ đã đặt biến cho cargo. Cần một ít code Rust vì config chỉ chứa chuỗi cố định, không tính được theo số nhân. Lưu ý cho planner: biến do sandbox đặt hiện ghi đè biến khai ở `env` của executor. | không làm lúc này | `core/config-schema/runner.schema.yaml:170`, `packages/execution/engine/src/confinement/driver/bwrap.rs:1174` |
-| 15 | Vì sao chưa làm dòng 14: hai điều kiện owner nêu chưa đúng. "Tối ưu cho mọi agent" chưa có chứng cứ (đo trên một máy, một repo, tối đa 2 build cùng lúc); "đã có cơ chế" chỉ đúng với số cố định, còn tự tính theo máy thì phải viết thêm. Chưa thấy project hay máy khác bị nghẽn. Xét lại khi có máy hoặc project Rust khác bị nghẽn thật, hoặc khi việc đặt tay bị quên. | rõ | quy tắc `rul104-better-not-bigger` |
+| 13 | Kiến thức nằm ở lời giải thích của khoá và tài liệu Rust của domain coding. | rõ | `domains/coding/instructions/coding-rust-compile-loop.md` |
+| 14 | Khoá cấu hình mới cạnh `seatTarget` trong `runner.confinement`: mặc định `auto` (số nhân chia 3), đổi bằng một dòng config; sandbox đặt `CARGO_BUILD_JOBS` ở chỗ đã đặt biến cho cargo. Cần một ít code Rust vì config chỉ chứa chuỗi cố định, không tính được theo số nhân. Lưu ý cho planner: biến do sandbox đặt hiện ghi đè biến khai ở `env` của executor. | rõ: chọn (D1, D2) | `core/config-schema/runner.schema.yaml:170`, `packages/execution/engine/src/confinement/driver/bwrap.rs:1174` |
+| 15 | Bằng chứng còn hẹp: đo trên một máy, một repo, tối đa 2 build cùng lúc. Vì vậy mức mặc định phải đổi và tắt được. Lý do làm trong fgOS là owner muốn người dùng thấy mục cấu hình này. | rõ (D1, D2) | §5 vòng 7 |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+| ID | Quyết định | Vì sao |
+|---|---|---|
+| D1 | Giới hạn job của cargo gõ tay là một khoá trong cấu hình sandbox của fgOS (`runner.confinement`), sandbox áp cho mọi agent chạy trong nó. | Owner nghiêng về cấu hình từ vòng 3, về chỗ sandbox từ vòng 5, chốt ở vòng 7: người dùng nhìn thấy mục cấu hình thì nhớ là chỉnh được. |
+| D2 | Mặc định tự tính bằng số nhân chia 3; đổi được thành số cố định hoặc tắt. | Số cố định không hợp mọi máy; owner không muốn con số viết cứng. |
+| D3 | Không bắt cargo gõ tay lấy chỗ trong hàng chờ build. | Mức cải thiện đã đo có được chỉ nhờ giới hạn job; lấy chỗ cần cấp thêm quyền ghi cho sandbox (§3 dòng 1, 3). |
 
 ## 5. Q&A log
 
@@ -50,14 +77,33 @@ Chưa có.
 - 2026-12-24, vòng 4: owner hỏi cấu hình cargo hay sandbox đúng hơn, và làm vậy có mất kiến thức không, hay đây là kiến thức riêng của Rust. Shaper: cấu hình cargo của máy đúng hơn; kiến thức là của Rust, nên ghi ở tài liệu Rust của domain coding (§3 dòng 13).
 - 2026-12-24, vòng 5: owner: nếu cấu hình này tối ưu cho mọi agent và fgOS đã có cơ chế áp config khi bật sandbox thì sao không dùng luôn chỗ đó. Shaper: đồng ý; đổi đề xuất sang §3 dòng 14.
 - 2026-12-24, vòng 6: owner: "nghĩ kỹ đi, cái gì cũng đúng". Shaper nhận đã đổi đề xuất theo từng câu hỏi; giữ một kết luận: cấu hình cargo của máy cộng tài liệu, chưa thêm tính năng vào fgOS (§3 dòng 15).
+- 2026-12-24, vòng 7: owner: "không thể làm trong cấu hình của sandbox à, anh thấy cấu hình đó cũng là 1 thứ quan trọng giúp người dùng nhớ là có thể cấu hình." Shaper: làm được; đây là lý do mới, chốt hướng này (D1, D2, D3).
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa chốt; viết sau khi có câu trả lời Q1.
+Khi mở một agent trong sandbox, fgOS đã đặt sẵn vài biến cho cargo. Thiết kế thêm một biến nữa, `CARGO_BUILD_JOBS`, với giá trị lấy từ một khoá mới trong nhóm `runner.confinement`, cạnh `seatTarget`.
+
+- `auto` (mặc định): số nhân của máy chia 3, ít nhất 1. Máy 24 nhân ra 8, máy 4 nhân ra 1.
+- Một số nguyên dương: dùng đúng số đó.
+- `off`: không đặt biến; cargo trở lại dùng hết nhân.
+
+Thứ tự ưu tiên, từ cao xuống: `-j` người gõ; biến khai riêng cho một cách khởi động agent; khoá này; file cấu hình của cargo. Nhóm `runner.confinement` là vùng khoá, agent không tự sửa được. Công thức trùng với công thức `fgos coding test run` đang dùng nên phải ở một nguồn chung. Cần một ít code Rust vì cấu hình chỉ chứa giá trị cố định; phải phát hành một lần, sau đó chỉ sửa cấu hình.
+
+```mermaid
+flowchart LR
+  K["runner.confinement: auto, số, off"] --> S["Sandbox mở agent"]
+  E["env khai riêng của cách khởi động"] -->|thắng| S
+  S -->|CARGO_BUILD_JOBS| C["cargo agent gõ"]
+  J["-j gõ tay"] -->|thắng| C
+```
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; viết cùng §6.
+### Giới hạn job cargo qua cấu hình sandbox {#task-cargo-jobs-key}
+
+- Mục tiêu: các tiêu chí nghiệm thu ở phần Hand-off. Quyết định: D1, D2, D3. Item: p-2otxfl4rm2. Anh em: p-ffyk4lcxxl, độc lập.
+- Nơi chạm dự kiến: `core/config-schema/runner.schema.yaml`, `core/config-standard/runner.yaml`, `packages/execution/engine/src/confinement/`, `domains/coding/rust/src/test/run.rs` (chỉ nguồn công thức), `domains/coding/instructions/coding-rust-compile-loop.md`, spec agent-confinement, `changelog.d/`.
+- Ước tính: 30-60 dòng kèm test. Lệnh kiểm tra nháp: `cargo test -p fgos-execution-engine confinement_policy`.
 
 ## Kết quả của vòng discovery (trích, là dữ liệu)
 
@@ -85,7 +131,7 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > packages/distribution/contracts/agent-hooks.v1.json:7 - per-CLI shell settings are declared here (shellPin), a candidate place for option B
 > .cargo/config.toml:1 - the repository cargo config sets only [net]; it has no jobs bound
 
-## Hand-off
+### Item gốc (trích)
 
 **Outcome (the item as written)**
 
