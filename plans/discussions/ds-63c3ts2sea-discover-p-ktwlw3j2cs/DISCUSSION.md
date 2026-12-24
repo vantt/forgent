@@ -14,7 +14,7 @@ case: wf-run-1798072164532-82678fd2
 
 Vòng 1 (2026-12-24): đã đọc mã và số đo. Dòng thông báo mà việc này than phiền đã bị xoá cùng lệnh in ra nó. Lượt chờ khoá main checkout (thư mục làm việc chính, nơi mọi phiên dùng chung) nay có giới hạn và lời từ chối đã nêu tiến trình đang giữ khoá. Đề xuất: đóng việc.
 
-Đang mở: một câu hỏi cho owner, Q1 (sắp gửi): đóng việc, hay đổi đề bài sang lượt chờ còn dài hiện nay.
+Đang mở: một câu hỏi cho owner, Q1 (q-54xfvbpcc5): đóng việc, hay đổi đề bài sang lượt chờ còn dài hiện nay.
 
 ## 2. Mục tiêu & đề bài
 
@@ -31,7 +31,7 @@ Người hoặc phiên đang chờ đưa code lên main cần biết ba điều:
 | 5 | Lượt chờ dài hiện nay nằm ở đâu? | Rõ: ở merge slot (lượt xếp hàng để đưa code lên main), tối đa 15 phút | 196 lượt land từ 2026-12-12: một nửa không phải chờ, 95% chờ dưới 35 giây, 11 lượt quá 30 giây, dài nhất 390 giây |
 | 6 | Khi xếp hàng ở merge slot có thấy gì không? | Rõ: head đọc phiếu thì thấy bước `slot-wait` và số lượt đứng trước; chạy từ terminal thường thì không thấy gì | `packages/run-supervisor/rust/src/head_ticket.rs:578-607`; `ticket_progress::record` không ghi gì khi không có phiếu |
 | 7 | Việc gộp vào đây (p-rzxmumkgyd: nhãn "likely your own session's other in-flight call" sai) còn không? | Rõ: nhãn đó không còn trong mã Rust | Tìm "likely your own" trong mã Rust: không có |
-| 8 | Có làm thêm cho phần còn sót ở dòng 6 không? | Chờ owner: Q1 (sắp gửi) | |
+| 8 | Có làm thêm cho phần còn sót ở dòng 6 không? | Chờ owner: Q1 (q-54xfvbpcc5) | |
 
 Lỗi riêng phát hiện trong lúc đọc, đã mở việc p-4t55r2axci: `fgos lock-status` chạy từ worktree luôn báo khoá main checkout "free", vì nó xem thư mục của worktree chứ không xem main checkout.
 
@@ -41,7 +41,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-24, vòng 1: chưa có trao đổi với owner. Shaper đọc mã, lịch sử Git, 333 phiếu land và 196 bản ghi đo; kết quả ở §3. Gửi Q1 (sắp gửi).
+- 2026-12-24, vòng 1: chưa có trao đổi với owner. Shaper đọc mã, lịch sử Git, 333 phiếu land và 196 bản ghi đo; kết quả ở §3. Gửi Q1 (q-54xfvbpcc5).
 
 ## 6. Thiết kế đã chốt {#design}
 
