@@ -14,7 +14,8 @@ The phase row's footprint in `plan.md`.
 ## Steps
 
 0. First, in the core: ids of taken mail are kept as long as git may still bring the same mail (age limit plus clock margin), whatever `counters.maxKeys` says. One sending machine may hold 1,024;
-   beyond that its link mail is answered `not-ready` and other machines are not affected. At 8,192 in all, the git ingest holds further mail with its cursor before it, as it already does for a body it cannot judge. A young
+   beyond that its link mail is answered `not-ready` and other machines are not affected. A machine that holds 4,096 has its own further git
+   mail held, only its own cursors staying before it, as already happens for a body that cannot be judged; other machines are never held. A young
    id is never dropped. The stored format does not change. Measure a hook call on a full record against its 100 ms lock wait.
 1. Sender: after `log.append` succeeds, `send` submits one `mail` item: the signed payload, the event's time, and the body when the
    payload holds only its hash. Whatever `submit` answers, `send` answers as today.
@@ -30,7 +31,7 @@ The phase row's footprint in `plan.md`.
    directory, at most 500 and 7 days. `fgos mailbox status` shows "received" for a send that has no settlement yet; a settlement
    always wins. `--json` gains `linkReceipts` over the last 100 submitted: submitted, answered, unanswered after 30 s, median and p99, where an
    unanswered mail counts as over any limit.
-7. Tests: 100 by link and then the git ingest; a refused mail whose answer was lost; the switch off; one machine at its limit while another still delivers; link then git, git then link, both at once: one message; the cursor and the baseline never change; wrong machine,
+7. Tests: 100 by link and then the git ingest; a refused mail whose answer was lost; the switch off; one machine at its limit, by link and by git, while another still delivers both ways; link then git, git then link, both at once: one message; the cursor and the baseline never change; wrong machine,
    unconfirmed key, wrong body hash, stale; a wake only from a confirmed machine; a body kept by reference.
 
 ## Verify

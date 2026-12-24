@@ -201,7 +201,7 @@ publishes it as an event `identity.bridge-published` in its shared stream. A pee
 machine's pin is `confirmed`, and the address belongs to a peer of the same Tailscale user. The TLS handshake uses raw public keys
 (RFC 7250) both ways and accepts only keys of usable peers. Pins are read again every 2 s; a peer that stops being usable is cut
 off. The receiver takes the machine from the key, never from the item, and `mail` must be signed by that same machine. A record counts
-only when its signed time is newer than the one kept, so an old one published again changes nothing. A peer may reach only the projects in whose
+only when its signed time is newer than the one kept under the same key, so an old one published again changes nothing. A peer may reach only the projects in whose
 event store its record was found, the same reach it has through git.
 
 **Network.** The bus listens only on this machine's Tailscale addresses, on a port chosen once and kept. With no confirmed other
@@ -299,9 +299,10 @@ None asked yet; the approval question follows the reality check.
 
 Reader: two fresh agents that did not write this plan, on 2026-12-24: one did the reality check, one the red team. Both said the first draft was not ready.
 The planner checked the lock, the 64 ids, the mail limits and the `fgosd` install rule in the code again. Both read the revision again and found the original findings
-resolved or nearly so, and new ones, which are in the table as "second reading". The last corrections: pending.
-Worst case: the link fails or a peer's record is stale, and the two machines are back to the pace of git until someone looks at `fgos doctor`; no mail is lost. If
-the key check were wrong, a machine on the owner's Tailscale network could put mail and watcher calls into shared projects; it still could not land code or answer for the owner.
+resolved or nearly so, and new ones, which are in the table as "second reading". The red team read the last
+corrections too: one hole was left, a limit shared by all machines; it is fixed as the reader proposed, and that last sentence was not read again. Nothing else blocks asking the owner.
+Worst case: the link fails or a peer's record is stale, and the two machines are back to the pace of git until someone looks at `fgos doctor`; no mail is lost, except further mail of a
+faulty machine that floods this one. If the key check were wrong, a machine on the owner's Tailscale network could put mail and watcher calls into shared projects; it still could not land code or answer for the owner.
 Not checked: delivery time on a loaded machine (process start, `ssh-keygen`), so the 2 s and 5 s targets are unproven; anything on Windows or macOS, `ring` included; `quinn`
 and `rustls` behaviour beyond the trial report; phases 8 to 10 against real `fgosd` code.
 
@@ -344,7 +345,7 @@ and `rustls` behaviour beyond the trial report; phases 8 to 10 against real `fgo
 | Second reading, red team: reachable is per machine but access per project | accepted: fetch also while this project lacks the record |
 | Second reading, red team: "link up" could be stale after a restart | accepted: one `link` kind, reported at start and each minute |
 | Second reading, red team: this machine could become its own peer | accepted: excluded, with a test |
-| Second reading, red team: one faulty peer could fill the id memory for all | accepted: a limit per machine, and a rule for git mail |
+| Second reading, red team: one faulty peer could fill the id memory for all | accepted: limits per machine for link and git mail, none shared |
 | Second reading, red team: a running sync lost the event fetch | accepted: waiting form of the sync |
 | Second reading, red team: the second clone waited for the first; copied record widened reach; clock set back; disabled bus still fetched; mail dated ahead | accepted: phases 3, 4, 5 and 6 |
 
