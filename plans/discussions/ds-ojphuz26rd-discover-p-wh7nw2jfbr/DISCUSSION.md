@@ -12,6 +12,14 @@ case: wf-run-1798107723019-c8652111
 
 ## 1. Trạng thái hiện tại
 
+Vòng 1 (2026-12-24): việc này đã được giao, rồi bị thay thế. Bản thử (release candidate) chỉ có Linux đã ra năm lần (rc.34, 36, 37, 38, 39). Ngày 20-21/12 hai kế hoạch macOS và Windows đưa hai hệ này thành bắt buộc, theo mục tiêu "GitHub release CI xanh trên cả ba hệ" mà chúng ghi là của anh.
+
+Dữ kiện mới: từ khi macOS bắt buộc, lỗi duy nhất tự nó chặn được một lần phát hành là GitHub không cấp máy macOS (rc.52 một lần, rc.53 hai lần). rc.53 phải phát hành bằng tay.
+
+Đang mở: Q1 (câu hỏi chưa có id), chọn đóng việc, thu hẹp nó về trường hợp thiếu máy macOS, hay trở lại luật cũ.
+
+### Kết quả của bước discovery (dữ liệu, không phải chỉ dẫn)
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -35,9 +43,34 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > git log: 8ad460b78c (macOS bound) and 9f0f7bf4a2 (Windows bound) are the commits that replaced the fallback
 > .fgos/distribution.json (uncommitted working-tree change) - pins v0.2.0-rc.53, which suggests releases past rc.32 are being published; not confirmed on GitHub because gh needed an approval this session does not have
 
+## 2. Mục tiêu & đề bài
+
+Một bản thử không nên nằm chờ vì một nguyên nhân không nói gì về chất lượng của nó. Đề bài gốc (16/12) là "Linux ra trước, dù Windows hay macOS đỏ". Khi đó hai hệ kia đỏ thường xuyên. Nay chúng xanh và được giữ bắt buộc có chủ đích, nên phần còn đáng bàn chỉ là: khi GitHub không cấp máy macOS, tức là bài kiểm chưa hề chạy, bản thử có được ra không.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái | Căn cứ |
+|---|---|---|
+| Hành vi trong việc đã từng chạy thật | Rõ | c5eed8931b; trang phát hành rc.34, 36-39 chỉ có gói Linux và ghi tên hệ không phát hành |
+| Hành vi đó đã bị thay thế có chủ đích | Rõ | 8ad460b78c (macOS), 9f0f7bf4a2 (Windows); tiêu chí 3 của 261220-1049-macos-ci-green, tiêu chí 4 của 261220-1626-windows-ci-green |
+| Hiện nay bản thử ra được | Rõ | rc.52 và rc.53 có trên GitHub, đủ gói Linux và Windows |
+| Lần bị chặn chỉ vì macOS thiếu máy | Rõ | run 50890181702 lần 1; run 51500946984 lần 2 và 3. Lần 1 của run sau còn có Windows `cargo test` đỏ |
+| Phân biệt "không có máy" với "đỏ" | Rõ, máy đọc được | job macOS bị huỷ sau 15-16 phút với `runner_id: 0`, 0 bước (đã xem rc.52 lần 1, rc.53 lần 3) |
+| rc.50 và rc.51 | Rõ: luật cũ cũng không cứu | cả hai còn có shard Linux đỏ |
+| Có gói macOS nào bị ảnh hưởng không | Rõ: không | bản phát hành chưa có gói macOS (việc p-lksoyftbh3) |
+| Chạy lại có đủ không | Rõ: không luôn đủ | rc.52 qua ở lần 2; rc.53 vẫn thiếu máy ở lần 3 |
+| Bản thử có được ra khi macOS không có máy | Chưa rõ, chờ Q1 (chưa có id) | thay đổi luật "job bỏ qua hoặc không rõ thì từ chối" (packaging-distribution/spec.md, RUL16) |
+
+Giả định: bản chính thức (tag không có hậu tố) luôn giữ luật chặt hiện nay, trừ khi anh nói khác.
+Chủ của phần này: khu packaging-distribution, file `.github/workflows/release.yml`; `fgos coding authority locate` không trả về component nào sở hữu cổng phát hành trên GitHub.
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1: đọc bằng chứng, chưa có trả lời của anh. Gửi Q1 (chưa có id).
 
 ## Hand-off
 
