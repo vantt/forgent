@@ -32,8 +32,9 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 11 (2026-12-24): phần `fgosd` xong, D1-D6 đã chốt, câu duyệt `q-gdhlaxfas5` đang mở. Owner mở sang việc nối máy thành cluster: nêu hai yêu cầu:
-(1) cầu truyền dẫn trung lập, (2) những thứ sẽ được truyền trên đó. Phần này là đầu vào cho cụm gateway (`ds-64l3h22msc`), ghi ở §3; chưa quyết bàn tiếp ở đâu.
+Vòng 13 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: đã chốt cầu trung lập (D7) và ba loại
+event, command, query trên hai kiểu chở (D8). Đang chờ Q7: máy đã ghép được ra lệnh gì cho máy kia. D7, D8 là đầu vào cho cụm gateway
+(`ds-64l3h22msc`), không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -160,6 +161,8 @@ Luật đề xuất cho command:
 Cầu chở được mọi thứ, nhưng fgOS không gửi khoá, mật khẩu, tài khoản LLM. Quyết định cuối về claim vẫn ở origin (D21 cũ); cầu chỉ báo sớm.
 
 Q7 (đang hỏi): máy đã ghép được ra lệnh gì cho máy kia. Shaper khuyên: một danh sách lệnh cố định, có hiệu lực ngay khi ghép; ngoài danh sách thì từ chối.
+Danh sách khởi đầu đề xuất: mở, dừng, đánh thức một phiên; giao một việc; khởi động lại gateway, bus. Không bao giờ qua cầu: trả lời hay duyệt thay owner, đổi
+cấu hình hay quyền, đưa code lên main, kích hoạt bản mới.
 
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
@@ -190,6 +193,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 | D4 | Có tiến trình canh giữa hệ điều hành và `fgosd`, chỉ một việc: `fgosd` thoát thì chạy lại. Cùng một file chạy với `fgosd`. Không buộc hai tiến trình chết cùng nhau; khoá chặn `fgosd` thứ hai. Lý do: §3, L1-L5 | 2→8 (bỏ ở vòng 6, trở lại vòng 7) | owner, vòng 8 |
 | D5 | `fgosd` có đúng năm năng lực: biết, giữ, phát nhịp, cho biết, nghe lệnh (N1-N5, §3). Một việc chỉ được vào `fgosd` khi là chuyện của cả máy, cần có mặt liên tục, và khởi động lại thì không mất gì | 9→10 | shaper vòng 9, owner không sửa vòng 10 |
 | D6 | Bản khai của N2 dùng chung cho phần của fgOS và tiến trình sống lâu của project. Đợt đầu của N2 chỉ chạy phần của fgOS; mở cho project sau, và khi mở thì chủ máy phải đồng ý trên từng máy trước khi một tiến trình của project được chạy | 9→10 | owner chọn A (Q5), vòng 10 |
+| D7 | Cầu nối giữa các máy trung lập với nội dung: chỉ đọc phong bì (máy gửi, máy nhận, kênh, độ dài), không biết domain, định dạng hay schema. Thêm loại thông tin là thêm kênh. Bus là một người dùng của cầu. Đầu vào cho `ds-64l3h22msc`; thay phần "connector chở sự kiện và là khách của bus" (D2, D10 ở đó) | 11→13 | owner, vòng 11 |
+| D8 | Trên cầu có ba loại: event, command, query. Ở cầu chỉ có hai kiểu chở: gửi một chiều (event) và hỏi có trả lời (command, query). Dữ liệu lớn được lấy bằng query, không bị đẩy đi. Đầu vào cho `ds-64l3h22msc` | 12→13 | owner, vòng 13 |
 
 ## 5. Q&A log
 
@@ -235,6 +240,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 11, tiếp) — Owner: "à cái thứ 2 là những thứ sẽ được truyền trên đó". Rồi: "nó có thể là data, command, query".
   Shaper bỏ bốn nhóm nháp, xếp theo ba loại này, đề xuất luật cho command và hỏi Q7.
 - 2026-12-24 (vòng 12) — Owner: "thật ra 3 hay 2: command và query". Shaper: "data" không phải một loại; đề xuất event, command, query. Q7 còn chờ.
+- 2026-12-24 (vòng 13) — Owner: "đồng ý ba loại event, command, query và 2 loại ở cầu". Mint D7, D8. Hỏi lại Q7 kèm danh sách cụ thể.
 
 ## 6. Thiết kế đã chốt {#design}
 
