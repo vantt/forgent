@@ -425,6 +425,43 @@ impl EntryEnv<'_> {
         self.run("schtasks", &["/Run", "/TN", TASK]).map(drop)
     }
 
+    /// Whether the service manager answers at all. A read; nothing is changed.
+    pub fn manager_answers(&self) -> Result<(), String> {
+        match self.manager() {
+            Some(Manager::Systemd(_)) => self.systemctl(&["show-environment"]).map(drop),
+            Some(Manager::Launchd(_)) => self
+                .run("launchctl", &["print", &self.host.domain()])
+                .map(drop),
+            Some(Manager::TaskScheduler) => self.run("schtasks", &["/Query"]).map(drop),
+            None => Err("no supported service manager".to_string()),
+        }
+    }
+
+    /// Turns a written entry on and starts it: for a guard that does not run although its entry is there.
+    pub fn start(&self) -> Result<(), String> {
+        if let Some(reason) = self.skip_reason(None) {
+            return Err(reason);
+        }
+        match self.manager() {
+            Some(Manager::Systemd(_)) => self.systemctl(&["enable", "--now", UNIT]).map(drop),
+            Some(Manager::Launchd(dir)) => {
+                let file = dir.join(PLIST);
+                // Already loaded is fine.
+                let _ = self.run(
+                    "launchctl",
+                    &["bootstrap", &self.host.domain(), &file.to_string_lossy()],
+                );
+                self.run("launchctl", &["kickstart", &self.launchd_target()])
+                    .map(drop)
+            }
+            Some(Manager::TaskScheduler) => {
+                let _ = self.run("schtasks", &["/Change", "/TN", TASK, "/ENABLE"]);
+                self.run("schtasks", &["/Run", "/TN", TASK]).map(drop)
+            }
+            None => Err("no supported service manager".to_string()),
+        }
+    }
+
     /// Turns the OS entry off and deletes it, when it carries the marker.
     pub fn remove(&self) -> Result<Done, String> {
         if let Some(reason) = self.skip_reason(None) {

@@ -49,3 +49,7 @@ name = "install_lock_multiprocess"
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "pin_drift"
+
+# builds the real `fgosd` and starts daemons of temporary accounts; its cases take turns
+[[test]]
+name = "daemon_install"

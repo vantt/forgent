@@ -79,6 +79,19 @@ pub struct InstalledBinary {
     pub good: bool,
     /// Digests that failed to come up.
     pub rejected: Vec<String>,
+    /// Where the binary is; `None` in a record that does not say.
+    pub path: Option<PathBuf>,
+    /// While `trying`: the proved binary kept beside it.
+    pub previous: Option<PreviousBinary>,
+}
+
+/// The binary a replacement can go back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviousBinary {
+    /// Digest of the kept file.
+    pub digest: String,
+    /// Time of its source commit, when known.
+    pub source_time: Option<String>,
 }
 
 /// A process named so that a reused pid is not taken for it. The boot id is kept beside it by the file.
@@ -276,6 +289,16 @@ impl Machine {
             "rejected": installed.rejected[skip..],
         });
         put(&mut value, "sourceTime", installed.source_time.as_deref());
+        put(
+            &mut value,
+            "path",
+            installed.path.as_deref().and_then(Path::to_str),
+        );
+        if let Some(previous) = &installed.previous {
+            let mut kept = json!({ "digest": previous.digest });
+            put(&mut kept, "sourceTime", previous.source_time.as_deref());
+            value["previous"] = kept;
+        }
         replace(&self.dir().join("installed.json"), &value)
     }
 
@@ -464,6 +487,14 @@ fn installed_of(value: &Value) -> Result<InstalledBinary, String> {
         source_time: optional_text(value, "sourceTime")?,
         good,
         rejected,
+        path: optional_text(value, "path")?.map(PathBuf::from),
+        previous: match &value["previous"] {
+            Value::Null => None,
+            kept => Some(PreviousBinary {
+                digest: text(kept, "digest")?,
+                source_time: optional_text(kept, "sourceTime")?,
+            }),
+        },
     })
 }
 
@@ -663,11 +694,20 @@ mod tests {
             source_time: Some("2026-01-01T00:00:00Z".into()),
             good: false,
             rejected: (0..REJECTED_CAP + 2).map(|n| n.to_string()).collect(),
+            path: Some(home.join("bin").join("fgosd")),
+            previous: Some(PreviousBinary {
+                digest: "c".into(),
+                source_time: None,
+            }),
         };
         machine.write_installed(&installed).unwrap();
         let read = machine.read_installed().unwrap().unwrap();
         assert_eq!(read.rejected, installed.rejected[2..]);
         assert!(!read.good);
+        assert_eq!(
+            (read.path, read.previous),
+            (installed.path.clone(), installed.previous.clone())
+        );
 
         let process = ProcessRef {
             pid: 7,

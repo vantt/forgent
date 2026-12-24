@@ -30,7 +30,9 @@
         "digest": "required string",
         "sourceTime": "optional string, time of the source commit",
         "state": "required: trying or good",
-        "rejected": "required list of digests that failed to come up, newest last, at most 8"
+        "rejected": "required list of digests that failed to come up, newest last, at most 8",
+        "path": "optional string, where the installed binary is; reused by every later replace",
+        "previous": "optional {digest, sourceTime}: while trying, the proved binary kept at <path>.prev"
       }
     },
     "status.json": {

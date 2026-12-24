@@ -166,6 +166,18 @@ impl Guard<'_> {
                 }
             }
 
+            // A stopped `fgosd` has no worker to prove a new file, so the guard becomes it directly.
+            if wanted.wish == Wish::Stop && worker.is_none() {
+                if let Some((false, digest)) = &candidate {
+                    if *digest != self.view.digest && !self.bad.contains(digest) {
+                        lock = self.take_over(lock, digest);
+                        self.reject(digest.clone());
+                        supervisor = Supervisor::default();
+                        continue;
+                    }
+                }
+            }
+
             let lock_held = supervisor.worker() == Worker::CannotStop && self.worker_lock_held();
             let (acts, wake) = supervisor.decide(
                 Seen {
