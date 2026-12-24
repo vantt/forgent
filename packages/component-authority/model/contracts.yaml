@@ -2005,3 +2005,14 @@
   path: packages/scheduler/contracts/job-table.v1.json
   evidence: []
   status: live
+- id: fgosd/machine-files.v1
+  canonical: fgosd/machine-files.v1
+  aliases:
+    - fgosd-machine-files
+  meaning: "The files of the machine daemon under the account's default state root: one entry per project (directory and environment, never a program), the owner's wish, the installed binary record, and the worker's and guard's status views."
+  provider: fgosd
+  consumers:
+    - packaging-distribution
+  path: packages/fgosd/contracts/machine-files.v1.json
+  evidence: []
+  status: live

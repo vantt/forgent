@@ -834,6 +834,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fgos-fgosd"
+version = "0.2.0"
+dependencies = [
+ "fgos-durable-file",
+ "serde_json",
+]
+
+[[package]]
 name = "fgos-git"
 version = "0.2.0"
 dependencies = [

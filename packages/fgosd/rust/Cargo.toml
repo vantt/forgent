@@ -1,0 +1,11 @@
+[package]
+name = "fgos-fgosd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# The machine daemon. It knows nothing of installing releases or of OS entries (packages/distribution), and no
+# async runtime or network crate may enter: the daemon is budgeted at 10 MB of private memory and 5 MB of file.
+[dependencies]
+fgos-durable-file = { path = "../../durable-file/rust" }
+serde_json = { workspace = true }
