@@ -22,7 +22,7 @@ use fgos_host_runtime::providers::external_process::{
 };
 use std::env;
 use std::fs;
-use std::io::{self, BufReader, BufWriter, Write};
+use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::time::Duration;
 
 fn main() -> io::Result<()> {
@@ -106,6 +106,12 @@ fn main() -> io::Result<()> {
 
                     if args.iter().any(|a| a == "--exit-after-handshake") {
                         // Exit immediately after handshake, before any request is dispatched
+                        std::process::exit(0);
+                    }
+                    if args.iter().any(|a| a == "--exit-mid-request") {
+                        // Alive until the next request starts to arrive, then gone
+                        // without having received it
+                        reader.read_exact(&mut [0u8; 1])?;
                         std::process::exit(0);
                     }
                 } else if req.method == "invoke" || req.method == FIXTURE_OPERATION_ID {
