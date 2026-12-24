@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A paths land with nothing to change answers a clean no-op, without holding up other lands"
-status: draft
+status: ready
 base: 3ef8f0ce626d6181e28a061804be6d543bec4a5c
 blockedBy: []
 footprint:

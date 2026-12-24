@@ -1,7 +1,7 @@
 ---
 id: ds-pxomhxf66s
 title: "Discovery: Small leftovers of the land and ticket work: old wait text in two skills, three untested refusals, one trim test gap"
-status: open
+status: settled
 source:
   - p-w3ix3kxwki
 created: 2026-12-24

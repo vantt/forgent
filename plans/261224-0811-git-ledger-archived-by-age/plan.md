@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "Old Git journal receipts are archived on time, crowded or not"
-status: draft
-base: 6be488112f9e9a738344b57f442987db72d5b4d8
+status: running
+lead: head:lead-forgent-261224-0811-git-le-9ce65
+host: fg-server2-jdp2bv
+base: efbf60d53c417de495c734d331db106762ddc4c3
 blockedBy: []
 footprint:
   - packages/git/rust/src/wal.rs
@@ -121,7 +123,7 @@ good, and below it old receipts would stay. Checking every entry's age on every 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Make a pass due by time and give the archive its own budget](phase-01-pass-due-by-time.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, apps/fgos/src/wiring/git_housekeeping.rs, packages/supervision/rust/observe-kinds.json, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0811-git-ledger-archived-by-age.md | 1 | draft |
+| 1 | [Make a pass due by time and give the archive its own budget](phase-01-pass-due-by-time.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, apps/fgos/src/wiring/git_housekeeping.rs, packages/supervision/rust/observe-kinds.json, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0811-git-ledger-archived-by-age.md | 1 | running |
 
 ## Unattended run
 
