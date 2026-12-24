@@ -14,8 +14,11 @@ case: wf-run-1798115018000-bc84dbbb
 
 **Vòng 1 (2026-12-24).** Tác hại trong tên việc (RAM cạn vì `/tmp` của head) đã hết: `/tmp` nằm trên đĩa từ
 `dee0cfb63d` (có trong `v0.2.0-rc.24`). Phần còn lại của "Done when" là dọn đầu ra tác vụ của agent CLI và một trần
-dung lượng. Đo thật cho thấy đầu ra tác vụ không phải thứ làm đầy `/tmp`. Đang mở: Q1 (`q-fl5265i74s`), đóng việc hay giữ lại để thêm
-cảnh báo dung lượng.
+dung lượng. Đo thật cho thấy đầu ra tác vụ không phải thứ làm đầy `/tmp`.
+
+**Vòng 2 (2026-12-24).** Chủ dự án chọn A trong chat của phiên này: đóng việc, bỏ hai phần còn lại. Thảo luận tạm dừng,
+không có gì để lập kế hoạch. Còn hai bước tay, không phải quyết định: ghi câu trả lời vào kho câu hỏi (cửa từ chối
+shaper, `answer-not-owner`), và đóng dòng `p-7svdtjfsij`.
 
 ### Bằng chứng của vòng 1 (đo trên fg-server, 2026-12-24 khoảng 19:40)
 
@@ -58,16 +61,24 @@ Discovery could not conclude from what it could find. The quoted text below is w
 | Điểm | Trạng thái |
 |---|---|
 | `/tmp` ăn RAM | Rõ: đã sửa, `/tmp` nằm trên đĩa |
-| Dọn đầu ra tác vụ của agent CLI | Rõ về số đo: vài chục KB, dọn không đem lại gì đáng kể. Bỏ tiêu chí này là việc của owner (`q-fl5265i74s`) |
-| Trần dung lượng `/tmp` | Mở (`q-fl5265i74s`). Trần cứng không được đề nghị: nó làm hỏng build đang chạy |
+| Dọn đầu ra tác vụ của agent CLI | Rõ về số đo: vài chục KB, dọn không đem lại gì đáng kể. Đã bỏ tiêu chí này (`q-fl5265i74s`, A) |
+| Trần dung lượng `/tmp` | Đã bỏ (`q-fl5265i74s`, A): không trần, không cảnh báo |
 | Sandbox còn sót sau khi head chết không sạch | Ngoài phạm vi: `p-exymdhjk7h` |
-| Mục tiêu `p-o63guh5vrp` ghi "/tmp stay under their budgets" | Mở: đóng việc này thì chưa có ngân sách riêng cho `/tmp` của head |
+| Mục tiêu `p-o63guh5vrp` ghi "/tmp stay under their budgets" | Còn thiếu, đã nêu khi hỏi: chưa có ngân sách riêng cho `/tmp` của head; thuộc về mục tiêu đó |
 
 ## 4. Quyết định đã chốt
 
-Chưa có quyết định nào.
+- 2026-12-24, chủ dự án, trong chat (`q-fl5265i74s`, lựa chọn A): đóng `p-7svdtjfsij`, coi là đã giao bằng phần đưa `/tmp`
+  ra đĩa (`dee0cfb63d`, plan `261213-0816-stop-self-congestion` phase 9). Bỏ phần dọn đầu ra tác vụ và phần trần dung
+  lượng. Không đổi mã, không đổi quyền sandbox, không quyết gì về `p-exymdhjk7h`. Mở việc mới nếu `/tmp` của một phiên
+  làm đĩa xuống dưới sàn.
 
 ## Hand-off
+
+discussion: open
+
+**Kết quả:** không có kế hoạch. Để đóng dòng: bỏ `p-7svdtjfsij` khỏi `keepOpen` của plan `261213-0816-stop-self-congestion`
+(plan đã `done` và có dòng này trong `source`), rồi để checkpoint đóng dòng.
 
 **Outcome (the item as written)**
 
