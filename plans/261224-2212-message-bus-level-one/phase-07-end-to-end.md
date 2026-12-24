@@ -17,8 +17,8 @@ The phase row's footprint in `plan.md`; a fix in a source file of this plan goes
    program's library), loopback addresses from a stand-in `tailscale`.
 2. `apps/fgos/tests/message_bus.rs`, speed: 100 mails from ten senders to five recipients, ten each, so the default limits hold and none is raised. The clock runs from
    the start of `send` to the answer stored at the sender. Print median and p99, require p99 under 2 s. Once with `mailbox.remote.bodyRef` off and once on.
-3. Same file, nothing lost: stop a bus while mails are being sent; cut the link with the relay while mails are in flight; kill the receiving side after recording and
-   before answering. Then let git carry the rest: every mail is there once. Also all 100 by link first and the git ingest after.
+3. Same file, nothing lost: stop a bus while mails are being sent; cut the link with the relay while mails are in flight (the library lets the test name the address and port
+   a bus publishes, so traffic passes the relay); kill the receiving side after recording and before answering, and see the next mail use the link again. Then let git carry the rest: every mail is there once. Also all 100 by link first and the git ingest after.
 4. Same file, two releases: a peer that does not know a channel, and a project whose active release has no `deliver` door. Mail arrives through git.
 5. `apps/fgos/tests/message_bus_notice.rs`: a land on one side starts the other's tick within 2 s; ten notices during a tick the *scheduler's verb* started cause exactly
    one more; status and link lost reach the register.

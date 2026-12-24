@@ -13,8 +13,8 @@ Capability: `code:implement`. Decisions D1, D2, D8, D9. Criteria 7, 8.
 
 ## Steps
 
-1. `run(args)` in a small library, and a thin binary `fgos-message-bus` with `run` and `--version --json`. The home directory, state root and project list directory are
-   arguments of `run(args)`; only the binary fills in the real ones.
+1. `run(args)` in a small library, and a thin binary `fgos-message-bus` with `run` and `--version --json`. The home directory, state root, project list directory and, optionally, the address and port to publish are
+   arguments of `run(args)`; only the binary fills in the real ones, and it has no option for the last.
 2. Lock `message-bus`, held for life: a second one exits. Lock `message-bus-open`, held only while the bus accepts items: enabled, and at least one usable
    peer. Senders look at the second, so nothing is written for a bus that is off, unpaired or gone.
 3. Read projects, pins, usable peers and config every 2 s. When `messageBus.enabled` turns false: close the link, release `message-bus-open`, stay up and report
@@ -25,8 +25,8 @@ Capability: `code:implement`. Decisions D1, D2, D8, D9. Criteria 7, 8.
 5. Write addresses, port and bridge public key to `<state root>/message-bus/endpoint.json`; phase 6 has the host sign and publish them.
 6. Say "ready" once, end when the parent is gone, write a status file that is only a view (peers, last contact, last error).
 7. Tests, always with a temporary home and a stand-in `tailscale` on `PATH`: no confirmed machine means no socket is opened; items reach usable peers only; three
-   processes on loopback with one off, and the other still gets a notice within 2 s; disabled while running; a second instance. One test runs the process and
-   fails when a file under the account's real home was opened for writing or its project list was read.
+   processes on loopback with one off, and the other still gets a notice within 2 s; disabled while running; a second instance. The library never asks for the account's home or default state root: a source check in this crate's tests
+   proves it on all three systems.
 
 ## Verify
 

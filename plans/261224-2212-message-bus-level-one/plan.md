@@ -189,14 +189,14 @@ work; until then it absorbs new notices, afterwards at most one more waits. Each
 | Channel | Service | Receiver | What it does |
 |---|---|---|---|
 | `mail` | call, each | mailbox | same checks as git mail, records it, wakes as the mailbox allows, answers "received" |
-| `notice` | cast, merge per project | watcher | waits 0 to 1 s at random, waits for the lock `watcher`, says `began`, fetches events, runs the tick |
+| `notice` | cast, merge per project directory | watcher | waits 0 to 1 s at random, waits for the lock `watcher`, says `began`, fetches events, runs the tick |
 | `status` | cast, merge per machine and kind | Identity | replaces that machine's entry in the register; the bus also reports link up and link lost |
 
 **Notices in this round** are `main-moved` (after a land) and `question-answered` (after its event is pushed). Only these two acts
-send, never a sync or a tick, so two machines cannot keep waking each other. The receiver fetches events without pushing, and two ticks
-caused by notices start at least 5 s apart.
+send, never a sync or a tick, so two machines cannot keep waking each other. The receiver fetches events without pushing, and after three
+ticks caused by notices within 30 s the next ones start 5 s apart.
 
-**Trust (D9).** The bus makes its own ed25519 key. Identity signs `{machine, bridge key, addresses, port}` with the machine key and
+**Trust (D9).** The bus makes its own ed25519 key. Identity signs `{project, machine, bridge key, addresses, port, time}` with the machine key and
 publishes it as an event `identity.bridge-published` in its shared stream. A peer is usable only when that signature holds, the
 machine's pin is `confirmed`, and the address belongs to a peer of the same Tailscale user. The TLS handshake uses raw public keys
 (RFC 7250) both ways and accepts only keys of usable peers. Pins are read again every 2 s; a peer that stops being usable is cut
@@ -205,8 +205,7 @@ only when its signed time is newer than the one kept, so an old one published ag
 event store its record was found, the same reach it has through git.
 
 **Network.** The bus listens only on this machine's Tailscale addresses, on a port chosen once and kept. With no confirmed other
-machine it opens nothing. Both sides dial, so one open direction is enough. A question unanswered in 2 s drops the connection at
-once and dials again, at most 1 s apart (D8). Each peer has its own bounded queue and task, so a dead peer delays no other.
+machine it opens nothing. Both sides dial, so one open direction is enough. The peer's program confirms each item within 2 s, before its receiver works on it; without that the connection is dropped at once and dials again, at most 1 s apart (D8). Each peer has its own bounded queue and task, so a dead peer delays no other.
 
 **Nothing depends on it.** The sender always writes the Event Store first. Mail not answered within 30 s is left to git.
 
@@ -241,7 +240,7 @@ confirms; the older D23 of `ds-64l3h22msc` allowed it); addresses in the project
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
 | 1 | [Component, channel contract, outbox, host door](phase-01-component-and-outbox.md) | - | Cargo.toml, Cargo.lock, packages/message-bus, packages/component-authority/model, packages/holder-lock/contracts, packages/config, core/config-standard/messageBus.yaml, core/config-schema/messageBus.schema.yaml, apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/wiring/mod.rs, apps/fgos/src/wiring/message_bus.rs, apps/fgos/src/wiring/message_bus, test/architecture.test.mjs, docs/platform/message-bus/spec.md, docs/platform/README.md, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/reading-map.md | 1 | draft |
-| 2 | [The link: keys, connections, recovery](phase-02-link.md) | 1 | packages/message-bus/rust/link, Cargo.lock | 2 | draft |
+| 2 | [The link: keys, connections, recovery](phase-02-link.md) | 1 | packages/message-bus/rust/link, Cargo.lock, .github/workflows/message-bus.yml | 2 | draft |
 | 3 | [Identity: bridge key, usable peers, live register](phase-03-identity.md) | 1 | packages/identity, docs/platform/identity/spec.md | 2 | draft |
 | 4 | [The services: rules and delivery](phase-04-services.md) | 1 | packages/message-bus/rust/service | 2 | draft |
 | 5 | [Mail over the link](phase-05-mail.md) | 1 | packages/mailbox, apps/fgos/src/wiring/message_bus/mail.rs, apps/fgos/src/wiring/mailbox_ingest.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/src/wiring/mailbox_verbs, docs/platform/agent-mailbox/spec.md | 2 | draft |
@@ -283,6 +282,7 @@ Standing rule.
 | Beside the two crates of D2 there is a third small package that only joins them into the program, so `fgos` never contains network code | pending |
 | Criterion 11 is measured on the next 100 real mails between the two machines, or on what arrived in 7 days, because the mailbox limits forbid sending 100 test mails at once | pending |
 | This project's mail still needs git to answer before `send` succeeds (`bodyRef`); the link makes arrival fast, not sending without origin | pending |
+| Criterion 2 under a flood: after three watcher runs caused by notices within 30 s, the next ones start 5 s apart, so a notice can then wait longer than 2 s | pending |
 | First notices are only `main-moved` and `question-answered`; a notice runs the full watcher tick, so its effect stays slow until `p-n6navlplnv` | pending |
 | No machine is confirmed automatically, though both are on one Tailscale account | pending |
 | Phases 8 to 10 wait for the `fgosd` plan; until then the code is on main and nothing starts it | pending |
@@ -298,7 +298,8 @@ None asked yet; the approval question follows the reality check.
 ## Reality check
 
 Reader: two fresh agents that did not write this plan, on 2026-12-24: one did the reality check, one the red team. Both said the first draft was not ready.
-The planner checked the lock, the 64 ids, the mail limits and the `fgosd` install rule in the code again. The recheck of this revision: pending.
+The planner checked the lock, the 64 ids, the mail limits and the `fgosd` install rule in the code again. Both read the revision again and found the original findings
+resolved or nearly so, and new ones, which are in the table as "second reading". The last corrections: pending.
 Worst case: the link fails or a peer's record is stale, and the two machines are back to the pace of git until someone looks at `fgos doctor`; no mail is lost. If
 the key check were wrong, a machine on the owner's Tailscale network could put mail and watcher calls into shared projects; it still could not land code or answer for the owner.
 Not checked: delivery time on a loaded machine (process start, `ssh-keygen`), so the 2 s and 5 s targets are unproven; anything on Windows or macOS, `ring` included; `quinn`
@@ -330,9 +331,22 @@ and `rustls` behaviour beyond the trial report; phases 8 to 10 against real `fgo
 | Red team: the off switch had no owner | accepted: the program stays up and closes the link |
 | Red team: undo after activation leaves the program running | accepted: real reverse path under Risks |
 | Red team: a release that changes only `message-bus` would not install it | accepted: digest per file, phase 9 |
-| Red team: a faulty confirmed peer could keep the watcher busy | accepted: 5 s between ticks, rate limit per peer |
+| Red team: a faulty confirmed peer could keep the watcher busy | accepted: ticks are spaced under a flood, rate limit per peer |
 | Red team: reading records could pin a wrong first key | accepted: read only for confirmed machines |
 | Red team: phase 8 could not correct the program | accepted: footprint widened |
+| Second reading, both: one failed delivery switched the link off for a project until its next activation | accepted: only the exact answer of an old release does; phase 4 step 6 |
+| Second reading, both: `linkReceipts` counted only answered mail | accepted: unanswered mail counts as over the limit |
+| Second reading, reader: 5 s between ticks narrowed criterion 2 | accepted: only under a flood, and put to the owner |
+| Second reading, reader: Windows and macOS first tried in phase 12 | accepted: workflow starts in phase 2 |
+| Second reading, reader: no way to put the relay in the path, or to see a real path being read | accepted: published address as a library argument; source check |
+| Second reading, reader: the bus could be downgraded; link items named no project | accepted: phases 9 and 4 |
+| Second reading, red team: a slow receiver could cut the whole link | accepted: the peer's program confirms receipt, the answer is a separate item |
+| Second reading, red team: reachable is per machine but access per project | accepted: fetch also while this project lacks the record |
+| Second reading, red team: "link up" could be stale after a restart | accepted: one `link` kind, reported at start and each minute |
+| Second reading, red team: this machine could become its own peer | accepted: excluded, with a test |
+| Second reading, red team: one faulty peer could fill the id memory for all | accepted: a limit per machine, and a rule for git mail |
+| Second reading, red team: a running sync lost the event fetch | accepted: waiting form of the sync |
+| Second reading, red team: the second clone waited for the first; copied record widened reach; clock set back; disabled bus still fetched; mail dated ahead | accepted: phases 3, 4, 5 and 6 |
 
 ## Risks and rollback
 
@@ -345,7 +359,7 @@ and `rustls` behaviour beyond the trial report; phases 8 to 10 against real `fgo
 | Link data makes a machine look alive or dead for claims | high | Phase 3 test: writing the live register leaves `presence-seen` and every takeover verdict unchanged |
 | Two machines keep waking each other | medium | Phase 6 test: a delivered notice sends no item |
 | `fgosd` lands in a different shape than its plan says | medium | Phase 8 starts by reading what landed; its steps name behaviour, not symbols |
-| Processes per arriving item load a busy machine | medium | Batching, `merge`, slots per channel, 5 s between ticks, a rate limit per peer |
+| Processes per arriving item load a busy machine | medium | Batching, `merge`, slots per channel, spacing of ticks under a flood, a rate limit per peer |
 | Old and new releases on two machines | medium | The hello names version and channels; an unknown channel or a release without the door falls back to git (phase 7 step 4) |
 
 Rollback before a release: revert the land commit of either land point. After activation, `messageBus.enabled: false` in the machine's config

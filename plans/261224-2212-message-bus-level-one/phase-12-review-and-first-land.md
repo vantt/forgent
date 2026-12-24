@@ -12,7 +12,7 @@ The phase row's footprint in `plan.md`; a fix in a source file of this plan goes
 
 ## Steps
 
-1. `.github/workflows/message-bus.yml`: Linux, macOS, Windows, no `continue-on-error`; the three crates and `fgos-identity`. The two end-to-end files run where the mailbox itself
+1. Widen `.github/workflows/message-bus.yml` from the link crate to all three crates and `fgos-identity`. The two end-to-end files run where the mailbox itself
    is supported.
 2. A fresh agent that wrote none of it reads `keys.rs`, `bridge.rs`, the checks in `mail.rs`, how the usable set is replaced and how a project is matched to a peer. It checks
    each kind of wrong key and an old record published again. Findings and dispositions go in `reports/key-check-review.md`; each accepted one is fixed and read again.
