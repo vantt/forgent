@@ -34,8 +34,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 26 (2026-12-24): D1-D8 đã chốt. Yêu cầu chất lượng của owner đã thành ngân sách đo được và bộ điều phối ở §6, sau một lượt phản biện của cố vấn Fable (B1-B11, §3). Cố vấn đang soát lại
-bản sửa; sau đó xin duyệt lại. Phần nối máy thành cluster (D7, D8, Q7, Q8 ở §3) giao cho `ds-64l3h22msc`.
+Vòng 27 (2026-12-24): thiết kế xong, D1-D8 đã chốt; bộ điều phối và ngân sách chất lượng ở §6 đã qua hai lượt cố vấn Fable, lượt cuối đồng ý duyệt. Đang chờ owner `Approve`. Phần nối
+máy thành cluster (D7, D8, Q7, Q8 ở §3) giao cho `ds-64l3h22msc`, không thuộc phạm vi câu duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -361,7 +361,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 
 - 2026-12-24 (vòng 25) — Owner: "thêm một yêu cầu về chất lượng: fgosd là hệ trọng yếu nên phải: memory footprint nhỏ nhẹ, tốc độ nhanh và ổn định. hãy làm thật kỹ, thiết kế thật
   tốt đặc  biệt nó sẽ cần một cơ chế điều phối các phần từ khác cần thiết kế tốt." Shaper huỷ câu duyệt, đo mốc, viết nháp bộ điều phối, nhờ Fable phản biện.
-- 2026-12-24 (vòng 26) — Shaper nhận B1-B11, viết bộ điều phối và ngân sách vào §6, thêm tiêu chí 15-18.
+- 2026-12-24 (vòng 26) — Shaper nhận B1-B11, viết bộ điều phối và ngân sách vào §6, thêm tiêu chí 15-18. Cố vấn soát lại: đồng ý, thêm luật 8 và sửa tiêu chí 14.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -409,16 +409,17 @@ flowchart TD
   hết.
 - **Khi `fgosd` hỏng hẳn.** Việc định kỳ của mọi project trên máy dừng; `fgos doctor` ở bất kỳ project nào báo lỗi kèm cách sửa. Dữ liệu không mất.
 
-**Bộ điều phối.** Hệ trọng yếu nên nhỏ và đoán trước được. Bảy luật:
+**Bộ điều phối.** Hệ trọng yếu nên nhỏ và đoán trước được. Tám luật:
 
 1. **Quyết định tách khỏi hành động.** Một hàm thuần nhận (cần chạy gì, đang chạy gì, đồng hồ) và trả việc phải làm. Mọi tình huống hỏng thử được bằng đồng hồ giả.
 2. **So trạng thái, không đếm sự kiện.** Mỗi vòng so lại từ đầu; lỡ một tín hiệu thì vòng sau tự sửa. Người dùng chỉ đổi "cần chạy gì".
 3. **Một vòng lặp, ngủ tới việc kế tiếp.** Một luồng làm việc, một luồng canh treo. Thức khi tới giờ hoặc khi một tiến trình thoát; xem "cần chạy gì" mỗi 2 giây, đợt gateway thay bằng tín hiệu đánh thức.
 4. **Trạng thái có hạn giờ:** tắt, đang bật, sẵn sàng, đang dừng, chờ bật lại, không dừng được. Quá hạn thì chuyển, không kẹt. "Không dừng được" thì báo một lần và không bật bản thứ hai
-   khi khoá của nó còn bị giữ.
+   khi khoá của nó còn bị giữ; trạng thái này không có hạn, `fgosd` xem lại khoá đó mỗi vòng.
 5. **Bật lại giãn dần:** 0,1 giây, rồi 1, 2, 4... tối đa 60 giây; ổn 5 phút thì về đầu. Không bỏ cuộc; hỏng 5 lần trong 10 phút thì báo một lần.
 6. **Khoá là sự thật.** `fgosd` và từng phần giữ khoá riêng suốt đời chạy; file trạng thái chỉ để xem. Không ghi được file (đĩa đầy) thì bỏ qua và thử lại, không thoát.
 7. **Đồng hồ đơn điệu.** Đổi giờ hay máy ngủ dậy không bị hiểu là treo.
+8. **Một cửa mở tiến trình.** Mọi tiến trình mở qua cửa của `packages/process`, không chờ chặn vòng lặp, và được vòng lặp dọn khi thoát. Không dùng `spawn_detached` hay `run_bounded`.
 
 Cho các phần con, làm cùng gateway: phần báo "sẵn sàng" một lần; tự thoát khi `fgosd` chết hoặc khi chính nó treo; phần này hỏng không kéo phần khác; dừng là xin dừng tất cả cùng lúc, chờ
 một hạn chung, rồi buộc dừng; mỗi phần một file "cần chạy gì". Nâng cấp `fgosd` làm mọi phần khởi động lại; phiên agent thì không.
@@ -429,9 +430,9 @@ một hạn chung, rồi buộc dừng; mỗi phần một file "cần chạy g�
 |---|---|---|
 | Bộ nhớ riêng | tối đa 10 MB | số đo riêng của từng hệ, không dùng RSS |
 | Rò bộ nhớ | tăng tối đa 256 KB giữa vòng 1.000 và 10.000 | test với đồng hồ giả |
-| CPU khi rảnh | dưới 0,1% một nhân | giây CPU trên 100 vòng |
+| CPU khi rảnh | dưới 0,06 giây CPU mỗi phút (0,1% một nhân) | giây CPU của tiến trình qua một số vòng tương đương một phút |
 | File chạy | tối đa 5 MB | kích thước file phát hành |
-| Vào chương trình tới lần gọi nhịp đầu | dưới 50 ms; cả lúc hệ điều hành mở: dưới 2 giây | đo bên trong và bên ngoài |
+| Vào chương trình tới lần gọi nhịp đầu | dưới 50 ms | đo bên trong; thời gian hệ điều hành mở tiến trình chỉ ghi lại, không làm CI đỏ |
 | Thấy một tiến trình chết tới lúc bật lại lần đầu | dưới 1 giây | đo bên trong |
 
 Cách đạt: file chạy riêng, không gắn vào `fgos`; không runtime bất đồng bộ, không mở mạng; mọi danh sách và log có trần.
@@ -473,8 +474,8 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 11. `[core]` Máy ngủ rồi dậy thì mỗi project nhận một nhịp, không phát bù (test với đồng hồ giả).
 12. `[core][live-proof: supervisor]` Khởi động lại máy fg-server2 sau khi kích hoạt bản mới thì nhịp tự có lại.
 13. `[core][live-proof: supervisor]` Trên một máy Windows thật: đăng nhập lại thì nhịp tự có lại, và không cửa sổ nào hiện ra khi phát nhịp.
-14. `[core]` Giết riêng tiến trình canh thì hệ điều hành dựng lại nó (10 giây trên Linux và macOS, 90 giây trên Windows), và không lúc nào có hai
-    `fgosd` phát nhịp.
+14. `[core]` Giết riêng tiến trình canh thì nhịp vẫn chạy; giết tiếp `fgosd` thì nhịp có lại trong 10 giây trên Linux và macOS, 90 giây trên Windows; không lúc nào có
+    hai `fgosd` phát nhịp.
 15. `[core]` Ngân sách ở §6 đạt trên cả ba hệ với 20 project; vượt thì CI đỏ.
 16. `[core]` Bộ điều phối qua hết bảng tình huống bằng đồng hồ giả: chết liên tục, không dừng được, máy ngủ dậy, đổi giờ, đĩa đầy, dòng khai hỏng, tiến trình canh bật lại khi `fgosd` còn sống.
 17. `[core]` `fgos daemon status` báo "không chạy" khi khoá trống, dù file trạng thái ghi gì.
@@ -486,11 +487,11 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 
 - **Mục tiêu:** tiến trình canh, `fgosd`, danh sách project của máy, nhịp cho mọi project, mục cài đặt trên ba hệ, chuyển từ nhịp cũ, nâng cấp, `fgos daemon`, dòng doctor.
 - **Quyết định:** D1-D6.
-- **Năng lực trong đợt này:** N1, N3, N4, và N5 cho cả nhóm; lõi bộ điều phối (bảy luật ở §6), được tiến trình canh và nhịp dùng thật. N2 (giữ các phần) và N5 cho từng phần làm cùng phần đầu tiên cần tới nó, là gateway; bản khai
+- **Năng lực trong đợt này:** N1, N3, N4, và N5 cho cả nhóm; lõi bộ điều phối (tám luật ở §6), được tiến trình canh và nhịp dùng thật. N2 (giữ các phần) và N5 cho từng phần làm cùng phần đầu tiên cần tới nó, là gateway; bản khai
   đã chốt hình dạng ở §6 để lúc đó không thiết kế lại.
 - **Không gồm:** giữ gateway, bus, connector. Cụm gateway (`ds-64l3h22msc`, `p-i33nf2avje`) gắn vào sau, vì release chưa kèm file chạy của gateway (F9),
   còn bus và connector chưa chọn thư viện. Đợt này không viết trước code giữ tiến trình con vì chưa có con nào để thử.
-- **Dùng lại:** `packages/process` (mở tiến trình), `packages/holder-lock` (khoá), `packages/distribution/rust/src/timer.rs` (cửa ghi mục cài đặt),
+- **Dùng lại:** `packages/process` (mở tiến trình; cách chờ tiến trình thoát của từng hệ cũng đặt ở đây), `packages/holder-lock` (khoá), `packages/distribution/rust/src/timer.rs` (cửa ghi mục cài đặt),
   cách thay file chạy của `fgctl upgrade`.
 - **Phải thử trước trên Windows thật:** người dùng thường tự đăng ký được tác vụ bật khi đăng nhập không; dừng tác vụ có giết tiến trình con không;
   có hiện cửa sổ không. Không đạt thì quay lại hỏi, vì đổi cách cài.
