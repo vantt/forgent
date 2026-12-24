@@ -1,7 +1,8 @@
 ---
 id: p-qlbwhu5zwd
 title: Nothing starts coding/investigate for a committed bug item
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 discoveredFrom: p-6iycmpub6m

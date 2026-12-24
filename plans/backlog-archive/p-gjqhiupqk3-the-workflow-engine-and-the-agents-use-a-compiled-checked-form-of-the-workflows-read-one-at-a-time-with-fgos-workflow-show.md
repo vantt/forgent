@@ -1,7 +1,8 @@
 ---
 id: p-gjqhiupqk3
 title: The workflow engine and the agents use a compiled, checked form of the workflows, read one at a time with fgos workflow show
-status: proposed
+status: done
+statusC: done
 area: workflow
 workType: task
 created: 2026-12-23

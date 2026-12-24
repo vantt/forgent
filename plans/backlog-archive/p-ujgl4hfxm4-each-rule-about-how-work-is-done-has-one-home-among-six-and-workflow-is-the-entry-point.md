@@ -1,7 +1,8 @@
 ---
 id: p-ujgl4hfxm4
 title: Each rule about how work is done has one home among six, and workflow is the entry point
-status: proposed
+status: done
+statusC: done
 area: workflow
 workType: task
 source:
