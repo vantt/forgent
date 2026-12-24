@@ -14,6 +14,18 @@ use std::{
     time::Duration,
 };
 
+/// The one untracked entry a provisioned worktree carries: its link to the main checkout's installation.
+const INSTALLATION_LINK: &str = ".fgos/installation";
+
+/// `<worktree>/.fgos/installation` when it is a link to the main checkout's own; anything else there is not.
+fn installation_link(main: &Path, worktree: &Path) -> Option<PathBuf> {
+    let link = worktree.join(INSTALLATION_LINK);
+    let is_link = fs::symlink_metadata(&link).ok()?.file_type().is_symlink();
+    let same =
+        fs::canonicalize(&link).ok()? == fs::canonicalize(main.join(INSTALLATION_LINK)).ok()?;
+    (is_link && same).then_some(link)
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorktreeHandle {
@@ -493,6 +505,26 @@ impl GitDriver {
             delivered_to.as_str(),
         )))
     }
+    /// Whether the linked checkout at `path` holds a modified or untracked entry that is its own: the link to
+    /// the installation of the main checkout `main` is not one. Worktree removal and session finish both ask here.
+    pub fn has_uncommitted_work(
+        &self,
+        target: &RepoHandle,
+        path: &Path,
+        main: &Path,
+    ) -> Result<bool> {
+        let linked = installation_link(main, path).is_some();
+        let (entries, _) = self.status_read(
+            target,
+            Untracked::All,
+            Submodules::Configured,
+            Ignored::Excluded,
+            &[],
+        )?;
+        Ok(entries
+            .iter()
+            .any(|e| !(linked && e.untracked && e.path == INSTALLATION_LINK.as_bytes())))
+    }
     /// `IgnoredBytes::Discard` skips only the ignored-bytes refusal; every
     /// other preservation rule still refuses.
     fn worktree_clean_with(
@@ -527,18 +559,7 @@ impl GitDriver {
                 }
             }
         }
-        if !self
-            .status(
-                &target,
-                Untracked::All,
-                Submodules::Configured,
-                Ignored::Excluded,
-                None,
-                1,
-            )?
-            .entries
-            .is_empty()
-        {
+        if self.has_uncommitted_work(&target, path, repo.trusted_main_root())? {
             return Err(failure("worktree-dirty-preserved"));
         }
         if ignored == IgnoredBytes::Preserve && !self.ignored_entries(&target)?.is_empty() {
@@ -1340,6 +1361,10 @@ impl GitDriver {
         )?;
         self.worktree_custody(repo, &scope, &path)?;
         self.worktree_not_live(&path, &mut warned)?;
+        // Git refuses a checkout holding an untracked entry, so the link goes first; only the link is removed.
+        if let Some(link) = installation_link(repo.trusted_main_root(), &path) {
+            fs::remove_file(link).map_err(failure)?;
+        }
         self.worktree_call(repo, &scope, &["worktree", "remove", "--", &text(&path)?])
             .map_err(|e| self.reconcile_worktree_error(repo, &scope, id, e))?;
         if !missing(&path)? || !missing(&handle.git_dir)? {

@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "3c2de4cb3298f7480663023ec3e4111db0773306f8563ac529fdb7a699a3120e",
+  "payloadDigest": "0064f726b834a1bb5c0ff318539b878416e4488a7ecfbe3afce39cc466998f90",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -79,7 +79,7 @@
     "apps/fgos/src/wiring/git_housekeeping.rs": "9946092d98d1d8c05f7a23df24affa431e5045b379c6ccef10b92bb6687b7111",
     "apps/fgos/src/wiring/git_incidents.rs": "bb840e04f8a17672a65b1ef7393ce7cfd78eb3238be9470e44ab71002ec14180",
     "apps/fgos/src/wiring/head_questions.rs": "ce847cb507a9fe2e005d556cdc31c42248e900e0dabdb12d9fac9359ca5b6c15",
-    "apps/fgos/src/wiring/head_relay.rs": "b921b31b4a36a7b40b3637dac0927794d75065cbc8c31b26d91f6e3ab66d23f9",
+    "apps/fgos/src/wiring/head_relay.rs": "be3edddca276665efb97daa8697435042bf9939bc716a22b01202a38e924e0b1",
     "apps/fgos/src/wiring/head_session/list.rs": "334ada939b1a71f80a691e065ab3fbf0d5a36226310470b8957c173f8ba0409e",
     "apps/fgos/src/wiring/head_session/mod.rs": "82879e8cb0c6cc86979e6b5db0afd7cbb21d048de6dd95ab37a53b59cdbe0168",
     "apps/fgos/src/wiring/head_session/rotate.rs": "032dfe481b61f4f6779c0f6ed596ac94ecbc7fca7b5e0fc095cf5c7296fc65c2",
@@ -189,7 +189,7 @@
     "apps/fgos/tests/doc_locate.rs": "78b62ee845913156b43436b60e1122b900c1440cbf4a2f6d227223df035b311e",
     "apps/fgos/tests/driving_definitions.rs": "ddc9325d081b5a6708481dfef744d75879baddeebd388845addc192ddea81b06",
     "apps/fgos/tests/git_recover_confirm_dead.rs": "e15c7d9081316f10cab89334d179d641fe65d3e2860dca15f8bfabe0c5f56bfb",
-    "apps/fgos/tests/head_relay.rs": "46f407b2c5cd33ce9c2b937e42bf0f8d6d35d7863a9e9feabef219c3bfd089c5",
+    "apps/fgos/tests/head_relay.rs": "9ccec0f261452c68f43f32e5eb91823e7975d2005061537af495785de06fbf11",
     "apps/fgos/tests/head_session.rs": "3cb03d84410d04ea0b20bdb795b40ac3f0bb1c83a3392f23b269c029cfba3c05",
     "apps/fgos/tests/human_gate_verb.rs": "0eb4b3422500e3d3cc23c70b3db3d4d416fd4e57b13742a4f42292bc5f8088a2",
     "apps/fgos/tests/internal_lock_routes.rs": "a629cb0f0652ffb335036f59ff896af8d3168fbccada5db8545ba791dfeccc6b",
@@ -971,7 +971,7 @@
     "packages/git/rust/src/wal.rs": "566f01c07f8b3d49206e9ce516e086c9c87f34185e3982a143182ffac5435223",
     "packages/git/rust/src/walk_changes.rs": "2d077c0e39807d5748c57a26f6be351d737cc43d8091f5c4ee2165e83f16cd61",
     "packages/git/rust/src/windows_fs.rs": "0be369dee01836c18fe3c601bf53ab37a68d2b682c2781c4b68fb1a337a0a7f3",
-    "packages/git/rust/src/worktree.rs": "1f293c944d7734edc8c64638e98322d10eb51f520a634983782f76ac001d171b",
+    "packages/git/rust/src/worktree.rs": "12496d66d78bb37bfc1d573ec388f9b3fd6922b615b7e3af436ad030004518ac",
     "packages/git/rust/tests/all.rs": "8eea05101f48b829ee0f5ccbfa45b8ae731812a52f07a06fc428ab90c33be5a0",
     "packages/git/rust/tests/borrow_deadline.rs": "b4c1ec240fee56120e0730d3f5a0c7a6a7d058b422c1c395b459a4bdc1c5d77f",
     "packages/git/rust/tests/common_dir_identity.rs": "4b6b730aa78238017bb6251f35dfe6c7413faf6b23281c1b65ec8c80f914b72d",
@@ -1002,7 +1002,7 @@
     "packages/git/rust/tests/support/land.rs": "b5283f66ee64180c43e204e68ac0378f42b865d72803921a12a3987833fbf125",
     "packages/git/rust/tests/support/signing.rs": "a083733ad39ab4d35f12a600b5cd90ac08c53ae35686ce66f22147b933bf634c",
     "packages/git/rust/tests/walk_changes.rs": "f975e1a54d6360760f2f3e0bd974290b56000d9d22876b3284f9049b91ac3782",
-    "packages/git/rust/tests/worktree.rs": "f1401d510246cd5d3a01f23f631d4ede2ceac47ccf875fbfc9d6724f1414872f",
+    "packages/git/rust/tests/worktree.rs": "5620e489f842371273184956f02d98c0bcda6da401a54b88281f8d3f813255f8",
     "packages/graph/rust/src/analysis.rs": "75183911dc5a7f0349ea76cf68dc7943980908416252b8f90758d9434279abc4",
     "packages/graph/rust/src/input.rs": "053657252e7d83b7bfeeb0d73ba7d308ff27673fbc750b7ed47c743b3b3e5dce",
     "packages/graph/rust/src/lib.rs": "8fca14a7563c2aa6e5a9aaf97009fe2f1f2c61b0b2f4d10f3af73c3326144a69",
@@ -2445,7 +2445,7 @@
     },
     {
       "path": "apps/fgos/src/wiring/head_relay.rs",
-      "line": 2042,
+      "line": 2035,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -2819,7 +2819,7 @@
     },
     {
       "path": "apps/fgos/tests/head_relay.rs",
-      "line": 523,
+      "line": 531,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -3835,7 +3835,7 @@
     },
     {
       "path": "packages/git/rust/src/worktree.rs",
-      "line": 2452,
+      "line": 2477,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
@@ -4108,7 +4108,7 @@
     },
     {
       "path": "packages/git/rust/tests/worktree.rs",
-      "line": 1356,
+      "line": 1390,
       "spawn": "Command::new",
       "binary": "git",
       "class": "rust-test"
