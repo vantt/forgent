@@ -1,0 +1,1 @@
+- Fixed: `fgos land` and other worktree removals or moves now print at most one warning per run about processes whose working directory cannot be read (such as `systemd` or `ssh-agent`), naming the ones found, instead of one line per process for every operation.
