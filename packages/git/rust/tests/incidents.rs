@@ -1273,10 +1273,10 @@ fn a_dead_writers_candidate_with_dirt_the_destination_lacks_is_kept_and_names_th
 /// Begins a non-event RemoteFetch chain on `id` and takes it as far as `finish` says: `None` leaves it attempted,
 /// `Some(unknown)` records its transfer outcome.
 fn transfer_chain(f: &Fixture, id: &str, finish: Option<bool>) {
-    transfer_chain_as(f, id, finish, WRITER);
+    transfer_chain_as(f, id, &format!("refs/remotes/origin/{id}"), finish, WRITER);
 }
 
-fn transfer_chain_as(f: &Fixture, id: &str, finish: Option<bool>, writer: &str) {
+fn transfer_chain_as(f: &Fixture, id: &str, mirror: &str, finish: Option<bool>, writer: &str) {
     use fgos_git::wal::*;
     struct Seed;
     impl PublicationAuthority for Seed {
@@ -1285,7 +1285,7 @@ fn transfer_chain_as(f: &Fixture, id: &str, finish: Option<bool>, writer: &str) 
         }
     }
     let wal = Wal::open(&f.repo).unwrap();
-    let mirror = format!("refs/remotes/origin/{id}");
+    let mirror = mirror.to_string();
     let tip = Tip::Oid(git(&f.main, &["rev-parse", "HEAD"]));
     let intent = Intent {
         request_digest: canonical_digest(&(id, "transfer")).unwrap(),
@@ -1340,6 +1340,17 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
     }
     transfer_chain(&f, "unknown-outcome", Some(true));
     transfer_chain(&f, "interrupted", None);
+    // Mirrors under refs/fgos/: a claim or presence transfer settles like any other; a `remote-*` chain there is
+    // Publication's to compact.
+    for (id, space, finish) in [
+        ("claim-settled", "presence", Some(false)),
+        ("claim-unknown", "claims/plan", Some(true)),
+        ("claim-interrupted", "claims/plan", None),
+        ("remote-settled", "claims/plan", Some(false)),
+    ] {
+        let mirror = format!("refs/fgos/remotes/origin/{space}/{id}");
+        transfer_chain_as(&f, id, &mirror, finish, WRITER);
+    }
     let drained = fgos_git::incidents::compact_git_journal(
         &state,
         &f.main,
@@ -1351,10 +1362,9 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
     assert!(drained.drained.skipped.is_empty(), "{:?}", drained.drained);
     let mut compacted = drained.drained.compacted.clone();
     compacted.sort();
-    assert_eq!(
-        compacted,
-        (0..5).map(|n| format!("settled-{n}")).collect::<Vec<_>>()
-    );
+    let mut expected = vec!["claim-settled".to_string()];
+    expected.extend((0..5).map(|n| format!("settled-{n}")));
+    assert_eq!(compacted, expected);
     let mut left: Vec<String> = wal::Wal::open(&f.repo)
         .unwrap()
         .retained(wal::WAL_SCAN_BOUND)
@@ -1363,18 +1373,37 @@ fn compaction_drains_settled_transfer_chains_and_keeps_an_interrupted_one_recove
         .map(|chain| chain.last().operation_id.clone())
         .collect();
     left.sort();
-    assert_eq!(left, ["interrupted", "unknown-outcome"]);
+    assert_eq!(
+        left,
+        [
+            "claim-interrupted",
+            "claim-unknown",
+            "interrupted",
+            "remote-settled",
+            "unknown-outcome"
+        ]
+    );
     // The interrupted transfer is still pending evidence that status reads and recovery reaches.
     let before = status(&f);
-    assert!(
-        before.to_string().contains("interrupted"),
-        "status lost the interrupted transfer: {before}"
-    );
     let recovered = recover(&f);
-    assert!(
-        recovered.to_string().contains("interrupted"),
-        "recovery did not reach the interrupted transfer: {recovered}"
-    );
+    for id in ["interrupted", "claim-interrupted"] {
+        assert!(
+            before["pendingOperations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|operation| operation["operationId"] == id),
+            "status lost the transfer {id}: {before}"
+        );
+        assert!(
+            recovered["recovered"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reached| reached == id),
+            "recovery did not recover the transfer {id}: {recovered}"
+        );
+    }
     let again = fgos_git::incidents::compact_git_journal(
         &state,
         &f.main,
@@ -1459,7 +1488,13 @@ fn the_sweeps_pass_compacts_finished_chains_only_when_crowded_within_its_bound_a
     }
     // An unfinished chain of this writer, one of another writer, and a transfer whose remote outcome is unknown.
     transfer_chain(&f, "interrupted", None);
-    transfer_chain_as(&f, "foreign-interrupted", None, "someone-else");
+    transfer_chain_as(
+        &f,
+        "foreign-interrupted",
+        "refs/remotes/origin/foreign-interrupted",
+        None,
+        "someone-else",
+    );
     transfer_chain(&f, "unknown-outcome", Some(true));
     let pass = |above, max_chains| {
         fgos_git::incidents::compact_git_journal_when_due(

@@ -1444,7 +1444,9 @@ impl<F: FileSystem> Publication for PublicationPort<'_, F> {
 }
 
 static TRANSFER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Every remote-transfer operation id starts with this; the journal archives these receipts sooner than others.
+/// Every transfer id Publication mints starts with this. Only Publication mints ids with this prefix, and no other
+/// door may use it: the journal drain reads it (it leaves such chains on `refs/fgos/` to Publication), and so does
+/// the 6-hour archive age.
 pub(crate) const TRANSFER_ID_PREFIX: &str = "remote-";
 fn transfer_id() -> Result<String> {
     Ok(format!(
