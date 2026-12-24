@@ -1,6 +1,6 @@
 ---
 id: ds-2zp4wajcnj
-title: "An idle agent session on a CLI version nobody has tested cannot be woken by typing into its pane"
+title: "A new Claude CLI version closes session type and mail wake: what is being protected, and how should a new version be accepted"
 status: open
 source:
   - p-7r4yxkqx3e
@@ -42,7 +42,7 @@ Vòng 4 (2026-12-24). Đã chốt D1, D2, D3; thiết kế ở §6. Bước ti�
 
 ## 2. Mục tiêu & đề bài
 
-fgOS đánh thức một phiên agent đang rảnh bằng cách gõ một dòng vào màn hình của nó, qua `fgos session type` hoặc `fgos mailbox send --wake`. Trước khi nhìn màn hình, cả hai so số bản của CLI với một danh sách ghi cứng, và từ chối bản không có trong danh sách. Claude Code tự lên bản mới liên tục, nên sau mỗi lần lên bản, việc đánh thức hỏng cho tới khi có người ghi hình, thêm số bản, phát hành và kích hoạt lại. Mục tiêu theo item nguồn `p-7r4yxkqx3e`: đánh thức được phiên rảnh đang chạy bản CLI đã cài, không cần người sửa danh sách theo từng bản.
+fgOS đánh thức một phiên agent đang rảnh bằng cách gõ một dòng vào màn hình của nó, qua `fgos session type` hoặc `fgos mailbox send --wake`. Trước khi nhìn màn hình, cả hai so số bản của CLI với một danh sách ghi cứng, và từ chối bản không có trong danh sách. Claude Code tự lên bản mới liên tục, nên sau mỗi lần lên bản, việc đánh thức hỏng cho tới khi có người ghi hình, thêm số bản, phát hành và kích hoạt lại. Mục tiêu theo item nguồn `p-7r4yxkqx3e`: đánh thức được phiên rảnh đang chạy bản CLI đã cài, không cần người sửa danh sách theo từng bản. Owner nêu đề bài khi mở thảo luận (qua phiên supervisor): vì sao cấm gõ vào phiên chạy bản CLI chưa ai thử, và cần bảo vệ cái gì.
 
 ## 3. Vấn đề rõ / chưa rõ
 
@@ -64,6 +64,8 @@ fgOS đánh thức một phiên agent đang rảnh bằng cách gõ một dòng 
 | 14 | Ai giữ danh sách bản đã dùng được | owner chọn: fgOS tự ghi trên từng máy sau khi gõ thành công | D2 |
 | 15 | Giữ bao nhiêu bản | chốt (D3): 5 bản dùng gần nhất cho mỗi CLI. Quên một bản chỉ tốn thêm một lần kiểm kỹ, không gây từ chối | thư mục cài Claude trên fg-server2 đang có 5 bản (2.1.353 đến 2.1.357); phiên cũ còn chạy bản cũ |
 | 16 | Nơi lưu | để kế hoạch chọn: phải theo máy, không vào Git; chưa kiểm lệnh gọi từ phiên bị giới hạn quyền có ghi được không. File cũ `.fgos/runtime/tool-status.local.json` đã bị bỏ, không dùng lại | `docs/platform/work-state/spec.md:770` |
+| 17 | Cần bảo vệ cái gì | ba điều: không trộn vào chữ người đang gõ, không bấm Enter trúng hộp thoại, không chen lúc agent bận. Cả ba đều đọc từ màn hình, không từ số bản; số bản chỉ cho biết cách đọc màn hình đã được thử hay chưa | `pane_io.rs`; `docs/platform/agent-mailbox/spec.md` mục 15.8 |
+| 18 | Đã có lần nào đọc sai thật trên bản chưa thử chưa | không tìm thấy ghi nhận nào. Bằng chứng yếu, vì bản chưa thử luôn bị chặn trước khi đọc màn hình | tìm trong `plans/backlog*` và lịch sử `claude.rs`, `pane_io.rs` |
 
 Các hướng đã cân nhắc:
 
@@ -98,6 +100,7 @@ Lý do khuyến nghị A ở vòng 1 (nay thay bằng D): thứ cần an toàn l
 - 2026-12-24, vòng 3. Shaper hỏi ai giữ danh sách số bản: A fgOS tự ghi, B ghi tay trong code. Owner: "A".
 - 2026-12-24, vòng 3. Owner: "giữ bao nhiêu versions ?". Đề xuất 5 bản gần nhất mỗi CLI, §3 dòng 15.
 - 2026-12-24, vòng 4. Shaper trình lại cách chạy và con số 5. Owner: "ok". Chốt D2, D3.
+- 2026-12-24, vòng 4. Lần land đầu bị từ chối `land-conflict-aborted`: main có bản mở đầu của thảo luận này (`25276cfc93`), viết sau khi worktree được tạo. Nội dung bản đó đã gộp vào §2 và §3 dòng 17, 18.
 - Đính chính vòng 1: 721 là tổng mọi lần gõ được ghi, không lọc theo ngày, nên 85/721 không phải tỉ lệ của riêng giai đoạn 08/12 đến 24/12.
 
 ## 6. Thiết kế đã chốt {#design}
