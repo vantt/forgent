@@ -1,6 +1,8 @@
 # Phase 1: Bounded land and sync records
 
-Parked: waits for the owner to approve the run frame (three cases of 8 dispatches, 3 of them writing); lifts: q-6qpw77ggxa
+Run budget: the owner approved 8 dispatches, 3 of them writing (q-6qpw77ggxa). On 2026-12-24 a low-disk refusal used the
+third writing run before any agent started, so the owner approved one more case of at most 4 dispatches, 2 of them writing
+(q-eujwsh2ns7, option A). A fix of phase 2 counts against the same 2. Its brief is `slices-phase-01-fix.json`.
 
 Capability: code:implement. Decisions: D1, D3, D4. Criteria: 1 to 5, and the Git half of 7.
 
