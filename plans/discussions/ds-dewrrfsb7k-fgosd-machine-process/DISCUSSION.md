@@ -34,7 +34,7 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 19 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
+Vòng 22 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
 (`ds-64l3h22msc`): D7, D8, cùng Q7, Q8 ở §3. Giành việc nhanh đã có thảo luận trước, không chốt gì mới ở đây. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
@@ -325,6 +325,9 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 20) — Owner: "ok" cho việc sửa lời của row `p-feeimsknln` (bỏ mã nội bộ, không đổi nghĩa). Đã gửi lời sửa cho phiên tạo row,
   `claude-xkmn@fg-server2`. Câu duyệt `fgosd` vẫn chờ.
 - 2026-12-24 — Sổ câu hỏi đã ghi câu trả lời Q1 (`q-tz6crnvy2a`): "Tiến trình thật, nhưng rất mỏng", khớp với D1.
+
+- 2026-12-24 (vòng 21-22) — Owner hỏi cơ chế git đã ổn chưa và có giống ở đây không; shaper kiểm và trả lời (§3). Owner: "ok" → mở `p-psb6nbdcin` (nhịp "còn
+  sống" lỗi vì khoá bận), nhờ supervisor xếp `p-6xmkj55ktp`. "ok" này không phải duyệt `fgosd`.
 
 ## 6. Thiết kế đã chốt {#design}
 
