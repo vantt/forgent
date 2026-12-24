@@ -253,7 +253,11 @@ ngay cả lượt watcher khi có tin thì vẫn mất vài phút.
 
 Đề xuất: watcher có thêm lối vào "xử lý đúng một tin", chỉ xét phần liên quan tới tin đó; lượt đầy đủ vẫn chạy theo nhịp làm lưới đỡ. Keeper nhanh tới đâu thuộc `p-5hwg6mwj5z`.
 
-Đang hỏi owner: mốc "biết ngay" tính tới đâu.
+Mốc "biết ngay" (tạm, owner nghiêng về B ở vòng 25): nhanh tới lúc máy kia làm xong bước đầu, gồm cả keeper. Phần tăng tốc watcher, keeper và xem lại Event Store là việc riêng `p-n6navlplnv`, để không kéo
+vào kế hoạch nối máy; mốc trọn đường của `message-bus` phụ thuộc việc đó.
+
+Đo thêm: một câu `fgos metrics query` mất 5,2 giây và mở 38.721 file trong `.fgos/observe/records` (mỗi tiến trình từng chạy để lại một file, không được gom). Nhật ký watcher có 251 dòng chờ khoá đủ 10
+giây. Chưa biết 135 giây chia ra sao giữa các phần, và Event Store chậm hay chỉ kẹt khoá.
 
 ### Câu cần chốt
 
@@ -345,6 +349,8 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 - 2026-12-24 (vòng 23) — Owner: "A" (tin theo máy). Chốt D5.
 
 - 2026-12-24 (vòng 24) — Owner: "A" (`fgosd` giữ). Chốt D6. Shaper đo thấy watcher và keeper mất vài phút một lượt; hỏi mốc "biết ngay".
+
+- 2026-12-24 (vòng 25) — Owner: việc tất định mà hơn 2 phút là tệ, cân nhắc B; hỏi có tạo việc khác để tăng tốc watcher, keeper, và xem lại Event Store không. Shaper: đo, mở `p-n6navlplnv`.
 
 ## 6. Thiết kế đã chốt {#design}
 
