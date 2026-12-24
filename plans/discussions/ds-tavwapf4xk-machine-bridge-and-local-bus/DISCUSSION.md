@@ -11,7 +11,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 26 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy; D6 `fgosd` giữ
+Vòng 28 (2026-12-24). **Đang chờ phép thử `p-ond3qatb7k`**, sau đó gửi câu duyệt. Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy; D6 `fgosd` giữ
 `message-bus` sống; D7 nhanh trọn đường, phần watcher và keeper ở `p-n6navlplnv`.
 
 Đang mở: thư gửi một bản qua cầu (đề xuất, §3); thư viện cho cầu (iroh hoặc `quinn`, chờ phép thử `p-ond3qatb7k`, chưa chạy); component
@@ -259,6 +259,15 @@ vào kế hoạch nối máy; mốc trọn đường của `message-bus` phụ t
 Đo thêm: một câu `fgos metrics query` mất 5,2 giây và mở 38.721 file trong `.fgos/observe/records` (mỗi tiến trình từng chạy để lại một file, không được gom). Nhật ký watcher có 251 dòng chờ khoá đủ 10
 giây. Chưa biết 135 giây chia ra sao giữa các phần, và Event Store chậm hay chỉ kẹt khoá.
 
+### Đề xuất cho phần còn hở (vòng 26-28, chờ owner duyệt cùng thiết kế)
+
+- Kế hoạch đầu chỉ làm nấc 1: thư, tin báo, tình trạng máy; nấc 2, 3 là kế hoạch sau, nền làm sẵn để chở được.
+- Thư gửi một bản qua cầu, máy nhận trả "đã nhận"; git giữ bản gốc.
+- Đợt đầu chỉ ghép các máy cùng tài khoản Tailscale. Đủ Linux, macOS, Windows, cùng `fgosd`. Mỗi máy chờ lệch ngẫu nhiên trước khi tải từ git.
+- Thư viện: chưa thử gì, mới đọc tài liệu. Owner chọn (vòng 28): chạy phép thử `p-ond3qatb7k` trước, có số đo rồi mới gửi câu duyệt thiết kế.
+
+Việc liên quan đã mở: `p-ieeze5slnl` (khoá backlog) đi trước `p-n6navlplnv` (watcher, keeper), rồi `p-7ixrgeamjh` (sổ và git). Không việc nào chặn `message-bus`.
+
 ### Câu cần chốt
 
 | Vấn đề | Trạng thái |
@@ -354,6 +363,9 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 - 2026-12-24 (vòng 25) — Owner: việc tất định mà hơn 2 phút là tệ, cân nhắc B; hỏi có tạo việc khác để tăng tốc watcher, keeper, và xem lại Event Store không. Shaper: đo, mở `p-n6navlplnv`.
 
 - 2026-12-24 (vòng 26) — Owner: "B". Chốt D7.
+
+- 2026-12-24 (vòng 27) — Owner: ghi sổ không thể mỗi lần đều chạy qua git; thêm việc cho `lock-busy` và cho nó đi trước; hỏi xếp thứ tự bằng gì. Shaper: mở `p-7ixrgeamjh`, `p-ieeze5slnl`, đặt cạnh phụ thuộc.
+- 2026-12-24 (vòng 28) — Owner: "iroh là đã test rồi hay sao?" Shaper: chưa. Owner chọn A: thử trước, duyệt sau.
 
 ## 6. Thiết kế đã chốt {#design}
 
