@@ -74,6 +74,11 @@ pub(crate) fn transfer_argv(scheme: &str, args: &[String]) -> Vec<String> {
     argv.extend_from_slice(args);
     argv
 }
+/// One `ls-remote` line: the object id and the ref name.
+fn advertisement_line(line: &str) -> Result<(&str, &str)> {
+    line.split_once('\t')
+        .ok_or_else(|| failure("invalid-remote-advertisement"))
+}
 impl GitDriver {
     /// The one remote door: read the configured URL raw, refuse what must
     /// never reach git, compare it with the grant's pin and name its
@@ -159,21 +164,62 @@ impl GitDriver {
         {
             return Err(failure("invalid-explicit-remote-refs"));
         }
-        let mut args = vec!["ls-remote".into(), "--refs".into(), "--".into(), url.into()];
-        args.extend(names.iter().map(|n| n.as_str().into()));
-        let out = self.transfer_call(repo, scope, scheme, &args)?;
-        if !out.success {
-            return Err(out.error("remote-advertisement-failed"));
-        }
+        let patterns: Vec<&str> = names.iter().map(RefName::as_str).collect();
+        let out = self.ls_remote(repo, scope, url, scheme, &[], &patterns)?;
         let mut result = vec![];
-        for line in std::str::from_utf8(&out.stdout).map_err(failure)?.lines() {
-            let (oid, name) = line
-                .split_once('\t')
-                .ok_or_else(|| failure("invalid-remote-advertisement"))?;
+        for line in std::str::from_utf8(&out).map_err(failure)?.lines() {
+            let (oid, name) = advertisement_line(line)?;
             let name = RefName::parse(name).map_err(failure)?;
             if !names.contains(&name) {
                 return Err(failure("unexpected-remote-ref"));
             }
+            result.push(RemoteRef {
+                name,
+                oid: Oid::parse(oid, repo.object_format()).map_err(failure)?,
+            });
+        }
+        Ok(result)
+    }
+    /// The one `ls-remote` call: `flags` go before the URL, `patterns` after it.
+    fn ls_remote(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        url: &str,
+        scheme: &str,
+        flags: &[&str],
+        patterns: &[&str],
+    ) -> Result<Vec<u8>> {
+        let mut args: Vec<String> = vec!["ls-remote".into(), "--refs".into()];
+        args.extend(flags.iter().map(|f| (*f).into()));
+        args.extend(["--".into(), url.into()]);
+        args.extend(patterns.iter().map(|p| (*p).into()));
+        let out = self.transfer_call(repo, scope, scheme, &args)?;
+        if !out.success {
+            return Err(out.error("remote-advertisement-failed"));
+        }
+        Ok(out.stdout)
+    }
+    /// Every branch the remote holds (`refs/heads/`), with its tip. Read-only. A branch whose name [`RefName`] cannot
+    /// parse is left out, so one oddly named branch does not fail the whole list.
+    pub fn list_remote_branches(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        grant: &RemoteGrant,
+    ) -> Result<Vec<RemoteRef>> {
+        let scope = self.remote_scope(held)?;
+        let (url, scheme) = self.remote_target(repo, grant)?;
+        let out = self.ls_remote(repo, &scope, &url, scheme, &["--heads"], &[])?;
+        let mut result = vec![];
+        for line in out.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
+            let Ok(line) = std::str::from_utf8(line) else {
+                continue;
+            };
+            let (oid, name) = advertisement_line(line)?;
+            let Ok(name) = RefName::parse(name) else {
+                continue;
+            };
             result.push(RemoteRef {
                 name,
                 oid: Oid::parse(oid, repo.object_format()).map_err(failure)?,

@@ -300,6 +300,40 @@ fn fast_forward_requires_exact_lease_and_clean_tree() {
     }
 }
 #[test]
+fn listing_the_remote_branches_returns_every_branch_with_its_tip_and_no_tag() {
+    let f = Fixture::new("files");
+    let remote = f.remote();
+    let bare = Path::new(&remote.pinned_url);
+    git(&f.path, &["push", "-q", "origin", "trunk"]);
+    git(
+        &f.path,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("{}:refs/heads/demo/p01", f.first.as_str()),
+        ],
+    );
+    git(&f.path, &["push", "-q", "origin", "trunk:refs/tags/v1"]);
+    assert_eq!(git(bare, &["tag"]), "v1");
+    let mut listed: Vec<(String, String)> = f
+        .driver
+        .list_remote_branches(&f.repo, vec![], &remote)
+        .unwrap()
+        .into_iter()
+        .map(|r| (r.name.as_str().to_owned(), r.oid.as_str().to_owned()))
+        .collect();
+    listed.sort();
+    assert_eq!(
+        listed,
+        [
+            ("refs/heads/demo/p01", &f.first),
+            ("refs/heads/trunk", &f.second)
+        ]
+        .map(|(name, oid)| (name.to_owned(), oid.as_str().to_owned()))
+    );
+}
+#[test]
 fn lost_remote_ack_preserves_attempt_and_does_not_send_again() {
     let f = Fixture::new("files");
     let remote = f.remote();

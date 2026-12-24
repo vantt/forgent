@@ -1609,21 +1609,30 @@ impl GitDriver {
         )?)
     }
     /// How many non-merge commits of `head` have no patch-equivalent commit
-    /// on `upstream` (`rev-list --cherry-pick --right-only --no-merges`).
+    /// on `upstream`: the length of [`Self::unmatched_commits`].
     pub fn unmatched_commit_count(
         &self,
         repo: &RepoHandle,
         upstream: &Oid,
         head: &Oid,
     ) -> Result<u64> {
+        Ok(self.unmatched_commits(repo, upstream, head)?.len() as u64)
+    }
+    /// The non-merge commits of `head` with no patch-equivalent commit on
+    /// `upstream` (`rev-list --cherry-pick --right-only --no-merges`).
+    pub fn unmatched_commits(
+        &self,
+        repo: &RepoHandle,
+        upstream: &Oid,
+        head: &Oid,
+    ) -> Result<Vec<Oid>> {
         self.require_commit(repo, upstream)?;
         self.require_commit(repo, head)?;
         let range = format!("{}...{}", upstream.as_str(), head.as_str());
-        count(&self.checked(
+        let out = self.checked(
             repo,
             &[
                 "rev-list",
-                "--count",
                 "--cherry-pick",
                 "--right-only",
                 "--no-merges",
@@ -1631,7 +1640,12 @@ impl GitDriver {
                 "--",
             ],
             Policy::Inspect,
-        )?)
+        )?;
+        std::str::from_utf8(&out)
+            .map_err(|_| failure("git-protocol-invalid-utf8"))?
+            .lines()
+            .map(|line| Oid::parse(line, repo.object_format()).map_err(failure))
+            .collect()
     }
     /// The paths the index tracks, repository-relative bytes in index order, one page at a time.
     pub fn tracked_paths(
