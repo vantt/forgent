@@ -26,7 +26,6 @@ hay watcher.
 **Còn mở, chỉ chặn một phần.**
 
 - Phần Windows: ba điều phải thử trên máy thật trước (§7). Không đạt thì quay lại hỏi owner.
-- `q-tz6crnvy2a`: đã được owner trả lời trong hội thoại (vòng 2), chờ ghi vào sổ; không chặn gì.
 
 **Giao cho cụm gateway (`ds-64l3h22msc`), không thuộc kế hoạch `fgosd`.** Nối máy thành cluster, §3 "Nối máy thành cluster": D7, D8 đã chốt; danh sách lệnh
 (Q7) owner tạm đồng ý; ghép nghĩa là "máy của tôi" (Q8 = A). Còn mở ở đó: chọn thư viện cho cầu và bus (phép thử phải thêm luồng dài); sổ giành việc nhanh, thuộc `p-visehu5hoy`.
@@ -316,6 +315,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   chiếu (§3); không chốt gì mới.
 - 2026-12-24 (vòng 20) — Owner: "ok" cho việc sửa lời của row `p-feeimsknln` (bỏ mã nội bộ, không đổi nghĩa). Đã gửi lời sửa cho phiên tạo row,
   `claude-xkmn@fg-server2`. Câu duyệt `fgosd` vẫn chờ.
+- 2026-12-24 — Sổ câu hỏi đã ghi câu trả lời Q1 (`q-tz6crnvy2a`): "Tiến trình thật, nhưng rất mỏng", khớp với D1.
 
 ## 6. Thiết kế đã chốt {#design}
 
