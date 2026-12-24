@@ -2545,6 +2545,8 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
     let sent = &sent_now;
     let payload = sent[0].clone();
     assert_eq!(payload["body"], "hello from alpha");
+    // The signed kind stays the word an older receiver takes.
+    assert_eq!(payload["kind"], "message");
     assert_eq!(payload["to"]["id"], target.as_str());
     let machine = fgos_identity::machine::read(&alpha_root).unwrap();
     let sender = payload["from"]["id"].as_str().unwrap();

@@ -50,7 +50,8 @@ pub const ACCEPTED_PAYLOAD_VERSIONS: [u64; 3] = [1, 2, 3];
 pub const SETTLED_DOMAIN: &str = "fgos-mailbox-settled/1\n";
 /// `mailbox.remote.maxBodyBytes` of the wire contract.
 pub const WIRE_MAX_BODY_BYTES: u64 = 2048;
-/// The kind a mail of the same-machine mailbox has.
+/// The signed value of `kind`: always the literal `message`, though the mailbox calls the item a
+/// mail. An older receiver drops any other value.
 const KIND: &str = "message";
 
 /// A session of another machine, as the shared directory names it.

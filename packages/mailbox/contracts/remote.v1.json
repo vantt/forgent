@@ -10,7 +10,7 @@
         { "field": "id", "type": "string", "meaning": "mail id, unique per signer machine; the dedupe key is (signer machine, id)" },
         { "field": "from", "type": "object {id, machine}", "meaning": "sender's full session id and machine id; the receiver derives the frame handle from the verified id, never from payload text" },
         { "field": "to", "type": "object {id, machine}", "meaning": "recipient's full session id (as published in the shared directory) and machine id" },
-        { "field": "kind", "type": "string", "meaning": "mail kind as the same-machine mailbox defines it" },
+        { "field": "kind", "type": "string", "meaning": "always the literal `message`, which the mailbox itself calls mail; a receiver drops any other value" },
         { "field": "body", "type": "string", "meaning": "UTF-8 text, at most limits.maxBodyBytes bytes" },
         { "field": "reply_to", "type": "string, optional", "meaning": "the id the receiver's own machine gave the mail this one answers, that is, the id the receiver of this event has in its own record; the sender's host translates the id its user typed to it, and a receiver that is waiting for an acknowledgement of that id marks it acknowledged when this event is verified and signed by the machine it sent the mail to" },
         { "field": "ackWithinSec", "type": "integer, optional", "meaning": "the sender needs an acknowledgement of this mail within this many seconds; see ackRequest" },
