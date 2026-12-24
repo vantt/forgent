@@ -63,7 +63,7 @@ in the Git spec's decision history). Settled in `plans/discussions/ds-qy32wvpy33
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | Compute the census at check time | - | `scripts/git-one-door-scan.mjs`, `test/setup/git-mutation-census.test.mjs`, `.fgos/config.yaml`, `.githooks/pre-commit`, `docs/platform/git/spec.md` | 1 | done |
+| 1 | Compute the census at check time | - | every path of the frontmatter `footprint` | 1 | done |
 
 ## Unattended run
 
@@ -71,6 +71,7 @@ in the Git spec's decision history). Settled in `plans/discussions/ds-qy32wvpy33
 | step | argv | executor |
 |---|---|---|
 | closing gate on the plan's own change | fgos release check --worktree /home/vantt/projects/forgent-worktrees/fast-p-mvzxcjqlj2 | lead |
+| after land, from the main checkout: rebuild the test dependency map and check the census test's entry holds the product directories | fgos coding test refresh | lead |
 
 ### Cleanup
 Standing rule.
@@ -89,7 +90,26 @@ One approval question about the whole plan.
 ## Risks and rollback
 
 - A dependency map recorded before this change ties the repository test to Node files only, so until
-  `fgos coding test refresh` (or a `--record` run) a Rust-only change does not select it; the regenerate chain's scan
-  covers that window.
-- Another branch that still carries the census file meets a modify/delete conflict once: keep it deleted.
+  `fgos coding test refresh` (or a `--record` run) a Rust-only change does not select it. Until then the only cover is
+  the regenerate chain's scan, which depends on the author running that step; no check or gate fails when it is
+  skipped. Other machines need the same refresh.
+- Another branch that still carries the census file meets a modify/delete conflict once: rebase, keep it deleted, run
+  regenerate and verify again. Known on 2026-12-24: `261223-0541-fast-p-gfclyktgb4/plan`,
+  `261223-2330-lead-verify-ticket/plan`, `261224-0020-fast-p-fkbm6ao62y/plan`,
+  `261224-0717-git-journal-drains-finished-transfers/plan`, `land-refuses-second-plan-branch/plan`.
+- `.githooks/pre-commit` keeps one import the removed check used; it has no effect.
 - Rollback: revert the single land commit.
+
+## Reality check
+
+Reader: a fresh agent that did not write the plan; it read the plan, discussion, diff, code, config and the dependency map, and ran the one-door scan once on the branch (0 undeclared sites).
+Worst case: a new raw Git spawn whose author skips the manual regenerate step reaches main unnoticed on a machine whose dependency map was not refreshed; the first catch is then CI's full run.
+Not checked: the dependencies a recorded run writes for the new test; the scan in a confined write seat without a git addon; maps on other machines.
+
+| finding | disposition |
+|---|---|
+| The stored dependency map ties the census test to old Node files only, so criterion 4 does not hold until a refresh. | accepted: added the refresh host step after land. |
+| The regenerate chain's cover is a doctrine step that no gate enforces. | accepted: the risk now says so; adding the scan to `verify.checks` is a new gate and stays outside this plan. |
+| Five unmerged plan branches still change the deleted file. | accepted: named in Risks with the fix. |
+| The phase row listed 5 paths while the phase changed the whole footprint. | accepted: the row points at the frontmatter footprint. |
+| `.githooks/pre-commit` keeps an unused import. | deferred: recorded in Risks; dropping it would repeat the verify and closing gate. |
