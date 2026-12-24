@@ -136,13 +136,18 @@ Thiết kế cũ chưa đạt: connector chở đúng byte của sự kiện Eve
 - **Kéo theo:** phép thử thư viện (Zenoh, iroh) đang chỉ đo sự kiện 1 KB; phải thêm luồng dài chạy cùng lúc với tin ngắn.
 
 **Yêu cầu 2 của owner:** những thứ sẽ được truyền trên cầu. Hiện các máy chỉ trao đổi qua origin (`git ls-remote`, 2026-12-24): sự kiện của chín nơi dùng Event
-Store (`packages/event-store/contracts/consumers.v1.json`), claim, presence, nội dung thư, bộ đếm, và code. Owner chia ba loại: **data, command, query**. Shaper xếp theo đó (thay bốn nhóm nháp trước). Ba loại này là quy ước của tầng trên cầu; cầu không biết ruột là loại nào.
+Store (`packages/event-store/contracts/consumers.v1.json`), claim, presence, nội dung thư, bộ đếm, và code. Owner chia data, command, query, rồi hỏi: "thật ra 3 hay 2: command và query". Shaper: "data" không phải một loại, vì loại nào cũng mang dữ liệu; nhưng có một
+loại thứ ba thật là **event** (báo tin). Các loại là quy ước của tầng trên cầu; cầu không biết ruột là loại nào.
 
 | Loại | Nghĩa | Ví dụ | Kiểu chở | Mất hoặc gửi lại thì sao |
 |---|---|---|---|---|
-| Data | cho máy kia biết | thư, câu hỏi, việc, phiên; "main đã đổi"; máy còn sống, còn bao nhiêu chỗ; log và màn hình trực tiếp; commit, file | một chiều | mất thì git hoặc nhịp 60 giây bù; nhận hai lần vô hại |
-| Query | hỏi, không đổi gì | "máy kia đang chạy gì", "việc X tới đâu" | hỏi có trả lời | hỏi lại thoải mái |
-| Command | nhờ máy kia làm, có đổi | mở hoặc dừng phiên, đánh thức agent, giao việc | hỏi có trả lời | nguy hiểm nhất: xem luật dưới |
+| Event | "chuyện này đã xảy ra"; người gửi không biết và không cần biết ai nghe, làm gì | "main đã đổi", thư mới, việc đổi trạng thái, máy còn sống, còn bao nhiêu chỗ | một chiều, tới nhiều máy | mất thì git hoặc nhịp 60 giây bù; nhận hai lần vô hại |
+| Query | "cho tôi xem"; không đổi gì | "máy kia đang chạy gì"; lấy file, commit; xem log trực tiếp (câu trả lời là luồng dài) | hỏi có trả lời | hỏi lại thoải mái |
+| Command | "làm việc này đi"; có đổi | mở hoặc dừng phiên, đánh thức agent, giao việc | hỏi có trả lời | nguy hiểm nhất: xem luật dưới |
+
+Vì sao không gộp event vào command: báo "main đã đổi" mà viết thành lệnh "hãy tải về" thì máy gửi phải biết từng máy nhận làm gì, thêm người nghe là phải
+sửa người gửi; và tin báo vô hại sẽ phải chịu luật chặt của command, hoặc command bị nới theo tin báo. Dữ liệu lớn không bao giờ được đẩy đi:
+event chỉ báo là có, ai cần thì query để lấy.
 
 Luật đề xuất cho command:
 
@@ -229,6 +234,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 
 - 2026-12-24 (vòng 11, tiếp) — Owner: "à cái thứ 2 là những thứ sẽ được truyền trên đó". Rồi: "nó có thể là data, command, query".
   Shaper bỏ bốn nhóm nháp, xếp theo ba loại này, đề xuất luật cho command và hỏi Q7.
+- 2026-12-24 (vòng 12) — Owner: "thật ra 3 hay 2: command và query". Shaper: "data" không phải một loại; đề xuất event, command, query. Q7 còn chờ.
 
 ## 6. Thiết kế đã chốt {#design}
 
