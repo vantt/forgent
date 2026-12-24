@@ -10,11 +10,30 @@ created: 2026-12-24
 
 discussion: open
 
+## Hand-off
+
+**Kết quả cần có.** Mỗi máy (chính xác: mỗi tài khoản người dùng trên máy) có đúng một daemon `fgosd`, luôn sống, tự được khôi phục, phát nhịp cho mọi project trên
+máy đó, trên Linux, macOS và Windows. Nó thay mọi nhịp hệ điều hành riêng của từng project. Đích: nhanh, ổn định, ít phụ thuộc, dễ cài đặt.
+
+**Ràng buộc.** D1-D3 ở §4. Hệ điều hành chỉ dùng vừa đủ: một mục cài đặt để bật và dựng lại `fgosd`. Không cần quyền admin. Người dùng không
+thêm bước cài nào. `fgosd` không làm việc nghiệp vụ. Khởi động lại nó không giết phiên agent.
+
+**Không làm.** Giữ gateway, bus, connector (cụm gateway gắn vào sau); tiến trình canh; nhịp cho máy không có systemd; đổi việc của scheduler
+hay watcher.
+
+**Tiêu chí nghiệm thu.** Mười ba tiêu chí ở cuối §6.
+
+**Còn mở, chỉ chặn một phần.**
+
+- Phần Windows: ba điều phải thử trên máy thật trước (§7). Không đạt thì quay lại hỏi owner.
+- `q-tz6crnvy2a`: đã được owner trả lời trong hội thoại (vòng 2), chờ ghi vào sổ; không chặn gì.
+
+**Nguồn.** `p-feeimsknln`, `p-kseqejvrjg`; quyết định cũ ở `ds-64l3h22msc` (bảng ở §6), `ds-5o4n4rmclt` D7.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 6 (2026-12-24): theo yêu cầu của owner, một cố vấn chạy Fable phản biện thiết kế. Kết luận: hình dạng một daemon là đúng; bỏ tiến trình canh, và
-sửa chín điểm. Shaper kiểm lại bằng chứng, nhận gần hết (§3), viết lại §6 và §7, mint D3. Kế tiếp: cố vấn soát lại bản sửa, rồi lên main và
-xin `Approve`. Sổ câu hỏi còn ghi `q-tz6crnvy2a` đang mở: cửa trả lời từ chối phiên này, đã nhờ ghi hộ.
+Vòng 6 (2026-12-24): thiết kế xong, D1-D3 đã chốt. Cố vấn Fable phản biện hai lượt; lượt hai đồng ý duyệt và nêu sáu chỗ cần viết rõ, đã
+sửa. Đang chờ owner `Approve`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -70,7 +89,7 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 | A8 | Gọi nhịp các project song song, mỗi cái có hạn giờ | lập luận | nhận |
 | A9 | Chống hai `fgosd` bằng khoá của nhân hệ điều hành, không bằng file pid | cùng cách với khoá đang dùng | nhận |
 | A10 | Linux cần linger, nếu không nhịp dừng khi đăng xuất; hiện không chỗ nào kiểm | không có `linger` trong code cài đặt | nhận: doctor kiểm và in lệnh |
-| A11 | Bất kỳ lệnh `fgos` nào cũng dựng `fgosd` khi thấy nó chết | - | hoãn: hai nơi cùng khởi động dễ giẫm nhau; ghi ở "Ý thêm" |
+| A11 | Bất kỳ lệnh `fgos` nào cũng dựng `fgosd` khi thấy nó chết | - | hoãn: đợt đầu chưa cần; ghi ở "Ý thêm" |
 | A12 | Giữ thêm kiểu chạy một nhịp rồi thoát, cho máy không có systemd | - | không nhận: máy đó cũng không có gì gọi nó định kỳ |
 
 Ý thêm (không làm nếu owner không chọn): A11, để máy không có systemd (WSL, container) vẫn có nhịp và để khôi phục nhanh hơn trên Windows.
@@ -111,6 +130,7 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 
 - 2026-12-24 (vòng 6) — Owner: "nhưng anh cần advisor xịn như Fable nhìn giúp approach và cách thiết kế này xem hợp lý chưa và có cải tiến nào
   không. mục tiêu quan trọng; nhanh, ổn định, ít phục thuộc, dễ cài đặt." Cố vấn Fable phản biện (A1-A12); shaper kiểm bằng chứng, sửa §6, §7.
+  Lượt soát lại: cố vấn đồng ý duyệt; shaper làm rõ chỗ đặt khoá, thứ tự phiên bản, khoá lúc thay bản và cách chứng minh bốn tiêu chí.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -130,7 +150,8 @@ flowchart TD
 
 - **Giữ sống.** Hệ điều hành bật `fgosd` và dựng lại khi nó chết: vài giây trên Linux và macOS, trong khoảng 1 phút trên Windows. `fgosd` tự theo
   dõi vòng làm việc của mình; bị treo thì tự thoát để được dựng lại. Không có tiến trình canh riêng.
-- **Mỗi người dùng một `fgosd`.** Nó giữ một khoá của nhân hệ điều hành suốt đời chạy; bản thứ hai thấy khoá thì thoát.
+- **Mỗi người dùng một `fgosd`.** Nó giữ một khoá của nhân hệ điều hành suốt đời chạy, đặt ở thư mục state mặc định của người
+  dùng (đổi `FGOS_STATE_HOME` không tạo ra `fgosd` thứ hai); bản thứ hai thấy khoá thì thoát.
 - **Danh sách project của máy.** Mỗi dòng: thư mục project và môi trường cần để chạy việc (PATH thêm, biến của herdr). Thư mục mất hoặc đã dời
   thì bỏ qua, báo lên, và doctor dọn.
 - **Nhịp.** Mỗi 60 giây, `fgosd` gọi song song `fgos scheduler pulse --dir <project>` cho từng project, bằng bản fgOS của project đó, trong tiến trình
@@ -141,7 +162,8 @@ flowchart TD
 - **Chuyển từ nhịp cũ.** Gỡ nhịp cũ từng project, sau khi `fgosd` phát nhịp cho project đó thành công. Project dùng bản fgOS cũ hơn giữ nhịp cũ và
   được báo. Trong lúc chuyển có thể trùng nhịp, scheduler đã chịu được: việc chưa tới hạn thì không chạy, việc đang chạy thì có khoá.
 - **Nâng cấp.** File chạy của `fgosd` nằm ở chỗ cố định cạnh `fgctl`, không trỏ vào thư mục release. Khi một project kích hoạt bản fgOS mới hơn, cửa
-  kích hoạt đó thay `fgosd`, khởi động lại, chờ nó báo sống; không lên được thì đặt lại bản trước. Không tự hạ bản.
+  kích hoạt đó thay `fgosd`, khởi động lại, chờ nó báo sống; không lên được thì đặt lại bản trước. Không tự hạ bản. "Mới hơn"
+  so theo số phiên bản ghi trong manifest của release; việc thay chạy dưới khoá cài đặt của máy, nên hai project kích hoạt cùng lúc không giẫm nhau.
 - **Cài và gỡ.** Người dùng không thêm bước nào: `fgctl init` như hiện nay ghi mục cài đặt và thêm project vào danh sách. `fgos daemon uninstall` gỡ
   hết.
 - **Khi `fgosd` hỏng hẳn.** Việc định kỳ của mọi project trên máy dừng; `fgos doctor` ở bất kỳ project nào báo lỗi kèm cách sửa. Dữ liệu không mất.
@@ -168,19 +190,21 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 
 ### Tiêu chí nghiệm thu
 
-1. `[core]` Giết `fgosd` thì nhịp có lại: trong 10 giây trên Linux và macOS, trong 90 giây trên Windows. Vòng làm việc bị treo thì `fgosd` tự thoát và
-   được dựng lại.
+1. `[core]` Giết `fgosd` thì nhịp có lại: trong 10 giây trên Linux và macOS, trong 90 giây trên Windows. Phần tự thoát khi bị treo được chứng minh
+   bằng test của crate với đồng hồ giả, không thêm công tắc gây treo vào sản phẩm.
 2. `[core]` Một phiên agent do một việc mở vẫn sống sau khi `fgosd` bị giết, dừng hoặc nâng cấp, trên cả ba hệ.
-3. `[core]` Hai project dùng hai bản fgOS khác nhau đều nhận nhịp mỗi 60 giây; làm treo một project không làm trễ project kia.
-4. `[core]` Việc của mỗi project tìm thấy đúng công cụ (node, claude, herdr) như khi còn nhịp riêng.
+3. `[core]` Hai project dùng hai bản fgOS khác nhau đều nhận nhịp mỗi 60 giây (lệch không quá 5 giây); làm treo một project không làm trễ project kia.
+4. `[core]` Một việc do `fgosd` phát nhịp tìm ra `node`, `claude`, herdr ở đúng đường dẫn như khi còn nhịp riêng của project đó.
 5. `[core]` Khi mọi project trên máy đã ở bản có `fgosd`, chỉ còn một mục cài đặt của fgOS trong hệ điều hành. Lúc chuyển, không project nào hở nhịp quá 120
    giây; project dùng bản cũ vẫn giữ nhịp của nó.
 6. `[core]` Khởi động `fgosd` lần hai thì bản thứ hai thoát, không phát nhịp.
 7. `[core]` Đưa vào một bản `fgosd` không lên được thì bản trước được đặt lại và phát nhịp tiếp.
 8. `[core]` `fgosd` không chạy, hoặc Linux thiếu linger: `fgos doctor` báo rõ; `--fix` sửa phần sửa được an toàn. Thư mục project mất thì bị bỏ qua và báo.
-9. `[core]` Trên Windows không cửa sổ nào hiện ra khi phát nhịp; tác vụ không bị dừng do giới hạn giờ hay do pin (kiểm trên cấu hình đã ghi).
+9. `[core]` Trên Windows, tác vụ được ghi với giới hạn giờ tắt và hai cờ về pin tắt (đọc lại cấu hình đã ghi).
 10. `[core]` `fgos daemon uninstall` gỡ mục cài đặt và dừng `fgosd`, không đụng tới dữ liệu project.
-11. `[core][live-proof: supervisor]` Khởi động lại máy fg-server2 sau khi kích hoạt bản mới thì nhịp tự có lại.
+11. `[core]` Máy ngủ rồi dậy thì mỗi project nhận một nhịp, không phát bù (test với đồng hồ giả).
+12. `[core][live-proof: supervisor]` Khởi động lại máy fg-server2 sau khi kích hoạt bản mới thì nhịp tự có lại.
+13. `[core][live-proof: supervisor]` Trên một máy Windows thật: đăng nhập lại thì nhịp tự có lại, và không cửa sổ nào hiện ra khi phát nhịp.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
