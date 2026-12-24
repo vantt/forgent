@@ -18,11 +18,12 @@ footprint:
   - core/config-schema/mailbox.schema.yaml
   - core/config-standard/mailbox.yaml
   - core/config-schema/**
-  - .fgos/config.yaml
   - packages/host-runtime/contracts/command-manifest.json
-  - scripts/check-decision-citation-drift.baseline.json
   - docs/platform/agent-mailbox/spec.md
   - docs/platform/system-overview/spec.md
+  - docs/platform/supervision/spec.md
+  - docs/platform/session-host/spec.md
+  - packages/supervision/rust/src/keep.rs
   - docs/platform/documentation/subcomponents/document-identity/spec.md
   - docs/platform/README.md
   - docs/platform/architecture-map.md

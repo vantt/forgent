@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     /// A recipient may reply.
-    #[serde(rename = "message")]
     Mail,
     /// Machine-made; never replied to, never counted by the loop guard,
     /// never wakes.

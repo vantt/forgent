@@ -106,7 +106,7 @@ impl SystemNudge {
 /// How long a socket write may block.
 const SOCKET_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// The one wire line of a socket write: a user mail whose content is the
+/// The one wire line of a socket write: a user message whose content is the
 /// nudge, with no `session_id` and no body.
 fn socket_line() -> String {
     format!(

@@ -232,7 +232,7 @@ struct RawChannel {
 }
 
 /// The role a channel's text reaches the model under, as the contract
-/// records it: a provider-level mail role, or a CLI transcript record
+/// records it: a provider-level message role, or a CLI transcript record
 /// type where the provider-level role was not recorded. A closed set, so a
 /// misspelt role (`User`, ` user`) is refused instead of passing the rule.
 #[derive(Debug, Clone, PartialEq, Eq)]

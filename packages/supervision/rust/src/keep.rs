@@ -197,7 +197,7 @@ pub enum NotifyOutcome {
 /// Tells a human-facing mailbox that an event was raised; `crate::notify::MailboxNotifier` is the real one.
 pub trait Notifier {
     fn notify(&self, event: &RaisedEvent) -> NotifyOutcome;
-    /// Sends one free-form message to the same recipient.
+    /// Sends one free-form mail to the same recipient.
     fn send(&self, text: &str) -> NotifyOutcome;
 }
 
@@ -208,7 +208,7 @@ pub trait Cleanup {
     fn delete_branch(&self, name: &str) -> Result<(), String>;
 }
 
-/// The follow-up rule's two reads and one send: who a backlog row waits on, and a message to that persona.
+/// The follow-up rule's two reads and one send: who a backlog row waits on, and a mail to that persona.
 pub trait Followups {
     /// The persona the row waits on when its `waitingOn` reads `owner:<persona>`; `None` when it names none (or the
     /// row is gone).
@@ -489,7 +489,7 @@ fn deliver_followup(ports: &Ports, event: &RaisedEvent, r: &mut Report) -> bool 
     true
 }
 
-/// The daily digest: one message to the notify recipient listing every report-only cleanup finding not yet sent,
+/// The daily digest: one mail to the notify recipient listing every report-only cleanup finding not yet sent,
 /// then those findings are handled, so an id is never sent twice (a re-detected finding has the same id and
 /// raises nothing). A recipient that refuses or is missing leaves them open for the next digest.
 pub fn digest(events: &dyn Drain, notifier: &dyn Notifier) -> Result<u64, String> {
