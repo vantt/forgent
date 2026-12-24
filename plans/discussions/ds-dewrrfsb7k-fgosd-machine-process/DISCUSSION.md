@@ -12,9 +12,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 5 (2026-12-24): chốt D1 (`fgosd` là daemon thật) và D2 (mỗi máy một cái, canh mọi project). Owner chọn A cho Q2: bỏ nhịp hệ điều hành
-của từng project; giữ thêm một vòng rồi mint. §6 và §7 đã viết đủ để owner xem cả bức tranh. Kế tiếp: owner xem, rồi lên main và xin `Approve`.
-Sổ câu hỏi còn ghi `q-tz6crnvy2a` đang mở: cửa trả lời từ chối phiên này, đã nhờ ghi hộ.
+Vòng 6 (2026-12-24): theo yêu cầu của owner, một cố vấn chạy Fable phản biện thiết kế. Kết luận: hình dạng một daemon là đúng; bỏ tiến trình canh, và
+sửa chín điểm. Shaper kiểm lại bằng chứng, nhận gần hết (§3), viết lại §6 và §7, mint D3. Kế tiếp: cố vấn soát lại bản sửa, rồi lên main và
+xin `Approve`. Sổ câu hỏi còn ghi `q-tz6crnvy2a` đang mở: cửa trả lời từ chối phiên này, đã nhờ ghi hộ.
 
 ## 2. Mục tiêu & đề bài
 
@@ -50,33 +50,38 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 | Vấn đề | Trạng thái |
 |---|---|
 | Q1: tiến trình thật hay chỉ là tên nhóm | chốt, D1 |
-| Q2: bỏ nhịp hệ điều hành của từng project khi đã có `fgosd` (thay D8 của `ds-64l3h22msc` ở phần này) | owner chọn bỏ (A, vòng 5); chờ giữ qua một vòng |
-| `fgosd` chạy bản release nào khi các project dùng bản khác nhau (F8) | shaper đề xuất (vòng 5): bản mới nhất mà một project trên máy đã kích hoạt; không tự lùi, trừ khi bản mới không lên được thì về bản trước |
+| Q2: bỏ nhịp hệ điều hành của từng project | chốt, D3 |
+| `fgosd` chạy bản nào, ai nâng cấp | §6 "Nâng cấp": file chạy ở chỗ cố định cạnh `fgctl`; bản fgOS mới hơn được kích hoạt thì thay nó |
 | Scheduler mỗi project một hay mỗi máy một | mỗi project một bảng việc và một bộ khoá như hiện nay (F4); chỉ nguồn nhịp đổi |
-| `fgosd` chết thì các tiến trình con chết theo hay được nhận lại | cho planner; hành vi cần có: dựng lại xong thì mọi phần chạy lại, không có bản thứ hai của cùng một phần |
+| `fgosd` chết thì các tiến trình nó khởi động ra sao | việc và phiên agent do nhịp mở phải sống tiếp (§6); gateway, bus, connector để cụm gateway quyết |
 | Cách Windows giữ `fgosd` sống | đề xuất: Task Scheduler, bật khi người dùng đăng nhập, không cần admin (theo RUL16). Chưa thấy tài liệu Microsoft xác nhận quyền cần có; planner phải thử trên Windows thật |
 
-### Hình dạng đề xuất (vòng 2-4; bản tổng hợp ở §6)
+### Phản biện của cố vấn Fable (vòng 6) và cách xử lý
 
-1. **Hệ điều hành chỉ làm một việc:** giữ `fgosd` sống, bằng một mục cài đặt cho mỗi máy.
-2. **`fgosd` nắm phần còn lại:** nó biết máy này cần có gì (project nào, máy nào đã ghép, phần nào bật), so với cái đang chạy, rồi tự
-   bật, tắt, dựng lại cho khớp. Nó không làm việc nghiệp vụ.
-3. **Khôi phục sớm nhất, giống nhau trên ba hệ:** tách `fgosd` làm hai tiến trình. Một tiến trình canh rất nhỏ, chỉ dựng lại tiến trình
-   chính khi nó chết hoặc treo; hệ điều hành chỉ phải lo khi chính tiến trình canh chết. Nhờ vậy Windows cũng khôi phục trong vài
-   giây ở trường hợp thường gặp, thay vì 1 phút (F3). Thay phần "phát hiện treo" riêng cho từng hệ của D18.
-4. **Cài lần đầu:** `fgctl init` hoặc `fgos doctor --fix` đặt mục cài đặt duy nhất đó và ghi project vào danh sách của máy.
+| # | Phát hiện | Bằng chứng shaper đã kiểm | Xử lý |
+|---|---|---|---|
+| A1 | Khởi động lại `fgosd` không được giết phiên agent mà một việc đã mở | `timer.rs:132-135`, `:337-339`, `:406-408` | nhận |
+| A2 | Bỏ tiến trình canh: Linux và macOS tự dựng lại nhanh; Windows chỉ lợi vài chục giây; thêm nguy cơ hai `fgosd` cùng chạy | F3; phần còn lại là lập luận | nhận |
+| A3 | Mỗi project cần môi trường riêng (PATH, herdr); một daemon chỉ có một môi trường | `timer.rs:139-153` | nhận |
+| A4 | "Chạy bản mới nhất, hỏng thì tự lùi" không có ai làm: tiến trình hỏng không tự lùi được, và thư mục release có thể bị xoá | `packaging-distribution/spec.md:195` | nhận |
+| A5 | Gỡ nhịp cũ theo từng project, không theo máy: project dùng bản cũ sẽ tự cài lại nhịp, bản trước 2026-12-21 còn chưa có lệnh `scheduler pulse` | commit `38d0684a48` | nhận |
+| A6 | Windows mặc định dừng tác vụ sau 72 giờ, và dừng khi máy chuyển sang pin | [TaskSettings](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings), [StopIfGoingOnBatteries](https://learn.microsoft.com/en-us/windows/win32/taskschd/tasksettings-stopifgoingonbatteries) | nhận |
+| A7 | Windows có thể nháy cửa sổ đen mỗi nhịp | `packages/process/rust/src/detached.rs` dùng `DETACHED_PROCESS`; hiện tượng chưa thử | nhận |
+| A8 | Gọi nhịp các project song song, mỗi cái có hạn giờ | lập luận | nhận |
+| A9 | Chống hai `fgosd` bằng khoá của nhân hệ điều hành, không bằng file pid | cùng cách với khoá đang dùng | nhận |
+| A10 | Linux cần linger, nếu không nhịp dừng khi đăng xuất; hiện không chỗ nào kiểm | không có `linger` trong code cài đặt | nhận: doctor kiểm và in lệnh |
+| A11 | Bất kỳ lệnh `fgos` nào cũng dựng `fgosd` khi thấy nó chết | - | hoãn: hai nơi cùng khởi động dễ giẫm nhau; ghi ở "Ý thêm" |
+| A12 | Giữ thêm kiểu chạy một nhịp rồi thoát, cho máy không có systemd | - | không nhận: máy đó cũng không có gì gọi nó định kỳ |
 
-5. **Một `fgosd` cho mọi project (ràng buộc owner, vòng 4), kéo theo:**
-   - Gateway, bus, connector: mỗi máy một cái, dùng chung cho mọi project. Nhịp: `fgosd` phát cho từng project.
-   - Danh sách project nằm ở cấp máy, không nằm trong project nào. Thêm hoặc bớt project không phải khởi động lại `fgosd`.
-   - Project hỏng (thư mục mất, cấu hình sai, việc treo) chỉ project đó bị bỏ qua và được báo; các project khác vẫn có nhịp đúng giờ.
-   - `fgosd` không nạp code hay cấu hình của project vào trong nó: nó gọi bản `fgos` mà project đó đã kích hoạt, trong tiến trình riêng.
-   - Bản `fgosd` là của máy, không theo project nào. Còn mở: ai nâng cấp nó (F8).
+Ý thêm (không làm nếu owner không chọn): A11, để máy không có systemd (WSL, container) vẫn có nhịp và để khôi phục nhanh hơn trên Windows.
 
 ### Phương án đã loại
 
 - Gộp gateway và bus vào trong cùng một tiến trình `fgosd`: owner đã chọn mỗi phần một tiến trình con (`ds-64l3h22msc`, 27/11 17:38).
 - Linux và macOS để hệ điều hành giữ, chỉ Windows có `fgosd` thật: phải nuôi hai cơ chế cho cùng một việc.
+- Không daemon, chỉ một nhịp hệ điều hành cho cả máy: đơn giản nhất cho riêng phần nhịp, nhưng gateway, bus, connector vẫn cần một nơi giữ sống,
+  và trên Windows không có trình giữ dịch vụ cho người dùng thường (theo cố vấn, chưa kiểm).
+- Tiến trình canh đứng giữa hệ điều hành và `fgosd` (đề xuất vòng 2): bỏ theo A2.
 
 ## 4. Quyết định đã chốt
 
@@ -84,6 +89,7 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 |---|---|---|---|
 | D1 | `fgosd` là một daemon thật của fgOS: nó nắm cách dựng, giữ và khôi phục các phần còn lại. Hệ điều hành chỉ dùng vừa đủ: bật lúc máy lên và giữ lớp ngoài cùng sống. Thay D17 của `ds-64l3h22msc` | 2→5 | owner, vòng 2; giữ qua vòng 3-5 |
 | D2 | Mỗi máy đúng một `fgosd`, canh mọi project trên máy đó | 4→5 | owner, vòng 4 |
+| D3 | Bỏ nhịp hệ điều hành của từng project; `fgosd` là nguồn nhịp duy nhất. Nhịp cũ của một project chỉ bị gỡ sau khi `fgosd` đã phát nhịp thành công cho chính project đó. Thay phần "nhịp hệ điều hành làm lưới an toàn" trong D8 của `ds-64l3h22msc` | 5→6 | owner chọn A vòng 5; điều kiện gỡ theo A5 |
 
 ## 5. Q&A log
 
@@ -103,64 +109,90 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 - 2026-12-24 (vòng 5) — Owner: "A" (Q2: bỏ hẳn nhịp riêng của từng project). Mint D1, D2. Shaper viết §6, §7 và tự quyết hai điểm kỹ thuật:
   bản `fgosd` theo bản mới nhất đã kích hoạt trên máy; đợt đầu chỉ gồm daemon và nhịp (F9).
 
+- 2026-12-24 (vòng 6) — Owner: "nhưng anh cần advisor xịn như Fable nhìn giúp approach và cách thiết kế này xem hợp lý chưa và có cải tiến nào
+  không. mục tiêu quan trọng; nhanh, ổn định, ít phục thuộc, dễ cài đặt." Cố vấn Fable phản biện (A1-A12); shaper kiểm bằng chứng, sửa §6, §7.
+
 ## 6. Thiết kế đã chốt {#design}
 
-Bản nháp chờ owner xem; phần chưa có D-ID ghi rõ.
-
-Mỗi máy có đúng một `fgosd` (D2), một daemon của fgOS giữ mọi phần sống lâu và phát nhịp cho mọi project trên máy (D1).
+Mỗi máy có đúng một `fgosd` (D2; nói chính xác: một cho mỗi tài khoản người dùng trên máy). Nó là một daemon của fgOS (D1), phát nhịp cho mọi
+project trên máy (D3), và là nơi giữ gateway, bus, connector ở đợt sau.
 
 ```mermaid
 flowchart TD
-  OS[Hệ điều hành: một mục cài đặt mỗi máy] --> G[Tiến trình canh, rất nhỏ]
-  G --> F[fgosd]
+  OS[Hệ điều hành: một mục cài đặt] -->|bật, dựng lại| F[fgosd]
+  R[(Danh sách project của máy)] --> F
   F -->|nhịp 60 giây| P1[scheduler của project 1, bản fgOS của project 1]
   F -->|nhịp 60 giây| P2[scheduler của project 2, bản fgOS của project 2]
   F -.đợt sau.-> GW[gateway]
   F -.đợt sau.-> B[bus]
-  F -.đợt sau.-> C[connector, chỉ khi có máy đã ghép]
+  F -.đợt sau.-> C[connector]
 ```
 
-- **Lớp canh.** Hệ điều hành bật và giữ tiến trình canh. Tiến trình canh chỉ làm một việc: dựng lại `fgosd` khi nó chết hoặc treo. Nó không đọc
-  cấu hình project, không mở mạng. (đề xuất vòng 2)
-- **`fgosd` đối chiếu rồi sửa.** Nó so "máy này cần chạy gì" với "đang chạy gì" và tự bật, tắt, dựng lại, giãn dần khi hỏng liên tiếp nhưng
-  không bao giờ bỏ cuộc. Mỗi lần một phần chết hay được dựng lại đều có ghi lý do.
-- **Nhịp.** Mỗi 60 giây, `fgosd` gọi `scheduler pulse` của từng project bằng bản fgOS project đó đã kích hoạt, trong tiến trình riêng, có hạn
-  giờ. Mục nhịp riêng của từng project trong hệ điều hành bị gỡ (Q2), và chỉ gỡ khi `fgosd` trên máy đó đã phát được nhịp. Việc của
-  scheduler, trong đó có watcher, không đổi.
-- **Cách ly project.** Project hỏng thì bị bỏ qua và báo lên; các project khác vẫn đúng nhịp.
-- **Không làm việc nghiệp vụ.** `fgosd` không phát hiện, không quyết định, không đo; mỗi việc thêm là một lý do để chết.
-- **Bản chạy.** Bản mới nhất mà một project trên máy đã kích hoạt; bản mới không lên được thì về bản trước. (đề xuất vòng 5)
-- **Khi `fgosd` hỏng hẳn.** Việc định kỳ của mọi project trên máy dừng. `fgos doctor` ở bất kỳ project nào báo lỗi rõ kèm cách sửa. Dữ
-  liệu không mất.
+- **Giữ sống.** Hệ điều hành bật `fgosd` và dựng lại khi nó chết: vài giây trên Linux và macOS, trong khoảng 1 phút trên Windows. `fgosd` tự theo
+  dõi vòng làm việc của mình; bị treo thì tự thoát để được dựng lại. Không có tiến trình canh riêng.
+- **Mỗi người dùng một `fgosd`.** Nó giữ một khoá của nhân hệ điều hành suốt đời chạy; bản thứ hai thấy khoá thì thoát.
+- **Danh sách project của máy.** Mỗi dòng: thư mục project và môi trường cần để chạy việc (PATH thêm, biến của herdr). Thư mục mất hoặc đã dời
+  thì bỏ qua, báo lên, và doctor dọn.
+- **Nhịp.** Mỗi 60 giây, `fgosd` gọi song song `fgos scheduler pulse --dir <project>` cho từng project, bằng bản fgOS của project đó, trong tiến trình
+  riêng, môi trường riêng, có hạn giờ. Giữa `fgosd` và project chỉ có đúng lệnh này và mã thoát của nó. Máy ngủ dậy thì phát một nhịp, không
+  phát bù. Việc của scheduler, trong đó có watcher, không đổi.
+- **Không giết việc đang chạy.** `fgosd` dừng, chết hay nâng cấp thì các việc và phiên agent do nhịp mở vẫn sống.
+- **Không làm việc nghiệp vụ.** Không phát hiện, không quyết định, không đo.
+- **Chuyển từ nhịp cũ.** Gỡ nhịp cũ từng project, sau khi `fgosd` phát nhịp cho project đó thành công. Project dùng bản fgOS cũ hơn giữ nhịp cũ và
+  được báo. Trong lúc chuyển có thể trùng nhịp, scheduler đã chịu được: việc chưa tới hạn thì không chạy, việc đang chạy thì có khoá.
+- **Nâng cấp.** File chạy của `fgosd` nằm ở chỗ cố định cạnh `fgctl`, không trỏ vào thư mục release. Khi một project kích hoạt bản fgOS mới hơn, cửa
+  kích hoạt đó thay `fgosd`, khởi động lại, chờ nó báo sống; không lên được thì đặt lại bản trước. Không tự hạ bản.
+- **Cài và gỡ.** Người dùng không thêm bước nào: `fgctl init` như hiện nay ghi mục cài đặt và thêm project vào danh sách. `fgos daemon uninstall` gỡ
+  hết.
+- **Khi `fgosd` hỏng hẳn.** Việc định kỳ của mọi project trên máy dừng; `fgos doctor` ở bất kỳ project nào báo lỗi kèm cách sửa. Dữ liệu không mất.
+
+Riêng từng hệ điều hành:
+
+| | Cách giữ | Điều cần nhớ |
+|---|---|---|
+| Linux | systemd user service, luôn dựng lại | cần linger để chạy khi chưa đăng nhập; doctor kiểm và in lệnh bật |
+| macOS | launchd agent | chỉ chạy sau khi đăng nhập màn hình |
+| Windows | Task Scheduler, bật khi đăng nhập và nhắc lại mỗi phút, bỏ qua nếu đang chạy | phải tắt giới hạn 72 giờ và hai cờ về pin; không được hiện cửa sổ |
+| Không có systemd (WSL, container) | chưa có nhịp, như hiện nay | doctor nói rõ |
 
 Với các quyết định cũ của `ds-64l3h22msc`:
 
 | Cũ | Kết quả |
 |---|---|
-| D7 (daemon giữ các tiến trình con) | trở lại hiệu lực, thêm tiến trình canh |
-| D8 (một cửa ghi mục cài đặt của hệ điều hành) | giữ phần một cửa; bỏ phần "nhịp hệ điều hành làm lưới an toàn" |
-| D9 (tên `fgosd`, lệnh `fgos daemon start/stop/status`) | giữ |
-| D10 (con là gateway, bus, connector) | giữ; các phần này gắn vào ở đợt của cụm gateway |
+| D7 (daemon giữ các tiến trình con) | trở lại hiệu lực |
+| D8 (một cửa ghi mục cài đặt của hệ điều hành) | giữ phần một cửa; phần nhịp làm lưới an toàn thay bằng D3 |
+| D9 (tên `fgosd`, lệnh `fgos daemon start/stop/status`) | giữ, thêm `uninstall` |
+| D10 (con là gateway, bus, connector) | giữ; gắn vào ở đợt của cụm gateway |
 | D17 (hệ điều hành giữ từng con) | thay bằng D1 |
-| D18 (công thức giữ sống bằng hệ điều hành) | chỉ còn áp cho lớp ngoài cùng; với các con, `fgosd` lo. Giới hạn RAM từng con: để planner của cụm gateway |
+| D18 (công thức giữ sống bằng hệ điều hành) | áp cho chính `fgosd`; cách giữ các con do cụm gateway quyết |
 
-### Tiêu chí nghiệm thu (nháp)
+### Tiêu chí nghiệm thu
 
-1. `[core]` Giết `fgosd` thì nó chạy lại và phát nhịp tiếp trong 10 giây, trên Linux, macOS và Windows; `fgosd` treo cũng được dựng lại.
-2. `[core]` Giết cả tiến trình canh thì hệ điều hành dựng lại; trên Windows chấp nhận tới khoảng 1-2 phút.
-3. `[core]` Hai project dùng hai bản fgOS khác nhau trên một máy đều nhận nhịp mỗi 60 giây; làm hỏng một project không làm trễ project kia.
-4. `[core]` Mỗi máy chỉ còn một mục cài đặt của fgOS trong hệ điều hành; nâng cấp từ bản cũ gỡ các mục cũ và không bỏ lỡ quá một nhịp.
-5. `[core]` Không bao giờ có hai `fgosd` cùng chạy trên một máy của cùng người dùng.
-6. `[core]` `fgosd` không chạy thì `fgos doctor` báo lỗi, `--fix` sửa được; `fgos daemon status` cho thấy từng phần và lần chết gần nhất.
-7. `[core][live-proof: supervisor]` Sau khi kích hoạt bản có `fgosd`, khởi động lại máy thì nhịp tự có lại (Windows: sau khi đăng nhập).
+1. `[core]` Giết `fgosd` thì nhịp có lại: trong 10 giây trên Linux và macOS, trong 90 giây trên Windows. Vòng làm việc bị treo thì `fgosd` tự thoát và
+   được dựng lại.
+2. `[core]` Một phiên agent do một việc mở vẫn sống sau khi `fgosd` bị giết, dừng hoặc nâng cấp, trên cả ba hệ.
+3. `[core]` Hai project dùng hai bản fgOS khác nhau đều nhận nhịp mỗi 60 giây; làm treo một project không làm trễ project kia.
+4. `[core]` Việc của mỗi project tìm thấy đúng công cụ (node, claude, herdr) như khi còn nhịp riêng.
+5. `[core]` Khi mọi project trên máy đã ở bản có `fgosd`, chỉ còn một mục cài đặt của fgOS trong hệ điều hành. Lúc chuyển, không project nào hở nhịp quá 120
+   giây; project dùng bản cũ vẫn giữ nhịp của nó.
+6. `[core]` Khởi động `fgosd` lần hai thì bản thứ hai thoát, không phát nhịp.
+7. `[core]` Đưa vào một bản `fgosd` không lên được thì bản trước được đặt lại và phát nhịp tiếp.
+8. `[core]` `fgosd` không chạy, hoặc Linux thiếu linger: `fgos doctor` báo rõ; `--fix` sửa phần sửa được an toàn. Thư mục project mất thì bị bỏ qua và báo.
+9. `[core]` Trên Windows không cửa sổ nào hiện ra khi phát nhịp; tác vụ không bị dừng do giới hạn giờ hay do pin (kiểm trên cấu hình đã ghi).
+10. `[core]` `fgos daemon uninstall` gỡ mục cài đặt và dừng `fgosd`, không đụng tới dữ liệu project.
+11. `[core][live-proof: supervisor]` Khởi động lại máy fg-server2 sau khi kích hoạt bản mới thì nhịp tự có lại.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### Daemon và nhịp {#task-daemon-and-pulse}
 
-- **Mục tiêu:** tiến trình canh, `fgosd`, danh sách project của máy, nhịp cho mọi project, lệnh `fgos daemon`, dòng doctor, gỡ nhịp cũ, trên cả ba hệ.
-- **Quyết định:** D1, D2, Q2.
-- **Liên quan:** cụm gateway (`ds-64l3h22msc`, `p-i33nf2avje`) gắn gateway, bus, connector vào sau. Không gộp vào đợt này vì release chưa kèm file
-  chạy của gateway (F9), còn bus và connector chưa chọn thư viện.
-- **Cửa cần khai báo:** component `fgosd` (đã duyệt ở `q-7unthrvp6b`, D12 của `ds-64l3h22msc`); cửa `managed timer` đổi thành cửa ghi mục cài đặt.
-- **Kiểm (nháp):** test của crate mới, test của `packages/distribution/rust/src/timer.rs`, và test giết tiến trình trong CI của ba hệ.
+- **Mục tiêu:** `fgosd`, danh sách project của máy, nhịp cho mọi project, mục cài đặt trên ba hệ, chuyển từ nhịp cũ, nâng cấp, `fgos daemon`, dòng doctor.
+- **Quyết định:** D1, D2, D3.
+- **Không gồm:** giữ gateway, bus, connector. Cụm gateway (`ds-64l3h22msc`, `p-i33nf2avje`) gắn vào sau, vì release chưa kèm file chạy của gateway (F9),
+  còn bus và connector chưa chọn thư viện. Đợt này không viết trước code giữ tiến trình con.
+- **Dùng lại:** `packages/process` (mở tiến trình), `packages/holder-lock` (khoá), `packages/distribution/rust/src/timer.rs` (cửa ghi mục cài đặt),
+  cách thay file chạy của `fgctl upgrade`.
+- **Phải thử trước trên Windows thật:** người dùng thường tự đăng ký được tác vụ bật khi đăng nhập không; dừng tác vụ có giết tiến trình con không;
+  có hiện cửa sổ không. Không đạt thì quay lại hỏi, vì đổi cách cài.
+- **Cửa cần khai báo:** component `fgosd` (đã duyệt ở `q-7unthrvp6b`, D12 của `ds-64l3h22msc`).
+- **Kiểm (nháp):** test của crate mới, test của `packages/distribution/rust`, test giết và dựng lại tiến trình trong CI ba hệ.
