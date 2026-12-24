@@ -237,6 +237,14 @@ Luật chọn người nhận (vòng 21): là component sở hữu loại hàng 
 
 Hở: component nào sở hữu cửa nhận lệnh; hai bản của một thư tới gần như cùng lúc.
 
+### Ai giữ `message-bus` sống (vòng 23, đang hỏi owner)
+
+Sự thật (kế hoạch `261224-1547-fgosd-machine-daemon`, đang nháp): `fgosd` giữ một danh sách project của máy, đúng thứ watcher và cửa nhận lệnh cần. Kế hoạch đó không làm phần giữ tiến trình con; phần
+này được để lại cho người dùng thật đầu tiên. Cũng ở đó: nhịp hôm nay trên máy đo có trung vị 114 giây, lâu nhất 394 giây (`p-5hwg6mwj5z`), nên "chậm về nhịp 60 giây" thực tế có thể là vài phút.
+
+- A (shaper khuyên): `fgosd` giữ; `message-bus` là phần con đầu tiên. Thiết kế, phép thử và code làm song song, chỉ bước bật chạy thật mới chờ `fgosd`.
+- B: tự có một mục cài đặt trong hệ điều hành, sau chuyển sang `fgosd`. Không chờ, nhưng phần đó bỏ đi sau, và cần tự có danh sách project.
+
 ### Câu cần chốt
 
 | Vấn đề | Trạng thái |
@@ -244,7 +252,7 @@ Hở: component nào sở hữu cửa nhận lệnh; hai bản của một thư 
 | Thư viện cho cầu | đề xuất: iroh, chờ đo. D8 chỉ cần gửi một chiều, hỏi có trả lời, và luồng dài: đúng thứ QUIC có sẵn. Zenoh và iroh-gossip là phát tin theo chủ đề, cầu không cần; vài máy thì gửi thẳng từng máy. `quinn` là phương án dự phòng |
 | Thư viện cho bus | đề xuất: không cần. Theo F2, bus chỉ gồm: thấy file sự kiện đổi (`notify`), gộp trong một khoảng ngắn, chạy ngay việc của người nghe |
 | Bus và cầu: một hay hai tiến trình | một, D2 |
-| Ai giữ cầu sống khi không phụ thuộc `fgosd` | chưa bàn. `fgosd` đợt đầu chưa giữ phần con nào |
+| Ai giữ `message-bus` sống | đang hỏi, xem "Ai giữ `message-bus` sống" |
 | Khoá máy dùng thẳng cho cầu hay sinh khoá riêng được khoá máy ký | chưa rõ; phép thử trả lời phần kỹ thuật. Việc này chạm ranh giới tin cậy của Identity |
 | Lệnh gửi tới máy đang tắt | tạm: báo ngay là không tới được, không xếp hàng chờ |
 | Danh sách kênh đầu tiên | chưa bàn. Ứng viên: "main đã đổi", sự kiện Event Store, còn sống |
