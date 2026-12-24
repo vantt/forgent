@@ -114,6 +114,7 @@ One phase and one land: the rule, its proof and its spec text change together, a
 
 - `q-irwx5pquiw`: "Duyệt kế hoạch: dọn các lượt fetch/push đã xong đang dồn lại trong nhật ký Git của fgOS?"
   Answered `Approve` on 2026-12-24, with both items under Beyond the rule accepted.
+- `q-sqxoaegp7d`: the run frame of phase 1, at most 8 dispatches, 3 of them writing. Answered `Approve` on 2026-12-24.
 
 ## Reality check
 
