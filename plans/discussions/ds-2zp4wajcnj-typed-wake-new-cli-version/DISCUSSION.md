@@ -9,11 +9,36 @@ created: 2026-12-24
 
 discussion: open
 
+## Hand-off
+
+**Outcome.** fgOS đánh thức được phiên agent rảnh ngay cả khi CLI vừa lên bản mới, không cần ai thêm số bản vào code.
+
+**Constraints.** D1, D2, D3 (§4). Các bước kiểm màn hình hiện có không được nới. Bỏ đường cũ cùng đợt (L10). Bản ghi theo máy, không vào Git; mất bản ghi không làm hỏng việc gõ.
+
+**Non-goals.** Đường socket của Claude, hàng đợi của Codex, hook nhận thư, 89 lần `unknown` cũ, việc CLI tự lên bản.
+
+**Acceptance criteria.**
+
+1. [core] Bản lạ, ô nhập trống: dòng được gửi, không cần sửa code.
+2. [core] Bản lạ, đọc lại thấy chữ khác trong ô: không bấm Enter, trả lỗi có tên kèm số bản.
+3. [core] Bận, hộp thoại, ô có chữ, màn hình không nhận ra: không gõ, ở mọi bản.
+4. [core] Gửi thành công thì bản được ghi; lần sau không đọc lại; mỗi CLI giữ tối đa 5 bản.
+5. [core] Không còn danh sách số bản ghi cứng nào quyết định việc gõ lúc chạy.
+6. [core][live-proof: supervisor] Trên bản fgOS đã kích hoạt, `session type` đánh thức được một phiên rảnh chạy bản Claude đang cài.
+
+**Kế hoạch phải kiểm trước khi viết code.** Màn hình thật của Claude 2.1.354 trở lên; nơi lưu bản ghi và việc ghi được khi lệnh được gọi từ phiên bị giới hạn quyền; đọc đúng dòng bị ngắt trên màn hình hẹp.
+
+**Rủi ro đã nêu với owner.** Đọc lại không khớp thì dòng đánh thức nằm lại trong ô nhập. Hộp thoại kiểu mới mà fgOS không nhận ra vẫn có thể nhận chữ đã gõ.
+
+**Open questions.** `q-go4um6cucd`: đã trả lời trong chat (D1, D2), kho chưa ghi được; không chặn phần nào.
+
+**Source.** Item `p-7r4yxkqx3e`; thảo luận `ds-2zp4wajcnj`.
+
 # Đánh thức phiên agent khi CLI lên bản mới
 
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-24). Đã chốt D1: màn hình quyết định, số bản chỉ chọn mức kiểm. Owner chọn để fgOS tự ghi bản đã gõ thành công (A), và hỏi giữ bao nhiêu bản; shaper đề xuất 5 bản gần nhất cho mỗi CLI. Thiết kế nháp ở §6, chờ owner phản hồi trước khi xin duyệt. Kho câu hỏi vẫn ghi `q-go4um6cucd` là mở, vì cửa từ chối shaper ghi hộ (§5).
+Vòng 4 (2026-12-24). Đã chốt D1, D2, D3; thiết kế ở §6. Bước tiếp theo là owner duyệt chính thức qua kho câu hỏi. Kho vẫn ghi `q-go4um6cucd` (Q1) là mở vì cửa từ chối shaper ghi hộ câu trả lời (§5); câu trả lời đã nằm trong D1 và D2.
 
 ## 2. Mục tiêu & đề bài
 
@@ -30,14 +55,14 @@ fgOS đánh thức một phiên agent đang rảnh bằng cách gõ một dòng 
 | 5 | Sau bước so số bản vẫn còn: hai lần nhìn thấy phiên rảnh, không hộp thoại, ô nhập trống; gõ; xác nhận đã gửi. Màn hình không nhận ra thì `unknown`, không gõ | rõ | `pane_io.rs`, `claude.rs` |
 | 6 | Khung ô nhập giống nhau ở 5 bản đã ghi hình (2.1.332, 334, 337, 339, 353) | rõ | `packages/agent-protocol/contracts/fixtures/terminal/claude/idle-empty-*.txt` |
 | 7 | Màn hình 2.1.354 đến 2.1.357 có đọc đúng không | chưa kiểm | chưa có bản ghi hình nào; kế hoạch phải ghi |
-| 8 | Luật "bản chưa thử thì tắt đường đánh thức chưa được kiểm" là owner duyệt ngày 2026-10-20; nới luật cần owner | owner đã cho hướng trong chat: dùng cả hai, màn hình nặng hơn; chưa chốt | `docs/platform/agent-mailbox/spec.md:816` |
+| 8 | Luật "bản chưa thử thì tắt đường đánh thức chưa được kiểm" là owner duyệt ngày 2026-10-20; nới luật cần owner | owner đã cho hướng trong chat: dùng cả hai, màn hình nặng hơn (D1) | `docs/platform/agent-mailbox/spec.md:816` |
 | 9 | CLI khác: agy cài 1.6.3 còn danh sách là 1.5.18, nên cũng lệch (suy từ code, chưa thử gõ). codex 0.166.0, omp 18.11.2, pi 1.3.0 đang khớp | rõ | lệnh `--version`; `terminal/{agy,codex,omp,pi}.rs` |
 | 10 | 89 lần khác trả `unknown`: không thuộc nguyên nhân số bản theo tên mã, chưa xem từng lần. Trước commit `ae0a0bdf5f` (2026-12-07), bản lạ cũng trả `unknown` | chưa rõ, ngoài đề bài trừ khi thiết kế chạm tới | cùng nguồn dòng 2 |
 | 11 | Các đường đẩy (socket của Claude, hàng đợi của Codex) có danh sách bản riêng, được đo riêng | giả định: ngoài phạm vi | `packages/mailbox/contracts/adapters.v1.json` |
 | 12 | Ai phát hiện bản lệch, khi nào | chưa có vai nào được giao: không tìm thấy bộ quan sát định kỳ hay skill nào nêu việc này. Trên thực tế supervisor phát hiện sau khi gõ hỏng: cả 18 ghi nhận trở ngại đều do supervisor ghi. Việc thêm bản làm bằng tay | `core/watcher/definitions/`, `core/skills/`; `.fgos/observe/records`; ba commit thêm bản 2026-12-07, 12-08, 12-20 |
 | 13 | Số bản được ghi vào danh sách khi nào, do ai | rõ: ghi tay bằng commit code, sau khi việc đánh thức đã hỏng hoặc trong một đợt thử lại; không có chương trình nào tự ghi. Claude: 2.1.302 (11-25), 332 (11-28), 334 (12-03), 337 (12-07), 339 (12-08), 353 (12-20). Ba commit cuối ghi đồng tác giả Claude Sonnet 5.5; các commit trước không ghi. Căn cứ thêm 339 và 353: một khung màn hình rảnh mỗi bản, chụp bằng tmux | `git log -G'pinned_version'` trên `terminal/claude.rs`; `vectors.json` |
-| 14 | Ai giữ danh sách bản đã dùng được | owner chọn: fgOS tự ghi trên từng máy sau khi gõ thành công | chat, vòng 3 |
-| 15 | Giữ bao nhiêu bản | đề xuất: 5 bản dùng gần nhất cho mỗi CLI. Quên một bản chỉ tốn thêm một lần kiểm kỹ, không gây từ chối | thư mục cài Claude trên fg-server2 đang có 5 bản (2.1.353 đến 2.1.357); phiên cũ còn chạy bản cũ |
+| 14 | Ai giữ danh sách bản đã dùng được | owner chọn: fgOS tự ghi trên từng máy sau khi gõ thành công | D2 |
+| 15 | Giữ bao nhiêu bản | chốt (D3): 5 bản dùng gần nhất cho mỗi CLI. Quên một bản chỉ tốn thêm một lần kiểm kỹ, không gây từ chối | thư mục cài Claude trên fg-server2 đang có 5 bản (2.1.353 đến 2.1.357); phiên cũ còn chạy bản cũ |
 | 16 | Nơi lưu | để kế hoạch chọn: phải theo máy, không vào Git; chưa kiểm lệnh gọi từ phiên bị giới hạn quyền có ghi được không. File cũ `.fgos/runtime/tool-status.local.json` đã bị bỏ, không dùng lại | `docs/platform/work-state/spec.md:770` |
 
 Các hướng đã cân nhắc:
@@ -61,6 +86,8 @@ Lý do khuyến nghị A ở vòng 1 (nay thay bằng D): thứ cần an toàn l
 | D-ID | Quyết định | Ngày |
 |---|---|---|
 | D1 | Quyết định gõ dùng cả màn hình và số bản; màn hình nặng hơn. Màn hình không cho phép thì không gõ ở mọi bản; số bản lạ không tự nó gây từ chối, chỉ làm bước kiểm kỹ hơn. Thay luật 2026-10-20 cho riêng đường gõ vào màn hình | 2026-12-24 |
+| D2 | fgOS tự ghi trên từng máy những bản CLI đã gõ thành công; danh sách ghi cứng trong code không còn quyết định việc gõ lúc chạy | 2026-12-24 |
+| D3 | Bản ghi giữ 5 bản dùng gần nhất cho mỗi CLI; bản bị bỏ chỉ phải qua bước kiểm kỹ một lần nữa | 2026-12-24 |
 
 ## 5. Q&A log
 
@@ -70,11 +97,12 @@ Lý do khuyến nghị A ở vòng 1 (nay thay bằng D): thứ cần an toàn l
 - 2026-12-24, vòng 2. Owner nói rõ câu hỏi: các số bản được hỗ trợ đang ghi nhận khi nào, ai làm. Trả lời ở §3 dòng 13.
 - 2026-12-24, vòng 3. Shaper hỏi ai giữ danh sách số bản: A fgOS tự ghi, B ghi tay trong code. Owner: "A".
 - 2026-12-24, vòng 3. Owner: "giữ bao nhiêu versions ?". Đề xuất 5 bản gần nhất mỗi CLI, §3 dòng 15.
+- 2026-12-24, vòng 4. Shaper trình lại cách chạy và con số 5. Owner: "ok". Chốt D2, D3.
 - Đính chính vòng 1: 721 là tổng mọi lần gõ được ghi, không lọc theo ngày, nên 85/721 không phải tỉ lệ của riêng giai đoạn 08/12 đến 24/12.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản nháp vòng 3: chỉ D1 đã chốt, phần còn lại chờ duyệt.
+Theo D1, D2, D3.
 
 `fgos session type` và đường gõ của mailbox đi chung một cửa, `PaneIo::typed_wake`. Cửa này bỏ việc so số bản trước khi nhìn màn hình. Nó nhìn màn hình hai lần như hiện nay; bận, có hộp thoại, ô nhập có chữ hay không nhận ra đều dừng, không gõ gì. Nếu màn hình cho phép, nó hỏi bản ghi trên máy xem bản CLI này đã gõ thành công lần nào chưa. Đã có thì gõ và bấm Enter như hiện nay. Chưa có, hoặc không đọc được số bản, thì gõ chữ, đọc lại ô nhập, và chỉ bấm Enter khi trong ô có đúng một mình dòng vừa gõ. Khi CLI xác nhận đã nhận dòng, fgOS ghi bản đó vào bản ghi. Không khớp thì dừng, trả lỗi có tên kèm số bản, để chữ nguyên trong ô vì xoá có thể mất chữ của người dùng.
 
@@ -97,16 +125,7 @@ flowchart TD
   G -- không rõ --> Z[delivery-unknown, không ghi]
 ```
 
-Tiêu chí nghiệm thu (nháp):
-
-1. [core] Bản lạ, ô nhập trống: dòng được gửi, không cần sửa code.
-2. [core] Bản lạ, đọc lại thấy chữ khác trong ô: không bấm Enter, trả lỗi có tên kèm số bản.
-3. [core] Bận, hộp thoại, ô có chữ, màn hình không nhận ra: không gõ, ở mọi bản.
-4. [core] Gửi thành công thì bản được ghi; lần sau không đọc lại; mỗi CLI giữ tối đa 5 bản.
-5. [core] Không còn danh sách số bản ghi cứng nào quyết định việc gõ lúc chạy.
-6. [core][live-proof: supervisor] Trên bản fgOS đã kích hoạt, `session type` đánh thức được một phiên rảnh chạy bản Claude đang cài.
-
-Ngoài phạm vi: đường socket của Claude, hàng đợi của Codex, hook nhận thư, và 89 lần `unknown` cũ.
+Tiêu chí nghiệm thu và phần ngoài phạm vi: xem khối Hand-off.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
