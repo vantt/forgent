@@ -5,11 +5,13 @@
     "10": { "kinds": ["lease"], "note": "runner, gateway" },
     "15": { "kinds": ["lease"], "note": "attempt" },
     "20": { "kinds": ["mutex"], "note": "merge-slot--<target>" },
+    "25": { "kinds": ["mutex"], "note": "work-item-checkpoint: one portfolio publish at a time, taken under the merge slot" },
     "30": { "kinds": ["lease"], "note": "dispatch cwd" },
     "40": { "kinds": ["mutex"], "note": "worktree-admin" },
     "50": { "kinds": ["mutex"], "note": "main checkout" },
     "55": { "kinds": [], "note": "git index.lock: outside fgOS, no registry row; the hook tries rank 50 once" },
-    "57": { "kinds": ["mutex"], "note": "work-item-record: serialises checks, claim publication and event settlement before event-seal" },
+    "56": { "kinds": ["mutex"], "note": "work-item-effect--<key>: one verb whose slow part runs outside work-item-record" },
+    "57": { "kinds": ["mutex"], "note": "work-item-record: serialises the checks and the append of one work-item write before event-seal; never held across git, network or a merge slot" },
     "58": { "kinds": ["mutex"], "note": "event-seal" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
@@ -153,13 +155,34 @@
       "note": "serialises fgOS's seeds of the operator's claude folder-trust store (Rust owner packages/run-supervisor/rust/src/controller/trust_store.rs seed_trust; v1 source retired Node module trust-store.mjs seedTrust), so one seed never drops another's entry"
     },
     {
+      "name": "work-item-checkpoint",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 25,
+      "v3Path": "<fgosDir>/locks/work-item-checkpoint.lock",
+      "owner": "work-item",
+      "recordHolds": true,
+      "note": "one checkpoint or reverse-loaded session write at a time, from its snapshot to its settle, and no `supervisor widen --withdraw` meanwhile (apps/fgos/src/wiring/backlog_checkpoint.rs); held across git and network on purpose, which work-item-record never is"
+    },
+    {
+      "name": "work-item-effect",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 56,
+      "v3Path": "<fgosDir>/locks/work-item-effect--<key>.lock",
+      "owner": "work-item",
+      "recordHolds": true,
+      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
+    },
+    {
       "name": "work-item-record",
       "kind": "mutex",
       "scope": "repo",
       "rank": 57,
       "v3Path": "<fgosDir>/locks/work-item-record.lock",
       "owner": "work-item",
-      "note": "serialises the read, the checks and the append of one work-item write in a repository (the near-duplicate search of backlog add runs inside it), so two sessions never both pass the same base-version, key or near-duplicate check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); ranks below event-seal and the Git transport admission ceiling (60) because claim publication runs inside it before event-append; claim CAS still excludes other machines"
+      "recordHolds": true,
+      "note": "serialises the read, the checks and the append of one work-item write in a repository, so two sessions never both pass the same base-version or key check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); never held across git, network or a merge slot; ranks below event-seal"
     },
     {
       "name": "identity-pins",

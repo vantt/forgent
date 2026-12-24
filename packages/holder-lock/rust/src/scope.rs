@@ -63,6 +63,9 @@ impl std::fmt::Display for ScopeError {
                     }
                     Acquire::Acquired(_) => return write!(f, "lock-acquired: lock={name}"),
                 }
+                if let Some(held) = hold::current(resource) {
+                    write!(f, ", {held}")?;
+                }
                 // Pollers inspect the refusal without paying for diagnostic process scans.
                 // Observe holders only when someone actually reports this busy refusal.
                 if let Ok(HoldersList::List(tuples)) = holders(resource) {
@@ -171,6 +174,9 @@ pub fn lock_path(name: &str, params: &BTreeMap<String, String>) -> Result<PathBu
 #[derive(Debug)]
 pub struct LockScope<'a> {
     seeded: Vec<BorrowedHandle<'a>>,
+    // Declared before `acquired`: a hold is recorded and its record removed while the lock is still held, so no
+    // two holders ever write these files at once.
+    clocks: Vec<hold::Clock>,
     acquired: Vec<Handle>,
 }
 impl<'a> LockScope<'a> {
@@ -187,6 +193,7 @@ impl<'a> LockScope<'a> {
         }
         Ok(Self {
             seeded: held,
+            clocks: Vec::new(),
             acquired: Vec::new(),
         })
     }
@@ -275,10 +282,112 @@ impl<'a> LockScope<'a> {
         })?;
         match acquire(&resource, Mode::Ex, wait, DEFAULT_KILL_WAIT_MS) {
             Acquire::Acquired(handle) => {
+                if row["recordHolds"] == true {
+                    self.clocks.push(hold::Clock::start(&resource.path));
+                }
                 self.acquired.push(handle);
                 Ok(self.acquired.last().expect("just acquired"))
             }
             other => Err(refusal(other)),
+        }
+    }
+}
+
+/// What a registry row with `recordHolds` leaves beside its lock file: who holds it now, and how long every past hold
+/// lasted. Both are written by the holder itself, under the lock, and a failed write never fails the lock.
+mod hold {
+    use crate::Resource;
+    use std::{
+        fs,
+        io::Write,
+        path::{Path, PathBuf},
+        time::{Instant, SystemTime, UNIX_EPOCH},
+    };
+
+    /// The history is rotated once past this size, keeping one older file.
+    const HISTORY_CAP: u64 = 1024 * 1024;
+
+    fn beside(lock: &Path, suffix: &str) -> PathBuf {
+        let mut name = lock.file_name().unwrap_or_default().to_os_string();
+        name.push(suffix);
+        lock.with_file_name(name)
+    }
+
+    fn now_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis() as u64)
+    }
+
+    /// The program's name and its first two words that are not flags: the verb, never its arguments' values.
+    fn own_verb() -> String {
+        let mut argv = std::env::args_os().map(|a| a.to_string_lossy().into_owned());
+        let program = argv.next().unwrap_or_default();
+        let mut parts = vec![program
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or_default()
+            .to_owned()];
+        parts.extend(argv.filter(|a| !a.starts_with('-')).take(2));
+        parts.join(" ").chars().take(80).collect()
+    }
+
+    /// The current holder of `resource` as its record names it.
+    pub(super) fn current(resource: &Resource) -> Option<String> {
+        let raw = fs::read(beside(&resource.path, ".holder.json")).ok()?;
+        let record: serde_json::Value = serde_json::from_slice(&raw).ok()?;
+        Some(format!(
+            "holder_verb={}, holder_pid={}, held_ms={}",
+            record["verb"].as_str()?,
+            record["pid"].as_u64()?,
+            now_ms().saturating_sub(record["since"].as_u64()?)
+        ))
+    }
+
+    #[derive(Debug)]
+    pub(super) struct Clock {
+        lock: PathBuf,
+        verb: String,
+        since: u64,
+        started: Instant,
+    }
+
+    impl Clock {
+        pub(super) fn start(lock: &Path) -> Self {
+            let clock = Self {
+                lock: lock.to_path_buf(),
+                verb: own_verb(),
+                since: now_ms(),
+                started: Instant::now(),
+            };
+            let record = serde_json::json!({
+                "pid": std::process::id(), "verb": clock.verb, "since": clock.since,
+            });
+            let _ = fs::write(beside(lock, ".holder.json"), record.to_string());
+            clock
+        }
+    }
+
+    impl Drop for Clock {
+        fn drop(&mut self) {
+            let history = beside(&self.lock, ".holds.jsonl");
+            if fs::metadata(&history).is_ok_and(|m| m.len() > HISTORY_CAP) {
+                let _ = fs::rename(&history, beside(&self.lock, ".holds.jsonl.1"));
+            }
+            let line = serde_json::json!({
+                "at": self.since,
+                "pid": std::process::id(),
+                "verb": self.verb,
+                "heldMs": self.started.elapsed().as_millis() as u64,
+            });
+            if let Ok(mut file) = fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(history)
+            {
+                let _ = writeln!(file, "{line}");
+            }
+            let _ = fs::remove_file(beside(&self.lock, ".holder.json"));
         }
     }
 }
