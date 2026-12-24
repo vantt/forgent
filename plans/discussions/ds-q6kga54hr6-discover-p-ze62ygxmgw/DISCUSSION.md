@@ -1,7 +1,7 @@
 ---
 id: ds-q6kga54hr6
 title: "Discovery: Three branches hold finished documents that never reached main, and 88 branches count as unmerged although most are not (git, priority medium; source: owner via Miu, 2026-11-21)"
-status: open
+status: settled
 source:
   - p-ze62ygxmgw
 created: 2026-12-23

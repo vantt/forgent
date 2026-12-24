@@ -1,7 +1,8 @@
 ---
 id: p-c2cvmtguog
 title: A fresh land candidate rebuilds all 40 workspace crates in a warm pool slot, so the pool saves 28% and not 40%
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: supervision
 workType: task

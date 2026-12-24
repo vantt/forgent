@@ -1,7 +1,7 @@
 ---
 id: ds-bdhpy2vkim
 title: "Discovery: Land builds git-addon from a stale write-scope cache and goes red"
-status: open
+status: paused
 source:
   - p-rkgx7up3bt
 created: 2026-12-24

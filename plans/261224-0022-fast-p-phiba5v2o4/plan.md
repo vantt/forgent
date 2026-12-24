@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "A land whose gate failed leaves a pending Land operation that blocks the next land"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: aefbc88d99c6937b6a83bd2ec7fd1b307493e997
-host: fg-server2-jdp2bv
 source:
   - p-phiba5v2o4
 footprint:
@@ -45,7 +43,7 @@ Seen 2026-12-09 14:13: after a failed gate the pending Land operation keeps a de
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-phiba5v2o4](phase-01-fast-lane.md) | - | `plans/261224-0022-fast-p-phiba5v2o4/**`, `packages/git/rust/tests/pending_op_liveness.rs`, `changelog.d/261224-0030-next-land-settles-own-dead-push.md`, `packages/git/rust/src/refs.rs`, `docs/platform/git/spec.md`, `packages/git/rust/tests/land_push_catch_up.rs`, `packages/git/contracts/mutation-census.v1.json` | 1 | ready |
+| 1 | [Execute fast-lane row p-phiba5v2o4](phase-01-fast-lane.md) | - | `plans/261224-0022-fast-p-phiba5v2o4/**`, `packages/git/rust/tests/pending_op_liveness.rs`, `changelog.d/261224-0030-next-land-settles-own-dead-push.md`, `packages/git/rust/src/refs.rs`, `docs/platform/git/spec.md`, `packages/git/rust/tests/land_push_catch_up.rs`, `packages/git/contracts/mutation-census.v1.json` | 1 | done |
 
 ## Unattended run
 

@@ -1,7 +1,7 @@
 ---
 id: ds-pv2ofknpmi
 title: "Discovery: A fresh land candidate rebuilds all 40 workspace crates in a warm pool slot, so the pool saves 28% and not 40%"
-status: open
+status: paused
 source:
   - p-c2cvmtguog
 created: 2026-12-24
