@@ -12,7 +12,7 @@ case: wf-run-1798112755962-c12d2020
 
 ## 1. Trạng thái hiện tại
 
-Vòng 3 (2026-12-24, shaper): owner đổi ý, muốn chỉnh cấu hình thay vì viết code. q-gxx77ijvka rút lại vì các lựa chọn không còn đúng. Đề xuất mới, chờ owner: đặt `[build] jobs = 8` trong file cấu hình cargo của máy (`~/.cargo/config.toml`), không sửa code fgOS. Chưa có quyết định nào được chốt.
+Vòng 5 (2026-12-24, shaper): owner hỏi vì sao không dùng luôn cơ chế sandbox có sẵn nếu giới hạn này đúng cho mọi agent. Shaper đồng ý và đổi đề xuất: một khoá cấu hình trong nhóm `runner.confinement`, mặc định tự tính bằng số nhân chia 3, sandbox áp cho mọi agent (§3 dòng 14). File cấu hình cargo của máy (dòng 11) chỉ còn là cách tạm dùng ngay. Chờ owner xác nhận; chưa có quyết định nào được chốt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -35,6 +35,7 @@ Khi agent tự gõ `cargo` trong shell của nó, bản build đó dùng cả 24
 | 11 | File cấu hình cargo của máy: `[build] jobs = 8` cho mọi cargo trên máy, trong và ngoài sandbox, mọi project. Thử bằng crate nhỏ: không có file thì `NUM_JOBS=24`, có file thì 8, biến `CARGO_BUILD_JOBS=5` thắng file (5), `-j 24` thắng file (24). Sandbox gắn `~/.cargo` chỉ đọc nên đọc được file; hiện file chưa có. Mỗi máy đặt một lần. | rõ (chưa thử với file thật) | thử ngày 2026-12-24 |
 | 12 | Khai `env` theo executor trong config của project hoặc của máy: danh sách `invocations` không gộp giữa các tầng, nên phải chép cả danh sách và không còn nhận thay đổi của bản fgOS mới. Khai ở config chuẩn của fgOS thì mọi nơi có mặc định, nhưng là số cố định cho mọi máy, lặp ở từng cách khởi động agent, và phải ra bản mới. | rõ, không đề xuất | `docs/platform/config/spec.md:71`, `core/config-standard/runner.yaml` |
 | 13 | Giữ kiến thức khi file cấu hình nằm ngoài repo: ghi lý do ngay trong file bằng chú thích, và thêm một đoạn vào tài liệu Rust của domain coding (nơi đã có quy tắc build Rust), gồm cách đặt, số đo và công thức số nhân chia 3. | đề xuất, chờ owner | `domains/coding/instructions/coding-rust-compile-loop.md` |
+| 14 | Khoá cấu hình mới cạnh `seatTarget` trong `runner.confinement`: mặc định `auto` (số nhân chia 3), đổi bằng một dòng config; sandbox đặt `CARGO_BUILD_JOBS` ở chỗ đã đặt biến cho cargo. Cần một ít code Rust vì config chỉ chứa chuỗi cố định, không tính được theo số nhân. Lưu ý cho planner: biến do sandbox đặt hiện ghi đè biến khai ở `env` của executor. | đề xuất mới, chờ owner | `core/config-schema/runner.schema.yaml:170`, `packages/execution/engine/src/confinement/driver/bwrap.rs:1174` |
 
 ## 4. Quyết định đã chốt
 
@@ -46,6 +47,7 @@ Chưa có.
 - 2026-12-24, vòng 2: owner trả lời trong chat: "đồng ý A. nhưng sandbox này là mình code hay cấu hình mà thêm 30 dòng". Shaper trả lời: là code của fgOS; cấu hình làm được một phần (§3 dòng 10), vẫn đề xuất code.
 - 2026-12-24, vòng 3: owner: "vậy thì chỉnh cấu hình thôi, hard code chi", rồi "config có default không", "có mà". Shaper: đúng là config của fgOS có mặc định (`core/config-standard`); đề xuất file cấu hình cargo của máy (§3 dòng 11).
 - 2026-12-24, vòng 4: owner hỏi cấu hình cargo hay sandbox đúng hơn, và làm vậy có mất kiến thức không, hay đây là kiến thức riêng của Rust. Shaper: cấu hình cargo của máy đúng hơn; kiến thức là của Rust, nên ghi ở tài liệu Rust của domain coding (§3 dòng 13).
+- 2026-12-24, vòng 5: owner: nếu cấu hình này tối ưu cho mọi agent và fgOS đã có cơ chế áp config khi bật sandbox thì sao không dùng luôn chỗ đó. Shaper: đồng ý; đổi đề xuất sang §3 dòng 14.
 
 ## 6. Thiết kế đã chốt {#design}
 
