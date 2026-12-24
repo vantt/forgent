@@ -1,7 +1,7 @@
 ---
 id: ds-s4vhdgurc2
 title: "Discovery: A land started from a background shell job ignores SIGINT in its gate children, so the host-interrupt bridge test fails the gate"
-status: open
+status: paused
 source:
   - p-g6izgqgrgf
 created: 2026-12-24

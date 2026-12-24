@@ -1,7 +1,8 @@
 ---
 id: p-g6izgqgrgf
 title: A land started from a background shell job ignores SIGINT in its gate children, so the host-interrupt bridge test fails the gate
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: host-surface
 goal: p-youvpexrrb
