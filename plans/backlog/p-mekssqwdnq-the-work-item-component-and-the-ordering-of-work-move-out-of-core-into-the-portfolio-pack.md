@@ -11,7 +11,7 @@ createdBy: shaper:fgos-oucg@fg-server2
 
 # Why
 
-Managing work is not core: the owner decided on 2026-12-24 (ds-zbaxjxckhe D3, D5) that the work-item record and the ordering of work belong to the work-management pack, while graph stays core. Today packages/work-item sits in core. The workflow engine is almost free of it: its one tie is the stage list it embeds at build time from the work-item vocabulary contract (packages/workflow/rust/src/definition/validate.rs). Supervision reads items directly in 6 files, and the fgos host uses the crate in 14 files under apps/fgos/src/wiring.
+Managing work is not core: the owner decided on 2026-12-24 (discussion ds-zbaxjxckhe) that the work-item record and the ordering of work belong to the work-management pack, while graph stays core. Today packages/work-item sits in core. The workflow engine is almost free of it: its one tie is the stage list it embeds at build time from the work-item vocabulary contract (packages/workflow/rust/src/definition/validate.rs). Supervision reads items directly in 6 files, and the fgos host uses the crate in 14 files under apps/fgos/src/wiring.
 
 # Done when
 
