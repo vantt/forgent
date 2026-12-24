@@ -93,6 +93,11 @@ impl EntryEnv<'static> {
     }
 }
 
+/// The name of `project`'s entry: the one its old timer's units carry, so the two are one project.
+pub(crate) fn project_stem(project: &Path) -> String {
+    timer::unit_stem(project, Schedule::SchedulerPulse)
+}
+
 /// `path` with the links of its existing part resolved.
 fn real(path: &Path) -> PathBuf {
     if let Ok(found) = std::fs::canonicalize(path) {
@@ -574,7 +579,7 @@ impl EntryEnv<'_> {
     /// The entry `project` should have now.
     fn wanted_entry(&self, project: &Path) -> Result<ProjectEntry, String> {
         let directory = timer::absolute(project);
-        let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+        let stem = project_stem(project);
         let vars = self.project_env(project, &stem)?;
         let mut values = vec![("projectRoot", directory.as_str())];
         values.extend(vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -625,7 +630,7 @@ impl EntryEnv<'_> {
         if let Some(reason) = self.skip_reason(None) {
             return Ok(Done::Skipped(reason));
         }
-        let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+        let stem = project_stem(project);
         let file = self.machine()?.entry_path(&stem);
         match std::fs::remove_file(&file) {
             Ok(()) => Ok(Done::Changed),

@@ -924,7 +924,7 @@ pub(crate) fn installed_units(host: &Host, project_root: &Path) -> bool {
         return false;
     };
     let pulse = Schedule::SchedulerPulse;
-    let stem = unit_stem(project_root, pulse);
+    let stem = stem_of(project_root, pulse.stem_prefix());
     !chosen.owned_units(&stem, pulse, pulse.marker()).is_empty()
         || !chosen.retired_units(project_root).is_empty()
 }

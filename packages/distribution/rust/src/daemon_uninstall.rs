@@ -6,11 +6,10 @@
 //! daemon's folder goes, `wanted.json` last. The project entries are copied beside that folder first, so a
 //! later install finds each project's environment.
 
-use crate::daemon_entry::State;
+use crate::daemon_entry::{project_stem, State};
 use crate::daemon_install::{
     alive, held, lock, read_record, within, InstallEnv, Step, BINARY, CANDIDATE,
 };
-use crate::timer::{self, Schedule};
 use fgos_fgosd::files::{previous_of, Machine, ProcessRef, Wanted, Wish};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts;
@@ -75,7 +74,7 @@ impl InstallEnv<'_> {
         }
         let machine = self.machine()?;
         let _lock = lock(&machine)?;
-        let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+        let stem = project_stem(project);
         let (entries, problems) = machine.read_entries();
         let last = problems.is_empty()
             && !entries.is_empty()

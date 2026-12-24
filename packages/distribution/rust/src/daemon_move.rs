@@ -2,10 +2,9 @@
 //! project with success. A pulse can take minutes, so the install door never waits for one: it starts one
 //! detached helper per project, which runs [`InstallEnv::await_move`].
 
-use crate::daemon_entry::{Done, State};
+use crate::daemon_entry::{project_stem, Done, State};
 use crate::daemon_install::{alive, held, lock, within, InstallEnv};
 use crate::manifest::read_manifest_from_dir;
-use crate::timer::{self, Schedule};
 use fgos_fgosd::files::{Machine, Mover, Wish};
 use fgos_host_runtime::activation::activated_host_bin;
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
@@ -90,7 +89,7 @@ impl InstallEnv<'_> {
         {
             return Ok(());
         }
-        let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+        let stem = project_stem(project);
         let lives = machine
             .read_mover(&stem)
             .is_some_and(|mover| alive(&mover.process, mover.boot_id.as_deref()));
@@ -126,7 +125,7 @@ impl InstallEnv<'_> {
 
 /// Whether a pulse of `project` has ended with success since its entry was written.
 fn pulsed(machine: &Machine, project: &Path) -> bool {
-    let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+    let stem = project_stem(project);
     let written = std::fs::metadata(machine.entry_path(&stem))
         .and_then(|meta| meta.modified())
         .ok()
