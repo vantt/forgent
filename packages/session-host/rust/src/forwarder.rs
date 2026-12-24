@@ -36,8 +36,10 @@ pub enum Planned {
     Run(Vec<String>),
     /// File one owner question carrying this argv (the caller's own words, no `--json`).
     Ask(Vec<String>),
-    /// Run `words` (the row's prefix, the listed flags, `--json`) as a ticket in the linked worktree `worktree` names.
+    /// Run `words` (the row's prefix, the listed flags, `--json`) as a ticket in the linked worktree `worktree` names;
+    /// the ticket is named `verb`, the row's prefix.
     Ticket {
+        verb: String,
         words: Vec<String>,
         worktree: String,
     },
@@ -377,34 +379,35 @@ fn ticket_args(
     };
     let mut run = prefix.to_vec();
     let mut worktree = None;
+    // The only flags this row knows, as the words that spell them; the worktree's comes first.
+    let known: Vec<String> = std::iter::once("worktree")
+        .chain(flags.iter().map(String::as_str))
+        .map(|name| format!("--{name}"))
+        .collect();
     let mut seen: Vec<&str> = Vec::new();
     let mut tail = tail.iter();
     while let Some(word) = tail.next() {
+        // Only the bare word: `--json=value` is judged as any other.
         if word == "--json" {
             continue;
         }
-        let Some(flag) = word.strip_prefix("--") else {
-            return refuse(format!("{line} takes no bare word: {word:?}"));
+        let Some(flag) = known.iter().find(|flag| permissions::spells(word, flag)) else {
+            return refuse(format!("{line} does not take {word:?}"));
         };
-        let (flag, inline) = match flag.split_once('=') {
-            Some((flag, value)) => (flag, Some(value)),
-            None => (flag, None),
-        };
-        if flag != "worktree" && !flags.iter().any(|listed| listed == flag) {
-            return refuse(format!("{line} does not take --{flag}"));
-        }
-        if seen.contains(&flag) {
-            return refuse(format!("{line} takes --{flag} once"));
+        if seen.contains(&flag.as_str()) {
+            return refuse(format!("{line} takes {flag} once"));
         }
         seen.push(flag);
+        // What `spells` accepted is the flag alone or `flag=value`.
+        let inline = word.get(flag.len() + 1..);
         let value = match inline.or_else(|| tail.next().map(String::as_str)) {
             Some(value) if !value.is_empty() && !value.starts_with('-') => value,
-            _ => return refuse(format!("--{flag} takes a value")),
+            _ => return refuse(format!("{flag} takes a value")),
         };
-        if flag == "worktree" {
+        if *flag == known[0] {
             worktree = Some(value.to_owned());
         } else {
-            run.push(format!("--{flag}"));
+            run.push(flag.clone());
             run.push(value.to_owned());
         }
     }
@@ -494,7 +497,11 @@ pub fn plan(
             check_row_args(&words, &rule)?;
             if let Some(flags) = &rule.ticket {
                 let (words, worktree) = ticket_args(&words, &rule.prefix, flags)?;
-                return Ok(Planned::Ticket { words, worktree });
+                return Ok(Planned::Ticket {
+                    verb: rule.prefix.join(" "),
+                    words,
+                    worktree,
+                });
             }
             if let Some(bytes) = patch {
                 stage_patch(patch_stage, &bytes)?;

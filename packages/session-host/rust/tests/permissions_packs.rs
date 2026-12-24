@@ -134,6 +134,7 @@ fn a_ticket_row_takes_its_prefix_the_worktree_and_its_listed_flags_and_nothing_e
     };
     let ticket = |words: &str| {
         Ok(Planned::Ticket {
+            verb: "demo check".to_owned(),
             words: argv(words),
             worktree: "/w".to_owned(),
         })

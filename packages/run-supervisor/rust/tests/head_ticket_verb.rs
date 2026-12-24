@@ -13,7 +13,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -87,6 +87,8 @@ struct Served {
     socket: PathBuf,
     stop: Arc<AtomicBool>,
     pump: Option<JoinHandle<()>>,
+    /// Every line the supervisor logged.
+    logged: Arc<Mutex<Vec<String>>>,
 }
 
 impl Drop for Served {
@@ -212,6 +214,8 @@ fn serve(name: &str, persona: &str) -> Served {
     let socket = dir.join("req.sock");
     let listener = UnixListener::bind(&socket).unwrap();
     listener.set_nonblocking(true).unwrap();
+    let logged = Arc::new(Mutex::new(Vec::new()));
+    let lines = logged.clone();
     let server = HeadRequests::new(Config {
         run_dir: dir.clone(),
         host_bin: script.to_string_lossy().into_owned(),
@@ -249,7 +253,7 @@ fn serve(name: &str, persona: &str) -> Served {
         path_oid: Box::new(|_, _| Err(unused())),
         publish_write: Box::new(|_, _| Err(unused())),
         save_commit: Box::new(|_, _, _| Err(unused())),
-        log: Box::new(|_| {}),
+        log: Box::new(move |line| lines.lock().unwrap().push(line.to_string())),
     });
     let stop = Arc::new(AtomicBool::new(false));
     let stop_flag = stop.clone();
@@ -265,6 +269,7 @@ fn serve(name: &str, persona: &str) -> Served {
         socket,
         stop,
         pump: Some(pump),
+        logged,
     }
 }
 
@@ -475,7 +480,10 @@ fn a_tmpdir_is_kept_while_a_process_of_the_step_could_not_be_stopped() {
     ticket["runner"] = runner.clone();
     fs::write(&file, ticket.to_string()).unwrap();
 
-    let settled = settle_dead_runner(&file, &ticket);
+    let reply = ask(
+        &served.socket,
+        &json!({"type": "REQUEST", "id": "r1", "verb": "request result", "args": {"id": "stays"}}),
+    );
     let kept = tmp.is_dir();
     // End the chain before judging, so a failed assertion leaves no process behind.
     until("the step's processes still run", || {
@@ -486,14 +494,17 @@ fn a_tmpdir_is_kept_while_a_process_of_the_step_could_not_be_stopped() {
         left.is_empty()
     });
     let _ = fs::remove_dir_all(&tmp);
-    let settled = settled.unwrap();
+    assert_eq!(reply["result"], "done", "{reply}");
+    let logged = served.logged.lock().unwrap().clone();
     assert!(
-        matches!(&settled, Settled::Stored(Some(why)) if why.contains("still run")),
-        "{settled:?}"
+        logged
+            .iter()
+            .any(|line| line.contains("stays.json") && line.contains("still run")),
+        "the process that could not be stopped was not reported: {logged:?}"
     );
     assert!(
         kept,
-        "the TMPDIR of a step that still ran was removed: {settled:?}"
+        "the TMPDIR of a step that still ran was removed: {logged:?}"
     );
     assert_eq!(stored(&file)["code"], "runner-gone");
 }

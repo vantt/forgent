@@ -2242,7 +2242,11 @@ fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
             outcome
         }
         Ok(Planned::Ask(words)) => ask_owner(cfg, request, &words),
-        Ok(Planned::Ticket { words, worktree }) => ticketed_run(cfg, request, words, &worktree),
+        Ok(Planned::Ticket {
+            verb,
+            words,
+            worktree,
+        }) => ticketed_run(cfg, request, &verb, words, &worktree),
     };
     outcome
 }
@@ -4029,11 +4033,18 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
             }
             if is_release_ticket(&ticket) {
                 release_dead = true;
-            } else if let Err(e) = settle_dead_runner(&file, &ticket) {
-                (cfg.log)(&format!(
-                    "settling dead runner ticket {}: {e}",
-                    file.display()
-                ));
+            } else {
+                let problem = match settle_dead_runner(&file, &ticket) {
+                    Ok(Settled::Stored(left)) => left.map(|why| why.to_string()),
+                    Ok(Settled::Changed) => None,
+                    Err(e) => Some(e.to_string()),
+                };
+                if let Some(why) = problem {
+                    (cfg.log)(&format!(
+                        "settling dead runner ticket {}: {why}",
+                        file.display()
+                    ));
+                }
             }
         }
     }
@@ -5262,12 +5273,13 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
 }
 
 /// A domain pack's ticket row (`Planned::Ticket`): `<host> <words>` in the named linked worktree, unconfined, holding
-/// a seat of the gate pool as a check does. Answers at once with a ticket whose verb is the row's prefix; the
+/// a seat of the gate pool as a check does. Answers at once with a ticket whose verb is `verb`, the row's prefix; the
 /// detached thread settles it with the verb's own answer. The ticket names the step's `TMPDIR`, so that whoever
 /// settles it after a dead supervisor can remove it.
 fn ticketed_run(
     cfg: &Arc<Config>,
     request: &Request,
+    verb: &str,
     words: Vec<String>,
     worktree: &str,
 ) -> Outcome {
@@ -5280,18 +5292,12 @@ fn ticketed_run(
             }
         }
     };
-    let verb = words
-        .iter()
-        .map(String::as_str)
-        .take_while(|word| !word.starts_with("--"))
-        .collect::<Vec<_>>()
-        .join(" ");
     let fields = vec![("gate", json!(true)), ("tmpDir", json!(tmp.0))];
     worktree_ticket(
         cfg,
         request,
         worktree,
-        &verb,
+        verb,
         fields,
         move |ports, worktree, ticket_file, running_ticket| {
             let tmp = tmp;
