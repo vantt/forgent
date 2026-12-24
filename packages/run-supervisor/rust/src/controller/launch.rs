@@ -354,7 +354,7 @@ pub struct EnvelopeInput<'a> {
     /// `{role, writes, requestSocketPath?}` (terminal only): makes it a session attempt.
     pub session: Option<&'a Value>,
     pub ceiling_ms: Option<u64>,
-    /// `{ceiling, waitMs}` from [`lane_transport`]; absent for any other attempt.
+    /// `{ceiling, waitMs, project?, kind?, replaces?}` from [`lane_transport`]; absent for any other attempt.
     pub lanes: Option<&'a Value>,
 }
 
@@ -504,8 +504,12 @@ pub fn build_envelope(input: &EnvelopeInput) -> Result<Value, DispatchError> {
     if let Some(session) = session {
         body["session"] = session.clone();
     }
-    // A head session is never a seat of the lane pool; the supervisor reads the pool size from here, not from config.
-    if let (Some(lanes), None) = (input.lanes, session) {
+    // Of the sessions only a lead and a planner are seats of the pool; the supervisor reads the pool size from
+    // here, not from config.
+    if let Some(lanes) = input
+        .lanes
+        .filter(|_| session.is_none_or(|s| lanes::head_persona_of(s).is_some()))
+    {
         body["lanes"] = lanes.clone();
     }
     if let Some(file) = input.cwd_lease_file {
@@ -635,11 +639,35 @@ pub fn worker_start_hold(project_root: &Path) -> Option<String> {
     fgos_process::facts::capacity_hold(project_root, memory_mb, disk_gb)
 }
 
-/// The envelope's `lanes` field for a launch at dispatch depth `depth`: only a top-level seat (depth 0) takes a
-/// lane, so a seat that dispatches a child never waits on its own pool. `None` means the envelope carries none.
-pub fn lane_transport(lanes: Option<&LaneSettings>, depth: u64) -> Option<Value> {
-    let lanes = lanes.filter(|_| depth == 0)?;
-    Some(json!({ "ceiling": lanes.ceiling, "waitMs": lanes.lane_wait_sec * 1000 }))
+/// Who the seat of a launch is for.
+#[derive(Debug, Clone, Copy)]
+pub struct SeatTag<'a> {
+    pub project: &'a str,
+    /// [`lanes::WORKER_KIND`] or a persona of [`lanes::HEAD_PERSONAS`].
+    pub kind: &'a str,
+    pub replaces: bool,
+}
+
+/// The envelope's `lanes` field for a launch at dispatch depth `depth`: a top-level worker seat (depth 0) takes a
+/// lane, so a seat that dispatches a child never waits on its own pool; a lead or planner takes a seat at any
+/// depth and never waits. `None` means the envelope carries none.
+pub fn lane_transport(
+    lanes: Option<&LaneSettings>,
+    depth: u64,
+    tag: Option<&SeatTag>,
+) -> Option<Value> {
+    let head = tag.is_some_and(|t| lanes::HEAD_PERSONAS.contains(&t.kind));
+    let lanes = lanes.filter(|_| head || depth == 0)?;
+    let wait_ms = if head { 0 } else { lanes.lane_wait_sec * 1000 };
+    let mut field = json!({ "ceiling": lanes.ceiling, "waitMs": wait_ms });
+    if let Some(tag) = tag {
+        field["project"] = tag.project.into();
+        field["kind"] = tag.kind.into();
+        if tag.replaces {
+            field["replaces"] = true.into();
+        }
+    }
+    Some(field)
 }
 
 fn lane_wait_budget_ms_of(lanes: Option<&Value>) -> u64 {

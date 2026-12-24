@@ -9,7 +9,6 @@
   },
   "cleanup": {
    "ttlDays": 7,
-   "leafTtlDays": 0,
    "landTargetBudgetGb": 60,
    "releaseTargetBudgetGb": 60,
    "seatTargetBudgetGb": 20,
@@ -117,6 +116,26 @@
    },
    "standard": {
     "value": 900
+   },
+   "reason": "the bundled workerSlots standard, which the reader takes for an unset key; the registration seeds only the ceiling"
+  },
+  {
+   "path": "workerSlots.diskPressureLow",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": 30
+   },
+   "reason": "the bundled workerSlots standard, which the reader takes for an unset key; the registration seeds only the ceiling"
+  },
+  {
+   "path": "workerSlots.diskPressureHigh",
+   "registry": {
+    "absent": true
+   },
+   "standard": {
+    "value": 45
    },
    "reason": "the bundled workerSlots standard, which the reader takes for an unset key; the registration seeds only the ceiling"
   },

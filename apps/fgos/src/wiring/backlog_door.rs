@@ -1008,9 +1008,14 @@ impl Door<'_> {
         opts: &WriteOpts,
     ) -> Result<Value, Refusal> {
         let (a, h) = (address.to_owned(), held);
+        // The ref is already published: the caller's base was checked before it, and a write that landed while the
+        // ref crossed the network must not leave the claim unrecorded.
         self.append_all(
             address,
-            opts,
+            &WriteOpts {
+                base: None,
+                key: opts.key.clone(),
+            },
             vec![Box::new(move |envelope| {
                 Event::ArtifactClaimSet(ArtifactClaimSet {
                     artifact: a,
@@ -1136,7 +1141,10 @@ impl Door<'_> {
         );
         self.append_all(
             address,
-            opts,
+            &WriteOpts {
+                base: None,
+                key: opts.key.clone(),
+            },
             vec![Box::new(move |envelope| {
                 Event::ArtifactClaimReleased(ArtifactClaimReleased {
                     artifact: a,
@@ -1753,8 +1761,8 @@ fn claim_git_error(e: fgos_git::OperationError) -> Refusal {
 }
 
 impl<'a> GitClaims<'a> {
-    /// Carry the host's record mutex into every Git admission and seal acquisition.
-    pub fn with_record_lock(mut self, held: &'a fgos_holder_lock::Handle) -> Self {
+    /// Carry the host's work-item mutex into every Git admission and seal acquisition.
+    pub fn with_held_lock(mut self, held: &'a fgos_holder_lock::Handle) -> Self {
         self.held = Some(held);
         self
     }

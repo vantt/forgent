@@ -7,6 +7,7 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use fgos_run_supervisor::machine_capacity::inbox_dir;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -565,6 +566,42 @@ fn seat_target_resource(
     Some(res)
 }
 
+/// The one directory every assignment seat may write whatever its grants, so each test run it makes is recorded: the
+/// project's inbox of test-run facts. A head session gets none. **What a seat writes there is untrusted**, and every
+/// seat shares it, blind ones included. A directory that cannot be made real gives no mount, never a refused launch.
+fn seat_test_inbox_resource(
+    input: &ResolveInput,
+    machine_private: &[String],
+) -> Option<ResolvedResource> {
+    let context = &input.context;
+    if !context.assignment_launch_context || context.head_key.is_some() {
+        return None;
+    }
+    let real_fgos = real_dir(context.fgos_dir.as_deref().filter(|d| !d.is_empty())?)?;
+    if machine_private
+        .iter()
+        .any(|root| is_inside_root(&real_fgos, root))
+    {
+        return None;
+    }
+    // The writer's own path, taken relative to `.fgos`.
+    let rel = inbox_dir(Path::new(""))
+        .strip_prefix(".fgos")
+        .ok()?
+        .iter()
+        .map(|part| part.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/");
+    let inbox = ensure_real_dir(&real_fgos, &rel, 0o755, "seat-test-inbox").ok()?;
+    Some(mount(
+        "seat-test-inbox",
+        "seat-test-inbox".to_string(),
+        &inbox,
+        "none",
+        "read-write",
+    ))
+}
+
 /// The host binary a seat's dev-host route runs through, read-only, named as `FGOS_HOST_BIN`: a Node test in a linked
 /// worktree loads its native doors only through that host (`FGOS_HOST_BIN` of the host process, else the running
 /// executable). The binary is bound at its own path so a mask over its directory cannot hide it; it is never writable.
@@ -661,6 +698,22 @@ fn toolchain_cache_resources(
     out
 }
 
+/// The directory name of a head role's cargo build directory under `<worktrees>/targets`: the role as one plain name
+/// (anything but a name character is flattened, never a path step). `None` for an empty role.
+pub fn head_cargo_target_name(role: &str) -> Option<String> {
+    let key: String = role
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    (!key.is_empty()).then(|| format!("head-{key}"))
+}
+
 /// The cargo build directory of a head role: `<worktrees>/targets/head-<key>`, where `<worktrees>` is the
 /// `<project>-worktrees` directory beside the project (the place `fgos worktree targets` lists and reaps lane targets
 /// from). Real disk, outside `.fgos`, `.git`, every machine-private root and confinement root, and keyed by the
@@ -681,23 +734,10 @@ fn head_cargo_target_resource(
     ) else {
         return None;
     };
-    // The key becomes one directory name: anything but a plain name character is flattened, never a path step.
-    let key: String = key
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
-    if key.is_empty() {
-        return None;
-    }
+    let name = head_cargo_target_name(key)?;
     let project = dirname(&resolve(fgos_dir));
     let parent = real_or_null(&dirname(&project))?;
-    let rel = format!("{}-worktrees/targets/head-{key}", basename(&project));
+    let rel = format!("{}-worktrees/targets/{name}", basename(&project));
     // An unwritable project parent, or a `<project>-worktrees`/`targets` that is a symlink, leaves the head without a
     // build directory instead of refusing to start it.
     let dir = ensure_real_dir(&parent, &rel, 0o755, "head-cargo-target").ok()?;
@@ -720,7 +760,7 @@ fn head_cargo_target_resource(
     let _ = fgos_git::write_cachedir_tag(Path::new(&dir));
     let mut res = mount(
         "head-cargo-target",
-        format!("head-cargo-target:{key}"),
+        format!("head-cargo-target:{}", &name["head-".len()..]),
         &dir,
         "none",
         "read-write",
@@ -1213,6 +1253,7 @@ pub fn resolve_confinement_resources(input: &ResolveInput) -> Resolved<Vec<Resol
     } else if regenerate_host_binary_needed(input) {
         resolved.extend(seat_host_binary_resource(&machine_private));
     }
+    resolved.extend(seat_test_inbox_resource(input, &machine_private));
 
     Ok(resolved)
 }

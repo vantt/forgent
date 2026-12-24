@@ -111,6 +111,7 @@ fn build(case: &Case) -> Result<Value, fgos_run_supervisor::controller::error::D
             lane_wait_sec: 3,
         }),
         0,
+        None,
     );
     build_envelope(&EnvelopeInput {
         attempt_id: "att-1",
@@ -136,6 +137,21 @@ fn build(case: &Case) -> Result<Value, fgos_run_supervisor::controller::error::D
         ceiling_ms: case.ceiling,
         lanes: case.lanes.then_some(&lanes).and_then(|l| l.as_ref()),
     })
+}
+
+#[test]
+fn a_leads_session_envelope_carries_its_seat_and_another_sessions_does_not() {
+    for (persona, carried) in [("lead", true), ("planner", true), ("shaper", false)] {
+        let envelope = build(&Case {
+            terminal: true,
+            session: Some(json!({"role": "head:x-y", "persona": persona, "verbs": []})),
+            ceiling: Some(9000),
+            lanes: true,
+            ..Case::base()
+        })
+        .unwrap();
+        assert_eq!(envelope.get("lanes").is_some(), carried, "{persona}");
+    }
 }
 
 #[test]
@@ -296,7 +312,7 @@ fn paths_gate_commands_lane_transport_and_waits_match_the_recorded_answers() {
             ceiling: row["lanes"]["ceiling"].as_u64(),
             lane_wait_sec: row["lanes"]["laneWaitSec"].as_u64().unwrap(),
         });
-        let got = lane_transport(lanes.as_ref(), row["depth"].as_u64().unwrap());
+        let got = lane_transport(lanes.as_ref(), row["depth"].as_u64().unwrap(), None);
         assert_eq!(got.unwrap_or(Value::Null), row["out"], "{row}");
     }
     for row in v["waits"].as_array().unwrap() {

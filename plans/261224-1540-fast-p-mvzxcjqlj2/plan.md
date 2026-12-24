@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The tracked mutation census makes every two Rust branches conflict"
-status: draft
+status: done
 blockedBy: []
 source:
   - p-mvzxcjqlj2

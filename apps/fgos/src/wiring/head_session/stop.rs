@@ -36,6 +36,22 @@ pub struct StopArgs {
     pub phase: Option<String>,
 }
 
+fn plan_of(root: &Path, persona: &str, name: &str) -> Option<String> {
+    crate::wiring::head_relay::plan_of_head(root, persona, name).ok()
+}
+
+/// Whether the worktree `name` is one a lead makes for the plan `dir`: `<dir>-plan` or `<dir>-pNN`.
+fn plan_worktree(dir: &str, name: &str) -> bool {
+    name.strip_prefix(dir)
+        .and_then(|rest| rest.strip_prefix('-'))
+        .is_some_and(|rest| {
+            rest == "plan"
+                || rest
+                    .strip_prefix('p')
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
 /// What the stop needs from the machine; [`HostStop`] is the real one.
 pub trait StopPorts {
     /// Identity's record of the live holder of `role`, or `None`.
@@ -52,6 +68,11 @@ pub trait StopPorts {
     fn closed(&self, run_dir: &Path) -> bool;
     /// How long a requested stop is waited for, and the pause between looks.
     fn close_wait(&self) -> (Duration, Duration);
+    /// Whether the plan of the lead or planner `name` is done or withdrawn, so no successor takes the role over.
+    /// An answer that cannot be read is `false`: doubt keeps the build.
+    fn work_ended(&self, persona: &str, name: &str) -> bool;
+    /// Frees the build output of a role that is over: its head build directory and that of its worktrees.
+    fn free_builds(&self, role: &str, head: Option<(&str, &str)>, holder: Option<&Value>);
     /// Closes the head's pane.
     fn retire(&self, key: &str, run_dir: Option<&Path>) -> Result<(), String>;
     /// Ends the agent process Identity recorded for the stopped holder, when it is still that exact process: a run
@@ -99,6 +120,39 @@ impl StopPorts for HostStop<'_> {
     fn close_wait(&self) -> (Duration, Duration) {
         (CLOSE_WAIT, POLL)
     }
+    fn work_ended(&self, persona: &str, name: &str) -> bool {
+        let Some(dir) = plan_of(self.root, persona, name) else {
+            return false;
+        };
+        crate::wiring::backlog_host::view(self.root, "session-stop")
+            .ok()
+            .and_then(|view| view.artifacts.get(&format!("plan:{dir}"))?.status.clone())
+            .is_some_and(|status| matches!(status.as_str(), "done" | "withdrawn"))
+    }
+    fn free_builds(&self, role: &str, head: Option<(&str, &str)>, holder: Option<&Value>) {
+        let main = fgos_git::main_checkout_root(self.root)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| self.root.to_path_buf());
+        let linked = fgos_run_supervisor::head_request::linked_worktree_roots(&main);
+        let real = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        let cwd = holder
+            .and_then(|h| h["clone"].as_str())
+            .map(|c| real(Path::new(c)));
+        let plan = head
+            .filter(|(persona, _)| *persona == "lead")
+            .and_then(|(persona, name)| plan_of(self.root, persona, name));
+        let own: Vec<std::path::PathBuf> = linked
+            .into_iter()
+            .filter(|worktree| {
+                let name = worktree.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                cwd.as_ref().is_some_and(|cwd| *cwd == real(worktree))
+                    || plan.as_deref().is_some_and(|dir| plan_worktree(dir, name))
+            })
+            .collect();
+        let dir = fgos_execution_engine::confinement::policy::head_cargo_target_name(role);
+        crate::wiring::worktree::free_role_builds(&main, dir.as_deref(), &own);
+    }
     fn retire(&self, key: &str, run_dir: Option<&Path>) -> Result<(), String> {
         let placement: fgos_session_host::Placement =
             serde_json::from_value(json!({ "host": "terminal", "key": key }))
@@ -128,6 +182,21 @@ impl StopPorts for HostStop<'_> {
             &record,
             fgos_process::control::Signal::Term,
         );
+    }
+}
+
+/// The reason `session finish` stops its own head with: its role is over.
+const FINISHED: &str = "finished";
+
+/// Whether the stop ends the role for good. A sleep has a successor, and so does a stop of a head whose work goes on
+/// (a restart, a wake); only a finished session and a lead or planner of ended work have none.
+fn role_over(args: &StopArgs, head: Option<&(String, String)>, ports: &dyn StopPorts) -> bool {
+    match args.reason.as_deref() {
+        Some("sleep") => false,
+        Some(FINISHED) => true,
+        _ => head.is_some_and(|(persona, name)| {
+            matches!(persona.as_str(), "lead" | "planner") && ports.work_ended(persona, name)
+        }),
     }
 }
 
@@ -286,7 +355,16 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
             args.name.as_deref().unwrap_or_default(),
         ),
     };
+    let named = args.persona.clone().zip(args.name.clone());
+    let free = |head: Option<&(String, String)>, holder: Option<&Value>| {
+        if role_over(args, head, ports) {
+            let head = head.map(|(p, n)| (p.as_str(), n.as_str()));
+            ports.free_builds(&role, head, holder);
+        }
+    };
     let Some(holder) = ports.holder(&role)? else {
+        // A head that ended by itself still left its build behind.
+        free(named.as_ref(), None);
         return Ok(json!({ "stopped": false, "reason": "not-live" }));
     };
     // The lineage: the persona-name named, or the head a short role's Identity record names.
@@ -382,6 +460,7 @@ pub fn stop(root: &Path, args: &StopArgs, ports: &dyn StopPorts) -> Result<Value
                 format!("{role} could not be closed: {why}"),
             )
         })?;
+        free(head.as_ref(), Some(&holder));
         // Last, because a head stopping its own role ends here.
         if run_dir.is_some() {
             ports.end_cli(&holder);
@@ -564,6 +643,8 @@ mod tests {
         retired: RefCell<Vec<String>>,
         cli_ended: RefCell<u32>,
         retire_fails: bool,
+        work_ended: bool,
+        freed: RefCell<Vec<String>>,
     }
 
     impl Fake {
@@ -578,6 +659,8 @@ mod tests {
                 retired: RefCell::new(vec![]),
                 cli_ended: RefCell::new(0),
                 retire_fails: false,
+                work_ended: false,
+                freed: RefCell::new(vec![]),
             }
         }
     }
@@ -614,6 +697,12 @@ mod tests {
         fn close_wait(&self) -> (Duration, Duration) {
             (Duration::ZERO, Duration::ZERO)
         }
+        fn work_ended(&self, _: &str, _: &str) -> bool {
+            self.work_ended
+        }
+        fn free_builds(&self, role: &str, _: Option<(&str, &str)>, _: Option<&Value>) {
+            self.freed.borrow_mut().push(role.to_owned());
+        }
         fn retire(&self, key: &str, _: Option<&Path>) -> Result<(), String> {
             if self.retire_fails {
                 return Err("pane-busy".into());
@@ -649,6 +738,42 @@ mod tests {
             name: Some(name.into()),
             ..Default::default()
         }
+    }
+
+    // Why no existing test proves it: no stop case asked what becomes of the head's build.
+    #[test]
+    fn only_a_stop_with_no_successor_frees_the_head_build() {
+        let freed = |persona: &str, reason: Option<&str>, work_ended: bool| {
+            let root = root(&format!(
+                "freed-{persona}-{}-{work_ended}",
+                reason.unwrap_or("none")
+            ));
+            placed(&root, persona, "a", None);
+            let mut fake = Fake::new(Some(json!({"id": "s1"})));
+            fake.work_ended = work_ended;
+            let args = StopArgs {
+                reason: reason.map(str::to_owned),
+                wake_at: (reason == Some("sleep")).then(|| "2026-12-16T00:00:00Z".to_owned()),
+                ..args(persona, "a")
+            };
+            stop(&root, &args, &fake).unwrap();
+            let freed = !fake.freed.borrow().is_empty();
+            freed
+        };
+        assert!(freed("shaper", Some("finished"), false));
+        assert!(freed("lead", None, true));
+        assert!(freed("planner", Some("idle"), true));
+        assert!(!freed("lead", Some("idle with unfinished phases"), false));
+        assert!(!freed("supervisor", None, true));
+        assert!(!freed("lead", Some("sleep"), true));
+    }
+
+    #[test]
+    fn only_a_leads_own_plan_worktrees_are_named_by_its_plan() {
+        assert!(plan_worktree("261224-2109-x", "261224-2109-x-plan"));
+        assert!(plan_worktree("261224-2109-x", "261224-2109-x-p02"));
+        assert!(!plan_worktree("261224-2109-x", "261224-2109-x-more-plan"));
+        assert!(!plan_worktree("261224-2109-x", "261224-2109-x"));
     }
 
     #[test]

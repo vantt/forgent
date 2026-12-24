@@ -461,7 +461,7 @@ impl GitDriver {
     /// of a commit reachable from `delivered_to` that the tip does not contain (a land that rewrote the
     /// commit keeps the content; a revert to an older tree of the tip's own history does not count).
     /// The refusal names the tip, its tree and the target it compared against.
-    fn delivery_by_ancestry_or_content(
+    pub fn delivery_by_ancestry_or_content(
         &self,
         repo: &RepoHandle,
         tip: &Oid,

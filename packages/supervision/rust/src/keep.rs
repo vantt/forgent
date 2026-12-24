@@ -40,6 +40,12 @@ pub trait Wake {
     fn wake(&self, kind: &str, subject: &str) -> WakeOutcome;
     /// Stop the project's supervisor only when it is live and idle.
     fn stop_stuck(&self, subject: &str) -> StopOutcome;
+    /// Whether this project has a head waiting marker, fresh or expired.
+    fn head_waits(&self) -> bool {
+        false
+    }
+    /// Admission and the keeper without the supervisor decision: it starts and replaces no supervisor.
+    fn admit_waiting(&self) {}
 }
 
 /// The independent review runs through Execution; only a settled successful Unit is recorded.
@@ -381,6 +387,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
     };
     // A stopped supervisor is replaced by the next run's wake, not this one's. Only a kind whose action is
     // `wake-supervisor` may wake; a kind set to none, notify or review has its own route.
+    let mut admitted = false;
     if !stopped {
         if let Some(oldest) = open.iter().find(|e| {
             e.kind != CLAIM_HOLDER_STALE_KIND
@@ -389,6 +396,8 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
                 && action(settings, &e.kind) == Action::WakeSupervisor
         }) {
             // A refused wake woke nobody. The wake door raises its own failure events, so this is counted only.
+            // Either way the wake door has run admission.
+            admitted = true;
             if ports.wake.wake(&oldest.kind, &oldest.subject) == WakeOutcome::Refused {
                 r.count(
                     "wake",
@@ -399,6 +408,10 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
                 r.woke += 1;
             }
         }
+    }
+    // A seat freed by another project, or a reboot, raises no event here: a waiting head is judged every run.
+    if !admitted && ports.wake.head_waits() {
+        ports.wake.admit_waiting();
     }
     save_ledger(ports, &state, &mut r);
     r.outcome = if r.errors > 0 {

@@ -9,7 +9,6 @@ blockedBy:
 base: 483230ee2de74ef269925f44d43b65ef8eacdd62
 keepOpen:
   - p-w26qcthj37
-  - p-jjusaqtge3
 source:
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/DISCUSSION.md
   - plans/discussions/ds-mqxkeqf44j-stabilize-fgos-bottom-up-scan/scan-tier-2.md

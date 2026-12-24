@@ -19,3 +19,5 @@ When one machine already shapes a discussion, a shaper start for it on another m
 # Notes
 
 Found by the supervisor from the two open questions and the claim refs on origin; the double start itself was not reproduced. Reuse the claim door the planner start already uses (claim_planner) instead of adding a second mechanism. Related: p-7mquufufe4 (short and directory addresses of a discussion are claimed as two items).
+
+Second case, 2026-12-24: the shaper of ds-ojphuz26rd-discover-p-wh7nw2jfbr was live on both machines, and this time the two gave the owner opposite advice. On fg-server2 the supervisor started it by hand; it asked q-o7pcrnw32c at 11:06Z, recommending to keep the release rule and close the row. On fg-server claude-454v asked q-iuset3ywox at 12:17Z, recommending to change the rule. The fg-server2 session found the clash itself, withdrew its question and asked to be stopped; it was stopped at about 14:19Z. Its commit c1741c2ef6 is left unlanded as stale text, and the other session had to join two histories of one discussion branch (fce7c4218d). Neither start was refused.

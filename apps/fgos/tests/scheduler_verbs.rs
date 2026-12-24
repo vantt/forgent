@@ -230,6 +230,24 @@ fn a_pulse_starts_each_due_job_once_skips_a_held_one_and_jobs_lists_the_runs() {
     assert_eq!(names(&second["skipped"]), ["cc-held"], "{second}");
 }
 
+// No other test reads the shipped built-in table for the measure job: the pulse test above adds project rows, and it
+// skips under the fgOS gate.
+#[test]
+fn the_job_table_lists_the_measure_job_every_minute_and_switched_on() {
+    let scene = Scene::new("measure");
+
+    let listed = scene.data(&["scheduler", "jobs", "--json"]);
+
+    let measure = listed["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|job| job["name"] == "measure")
+        .unwrap_or_else(|| panic!("measure not listed: {listed}"));
+    assert_eq!(measure["intervalSec"], 60, "{listed}");
+    assert_eq!(measure["enabled"], true, "{listed}");
+}
+
 // No other test proves the scheduler lists a backlog row's `notBefore` as a due entry: the pulse rules are owned by
 // `packages/scheduler/rust/tests`, and the supervision test owns the question deadline. This proves the host reads
 // the work-item record, raises one `due` event for a row whose `notBefore` has passed, answers a repeat as a

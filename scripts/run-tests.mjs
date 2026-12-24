@@ -423,11 +423,15 @@ function isTestEnvKey(key) {
  *   caller names one: doctor and setup in a fixture would otherwise run the
  *   real `claude` CLI, reach the network and change the real user's plugin
  *   registrations; a test that probes the claude rows sets its own;
+ * - AGY_CLI_DISABLE_AUTO_UPDATE, agy's own switch: doctor in a fixture asks a
+ *   real `agy` for its models, and under a fresh HOME agy starts a detached
+ *   self-updater that outlives the test and fails the run's leftover check;
  * - on darwin, TMPDIR/TMP/TEMP resolved through realpath (/var -> /private/var).
  */
 export function buildTestEnv(env = process.env) {
   const childEnv = Object.fromEntries(Object.entries(env).filter(([key]) => isTestEnvKey(key)));
   childEnv.FGOS_CLAUDE_COMMAND ||= '/nonexistent/fgos-test-claude-binary';
+  childEnv.AGY_CLI_DISABLE_AUTO_UPDATE = 'true';
   if (process.platform === 'darwin') {
     const tempRoot = env.TMPDIR || os.tmpdir();
     try {

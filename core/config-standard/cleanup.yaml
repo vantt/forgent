@@ -4,8 +4,6 @@
 cleanup:
   # @fgos:doc Days a worktree or unmerged branch that was never delivered may stay idle before the daily cleanup digest (fgos keeper digest) reports it, and the idle age after which an unused head's cargo directory is reaped by worktree targets --reap; 0 keeps every head and reports nothing. Default: 7.
   ttlDays: 7
-  # @fgos:doc Days a delivered child work item waits before cleanup; 0 reclaims at once because its content already lives on the root branch. Default: 0.
-  leafTtlDays: 0
   # @fgos:doc Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal and after each land, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. The default holds about one full build. Minimum: 0. Default: 60.
   landTargetBudgetGb: 60
   # @fgos:doc Size budget in GiB of the shared release-check build target (.fgos/runtime/release/cargo-target); trimmed the same way as the land target; 0 sets no budget. Minimum: 0. Default: 60.

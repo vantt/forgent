@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fgosd: one always-alive daemon per user account pulses every project, on Linux, macOS and Windows"
-status: draft
+status: ready
 blockedBy: []
 base: 1ef7077500b946c479c1acdc919ee85cef7f8e26
 footprint:

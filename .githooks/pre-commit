@@ -461,71 +461,6 @@ function staleWorktreeIndexRefusal(committingToplevel) {
   return `commit refused: "${branch}" has moved to ${branchTip} since this worktree was last synced (${lastSynced}) -- likely an external force-move (e.g. approve's merge landing a sibling child). This worktree's files/index are stale and a commit right now would silently carry the OLD content of every other tracked file, reverting them. Run "fgos resync-worktree" in this worktree to repair it, then retry the commit.`;
 }
 
-// The Git one-door census (packages/git/contracts/mutation-census.v1.json) records a digest of every
-// file the one-door scan judges. A commit that stages such a file without the regenerated census would
-// leave main's census stale, so the staged digests are compared with the staged census: no scan, no
-// build. Commits touching nothing the scan judges, or a repository without a census, pass untouched.
-// The refusal applies only to a commit that publishes to the trunk directly: one made in the main checkout
-// (any HEAD, detached included) or with the trunk checked out. A commit in a linked worktree on another
-// branch or detached passes, because that work is gated and its census regenerated when it lands. The
-// trunk is read here in three lines (origin/HEAD, else a local main or master, else main) rather than
-// imported: the hook is a standalone script that must also run in a probe tree without the source modules.
-async function censusDriftRefusal(committingToplevel) {
-  const git = (args) => execFileSync('git', args, {
-    cwd: committingToplevel, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  const gitDir = (flag) => path.resolve(committingToplevel, git(['rev-parse', flag]).trim());
-  if (gitDir('--git-dir') !== gitDir('--git-common-dir')) {
-    let branch = '';
-    try { branch = git(['symbolic-ref', '--short', '-q', 'HEAD']).trim(); } catch { /* detached HEAD */ }
-    let trunk = 'main';
-    try {
-      const remote = git(['symbolic-ref', '-q', 'refs/remotes/origin/HEAD']).trim();
-      if (remote.startsWith('refs/remotes/origin/')) trunk = remote.slice('refs/remotes/origin/'.length);
-    } catch {
-      trunk = ['main', 'master'].find((name) => {
-        try { git(['show-ref', '--verify', '--quiet', `refs/heads/${name}`]); return true; } catch { return false; }
-      }) ?? 'main';
-    }
-    if (!branch || branch !== trunk) return null;
-  }
-  // The committing checkout's own scanner judges its own census: a branch that changes the scan's rules
-  // regenerates the census with them, so main's scanner would see drift that is not there. A checkout
-  // without one (a probe tree) falls back to the hook's own; a copied hook with neither has nothing to judge by.
-  const scanPath = [committingToplevel, path.resolve(__dirname, '..')]
-    .map((root) => path.join(root, 'scripts/git-one-door-scan.mjs')).find((file) => fs.existsSync(file));
-  if (!scanPath) return null;
-  try {
-    const { MUTATION_CENSUS_PATH, censusDrift, declaredProduct } = await import(pathToFileURL(scanPath).href);
-    // A branch older than this rule ships a scanner without censusDrift: it predates the check, and its drift
-    // is still caught when it merges into a tree that has the rule.
-    if (typeof censusDrift !== 'function') return null;
-    if (!git(['ls-files', '--stage', '--', MUTATION_CENSUS_PATH]).trim()) return null;
-    const product = declaredProduct(committingToplevel);
-    const staged = git(['diff', '--cached', '--name-only', '--no-renames', '-z']).split('\0')
-      .filter((name) => name && (!product || product(name)));
-    if (staged.length === 0) return null;
-    // One `cat-file --batch` child reads every staged blob (a file deleted from the index answers
-    // `missing`). Decoded as utf8, the very input the scan hashes (readFileSync(..., 'utf8')): bytes would
-    // diverge on invalid sequences. A path with a newline cannot ride the line protocol and is read alone.
-    const changes = new Map();
-    for (const name of staged.filter((n) => n.includes('\n'))) {
-      let source = null;
-      try { source = git(['cat-file', 'blob', `:${name}`]); } catch { /* deleted from the index */ }
-      changes.set(name, source);
-    }
-    const batched = staged.filter((name) => !name.includes('\n'));
-    if (batched.length > 0) {
-      for (const [name, source] of readIndexBlobs(committingToplevel, batched)) changes.set(name, source);
-    }
-    const drift = censusDrift(JSON.parse(git(['show', `:${MUTATION_CENSUS_PATH}`])), committingToplevel, changes);
-    return drift.length === 0 ? null
-      : `commit refused: the Git one-door census does not match the staged files (${drift.slice(0, 5).join(', ')}${drift.length > 5 ? `, and ${drift.length - 5} more` : ''}). Run "node scripts/git-one-door-scan.mjs --write-census" and stage ${MUTATION_CENSUS_PATH} (a merge needs a regenerated census, not either side's).`;
-  } catch (error) {
-    return `commit refused: could not check the Git one-door census against the staged files (${error.message}). Repair the index or the census and retry.`;
-  }
-}
-
 // A staged config file is checked before it is committed (docs/platform/config/spec.md section 11): a
 // file that does not parse stops every verb on every machine that pulls it. `fgos config check` reads
 // the working-tree file, not the staged blob (a staged-only check is not built), so the message says so.
@@ -588,8 +523,7 @@ function configCheckRefusal(committingToplevel) {
 const DOCUMENTATION_SCOPE = (candidate) => candidate.startsWith('docs/') || /^plans\/(?:reports|journals)\/[^/]+\.md$/u.test(candidate);
 
 /**
- * The staged blob of each path, read through one `cat-file --batch` child and decoded as utf8 (the input the
- * scan hashes). A path no longer in the index answers null; a path with a newline cannot ride the line
+ * The staged blob of each path, read through one `cat-file --batch` child and decoded as utf8. A path no longer in the index answers null; a path with a newline cannot ride the line
  * protocol, so it fails closed.
  */
 function readIndexBlobs(committingToplevel, names) {
@@ -806,12 +740,6 @@ async function main() {
   const rootRefusal = rootFileRefusal(committingToplevel);
   if (rootRefusal) {
     refuse(rootRefusal);
-    return;
-  }
-
-  const censusRefusal = await censusDriftRefusal(committingToplevel);
-  if (censusRefusal) {
-    refuse(censusRefusal);
     return;
   }
 

@@ -91,8 +91,6 @@ pub struct FinishFacts {
     pub state: String,
     /// Each thing that keeps the session open, a fact that cannot be read included; empty when nothing does.
     pub outstanding: Vec<String>,
-    /// The linked worktree the session runs in, when it runs in one.
-    pub worktree: Option<String>,
 }
 
 /// What the rules ask of the world.
@@ -111,9 +109,9 @@ pub trait RelayPorts {
     fn start_ticket(&self, verb: &str, argv: Vec<String>) -> Result<Value, Refusal>;
     /// `request result`: the caller's tickets, or ticket `id` (waiting up to `wait_s` seconds while it runs).
     fn read_tickets(&self, id: Option<&str>, wait_s: f64) -> Result<Value, Refusal>;
-    /// Starts the detached stop of the caller's own session after this request ends, recording `reason`; with a
-    /// `worktree`, a successful stop then removes it if it is delivered. Whether the stop started.
-    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool;
+    /// Starts the detached stop of the caller's own session after this request ends, recording `reason`. Whether the
+    /// stop started.
+    fn stop_self(&self, reason: &str) -> bool;
     /// The caller's artifact and everything that still keeps its session open.
     fn finish_facts(&self) -> FinishFacts;
     /// Whether the land may change the plan files it would change: refused by the guard's own code
@@ -1077,7 +1075,7 @@ fn supervisor_done(args: &Map<String, Value>, ports: &dyn RelayPorts) -> Result<
     let argv: Vec<String> = ["supervisor", "done", "--json"].map(String::from).to_vec();
     let mut data = ports.host_call(&argv, None)?;
     // The caller ends its own session after this request has answered (the stop waits for the route to exit).
-    if data["done"] == true && ports.stop_self("supervisor-done", None) {
+    if data["done"] == true && ports.stop_self("supervisor-done") {
         data["stopping"] = json!(true);
     }
     Ok(data)
@@ -1107,7 +1105,7 @@ fn session_finish(
         "FINISHED {}: {} is {}, nothing outstanding",
         caller.role, facts.artifact, facts.state
     );
-    let stopping = ports.stop_self("finished", facts.worktree.as_deref());
+    let stopping = ports.stop_self("finished");
     Ok(json!({ "finished": true, "line": line, "stopping": stopping }))
 }
 

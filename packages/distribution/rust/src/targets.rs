@@ -24,6 +24,9 @@ pub enum TargetKind {
     /// warm build; trimmed to its own budget, and reaped once no process uses it and nothing was built within the
     /// idle age.
     Head,
+    /// Build output inside a linked worktree (`worktree_builds`): reaped once no process uses it and nothing in it was
+    /// built within the idle age, whether or not its lane is open.
+    Build,
     /// A lane's own target, or a `pool/<k>` leftover of the land target.
     Lane,
 }
@@ -45,7 +48,8 @@ pub struct Target {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Reaped,
-    /// Kept, with the reason: `land-target`, `release-target`, `seat-target`, `head-recent`, `lane-open` or `in-use`.
+    /// Kept, with the reason: `land-target`, `release-target`, `seat-target`, `head-recent`, `build-recent`,
+    /// `lane-open` or `in-use`.
     Kept(&'static str),
     /// `cargo clean` failed; the text is its error.
     Failed(String),
@@ -164,7 +168,87 @@ pub fn list(
             dir,
         });
     }
+    for worktree in registered.iter().filter(|w| !is_check_checkout(w)) {
+        for dir in worktree_builds(worktree) {
+            targets.push(Target {
+                in_use: in_use(&dir),
+                dir,
+                kind: TargetKind::Build,
+                lane: None,
+                lane_open: false,
+            });
+        }
+    }
     targets
+}
+
+/// A release check's own checkout, which its runner and reaper remove whole.
+fn is_check_checkout(worktree: &Path) -> bool {
+    worktree
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("release-check-"))
+}
+
+/// fgOS's own build stages below a worktree's `.fgos/runtime`.
+const WORKTREE_STAGES: [&str; 2] = ["git-addon", "dev-host"];
+/// How deep below a worktree a cargo `target` directory is looked for (`apps/<name>/rust/target`).
+const BUILD_SEARCH_DEPTH: usize = 4;
+
+/// The build output inside one worktree: every directory named `target` that cargo marked with `CACHEDIR.TAG`, and
+/// fgOS's own build stages under `.fgos/runtime`. Only real directories are walked and named, so nothing is ever
+/// reached through a link; hidden directories and `node_modules` are not searched.
+pub fn worktree_builds(worktree: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, depth: usize, found: &mut Vec<PathBuf>) {
+        for (child, name) in lanes_in(dir, "") {
+            if name == "target" && child.join("CACHEDIR.TAG").is_file() {
+                found.push(child);
+            } else if depth > 1 && !name.starts_with('.') && name != "node_modules" {
+                walk(&child, depth - 1, found);
+            }
+        }
+    }
+    let mut found = Vec::new();
+    walk(worktree, BUILD_SEARCH_DEPTH, &mut found);
+    let runtime = worktree.join(".fgos/runtime");
+    if !is_symlink(&worktree.join(".fgos")) && !is_symlink(&runtime) {
+        found.extend(
+            WORKTREE_STAGES
+                .iter()
+                .map(|stage| runtime.join(stage))
+                .filter(|dir| std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir())),
+        );
+    }
+    found
+}
+
+/// Frees the build output a role that is over left behind: its head directory `head` (when it exists) and the build
+/// output of `worktrees`. No idle age applies; a directory a process uses is kept for the periodic reap.
+pub fn free_builds(
+    head: Option<&Path>,
+    worktrees: &[PathBuf],
+    in_use: &dyn Fn(&Path) -> bool,
+    clean: &dyn Fn(&Path) -> Result<(), String>,
+) -> Vec<Reaped> {
+    let head = head
+        .filter(|dir| std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()))
+        .map(|dir| (dir.to_path_buf(), TargetKind::Head));
+    let builds = worktrees
+        .iter()
+        .flat_map(|worktree| worktree_builds(worktree))
+        .map(|dir| (dir, TargetKind::Build));
+    let targets = head
+        .into_iter()
+        .chain(builds)
+        .map(|(dir, kind)| Target {
+            in_use: in_use(&dir),
+            dir,
+            kind,
+            lane: None,
+            lane_open: false,
+        })
+        .collect();
+    reap(targets, std::time::Duration::ZERO, clean)
 }
 
 /// Whether `dir` or anything under it was modified after `cutoff` (a symlink counts as itself, never followed);
@@ -220,16 +304,25 @@ fn mark_real_dir(dir: &Path) -> Result<(), String> {
 }
 
 /// Removes the target of every closed lane no process uses, through `clean` (which runs `cargo clean --target-dir`).
-/// A head's directory is closed when no process uses it and nothing in it was built within `head_idle`; the marker
-/// `cargo clean` requires is written first, since a directory created by hand never got one from cargo.
+/// A head's directory, and build output inside a worktree, is closed when no process uses it and nothing in it was
+/// built within `head_idle`; the marker `cargo clean` requires is written first, since a directory created by hand
+/// never got one from cargo.
 pub fn reap(
     targets: Vec<Target>,
     head_idle: std::time::Duration,
     clean: &dyn Fn(&Path) -> Result<(), String>,
 ) -> Vec<Reaped> {
-    let cutoff = std::time::SystemTime::now()
-        .checked_sub(head_idle)
-        .unwrap_or(std::time::UNIX_EPOCH);
+    // With no idle age nothing counts as recent, however coarse the file times are.
+    let cutoff = if head_idle.is_zero() {
+        None
+    } else {
+        Some(
+            std::time::SystemTime::now()
+                .checked_sub(head_idle)
+                .unwrap_or(std::time::UNIX_EPOCH),
+        )
+    };
+    let recent = |dir: &Path| cutoff.is_some_and(|cutoff| built_since(dir, cutoff));
     targets
         .into_iter()
         .map(|target| {
@@ -243,13 +336,16 @@ pub fn reap(
                 Outcome::Kept("lane-open")
             } else if target.in_use {
                 Outcome::Kept("in-use")
-            } else if target.kind == TargetKind::Head && built_since(&target.dir, cutoff) {
+            } else if target.kind == TargetKind::Head && recent(&target.dir) {
                 Outcome::Kept("head-recent")
+            } else if target.kind == TargetKind::Build && recent(&target.dir) {
+                Outcome::Kept("build-recent")
             } else {
-                let marked = if target.kind == TargetKind::Head {
-                    mark_head_dir(&target.dir)
-                } else {
-                    Ok(())
+                let marked = match target.kind {
+                    TargetKind::Head => mark_head_dir(&target.dir),
+                    // A stage has no marker of its own, and `cargo clean` refuses a directory without one.
+                    TargetKind::Build => mark_real_dir(&target.dir),
+                    _ => Ok(()),
                 };
                 match marked.and_then(|()| clean(&target.dir)) {
                     Ok(()) => Outcome::Reaped,

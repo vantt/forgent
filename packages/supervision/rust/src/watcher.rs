@@ -137,7 +137,11 @@ pub trait Telemetry {
 /// judged: it names the episode of silence, and changes only when the machine publishes again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
-    Fresh,
+    Fresh {
+        /// Whether a hint may wait for the machine ([`crate::portfolio::takes_a_lead`]); its claims stay its own
+        /// either way.
+        takes_lead: bool,
+    },
     Stale {
         since: String,
     },
@@ -175,7 +179,7 @@ pub enum ClaimMove {
 }
 
 /// The pure judgement of the sweep over the claims of the record: a claim of this machine, of a fresh holder, or
-/// one left to a fresh preferred machine moves nothing.
+/// one left to a fresh preferred machine that takes a lead moves nothing.
 pub fn claim_moves(
     me: &str,
     claims: &[HeldClaim],
@@ -199,11 +203,11 @@ pub fn claim_moves(
             if claim.pin.is_some() {
                 return Some(ClaimMove::PinnedSilent { claim, since });
             }
-            // A preferred machine that is fresh takes it itself, on its own tick.
+            // A preferred machine that takes a lead takes it itself, on its own tick.
             let left_to_preferred = claim
                 .prefer
                 .as_deref()
-                .is_some_and(|p| p != me && *standing(p) == Standing::Fresh);
+                .is_some_and(|p| p != me && *standing(p) == Standing::Fresh { takes_lead: true });
             (!left_to_preferred).then_some(ClaimMove::TakeOver { claim, since })
         })
         .collect()

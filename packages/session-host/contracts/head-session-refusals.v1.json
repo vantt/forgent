@@ -30,6 +30,7 @@
     { "name": "no seat can serve the persona", "verb": "start", "args": { "persona": "secretary", "name": "miu" }, "world": { "bind": "bind-refused" }, "code": "bind-refused" },
     { "name": "the supervisor could not bind the role", "verb": "start", "args": { "persona": "secretary", "name": "miu" }, "world": { "launch": "launch-unknown", "roleRefusal": "head-role-not-bound" }, "code": "head-role-not-bound" },
     { "name": "another session took the role first", "verb": "start", "args": { "persona": "secretary", "name": "miu" }, "world": { "launch": "launch-unknown", "roleRefusal": "head-role-held" }, "code": "head-role-held" },
+    { "name": "the machine has no seat for the head", "verb": "start", "args": { "persona": "secretary", "name": "miu" }, "world": { "launch": "lane-pool-full" }, "code": "lane-pool-full" },
     { "name": "a launch that failed for any other reason", "verb": "start", "args": { "persona": "secretary", "name": "miu" }, "world": { "launch": "sandbox-unavailable" }, "code": "start-refused" },
 
     { "name": "stop without a persona", "verb": "stop", "args": { "name": "miu" }, "code": "bad-args" },
