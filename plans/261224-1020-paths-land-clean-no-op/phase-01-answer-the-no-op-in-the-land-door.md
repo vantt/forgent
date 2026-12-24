@@ -31,7 +31,8 @@ Capability: `code:implement`. Row: `p-v7p5np5gsa`. Acceptance criteria 1 to 6.
    `paths_held` keeps its refusal of an empty list.
 2. Crate, the look: in `land_with`, before `land_paths`; when it answers, return at once with no outside steps and
    without `free_retained_candidates`. An empty list, or an entry that is `.fgos` or under it once canonical
-   (`fgos_write_scope::canonicalize_all`), skips the look. Read `checked_out_target`, the local tip and its tracking ref, and require them equal. Require `main_checkout_overlap` to
+   (`fgos_write_scope::canonicalize_all`), skips the look. Read `checked_out_target`, the local tip and its tracking ref. When they differ, read origin's tip with
+   `inspect_remote`, as `up_to_date_with_origin` does, and require it to equal the local tip. Require `main_checkout_overlap` to
    answer `None` for the canonical entries given as `footprint`. Require every entry to match a path of `all_tracked_paths`, by
    `matches_any_including_store`'s rule. Resolve the local tip again and require it unmoved. A failed read or a "no"
    goes on to the slot path; the look itself never refuses.
@@ -44,7 +45,8 @@ Capability: `code:implement`. Row: `p-v7p5np5gsa`. Acceptance criteria 1 to 6.
    `main_sha` empty, settle) and delete the arm on the code. In `item_discovery.rs` delete the arm on the message.
    `land_reverse_loaded` needs no change. In the tests of `land/refusal.rs` use another code as the sample if
    `land-paths-empty` reads as the no-op there.
-6. Tests: the ones the acceptance criteria name. Reuse `SlotHolder` with a slot wait of 0 for criterion 1; for
+6. Tests: the ones the acceptance criteria name. Reuse `SlotHolder` with a slot wait of 0 for criterion 1, once with an
+   equal tracking ref and once right after a paths land; for
    criterion 2 move only the tracking ref with a plain fetch, as
    `a_catch_up_that_looks_first_refreshes_a_stale_tracking_ref_under_the_merge_slot` does. Why no existing test proves
    them: the only test of the code gives an empty list.
