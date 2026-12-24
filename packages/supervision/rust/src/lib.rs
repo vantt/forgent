@@ -19,6 +19,7 @@ pub mod pull_order;
 pub mod queue;
 pub mod sources;
 pub mod standing_order_source;
+pub mod steps;
 pub mod supervisor;
 pub mod wake;
 pub mod watcher;

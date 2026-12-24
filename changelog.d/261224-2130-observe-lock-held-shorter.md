@@ -1,0 +1,1 @@
+- Fixed: `fgos metrics snapshot` and `fgos metrics record` hold the observe lock for much less time on a busy disk or a large shard, so concurrent writers no longer fail with `observe-lock-timeout`.

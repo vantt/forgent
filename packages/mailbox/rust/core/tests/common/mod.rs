@@ -73,7 +73,7 @@ pub fn same_head() -> Option<StoredHead> {
     })
 }
 
-use fgos_mailbox_core::{Checkpoint, Claim, Generation, MessageId, Recipient, SendRequest};
+use fgos_mailbox_core::{Checkpoint, Claim, Generation, MailId, Recipient, SendRequest};
 
 /// Two heads of project `forgent`: `a` (Claude, `forgent-claude-2b`) and
 /// `b` (Codex, `forgent-codex-9c`), both at generation 1.
@@ -108,7 +108,7 @@ impl Pair {
         Self { state, limits, ids }
     }
 
-    pub fn send(&mut self, from: &str, to: &str, body: &str, now: Timestamp) -> MessageId {
+    pub fn send(&mut self, from: &str, to: &str, body: &str, now: Timestamp) -> MailId {
         self.state
             .send(plain(from, to, body), now, &self.limits, &mut self.ids)
             .unwrap()
@@ -221,7 +221,7 @@ impl Pair {
 
 use fgos_mailbox_core::{ClaimedItem, ClaimedWhat, MailFrom};
 
-/// Who sent a claimed message; a test that asks this of a notice fails.
+/// Who sent a claimed mail; a test that asks this of a notice fails.
 pub fn mail_from(item: &ClaimedItem) -> &MailFrom {
     match &item.what {
         ClaimedWhat::Mail(from) => from,

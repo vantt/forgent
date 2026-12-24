@@ -2,9 +2,8 @@ use crate::common;
 
 use crate::common::{key, plain, t, Pair, B_NAME};
 use fgos_mailbox_core::{
-    CounterReason, Ingested, MailboxState, MessageId, MessageState, NoticeReason, Refusal,
-    RemoteAck, RemoteAckFacts, RemoteMail, RemoteOffer, RemoteRefusedAck, RemoteSend, Settlement,
-    WakeDrop,
+    CounterReason, Ingested, MailId, MailState, MailboxState, NoticeReason, Refusal, RemoteAck,
+    RemoteAckFacts, RemoteMail, RemoteOffer, RemoteRefusedAck, RemoteSend, Settlement, WakeDrop,
 };
 use std::collections::BTreeSet;
 
@@ -39,7 +38,7 @@ fn ingest(pair: &mut Pair, mail: &RemoteMail<'_>, at: u64) -> Result<Ingested, R
 }
 
 #[test]
-fn a_verified_remote_message_is_recorded_once_for_the_current_generation_with_its_origin_and_never_wakes(
+fn a_verified_remote_mail_is_recorded_once_for_the_current_generation_with_its_origin_and_never_wakes(
 ) {
     let mut pair = Pair::new(t(0));
     let from = key("session-1");
@@ -49,8 +48,8 @@ fn a_verified_remote_message_is_recorded_once_for_the_current_generation_with_it
         panic!("{taken:?}")
     };
 
-    let header = pair.state.message(&id).unwrap();
-    assert_eq!(header.state, MessageState::Recorded);
+    let header = pair.state.mail(&id).unwrap();
+    assert_eq!(header.state, MailState::Recorded);
     assert_eq!(header.to, to);
     assert!(!header.wake && !header.effective_wake && header.reply_to.is_none());
     let origin = header.origin.as_ref().unwrap();
@@ -72,11 +71,11 @@ fn a_verified_remote_message_is_recorded_once_for_the_current_generation_with_it
         ingest(&mut pair, &mail(&from, "m1", &to, "other"), 2).unwrap(),
         Ingested::Duplicate
     );
-    assert_eq!(pair.state.messages().count(), 1);
+    assert_eq!(pair.state.mails().count(), 1);
 }
 
 #[test]
-fn a_refused_remote_message_is_counted_and_never_judged_twice() {
+fn a_refused_remote_mail_is_counted_and_never_judged_twice() {
     let mut pair = Pair::new(t(0));
     let from = key("session-1");
     let to = key("b");
@@ -94,7 +93,7 @@ fn a_refused_remote_message_is_counted_and_never_judged_twice() {
     );
     assert_eq!(pair.state.counters().total(CounterReason::TooLarge), 1);
     assert_eq!(pair.state.counters().total(CounterReason::UnknownName), 1);
-    assert_eq!(pair.state.messages().count(), 0);
+    assert_eq!(pair.state.mails().count(), 0);
 
     assert_eq!(
         ingest(&mut pair, &mail(&from, "big", &to, "small now"), 3).unwrap(),
@@ -150,7 +149,7 @@ fn the_ingest_cursor_only_moves_forward_and_the_first_move_takes_the_baseline() 
 }
 
 #[test]
-fn a_remote_message_is_unsettled_once_offered_or_refused_and_settled_marks_only_the_ones_given() {
+fn a_remote_mail_is_unsettled_once_offered_or_refused_and_settled_marks_only_the_ones_given() {
     let mut pair = Pair::new(t(0));
     let from = key("session-1");
     let to = key("b");
@@ -161,7 +160,7 @@ fn a_remote_message_is_unsettled_once_offered_or_refused_and_settled_marks_only_
     };
     assert!(
         pair.state.unsettled_remote().is_empty(),
-        "a message nobody offered yet has no settlement"
+        "a mail nobody offered yet has no settlement"
     );
 
     pair.deliver("b", t(2));
@@ -238,7 +237,7 @@ fn a_wake_from_a_remote_sender_takes_effect_only_for_a_recipient_with_a_channel_
     ));
     assert!(second.outstanding, "the first wake is still unread");
 
-    // A message that did not ask for a wake never takes one.
+    // A mail that did not ask for a wake never takes one.
     let plain = recorded_wake(ingest(
         &mut pair,
         &RemoteMail {
@@ -287,7 +286,7 @@ fn each_remote_sender_session_stops_waking_at_its_own_cap_while_its_mail_still_l
     ));
     assert!(!spent.effective);
     assert_eq!(spent.dropped, Some(WakeDrop::LifetimeCap));
-    let header_count = pair.state.messages().filter(|m| m.from == noisy).count();
+    let header_count = pair.state.mails().filter(|m| m.from == noisy).count();
     assert_eq!(
         header_count as u32,
         cap + 1,
@@ -320,12 +319,12 @@ fn a_verified_cross_machine_reply_naming_a_watched_id_marks_it_acknowledged_once
     let Ingested::Recorded { id, .. } = ingest(&mut pair, &flagged, 1).unwrap() else {
         panic!("recorded")
     };
-    assert_eq!(pair.state.message(&id).unwrap().ack_within_sec, Some(600));
+    assert_eq!(pair.state.mail(&id).unwrap().ack_within_sec, Some(600));
 
-    // A reply across machines names the original's id on its own machine, and only a message
+    // A reply across machines names the original's id on its own machine, and only a mail
     // the head was offered, from that machine, counts.
     let generation = pair.state.binding(&b).map(|binding| binding.generation);
-    let reply_parent = |pair: &Pair, hint: &MessageId, machine: &str| {
+    let reply_parent = |pair: &Pair, hint: &MailId, machine: &str| {
         pair.state
             .remote_reply_parent(&b, generation, hint, machine)
     };
@@ -337,18 +336,18 @@ fn a_verified_cross_machine_reply_naming_a_watched_id_marks_it_acknowledged_once
     pair.deliver("b", t(2));
     assert_eq!(reply_parent(&pair, &id, "other-machine"), None);
     assert_eq!(
-        reply_parent(&pair, &MessageId::from_text("nope"), "peer-machine"),
+        reply_parent(&pair, &MailId::from_text("nope"), "peer-machine"),
         None
     );
-    assert!(!pair.state.message(&id).unwrap().answered);
+    assert!(!pair.state.mail(&id).unwrap().answered);
     assert_eq!(
         reply_parent(&pair, &id, "peer-machine").as_deref(),
         Some("m1")
     );
     // The lookup marks nothing, so a send whose append then fails leaves the original unanswered.
-    assert!(!pair.state.message(&id).unwrap().answered);
+    assert!(!pair.state.mail(&id).unwrap().answered);
     assert!(pair.state.mark_answered(&id));
-    assert!(pair.state.message(&id).unwrap().answered);
+    assert!(pair.state.mail(&id).unwrap().answered);
 
     // A flagged send of this record's head to a head on `peer-machine` is watched under that machine.
     let mut req = plain("a", B_NAME, "need an answer");
@@ -409,7 +408,7 @@ fn a_remote_watch_never_goes_overdue_from_a_stale_fetch_and_goes_overdue_once_af
     let mut pair = Pair::new(t(0));
     let a = key("a");
     let peer = key("peer-session");
-    let send = |pair: &mut Pair, reply_to: Option<&MessageId>| {
+    let send = |pair: &mut Pair, reply_to: Option<&MailId>| {
         let req = RemoteSend {
             from: &a,
             body_bytes: 5,
@@ -495,7 +494,7 @@ fn a_remote_watch_never_goes_overdue_from_a_stale_fetch_and_goes_overdue_once_af
     let late = pair.state.ack_watches().find(|w| w.id == again).unwrap();
     assert!(late.offered_at.is_none());
 
-    // A reply to a message that asked for an acknowledgement is not itself a request.
+    // A reply to a mail that asked for an acknowledgement is not itself a request.
     let asked = pair
         .state
         .ingest_remote(
@@ -519,7 +518,7 @@ fn a_remote_watch_never_goes_overdue_from_a_stale_fetch_and_goes_overdue_once_af
 }
 
 #[test]
-fn a_remote_watch_on_a_message_its_machine_refused_is_dropped_without_a_notice_and_one_whose_machine_has_unread_mail_is_not_judged_yet(
+fn a_remote_watch_on_a_mail_its_machine_refused_is_dropped_without_a_notice_and_one_whose_machine_has_unread_mail_is_not_judged_yet(
 ) {
     let mut pair = Pair::new(t(0));
     let a = key("a");
@@ -564,7 +563,7 @@ fn a_remote_watch_on_a_message_its_machine_refused_is_dropped_without_a_notice_a
     assert!(pair.state.ack_watches().all(|w| w.id != refused));
     assert!(
         pair.state.notices().next().is_none(),
-        "no notice for a refused message"
+        "no notice for a refused mail"
     );
     let kept = pair
         .state

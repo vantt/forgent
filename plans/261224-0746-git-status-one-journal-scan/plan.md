@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "fgos git status answers in under 10 seconds"
-status: ready
-base: c94ffe9924f06e90920104c6e84efdc86fc21ffa
+status: running
+lead: head:lead-forgent-261224-0746-git-st-422bd
+host: fg-server-sqs7es
+base: 42fe41a93f22ae9ef3f2d673ab80d12cb0b7524a
 blockedBy: []
 footprint:
   - packages/git/rust/src/wal.rs
@@ -106,7 +108,7 @@ can be wrong. Only waiting for the drain plan leaves the repeated reading, and t
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Profile the status, then read the journal once](phase-01-profile-and-read-once.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/recovery.rs, packages/git/rust/src/incidents.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/incidents.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0746-git-status-reads-the-journal-once.md | 1 | draft |
+| 1 | [Profile the status, then read the journal once](phase-01-profile-and-read-once.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/recovery.rs, packages/git/rust/src/incidents.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/incidents.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0746-git-status-reads-the-journal-once.md | 1 | parked |
 
 ## Unattended run
 

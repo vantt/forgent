@@ -1,8 +1,9 @@
 //! The `Nudge` port (spec §6.2): one fixed line carried to an idle session so
 //! it reads its mail now. The line never carries a body. A session is nudged
-//! only through a channel the adapters contract lists for its CLI and the
-//! version measured on it (`adapters::TestedClis::nudge_for`); the mailbox
-//! never types into a terminal.
+//! only through a channel the adapters contract lists for its CLI: a push channel
+//! at a measured version, the typed channel at any version
+//! (`adapters::TestedClis::nudge_channels_for`); the mailbox itself never types
+//! into a terminal.
 use crate::adapters::NudgeChannel;
 use crate::record::read_regular_capped;
 use fgos_identity::cli_dirs::read_claude_session_capped;
@@ -15,7 +16,7 @@ use std::time::{Duration, Instant};
 
 /// What the woken session reads first: the label says the line is not the
 /// user's, and the command is the pointer flow (`inbox --claim`).
-pub const NUDGE_LINE: &str = "[fgOS: message from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
+pub const NUDGE_LINE: &str = "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
 
 const POLL: Duration = Duration::from_millis(10);
 

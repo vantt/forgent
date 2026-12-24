@@ -5,6 +5,9 @@
     "fgos.watcher.mode": { "type": "string", "values": ["active", "idle"] },
     "fgos.watcher.outcome": { "type": "string", "values": ["noop", "woke-supervisor", "notified", "error", "skipped-busy"] },
     "fgos.watcher.problem": { "type": "string" },
+    "fgos.watcher.steps": { "type": "string" },
+    "fgos.keeper.outcome": { "type": "string", "values": ["noop", "acted", "error", "skipped-busy"] },
+    "fgos.keeper.steps": { "type": "string" },
     "fgos.supervisor.trigger": { "type": "string" },
     "fgos.supervisor.error": { "type": "string" },
     "fgos.supervisor.outcome": {
@@ -44,7 +47,9 @@
     "fgos.watcher.wakes": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.watcher.notifies": { "unit": "1", "aggs": ["sum", "max"] },
     "fgos.watcher.errors": { "unit": "1", "aggs": ["sum", "max"] },
-    "fgos.watcher.unmeasured": { "unit": "1", "aggs": ["sum", "max"] }
+    "fgos.watcher.unmeasured": { "unit": "1", "aggs": ["sum", "max"] },
+    "fgos.watcher.duration": { "unit": "ms", "aggs": ["max", "p50", "avg"] },
+    "fgos.keeper.duration": { "unit": "ms", "aggs": ["max", "p50", "avg"] }
   },
   "kinds": {
     "fgos.intake.hold": {
@@ -72,12 +77,22 @@
     },
     "fgos.watcher.tick": {
       "subjects": ["session"],
-      "attrs": ["fgos.watcher.mode", "fgos.watcher.outcome", "fgos.watcher.problem"],
+      "attrs": ["fgos.watcher.mode", "fgos.watcher.outcome", "fgos.watcher.problem", "fgos.watcher.steps"],
       "measures": [
-        "fgos.watcher.interval", "fgos.plans.ready", "fgos.plans.running", "fgos.watcher.raised",
-        "fgos.watcher.duplicate", "fgos.watcher.errors",
+        "fgos.watcher.interval",
+        "fgos.watcher.duration",
+        "fgos.plans.ready",
+        "fgos.plans.running",
+        "fgos.watcher.raised",
+        "fgos.watcher.duplicate",
+        "fgos.watcher.errors",
         "fgos.watcher.unmeasured"
       ]
+    },
+    "fgos.keeper.run": {
+      "subjects": ["session"],
+      "attrs": ["fgos.keeper.outcome", "fgos.keeper.steps"],
+      "measures": ["fgos.keeper.duration"]
     },
     "fgos.supervisor.wake": {
       "subjects": ["session", "event"],

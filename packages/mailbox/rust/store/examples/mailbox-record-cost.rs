@@ -389,7 +389,7 @@ mod cost {
 
         fn headers(&self) -> usize {
             let state: MailboxState = serde_json::from_slice(&self.baseline).unwrap();
-            state.messages().count()
+            state.mails().count()
         }
 
         /// The time of measured operation `i`: after the population, one step
@@ -446,7 +446,7 @@ mod cost {
             })
         }
 
-        /// One message pending (sent untimed), then the drain's two holds.
+        /// One mail pending (sent untimed), then the drain's two holds.
         fn claim_finish(&self, now: Timestamp) -> Sample {
             self.record
                 .send(

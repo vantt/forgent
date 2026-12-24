@@ -16,7 +16,7 @@
 use crate::ack::AckWatch;
 use crate::counters::{Account, BoundedCounters};
 use crate::envelope::Header;
-use crate::ids::{MessageId, WriterKey};
+use crate::ids::{MailId, WriterKey};
 use crate::notices::{Notice, NoticeMark};
 use crate::policy::LifetimeKey;
 use crate::registry::Binding;
@@ -102,8 +102,10 @@ pub struct MailboxState {
     /// is read as this time, so no window shrinks and no deadline grows.
     pub(crate) last_now: Timestamp,
     pub(crate) bindings: BTreeMap<WriterKey, Binding>,
-    /// Message headers in the order they were recorded.
-    pub(crate) messages: Vec<Header>,
+    /// Mail headers in the order they were recorded.
+    /// Stored as `messages`: records written by every release use that key.
+    #[serde(rename = "messages")]
+    pub(crate) mails: Vec<Header>,
     /// The notices lane, oldest first.
     pub(crate) notices: Vec<Notice>,
     /// When each sender last got a notice of each reason; kept apart from
@@ -122,14 +124,14 @@ pub struct MailboxState {
     /// What ingest of mail from other machines keeps.
     #[serde(default)]
     pub(crate) remote: RemoteState,
-    /// The sender's watches on messages that asked for an acknowledgement;
+    /// The sender's watches on mails that asked for an acknowledgement;
     /// empty, and so absent from the snapshot, until one is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) ack_watch: Vec<AckWatch>,
 }
 
 /// Ingest's own state: where it stopped reading the shared mail stream and
-/// which messages it already took, so no message lands twice.
+/// which mails it already took, so no mail lands twice.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteState {
@@ -138,21 +140,21 @@ pub struct RemoteState {
     pub baselined: bool,
     /// The highest sequence number taken from each store origin.
     pub cursor: BTreeMap<String, u64>,
-    /// `<signer machine>\n<message id>` of every message taken or refused,
+    /// `<signer machine>\n<mail id>` of every mail taken or refused,
     /// with the time it was; kept as long as the ingest horizon.
     pub seen: BTreeMap<String, Timestamp>,
-    /// Refusals of messages that never became headers, kept until the
+    /// Refusals of mails that never became headers, kept until the
     /// sender is told: the settlement is written to the shared log after
     /// the hold that decided it, so a failure there must not lose it.
     #[serde(default)]
     pub refusals: Vec<RemoteRefusal>,
 }
 
-/// A refusal of a message from another machine that its sender is yet to be told.
+/// A refusal of a mail from another machine that its sender is yet to be told.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoteRefusal {
-    /// The message id its machine gave it.
+    /// The mail id its machine gave it.
     pub id: String,
     /// The refusal's code, as the same-machine mailbox names it.
     pub code: String,
@@ -160,13 +162,9 @@ pub struct RemoteRefusal {
 
 impl Serialize for MailboxState {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let version = if self
-            .messages
-            .iter()
-            .any(|header| header.reply_role.is_some())
-        {
+        let version = if self.mails.iter().any(|header| header.reply_role.is_some()) {
             4
-        } else if self.messages.iter().any(|header| header.to_role.is_some()) {
+        } else if self.mails.iter().any(|header| header.to_role.is_some()) {
             3
         } else {
             2
@@ -176,7 +174,7 @@ impl Serialize for MailboxState {
         state.serialize_field("schema_version", &version)?;
         state.serialize_field("last_now", &self.last_now)?;
         state.serialize_field("bindings", &self.bindings)?;
-        state.serialize_field("messages", &self.messages)?;
+        state.serialize_field("messages", &self.mails)?;
         state.serialize_field("notices", &self.notices)?;
         state.serialize_field("notice_last", &self.notice_last)?;
         state.serialize_field("counters", &self.counters)?;
@@ -206,7 +204,7 @@ impl Default for MailboxState {
             schema_version: SNAPSHOT_SCHEMA_VERSION,
             last_now: Timestamp::default(),
             bindings: BTreeMap::new(),
-            messages: Vec::new(),
+            mails: Vec::new(),
             notices: Vec::new(),
             notice_last: BTreeMap::new(),
             counters: BoundedCounters::default(),
@@ -235,13 +233,13 @@ impl MailboxState {
         self.bindings.values()
     }
 
-    /// Every message header, in the order they were recorded.
-    pub fn messages(&self) -> impl Iterator<Item = &Header> {
-        self.messages.iter()
+    /// Every mail header, in the order they were recorded.
+    pub fn mails(&self) -> impl Iterator<Item = &Header> {
+        self.mails.iter()
     }
 
-    pub fn message(&self, id: &MessageId) -> Option<&Header> {
-        self.messages.iter().find(|h| &h.id == id)
+    pub fn mail(&self, id: &MailId) -> Option<&Header> {
+        self.mails.iter().find(|h| &h.id == id)
     }
 
     pub fn last_now(&self) -> Timestamp {

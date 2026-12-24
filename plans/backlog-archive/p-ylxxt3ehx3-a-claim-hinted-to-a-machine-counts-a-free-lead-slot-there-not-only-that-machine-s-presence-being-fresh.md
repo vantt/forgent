@@ -1,7 +1,8 @@
 ---
 id: p-ylxxt3ehx3
 title: A claim hinted to a machine counts a free lead slot there, not only that machine's presence being fresh
-status: proposed
+status: done
+statusC: done
 area: supervision
 workType: task
 ceiling: execute

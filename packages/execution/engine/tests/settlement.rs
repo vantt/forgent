@@ -1210,6 +1210,8 @@ fn settle_over_pre_existing_dirt(
 enum InScope {
     Edited,
     Deleted,
+    /// Deleted, and listed as a conflict of the merge the run left open.
+    DeletedConflict,
     /// Replaced by a symbolic link.
     #[cfg_attr(not(unix), allow(dead_code))]
     Link,
@@ -1322,15 +1324,18 @@ fn settle_dirt_with_own_writes(
         InScope::Edited => {
             std::fs::write(root.join("src/a.rs"), "inherited and finished").unwrap();
         }
-        InScope::Deleted => {}
+        InScope::Deleted | InScope::DeletedConflict => {}
         #[cfg(unix)]
         InScope::Link => std::os::unix::fs::symlink("../docs/b.md", root.join("src/a.rs")).unwrap(),
         #[cfg(not(unix))]
         InScope::Link => unreachable!("links are only made on unix"),
     }
     let (epoch, token) = acquire(&run_dir);
-    let assignment = json!({"assignmentId": "asgn_a", "role": "producer", "operation": "edit",
+    let mut assignment = json!({"assignmentId": "asgn_a", "role": "producer", "operation": "edit",
         "mutation": "mutates-repo", "writes": ["src/**"]});
+    if in_scope == InScope::DeletedConflict {
+        assignment["syncConflicts"] = json!(["src/a.rs"]);
+    }
     let result_path = run_dir.join("outbox/result-1.json");
     let ports = SettlementPorts {
         git: &NoGit,
@@ -1398,6 +1403,20 @@ fn disposition_of(evidence: &Value, path: &str) -> Value {
         .find(|d| d["path"] == path)
         .unwrap()["disposition"]
         .clone()
+}
+
+#[test]
+fn deleting_a_conflicted_file_of_the_runs_own_merge_settles_as_a_pass_to_commit() {
+    let (evidence, result) =
+        settle_dirt(true, Snapshots::Recorded, InScope::DeletedConflict, "done");
+    assert_eq!(
+        result["classification"]["assessment"]["verdict"], "pass",
+        "{result:#}"
+    );
+    assert_eq!(
+        disposition_of(&evidence, "src/a.rs"),
+        json!({"kind": "commit"})
+    );
 }
 
 #[test]

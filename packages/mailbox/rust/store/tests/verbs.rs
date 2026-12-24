@@ -69,7 +69,7 @@ fn with_head(fgos: &TempFgos, writer: &str) -> String {
 }
 
 #[test]
-fn send_records_the_message_and_answers_with_the_delivery_report() {
+fn send_records_the_mail_and_answers_with_the_delivery_report() {
     let fgos = TempFgos::new("verb-send");
     let name = with_head(&fgos, "head-a");
 
@@ -92,7 +92,7 @@ fn send_records_the_message_and_answers_with_the_delivery_report() {
 }
 
 #[test]
-fn a_refused_send_records_no_message_and_answers_with_the_refusal_text() {
+fn a_refused_send_records_no_mail_and_answers_with_the_refusal_text() {
     let fgos = TempFgos::new("verb-refused");
     let name = with_head(&fgos, "head-a");
 
@@ -136,7 +136,7 @@ fn inbox_lists_pending_mail_with_its_state_and_never_writes_the_snapshot() {
 
     let line = listed.lines().next().unwrap();
     assert!(
-        line.contains(" message from=") && line.ends_with(" state=recorded offers=0"),
+        line.contains(" mail from=") && line.ends_with(" state=recorded offers=0"),
         "{line}"
     );
     assert_eq!(std::fs::read(&snapshot).unwrap(), bytes);
@@ -609,7 +609,7 @@ fn inbox_claim_claims_emits_and_finishes_like_a_drain_and_a_failed_write_never_f
 }
 
 #[test]
-fn inbox_claim_offers_every_pending_message_once() {
+fn inbox_claim_offers_every_pending_mail_once() {
     let fgos = TempFgos::new("verb-inbox-claim-all");
     let name = with_head(&fgos, "head-a");
     for body in ["first", "second", "third"] {
@@ -988,10 +988,23 @@ fn a_wake_to_a_codex_head_nudges_it_once_and_an_unread_wake_adds_no_second_nudge
 }
 
 #[test]
-fn a_wake_whose_recipient_version_is_unreadable_is_not_nudged_and_says_why() {
+fn a_wake_whose_recipient_version_is_unreadable_is_not_pushed_and_goes_to_the_typed_channel() {
     let fgos = TempFgos::new("verb-nudge-version");
     let name = with_codex_head(&fgos, "head-c");
-    let nudge = RecordingNudge::default();
+    // Records nothing but the channel asked for, and refuses it.
+    struct Refusing(std::sync::Mutex<Vec<NudgeChannel>>);
+    impl Nudge for Refusing {
+        fn nudge(
+            &self,
+            channel: NudgeChannel,
+            _: &fgos_mailbox_core::WriterKey,
+            _: &fgos_process::facts::Record,
+        ) -> Result<(), String> {
+            self.0.lock().unwrap().push(channel);
+            Err("composer-not-empty".into())
+        }
+    }
+    let nudge = Refusing(Default::default());
 
     let answer = send(
         &fgos.record(),
@@ -1007,9 +1020,9 @@ fn a_wake_whose_recipient_version_is_unreadable_is_not_nudged_and_says_why() {
     assert!(
         answer
             .text
-            .contains("could not be nudged (version-unreadable)"),
+            .contains("could not be nudged (composer-not-empty)"),
         "{}",
         answer.text
     );
-    assert!(nudge.0.lock().unwrap().is_empty());
+    assert_eq!(*nudge.0.lock().unwrap(), vec![NudgeChannel::Typed]);
 }

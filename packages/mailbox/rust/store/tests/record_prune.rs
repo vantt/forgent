@@ -127,7 +127,7 @@ fn a_dead_binding_still_named_by_a_header_is_kept_until_the_header_retires() {
         .unwrap()
         .value
         .value;
-    // The dead head's last message, sent while it lived, delivered.
+    // The dead head's last mail, sent while it lived, delivered.
     record
         .send(
             rec::send_req(DEAD, &peer, "my last words"),
@@ -213,7 +213,7 @@ fn a_dead_binding_idle_since_its_last_drain_is_kept_until_a_record_ttl_after_it(
         .unwrap()
         .value
         .unwrap();
-    // The unread message is refused one record TTL later, with a notice to
+    // The unread mail is refused one record TTL later, with a notice to
     // the dead head; the dead head's key drains that notice half a TTL on.
     let refused_at = T0.plus_secs(ttl + 1);
     writing_hold(&record, "other", refused_at, &limits);

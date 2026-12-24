@@ -6,27 +6,27 @@
 //! The stream is read whole and filtered by a cursor kept in the record, one
 //! position per store origin. The first ingest takes a baseline: of what the
 //! stream holds then, only mail still inside the age window is delivered, so an old log never
-//! replays into a fresh record. Each later message is verified in the contract's order
+//! replays into a fresh record. Each later mail is verified in the contract's order
 //! (shape, the sender's session owned by its signer, signature, pin, age) and
 //! only then given to the core, which applies the same caps the same-machine
 //! mailbox has to each verified sender, takes it once by `(machine, id)` and
-//! binds it to the recipient's current generation. A message that fails
+//! binds it to the recipient's current generation. A mail that fails
 //! verification is dropped and counted; it never stops the others.
 //!
-//! A version 3 message whose body cannot be judged yet is held, not settled: its origin's cursor
+//! A version 3 mail whose body cannot be judged yet is held, not settled: its origin's cursor
 //! stops before it and the next ingest reads it again. A body is judged absent (expired) only after
 //! a body fetch that followed this sync's event fetch; a clone without the mail-body fetch mapping,
-//! a failed body fetch and a failed Git read all leave the message held. Later mail of that origin
+//! a failed body fetch and a failed Git read all leave the mail held. Later mail of that origin
 //! is still taken now and read again later, which the core's once-per-`(machine, id)` rule makes
 //! harmless; what is only counted or refused is left for that later read, so nothing is counted
-//! twice. A hold ends when the message is delivered or goes stale under the age rule below.
+//! twice. A hold ends when the mail is delivered or goes stale under the age rule below.
 use super::identity_log::StoreLogDoor;
 use super::mailbox_body::{BodyFetch, BodyMirror, Resolved};
 use super::mailbox_config::CrossMachine;
 use super::mailbox_identity::{session_of, state_root};
 use super::mailbox_remote::{
-    settled_payload, signed_bytes, MESSAGE_SENT, MESSAGE_SETTLED, SENT_DOMAIN,
-    SENT_DOMAIN_BODY_REF, SENT_DOMAIN_WAKE, STREAM, WIRE_MAX_BODY_BYTES,
+    settled_payload, signed_bytes, MAIL_SENT, MAIL_SETTLED, SENT_DOMAIN, SENT_DOMAIN_BODY_REF,
+    SENT_DOMAIN_WAKE, STREAM, WIRE_MAX_BODY_BYTES,
 };
 use fgos_identity::current::machine_info;
 use fgos_identity::pins::PinState;
@@ -49,7 +49,7 @@ pub(super) const MAX_AGE_SEC: u64 = 86_400;
 pub(super) const CLOCK_SKEW_SEC: u64 = 300;
 
 /// Whether an event stamped `ts` is young enough for a record with no baseline to read: the same
-/// bound `verify` holds a message's signed `sentAt` to.
+/// bound `verify` holds a mail's signed `sentAt` to.
 fn within_age_window(ts: &str, now_secs: u64) -> bool {
     iso_utc_secs(ts).is_some_and(|at| now_secs.saturating_sub(at) <= MAX_AGE_SEC + CLOCK_SKEW_SEC)
 }
@@ -57,26 +57,26 @@ fn within_age_window(ts: &str, now_secs: u64) -> bool {
 /// What one ingest did, for the child's stderr when something went wrong and for tests.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Report {
-    /// Messages recorded for a head of this record.
+    /// Mails recorded for a head of this record.
     pub taken: usize,
-    /// Messages the core refused (caps, size, no such head), with the refusal code, in order.
+    /// Mails the core refused (caps, size, no such head), with the refusal code, in order.
     pub refused: Vec<(String, &'static str)>,
-    /// Messages dropped before the core saw them, counted by reason.
+    /// Mails dropped before the core saw them, counted by reason.
     pub dropped: usize,
     /// Whether this run only took the baseline.
     pub baseline: bool,
-    /// Verified version 3 messages held back, by local message id and the reason; their origins'
+    /// Verified version 3 mails held back, by local mail id and the reason; their origins'
     /// cursors stop before them.
     pub held: Vec<(String, String)>,
-    /// The machines those held messages came from.
+    /// The machines those held mails came from.
     pub held_machines: BTreeSet<String>,
     /// Settlement events appended to the shared log, which still have to be pushed.
     pub settled: usize,
-    /// What the nudge for each recorded wake mail came to, by the local id of the message.
+    /// What the nudge for each recorded wake mail came to, by the local id of the mail.
     pub nudges: Vec<(String, NudgeReport)>,
 }
 
-/// What a verified message says its body is: the text itself (versions 1 and 2), or the hash and
+/// What a verified mail says its body is: the text itself (versions 1 and 2), or the hash and
 /// length of the blob that holds it in the sender's mail-body ref (version 3).
 #[derive(Debug, PartialEq, Eq)]
 enum Body {
@@ -84,7 +84,7 @@ enum Body {
     Held { hash: String, bytes: u64 },
 }
 
-/// A message that passed verification, owned so the record can borrow it.
+/// A mail that passed verification, owned so the record can borrow it.
 struct Verified {
     machine: String,
     id: String,
@@ -96,7 +96,7 @@ struct Verified {
     wake: bool,
     /// The signed request for an acknowledgement within this many seconds.
     ack_within_sec: Option<u64>,
-    /// The id the signer's machine gave the message this one answers.
+    /// The id the signer's machine gave the mail this one answers.
     reply_to: Option<String>,
 }
 
@@ -117,7 +117,7 @@ fn verify(
         .as_str()
         .unwrap_or("?")
         .to_owned();
-    // Version 1 is a plain message; version 2 is the same with a signed `wake: true` under its own
+    // Version 1 is a plain mail; version 2 is the same with a signed `wake: true` under its own
     // domain; version 3 holds the body's hash and length instead of the body, with `wake` optional
     // (and then `true`) under its own domain. Any other version, or a flag that does not belong to
     // its version, is malformed.
@@ -166,7 +166,7 @@ fn verify(
         return Err(malformed(&claimed));
     };
     // Two optional fields every version may carry under its own signature: the acknowledgement
-    // request, an integer of 1 to the maximum age, and the id of the sender machine's message this
+    // request, an integer of 1 to the maximum age, and the id of the sender machine's mail this
     // one answers. One of the wrong type or range is malformed, never silently ignored.
     let ack_within_sec = match payload.get("ackWithinSec") {
         None => None,
@@ -280,7 +280,7 @@ pub fn ingest(
     let mut reached: BTreeMap<String, u64> = BTreeMap::new();
     let mut verified = Vec::new();
     let mut drops: Vec<(CounterReason, String)> = Vec::new();
-    // What the receiver tells a sender at once: a message that passed verification and was refused,
+    // What the receiver tells a sender at once: a mail that passed verification and was refused,
     // and one whose signature held but whose machine the owner has not confirmed here, so the
     // sender's owner can see why it did not arrive.
     let mut refusals: Vec<(String, &'static str)> = Vec::new();
@@ -291,7 +291,7 @@ pub fn ingest(
     for event in &envelopes {
         let top = reached.entry(event.origin.clone()).or_insert(0);
         *top = (*top).max(event.seq);
-        if event.origin == own_origin || event.event_type != MESSAGE_SENT {
+        if event.origin == own_origin || event.event_type != MAIL_SENT {
             continue;
         }
         if !baselined {
@@ -308,7 +308,7 @@ pub fn ingest(
         if event.payload["to"]["machine"].as_str() != Some(machine.id.as_str()) {
             continue;
         }
-        // What this event adds to the counts and refusals; kept back while an earlier message of
+        // What this event adds to the counts and refusals; kept back while an earlier mail of
         // its origin is held, because the next ingest reads this event again.
         let again = held_at.get(&event.origin).is_some_and(|at| event.seq > *at);
         let mut event_drops: Vec<(CounterReason, String)> = Vec::new();
@@ -364,7 +364,7 @@ pub fn ingest(
             refusals.extend(event_refusals);
         }
     }
-    // A held message keeps its origin's cursor just before it.
+    // A held mail keeps its origin's cursor just before it.
     for (origin, at) in &held_at {
         if let Some(top) = reached.get_mut(origin) {
             *top = (*top).min(at.saturating_sub(1));
@@ -470,8 +470,8 @@ pub struct Hold<'a> {
     pub now: Timestamp,
 }
 
-/// Tells the senders what their messages came to here: each refusal the record kept, and an offer or
-/// a refusal after the fact for each recorded message not yet told. Each is a signed event of this
+/// Tells the senders what their mails came to here: each refusal the record kept, and an offer or
+/// a refusal after the fact for each recorded mail not yet told. Each is a signed event of this
 /// machine appended to the shared log; the record forgets one only after its event is written, so a
 /// failure in between repeats an event the sender folds once, and a failed append is tried again at
 /// the next ingest.
@@ -506,19 +506,19 @@ fn settle(
             let payload =
                 settled_payload(root, &pending.id, machine, "refused", Some(&pending.code))
                     .map_err(refusal)?;
-            log.append(MESSAGE_SETTLED, payload).map_err(refusal)?;
+            log.append(MAIL_SETTLED, payload).map_err(refusal)?;
             told_refusals.push(pending.id.clone());
             appended += 1;
         }
-        for message in unsettled {
-            let (outcome, reason) = match message.settlement {
+        for mail in unsettled {
+            let (outcome, reason) = match mail.settlement {
                 Settlement::Offered => ("offered", None),
                 Settlement::Refused(code) => ("refused", Some(code)),
             };
-            let payload = settled_payload(root, &message.origin.id, machine, outcome, reason)
+            let payload = settled_payload(root, &mail.origin.id, machine, outcome, reason)
                 .map_err(refusal)?;
-            log.append(MESSAGE_SETTLED, payload).map_err(refusal)?;
-            told.push(message.id);
+            log.append(MAIL_SETTLED, payload).map_err(refusal)?;
+            told.push(mail.id);
             appended += 1;
         }
         Ok::<(), String>(())
@@ -608,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn only_a_message_that_passes_every_check_in_order_is_taken_and_each_failure_has_its_own_counted_reason(
+    fn only_a_mail_that_passes_every_check_in_order_is_taken_and_each_failure_has_its_own_counted_reason(
     ) {
         let sender = state_root("sender");
         let receiver = state_root("receiver");
@@ -626,7 +626,7 @@ mod tests {
         let fingerprint = signing::key_fingerprint(&sender).unwrap().unwrap();
         pins::confirm(&receiver, &machine, &fingerprint).unwrap();
         let taken = verify(&receiver, &good, TS, NOW, &cross(true))
-            .expect("a confirmed machine's message is taken");
+            .expect("a confirmed machine's mail is taken");
         assert_eq!(
             (taken.from.as_str(), taken.machine.as_str()),
             ("s1", machine.as_str())
@@ -711,7 +711,7 @@ mod tests {
                 NOW,
                 &cross(true),
             )
-            .expect("a flagged message of this version is taken");
+            .expect("a flagged mail of this version is taken");
             assert_eq!(taken.ack_within_sec, Some(600), "version {v}");
             assert_eq!(taken.reply_to.as_deref(), Some("origin-id"), "version {v}");
             let plain = flagged(v, domain, &|p| {
@@ -834,7 +834,7 @@ mod tests {
     }
 
     #[test]
-    fn a_body_reference_message_is_signed_under_its_own_domain_with_an_optional_signed_wake() {
+    fn a_body_reference_mail_is_signed_under_its_own_domain_with_an_optional_signed_wake() {
         let sender = state_root("ref-sender");
         let receiver = state_root("ref-receiver");
         let machine = machine::read(&sender).unwrap();

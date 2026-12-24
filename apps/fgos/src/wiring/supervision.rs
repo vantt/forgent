@@ -30,6 +30,7 @@ use fgos_supervision::machine_level::{
 use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
+use fgos_supervision::steps::Steps;
 use fgos_supervision::{keep, keeper, sources, standing_order_source, supervisor, wake, watcher};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -127,10 +128,15 @@ pub struct SupervisionRequest {
 
 #[derive(Debug, Clone)]
 pub enum Verb {
-    Tick,
-    /// `keeper run`: the keeper's tending steps and event rules over the open events.
-    Keep,
-    /// `keeper digest`: the daily mailbox message listing the report-only cleanup findings.
+    /// `watcher tick`; with `--arrived <record kind>,...` only the definitions that read those kinds.
+    Tick {
+        arrived: Vec<String>,
+    },
+    /// `keeper run`: the keeper's tending steps and event rules over the open events; `--events` skips the tending.
+    Keep {
+        events_only: bool,
+    },
+    /// `keeper digest`: the daily mail listing the report-only cleanup findings.
     Digest,
     /// `presence heartbeat`: this machine's presence on origin, published when due (the scheduler's `presence` job).
     Heartbeat,
@@ -209,9 +215,11 @@ impl SupervisionRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
-            Verb::Tick | Verb::Keep | Verb::Digest | Verb::Heartbeat | Verb::Measure => {
-                TICK_OPERATION_ID
-            }
+            Verb::Tick { .. }
+            | Verb::Keep { .. }
+            | Verb::Digest
+            | Verb::Heartbeat
+            | Verb::Measure => TICK_OPERATION_ID,
             Verb::Wake
             | Verb::Handled { .. }
             | Verb::Raise(_)
@@ -294,10 +302,14 @@ pub fn project_request(
     let verb = match selector.as_str() {
         "watcher" => match call.sub_word() {
             Some("tune") => Verb::Tune(tune_command(&call)?),
-            _ => Verb::Tick,
+            _ => Verb::Tick {
+                arrived: list_of(&call, "arrived")?,
+            },
         },
         "keeper" => match call.sub_word() {
-            Some("run") => Verb::Keep,
+            Some("run") => Verb::Keep {
+                events_only: call.switch("events").map_err(validation)?,
+            },
             Some("digest") => Verb::Digest,
             other => {
                 return Err(validation(format!(
@@ -1296,6 +1308,8 @@ fn due_leads(root: &Path) -> Result<BTreeSet<String>, String> {
         starts: BTreeMap::new(),
         rounds: BTreeMap::new(),
         cases: OnceCell::new(),
+        budget_plans: OnceCell::new(),
+        budget_waiting: OnceCell::new(),
     };
     let watched = portfolio::keeper_plans(&plans, &machine, &|role| {
         sources::Heads::state(&players, role) == keeper::ActorState::NotLive
@@ -1327,7 +1341,12 @@ fn free_leads(root: &Path) -> Option<u32> {
         &fgos_holder_lock::state_root().0,
     )?;
     let capacity = wake::Admission::capacity(&admission).ok()?;
-    let load = current_lead_load(root, &RefCell::new(BTreeSet::new())).ok()?;
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()
+    .ok()?;
+    let load = current_lead_load(root, &RefCell::new(BTreeSet::new()), &plans).ok()?;
     Some(leads_to_take(&capacity, load))
 }
 
@@ -3706,6 +3725,24 @@ impl watcher::Definitions for QueryDefinitions {
         self.resolve(path).is_some()
     }
 
+    fn reading(&self, defs: &[String], kinds: &[String]) -> Result<Vec<String>, String> {
+        let mut reading = Vec::new();
+        for def in defs {
+            let path = self
+                .resolve(def)
+                .ok_or_else(|| format!("{def} does not exist"))?;
+            let loaded =
+                fgos_observe::definition::load(&[path.as_path()]).map_err(|e| e.to_string())?;
+            if loaded
+                .iter()
+                .any(|d| d.query.kind.iter().any(|k| kinds.contains(k)))
+            {
+                reading.push(def.clone());
+            }
+        }
+        Ok(reading)
+    }
+
     fn run(&self, defs: &[String], since: Option<i64>) -> Result<Vec<watcher::Row>, String> {
         if defs.is_empty() {
             return Ok(Vec::new());
@@ -4112,6 +4149,8 @@ fn with_scheduled_ports<T>(
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         run(&wake::ScheduledPorts {
             admission: ports,
@@ -4283,6 +4322,29 @@ struct KeeperPlayers<'a> {
     rounds: BTreeMap<keeper::Key, usize>,
     /// The item cases, read once per snapshot.
     cases: OnceCell<Vec<super::item_discovery::ItemCase>>,
+    /// The plans and the planners waiting for approval, read once per snapshot: every record judged against a
+    /// budget asks for both, and each read folds the whole work-item record. What the snapshot itself starts is
+    /// counted by the claims above and by `started`.
+    budget_plans: OnceCell<Vec<Plan>>,
+    budget_waiting: OnceCell<BTreeSet<String>>,
+}
+
+impl KeeperPlayers<'_> {
+    fn budget_plans(&self) -> Result<&[Plan], String> {
+        if let Some(plans) = self.budget_plans.get() {
+            return Ok(plans);
+        }
+        let plans = HostPortfolio {
+            root: self.root.clone(),
+        }
+        .read()?;
+        Ok(self.budget_plans.get_or_init(|| plans))
+    }
+
+    fn budget_waiting(&self) -> &BTreeSet<String> {
+        self.budget_waiting
+            .get_or_init(|| planners_waiting_for_approval(&self.root))
+    }
 }
 
 /// The rounds each started record has used, as `keeper::rounds` counts them.
@@ -4687,17 +4749,15 @@ impl sources::Resolver for KeeperPlayers<'_> {
         if head_persona.as_deref() == Some("lead") {
             // A running plan's own lead fills the slot admission reserved for it (under `maxLeads` or the fast-lane
             // reserve): the keeper starts it without judging that slot a second time.
-            let admitted = HostPortfolio {
-                root: self.root.clone(),
-            }
-            .read()?
-            .iter()
-            .any(|p| p.dir == record.item && p.status == "running");
+            let admitted = self
+                .budget_plans()?
+                .iter()
+                .any(|p| p.dir == record.item && p.status == "running");
             if admitted {
                 return Ok(no_room());
             }
             let max = required_capacity(&self.root, "supervisor.maxLeads")?;
-            let load = current_lead_load(&self.root, self.started)?;
+            let load = current_lead_load(&self.root, self.started, self.budget_plans()?)?;
             // The cap is named before the room, and a start without room claims no slot.
             return Ok(match no_room() {
                 Some(hold) if load.saturating_add(self.lead_claims.get()) < max => Some(hold),
@@ -4711,8 +4771,13 @@ impl sources::Resolver for KeeperPlayers<'_> {
                 root: self.root.clone(),
             })
             .ok_or("project-id-missing")?;
-            let load = current_lead_load(&self.root, self.started)?;
-            let (planners, _) = live_or_started_planners(&self.root, self.started, &project.id)?;
+            let load = current_lead_load(&self.root, self.started, self.budget_plans()?)?;
+            let (planners, _) = live_or_started_planners(
+                &self.root,
+                self.started,
+                &project.id,
+                self.budget_waiting(),
+            )?;
             let occupied = load.saturating_add(planners.len());
             return Ok(match no_room() {
                 Some(hold) if occupied.saturating_add(self.planner_claims.get()) < max => {
@@ -4869,22 +4934,22 @@ impl keeper::Recipients for KeeperPlayers<'_> {
 /// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
 /// project's lead roles, less the running fast plans `supervisor.fastLaneLeads` holds (`supervisor::capped_lead_load`,
 /// the same arithmetic admission uses); a lead started in this snapshot counts as unknown, never free.
-fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result<usize, String> {
+fn current_lead_load(
+    root: &Path,
+    started: &RefCell<BTreeSet<String>>,
+    plans: &[Plan],
+) -> Result<usize, String> {
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     })
     .ok_or("project-id-missing")?;
-    let plans = HostPortfolio {
-        root: root.to_path_buf(),
-    }
-    .read()?;
     let identity = HostIdentity {
         root: root.to_path_buf(),
     };
     let roles = wake::Identity::lead_roles(&identity, &project.id)?;
     let machine = machine_id()?;
     let load = supervisor::lead_load(
-        &plans,
+        plans,
         &roles,
         &project.handle,
         &project.id,
@@ -4899,7 +4964,7 @@ fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result
     );
     Ok(supervisor::capped_lead_load(
         load,
-        supervisor::fast_lead_load(&plans, &machine),
+        supervisor::fast_lead_load(plans, &machine),
         config_count(root, "supervisor.fastLaneLeads")?,
     ))
 }
@@ -4978,6 +5043,7 @@ fn live_or_started_planners(
     root: &Path,
     started: &RefCell<BTreeSet<String>>,
     project_id: &str,
+    waiting: &BTreeSet<String>,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
     let mut planners: BTreeSet<String> = role_holders()
         .map_err(|_| "identity-unreadable".to_owned())?
@@ -4994,7 +5060,6 @@ fn live_or_started_planners(
             .cloned(),
     );
     planners.extend(pending_planner_roles(root));
-    let waiting = planners_waiting_for_approval(root);
     Ok(planners
         .into_iter()
         .partition(|role| !waiting.contains(role)))
@@ -5062,14 +5127,24 @@ fn read_standing_facts(
         root: root.to_path_buf(),
     })
     .ok_or_else(|| fail("project-unknown".into()))?;
-    let (live_planners, waiting_planners) =
-        live_or_started_planners(root, started, &project.id).map_err(fail)?;
+    let (live_planners, waiting_planners) = live_or_started_planners(
+        root,
+        started,
+        &project.id,
+        &planners_waiting_for_approval(root),
+    )
+    .map_err(fail)?;
     Ok(StandingFacts {
         order,
         rows,
         live_planners: live_planners.into_iter().collect(),
         waiting_planners,
-        lead_load: current_lead_load(root, started).map_err(fail)?,
+        lead_load: HostPortfolio {
+            root: root.to_path_buf(),
+        }
+        .read()
+        .and_then(|plans| current_lead_load(root, started, &plans))
+        .map_err(fail)?,
         max_leads: required_capacity(root, "supervisor.maxLeads").map_err(fail)?,
     })
 }
@@ -5419,6 +5494,8 @@ impl KeeperSnapshot<'_> {
             starts: past.starts.clone(),
             rounds: rounds_of(&past.decisions),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         let plans = HostPortfolio {
             root: self.root.clone(),
@@ -5925,6 +6002,9 @@ impl HostClaimWatch {
     }
 }
 
+/// How long a tick waits for the lock presence is read under before leaving the claim sweep to the next one.
+const PRESENCE_LOCK_WAIT_MS: u64 = 500;
+
 impl watcher::ClaimWatch for HostClaimWatch {
     fn machine(&self) -> Result<String, String> {
         fgos_identity::machine::read(&Self::state()).map_err(|e| format!("machine id: {e}"))
@@ -5947,25 +6027,34 @@ impl watcher::ClaimWatch for HostClaimWatch {
         )
     }
 
-    fn standings(&self) -> Result<BTreeMap<String, watcher::Standing>, String> {
+    fn standings(&self) -> Result<Option<BTreeMap<String, watcher::Standing>>, String> {
         use fgos_identity::presence::Verdict;
-        let lines = super::presence::standings(&self.main(), &Self::state())
-            .map_err(|r| format!("{}: {}", r.reason, r.detail))?;
-        Ok(lines
-            .into_iter()
-            .map(|line| {
-                let since = line.at.clone().unwrap_or_default();
-                let standing = match line.verdict {
-                    Verdict::Fresh { .. } => watcher::Standing::Fresh {
-                        takes_lead: portfolio::takes_a_lead(true, line.free_leads),
-                    },
-                    Verdict::Stale { .. } => watcher::Standing::Stale { since },
-                    Verdict::Retired { .. } => watcher::Standing::Retired { since },
-                    Verdict::Unknown => watcher::Standing::Unknown,
-                };
-                (line.machine, standing)
-            })
-            .collect())
+        let lines = match super::presence::standings_within(
+            &self.main(),
+            &Self::state(),
+            PRESENCE_LOCK_WAIT_MS,
+        ) {
+            Ok(lines) => lines,
+            Err(r) if super::presence::is_lock_busy(&r) => return Ok(None),
+            Err(r) => return Err(format!("{}: {}", r.reason, r.detail)),
+        };
+        Ok(Some(
+            lines
+                .into_iter()
+                .map(|line| {
+                    let since = line.at.clone().unwrap_or_default();
+                    let standing = match line.verdict {
+                        Verdict::Fresh { .. } => watcher::Standing::Fresh {
+                            takes_lead: portfolio::takes_a_lead(true, line.free_leads),
+                        },
+                        Verdict::Stale { .. } => watcher::Standing::Stale { since },
+                        Verdict::Retired { .. } => watcher::Standing::Retired { since },
+                        Verdict::Unknown => watcher::Standing::Unknown,
+                    };
+                    (line.machine, standing)
+                })
+                .collect(),
+        ))
     }
 }
 
@@ -5999,7 +6088,10 @@ impl keep::Claims for HostClaimWatch {
 fn run_tick(
     root: &Path,
     payload_root: PayloadRoot,
+    arrived: &[String],
 ) -> Result<watcher::TickReport, CategorisedRefusal> {
+    // The sealed history of one tip is immutable, so each is walked once however many steps read the store.
+    let _walks = fgos_event_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let fetch = FetchTrunk {
         root: root.to_path_buf(),
@@ -6039,7 +6131,12 @@ fn run_tick(
             root: root.to_path_buf(),
         },
     };
-    Ok(watcher::tick(&ports, &watcher_settings(root)))
+    let settings = watcher_settings(root);
+    Ok(if arrived.is_empty() {
+        watcher::tick(&ports, &settings)
+    } else {
+        watcher::arrived(&ports, &settings, arrived)
+    })
 }
 
 // The mailbox notifier: tells a human-facing mailbox that an event was raised, through the host's own
@@ -6154,7 +6251,7 @@ impl keep::Ledger for KeeperLedger {
     }
 }
 
-/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mailbox message.
+/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mail.
 fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
     let queue = open_queue(root)?;
     let notifier = MailboxNotifier::new(
@@ -6166,7 +6263,12 @@ fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
 
 /// One `fgos keeper run`: the tending steps the tick used to ride, then the event rules over the open events the
 /// watcher raised, under the `keeper` repo lock.
-fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, CategorisedRefusal> {
+fn run_keep(
+    root: &Path,
+    payload_root: PayloadRoot,
+    events_only: bool,
+) -> Result<keep::Report, CategorisedRefusal> {
+    let _walks = fgos_event_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let lock = RepoLock {
         root: root.to_path_buf(),
@@ -6180,7 +6282,10 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
         Err(e) => return Err(refused("keeper-lock-unavailable", e)),
     };
     let tidied = RefCell::new(Vec::new());
-    tend_on_keep(root, &queue, &tidied);
+    let mut laps = Steps::new();
+    if !events_only {
+        tend_on_keep(root, &queue, &tidied, &mut laps);
+    }
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
@@ -6228,6 +6333,11 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     );
     tidy::record_kept(&main, tidied.into_inner(), &mut report);
     drop(held);
+    let mut steps = laps.laps().to_vec();
+    steps.append(&mut report.steps);
+    report.steps = steps;
+    report.duration_ms = laps.total_ms();
+    emit_keep_span(root, payload_root, &report);
     Ok(report)
 }
 
@@ -6235,7 +6345,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
 /// refresh, idle-mail nudge, lead-turn-ended, close dead-runner tickets, question defaults, disk sweep. A rule that
 /// fails raises its one keeper event and the next rule still runs. The head rules read the keeper's records; an
 /// unreadable snapshot skips them and nothing else. Every keeper run applies all of them: the supervisor wake tends nothing.
-fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>) {
+fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, laps: &mut Steps) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
     };
@@ -6248,22 +6358,65 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>) {
         seamed: RefCell::new(BTreeSet::new()),
         plans: RefCell::new(Vec::new()),
     };
-    if keeper::Snapshot::read(&snapshot).is_ok() {
+    let read = keeper::Snapshot::read(&snapshot).is_ok();
+    laps.done("snapshot");
+    if read {
         let records = snapshot.read.borrow();
         let sleepers = KeeperSleepers {
             root: root.to_path_buf(),
         };
         let due = open_due_ids(queue).unwrap_or_default();
         let slept = sleep_idle_heads(root, &records, &due, &sleepers);
+        laps.done("sleep-idle");
         let heads = running_heads(root, &records);
         rule_release_rotations(root, &heads, &slept, &sleepers, queue);
+        laps.done("rotations");
         rule_login_refresh(root, &heads, queue);
+        laps.done("login-refresh");
         nudge_idle_heads(root, &heads, queue);
+        laps.done("mail-nudge");
         raise_ended_leads(root, &snapshot.plans.borrow(), &slept, queue);
+        laps.done("ended-leads");
     }
     tend_tickets(root, queue);
+    laps.done("tickets");
     tend_question_defaults(root, queue);
+    laps.done("question-defaults");
     tend_disk(root, queue, kept);
+    laps.done("disk");
+}
+
+/// The `fgos.keeper.run` span: the outcome and where the run's time went.
+fn emit_keep_span(root: &Path, payload_root: PayloadRoot, r: &keep::Report) {
+    let record = span_record(
+        "fgos.keeper.run",
+        SubjectRef {
+            kind: "session".to_owned(),
+            id: writer(),
+        },
+        vec![
+            ("fgos.keeper.outcome", r.outcome.as_str().to_owned()),
+            ("fgos.keeper.steps", fgos_supervision::steps::line(&r.steps)),
+        ],
+        vec![("fgos.keeper.duration", r.duration_ms)],
+    );
+    // The write door counts its own failures; a lost span never changes the run's outcome.
+    let _ = record_door(root, payload_root).write(record);
+}
+
+fn steps_json(steps: &[(&'static str, u64)]) -> Value {
+    steps
+        .iter()
+        .map(|(name, ms)| json!({"step": name, "ms": ms}))
+        .collect()
+}
+
+/// The log line that says how long the pass took and where.
+fn steps_text(total_ms: u64, steps: &[(&'static str, u64)]) -> String {
+    format!(
+        "\nsteps ms: total={total_ms} {}",
+        fgos_supervision::steps::line(steps)
+    )
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -6271,6 +6424,7 @@ fn tick_json(r: &watcher::TickReport) -> Value {
         "mode": r.mode.as_str(), "outcome": r.outcome.as_str(), "interval": r.interval,
         "raised": r.raised, "duplicate": r.duplicate,
         "errors": r.errors, "unmeasured": r.unmeasured, "problems": r.problems,
+        "durationMs": r.duration_ms, "steps": steps_json(&r.steps),
     })
 }
 
@@ -6279,6 +6433,7 @@ fn keep_json(r: &keep::Report) -> Value {
         "outcome": r.outcome.as_str(), "woke": r.woke, "notified": r.notified,
         "reviewsStarted": r.reviews_started, "claimsTaken": r.claims_taken, "cleaned": r.cleaned,
         "errors": r.errors, "problems": r.problems,
+        "durationMs": r.duration_ms, "steps": steps_json(&r.steps),
         "kept": r.kept.iter().map(|k| json!({"subject": k.subject, "code": k.code})).collect::<Vec<_>>(),
     })
 }
@@ -7396,6 +7551,7 @@ fn type_into_session(
     text: &str,
     submit: bool,
 ) -> Result<Value, CategorisedRefusal> {
+    use fgos_session_host::known_versions::FileVersionRecord;
     use fgos_session_host::pane_io::{PaneIo, TypedWake};
     let session = session_of(target)?;
     let open = open_queue(root)?.unhandled().map_err(queue_refusal)?;
@@ -7452,7 +7608,9 @@ fn type_into_session(
     // The CLI version is read from process ancestry and the mailbox's version sources, which exist only on unix.
     #[cfg(not(unix))]
     let version: Option<String> = None;
-    let answer = PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text);
+    let known = FileVersionRecord::at(&fgos_holder_lock::state_root::state_root().0);
+    let answer =
+        PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text, &known);
     record_coordination(root, payload_root, "type", subject, answer.cause());
     match answer {
         TypedWake::Submitted => Ok(json!({"session": session.handle, "submitted": true})),
@@ -7469,7 +7627,13 @@ fn type_into_session(
         )),
         other => Err(refused(
             other.cause(),
-            match other {
+            match &other {
+                TypedWake::ReadbackMismatch { version } => format!(
+                    "{}: the line was typed but the composer of {} {} did not read back as that line alone, so Enter was not pressed; the text is left in the composer",
+                    session.handle,
+                    session.cli,
+                    version.as_deref().unwrap_or("(version unreadable)")
+                ),
                 TypedWake::DeliveryUnknown => format!(
                     "{}: the line was typed but the pane did not confirm the CLI took it",
                     session.handle
@@ -8362,8 +8526,8 @@ pub fn answer(
         text: (!request.json).then(|| format!("{text}\n")),
     };
     match &request.verb {
-        Verb::Tick => {
-            let report = run_tick(root, payload_root)?;
+        Verb::Tick { arrived } => {
+            let report = run_tick(root, payload_root, arrived)?;
             let mut text = format!(
                 "watcher tick: {} ({})",
                 report.outcome.as_str(),
@@ -8373,6 +8537,7 @@ pub fn answer(
                 text.push_str(": ");
                 text.push_str(&problem);
             }
+            text.push_str(&steps_text(report.duration_ms, &report.steps));
             Ok(done(tick_json(&report), text))
         }
         Verb::Digest => {
@@ -8402,12 +8567,13 @@ pub fn answer(
             let (data, text) = run_measure(root)?;
             Ok(done(data, text))
         }
-        Verb::Keep => {
-            let report = run_keep(root, payload_root)?;
+        Verb::Keep { events_only } => {
+            let report = run_keep(root, payload_root, *events_only)?;
             let mut text = format!("keeper run: {}", report.outcome.as_str());
             for kept in &report.kept {
                 text.push_str(&format!("\nkept: {} {}", kept.subject, kept.code));
             }
+            text.push_str(&steps_text(report.duration_ms, &report.steps));
             Ok(done(keep_json(&report), text))
         }
         Verb::Wake => {
@@ -9960,6 +10126,8 @@ mod tests {
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         assert_eq!(
             players.state("head:lead-pending"),
@@ -10648,6 +10816,8 @@ mod tests {
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         assert!(!sources::Resolver::answered(&players, "q-open"));
         assert!(sources::Resolver::answered(&players, "q-defaulted"));
@@ -10745,6 +10915,8 @@ mod tests {
             starts: BTreeMap::new(),
             rounds: rounds_of(&past),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         let collected = sources::collect_records(
             &[("workflow-cases", Ok(&cases as &dyn sources::Source))],

@@ -8,7 +8,7 @@ use super::source::RECORDS_STORE;
 use crate::contract::{RecordSource, SourceError, Window};
 use crate::record::registry::EmbeddedDeclaration;
 use crate::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
-use crate::shard::{open_regular, writer_shard_name};
+use crate::shard::{open_regular, shard_writer_name};
 use crate::time::{now_iso, ParsedWindow};
 use fgos_host_runtime::civil_time::parse_rfc3339_millis;
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ pub const HEALTH_DECLARATION: EmbeddedDeclaration = EmbeddedDeclaration {
     json: include_str!("health-kinds.json"),
 };
 const SOURCE_ID: &str = "fgos.observe.health";
-const HEALTH_DIR: &str = "health";
+pub(super) const HEALTH_DIR: &str = "health";
 const LAST_ERROR_MAX: usize = 200;
 /// A health file is a handful of counters; anything larger is not one.
 const HEALTH_MAX_BYTES: u64 = 64 * 1024;
@@ -106,7 +106,7 @@ fn read_health_file(path: &Path) -> Option<Health> {
 
 /// Adds `delta` to this writer's counters. The caller holds the observe lock, which serializes every process and
 /// thread writing this file. Best effort: the caller keeps the delta on a failure, since a counter must never change
-/// the outcome of the write it describes.
+/// the outcome of the write it describes. Not fsynced: the lock is held, and a counter lost in a crash is no record.
 pub(super) fn bump(root: &Path, delta: &Delta) -> io::Result<()> {
     // The records store directory is checked component by component by the shard door.
     let store = crate::shard::shard_path(root, RECORDS_STORE)?
@@ -125,7 +125,7 @@ pub(super) fn bump(root: &Path, delta: &Delta) -> io::Result<()> {
             "health directory must be a real directory",
         ));
     }
-    let writer = writer_shard_name();
+    let writer = shard_writer_name(RECORDS_STORE);
     let mut health = read_health(root, &writer);
     health.accepted += delta.accepted;
     health.written += delta.written;
@@ -137,9 +137,38 @@ pub(super) fn bump(root: &Path, delta: &Delta) -> io::Result<()> {
     }
     health.updated_at = now_iso();
     let bytes = serde_json::to_vec(&health).map_err(io::Error::other)?;
-    fgos_durable_file::replace_durably(&dir, &format!("{writer}.json"), &bytes)
+    fgos_durable_file::replace_unsynced(&dir, &format!("{writer}.json"), &bytes)
         .map(|_| ())
         .map_err(|e| io::Error::other(e.to_string()))
+}
+
+/// Sums the counter files `sources` into the day's one and removes them. The caller holds the observe lock. A run
+/// that stops between the write and the removals counts those sources twice on the next one: counters are health
+/// signals, not records.
+pub(super) fn fold(root: &Path, day: &str, sources: &[PathBuf]) -> io::Result<()> {
+    let dir = health_dir(root);
+    let mut total = read_health(root, day);
+    for source in sources {
+        let Some(one) = read_health_file(source) else {
+            continue;
+        };
+        total.accepted += one.accepted;
+        total.written += one.written;
+        total.duplicates += one.duplicates;
+        total.rejected += one.rejected;
+        total.errors += one.errors;
+        if one.updated_at >= total.updated_at {
+            total.updated_at = one.updated_at;
+            total.last_error = one.last_error.or(total.last_error);
+        }
+    }
+    let bytes = serde_json::to_vec(&total).map_err(io::Error::other)?;
+    fgos_durable_file::replace_durably(&dir, &format!("{day}.json"), &bytes)
+        .map_err(|e| io::Error::other(e.to_string()))?;
+    for source in sources {
+        fs::remove_file(source)?;
+    }
+    Ok(())
 }
 
 /// Every writer's counters as one `fgos.observe.health` record each, windowed on the last update.

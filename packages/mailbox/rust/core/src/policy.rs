@@ -1,12 +1,12 @@
 //! The refusal policies checked at `send` (spec §5.3), in the fixed order of
-//! plan decision 4; the first that fails wins. A refused message is never
+//! plan decision 4; the first that fails wins. A refused mail is never
 //! recorded, but the attempt itself is counted first, so refused attempts
 //! count toward the session budget and the lifetime cap.
 use crate::ack::{AckStage, AckWatch};
 use crate::counters::Account;
 use crate::delivery::{Recipient, Refusal, SendRequest};
-use crate::envelope::{Header, MessageState};
-use crate::ids::{Cli, Generation, IdSource, MessageId, ShortName, WriterKey};
+use crate::envelope::{Header, MailState};
+use crate::ids::{Cli, Generation, IdSource, MailId, ShortName, WriterKey};
 use crate::limits::Limits;
 use crate::names::ResolveRefusal;
 use crate::state::MailboxState;
@@ -39,7 +39,7 @@ impl LifetimeKey {
     }
 }
 
-/// A message bound for a session on another machine.
+/// A mail bound for a session on another machine.
 pub struct RemoteSend<'a> {
     pub from: &'a WriterKey,
     pub body_bytes: u64,
@@ -52,7 +52,7 @@ pub struct RemoteSend<'a> {
     pub ack: Option<RemoteAck<'a>>,
 }
 
-/// A request for an acknowledgement of a message bound for another machine:
+/// A request for an acknowledgement of a mail bound for another machine:
 /// the sender watches it until the recipient's reply names it.
 pub struct RemoteAck<'a> {
     pub within_sec: u64,
@@ -60,9 +60,9 @@ pub struct RemoteAck<'a> {
     pub to: &'a WriterKey,
     /// The recipient's machine.
     pub machine: &'a str,
-    /// The message of this record the send answers, when it does: a reply
+    /// The mail of this record the send answers, when it does: a reply
     /// is never itself a request, as for a same-machine send.
-    pub reply_to: Option<&'a MessageId>,
+    pub reply_to: Option<&'a MailId>,
 }
 
 /// What a send that passed every check records.
@@ -116,7 +116,7 @@ impl MailboxState {
         if !valid_role(role, limits) {
             return None;
         }
-        self.messages
+        self.mails
             .iter()
             .rev()
             .filter(|h| h.reply_role.as_deref() == Some(role) && dead.contains(&h.from))
@@ -126,7 +126,7 @@ impl MailboxState {
 
     /// The role stamped on the latest mail `key` sent that carried one.
     fn stamped_role(&self, key: &WriterKey) -> Option<String> {
-        self.messages
+        self.mails
             .iter()
             .rev()
             .find(|h| &h.from == key && h.reply_role.is_some())?
@@ -162,7 +162,7 @@ fn offered_to(
 pub(crate) fn pending(header: &Header) -> bool {
     matches!(
         header.state,
-        MessageState::Recorded | MessageState::InFlight { .. }
+        MailState::Recorded | MailState::InFlight { .. }
     )
 }
 
@@ -207,10 +207,10 @@ impl MailboxState {
         }
     }
 
-    /// Admits a message that leaves this machine: counts the attempt, then
+    /// Admits a mail that leaves this machine: counts the attempt, then
     /// checks the sender key, the body against the wire's own cap (at most
     /// `mailbox.maxBodyBytes`), the rolling budget and the lifetime cap, in
-    /// the order of a local send. The message is not recorded here (its
+    /// the order of a local send. The mail is not recorded here (its
     /// header lives on the receiving machine); a refusal bumps the counters
     /// under the label `req.to`. The attempt is counted before the caller
     /// writes the event, so a crash in between can only over-count the
@@ -221,7 +221,7 @@ impl MailboxState {
         now: Timestamp,
         limits: &Limits,
         ids: &mut dyn IdSource,
-    ) -> Result<MessageId, Refusal> {
+    ) -> Result<MailId, Refusal> {
         self.sweep(now, limits, ids);
         let now = self.last_now;
         let account = self.account(req.from);
@@ -241,7 +241,7 @@ impl MailboxState {
         });
         match verdict {
             Ok(()) => {
-                let id = MessageId::mint(ids);
+                let id = MailId::mint(ids);
                 if let Some(ack) = &req.ack {
                     self.watch_ack(
                         AckWatch {
@@ -344,7 +344,7 @@ impl MailboxState {
         self.check_lifetime(&req.from, from_generation, limits)?;
         let parent = self.derived_parent(&recipient.key, &req.from, from_generation, now, limits);
         let depth = parent
-            .and_then(|i| self.messages.get(i))
+            .and_then(|i| self.mails.get(i))
             .map_or(0, |h| h.depth.saturating_add(1));
         check_depth(depth, limits)?;
         self.check_loop(account, &recipient.key, now, limits)?;
@@ -365,7 +365,7 @@ impl MailboxState {
         })
     }
 
-    /// Check 4: a hint must name a message the recipient offered to the
+    /// Check 4: a hint must name a mail the recipient offered to the
     /// sender's current generation. Notices live in their own lane and are
     /// never searched; a sender with no head was offered nothing.
     fn check_reply_hint(
@@ -377,10 +377,10 @@ impl MailboxState {
         let Some(hint) = &req.reply_to else {
             return Ok(());
         };
-        let offered = self.messages.iter().any(|h| {
+        let offered = self.mails.iter().any(|h| {
             &h.id == hint
                 && offered_to(h, to, &req.from, from_generation)
-                && matches!(h.state, MessageState::Offered { .. })
+                && matches!(h.state, MailState::Offered { .. })
         });
         if offered {
             Ok(())
@@ -389,15 +389,15 @@ impl MailboxState {
         }
     }
 
-    /// Whether the message `id` names asked for an acknowledgement.
-    fn asked_ack(&self, id: &MessageId) -> bool {
-        self.messages
+    /// Whether the mail `id` names asked for an acknowledgement.
+    fn asked_ack(&self, id: &MailId) -> bool {
+        self.mails
             .iter()
             .any(|h| &h.id == id && h.ack_within_sec.is_some())
     }
 
     /// Check 4b: a send that asks for an acknowledgement is not a reply to
-    /// a message that asked for one, whether the link is the hint or the
+    /// a mail that asked for one, whether the link is the hint or the
     /// derived parent, so acknowledgements never ping-pong.
     fn check_ack_on_ack(
         &self,
@@ -412,7 +412,7 @@ impl MailboxState {
         }
         let parent_asked = self
             .derived_parent(to, &req.from, from_generation, now, limits)
-            .and_then(|i| self.messages.get(i))
+            .and_then(|i| self.mails.get(i))
             .is_some_and(|h| h.ack_within_sec.is_some());
         if parent_asked
             || req
@@ -466,7 +466,7 @@ impl MailboxState {
     }
 
     /// The parent of a send from `from` to `to` (spec §5.4): the most
-    /// recently offered, unanswered message from `to` to `from`'s current
+    /// recently offered, unanswered mail from `to` to `from`'s current
     /// generation, offered no longer than `loop.windowSec` ago. A new
     /// process of the sender inherits no chain, and an old offer starts a
     /// new topic instead of extending a capped chain.
@@ -478,12 +478,12 @@ impl MailboxState {
         now: Timestamp,
         limits: &Limits,
     ) -> Option<usize> {
-        self.messages
+        self.mails
             .iter()
             .enumerate()
             .filter(|(_, h)| offered_to(h, to, from, from_generation) && !h.answered)
             .filter_map(|(i, h)| match h.state {
-                MessageState::Offered { at } if !now.is_past(at, limits.loop_guard.window_sec) => {
+                MailState::Offered { at } if !now.is_past(at, limits.loop_guard.window_sec) => {
                     Some((at, i))
                 }
                 _ => None,
@@ -492,7 +492,7 @@ impl MailboxState {
             .map(|(_, i)| i)
     }
 
-    /// Check 9: messages from this account to `to` inside the loop window.
+    /// Check 9: mails from this account to `to` inside the loop window.
     pub(crate) fn check_loop(
         &self,
         account: &Account,
@@ -502,7 +502,7 @@ impl MailboxState {
     ) -> Result<(), Refusal> {
         let window = limits.loop_guard.window_sec;
         let recent = self
-            .messages
+            .mails
             .iter()
             .filter(|h| &h.to == to && !now.is_past(h.recorded_at, window))
             .filter(|h| self.header_is_account(h, account))
@@ -526,7 +526,7 @@ impl MailboxState {
         limits: &Limits,
     ) -> Result<(), Refusal> {
         let queued = self
-            .messages
+            .mails
             .iter()
             .filter(|h| {
                 pending(h)
@@ -552,7 +552,7 @@ impl MailboxState {
         limits: &Limits,
     ) -> Result<(), Refusal> {
         let held = self
-            .messages
+            .mails
             .iter()
             .filter(|h| {
                 pending(h)

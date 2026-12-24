@@ -1,4 +1,5 @@
 //! `fgos metrics prune [--settled <kind:id>,...] [--apply]`: the CLI over the record prune door.
+//! `fgos metrics prune --compact [--apply]` folds quiet per-process shards into day shards and drops nothing.
 //!
 //! Only records of kinds their declaration marks prunable are ever eligible: those older than the kind's retention,
 //! and those whose subject a `--settled` reference names. Without `--apply` nothing changes and the answer lists
@@ -28,9 +29,29 @@ fn settled_subjects(references: &[&str]) -> Result<Vec<SubjectRef>, String> {
 }
 
 pub fn dispatch_prune(req: &ObserveRequest, env: &dyn RecordEnvironment) -> Result<Value, String> {
-    let flags = parse_flags("prune", &req.args, &["--settled"], &["--apply"], false)?;
+    let flags = parse_flags(
+        "prune",
+        &req.args,
+        &["--settled"],
+        &["--apply", "--compact"],
+        false,
+    )?;
     let settled = settled_subjects(&flags.values("--settled"))?;
     let apply = flags.switch("--apply");
+    if flags.switch("--compact") {
+        if !settled.is_empty() {
+            return Err("metrics prune: --compact takes no --settled".to_owned());
+        }
+        let report = crate::record::store::compact(&req.root, apply)
+            .map_err(|e| format!("metrics prune: {e}"))?;
+        return Ok(json!({
+            "ok": true,
+            "applied": apply,
+            "compactedShards": report.shards,
+            "compactedHealthFiles": report.health_files,
+            "days": report.days,
+        }));
+    }
     let door = RecordDoor::new(
         req.root.clone(),
         env.embedded_declarations(),

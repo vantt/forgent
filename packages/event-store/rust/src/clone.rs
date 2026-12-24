@@ -6,11 +6,12 @@
 
 use crate::{
     append::{append, AppendRequest, AppendResult, EventInput},
+    checkpoint::Checkpoint,
     cursor::Cursor,
     errors::{Error, ErrorCode},
     identity::{machine_id, StoreIdentity},
     layout::{Layout, StreamId},
-    read::{read, ReadRequest, ReadResult},
+    read::{read, read_checkpointed, ReadRequest, ReadResult},
     registry::Registry,
 };
 use fgos_git::{GitDriver, Inspect, RepoHandle, ResolveRepo};
@@ -76,7 +77,20 @@ pub enum AppendFault {
 }
 
 impl EventStoreClone {
-    /// Everything recorded on `stream`, read the way every project-stream reader reads it.
+    /// Where the reads of the `project` stream keep their folded history: `<main checkout>/.fgos/cache/`. The
+    /// common directory is the main checkout's Git directory, so its parent is that checkout. `None` when it has no
+    /// parent: a read then walks from zero and caches nothing.
+    pub fn checkpoint_file(layout: &Layout) -> Option<std::path::PathBuf> {
+        Some(
+            layout
+                .common_dir
+                .parent()?
+                .join(".fgos/cache/event-history.json"),
+        )
+    }
+
+    /// Everything recorded on `stream`, read the way every project-stream reader reads it. A read of the `project`
+    /// stream continues from the shared checkpoint file, so its cost follows what is new and not the whole history.
     pub fn read_stream(&self, stream: &StreamId) -> Result<ReadResult, String> {
         let origin = if self.layout.store().exists() {
             StoreIdentity::open(&self.layout, &self.machine)
@@ -85,19 +99,28 @@ impl EventStoreClone {
         } else {
             String::new()
         };
-        read(
-            &self.driver,
-            &self.repo,
-            ReadRequest {
-                machine: &self.machine,
-                layout: &self.layout,
-                origin: &origin,
-                streams: std::slice::from_ref(stream),
-                cursor: &Cursor::default(),
-                folded: &[],
-                project: true,
-            },
-        )
+        let request = ReadRequest {
+            machine: &self.machine,
+            layout: &self.layout,
+            origin: &origin,
+            streams: std::slice::from_ref(stream),
+            cursor: &Cursor::default(),
+            folded: &[],
+            project: true,
+        };
+        // The file holds one query's history, so only the most read stream uses it: another stream would replace
+        // it each time and neither would ever continue from it.
+        match Self::checkpoint_file(&self.layout).filter(|_| stream.as_str() == "project") {
+            Some(path) => read_checkpointed(
+                &self.driver,
+                &self.repo,
+                request,
+                None,
+                &Checkpoint { path, reuse: true },
+                None,
+            ),
+            None => read(&self.driver, &self.repo, request),
+        }
         .map_err(|e| e.to_string())
     }
 

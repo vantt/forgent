@@ -6,9 +6,6 @@ use crate::Inspection;
 /// goes through the prompt door.
 pub const PROFILE: Profile = Profile {
     cli: "pi",
-    pinned_version: "1.3.0",
-    also_tested: &[],
-    version_marker: None,
     exit: ExitCommand::Keys(&["C-d"]),
     enter_gap_ms: 300,
     submit_by_prompt_door: true,
@@ -16,6 +13,7 @@ pub const PROFILE: Profile = Profile {
     start_banners: &[],
     setup_markers: &[],
     composer_state,
+    composer_text,
 };
 
 /// A line of the rule that frames pi's composer. The top rule can carry a status
@@ -60,4 +58,12 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
     } else {
         ComposerState::NotEmpty
     }
+}
+
+/// The text between the composer's two rules.
+fn composer_text(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let mut rules = (0..lines.len()).rev().filter(|&i| is_rule(lines[i]));
+    let (bottom, top) = (rules.next()?, rules.next()?);
+    Some(lines[top + 1..bottom].join("\n"))
 }

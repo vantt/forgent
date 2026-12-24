@@ -48,7 +48,7 @@ pub enum CounterReason {
     SenderShareFull,
     RecordTtl,
     OfferCap,
-    /// The sender of a refused message has no head or a newer generation.
+    /// The sender of a refused mail has no head or a newer generation.
     NoticeUndeliverable,
     /// A notice of the same reason reached this sender inside the window.
     NoticeSuppressed,
@@ -58,18 +58,18 @@ pub enum CounterReason {
     NoticeUndelivered,
     /// A notice waited past the record TTL or its generation ended.
     NoticeExpired,
-    /// A message from another machine that is not the shape the wire
+    /// A mail from another machine that is not the shape the wire
     /// contract names, or names a sender its signer does not own.
     RemoteMalformed,
-    /// A message from another machine whose signature does not verify.
+    /// A mail from another machine whose signature does not verify.
     RemoteSignature,
-    /// A message from a machine whose key pin is not confirmed.
+    /// A mail from a machine whose key pin is not confirmed.
     RemoteUnconfirmed,
-    /// A message for a session that is not a head of this record.
+    /// A mail for a session that is not a head of this record.
     RemoteMisaddressed,
-    /// A message older than the ingest's maximum age.
+    /// A mail older than the ingest's maximum age.
     RemoteStale,
-    /// A message whose body is held in its sender's mail-body ref and is gone from it, or never
+    /// A mail whose body is held in its sender's mail-body ref and is gone from it, or never
     /// reached this machine's mirror of that ref.
     RemoteBodyExpired,
 }
@@ -241,7 +241,7 @@ impl MailboxState {
     }
 
     /// Whether `header`'s sender has accounting identity `account`: the
-    /// verified signer and session of a message from another machine (never
+    /// verified signer and session of a mail from another machine (never
     /// the shared `unregistered`), else as [`MailboxState::is_account`].
     pub(crate) fn header_is_account(&self, header: &Header, account: &Account) -> bool {
         match &header.origin {

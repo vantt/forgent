@@ -24,7 +24,7 @@ use fgos_identity::shared::{self, LogDoor};
 use fgos_mailbox::limits::Loaded;
 use fgos_mailbox::record::{Paths, Record, Reported, Wait};
 use fgos_mailbox::verbs;
-use fgos_mailbox_core::{AckStage, Limits, MessageId, RemoteAckFacts, Timestamp};
+use fgos_mailbox_core::{AckStage, Limits, MailId, RemoteAckFacts, Timestamp};
 use fgos_process::facts::judge_here;
 use fgos_process::mapped::spawn_detached;
 use std::ffi::OsString;
@@ -150,7 +150,7 @@ fn judge_remote_acks(
     let limits = &loaded.limits;
     let held = record
         .hold(wait, now(), limits, |state, _| {
-            let open: Vec<(MessageId, String)> = state
+            let open: Vec<(MailId, String)> = state
                 .ack_watches()
                 .filter(|w| !w.acked && w.stage != AckStage::Overdue)
                 .filter_map(|w| Some((w.id.clone(), w.to_machine.clone()?)))

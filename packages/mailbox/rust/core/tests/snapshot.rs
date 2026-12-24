@@ -2,8 +2,8 @@ use crate::common;
 
 use crate::common::{key, plain, register_new, request, spec_limits, t, SeqIds};
 use fgos_mailbox_core::{
-    Checkpoint, CounterReason, Generation, MailboxState, MessageState, NoticeState,
-    SnapshotVersion, SnapshotVersionError, SNAPSHOT_SCHEMA_VERSION,
+    Checkpoint, CounterReason, Generation, MailState, MailboxState, NoticeState, SnapshotVersion,
+    SnapshotVersionError, SNAPSHOT_SCHEMA_VERSION,
 };
 
 /// Builds a state in which every field of the snapshot holds a value.
@@ -26,7 +26,7 @@ fn populated_state() -> MailboxState {
         &mut ids,
     );
 
-    // Two messages that the record TTL refuses, one from each head, so the
+    // Two mails that the record TTL refuses, one from each head, so the
     // notices lane, the notice marks and both counter tiers hold values.
     state
         .send(plain("k1", &codex, "refused"), t(250), &limits, &mut ids)
@@ -42,7 +42,7 @@ fn populated_state() -> MailboxState {
     let e = t(250).plus_secs(limits.record.ttl_sec).plus_secs(1);
     let (k1, k2) = (key("k1"), key("k2"));
 
-    // Then one message per remaining state: offered, in flight, recorded.
+    // Then one mail per remaining state: offered, in flight, recorded.
     // k2 claims at Stop, which never takes notices, so its notice stays
     // recorded; k1's notice is claimed and left in flight.
     let mut wake = plain("k1", &codex, "offered");
@@ -93,21 +93,18 @@ fn populated_state() -> MailboxState {
         &mut ids,
     );
 
-    // k2 answers the offered message with a hint: the parent becomes
+    // k2 answers the offered mail with a hint: the parent becomes
     // answered and the hint is kept. Every send above filled the budget
     // window and the lifetime counts.
-    let offered = state.messages().nth(2).unwrap().id.clone();
+    let offered = state.mails().nth(2).unwrap().id.clone();
     let mut reply = plain("k2", "forgent-claude-2b", "thanks");
     reply.reply_to = Some(offered.clone());
     let reply = state
         .send(reply, e.plus_secs(50), &limits, &mut ids)
         .unwrap();
     assert_eq!(reply.reply_to, Some(offered.clone()));
-    assert!(state.message(&offered).unwrap().answered);
-    assert_eq!(
-        state.message(&reply.id).unwrap().reply_to_hint,
-        Some(offered)
-    );
+    assert!(state.mail(&offered).unwrap().answered);
+    assert_eq!(state.mail(&reply.id).unwrap().reply_to_hint, Some(offered));
 
     // k2's Stop claim above was a block that its shell wrote and finished.
     assert!(state.note_stop(&k2, Generation::FIRST, true));
@@ -126,16 +123,16 @@ fn populated_state() -> MailboxState {
     assert!(state.counters().party_count() > 0);
     assert_eq!(state.counters().total(CounterReason::RecordTtl), 2);
 
-    let states: Vec<&MessageState> = state.messages().map(|h| &h.state).collect();
+    let states: Vec<&MailState> = state.mails().map(|h| &h.state).collect();
     assert!(matches!(
         states[..],
         [
-            MessageState::Refused { .. },
-            MessageState::Refused { .. },
-            MessageState::Offered { .. },
-            MessageState::InFlight { .. },
-            MessageState::Recorded,
-            MessageState::Recorded
+            MailState::Refused { .. },
+            MailState::Refused { .. },
+            MailState::Offered { .. },
+            MailState::InFlight { .. },
+            MailState::Recorded,
+            MailState::Recorded
         ]
     ));
     state
@@ -300,7 +297,7 @@ fn a_snapshot_whose_bindings_still_carry_a_handle_reads_and_is_written_back_with
 }
 
 /// Unflagged use must write records an older binary can still load: the ack
-/// fields exist only while a flagged message or its watch is held.
+/// fields exist only while a flagged mail or its watch is held.
 #[test]
 fn a_snapshot_without_ack_fields_loads_and_writes_back_unchanged() {
     let text = serde_json::to_string(&populated_state()).unwrap();
@@ -313,7 +310,7 @@ fn a_snapshot_without_ack_fields_loads_and_writes_back_unchanged() {
 }
 
 #[test]
-fn a_state_holding_a_flagged_message_and_its_watch_survives_a_json_round_trip() {
+fn a_state_holding_a_flagged_mail_and_its_watch_survives_a_json_round_trip() {
     let mut pair = common::Pair::new(t(0));
     let mut req = plain("a", common::B_NAME, "please read");
     req.need_ack = Some(600);

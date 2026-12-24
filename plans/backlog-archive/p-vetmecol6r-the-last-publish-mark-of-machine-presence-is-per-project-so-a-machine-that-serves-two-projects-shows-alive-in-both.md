@@ -1,7 +1,8 @@
 ---
 id: p-vetmecol6r
 title: The last-publish mark of machine presence is per project, so a machine that serves two projects shows alive in both
-status: proposed
+status: done
+statusC: done
 area: identity
 workType: task
 ceiling: execute
