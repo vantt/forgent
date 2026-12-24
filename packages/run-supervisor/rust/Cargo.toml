@@ -76,6 +76,12 @@ name = "controller_lease"
 name = "controller_trust_store"
 required-features = ["supervise"]
 
+# installs a domain pack loader, which the permission table reads once per process: the other tests read the compiled
+# table alone
+[[test]]
+name = "head_ticket_verb"
+required-features = ["supervise"]
+
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "release_slot_step"

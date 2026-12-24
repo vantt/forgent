@@ -116,11 +116,29 @@ fn an_unknown_flag_is_a_usage_refusal_and_runner_args_pass_after_double_dash() {
 
 #[test]
 fn verify_exits_one_on_a_failing_check_and_zero_on_a_passing_one() {
-    let (_passing_scratch, passing) = project("[{name: ok, run: ['true']}]");
+    let (_passing_scratch, passing) = project("[{name: ok, run: [echo, noise-from-a-check]}]");
     let output = coding(&passing, &["verify", "--base", "main", "--json"]);
     assert_eq!(output.status.code(), Some(0), "{}", said(&output));
+    // With --json the whole stdout is one envelope: what a check prints goes to stderr.
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("noise-from-a-check"),
+        "{}",
+        said(&output)
+    );
     assert_eq!(envelope["data"]["passed"], true);
+    assert_eq!(envelope["data"]["checks"][0]["name"], "ok");
+    // The answer names the evidence file under the checkout; the file itself does not name itself.
+    let path = envelope["data"]["evidencePath"].as_str().unwrap();
+    let evidence: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+    assert!(Path::new(path).starts_with(
+        fs::canonicalize(&passing)
+            .unwrap()
+            .join(".fgos/runtime/coding/verify")
+            .join(evidence["tree"].as_str().unwrap())
+    ));
+    assert_eq!(evidence.get("evidencePath"), None);
     let (_failing_scratch, failing) = project("[{name: no, run: ['false']}]");
     let output = coding(&failing, &["verify"]);
     assert_eq!(output.status.code(), Some(1), "{}", said(&output));

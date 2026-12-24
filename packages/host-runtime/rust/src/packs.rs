@@ -14,7 +14,7 @@ pub const CONTRACT: &str = "domain-pack.v1";
 
 /// The keys a pack's permission row may carry: a pack row is always forwarded, never `node`/`native`, never appends
 /// argv and never targets a session.
-const ROW_KEYS: [&str; 4] = ["prefix", "decision", "read", "refuseFlags"];
+const ROW_KEYS: [&str; 5] = ["prefix", "decision", "read", "refuseFlags", "ticket"];
 
 /// The decisions a row may take.
 const DECISIONS: [&str; 3] = ["allow", "ask", "deny"];
@@ -327,12 +327,36 @@ fn check_row(name: &str, persona: &str, row: &Value) -> Result<(), PackRefusal> 
             ),
         });
     }
-    match row.get("decision").and_then(Value::as_str) {
-        Some(decision) if DECISIONS.contains(&decision) => Ok(()),
-        _ => Err(invalid(format!(
-            "permissions.{persona}: row '{prefix}' needs a decision of allow, ask or deny"
+    let decision = match row.get("decision").and_then(Value::as_str) {
+        Some(decision) if DECISIONS.contains(&decision) => decision,
+        _ => {
+            return Err(invalid(format!(
+                "permissions.{persona}: row '{prefix}' needs a decision of allow, ask or deny"
+            )))
+        }
+    };
+    match row.get("ticket") {
+        Some(ticket) if decision != "allow" || !is_ticket(ticket) => Err(invalid(format!(
+            "permissions.{persona}: row '{prefix}': 'ticket' stands only on an allow row, as {{flags: [<name>...]}} with flag names without dashes"
         ))),
+        _ => Ok(()),
     }
+}
+
+/// The `ticket` key of a row: exactly `flags`, a list of flag names. `worktree` and `json` are the window's own.
+fn is_ticket(ticket: &Value) -> bool {
+    ticket.as_object().is_some_and(|ticket| {
+        ticket.len() == 1
+            && ticket
+                .get("flags")
+                .and_then(Value::as_array)
+                .is_some_and(|flags| {
+                    flags.iter().all(|flag| {
+                        flag.as_str()
+                            .is_some_and(|f| is_word(f) && f != "worktree" && f != "json")
+                    })
+                })
+    })
 }
 
 impl PackManifest {

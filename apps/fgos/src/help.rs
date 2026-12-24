@@ -1083,7 +1083,8 @@ mod tests {
     #[test]
     fn help_for_a_pack_verb_renders_the_pack_entry_with_the_manifest_renderer() {
         let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let manifest = fgos_host_runtime::packs::load(&checkout, "coding", &[]).unwrap();
+        let manifest =
+            fgos_host_runtime::packs::load(&checkout, "coding", &["head", "lead"]).unwrap();
 
         let listed = manifest_help("coding", &manifest, None, None, false).unwrap();
         assert!(listed.contains("fgos coding <verb>"), "{listed}");

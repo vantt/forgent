@@ -1,0 +1,3 @@
+- Added: a confined lead runs `fgos coding verify --base <ref> --worktree <path>` itself before a land. Its run supervisor runs the project's `verify.checks` outside the cage on that linked worktree and answers with a ticket that `fgos request result` reads; the evidence file is written under the main checkout. No owner question is asked.
+- Changed: with `--json`, `fgos coding verify` prints one envelope on stdout (the checks' own output goes to stderr) and names the evidence file as `evidencePath`. A head that is not a lead is now refused `coding verify`.
+- Fixed: the keeper stops the processes a dead supervisor's `release check` left running before it closes the ticket.
