@@ -28,13 +28,15 @@ hay watcher.
 - Phần Windows: ba điều phải thử trên máy thật trước (§7). Không đạt thì quay lại hỏi owner.
 - `q-tz6crnvy2a`: đã được owner trả lời trong hội thoại (vòng 2), chờ ghi vào sổ; không chặn gì.
 
+**Giao cho cụm gateway (`ds-64l3h22msc`), không thuộc kế hoạch `fgosd`.** Nối máy thành cluster, §3 "Nối máy thành cluster": D7, D8 đã chốt; danh sách lệnh
+(Q7) owner tạm đồng ý; ghép nghĩa là "máy của tôi" (Q8 = A). Còn mở ở đó: chọn thư viện cho cầu và bus (phép thử phải thêm luồng dài), sổ giành việc nhanh.
+
 **Nguồn.** `p-feeimsknln`, `p-kseqejvrjg`; quyết định cũ ở `ds-64l3h22msc` (bảng ở §6), `ds-5o4n4rmclt` D7.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 16 (2026-12-24): phần `fgosd` xong (D1-D6), câu duyệt `q-gdhlaxfas5` đang mở. Phần nối máy thành cluster: chốt D7, D8; danh sách lệnh (Q7) owner tạm
-đồng ý; năm luật chống phiền; danh sách nằm trong cấu hình của máy, không trong code (§3); cách ghép máy giữ như D23 cũ, đang hỏi Q8 về nghĩa của "ghép". Phần này là đầu vào cho cụm gateway
-(`ds-64l3h22msc`), không thuộc phạm vi của câu duyệt `fgosd`.
+Vòng 17 (2026-12-24): phần `fgosd` xong (D1-D6), chờ owner duyệt ở `q-gdhlaxfas5`. Phần nối máy thành cluster đã đủ để giao lại cho cụm gateway
+(`ds-64l3h22msc`): D7, D8, cùng Q7 và Q8 ở §3. Phần đó không thuộc phạm vi của câu duyệt `fgosd`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -191,7 +193,7 @@ Chốt chặn chỉ đặt ở việc khó đảo ngược hoặc nói thay owne
 một lần. Đã kiểm trên fg-server2 (`fgos identity pins`): ba máy design-lap, fg-server, fg-server2 đều đã `confirmed`, nên lần nối đầu tiên giữa chúng không cần xác nhận lại.
 Còn thiếu: địa chỉ để gọi tới nhau.
 
-Điều mới: từ khi có command (D8), "đã ghép" cho nhiều quyền hơn lúc D23 được chốt. Q8 (đang hỏi): ghép nghĩa là gì. Shaper khuyên: "máy này là của tôi", một mức duy nhất,
+Điều mới: từ khi có command (D8), "đã ghép" cho nhiều quyền hơn lúc D23 được chốt. Q8 (owner chọn A, vòng 17): ghép nghĩa là "máy này là của tôi", một mức duy nhất,
 dùng cho mọi project trên máy; máy của người khác cùng project không ghép, vẫn trao đổi qua git như nay.
 
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
@@ -276,6 +278,7 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 15) — Owner: "ok, có chổ nào để dễ dàng thêm bớt lệnh mà không phải hard-code, ý là dễ thêm bớt và logic của code ít thay đổi." Shaper: danh sách
   là cấu hình của máy, code chỉ có bốn bước chung (§3).
 - 2026-12-24 (vòng 16) — Owner: "ok." Shaper đọc lại quyết định cũ về ghép máy, giữ nguyên, hỏi Q8.
+- 2026-12-24 (vòng 17) — Owner yêu cầu mở việc tách cấu hình thành nhóm hay đổi và nhóm vận hành của core → `p-fvcfka7scy`. Trả lời Q8: "A".
 
 ## 6. Thiết kế đã chốt {#design}
 
