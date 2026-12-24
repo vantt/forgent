@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use super::catalog::{
     load_workflow, route_table, workflow_catalog, CatalogEntry, RootLabel, ANY_WORK_TYPE,
 };
-use super::compile::{hex_sha256, read_compiled, CompiledFile, COMPILE_COMMAND};
+use super::compile::{hex_sha256, read_compiled, relative, CompiledFile, COMPILE_COMMAND};
 use super::units::{parse_yaml, resolve};
 use super::Result;
 
@@ -30,13 +30,7 @@ pub fn show_workflow(id: &str, project_root: Option<&Path>, payload_root: &Path)
         RootLabel::Project => "project",
         RootLabel::Payload => "release",
     };
-    let file = entry
-        .source
-        .source_path
-        .strip_prefix(root)
-        .unwrap_or(&entry.source.source_path)
-        .display()
-        .to_string();
+    let file = relative(root, &entry.source.source_path);
     Ok(json!({
         "id": entry.id,
         "definition": definition,
@@ -87,7 +81,7 @@ fn stale_sources(root: &Path, entry: &CatalogEntry, warnings: &mut Vec<String>) 
         });
     for (stale, file) in [(edited, path.as_path()), (routed, registry.as_path())] {
         if stale {
-            let shown = file.strip_prefix(root).unwrap_or(file).display();
+            let shown = relative(root, file);
             warnings.push(format!(
                 "{shown} was edited and not compiled: this is the form in force, without the edit (`{COMPILE_COMMAND}`)"
             ));
@@ -356,10 +350,7 @@ pub fn render(shown: &Value) -> String {
         out.push(format!("runner: {}", pairs(&declared["runner"])));
     }
     section(&mut out, "steps", step_lines(workflow));
-    let roles = list(&guide["roles"])
-        .iter()
-        .map(|role| pairs(role))
-        .collect();
+    let roles = list(&guide["roles"]).iter().map(pairs).collect();
     section(&mut out, "roles", roles);
     let milestones = list(&guide["milestones"])
         .iter()

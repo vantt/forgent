@@ -17,8 +17,9 @@ The lead of plan 261217-2009 reports that cargo test -p fgos-event-store --test 
 
 # Done when
 
-The test passes on main under the release check, or its rendezvous is proven to be load-sensitive and fixed so it does not depend on wall-clock speed.
+The test passes on main under the release check, or its rendezvous is proven to be load-sensitive and fixed so it does not depend on wall-clock speed. The same holds for the four event-store tests named in the 2026-12-24 note.
 
 # Notes
 
 Raised as supervision event 2af8cde42c737898 by the lead of plans/261217-2009-macos-event-store-native-file-identity.
+Seen again 2026-12-24, and this time it stopped a release: ticket c-970587-1798051905102 on fg-server ended checks-failed in the Rust step (185 passed, 4 failed, 653 s for the event-store binary), nothing was activated. The four, all in packages/event-store/rust/tests: kill_append::shared_ref_sigkill_then_sibling_and_seal_all_recover (child never reached the checkpoint within the same 20 s rendezvous), seal_cas_race::two_independent_stores_with_one_machine_ref_have_one_cas_winner (0 winners, expected 1), sync_review::credentialless_unreachable_http_remote_fails_fast_and_records_the_error (took over its 10 s limit), reader_seal_stress::seeded_interleavings_smoke (EventStoreLockTimeout: event-seal wait exhausted). Load average was 36 at 02:01 while a lead's cargo tests ran beside it. Load as the cause is inferred for all four; none was rerun alone, and seal_cas_race prints no error code, so its cause is the least certain.

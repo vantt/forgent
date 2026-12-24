@@ -535,14 +535,13 @@ fn read_objective(task_spec: &str, plan: &str) -> (String, String) {
 
 fn commands_for(
     proposal: &Map<String, Value>,
-    guide: &Value,
-    steps: &Value,
+    ask: &SliceProposal<'_>,
     roles: &Roles,
-    plan: Option<&str>,
     request: &str,
     base_commit: Option<&str>,
     inherit: Option<&Value>,
 ) -> Vec<Value> {
+    let (guide, steps, plan) = (ask.guide, ask.steps, ask.plan);
     let worktree = proposal["worktree"]
         .as_str()
         .unwrap_or_default()
@@ -1872,10 +1871,8 @@ pub fn propose_from_slices(
     }
     let commands = commands_for(
         &proposal,
-        guide,
-        ask.steps,
+        ask,
         &roles,
-        ask.plan,
         &request,
         base_commit.as_deref(),
         inherit.as_ref(),
