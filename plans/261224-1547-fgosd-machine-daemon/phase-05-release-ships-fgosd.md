@@ -16,11 +16,13 @@ The phase row's footprint in `plan.md`.
 1. `EntriesInfo.fgosd: Option<String>` and `fgosd_file()`, with the rules of `fgctl_file`. Omitted when absent, so older manifests keep
    their digest. Prove that a reader without the field accepts a manifest that has it (serde ignores unknown entry names).
 2. `build-rust-distribution.mjs`: stage `bin/fgosd`, name it in `entries.fgosd`, and write `sourceRevision` and `createdAt` from the
-   HEAD commit of the packaged checkout. Outside a git checkout both are omitted. The same commit gives the same manifest.
+   HEAD commit of the packaged checkout, as UTC, in the final manifest too (the builder writes it field by field). Outside a git checkout both are omitted. The same commit gives the same manifest.
 3. Add `fgosd` to what the test harness builds and tracks (`scripts/run-tests.mjs`, `test-dep-recorder.mjs`, `depmap.rs`).
 4. `ci.yml` and `release-assets.yml`: `check-glibc-ceiling.sh` covers `target/release/fgosd` too.
 5. Extend `release-tree.test.mjs` and `schema_golden.rs`: entry, digest, mode, size at most 5 MB, both build fields, and a manifest without them.
-6. Release-manifest contract: a section for `entries.fgosd` and one for the two build fields, saying who writes and who reads them.
+6. Release-manifest contract: a section for `entries.fgosd`; `createdAt` now means the time of the source commit, not of the build. Say that
+   both fields are part of the digest, so each commit gives a new release digest. The `EntriesInfo` literals in `canonical.rs` and
+   `verify.rs` gain the field.
 
 ## Verify
 

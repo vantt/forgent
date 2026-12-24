@@ -14,13 +14,15 @@ The phase row's footprint in `plan.md`. Not `manifest.rs`: phase 5 owns it in th
 ## Steps
 
 1. New `daemon_entry.rs`. It renders, compares, enables and removes one entry, as data on any host, marker `fgos-managed: fgosd`:
-   - systemd `fgosd.service`: `Restart=on-failure`, `RestartSec=1`, no start limit, `KillMode=process`, `WantedBy=default.target`;
-   - launchd `dev.fgos.fgosd`: `RunAtLoad`, `KeepAlive.SuccessfulExit=false`, `AbandonProcessGroup`, `ThrottleInterval` 1;
+   - systemd `fgosd.service`: `Restart=always` (a plain `kill` counts as a clean exit under `on-failure`), `RestartSec=1`, no start limit,
+     `KillMode=process`, `OOMPolicy=continue`, `TasksMax=infinity`, `WantedBy=default.target`;
+   - launchd `dev.fgos.fgosd`: `RunAtLoad`, `KeepAlive=true`, `AbandonProcessGroup`, `ThrottleInterval` 1;
    - Task Scheduler `fgOS\fgosd`: at log-on, repeated each minute, ignore while running, no time limit, both battery flags off.
-2. Skip with a stated reason, making no OS call, when: `HOME` is not `account_home()`; the state root is not the account's default;
+2. Skip with a stated reason, making no OS call, when: `HOME` is not `account_home()` (compared as real paths); the state root is not the account's default;
    the project is in a scratch folder; the platform has no supported service manager. Test the first with a recording runner.
 3. Keep the bounded runner as the one place that calls the OS; allow `schtasks` beside `systemctl` and `launchctl`.
-4. Project entries: build one from the activated host binary and today's environment rules. When the project's old unit is
+4. Project entries: directory and environment only, never a program. On Unix use today's environment rules. On Windows write their counterpart:
+   `split_paths`, `join_paths`, and names with the extensions of `PATHEXT`. When the project's old unit is
    installed, read PATH and the herdr variables from it (the reading half of `pin_installed_caller_env`), else from the
    caller. An installed entry keeps its own environment, except for a tool it cannot reach.
 5. Functions for `present and current`, `write`, `remove`, `list`, and `gone directories`.

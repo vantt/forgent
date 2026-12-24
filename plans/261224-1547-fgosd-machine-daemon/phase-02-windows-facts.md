@@ -18,12 +18,15 @@ Section 7 of the discussion: these must be tried before Windows code is written.
 2. It answers with evidence, one JSON line each:
    - F-a: may a standard user register, read back, run and delete this task without elevation?
    - F-b: when the task's program is killed, exits by itself, or the task is ended, do processes it started live on? Try a
-     child started with the flags of phase 1. Is the task started again within 90 s in each case?
+     child started with the flags of phase 1. Is the task started again within 90 s in each case? In particular: kill only the
+     parent while the child lives; does "ignore while running" then block the new start?
    - F-c: which start flags leave a console program and its console grandchild without a visible window (enumerate the
      session's windows)? Say so if the machine has no interactive desktop to judge it on.
 3. It deletes the task and the user in a `finally` block.
 4. Add a `windows-logon-task` job to the workflow, run on a push that changes the script and on manual start; upload the JSON.
-5. Write `reports/windows-facts.md`: each fact, the evidence, the run id, and what remains for a real desktop.
+5. Tell "not permitted" apart from "no log-on session on this machine to test in"; the second is not a no. If the log-on trigger
+   cannot fire there, run the task by hand and say so.
+6. Write `reports/windows-facts.md`: each fact, the evidence, the run id, and what remains for a real desktop.
 
 ## Verify
 
