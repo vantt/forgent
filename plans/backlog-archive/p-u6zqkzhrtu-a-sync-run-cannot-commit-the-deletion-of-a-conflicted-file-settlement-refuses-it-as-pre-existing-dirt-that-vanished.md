@@ -3,6 +3,7 @@ id: p-u6zqkzhrtu
 title: "A sync run cannot commit the deletion of a conflicted file: settlement refuses it as pre-existing dirt that vanished"
 status: done
 area: runner
+discoveredFrom: p-3cemp2khsz
 created: 2026-12-24
 createdBy: lead:fgos-yo7u@fg-server
 ---

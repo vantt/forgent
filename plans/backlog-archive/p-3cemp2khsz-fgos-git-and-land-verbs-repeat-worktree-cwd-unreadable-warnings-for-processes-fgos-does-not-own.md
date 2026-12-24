@@ -1,7 +1,8 @@
 ---
 id: p-3cemp2khsz
 title: fgos git and land verbs repeat worktree-cwd-unreadable warnings for processes fgOS does not own
-status: proposed
+status: done
+statusC: done
 priority: P3
 area: git
 goal: p-youvpexrrb
