@@ -13,7 +13,7 @@ case: wf-run-1798078249149-32f4fd07
 ## 1. Trạng thái hiện tại
 
 Lỗi trong đề bài không còn: lệnh đưa code lên main (land) nay từ chối mọi file xung đột, kể cả khi hai bên chỉ khác quyền
-chạy (755 và 644). Còn mở một câu: đóng việc, hay viết thêm hai bài test giữ hành vi này (câu hỏi Q1, mục 3).
+chạy (755 và 644). Còn mở một câu: đóng việc, hay viết thêm hai bài test giữ hành vi này (câu hỏi Q1, q-z3iasmth2y, mục 3).
 
 ### Kết quả lượt discovery
 
@@ -54,7 +54,7 @@ main đã sửa. Đề bài viết cho cách cũ: land tự sinh lại file xung
 | Chỉ nhánh đổi quyền chạy, main không đụng file | Rõ: gộp sạch, giữ 755 | Cùng lần thử |
 | Chạy chính lệnh land với hai trường hợp trên | Chưa chạy | Suy ra từ hai điều trên: land gọi đúng lệnh Git này và từ chối khi có file xung đột |
 | `LandFile` trong `packages/git` vẫn không mang quyền chạy | Rõ, hiện không gây hại qua land | `branch_request` truyền danh sách file rỗng; tìm trong mã Node không thấy nơi nào truyền file |
-| Q1: đóng việc hay viết hai bài test | Mở | Chờ chủ trả lời |
+| Q1: đóng việc hay viết hai bài test | Mở | q-z3iasmth2y, chờ chủ trả lời |
 
 Phương án C của discovery (thêm quyền chạy vào `LandFile`) không đưa ra hỏi: nó đổi một định dạng đã ghi vào nhật ký để
 phục vụ đường mà land không dùng.
@@ -65,7 +65,7 @@ Chưa có.
 
 ## 5. Q&A log
 
-- 2026-12-24: kiểm lại bằng chứng của discovery và thử hai trường hợp bằng Git; chuẩn bị Q1 cho chủ.
+- 2026-12-24: kiểm lại bằng chứng của discovery và thử hai trường hợp bằng Git; gửi Q1 (q-z3iasmth2y) cho chủ.
 
 ## Hand-off
 
