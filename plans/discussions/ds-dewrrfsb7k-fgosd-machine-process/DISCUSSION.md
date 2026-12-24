@@ -27,7 +27,7 @@ hay watcher.
 
 - Phần Windows: ba điều phải thử trên máy thật trước (§7). Không đạt thì quay lại hỏi owner.
 
-**Giao cho cụm gateway (`ds-64l3h22msc`), không thuộc kế hoạch `fgosd`.** Nối máy thành cluster, §3 "Nối máy thành cluster": D7, D8 đã chốt; danh sách lệnh
+**Giao cho việc riêng về cầu nối máy và bus (`p-zkqi6v7h45`, tách khỏi cụm gateway ở vòng 28), không thuộc kế hoạch `fgosd`.** Nối máy thành cluster, §3 "Nối máy thành cluster": D7, D8 đã chốt; danh sách lệnh
 (Q7) owner tạm đồng ý; ghép nghĩa là "máy của tôi" (Q8 = A). Còn mở ở đó: chọn thư viện cho cầu và bus (phép thử phải thêm luồng dài); sổ giành việc nhanh, thuộc `p-visehu5hoy`.
 
 **Nguồn.** `p-feeimsknln`, `p-kseqejvrjg`; quyết định cũ ở `ds-64l3h22msc` (bảng ở §6), `ds-5o4n4rmclt` D7.
@@ -35,7 +35,7 @@ hay watcher.
 ## 1. Trạng thái hiện tại
 
 Vòng 27 (2026-12-24): thiết kế xong, D1-D8 đã chốt; bộ điều phối và ngân sách chất lượng ở §6 đã qua hai lượt cố vấn Fable, lượt cuối đồng ý duyệt. Đang chờ owner `Approve`. Phần nối
-máy thành cluster (D7, D8, Q7, Q8 ở §3) giao cho `ds-64l3h22msc`, không thuộc phạm vi câu duyệt.
+máy thành cluster (D7, D8, Q7, Q8 ở §3) giao cho `p-zkqi6v7h45`; cụm gateway chỉ còn REST, MCP và dashboard. Không thuộc phạm vi câu duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -362,6 +362,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 - 2026-12-24 (vòng 25) — Owner: "thêm một yêu cầu về chất lượng: fgosd là hệ trọng yếu nên phải: memory footprint nhỏ nhẹ, tốc độ nhanh và ổn định. hãy làm thật kỹ, thiết kế thật
   tốt đặc  biệt nó sẽ cần một cơ chế điều phối các phần từ khác cần thiết kế tốt." Shaper huỷ câu duyệt, đo mốc, viết nháp bộ điều phối, nhờ Fable phản biện.
 - 2026-12-24 (vòng 26) — Shaper nhận B1-B11, viết bộ điều phối và ngân sách vào §6, thêm tiêu chí 15-18. Cố vấn soát lại: đồng ý, thêm luật 8 và sửa tiêu chí 14.
+- 2026-12-24 (vòng 28) — Owner: "(2) anh nghĩ cầu khác gateway nếu anh hiểu đúng vì vậy nên tách thành item khác, sai thì để vậy." Shaper: đúng; mở `p-zkqi6v7h45` cho cầu và bus,
+  nhờ supervisor mở thảo luận riêng. Những chỗ ở §3, §4 ghi "đầu vào cho `ds-64l3h22msc`" về cầu nay thuộc việc này.
 
 ## 6. Thiết kế đã chốt {#design}
 
