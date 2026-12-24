@@ -1,7 +1,7 @@
 ---
 id: ds-xhujxbvtjn
 title: "Discovery: Land gates do not run clippy, so main goes red on clippy -D warnings unnoticed until GitHub CI"
-status: open
+status: settled
 source:
   - p-cjwu5qtesl
 created: 2026-12-24

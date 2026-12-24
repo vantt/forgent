@@ -1,11 +1,11 @@
 // The declaration contract is new; test/git/one-door.test.mjs still owns automatic value-flow
-// classification and ordinary census drift. This file owns exact, expiring declaration matching.
+// classification. This file owns exact, expiring declaration matching.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { scan, census, verifyCensus } from '../../scripts/git-one-door-scan.mjs';
+import { scan } from '../../scripts/git-one-door-scan.mjs';
 
 const DECLARATIONS = 'scripts/lib/git-one-door-declarations.v1.json';
 const SOURCE = "import { execFileSync } from 'node:child_process';\nfunction readTree(ref) { return execFileSync('git', ['ls-tree', ref]); }\nreadTree('HEAD');\n";
@@ -414,18 +414,6 @@ test('declared hook verbs must equal observed literal caller verbs even after re
     f.declare([{ ...f.entry, siteId: site.siteId }]);
     assert.throws(() => scan({ root: f.root }), /invalid Git declaration.*hook read verbs/, 'refreshing the digest cannot label unknown or write argv as a read');
   }
-});
-
-test('the census binds declaration bytes so doctor rejects missing or changed declarations', (t) => {
-  const f = fixture(t);
-  f.declare([f.entry]);
-  const doc = census(scan({ root: f.root }));
-  assert.equal(typeof doc.files[DECLARATIONS], 'string');
-  assert.equal(verifyCensus(doc, f.root).passed, true);
-  f.declare([{ ...f.entry, reason: 'Changed after the build.' }]);
-  assert.match(verifyCensus(doc, f.root).message, /not built from this payload.*git-one-door-declarations/);
-  fs.unlinkSync(path.join(f.root, DECLARATIONS));
-  assert.match(verifyCensus(doc, f.root).message, /git-one-door-declarations.*missing/);
 });
 
 const RUST = [

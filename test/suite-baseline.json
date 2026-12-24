@@ -67,7 +67,6 @@
     "test/git/sync.test.mjs": 3.7,
     "test/git/worktree-recovery.test.mjs": 0.8,
     "test/git/worktree.test.mjs": 9.6,
-    "test/githooks/census-drift.test.mjs": 1.3,
     "test/githooks/event-layout.test.mjs": 1.3,
     "test/helpers/config-fixture.test.mjs": 0.7,
     "test/helpers/fixture-dir.test.mjs": 0.7,

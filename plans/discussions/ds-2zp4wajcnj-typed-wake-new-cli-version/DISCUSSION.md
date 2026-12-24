@@ -1,7 +1,7 @@
 ---
 id: ds-2zp4wajcnj
 title: "A new Claude CLI version closes session type and mail wake: what is being protected, and how should a new version be accepted"
-status: open
+status: settled
 source:
   - p-7r4yxkqx3e
 created: 2026-12-24
@@ -103,6 +103,7 @@ Lý do khuyến nghị A ở vòng 1 (nay thay bằng D): thứ cần an toàn l
 - 2026-12-24, vòng 4. Lần land đầu bị từ chối `land-conflict-aborted`: main có bản mở đầu của thảo luận này (`25276cfc93`), viết sau khi worktree được tạo. Nội dung bản đó đã gộp vào §2 và §3 dòng 17, 18.
 - 2026-12-24, vòng 4. Owner, trong chat, sau khi nghe tóm tắt D1, D2, D3 và mức rủi ro cao: "Approve". Nhánh chưa lên main lúc đó, nên trạng thái vẫn là open.
 - Đính chính vòng 1: 721 là tổng mọi lần gõ được ghi, không lọc theo ngày, nên 85/721 không phải tỉ lệ của riêng giai đoạn 08/12 đến 24/12.
+- 2026-12-24, đính chính kho. Câu trả lời của `q-go4um6cucd` trong kho ghi phương án A ("Tin màn hình, không tin số bản"), do một phiên agent ghi hộ và chọn nhầm. Owner xác nhận lại trong chat: tin màn hình **và** có dùng số bản để quyết định, tức D1. Kho không cho trả lời lần hai; D1 và §6 là quyết định hiệu lực.
 
 ## 6. Thiết kế đã chốt {#design}
 

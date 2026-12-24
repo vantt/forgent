@@ -19,3 +19,4 @@ The cause of the accepted third call is named and fixed: either fast_lane resume
 # Notes
 
 Suspected, not proven: fast_lane::resumable (packages/supervision/rust/src/fast_lane.rs) treats a running plan as an orphan when lead_alive answers false for the stub lead, so the call resumes the plan. Reported by the lead of plan 261222-1138-value-facts-intake-discover on 2026-12-23. Near relative in the same file, also about a lead the scene leaves not live: p-o6vzj27iuv. The second flaky test in that report, two_adds_of_one_idea_at_once, already has row p-ln6kvsltgm.
+Gate c-24578-1798097094994 (2026-12-24, plan 261224-0717, tip 8e9b13134a) was red on this test and green in the branch-point rerun: the third fast-lane call exited 0 (supervision_verbs.rs:1314).

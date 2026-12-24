@@ -23,3 +23,6 @@ The discussion `ds-64l3h22msc-gateway-cluster` is settled, and its plan is done.
 # Notes
 
 Discussion: `plans/discussions/ds-64l3h22msc-gateway-cluster/DISCUSSION.md`.
+
+Scope, owner, 2026-12-24: this row and `ds-64l3h22msc` keep REST, MCP and the dashboard only. The bridge between machines and
+the local bus moved to `p-zkqi6v7h45`.
