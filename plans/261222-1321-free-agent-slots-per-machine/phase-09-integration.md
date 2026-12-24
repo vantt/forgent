@@ -1,5 +1,8 @@
 # Phase 9: Integration
 
+Parked on q-2ju26xpxok: all 25 approved writing runs are used, and main changed the generated census again. Lifted by the
+answer to that question.
+
 Owner decision, 2026-12-24 07:20 (+07), option A of `q-audx6up7pq`, answered in the lead's session after the question
 had defaulted: phase 9 gets a new case of at most 8 runs, 4 of them writing, to bring main in, regenerate the census and
 fix what the closing gate finds. The plan's total stays 100 runs, 25 of them writing. The writes stay inside the plan
