@@ -12,6 +12,47 @@ case: wf-run-1798096022445-b24712d9
 
 ## 1. Trạng thái hiện tại
 
+Vòng 1 (2026-12-24): đã đối chiếu bằng chứng của discovery với mã, lịch sử Git và log chạy thật. Bài test mà việc này đòi sửa đã bị xoá cùng lệnh nó kiểm. Lỗi "chờ khoá seal quá 5 giây" vẫn còn, nhưng ở một bài test khác, và việc p-nga3o36bfv đã nhận bài đó.
+
+Đang mở: Q1 (@@QID@@), đóng việc này hay đổi đề bài. Đề xuất: đóng, phần còn lại do p-nga3o36bfv lo.
+
+## 2. Mục tiêu & đề bài
+
+Mục tiêu chung (p-nv73qllhlz) là không bài test nào đỏ chỉ vì máy bận. Ngày 2026-12-13 một bài test của lệnh `sync-root` đỏ ba lần khi máy nặng tải, vì bước niêm phong sự kiện (seal) trước khi đưa code lên main chờ khoá quá 5 giây. Việc này đòi tìm nguyên nhân và làm bài test đó xanh khi máy nặng tải. Câu hỏi của thảo luận: khi bài test đó không còn, còn gì phải làm mà chưa việc nào nhận không?
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Điểm | Tình trạng | Bằng chứng |
+|---|---|---|---|
+| 1 | Bài test nêu trong việc còn không? | Rõ: không còn | `test/cli/fgos-iron-law-gate.test.mjs` và lệnh `sync-root` bị xoá ở 4b667b497c (2026-12-16); không có trên origin/main a913469eb5 |
+| 2 | Bước land hiện nay có chờ khoá seal không? | Rõ: không thấy lời gọi seal nào | `apps/fgos/src/wiring/land.rs` |
+| 3 | Tiến trình seal chạy nền có phải thủ phạm không? | Chưa chứng minh, và không dựng lại được vì bài test đã xoá | 3685d1386b (2026-12-13) đã giảm khả năng này: đang có tiến trình giữ khoá thì không mở thêm tiến trình nền (`packages/event-store/rust/src/lifecycle.rs`) |
+| 4 | Lỗi "event-seal wait exhausted" còn xảy ra không? | Rõ: còn, ở bài test khác. Discovery ghi là không thấy; điều đó không đúng | `reader_seal_stress::seeded_interleavings_smoke`: 6 đỏ, 22 xanh trong log của các head trên fg-server còn giữ, 2026-12-22 đến 2026-12-24 |
+| 5 | Vì sao bài ở dòng 4 đỏ? | Gần rõ, từ đọc mã: chưa đo thời gian giữ khoá | `packages/event-store/rust/tests/reader_seal_stress.rs:240`: bên thứ hai chỉ chờ 5 giây, trong khi bên thứ nhất giữ khoá suốt lúc ghi thêm và đọc qua Git. Máy chậm thì quá 5 giây |
+| 6 | Bài ở dòng 4 đã có việc nào nhận chưa? | Rõ: có, p-nga3o36bfv (P1) | "Done when" của việc đó gồm bốn bài test nêu trong ghi chú 2026-12-24, có bài này |
+| 7 | Lệnh `events sync` gọi tay cũng chờ 5 giây rồi từ chối: có phải lỗi không? | Chưa thấy lần hỏng thật nào trong log head còn giữ | `apps/fgos/src/wiring/events.rs:359` |
+| 8 | Đóng việc hay đổi đề bài? | Mở: Q1 (@@QID@@) | |
+
+Chưa kiểm: shaper không chạy test nào; log cũ hơn 2026-12-22 của bài ở dòng 4 không còn trong thư mục log của head.
+
+## 4. Quyết định đã chốt
+
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1: chưa có trao đổi với owner. Shaper kiểm lại bằng chứng của discovery, tìm thấy lỗi còn sống ở dòng 4 và việc đã nhận nó ở dòng 6. Gửi Q1 (@@QID@@).
+
+## 6. Thiết kế đã chốt {#design}
+
+Chưa có. Nếu đóng việc thì không có thay đổi mã.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Chưa có.
+
+## Phụ lục: kết quả discovery (nguyên văn, là dữ liệu)
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -32,11 +73,7 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > apps/fgos/src/wiring/events.rs:359 - an explicit `events sync` still waits for the seal lock and passes the refusal on
 > apps/fgos/src/invocation_doors.rs:102-107 - a command's end can start a detached `events sync --opportunistic` child, which takes the seal lock; this fits the item's suspected holder but was not reproduced
 
-## 4. Quyết định đã chốt
-
-None recorded by discovery.
-
-## Hand-off
+**Hand-off của discovery**
 
 **Outcome (the item as written)**
 
