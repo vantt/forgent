@@ -9,17 +9,35 @@ created: 2026-12-24
 
 discussion: open
 
+## Hand-off
+
+**Outcome.** Nhìn vào tên hay nhãn của bất kỳ thứ gì (item, discussion, plan, nhánh, worktree, head, tab, pane) là biết nó thuộc việc nào, và tra được các thứ còn lại bằng một lệnh. Mỗi item có tối đa một discussion và đúng một plan. Gom nhóm, xử lý trùng và tách item có quy trình riêng trong pack `work`.
+
+**Constraints.** D1 đến D7 (§4). Thứ đã có giữ nguyên tên và id. Đổi luật nào thì chuyển mọi nơi gọi và xoá đường cũ cùng đợt (L10). Pack `work` ở hạng mục này không có Rust và không có lệnh riêng.
+
+**Non-goals.** Dời `work-item` và xếp thứ tự (`p-mekssqwdnq`); orchestration (`p-qofizegss3`); đổi `fgos backlog` thành `fgos work`; đổi tên thứ đã có; lỗi `p-elpp5kv3nx`.
+
+**Acceptance criteria.**
+
+1. [core] Với item mới, discussion, plan, nhánh, worktree, head và nhãn tab đều chứa cùng id item và cùng tên ngắn.
+2. [core] Đưa một tên bất kỳ ở trên cho `fgos backlog show` thì in ra item, discussion, plan, nhánh và head của cùng việc; tên kiểu cũ vẫn tra được.
+3. [core] Mở discussion hoặc plan thứ hai cho một item bị từ chối và nêu tên cái đang có, kể cả khi hai máy cùng mở.
+4. [core] Plan nhanh vượt khung được viết thành plan đầy đủ trong chính thư mục đó, không sinh plan thứ hai.
+5. [core] Workflow `backlog-refinement` biên dịch được và chạy được cả ba hoạt động trên item của `coding`; bước gộp ở skill thư ký chỉ còn trỏ sang đây.
+6. [core] Tên nhánh plan và phase có một luật do Convention giữ; tạo, đẩy và land nhánh plan cùng dùng luật đó, không nơi nào tự đọc tên nhánh theo cách riêng.
+7. [debt-ok] Khi tab bị cắt, phần còn lại vẫn đọc được tên ngắn.
+
+**Open points, để planner giải.** Thứ tự dừng lead và trả claim khi plan đang chạy về `draft`. Claim theo id item trên origin làm thế nào cho cả cửa mở tay. Cách thư ký gọi workflow của `domains/work` trên item của `coding`: mới đọc mã, chưa chạy thử.
+
+**Source ids.** p-p2fgejsyoe; D1 đến D7.
+
 ## 1. Trạng thái hiện tại
 
-Vòng 17 (2026-12-24): đã đọc nội dung gốc của row (owner dán từ fg-server) và bổ sung ba ý còn thiếu vào §6: luật tên nhánh do component Convention giữ, lệnh tra cả nhóm từ một tên bất kỳ, và nhãn pane của worker. Bước tiếp: land nhánh này rồi xin owner duyệt. Pack tên `work` (D7); hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`.
+Vòng 17 (2026-12-24): thiết kế đầy đủ ở §6 và §7, đã đối chiếu với nội dung gốc của row `p-p2fgejsyoe`. Không còn câu hỏi nào mở. Bước tiếp: owner duyệt.
 
-Giả định đang dùng, owner chưa trả lời: khi tách row quá rộng, discussion đã có ở lại với item gốc.
+Hai mặc định shaper tự chọn, owner chưa phản đối: khi tách item, discussion đã có ở lại với item gốc; tên ngắn do agent đặt, tối đa 19 ký tự, không đổi sau đó.
 
-Vướng về quy trình, đã báo supervisor (sự kiện `313e61d41790d71a`), không cần owner:
-
-- Đã xong: bản trùng `ds-6bnithjpxv-related-work-names` đã được rút khỏi main (`ece09a4cfb`); chỉ còn bản này.
-- Nhánh của bản này được cắt trước khi file mở đầu lên main; supervisor không có cửa để dời nhánh. Các vòng được lưu trên nền cũ, nên lúc land sẽ xung đột ở đúng file này: giữ bản trên nhánh, vì nó mới hơn và còn nguyên phần mở đầu.
-- Đã xong: nội dung đầy đủ của row `p-p2fgejsyoe` đã đọc ở vòng 17.
+Pack tên `work` (D7); hai item `p-mekssqwdnq`, `p-qofizegss3` còn ghi "portfolio pack" thì hiểu là pack `work`.
 
 ## 2. Mục tiêu & đề bài
 
