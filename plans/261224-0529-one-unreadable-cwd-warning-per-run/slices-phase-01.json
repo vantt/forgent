@@ -1,0 +1,21 @@
+{
+  "request": "Deliver plans/261224-0529-one-unreadable-cwd-warning-per-run/plan.md: one fgos process prints at most one worktree-cwd-unreadable warning line, naming every unreadable process that check found; what is refused does not change.",
+  "slices": [
+    {
+      "id": "warn-once-per-process",
+      "objective": "Implement phase-01-warn-once-per-process.md of plans/261224-0529-one-unreadable-cwd-warning-per-run (acceptance criteria 1 to 4, decisions D1 to D3): one process-wide flag in packages/git/rust/src/worktree.rs replaces the per-operation warned sets, with its test, git spec text, changelog fragment and regenerated census. Follow the phase file's steps. The Node worktree test needs a Git addon a confined worker cannot build: say so in the result and never skip or weaken the case.",
+      "writes": [
+        "packages/git/rust/src/worktree.rs",
+        "packages/git/contracts/mutation-census.v1.json",
+        "test/git/worktree.test.mjs",
+        "docs/platform/git/spec.md",
+        "changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md"
+      ],
+      "verify": "cargo test -p fgos-git",
+      "inputs": [
+        "plans/261224-0529-one-unreadable-cwd-warning-per-run/plan.md",
+        "plans/261224-0529-one-unreadable-cwd-warning-per-run/phase-01-warn-once-per-process.md"
+      ]
+    }
+  ]
+}

@@ -16,6 +16,7 @@ Capability: code:implement
 - `packages/git/rust/src/incidents.rs`
 - `packages/git/rust/tests/incidents.rs`
 - `apps/fgos/src/wiring/git_housekeeping.rs`
+- `packages/supervision/rust/observe-kinds.json`
 - `packages/git/contracts/mutation-census.v1.json` (generated)
 - `docs/platform/git/spec.md`
 - `changelog.d/261224-0811-git-ledger-archived-by-age.md` (new)
@@ -29,14 +30,17 @@ Capability: code:implement
 2. **Due rule.** Rename `compact_git_journal_when_crowded` to `compact_git_journal_when_due` with an `overdue: bool`
    input: overdue skips the directory count. Keep the answers for no repository and no journal. Leave no old name.
 3. **Sweep.** In `git_housekeeping.rs` read the stamp once into: recent (under 5 minutes, no pass), overdue (missing, an
-   hour old, or holding `more`), or neither (only crowding makes a pass due). Write `more` when the ledger stopped at its
-   bound, else an empty stamp. `pass_end` is `bound` when either part stopped. Budgets: 20 and 10 seconds.
+   hour old, dated in the future, or holding `more`), or neither (only crowding makes a pass due). Write `more` when the ledger stopped at its
+   bound, else an empty stamp; stamp a failed pass too, and still return its error. `pass_end` is `bound` when either part
+   stopped. `fgos.git.trigger` is `overdue` for an overdue pass, else `sweep`; add the value to `observe-kinds.json`.
+   Budgets: 20 seconds each.
 4. **Tests.** Extend the existing test of the sweep's pass for the new input. Add the two tests that criteria 1 and 2
    name (use `set_modified` for the age, as the two-row test does, and a zero chain budget with one finished chain), and one for
-   `stopped_at_bound`. Extend the stamp test with the hour and `more`. Show that the tests of criteria 1 and 2 fail
+   `stopped_at_bound`. Extend the stamp test with the hour, `more`, a future date and a failed pass. Show that the tests of criteria 1 and 2 fail
    with the old rule and the old shared deadline in place, and quote both results.
 5. **Document.** Update the Compaction item and the comments that state the old rule. Add the section 20 entry with the
-   table of the plan's Design. Write the changelog fragment (`- Fixed: ...`).
+   table of the plan's Design. Write the changelog fragment (`- Fixed: ...`), naming the new `stoppedAtBound` field of
+   `fgos git compact --json`.
 6. Run the project's `verify.regenerate.run` (`.fgos/config.yaml`). Never edit the census by hand.
 
 Write no plan id, phase number or finding label in code comments or test names.

@@ -70,14 +70,15 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks for a start-over when `main` moves, and its incident includes one `land-remote-diverged`. A move during the sync step still refuses at once with `land-remote-diverged`, `land-target-ahead`, `compare-and-swap-stale` or `resource-busy` (decision D4). The row closes without that part, which is row `p-fll4en3jwm`. | pending: the approval question |
+| The row asks for a start-over when `main` moves, and its incident includes one `land-remote-diverged`. A move during the sync step still refuses at once with `land-remote-diverged`, `land-target-ahead`, `compare-and-swap-stale` or `resource-busy` (decision D4). The row closes without that part, which is row `p-fll4en3jwm`. | q-x2cgjwxetu, answered Approve on 2026-12-24 |
 
 ### Split
 One phase and one land: there is one thing to confirm and one report to write.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- `q-x2cgjwxetu`: approve the plan, which confirms the retry on `main` and closes the row with the sync step left to
+  `p-fll4en3jwm`. Answered Approve on 2026-12-24.
 
 ## Reality check
 
