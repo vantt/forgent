@@ -116,7 +116,7 @@ without marks.
   (`domains/coding/AGENTS.md`, `domains/coding/pack.yaml`, `docs/how-to/use-fast-test-feedback-commands.md`).
 - Order: after plan `261223-2330-lead-verify-ticket` (running), which changes the same verify files.
 - Not this item: `p-aid6tyusln` (the tests check stops at the first failing crate).
-- Draft verify: `cargo test -p fgos-coding --test verify`.
+- Draft verify: `cargo test -p fgos-coding --test all verify`.
 
 ## Hand-off
 
