@@ -408,15 +408,8 @@ fn worktree_work(root: &Path, worktree: &Path) -> Result<(bool, bool), String> {
     let (driver, repo) = open_repo(root).map_err(unreadable)?;
     let tip = trunk_tip(&driver, &repo).map_err(unreadable)?;
     let (own, tree) = open_repo(worktree).map_err(unreadable)?;
-    let changes = own
-        .status(
-            &tree,
-            fgos_git::Untracked::All,
-            fgos_git::Submodules::Configured,
-            fgos_git::Ignored::Excluded,
-            None,
-            1,
-        )
+    let dirty = own
+        .has_uncommitted_work(&tree, worktree, repo.trusted_main_root())
         .map_err(|e| e.cause)?;
     let head = own
         .resolve_commit_ref(&tree, "HEAD")
@@ -427,7 +420,7 @@ fn worktree_work(root: &Path, worktree: &Path) -> Result<(bool, bool), String> {
             .unmatched_commit_count(&repo, &tip, &head)
             .map_err(|e| e.cause)?
             == 0;
-    Ok((!changes.entries.is_empty(), !delivered))
+    Ok((dirty, !delivered))
 }
 
 /// The `frameCeiling` of a `supervisor footprint` answer: absent for a plan with none, `None` when it is there but

@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A doctor row scope change meets its proof before it lands"
-status: draft
+status: ready
 base: 778d3f3682216d5fa23f14db1434bd59f15d8748
 blockedBy: []
 footprint:
@@ -89,14 +89,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks that "a scope change cannot reach main with a stale test". The plan guards the one row an existing test depends on, not every row; a future slow test that relies on another row's scope needs its own check. | pending: the approval question |
+| The row asks that "a scope change cannot reach main with a stale test". The plan guards the one row an existing test depends on, not every row; a future slow test that relies on another row's scope needs its own check. | q-w65qomdaim |
 
 ### Split
 One phase and one land: a small test and the comment that points to it; one revert undoes both.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- q-w65qomdaim, "Duyệt kế hoạch: thêm một test nhanh để đổi phạm vi dòng doctor không còn lọt lên main với test cũ?": the owner answered `Approve` on 2026-12-24, including the narrowing to one guarded row.
 
 ## Reality check
 

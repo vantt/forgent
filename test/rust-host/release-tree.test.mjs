@@ -195,7 +195,7 @@ test('a failed build removes what it staged and a non-empty output directory is 
   }
 });
 
-test('the builder script takes its output directory from FGOS_RELEASE_STAGE_DIR when --out is not given, and still needs one of the two', () => {
+test('the builder script needs an output directory, from --out or FGOS_RELEASE_STAGE_DIR, and compiles before it packages', () => {
   const script = path.join(REPO_ROOT, 'scripts', 'build-rust-distribution.mjs');
   const env = { ...process.env };
   delete env.FGOS_RELEASE_STAGE_DIR;
@@ -209,6 +209,17 @@ test('the builder script takes its output directory from FGOS_RELEASE_STAGE_DIR 
   const named = run({ FGOS_RELEASE_STAGE_DIR: path.join(REPO_ROOT, 'disposable-release-tree') });
   assert.equal(named.status, 1, `${named.stdout}${named.stderr}`);
   assert.match(named.stderr, /Refusing to stage release tree inside checkout directory/);
+
+  // Binaries already in the target directory are never packaged without a build: a failing cargo stops the script.
+  if (process.platform === 'win32') return;
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-failing-cargo-'));
+  fs.writeFileSync(path.join(bin, 'cargo'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  const out = path.join(bin, 'out');
+  const stale = run({ FGOS_RELEASE_STAGE_DIR: out, PATH: bin });
+  assert.equal(stale.status, 1, `${stale.stdout}${stale.stderr}`);
+  assert.match(stale.stderr, /cargo build --release failed/);
+  assert.equal(fs.existsSync(out), false);
+  fs.rmSync(bin, { recursive: true, force: true });
 });
 
 test('R3: Staged release tree runs P02 harness from outside checkout with cleaned PATH/NODE_PATH', { skip: macosGap('event-store') }, async () => {

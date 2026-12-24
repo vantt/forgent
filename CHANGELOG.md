@@ -7,6 +7,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.2.0-rc.53] - 2026-12-24
+
+- Added: a new backlog row gets its value facts at the stage that knows them. Intake writes mission and tier when it opens the row, discover's effort and risk are written by the session that dispatched it, and exploring refreshes them.
+- Added: `fgos backlog add` takes an optional `value` block (`mission`, `tier`, `effort`, `risk`, each with evidence), written with the row; a refused fact creates no row.
+- Removed: `fgos backlog classify`.
+- Changed: `fgos watcher tick` prints the problem of an error tick on its log line (`watcher tick: error (active): <problem>`), one line, credential patterns masked, capped at 300 characters; the scheduler's `detect.log` now says why a tick failed.
+- Fixed: saving the backlog no longer fails when a row still waiting on this machine was already archived by another machine.
+- Fixed: the context-engine compile and check in a linked worktree that the worktree door stripped read the held outside store of the main checkout, so `npm run build:skills` and `fgos coding authority render` there no longer drop the `Outside tools` section from `AGENTS.md`.
+- Changed: `cleanup.ttlDays`, `watcher.actions` and `watcher.defaultAction` now describe what the keeper does: `ttlDays` is the idle age after which never-delivered work is reported in the daily digest, and the two watcher keys are read by `fgos keeper run` while the watcher only detects.
+- Changed: The coach skill now anchors its owner questions to the run's `case:` and writes the answer into its report, and records misreads under the declared friction class `misread-goal`; the supervisor skill cancels an owner question whose premise is a machine condition its wake measured as cleared (owner answer A to q-3qc67rv74i).
+- Fixed: when Git runs out of time during a land, the refusal now says whether your branch moved, what was made and what is still pending, and names `fgos git recover`; a worktree command that times out no longer claims that nothing changed.
+- Fixed: the keeper no longer tries to start, or asks a supervisor about, workflow steps that a lead or the run's own proposer drives, or steps of a failed run; `fgos supervisor records` shows why each such step is held.
+- Changed: a fast-lane lead no longer stops to ask the owner. Admission to the fast lane approves the case frame (12 dispatches, 3 writing) and removes the `validateApprove` grant for `lane: fast` plans; `workflow start` above that frame is refused `frame-over-fast-lane`, and a land that adds, drops or changes a plan's `lane` is refused `lane-change-refused`. Normal plans are unchanged.
+- Fixed: `fgos workflow propose` answers whole for a slice whose code is named by very many tests. Past 30 tests to add, an expansion is a count and its trees (`wide: true`), and those tests are run, not added to the write scope or the commands.
+- Fixed: a forwarded verb that prints more than the head-request relay reads is refused `reply-too-large` with its size, no longer `host-output-unreadable`.
+- Fixed: a reviewer seat whose claim fails its schema, or that exits without one after its login refresh failed, is followed by the next candidate instead of ending the run. The run result names the schema rule the rejected claim broke, and the claim file is kept.
+- Changed: the coach head may now open a backlog row (`backlog add`) and link it (`backlog link`) for a problem it worked, so a repeated friction no longer waits for the supervisor to relay it; `backlog set`, `import` and `claim` stay refused for the coach.
+- Added: `fgos questions` (list, `--json`, `show` and the open gates) names the machine each question was asked on, and `fgos questions ask` refuses an option that asks the owner to run a command without naming a machine known here (`question-unclear`).
+- Added: the keeper starts discovery of committed backlog items that have no plan and no discussion, in pull order, and each ends with a discussion naming the item (settled when clear, open when not). `fgos workflow start coding/discover --item <id>` does the same by hand. The new key `supervisor.maxDiscoveries` (default 2) limits how many discoveries run at once; set it to 0 to turn the keeper's starts off.
+- Changed: a planner or shaper now asks the owner before its plan goes `ready` or its discussion `settled` (`fgos backlog set` refuses `end-state-not-approved` without the owner's `Approve`), and a normal plan first gets a reality check by a reader that did not write it.
+- Added: `fgos session finish` ends a planner's or shaper's own session once nothing is outstanding; the host closes the pane and removes the delivered worktree. The supervisor no longer closes a planner because its plan landed, and a planner waiting for approval does not count toward the planner cap.
+- Fixed: the land, release, seat and head build caches are now marked `CACHEDIR.TAG` before the trim, so a cache fgOS created before cargo is trimmed to its budget; a cache cargo is still using, also while its test binaries run, is left whole; and below the disk floor a cache that stays over its budget raises one event a day that names it.
+- Fixed: on Linux (ext4, btrfs), a reboot that renumbers disks no longer makes the event store, `fgos questions`, `fgos land` and the worktree commands refuse the repository. If a repository is already refused, run `fgos doctor --fix --only git-common-dir-identity`. `fgos doctor --fix` now also records the event mirror's fetch mappings again when only that record was lost.
+- Fixed: a `CACHEDIR.TAG` left empty or half written in an fgOS cargo cache, for example because the disk was full, is now completed, so `cargo clean` no longer refuses that cache.
+- Changed: reading no longer files an owner question. A command declared as a read runs for every head, except another
+  session's screen (`session read`) and the private text of a friction record (`friction show`), which stay closed to
+  heads that have no grant for them.
+- Changed: `fgos keeper run` now does the routine cleanup itself, so nobody has to ask for it. It brings the main
+  checkout up to date with origin when it can fast-forward, closes the workflow cases of finished plans, and keeps the
+  worktrees and branches that a running plan holds. A case with an attempt that has not settled stays open and is
+  listed as `reservation-live`.
+- Added: in the fgOS source checkout, `fgos keeper run` rebuilds a missing or outdated git addon.
+- Added: `fgos keeper run` lists what it left alone, with the reason, and saves the list in
+  `.fgos/runtime/keeper/cleanup-kept.json`.
+- Fixed: the git addon build no longer publishes old bytes as current when its sources change during the build.
+- Added: a `bug` row is investigated first (`coding/investigate`: reproduce and prove the cause, no code change) before it is planned; `coding/review` reviews an existing branch under the delivery review contract; `fgos backlog add` takes an optional `workType`, and intake records bug reports as `bug`.
+- Changed: the workflow engine reads only the compiled form of each workflow. After editing a workflow or a domain's `registry.yaml`, run `fgos workflow compile`; a project with its own workflow files compiles them once after upgrading (`fgos doctor --fix` does it), and until then those files are refused by name while the shipped ones still load.
+- Added: `fgos workflow compile [--check] [--dir <root>]`, which writes nothing unless every workflow loads, refuses a change that loosens a workflow without the owner's `Approve` (`--loosened-by <question id>`), and the doctor row `workflow-compiled`.
+- Added: `fgos workflow show <id> [--json]` prints the one workflow in force, with the route rows that lead to it and leave it; skills now name this command instead of a YAML path.
+- Added: a workflow activity may declare `proof: plan-check` (two cited answers, "still needed" and "still true", pinned to plan.md); `fgos workflow propose` accepts a guide with no reviewed read-only activity and words each read pass from its operation.
+- Changed: delivering a coding plan starts with `check-plan`, one short read of whether the plan is still needed and still true against the code (proof `plan-check`), in place of the ambiguity judgment. A blocked check sends the plan back to `draft`. The full reality-gate review (`validate-plan`) no longer runs a second time at delivery, so a fast-lane plan is reviewed once. A `Mode: high-risk` or wide plan also gets a red-team reader before approval.
+- Added: the keeper starts an investigation for a bug as it starts discovery for other items (`fgos workflow start coding/investigate --item <id>`): one proven cause with one evident fix lands a settled discussion, anything else an open one. Both share `supervisor.maxDiscoveries`.
+- Changed: a case opened for an item records its work type, and a workflow decision's variant for that type now decides the next activity; a bug being shaped is sent to `investigate-cause` until its cause is proven.
+- Changed: the stage `exploring` is now `shape`, the one stage name for shaping work; old records that say `exploring` are still read. Do not set the ceiling `shape` until every machine that shares the record runs a release that knows the name: an older release lets an item pass that ceiling or never pulls it.
+- Removed: the skills `fgos-lead` and `fgos-coding-exploring`, and the context approval gate. A plan's lead follows the workflow of its plan (`fgos-workflow`, with `fgos-coding-delivering` for coding), and shaping writes a discussion instead of `CONTEXT.md`.
+- Added: the skills `fgos-quality-check` (judges one product against its task-spec), `fgos-coding-delivering` and `fgos-coding-investigating`.
+- Changed: a Workflow activity that names an operation declares `proof` (`review-verdict`, `gate-verdict` or `none`), and the evidence check reads it instead of the operation's name; a definition without it, or with `effects: writes` under a read-only role, is refused at load.
+- Fixed: when a land's process dies while it pushes or fetches, the same session's next land now settles what it left and goes on, instead of refusing until someone runs `fgos git recover`. A land cut off while it commits or changes the main checkout can still need that command.
+- Fixed: on macOS and Windows, the doctor row for the Git repository identity now says `info: not a Git repository` outside a repository, not that the identity is judged on Linux only.
+
 ## [v0.2.0-rc.52] - 2026-12-21
 
 - Changed: the Windows CI legs are now required in `ci.yml` and in the release gate, so a red Windows test blocks a release candidate like a red Linux one; the Windows-only test fixes behind it (detached child handles, process scan paths, unreadable-process judgement) ship with it.

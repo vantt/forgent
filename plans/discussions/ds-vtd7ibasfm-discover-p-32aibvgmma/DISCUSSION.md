@@ -1,7 +1,7 @@
 ---
 id: ds-vtd7ibasfm
 title: "Discovery: The Git fetch-mapping fix does not repair missing or stale provenance, so two Event Store refusals cannot point at `fgos doctor --fix` (Git and Event Store, priority medium; owner approved 2026-11-15, routed to OPC)"
-status: open
+status: settled
 source:
   - p-32aibvgmma
 created: 2026-12-23

@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "Old Git journal receipts are archived on time, crowded or not"
-status: draft
-base: 6be488112f9e9a738344b57f442987db72d5b4d8
+status: running
+lead: head:lead-forgent-261224-0811-git-le-9ce65
+host: fg-server2-jdp2bv
+base: efbf60d53c417de495c734d331db106762ddc4c3
 blockedBy: []
 footprint:
   - packages/git/rust/src/wal.rs
@@ -121,7 +123,7 @@ good, and below it old receipts would stay. Checking every entry's age on every 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Make a pass due by time and give the archive its own budget](phase-01-pass-due-by-time.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, apps/fgos/src/wiring/git_housekeeping.rs, packages/supervision/rust/observe-kinds.json, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0811-git-ledger-archived-by-age.md | 1 | draft |
+| 1 | [Make a pass due by time and give the archive its own budget](phase-01-pass-due-by-time.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/incidents.rs, packages/git/rust/tests/incidents.rs, apps/fgos/src/wiring/git_housekeeping.rs, packages/supervision/rust/observe-kinds.json, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0811-git-ledger-archived-by-age.md | 1 | running |
 
 ## Unattended run
 
@@ -137,18 +139,22 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks that a large ledger alone makes a pass due. The rule here is time, not size: a pass is due each hour, whatever the ledger's size. | pending: the approval question |
-| The row says the ledger stays bounded. This plan bounds the fetch and push receipts (`remote-*`). Claim and presence entries still stay 30 days and may reach about 150,000, until row `p-42y2bz3c6r` is done. | pending: the approval question |
-| The row holds for any machine that fetches and pushes all day. The plan holds only where the keeper runs (`watcher.enabled`, off by default). | pending: the approval question |
-| The row says a status on fg-server answers in seconds under load. The proof is under 10 seconds on the second of two runs, and only with plans `261224-0717` and `261224-0746` active. | pending: the approval question |
-| The row asks for the spread of entry ages first. It was not read; the cause rests on the code and the pass records. | pending: the approval question |
+| The row asks that a large ledger alone makes a pass due. The rule here is time, not size: a pass is due each hour, whatever the ledger's size. | `q-qimm2f2gvw`: approved |
+| The row says the ledger stays bounded. This plan bounds the fetch and push receipts (`remote-*`). Claim and presence entries still stay 30 days and may reach about 150,000, until row `p-42y2bz3c6r` is done. | `q-qimm2f2gvw`: approved |
+| The row holds for any machine that fetches and pushes all day. The plan holds only where the keeper runs (`watcher.enabled`, off by default). | `q-qimm2f2gvw`: approved |
+| The row says a status on fg-server answers in seconds under load. The proof is under 10 seconds on the second of two runs, and only with plans `261224-0717` and `261224-0746` active. | `q-qimm2f2gvw`: approved |
+| The row asks for the spread of entry ages first. It was not read; the cause rests on the code and the pass records. | `q-qimm2f2gvw`: approved |
 
 ### Split
 One phase and one land: the rule and the budget change the same functions, and one revert undoes them.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+`q-qimm2f2gvw` (approve the end state): the owner answered `Approve` on 2026-12-24, which accepts the five items under
+Beyond the rule. The 30 days of claim and presence entries stay as they are.
+
+`q-6s55zfvxw6` (approve the run frame): the owner chose `Duyệt khung 8 lượt` on 2026-12-24: at most 8 dispatches, 3 of them
+writing, 12 seat launches per dispatch, rigor floor high. The case is `wf-run-1798086293580-edc66d0c`.
 
 ## Reality check
 

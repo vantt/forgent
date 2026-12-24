@@ -4,6 +4,7 @@ title: A confined lead runs fgos coding verify through the supervisor, so pre-la
 status: proposed
 area: run-supervisor
 workType: bug
+ceiling: execute
 created: 2026-12-23
 createdBy: agent:claude-ybfe@fg-server2
 ---

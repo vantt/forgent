@@ -1462,10 +1462,11 @@ fn the_sweeps_pass_compacts_finished_chains_only_when_crowded_within_its_bound_a
     transfer_chain_as(&f, "foreign-interrupted", None, "someone-else");
     transfer_chain(&f, "unknown-outcome", Some(true));
     let pass = |above, max_chains| {
-        fgos_git::incidents::compact_git_journal_when_crowded(
+        fgos_git::incidents::compact_git_journal_when_due(
             &state,
             &f.main,
             now,
+            false,
             above,
             &wal::PassBound {
                 max_chains,
@@ -1503,6 +1504,99 @@ fn the_sweeps_pass_compacts_finished_chains_only_when_crowded_within_its_bound_a
         ["foreign-interrupted", "interrupted", "unknown-outcome"]
     );
     assert!(pass(3, usize::MAX).is_none());
+}
+
+/// Compacts one finished transfer chain per id into the ledger and dates each entry `hours` before `now`.
+fn receipts_aged(f: &Fixture, now: std::time::SystemTime, hours: u64, ids: &[&str]) {
+    for id in ids {
+        transfer_chain(f, id, Some(false));
+    }
+    fgos_git::incidents::compact_git_journal(
+        &f.temp.join("state"),
+        &f.main,
+        now,
+        false,
+        &wal::PassBound::UNBOUNDED,
+    )
+    .unwrap();
+    let ledger = f.repo.common_dir().join("fgos/git/compacted");
+    for id in ids {
+        fs::File::open(ledger.join(id))
+            .unwrap()
+            .set_modified(now - std::time::Duration::from_secs(hours * 3_600))
+            .unwrap();
+    }
+}
+
+/// Why no existing test proves it: the sweep's pass test only ever asks about a crowded directory.
+#[test]
+fn an_overdue_pass_archives_old_receipts_although_the_directory_is_not_crowded() {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    receipts_aged(&f, now, 7, &["remote-1-7-0"]);
+    let pass = |overdue| {
+        fgos_git::incidents::compact_git_journal_when_due(
+            &f.temp.join("state"),
+            &f.main,
+            now,
+            overdue,
+            fgos_git::incidents::HOUSEKEEPING_ABOVE_CHAINS,
+            &wal::PassBound::UNBOUNDED,
+        )
+        .unwrap()
+    };
+    assert!(pass(false).is_none());
+    let done = pass(true).expect("an overdue pass runs");
+    assert_eq!(done.archived.moved, 1, "{:?}", done.archived);
+}
+
+/// Why no existing test proves it: every other bounded pass bounds the chain count, never the time.
+#[test]
+fn a_pass_whose_chain_budget_is_spent_still_archives_old_receipts() {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    receipts_aged(&f, now, 7, &["remote-1-7-0"]);
+    transfer_chain(&f, "settled", Some(false));
+    let pass = fgos_git::incidents::compact_git_journal(
+        &f.temp.join("state"),
+        &f.main,
+        now,
+        false,
+        &wal::PassBound {
+            chain_budget: Some(std::time::Duration::ZERO),
+            ..wal::PassBound::UNBOUNDED
+        },
+    )
+    .unwrap();
+    assert!(pass.drained.compacted.is_empty(), "{:?}", pass.drained);
+    assert!(pass.drained.stopped_at_bound);
+    assert_eq!(pass.archived.moved, 1, "{:?}", pass.archived);
+    assert!(!pass.archived.stopped_at_bound);
+}
+
+/// Why no existing test proves it: no other test reads what the archive says about its own bound.
+#[test]
+fn an_archive_that_stops_at_its_move_limit_or_budget_says_so() {
+    let f = Fixture::new();
+    let now = std::time::SystemTime::now();
+    receipts_aged(&f, now, 7, &["remote-1-7-0", "remote-1-7-1"]);
+    let pass = |bound: wal::PassBound| {
+        fgos_git::incidents::compact_git_journal(&f.temp.join("state"), &f.main, now, false, &bound)
+            .unwrap()
+            .archived
+    };
+    let out_of_time = pass(wal::PassBound {
+        ledger_budget: Some(std::time::Duration::ZERO),
+        ..wal::PassBound::UNBOUNDED
+    });
+    assert_eq!((out_of_time.moved, out_of_time.stopped_at_bound), (0, true));
+    let first = pass(wal::PassBound {
+        max_ledger_moves: 1,
+        ..wal::PassBound::UNBOUNDED
+    });
+    assert_eq!((first.moved, first.stopped_at_bound), (1, true));
+    let rest = pass(wal::PassBound::UNBOUNDED);
+    assert_eq!((rest.moved, rest.stopped_at_bound), (1, false));
 }
 
 #[test]

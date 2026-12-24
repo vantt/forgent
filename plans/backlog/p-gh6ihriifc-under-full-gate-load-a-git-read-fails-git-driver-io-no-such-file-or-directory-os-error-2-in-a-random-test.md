@@ -21,3 +21,12 @@ The cause of the ENOENT spawn under gate load is measured (which path is missing
 # Notes
 
 Logs: .fgos/runtime/head-tickets/lead-forgent-261208-1813-releas-b7367/c-58692-1796786887290.log line 32150 and c-8960-1796790246093.log line 44981.
+
+Discovery, 2026-12-24 (case wf-run-1798085756316-b320f564, run unit-run-1798085757177-73f75d37 on fg-server2): verdict clear, not recorded by the host because of p-vyyysk5zw4, so the item stands at its round cap. This is planner input; do not run discovery again.
+
+- Neither failure was a git spawn: a failed spawn refuses git-spawn-failed, and git-driver-io is a file operation inside the process.
+- The mailbox_body failure is already fixed by 1fc2d84113 (a test removed a state root another test was using). Do not redo it.
+- The instruction-projections failure is inferred from the code, not reproduced: from a linked worktree, topology_on_disk (packages/git/rust/src/driver.rs, near line 791) reads the gitdir file of every registered worktree and fails the whole resolve when one is being added or removed.
+- Fix: skip a worktree admin entry whose gitdir file is NotFound, as a gone checkout already is; other errors still refuse, and the caller's own missing entry must still fail closed. Keep the git-driver-io token and name the missing path.
+- Proof: a fixture with a linked worktree and a second admin directory without a gitdir file, red before the fix; a second assertion that the path is named. Verify with cargo test -p fgos-git.
+- Footprint: packages/git/rust/src/driver.rs, changelog.d/. Size light, rigor high (effort S, risk high by the mapping in value-facts.md).

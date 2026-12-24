@@ -5,6 +5,8 @@ status: proposed
 priority: P2
 area: coding
 workType: task
+source:
+  - discussion:ds-pv2ofknpmi
 goal: p-nv73qllhlz
 ceiling: execute
 created: 2026-12-19

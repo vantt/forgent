@@ -1,1 +1,0 @@
-`cleanup.ttlDays`, `watcher.actions` and `watcher.defaultAction` now describe what the keeper does: `ttlDays` is the idle age after which never-delivered work is reported in the daily digest, and the two watcher keys are read by `fgos keeper run` while the watcher only detects.
