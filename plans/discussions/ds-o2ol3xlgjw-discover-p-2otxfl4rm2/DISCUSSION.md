@@ -12,6 +12,44 @@ case: wf-run-1798112755962-c12d2020
 
 ## 1. Trạng thái hiện tại
 
+Vòng 1 (2026-12-24, shaper): đã tra xong chứng cứ (§3), chờ owner chọn hướng ở câu Q1 (q-gxx77ijvka). Đề xuất: sandbox đặt sẵn giới hạn số job cho mọi cargo agent gõ tay, không bắt xếp hàng lấy chỗ. Chưa có quyết định nào được chốt.
+
+## 2. Mục tiêu & đề bài
+
+Khi agent tự gõ `cargo` trong shell của nó, bản build đó dùng cả 24 nhân của máy và không ai điều tiết, nên một build nhỏ chạy cạnh nó có thể chậm từ khoảng 15 giây lên 93-234 giây. Cargo do lệnh fgOS khởi động thì đã được giới hạn. Kết quả cần có: cargo agent gõ tay không còn làm nghẽn build của người khác, hoặc hồ sơ ghi rõ vì sao không làm, kèm số đo.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Điểm | Trạng thái | Căn cứ |
+|---|---|---|---|
+| 1 | Cái cứu build nhỏ là giới hạn job, không phải hàng chờ. Với 8 job mỗi build, build nhỏ mất 16,4 và 18,7 giây; các lần đo này gọi cargo trần, không lấy chỗ nào. | rõ | `plans/261218-2353-rust-test-run-faster/reports/measure-protocol.md` mục 7 |
+| 2 | Giới hạn 8 job không làm chậm build chạy một mình: 200,8 giây so với 209,5 giây (trung vị 3 lần, nằm trong độ dao động). | rõ | cùng mục 7 |
+| 3 | Shell trong sandbox không lấy được chỗ trong hàng chờ: thư mục khóa của máy chỉ đọc, mở `full-suite.lock` và `full-suite-1.lock` để ghi đều báo `Read-only file system`, mà cửa khóa luôn mở để ghi. Muốn lấy chỗ phải cấp thêm quyền ghi cho sandbox. | rõ (thử trong sandbox của shaper; loại seat khác chưa thử) | `packages/holder-lock/rust/src/port.rs:893` |
+| 4 | Sandbox đã đặt sẵn biến môi trường cho cargo khi gắn cache toolchain (`CARGO_HOME`, `CARGO_NET_OFFLINE`), nên thêm `CARGO_BUILD_JOBS` là đi qua cửa có sẵn, cho mọi agent CLI. | rõ | `packages/execution/engine/src/confinement/policy/resolver.rs:603` (`toolchain_cache_resources`) |
+| 5 | Phiên chạy ngoài sandbox (terminal của owner, agent mở tay) không nhận giới hạn này. Có bao nhiêu phiên như vậy: chưa đo. | chưa rõ, không chặn | - |
+| 6 | Nhiều hơn 3 build gõ tay cùng lúc vẫn vượt số nhân (5 build là 40 job thay vì 120). Mức nghẽn khi đó chưa đo. | chưa rõ, không chặn | mục 7, "Not measured" |
+| 7 | Tải máy lúc 21:38 ngày 2026-12-24 khoảng 91-117 trên 24 nhân; sandbox không thấy tiến trình ngoài nó nên không biết bao nhiêu là do cargo gõ tay. | chưa rõ, không chặn | `/proc/loadavg` |
+| 8 | Row p-ffyk4lcxxl (cảnh báo hoặc chặn `cargo --workspace` và `--release` gõ tay) đã có discussion settled, còn chờ owner chọn chế độ lúc lập plan. Hai việc bổ sung nhau: việc kia bớt build lớn, việc này giới hạn mọi build còn lại. Không gộp. | rõ | `plans/discussions/ds-cdrcak465m-discover-p-ffyk4lcxxl/DISCUSSION.md` |
+| 9 | Chọn hướng nào | mở: Q1, q-gxx77ijvka | §5 |
+
+## 4. Quyết định đã chốt
+
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1: shaper hỏi owner Q1 (q-gxx77ijvka): cargo agent gõ tay thì giới hạn cách nào. Lựa chọn: A sandbox đặt giới hạn job (đề xuất); B lệnh cargo bọc ngoài, vừa xếp hàng vừa giới hạn job; C ghi giới hạn vào cấu hình cargo của repo; D không giới hạn, ghi lý do.
+
+## 6. Thiết kế đã chốt {#design}
+
+Chưa chốt; viết sau khi có câu trả lời Q1.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Chưa có; viết cùng §6.
+
+## Kết quả của vòng discovery (trích, là dữ liệu)
+
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
 **Summary**
@@ -35,10 +73,6 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > .claude/settings.json:141 - the project already runs PreToolUse hooks on Bash; this covers Claude Code only, not the other agent CLIs
 > packages/distribution/contracts/agent-hooks.v1.json:7 - per-CLI shell settings are declared here (shellPin), a candidate place for option B
 > .cargo/config.toml:1 - the repository cargo config sets only [net]; it has no jobs bound
-
-## 4. Quyết định đã chốt
-
-None recorded by discovery.
 
 ## Hand-off
 
