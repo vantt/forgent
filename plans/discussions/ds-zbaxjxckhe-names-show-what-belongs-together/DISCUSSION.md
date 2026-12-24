@@ -213,6 +213,8 @@ Tiền lệ: cuộc rà soát id cũ (`docs/platform/documentation/history/id-sy
 - 2026-12-24, shaper: portfolio thường chỉ tầng nhiều dự án; đề xuất `work-management`.
 - 2026-12-24, owner: "work được không"
 - 2026-12-24, shaper: được, ghi D7.
+- 2026-12-24, owner: "như vậy mai mốt pack work sẽ có namespace cho fgos là fgos work xxxx?"
+- 2026-12-24, shaper: có, theo cơ chế pack sẵn có (`domains/<pack>/pack.yaml`, binary `fgos-<pack>`). Chỉ có khi `work-item` đã dời, tức thuộc `p-mekssqwdnq`; hạng mục này chưa tạo lệnh mới. Hướng đề xuất cho item đó: `fgos backlog <verb>` thành `fgos work <verb>`, chuyển mọi nơi gọi và xoá tên cũ cùng lúc (L10); khoảng 90 file đang nhắc `fgos backlog`.
 
 ## 6. Thiết kế đã chốt {#design}
 
