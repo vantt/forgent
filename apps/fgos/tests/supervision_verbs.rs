@@ -3714,6 +3714,24 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
         }
         command.output().unwrap()
     };
+    // The fake pane never draws the typed line, so a version this machine has no record of gets no Enter,
+    // and the refusal names the version read from the process.
+    let unread = type_to_head(&[]);
+    assert!(!unread.status.success());
+    let why = text(&unread);
+    assert!(why.contains("composer-readback-mismatch"), "{why}");
+    assert!(why.contains(&pin), "{why}");
+    let sent = fs::read_to_string(scene.root.join("herdr/sent.jsonl")).unwrap();
+    assert_eq!(sent.lines().count(), 1, "no Enter: {sent}");
+    fs::remove_file(scene.root.join("herdr/sent.jsonl")).unwrap();
+    // A version on record is submitted without the read-back.
+    let state = scene.root.join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(
+        state.join("typed-wake-versions.json"),
+        format!(r#"{{"claude":["{pin}"]}}"#),
+    )
+    .unwrap();
     let submitted = type_to_head(&[]);
     assert!(submitted.status.success(), "{}", text(&submitted));
     let answer: Value = serde_json::from_slice(&submitted.stdout).unwrap();
