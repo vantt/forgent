@@ -15,7 +15,7 @@ discussion: open
 **Kết quả cần có.** Mỗi máy (chính xác: mỗi tài khoản người dùng trên máy) có đúng một daemon `fgosd`, luôn sống, tự được khôi phục, phát nhịp cho mọi project trên
 máy đó, trên Linux, macOS và Windows. Nó thay mọi nhịp hệ điều hành riêng của từng project. Đích: nhanh, ổn định, ít phụ thuộc, dễ cài đặt.
 
-**Ràng buộc.** D1-D3 ở §4. Hệ điều hành chỉ dùng vừa đủ: một mục cài đặt để bật và dựng lại `fgosd`. Không cần quyền admin. Người dùng không
+**Ràng buộc.** D1-D4 ở §4. Hệ điều hành chỉ dùng vừa đủ: một mục cài đặt để bật và dựng lại `fgosd`. Không cần quyền admin. Người dùng không
 thêm bước cài nào. `fgosd` không làm việc nghiệp vụ. Khởi động lại nó không giết phiên agent.
 
 **Không làm.** Giữ gateway, bus, connector (cụm gateway gắn vào sau); nhịp cho máy không có systemd; đổi việc của scheduler
@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 7 (2026-12-24): đưa tiến trình canh trở lại, ở dạng nhỏ nhất, sau câu hỏi của owner; ngược với lời khuyên của cố vấn (A2). D1-D3 không đổi.
-Đang chờ owner `Approve` bản này.
+Vòng 8 (2026-12-24): thiết kế xong, D1-D4 đã chốt; owner giữ tiến trình canh (D4), ngược với lời khuyên của cố vấn (lý do ở §3, L1-L5).
+Đang chờ owner `Approve`.
 
 ## 2. Mục tiêu & đề bài
 
@@ -94,6 +94,18 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 
 Ý thêm (không làm nếu owner không chọn): A11, để máy không có systemd (WSL, container) vẫn có nhịp và để khôi phục nhanh hơn trên Windows.
 
+### Vì sao tiến trình canh từng bị bỏ (vòng 7)
+
+| Lý do lúc bỏ (vòng 6) | Còn đứng không |
+|---|---|
+| L1. Đợt đầu chỉ có nhịp 60 giây và scheduler chịu được trễ một nhịp, nên khôi phục trong vài giây không mua được gì. **Lý do gốc** | Không: gateway, bus, connector chắc chắn đến sau; nền phải xét theo cái nó sẽ đỡ, không theo đợt đầu |
+| L2. Tiến trình canh chết mà `fgosd` còn sống thì sinh `fgosd` thứ hai. Cách chặn quen thuộc trên Windows là buộc hai tiến trình chết cùng nhau, nhưng cách đó có thể giết luôn phiên agent do nhịp mở (A1). **Lý do nặng nhất** | Không, với điều kiện: không buộc chết cùng nhau, mà dùng khoá A9 để chặn bản thứ hai. Tiêu chí 2 và 14 phải chứng minh |
+| L3. Bản nháp không nói tiến trình canh phát hiện treo ra sao | Không: `fgosd` tự phát hiện và tự thoát |
+| L4. Linux và macOS đã tự dựng lại nhanh | Còn đúng: ở hai hệ này lợi ích nhỏ, chủ yếu là cùng một hành vi trên cả ba hệ |
+| L5. Thêm một tiến trình phải nuôi trên cả ba hệ | Còn đúng: là cái giá phải trả; giữ nhỏ bằng cách chỉ cho nó một việc |
+
+Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa giữ phiên agent sống, vừa chặn được `fgosd` thứ hai.
+
 ### Phương án đã loại
 
 - Gộp gateway và bus vào trong cùng một tiến trình `fgosd`: owner đã chọn mỗi phần một tiến trình con (`ds-64l3h22msc`, 27/11 17:38).
@@ -108,6 +120,7 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 | D1 | `fgosd` là một daemon thật của fgOS: nó nắm cách dựng, giữ và khôi phục các phần còn lại. Hệ điều hành chỉ dùng vừa đủ: bật lúc máy lên và giữ lớp ngoài cùng sống. Thay D17 của `ds-64l3h22msc` | 2→5 | owner, vòng 2; giữ qua vòng 3-5 |
 | D2 | Mỗi máy đúng một `fgosd`, canh mọi project trên máy đó | 4→5 | owner, vòng 4 |
 | D3 | Bỏ nhịp hệ điều hành của từng project; `fgosd` là nguồn nhịp duy nhất. Nhịp cũ của một project chỉ bị gỡ sau khi `fgosd` đã phát nhịp thành công cho chính project đó. Thay phần "nhịp hệ điều hành làm lưới an toàn" trong D8 của `ds-64l3h22msc` | 5→6 | owner chọn A vòng 5; điều kiện gỡ theo A5 |
+| D4 | Có tiến trình canh giữa hệ điều hành và `fgosd`, chỉ một việc: `fgosd` thoát thì chạy lại. Cùng một file chạy với `fgosd`. Không buộc hai tiến trình chết cùng nhau; khoá chặn `fgosd` thứ hai. Lý do: §3, L1-L5 | 2→8 (bỏ ở vòng 6, trở lại vòng 7) | owner, vòng 8 |
 
 ## 5. Q&A log
 
@@ -133,7 +146,13 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 
 - 2026-12-24 (vòng 7) — Owner: "ủa sao bỏ tiến trình canh?", rồi "chắc chắn các thứ khác sẽ xuất hiện sau fgosd vì nó là thứ phải có trước. ý là
   với lợi ích của tiến trình canh thì điều gì quá quan trọng khiến bỏ nó đi?" Shaper: không có điều gì như vậy; đưa trở lại ở dạng nhỏ nhất
-  (A2). Câu duyệt trước (`q-gqutbwhban`) thay bằng câu mới.
+  (A2). 
+
+- 2026-12-24 (vòng 7) — Owner: "không, em phải xác định được lý do ban đầu khiến bỏ nó. quyết định nào cũng có lý do". Shaper truy lại năm lý
+  do (L1-L5, §3) và huỷ câu duyệt `q-gqutbwhban` vì nó mô tả bản không có tiến trình canh.
+
+- 2026-12-24 (vòng 8) — Owner: "giữ tiến trình canh. nhưng nó là một bin khác hay sao?" → D4. Shaper: cùng một file, hai tiến trình: hệ điều hành
+  chạy `fgosd` ở vai canh, nó chạy lại chính file đó ở vai làm việc. Một file để cài, nâng cấp và lùi; hai vai không bao giờ lệch bản.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -222,7 +241,7 @@ Với các quyết định cũ của `ds-64l3h22msc`:
 ### Daemon và nhịp {#task-daemon-and-pulse}
 
 - **Mục tiêu:** tiến trình canh, `fgosd`, danh sách project của máy, nhịp cho mọi project, mục cài đặt trên ba hệ, chuyển từ nhịp cũ, nâng cấp, `fgos daemon`, dòng doctor.
-- **Quyết định:** D1, D2, D3.
+- **Quyết định:** D1, D2, D3, D4.
 - **Không gồm:** giữ gateway, bus, connector. Cụm gateway (`ds-64l3h22msc`, `p-i33nf2avje`) gắn vào sau, vì release chưa kèm file chạy của gateway (F9),
   còn bus và connector chưa chọn thư viện. Đợt này không viết trước code giữ tiến trình con.
 - **Dùng lại:** `packages/process` (mở tiến trình), `packages/holder-lock` (khoá), `packages/distribution/rust/src/timer.rs` (cửa ghi mục cài đặt),
