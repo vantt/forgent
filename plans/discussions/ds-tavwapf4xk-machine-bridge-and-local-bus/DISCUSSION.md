@@ -11,9 +11,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 22 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng.
+Vòng 23 (2026-12-24). Đã chốt: D1 các máy nói thẳng với nhau; D2 một component `message-bus`, ba dịch vụ, một tiến trình; D3 đích là nấc 3; D4 mỗi loại hàng một người nhận, được gọi thẳng; D5 cửa nhận lệnh tin theo máy.
 
-Đang mở: máy nhận tin theo máy hay phân biệt ai nhờ (tạm theo máy); thư gửi một bản qua cầu (đề xuất, §3); thư viện cho cầu (iroh hoặc `quinn`, chờ phép thử `p-ond3qatb7k`, chưa chạy); component
+Đang mở: thư gửi một bản qua cầu (đề xuất, §3); thư viện cho cầu (iroh hoặc `quinn`, chờ phép thử `p-ond3qatb7k`, chưa chạy); component
 nào sở hữu cửa nhận lệnh; keeper phải được gọi ngay sau watcher; ghép máy thứ n; ai giữ tiến trình sống khi chưa có `fgosd`; danh sách project của máy; Windows.
 
 ## 2. Mục tiêu & đề bài
@@ -193,7 +193,7 @@ Vận chuyển không mở gói: kiểm lệnh được phép và chạy lệnh 
 | Gọi, để xem | cửa nhận lệnh | chạy một lệnh `fgos` chỉ đọc, trả kết quả |
 | Gọi, để làm | cửa nhận lệnh | so danh sách cho phép, chạy một lần, trả kết quả hoặc mã phiếu |
 
-Câu mở: máy nhận tin theo máy (A, shaper khuyên) hay phân biệt cả ai trên máy đó nhờ (B). Hỏi lần đầu ở vòng 9.
+Quyền: tin theo máy, D5.
 
 ### Watcher, scheduler, keeper và tin tới (vòng 19, đề xuất)
 
@@ -262,6 +262,7 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 | D2 | Một component `message-bus`, ba dịch vụ: phát tin (tới mọi máy đang bật, có thể lỡ), gọi (một máy, có trả lời), chở nặng (hàng lớn, nối tiếp khi đứt). Người gửi luôn nhờ dịch vụ, không tự ra cầu. Bên trong là hai crate: cầu chỉ nối máy và chở byte, không phụ thuộc crate dịch vụ. Một tiến trình; máy chưa ghép thì không mở mạng. Hàng không được mất ở riêng, thuộc Event Store và hộp thư. Thay D10 (hai tiến trình) và phần `event-bus`, `connector` của D12 ở `ds-64l3h22msc` | 12→17 | owner đồng ý, vòng 17 |
 | D3 | Đích là nấc 3: điều khiển được máy khác (mở, dừng, đánh thức phiên; giao việc). Làm nấc 1 trước; nấc 4 (chở nặng) lâu hơn | 8→17 | owner, vòng 9 |
 | D4 | Mỗi loại hàng có một người nhận, `message-bus` gọi thẳng và người đó tự hành động. Người nhận là component sở hữu loại hàng, không phải agent hay người: thư tới hộp thư, tin báo tới watcher, tình trạng máy tới sổ máy của Identity, lệnh và câu hỏi tới cửa nhận lệnh (phần mới, từ nấc 2). Tin báo thì watcher nêu, keeper quyết; tạo lịch là hành động nên do keeper làm. Thay phần "bus đánh thức watcher, hàng đợi, mailbox, questions" ở D6, D15 của `ds-64l3h22msc` | 19→22 | owner đồng ý vòng 20 (tạo lịch), vòng 22 |
+| D5 | Cửa nhận lệnh tin theo máy: lệnh từ một máy đã ghép, có trong danh sách cho phép, thì chạy ngay; ghi lại máy nào và ai nhờ (lời khai của máy gửi). Không có bảng quyền theo người nhờ ở máy nhận; bảng quyền của agent ở máy gửi vẫn áp dụng. Danh sách lệnh owner duyệt riêng trước nấc 3. Nối tiếp Q8 = A của `ds-dewrrfsb7k` | 9→23 | owner chọn A, vòng 23 |
 
 ## 5. Q&A log
 
@@ -321,6 +322,8 @@ Quyết định thừa kế nằm ở `ds-dewrrfsb7k` §4 (D7, D8) và `ds-64l3h
 - 2026-12-24 (vòng 21) — Owner: "người nhận thường sẽ là những ai?" Shaper: bốn người nhận ở nấc 1 đến 3: hộp thư, watcher, sổ máy, cửa nhận lệnh; luật chọn là component sở hữu loại hàng.
 
 - 2026-12-24 (vòng 22) — Owner: "ok". Chốt D4; viết lại §6.
+
+- 2026-12-24 (vòng 23) — Owner: "A" (tin theo máy). Chốt D5.
 
 ## 6. Thiết kế đã chốt {#design}
 
