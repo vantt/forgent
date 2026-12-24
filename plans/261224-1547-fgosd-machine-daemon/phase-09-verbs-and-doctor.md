@@ -28,7 +28,8 @@ The phase row's footprint in `plan.md`.
    When a cage cannot read the lock, the row says it cannot tell and only warns.
 4. Remove row and fix `scheduler-timer` from the registry and the host. `stranded-timer-units` stays, for older releases' units.
 5. `identity-claims-presence` judges by `fgosd` pulsing this project instead of by the table's switches; correct its words.
-6. Add `fgos internal daemon-move --dir <project>`, the move helper of phase 8. `uninstall.rs`: remove the project's entry through the install door and any old timer; report both.
+6. Add `fgos internal daemon-move --dir <project>`, the move helper of phase 8, and `fgos internal daemon-replace`, the
+   detached swap of phase 7. `uninstall.rs`: remove the project's entry through the install door and any old timer; report both.
 7. Fixtures: an init with a temporary `HOME` makes no OS call; an upgrade from a release without `fgosd` runs the new fix; a rollback to such a release
    keeps being pulsed by its own release.
 8. Regenerate the how-to tables (`scripts/render-doctor-howto-tables.mjs`) and the registry contract's lists.

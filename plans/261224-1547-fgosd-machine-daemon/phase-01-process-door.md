@@ -32,7 +32,7 @@ Coordinator rules 3 and 8 of the discussion (section 6). Serves criteria 1, 3, 1
 ## Verify
 
 `cargo test --locked -p fgos-process` and `fgos coding test run --base <branch point>`: green. macOS and Windows: the
-`cross-os` jobs of the CI run for the pushed plan branch, or the fgosd workflow once phase 4 adds it.
+`cross-os` jobs of the CI run for the pushed plan branch, or the fgosd workflow once phase 12 adds it.
 
 ## Rollback
 

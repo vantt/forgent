@@ -22,11 +22,15 @@ Section 6 "Nâng cấp", "Cài và gỡ"; assumption A1; the plan's "Replacing w
    function both use.
 4. Replace only when the release's `createdAt`, compared as an instant, is strictly newer (A1) and its digest is not recorded as rejected.
    Same bytes from a newer commit only update the recorded time.
-   Require a live guard first, starting one if needed. Run the candidate with `--version --json`. Write `installed.json` durably as `trying` (new and
-   previous digest), write the new file whole under a temporary name, swap, and wait. The guard takes it over itself (phase 4): no OS
-   call, no `wanted.json`. The swap and its judgement run in a detached process that the door waits for, so ending the door changes nothing.
+   Try to have a live guard first. If none comes up, replace anyway, start the OS entry, and judge as in
+   step 6: the installed file may be the broken part. Run the candidate with `--version --json`. Write `installed.json` durably as `trying` (new and
+   previous digest), write the new file whole under a temporary name, swap, and wait. A live guard takes it over itself (phase 4): no OS
+   call, no `wanted.json`. The swap and its judgement run in a detached process that takes
+   `fgosd-install` itself; the door does not hold the lock while it waits, so ending the door changes nothing. Its argv is passed in by the
+   caller (phase 9 supplies `fgos internal daemon-replace`; tests use a stand-in).
 5. "Up" within 30 s: the lock is held and the status shows the new version and one finished loop turn. It does not wait for a pulse. While
    the owner has stopped `fgosd`, "up" is the new guard in `guard.json`, and it stays stopped. Then record `good`.
+   A status counts only when its pid, start time and boot id match the live process.
 6. Not up: swap `.prev` back and wait the same way (90 s on Windows, where the task repeats each minute). If the old one is up, add the digest to a short
    `rejected` list and return an error naming both versions. If the old one is not up either, the machine is at fault: keep the newer
    file, reject nothing, and say so. A first install that is not up removes its OS entry and binary; the old timers are still there.

@@ -187,7 +187,7 @@ root, whatever `FGOS_STATE_HOME` says):
 |---|---|---|
 | `projects/<stem>.json` | the install door | one project: directory and environment, never a program. One file each, so two activations never lose each other's write |
 | `wanted.json` | only `fgos daemon start, stop, restart` and an uninstall | the owner's wish; absent means run, so starting never needs free disk |
-| `installed.json` | the install door | the installed binary: digest, source time, and `trying`, `good` or a `rejected` digest |
+| `installed.json` | the install door | the installed binary: digest, source time, and `trying` or `good`, and a short list of `rejected` digests |
 | `status.json` | the worker | a view only; the lock `locks/fgosd.lock` is the truth |
 | `guard.json` | the guard | a view only: which guard runs |
 
@@ -289,7 +289,7 @@ Standing rule.
 | Stopping leaves the guard alive and waiting, and the guard reads that one file; the design said to stop the guard first and that it reads no configuration. A replace runs under a lock of its own instead of the machine's install lock, which never waits | pending: the approval question of this plan |
 | The three Windows facts are first proved on GitHub's Windows machine under a normal, non-admin account; the owner's own Windows machine comes after the release, as criterion 13 | pending: the approval question of this plan |
 
-If phase 2 finds that Windows fails one of the three facts, phases 6 to 11 stop for Windows only and the owner is asked, as the
+If phase 2 finds that Windows fails one of the three facts, phases 6 to 12 stop for Windows only and the owner is asked, as the
 discussion says; that answer is not assumed here.
 
 ### Split
@@ -306,7 +306,7 @@ release **in every listed project** restores the per-project timers, because tha
 ## Reality check
 
 Reader: two fresh agents that did not write this plan, on 2026-12-24: one did the reality check (verdict on the first draft: NOT READY), one the red team. Both read the
-revision again. The findings below were accepted into this revision; the pulse timings, the systemd rule and the lock's single try were checked again by the planner.
+revision again, and the red team read the final text a third time: nothing blocks asking the owner. The findings below were accepted into this revision; the pulse timings, the systemd rule and the lock's single try were checked again by the planner.
 Worst case: `fgosd` or its replacement does not run, and every project on the machine has no clock until someone runs `fgos doctor --fix`; after 30 minutes other
 machines may take over this machine's claims. With pulses as slow as today (median 114 s) this project is pulsed about every two minutes, as now.
 Not checked: anything on a real Windows or macOS machine; launchd's real restart delay; the log-on session of GitHub's Windows machine; why pulses are slow; the
@@ -350,6 +350,7 @@ memory and CPU budget, which has nothing to measure yet.
 | Second reading: a failed first install restarts forever | accepted: entry and binary removed |
 | Second reading: phase 4 too large, phase 10 misses two files, text slips | accepted: phase 12, footprint and wording corrected |
 | Second reading: let the entry also pin the release digest, because whoever writes `activation.json` picks among staged releases | rejected: plain `fgos` follows the same file by the same rule, and a pin would stop pulses after every activation until doctor runs |
+| Third reading: Windows takeover would wait on itself; a broken installed `fgosd` would block its own repair; the detached swap had no lock or command; stale status could be trusted; three lines disagreed | accepted: corrected in phases 1, 3, 4, 7, 9 and above; these last text corrections were not read again |
 | Start each pulse in its own systemd scope | rejected: agent runs already get their own scope (`packages/run-supervisor/rust/src/controller/scope.rs`), and it would need the user bus at each pulse |
 
 ## Risks and rollback

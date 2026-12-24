@@ -25,7 +25,8 @@ The phase row's footprint in `plan.md`.
    `status.json` is replaced without a disk flush, and a failed write is kept for the next turn.
 4. `src/decide.rs`, pure: `(wanted, entries, running, now) -> actions + next wake`. `now` is monotonic; wall time appears only as
    text in the status. Pulse rules: every 60 s from the last start; a new project at once; at start, the project with
-   the oldest last pulse first, as fast as the limit allows, and none within 60 s of its recorded last start; at most 4 young pulses at a
+   the oldest last pulse first, as fast as the limit allows, and none within 60 s of its recorded last start (stored
+   as monotonic time with the boot id; another boot, or a value in the future, counts as none); at most 4 young pulses at a
    time, where a pulse older than 45 s no longer counts; pulses left running by an earlier worker (pid, start time and boot id in the
    status) count as running and keep their limit; once running, starts drift apart by up to 5 s so a burst spreads out again; a pulse over 10 minutes is stopped, that process only; a project whose last pulse still runs is not
    started again and says so in the status; a late loop gives one pulse per project, never a catch-up. The 10 minutes are

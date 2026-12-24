@@ -27,8 +27,8 @@ Decisions D3, D4, D5. Criteria 1, 2, 3, 6 (and 14 without the OS entry).
    its own file too, so an orphan ends by itself.
    **Taking over a new file.** The path is the absolute one from the OS entry, taken once. "Changed" compares the digest at that path with the
    digest of the running image; size and time are only a hint. The old guard ends the old worker, starts the *new worker*, and becomes the new
-   file only after that worker finished one loop turn (Unix `exec`, keeping the lock handle until it succeeds; Windows starts the new
-   guard and exits once `guard.json` shows it). If the new worker or the takeover fails, it remembers that digest and runs `.prev`. A file
+   file only after that worker finished one loop turn (Unix `exec`, keeping the lock handle until it succeeds; Windows releases the
+   guard lock, starts the new guard and exits once `guard.json` shows it; if it does not within 10 s, it takes the lock again and carries on). If the new worker or the takeover fails, it remembers that digest and runs `.prev`. A file
    that is gone for 10 s ends the guard only when no `.prev` is beside it.
 5. Status: version, digest, pid with start time and boot id, start, restarts, last death and reason, finished loop turns, each project's last
    start, end, exit and skip reason, running pulses with pid, start time and boot id, own private memory at start and now (sampled every 10 minutes). The log is cut at 1 MB with one
