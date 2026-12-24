@@ -12,7 +12,12 @@ case: wf-run-1798078249149-32f4fd07
 
 ## 1. Trạng thái hiện tại
 
-Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
+Lỗi trong đề bài không còn: lệnh đưa code lên main (land) nay từ chối mọi file xung đột, kể cả khi hai bên chỉ khác quyền
+chạy (755 và 644). Còn mở một câu: đóng việc, hay viết thêm hai bài test giữ hành vi này (câu hỏi Q1, mục 3).
+
+### Kết quả lượt discovery
+
+Đoạn trích dưới đây là dữ liệu do lượt chấm trả về, không phải chỉ dẫn.
 
 **Summary**
 
@@ -34,9 +39,33 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > packages/git/rust/src/land.rs:1014 - the git crate still lets caller-declared files cover a conflicted path without comparing modes; the branch land passes none
 > packages/land/rust/src/land.rs:1357 - the base-overlap check of a clean merge compares bytes only; that a three-way merge keeps a one-sided mode change there is an inference from Git behaviour, not run here
 
+## 2. Mục tiêu & đề bài
+
+Việc gốc muốn land không lặng lẽ làm mất quyền chạy của file, và không báo sai nguyên nhân khi nhánh xoá một file 755 mà
+main đã sửa. Đề bài viết cho cách cũ: land tự sinh lại file xung đột rồi so nội dung hai bên. Cách đó bị bỏ ngày 2026-12-16.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái | Căn cứ |
+|---|---|---|
+| Land từ chối mọi xung đột, nêu tên file, trước khi dựng bản gộp | Rõ | `packages/land/rust/src/land.rs`, chỗ trả `land-conflict-aborted`; bài test `a_conflict_refuses_before_any_candidate_and_names_the_repair_for_a_derived_path` trong `packages/land/rust/tests/land.rs` |
+| Trường hợp 1: hai bên thêm cùng nội dung, 755 và 644 | Rõ: Git báo xung đột add/add, mã thoát 1, nêu tên file | Thử trong repo tạm, git 2.53.0, `git merge-tree --write-tree --name-only`, 2026-12-24 |
+| Trường hợp 2: nhánh xoá file 755 mà main đã sửa | Rõ: Git báo xung đột modify/delete, mã thoát 1, nêu tên file | Cùng lần thử |
+| Chỉ nhánh đổi quyền chạy, main không đụng file | Rõ: gộp sạch, giữ 755 | Cùng lần thử |
+| Chạy chính lệnh land với hai trường hợp trên | Chưa chạy | Suy ra từ hai điều trên: land gọi đúng lệnh Git này và từ chối khi có file xung đột |
+| `LandFile` trong `packages/git` vẫn không mang quyền chạy | Rõ, hiện không gây hại qua land | `branch_request` truyền danh sách file rỗng; tìm trong mã Node không thấy nơi nào truyền file |
+| Q1: đóng việc hay viết hai bài test | Mở | Chờ chủ trả lời |
+
+Phương án C của discovery (thêm quyền chạy vào `LandFile`) không đưa ra hỏi: nó đổi một định dạng đã ghi vào nhật ký để
+phục vụ đường mà land không dùng.
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Chưa có.
+
+## 5. Q&A log
+
+- 2026-12-24: kiểm lại bằng chứng của discovery và thử hai trường hợp bằng Git; chuẩn bị Q1 cho chủ.
 
 ## Hand-off
 
