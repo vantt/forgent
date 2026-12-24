@@ -32,8 +32,8 @@ hay watcher.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 8 (2026-12-24): thiết kế xong, D1-D4 đã chốt; owner giữ tiến trình canh (D4), ngược với lời khuyên của cố vấn (lý do ở §3, L1-L5).
-Đang chờ owner `Approve`.
+Vòng 9 (2026-12-24): D1-D4 đã chốt. Owner muốn bàn tiếp năng lực của `fgosd` trước khi duyệt; hai câu duyệt cũ đã huỷ. Shaper đề xuất năm năng lực và
+phép thử "cái gì được vào `fgosd`" (§3), đang hỏi Q5 trong hội thoại: project có được khai tiến trình sống lâu của riêng nó không.
 
 ## 2. Mục tiêu & đề bài
 
@@ -94,6 +94,32 @@ Ràng buộc của owner (vòng 4): mỗi máy đúng một `fgosd`, canh mọi 
 
 Ý thêm (không làm nếu owner không chọn): A11, để máy không có systemd (WSL, container) vẫn có nhịp và để khôi phục nhanh hơn trên Windows.
 
+### Năng lực của `fgosd` (vòng 9, đề xuất)
+
+**Phép thử:** một việc chỉ được nằm trong `fgosd` khi đủ ba điều: là chuyện của cả máy; cần có mặt liên tục; `fgosd` khởi động lại thì không mất gì.
+Thiếu một điều thì nó là tiến trình con hoặc một việc của scheduler.
+
+| # | Năng lực | Nghĩa là |
+|---|---|---|
+| N1 | Biết | máy này có project nào, phần nào phải chạy, phần nào đang chạy |
+| N2 | Giữ | bật, tắt, dựng lại từng phần theo bản khai: lệnh chạy, điều kiện bật, cách biết còn sống. Thêm một phần là thêm một dòng khai, không sửa code `fgosd` |
+| N3 | Phát nhịp | gõ nhịp cho scheduler của mọi project (D3) |
+| N4 | Cho biết | trạng thái từng phần, lần chết gần nhất và lý do |
+| N5 | Nghe lệnh | bật, tắt, khởi động lại cả nhóm hoặc một phần |
+
+Không nằm trong `fgosd`:
+
+| Việc | Chỗ của nó |
+|---|---|
+| Phát hiện, quyết định, đo năng lực máy | việc của scheduler (`ds-wp7ibx6xtx` D2) |
+| Theo dõi file, báo tin nhanh | bus |
+| Nối máy, ghép máy | connector |
+| Sổ giành việc nhanh giữa các máy (`ds-wp7ibx6xtx` vòng 10-15) | tiến trình con riêng nếu sau này làm; thuộc `p-visehu5hoy` |
+| Trông phiên agent và lượt chạy | bộ giám sát của từng lượt như hiện nay; `fgosd` chết không được kéo theo |
+
+Q5: ngoài các phần của fgOS, project có được khai tiến trình sống lâu của riêng nó (ví dụ một bot, một nơi nhận webhook) để `fgosd` giữ không? Tiền
+lệ: `ds-5o4n4rmclt` D3 cho project thêm việc định kỳ vào bảng của scheduler, đợt đầu chỉ làm việc nội bộ. Shaper khuyên theo đúng tiền lệ đó.
+
 ### Vì sao tiến trình canh từng bị bỏ (vòng 7)
 
 | Lý do lúc bỏ (vòng 6) | Còn đứng không |
@@ -153,6 +179,9 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
 
 - 2026-12-24 (vòng 8) — Owner: "giữ tiến trình canh. nhưng nó là một bin khác hay sao?" → D4. Shaper: cùng một file, hai tiến trình: hệ điều hành
   chạy `fgosd` ở vai canh, nó chạy lại chính file đó ở vai làm việc. Một file để cài, nâng cấp và lùi; hai vai không bao giờ lệch bản.
+
+- 2026-12-24 (vòng 9) — Owner: "ok, rồi tiếp tục thảo luận về năng lực của fgosd." Shaper hiểu "ok" là đồng ý một file hai vai, chưa phải duyệt; huỷ
+  câu duyệt `q-hphlgybgsc`; đề xuất N1-N5, phép thử và hỏi Q5.
 
 ## 6. Thiết kế đã chốt {#design}
 
