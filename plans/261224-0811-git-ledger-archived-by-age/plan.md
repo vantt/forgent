@@ -151,6 +151,9 @@ One phase and one land: the rule and the budget change the same functions, and o
 `q-qimm2f2gvw` (approve the end state): the owner answered `Approve` on 2026-12-24, which accepts the five items under
 Beyond the rule. The 30 days of claim and presence entries stay as they are.
 
+`q-6s55zfvxw6` (approve the run frame): the owner chose `Duyệt khung 8 lượt` on 2026-12-24: at most 8 dispatches, 3 of them
+writing, 12 seat launches per dispatch, rigor floor high. The case is `wf-run-1798086293580-edc66d0c`.
+
 ## Reality check
 
 Reader: a fresh agent started for this check, which did not write the plan and wrote no file.
