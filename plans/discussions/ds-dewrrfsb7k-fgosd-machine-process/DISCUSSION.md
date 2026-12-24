@@ -314,6 +314,8 @@ Bỏ lại nếu: thử trên Windows cho thấy không có cách nào vừa gi�
   xuất một lộ trình ba bước.
 - 2026-12-24 (vòng 19) — Owner: "hình như việc giành quyền này đã từng thảo luận một lần rồi". Đúng: bốn thảo luận trước. Shaper thay lộ trình bằng bảng đối
   chiếu (§3); không chốt gì mới.
+- 2026-12-24 (vòng 20) — Owner: "ok" cho việc sửa lời của row `p-feeimsknln` (bỏ mã nội bộ, không đổi nghĩa). Đã gửi lời sửa cho phiên tạo row,
+  `claude-xkmn@fg-server2`. Câu duyệt `fgosd` vẫn chờ.
 
 ## 6. Thiết kế đã chốt {#design}
 
