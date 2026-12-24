@@ -1,0 +1,24 @@
+{
+  "request": "Deliver plans/261224-0813-large-land-and-sync-fit-the-journal (row p-jratddrj7p): a land or sync of any number of files fits its journal record, and a pushed land never answers as failed. This case carries phase 1, the Git records.",
+  "slices": [
+    {
+      "id": "bounded-records",
+      "objective": "Phase 1: follow phase-01-bounded-records.md steps 1 to 7 and the Design of plan.md. Acceptance criteria 1 to 5 and the Git half of 7. The mutation census is generated in phase 3: do not write it. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/git/rust/src/land.rs",
+        "packages/git/rust/src/sync.rs",
+        "packages/git/rust/src/scoped_commit.rs",
+        "packages/git/rust/src/wal.rs",
+        "packages/git/rust/src/publication.rs",
+        "packages/git/rust/src/refs.rs",
+        "packages/git/rust/tests/land.rs",
+        "packages/git/rust/tests/land_crash_matrix.rs",
+        "packages/git/rust/tests/scoped_commit_sync.rs",
+        "packages/git/contracts/wal-record.v1.schema.json",
+        "docs/platform/git/spec.md"
+      ],
+      "verify": "cargo test -p fgos-git",
+      "inputs": ["plans/261224-0813-large-land-and-sync-fit-the-journal/plan.md", "plans/261224-0813-large-land-and-sync-fit-the-journal/phase-01-bounded-records.md"]
+    }
+  ]
+}

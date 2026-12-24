@@ -1,5 +1,7 @@
 # Phase 2: A pushed land answers delivered
 
+Parked: waits for the owner to approve the run frame (three cases of 8 dispatches, 3 of them writing); lifts: q-6qpw77ggxa
+
 Capability: code:implement. Decision: D2. Criteria: 6, and the land half of 7.
 
 ## Inputs
