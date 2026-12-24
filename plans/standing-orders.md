@@ -8,7 +8,7 @@ The strategic themes that rank every goal (the six themes and their order) are n
 
 Owner order, given in chat to a plain Claude Code session and recorded by it at the owner's order.
 
-**Order.** Deliver `p-mvzxcjqlj2` (the mutation census makes every two Rust branches conflict) with priority: it goes into the priority delivery ahead of other unplanned rows.
+**Order.** Deliver `p-mvzxcjqlj2` (the mutation census makes every two Rust branches conflict) with priority. The plain Claude Code session that recorded this entry delivers it itself, right after it lands `p-nobk65t4lx`; open no other planner or lead for it.
 
 **To undo.** Delete this entry.
 
