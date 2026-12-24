@@ -1,7 +1,5 @@
 # Phase 1: Print the warning once per process
 
-Parked: the run frame (at most 8 runs, 3 of them writing) awaits the owner's approval. Lifts: q-ys725inweo.
-
 Capability: code:implement
 
 ## Inputs
