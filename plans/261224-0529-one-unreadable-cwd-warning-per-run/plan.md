@@ -98,14 +98,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Decision D2 says the line names the unreadable processes found. The line names those found by the check that prints it; one that first appears later in the same run is not named. | pending: the approval question |
+| Decision D2 says the line names the unreadable processes found. The line names those found by the check that prints it; one that first appears later in the same run is not named. | q-c4gsuhktod |
 
 ### Split
 One phase and one land: the function, its proof and its contract line change together, and one revert undoes them.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- q-c4gsuhktod: approve the plan, with the narrowing of D2 named under Beyond the rule.
 
 ## Reality check
 
