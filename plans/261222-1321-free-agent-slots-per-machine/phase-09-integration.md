@@ -1,5 +1,7 @@
 # Phase 9: Integration
 
+Parked on `q-audx6up7pq`: phase 9 has used both approved writing runs; the merge with main needs another.
+
 Prove the combined tree on the plan branch, then land once.
 
 ## Inputs
