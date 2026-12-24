@@ -10,11 +10,21 @@ case: wf-run-1798115865536-607aa2b7
 
 # Discovery: A head renamed mid-flight cannot ack or cancel the owner questions it asked under its old role
 
+discussion: open
+
+## Hand-off
+
+Không có gì để lập kế hoạch. Owner chọn đóng việc p-siwamt2owf mà không xây gì (2026-12-24, Q1 `q-bang4uy4bp`). Thảo luận dừng tại đây.
+
+- Cách làm khi lại gặp: phiên giám sát hoặc thư ký huỷ hộ câu hỏi dưới tên cũ. Câu đã trả lời khi đó mang trạng thái `cancelled` thay vì `acked`; nội dung trả lời vẫn còn.
+- Mở lại khi: một head bị đổi tên lần nữa mà còn câu hỏi chưa đóng. Khi đó bắt đầu từ phương án B của Q1 (nhận ra phiên theo mã thảo luận), vì nó nhỏ nhất.
+
 ## 1. Trạng thái hiện tại
 
+**Vòng 2 (2026-12-24).** Không còn điểm mở. Owner chọn phương án A của Q1: đóng việc, không xây gì.
+
 **Vòng 1 (2026-12-24).** Việc này ghi từ đúng một lần đổi tên head, ngày 2026-12-04, chạm ba câu hỏi. Kho 894 câu hỏi
-không có lần thứ hai. Đang mở: Q1 (`q-bang4uy4bp`), đóng việc không xây gì, hay xây một trong hai cách sửa.
-Khuyến nghị của shaper: đóng.
+không có lần thứ hai. Shaper hỏi Q1 (`q-bang4uy4bp`) và khuyến nghị đóng.
 
 ### Bằng chứng của vòng 1 (đọc trên fg-server, 2026-12-24 khoảng 19:55)
 
@@ -71,19 +81,30 @@ cơ chế không, và nếu có thì cơ chế nhỏ nhất nào đủ.
 | Lỗi còn trong mã | Rõ: `may_close` trong `packages/questions/rust/src/usecase.rs` chỉ nhận cùng phiên hoặc cùng role |
 | Tần suất | Rõ: một lần trong 894 câu hỏi (giới hạn cách tìm ở §1) |
 | "Đổi tên head" là gì | Rõ: không có lệnh nào; là dừng phiên cũ và mở phiên mới dưới tên khác |
-| Đóng, hay sửa, và sửa kiểu nào | Mở: Q1 (`q-bang4uy4bp`) |
+| Đóng, hay sửa, và sửa kiểu nào | Rõ: đóng, không xây gì. Q1 (`q-bang4uy4bp`), §4 |
 | Câu đã trả lời có được tính không | Rõ nếu sửa: có, vì hai câu kẹt đều đã có câu trả lời |
 | Phiên kế tiếp mở theo tên cũ | Chưa kiểm bằng cách chạy. Đọc mã: tên cũ không còn khớp thư mục thảo luận nào nên lệnh mở bị từ chối `discussion-not-found` |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+Owner chọn phương án A của Q1 (`q-bang4uy4bp`), 2026-12-24: đóng p-siwamt2owf là `wontfix`, không xây cơ chế nào. Không tạo
+D-ID vì không có quyết định thiết kế nào.
 
 ## 5. Q&A log
 
 - **2026-12-24, vòng 1 (shaper, một mình).** Đo tần suất, đọc luật ack/cancel và lịch sử của nó, hỏi Q1 (`q-bang4uy4bp`).
+- **2026-12-24, vòng 2.** Owner trả lời "A" trong khung chat của shaper. Cửa `fgos questions answer` từ chối ghi hộ
+  (`answer-not-owner`), nên câu trả lời được ghi ở đây và nhờ thư ký ghi vào kho câu hỏi.
 
-## Hand-off
+## 6. Thiết kế đã chốt {#design}
+
+Không có: việc được đóng, không có thay đổi mã.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Không có.
+
+## Phụ lục: việc gốc và điểm mở như discovery ghi
 
 **Outcome (the item as written)**
 
