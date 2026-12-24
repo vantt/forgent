@@ -101,6 +101,7 @@ Lý do khuyến nghị A ở vòng 1 (nay thay bằng D): thứ cần an toàn l
 - 2026-12-24, vòng 3. Owner: "giữ bao nhiêu versions ?". Đề xuất 5 bản gần nhất mỗi CLI, §3 dòng 15.
 - 2026-12-24, vòng 4. Shaper trình lại cách chạy và con số 5. Owner: "ok". Chốt D2, D3.
 - 2026-12-24, vòng 4. Lần land đầu bị từ chối `land-conflict-aborted`: main có bản mở đầu của thảo luận này (`25276cfc93`), viết sau khi worktree được tạo. Nội dung bản đó đã gộp vào §2 và §3 dòng 17, 18.
+- 2026-12-24, vòng 4. Owner, trong chat, sau khi nghe tóm tắt D1, D2, D3 và mức rủi ro cao: "Approve". Nhánh chưa lên main lúc đó, nên trạng thái vẫn là open.
 - Đính chính vòng 1: 721 là tổng mọi lần gõ được ghi, không lọc theo ngày, nên 85/721 không phải tỉ lệ của riêng giai đoạn 08/12 đến 24/12.
 
 ## 6. Thiết kế đã chốt {#design}
