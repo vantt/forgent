@@ -10,6 +10,8 @@ dependsOn:
 discoveredFrom: p-yncm5wec4t
 goal: p-xhbbdcvpct
 ceiling: execute
+notBefore: 2026-12-26T03:00:00Z
+waitingOn: owner:supervisor
 created: 2026-12-16
 createdBy: lead:fgos-hxkd@fg-server2
 ---
