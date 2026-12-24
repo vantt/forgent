@@ -13,7 +13,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-24). Trong chat, owner trả lời Q1 (`q-go4um6cucd`): dùng cả màn hình lẫn số bản để quyết định, tin màn hình hơn. Hướng D ở §3 là cách shaper đề xuất để làm việc đó; chưa chốt D-ID. Owner hỏi thêm ai và khi nào đang phát hiện việc CLI lên bản mới: xem §3 dòng 12. Kho câu hỏi vẫn ghi `q-go4um6cucd` là mở, vì cửa từ chối shaper ghi hộ (§5).
+Vòng 3 (2026-12-24). Đã chốt D1: màn hình quyết định, số bản chỉ chọn mức kiểm. Owner chọn để fgOS tự ghi bản đã gõ thành công (A), và hỏi giữ bao nhiêu bản; shaper đề xuất 5 bản gần nhất cho mỗi CLI. Thiết kế nháp ở §6, chờ owner phản hồi trước khi xin duyệt. Kho câu hỏi vẫn ghi `q-go4um6cucd` là mở, vì cửa từ chối shaper ghi hộ (§5).
 
 ## 2. Mục tiêu & đề bài
 
@@ -36,6 +36,9 @@ fgOS đánh thức một phiên agent đang rảnh bằng cách gõ một dòng 
 | 11 | Các đường đẩy (socket của Claude, hàng đợi của Codex) có danh sách bản riêng, được đo riêng | giả định: ngoài phạm vi | `packages/mailbox/contracts/adapters.v1.json` |
 | 12 | Ai phát hiện bản lệch, khi nào | chưa có vai nào được giao: không tìm thấy bộ quan sát định kỳ hay skill nào nêu việc này. Trên thực tế supervisor phát hiện sau khi gõ hỏng: cả 18 ghi nhận trở ngại đều do supervisor ghi. Việc thêm bản làm bằng tay | `core/watcher/definitions/`, `core/skills/`; `.fgos/observe/records`; ba commit thêm bản 2026-12-07, 12-08, 12-20 |
 | 13 | Số bản được ghi vào danh sách khi nào, do ai | rõ: ghi tay bằng commit code, sau khi việc đánh thức đã hỏng hoặc trong một đợt thử lại; không có chương trình nào tự ghi. Claude: 2.1.302 (11-25), 332 (11-28), 334 (12-03), 337 (12-07), 339 (12-08), 353 (12-20). Ba commit cuối ghi đồng tác giả Claude Sonnet 5.5; các commit trước không ghi. Căn cứ thêm 339 và 353: một khung màn hình rảnh mỗi bản, chụp bằng tmux | `git log -G'pinned_version'` trên `terminal/claude.rs`; `vectors.json` |
+| 14 | Ai giữ danh sách bản đã dùng được | owner chọn: fgOS tự ghi trên từng máy sau khi gõ thành công | chat, vòng 3 |
+| 15 | Giữ bao nhiêu bản | đề xuất: 5 bản dùng gần nhất cho mỗi CLI. Quên một bản chỉ tốn thêm một lần kiểm kỹ, không gây từ chối | thư mục cài Claude trên fg-server2 đang có 5 bản (2.1.353 đến 2.1.357); phiên cũ còn chạy bản cũ |
+| 16 | Nơi lưu | để kế hoạch chọn: phải theo máy, không vào Git; chưa kiểm lệnh gọi từ phiên bị giới hạn quyền có ghi được không. File cũ `.fgos/runtime/tool-status.local.json` đã bị bỏ, không dùng lại | `docs/platform/work-state/spec.md:770` |
 
 Các hướng đã cân nhắc:
 
@@ -57,8 +60,7 @@ Lý do khuyến nghị A ở vòng 1 (nay thay bằng D): thứ cần an toàn l
 
 | D-ID | Quyết định | Ngày |
 |---|---|---|
-
-Chưa có.
+| D1 | Quyết định gõ dùng cả màn hình và số bản; màn hình nặng hơn. Màn hình không cho phép thì không gõ ở mọi bản; số bản lạ không tự nó gây từ chối, chỉ làm bước kiểm kỹ hơn. Thay luật 2026-10-20 cho riêng đường gõ vào màn hình | 2026-12-24 |
 
 ## 5. Q&A log
 
@@ -66,12 +68,48 @@ Chưa có.
 - 2026-12-24, vòng 2. Owner, trong chat: "sao không dùng cả 2 thông tin để ra quyết định. tất nhiên phải tin màn hình hơn." Đề xuất hướng D. `questions answer` từ chối ghi: có `--dir` thì `answer-not-owner`, không có thì từ chối vì worktree liên kết, dù `can-i` trả `allow`.
 - 2026-12-24, vòng 2. Owner, trong chat: "ai, khi nào đang đảm nhận trách nhiệm phát hiện và bảo an này". Trả lời ở §3 dòng 12.
 - 2026-12-24, vòng 2. Owner nói rõ câu hỏi: các số bản được hỗ trợ đang ghi nhận khi nào, ai làm. Trả lời ở §3 dòng 13.
+- 2026-12-24, vòng 3. Shaper hỏi ai giữ danh sách số bản: A fgOS tự ghi, B ghi tay trong code. Owner: "A".
+- 2026-12-24, vòng 3. Owner: "giữ bao nhiêu versions ?". Đề xuất 5 bản gần nhất mỗi CLI, §3 dòng 15.
 - Đính chính vòng 1: 721 là tổng mọi lần gõ được ghi, không lọc theo ngày, nên 85/721 không phải tỉ lệ của riêng giai đoạn 08/12 đến 24/12.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có; viết sau khi có hướng.
+Bản nháp vòng 3: chỉ D1 đã chốt, phần còn lại chờ duyệt.
+
+`fgos session type` và đường gõ của mailbox đi chung một cửa, `PaneIo::typed_wake`. Cửa này bỏ việc so số bản trước khi nhìn màn hình. Nó nhìn màn hình hai lần như hiện nay; bận, có hộp thoại, ô nhập có chữ hay không nhận ra đều dừng, không gõ gì. Nếu màn hình cho phép, nó hỏi bản ghi trên máy xem bản CLI này đã gõ thành công lần nào chưa. Đã có thì gõ và bấm Enter như hiện nay. Chưa có, hoặc không đọc được số bản, thì gõ chữ, đọc lại ô nhập, và chỉ bấm Enter khi trong ô có đúng một mình dòng vừa gõ. Khi CLI xác nhận đã nhận dòng, fgOS ghi bản đó vào bản ghi. Không khớp thì dừng, trả lỗi có tên kèm số bản, để chữ nguyên trong ô vì xoá có thể mất chữ của người dùng.
+
+Bản ghi giữ 5 bản dùng gần nhất cho mỗi CLI; bản cũ hơn bị bỏ, lần sau gặp lại thì kiểm kỹ một lần nữa. Mất bản ghi hoặc không ghi được không làm hỏng việc gõ. Không đọc được số bản thì không ghi gì.
+
+Danh sách ghi cứng không còn quyết định lúc chạy: bước so ở cửa gõ, bước so theo banner trong `composer_state` và danh sách `typedNudges.*.versions` của mailbox đều bỏ trong cùng đợt. Số bản trong code chỉ còn là nhãn của các khung màn hình dùng để test.
+
+```mermaid
+flowchart TD
+  A[Yêu cầu gõ] --> B{Màn hình rảnh, ô trống, không hộp thoại?}
+  B -- không --> X[Không gõ, trả tên lý do]
+  B -- có --> C{Bản này đã gõ thành công trên máy?}
+  C -- rồi --> E[Gõ, bấm Enter]
+  C -- chưa hoặc không rõ --> D[Gõ, chưa bấm Enter, đọc lại]
+  D -- chỉ có dòng vừa gõ --> F[Bấm Enter]
+  D -- khác --> Y[Dừng, báo lỗi kèm số bản]
+  E --> G{CLI đã nhận?}
+  F --> G
+  G -- rồi --> H[Ghi bản này, giữ 5 bản gần nhất]
+  G -- không rõ --> Z[delivery-unknown, không ghi]
+```
+
+Tiêu chí nghiệm thu (nháp):
+
+1. [core] Bản lạ, ô nhập trống: dòng được gửi, không cần sửa code.
+2. [core] Bản lạ, đọc lại thấy chữ khác trong ô: không bấm Enter, trả lỗi có tên kèm số bản.
+3. [core] Bận, hộp thoại, ô có chữ, màn hình không nhận ra: không gõ, ở mọi bản.
+4. [core] Gửi thành công thì bản được ghi; lần sau không đọc lại; mỗi CLI giữ tối đa 5 bản.
+5. [core] Không còn danh sách số bản ghi cứng nào quyết định việc gõ lúc chạy.
+6. [core][live-proof: supervisor] Trên bản fgOS đã kích hoạt, `session type` đánh thức được một phiên rảnh chạy bản Claude đang cài.
+
+Ngoài phạm vi: đường socket của Claude, hàng đợi của Codex, hook nhận thư, và 89 lần `unknown` cũ.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có.
+### Cửa gõ dùng màn hình và bản ghi trên máy {#task-typed-wake-gate}
+
+Item `p-7r4yxkqx3e`. Một mảnh duy nhất: cửa gõ, đọc lại ô nhập, bản ghi 5 bản, bỏ danh sách cũ. Theo D1 và §6. Dùng lại phép đọc chữ còn trong ô (`draft_still_in_composer`), nhưng hàm này chỉ báo dòng có mặt, chưa báo có đúng một mình nó; phần đó phải làm thêm, kể cả khi dòng bị ngắt trên màn hình hẹp. Kiểm nháp: `cargo test -p fgos-agent-protocol -p fgos-session-host`, cùng test của crate mailbox.
