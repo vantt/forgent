@@ -22,3 +22,5 @@ A settled discussion states how an item gets its machine (preference, capacity, 
 # Notes
 
 Prior art: ds-izibwo45vm-plan-claim-who-and-where; supervision spec Placement section; owner order 2026-12-07 split plans across the two machines. Related: ds-sknrxghtdg (value order), p-kvqp2ih4mf (capacity gate).
+
+Seen 2026-12-24: both machines ran discovery for p-5tprbf4be4 at the same time and each landed a settled discussion (ds-ijsog53bhr as 8681d2d1ca, ds-3kdhsjis37 as 5106e4704b). Discovery takes no claim on the item, so one of the two runs was wasted and the row could have got two planners.
