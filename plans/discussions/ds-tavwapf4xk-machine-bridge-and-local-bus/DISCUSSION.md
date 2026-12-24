@@ -1,7 +1,7 @@
 ---
 id: ds-tavwapf4xk
 title: "Cầu nối giữa các máy và bus cục bộ trên nó"
-status: open
+status: settled
 source:
   - p-zkqi6v7h45
 created: 2026-12-24
