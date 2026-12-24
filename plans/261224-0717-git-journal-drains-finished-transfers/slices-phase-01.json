@@ -1,0 +1,22 @@
+{
+  "request": "Deliver plans/261224-0717-git-journal-drains-finished-transfers (row p-fkbm6ao62y): housekeeping compacts finished claim and presence transfers of the Git journal. This case carries phase 1, the only phase.",
+  "slices": [
+    {
+      "id": "carry-drain-rule",
+      "objective": "Phase 1: follow phase-01-carry-the-drain-rule.md steps 1 to 5 and the Design of plan.md. Acceptance criteria 1 to 3. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/git/rust/src/wal.rs",
+        "packages/git/rust/src/publication.rs",
+        "packages/git/rust/tests/incidents.rs",
+        "packages/git/contracts/mutation-census.v1.json",
+        "docs/platform/git/spec.md",
+        "changelog.d/261224-0020-claim-transfer-chains-leave-the-git-journal.md"
+      ],
+      "verify": "cargo test -p fgos-git",
+      "inputs": [
+        "plans/261224-0717-git-journal-drains-finished-transfers/plan.md",
+        "plans/261224-0717-git-journal-drains-finished-transfers/phase-01-carry-the-drain-rule.md"
+      ]
+    }
+  ]
+}

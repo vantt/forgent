@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Trunk red: an affected-only node run that selects help-routes tests packages a stale release binary"
 lane: fast
-status: ready
+status: done
 blockedBy: []
-base: 7c0883a5e0a6eedb3e151ea81e3d8469299cafb3
-host: fg-server2-jdp2bv
 source:
   - p-cdrhrfqyco
 footprint:
@@ -42,7 +40,7 @@ On 2026-12-23 the closing gate of plan 261223-1159 (ticket c-23339-1798005960278
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-cdrhrfqyco](phase-01-fast-lane.md) | - | `plans/261224-0033-fast-p-cdrhrfqyco/**`, `scripts/run-tests.mjs`, `test/scripts/run-tests.test.mjs`, `packages/git/contracts/mutation-census.v1.json` | 1 | ready |
+| 1 | [Execute fast-lane row p-cdrhrfqyco](phase-01-fast-lane.md) | - | `plans/261224-0033-fast-p-cdrhrfqyco/**`, `scripts/run-tests.mjs`, `test/scripts/run-tests.test.mjs`, `packages/git/contracts/mutation-census.v1.json` | 1 | done |
 
 ## Unattended run
 

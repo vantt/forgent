@@ -1,6 +1,6 @@
 {
   "schema": "mutation-census.v1",
-  "payloadDigest": "1fcf1bfb730d618f0cc71087ad7b93e4e9da46cbcee3e91c65011231c53831fb",
+  "payloadDigest": "b79751987c9846718ff04b2f65d61b6eb6fe288a9b5c572258197ce385b4e5eb",
   "files": {
     ".githooks/pre-commit": "ca5874ecd7fe4a56927a586aff997a5926c769cdcae5ad14afaf5158026dae15",
     "apps/fgctl/build.rs": "316b3d73c7472689532b7ffc164b15fe73f097e1c3e5f53545bc6283ac1c8183",
@@ -348,7 +348,7 @@
     "domains/coding/rust/tests/test_verbs.rs": "bd665710caa85bc519fb64b1b8d32271d1fa4c18458d2f61faebafe9a1524234",
     "domains/coding/rust/tests/verify.rs": "04486ba246ad2c2f62c39e1ac0859fed13b6ce6af2b36741283827a682ce3052",
     "domains/coding/skills/fgos-coding-delivering/SKILL.md": "60f185674b526ff55ef53bc648699ec87e5a650714881069b8ee47c343e02c53",
-    "domains/coding/skills/fgos-coding-delivering/references/fast-lane.md": "15ba2273f28585efaa1978fa3441701aca5c2be9a8e9512331f08ea19aff34d8",
+    "domains/coding/skills/fgos-coding-delivering/references/fast-lane.md": "6ffdaa72ff4278bfe70edfc739f127f0e59a9893a429d8340cdfecc9277007e4",
     "domains/coding/skills/fgos-coding-delivering/references/land-refusals.md": "cd6cabbe8eb55f3cbbf07c7699148a36fd3e16eee11948a972ebf607a51c463c",
     "domains/coding/skills/fgos-coding-discovering/SKILL.md": "b32397fbe6f7bbbb5239b32d1901eea7305422253afb5039fd5ca562c4764609",
     "domains/coding/skills/fgos-coding-implement/SKILL.md": "1ae0b44f053acf27181f888a121ff3499a92d19e449a1649e918dc110a1214fd",

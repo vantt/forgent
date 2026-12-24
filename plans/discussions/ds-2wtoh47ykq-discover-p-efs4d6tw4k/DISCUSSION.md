@@ -1,7 +1,7 @@
 ---
 id: ds-2wtoh47ykq
 title: "Discovery: Land a plan-only change without the plan-status check refusing ak-plan's pending status"
-status: open
+status: settled
 source:
   - p-efs4d6tw4k
 created: 2026-12-24

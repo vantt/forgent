@@ -1,0 +1,17 @@
+{
+  "request": "Deliver plans/261224-0813-large-land-and-sync-fit-the-journal (row p-jratddrj7p): a land or sync of any number of files fits its journal record, and a pushed land never answers as failed. This case carries phase 3, the integration on the plan branch.",
+  "slices": [
+    {
+      "id": "integrate-and-close",
+      "objective": "Phase 3: follow phase-03-integrate.md steps 1 and 2 and its Verify on the plan branch, where phases 1 and 2 are merged. Acceptance criterion 7. The lead runs the closing gate and the land. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/git/contracts/mutation-census.v1.json",
+        ".agents/skills/fgos-coding-delivering/references/land-refusals.md",
+        "plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md",
+        "changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md"
+      ],
+      "verify": "cargo test -p fgos-git -p fgos-land",
+      "inputs": ["plans/261224-0813-large-land-and-sync-fit-the-journal/plan.md", "plans/261224-0813-large-land-and-sync-fit-the-journal/phase-03-integrate.md"]
+    }
+  ]
+}

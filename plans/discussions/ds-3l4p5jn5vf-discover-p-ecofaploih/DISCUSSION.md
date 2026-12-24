@@ -1,7 +1,7 @@
 ---
 id: ds-3l4p5jn5vf
 title: "Discovery: Land runs its seconds-long checks before the heavy gates and reports every refusal in one answer"
-status: open
+status: settled
 source:
   - p-ecofaploih
 created: 2026-12-24

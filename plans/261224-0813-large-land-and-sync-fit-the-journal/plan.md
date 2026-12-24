@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A land or sync of any number of files fits its journal record, and a pushed land never answers as failed"
-status: draft
-base: afd7f9fb3c7e3360231f148fd9ed8f11dd58d7e1
+status: running
+lead: head:lead-forgent-261224-0813-large-34505
+host: fg-server-sqs7es
+base: 34ee295a98b981708bd60aebc4aca2714804653d
 blockedBy: []
 footprint:
   - packages/git/rust/src/land.rs
@@ -151,8 +153,8 @@ impact-analysis: full (GitNexus present), but the evidence here is a text search
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Bounded land and sync records](phase-01-bounded-records.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/contracts/wal-record.v1.schema.json, docs/platform/git/spec.md | 1 | draft |
-| 2 | [A pushed land answers delivered](phase-02-pushed-land-answers-delivered.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md, apps/fgos/src/wiring/land.rs, domains/coding/skills/fgos-coding-delivering/references/land-refusals.md | 1 | draft |
+| 1 | [Bounded land and sync records](phase-01-bounded-records.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/contracts/wal-record.v1.schema.json, docs/platform/git/spec.md | 1 | parked |
+| 2 | [A pushed land answers delivered](phase-02-pushed-land-answers-delivered.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md, apps/fgos/src/wiring/land.rs, domains/coding/skills/fgos-coding-delivering/references/land-refusals.md | 1 | parked |
 | 3 | [Integrate and close](phase-03-integrate.md) | 1, 2 | packages/git/contracts/mutation-census.v1.json, .agents/skills/fgos-coding-delivering/references/land-refusals.md, plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md, changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md | 2 | draft |
 
 ## Unattended run
@@ -169,14 +171,14 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row says a land that did publish never answers as failed. One case stays a refusal: the push's answer is lost and origin cannot be read, so fgOS does not know whether it published. The refusal says so and names `fgos git recover`. | pending: the approval question |
+| The row says a land that did publish never answers as failed. One case stays a refusal: the push's answer is lost and origin cannot be read, so fgOS does not know whether it published. The refusal says so and names `fgos git recover`. | q-iefh2tz4y7 |
 
 ### Split
 Two parallel phases split by crate, then one land: each half is useful alone, and one revert undoes both.
 
 ## Owner questions
 
-The approval question is asked after the reality check.
+- q-iefh2tz4y7: approve the plan, with the exception under Beyond the rule. Answered Approve by the owner on 2026-12-24.
 
 ## Reality check
 

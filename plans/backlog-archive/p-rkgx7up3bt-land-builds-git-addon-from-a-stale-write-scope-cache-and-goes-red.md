@@ -1,7 +1,8 @@
 ---
 id: p-rkgx7up3bt
 title: Land builds git-addon from a stale write-scope cache and goes red
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: git
 workType: task
