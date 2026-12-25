@@ -1,7 +1,7 @@
 ---
 id: ds-xv3yks3w6f
 title: "Discovery: fgOS and `ak` coexist without duplicate hooks or instruction blocks: `ak update` stops re-adding hooks and an install-order test proves both orders"
-status: open
+status: settled
 source:
   - p-432hghaagj
 created: 2026-12-25

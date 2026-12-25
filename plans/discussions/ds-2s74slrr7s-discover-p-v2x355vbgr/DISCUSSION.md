@@ -1,7 +1,7 @@
 ---
 id: ds-2s74slrr7s
 title: "Discovery: decide and the seat binding disagree about gemini (dispatch, priority P2; source: plan 261128-0942 closing report, 2026-11-28)"
-status: open
+status: paused
 source:
   - p-v2x355vbgr
 created: 2026-12-24
