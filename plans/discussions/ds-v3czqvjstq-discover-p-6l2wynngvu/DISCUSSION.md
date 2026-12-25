@@ -140,6 +140,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | Backlog (kho hồ sơ việc) | có những việc gì, việc nào quan trọng hơn | mọi người | giữ; là nguồn |
 | `fgos supervisor plans` (`supervisor.rs`, `PlansView`) | kế hoạch nào được bắt đầu trên máy này (chỉ có/không, không nêu lý do) | supervisor | cùng bản chất, chỉ là lát "thực thi"; nên thành góc nhìn của bảng mới (U4) |
 | `fgos supervisor records` (`sources.rs`, `keeper.rs`) | bước này cần ai vào làm, và keeper vừa quyết gì: chạy, đánh thức, giữ, báo | keeper, trong máy | khác bản chất: đầu vào của bộ máy, có cả thứ không phải việc (secretary, lệnh định kỳ); giữ, bảng mới đọc từ đó |
+| Hàng đợi sự kiện (`fgos supervisor queue`; watcher ghi `supervision.event-raised`, ghi thêm `event-handled` khi xử lý xong) | có chuyện gì vừa xảy ra cần người hay máy xử lý | watcher và các phiên ghi; keeper, supervisor đọc | sổ sự kiện, không phải danh sách việc; giữ. Bảng mới không ghi vào đó |
 | `plans/261017-1313-fgos-platform-program-board` | giữa tháng 10: luồng nào ai làm, file nào dễ va, quyết định nào treo, luật chung | người và lead, ghi tay | không phải danh sách việc; ngoài phạm vi kế hoạch này |
 
 Bảng giao việc dùng lại cả hai bảng của máy, không viết bộ gom dữ liệu mới (đề xuất, owner hỏi ở vòng 9):
@@ -235,6 +236,9 @@ chọn `Approve`.
 
 - 2026-12-25 Vòng 9. Owner hỏi tiếp: work-item có nằm trong bốn bảng không (có, là bảng 1, giữ nguyên); "bảng mới" có phải cái đang thảo luận
   không (phải, tên là bảng giao việc); "có đang cân nhắc bảng mới dùng lại 2 hoặc 3 không?" Shaper: có, dùng lại cả hai, bảng 3 làm nền.
+
+- 2026-12-25 Vòng 9. Owner xem hình dạng bảng 2, 3 và hỏi "watcher có tạo sổ không?" Shaper: có, sổ sự kiện trong kho sự kiện; lần đếm bốn bảng
+  trước đó đã bỏ sót nó.
 
 ## 6. Thiết kế đã chốt {#design}
 
