@@ -79,6 +79,8 @@ fgos-process = { path = "../../packages/process/rust" }
 libc = { workspace = true }
 
 [dev-dependencies]
+# The end-to-end proofs start a bus process through the program's library; `fgos` itself links no network code.
+fgos-message-bus-program = { path = "../../packages/message-bus/rust/program" }
 fgos-process = { path = "../../packages/process/rust", features = ["test-support"] }
 # The deterministic embedder through the search-space crate, so the tests need no 130 MB model.
 fgos-semantic-search = { path = "../../packages/semantic-search/rust", features = ["index", "test-embedder"] }
@@ -151,6 +153,13 @@ name = "scheduler_verbs"
 # in the footprint of a running plan (`261213-0816-fast-lane-and-unblocking`)
 [[test]]
 name = "supervision_verbs"
+
+# Each starts bus processes by re-executing itself with a bare `--exact` name.
+[[test]]
+name = "message_bus"
+
+[[test]]
+name = "message_bus_notice"
 
 # Windows-only
 [[test]]

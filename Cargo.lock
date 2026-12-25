@@ -577,6 +577,7 @@ dependencies = [
  "fgos-mailbox",
  "fgos-mailbox-core",
  "fgos-message-bus",
+ "fgos-message-bus-program",
  "fgos-observe",
  "fgos-process",
  "fgos-questions",
