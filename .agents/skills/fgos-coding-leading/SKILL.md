@@ -38,6 +38,8 @@ between two steps, what is left, and who cleans it up?**
 - The same test red across unrelated changes is a flaky test, not this change's fault.
 - Green got by loosening a test, adding a skip flag or a test-only branch is not green.
 - A strange result on a shared build: suspect a stale build before the code.
+- Large test runs share seats on a machine and queue behind one another. Count the seats before adding a worker: a
+  piece runs its own narrow tests, and the large suite runs once on the merged tree.
 
 ## People
 

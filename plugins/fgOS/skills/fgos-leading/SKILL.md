@@ -34,6 +34,8 @@ your failure. Someone else doing it wrong, dying halfway or crossing a fence is 
 - Run in parallel only when two pieces do not have to decide the same thing. If they share a decision, decide it first,
   then split.
 - A piece smaller than the effort of explaining it is not worth handing off.
+- Do not make every piece pay for checking the whole. A check that is shared and slow runs once, on the assembled
+  result; each piece checks only what it changed.
 
 ## Hand off
 
@@ -45,7 +47,8 @@ your failure. Someone else doing it wrong, dying halfway or crossing a fence is 
 
 - Weigh the **cost of waiting** against the **cost of being wrong**. Where it is clear and reversible, someone cheap and
   fast. Where it is vague or hard to reverse, the best one.
-- A writer does not grade their own work. The surer you are, the more another pair of eyes is worth.
+- A writer does not grade their own work. The surer you are, the more another pair of eyes is worth. Where being wrong
+  is expensive, have someone who did not write it try to break it while it is still paper.
 - Cheap but done three times is expensive.
 
 ## What to believe
@@ -81,4 +84,5 @@ your failure. Someone else doing it wrong, dying halfway or crossing a fence is 
 ## Close the work
 
 - Say clearly what is proven, what is unchecked and what is still owed.
+- A fix for something slow is done when it has been measured again. An estimated saving is not a result.
 - Leave behind what the next one would trip on again without knowing it.
