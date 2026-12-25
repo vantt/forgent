@@ -10,6 +10,8 @@ description: >-
 
 # fgos-coding-delivering
 
+Before you start, load `fgos-leading` and `fgos-coding-leading`: how to lead this work.
+
 The coding side of leading a plan. The general coordination (claim, tickets, cases and dispatch, parking, widening,
 refusals of your runs, close) is `fgos-workflow`, "Leading a plan"; the order and milestones are the plan's workflow.
 This skill is the judgment of delivering code. The commands of verification are the domain doctrine's
