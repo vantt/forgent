@@ -97,7 +97,7 @@ Last reviewed: 2026-09-13
 
 Tài liệu này khóa các **luật thiết kế** đứng trên mọi code của compound stack
 (state/FSM → routing → compound-learning). Mỗi luật kèm: phát biểu, nguồn gốc
-bằng chứng (cú pháp `nguồn:slug` tra trong `docs/distillery/sources/`), hệ quả
+bằng chứng (cú pháp `nguồn:slug` tra trong `docs/distillery/lessons/`), hệ quả
 thực hành, và **ngưỡng xem lại** — luật không bất tử, nó bất tử *cho tới khi
 ngưỡng có tên của nó bị chạm*. Quyết định platform/repo-wide được chiếu tại
 `docs/decisions/index.md`; narrative nằm trong các mục "Lịch sử quyết định"

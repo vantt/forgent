@@ -67,5 +67,5 @@ decision history.
   `migrate-porting-events.mjs` ends with that script, and the Event Store's
   legacy porting reads and the `porting-events` lock row are retired with it
   (see the event-store spec's decision history). Why: the skill serves every
-  project, not fgOS alone (mission boundary, D-ADR0035), and one skill with
+  project, not fgOS alone (mission boundary, D-ADR0035 (fgOS serves other projects and business workflows, it does not develop itself by default)), and one skill with
   one data layout replaces two that had drifted apart.
