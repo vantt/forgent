@@ -88,6 +88,10 @@ One question per artifact, in the five-part form (`../_shared/owner-communicatio
 - The first option is labelled exactly `Approve`; only the owner choosing it approves. The door refuses the end state
   otherwise (`end-state-not-approved`).
 - `parts.default`: "The plan stays draft." No `deadline`.
+- For a plan (not a discussion), `parts.scope.allows` states the run frame in one line, exactly
+  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<light|standard|high|critical>`: the most any one phase
+  case may be opened with and the lowest rigor floor, enough for the largest phase. `Approve` also approves the frame,
+  so the lead asks nothing after `ready`; without the line the door refuses `ready` (`end-state-not-approved`).
 - The text states the worst case and what was not checked, and carries every Beyond-the-rule item of the plan.
 - Changing the outcome, a criterion or the footprint after approval means asking again.
 

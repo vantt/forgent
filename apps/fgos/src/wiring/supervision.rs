@@ -7153,6 +7153,37 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
     let (pending, warnings) = pending_store(root)
         .read_with_warnings(dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
+    let mut warnings = warnings;
+    // The frame approved for the plan, which the head relay holds its lead's `workflow start` to: the fast lane's by
+    // admission, any other plan's by the owner's approval question. A store that cannot be read approves nothing.
+    let frame = if plan.is_fast() {
+        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
+        Some(json!({
+            "dispatches": frame.dispatches,
+            "mutatingDispatches": frame.mutating_dispatches,
+        }))
+    } else {
+        let main = fgos_git::main_checkout_root(root)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| root.to_path_buf());
+        match super::backlog_host::approved_frame(&main, dir, "footprint-reader") {
+            Ok(approved) => approved.map(|(question, frame)| {
+                json!({
+                    "dispatches": frame.dispatches,
+                    "mutatingDispatches": frame.mutating_dispatches,
+                    "rigorFloors": frame.rigor_floors,
+                    "question": question,
+                })
+            }),
+            Err(why) => {
+                warnings.push(format!("approved frame unreadable: {why}"));
+                Some(json!({
+                    "dispatches": 0, "mutatingDispatches": 0, "rigorFloors": [], "question": "unreadable",
+                }))
+            }
+        }
+    };
     let mut answer = json!({
         "plan": dir,
         "footprint": plan.footprint,
@@ -7161,13 +7192,8 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
             "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
         })).collect::<Vec<_>>(),
     });
-    // The frame the plan's admission approved, which the head relay holds its lead's `workflow start` to.
-    if plan.is_fast() {
-        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
-        answer["frameCeiling"] = json!({
-            "dispatches": frame.dispatches,
-            "mutatingDispatches": frame.mutating_dispatches,
-        });
+    if let Some(frame) = frame {
+        answer["frameCeiling"] = frame;
     }
     Ok(answer)
 }

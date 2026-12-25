@@ -211,6 +211,10 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 - A normal plan reaches `ready` in this order: the text lands as `draft`; the reality check, by a reader that did
   not write the plan, whose findings each get a disposition in the plan; the owner's approval; `ready`. A
   `lane: fast` plan takes neither the reality check nor the approval.
+- The owner's approval also approves the plan's run frame, one line of the question's `scope.allows`:
+  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<rigor>`, the ceiling of each phase case. `ready` is
+  refused without it, the lead opens cases inside it with no further question, and only a case that needs more is
+  asked again.
 - `ready` is set last, and only after the check passes with no error; `fgos backlog set ... --status ready` asks the
   check itself and refuses a plan that fails it. It is a fact, so it is written through the door —
   `fgos backlog set plan:<dir> --status ready` — after the plan text has landed as `draft`: never a second land of the
