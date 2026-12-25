@@ -1168,7 +1168,8 @@
         "json",
         "help",
         "apply",
-        "settled"
+        "settled",
+        "compact"
       ],
       "query": [
         "dir",
