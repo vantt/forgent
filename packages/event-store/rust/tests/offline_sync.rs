@@ -14,6 +14,7 @@ fn offline_errors_are_durable_append_and_read_continue_and_setup_repins_url() {
         "the recorded mappings are missing or differ from the wanted set",
         "run `fgos doctor --fix`",
         "the configured Event Store remote (`eventStore.remote`) once that remote exists",
+        "it changes nothing when another URL is recorded for that remote, and a person decides then (`fgos events status` shows both URLs)",
     ] {
         assert!(unrecorded.detail.contains(phrase), "{}", unrecorded.detail);
     }
@@ -27,6 +28,7 @@ fn offline_errors_are_durable_append_and_read_continue_and_setup_repins_url() {
         "the required fetch mapping is missing",
         "run `fgos doctor --fix` (git-publication-refspecs)",
         "the configured Event Store remote (`eventStore.remote`) once that remote exists",
+        "it changes nothing when another URL is recorded for that remote, and a person decides then (`fgos events status` shows both URLs)",
     ] {
         assert!(unmapped.detail.contains(phrase), "{}", unmapped.detail);
     }
