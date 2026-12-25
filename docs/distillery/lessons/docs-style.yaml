@@ -3,6 +3,49 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: agents-md-tree-contract-test
+    domains:
+      - docs-style
+      - testing-evals
+    layer: validation
+    what: >-
+      `tests/agents_md_contract.rs` pins AGENTS.md's structural sections to the repository:
+      every path in the Project Structure tree must exist, every direct child of `src/` must
+      be listed, every crate in the Key Dependencies table must be a real dependency.
+    notable: >-
+      Born from a reality check that found AGENTS.md listing a directory that did not exist,
+      omitting eleven modules and naming a lint level the crate did not use. The mechanical
+      part of an agent-facing map is made a failing test, the prose parts are left alone,
+      and the file says so (`fails when a module is added without a row`). For fgOS the
+      reading-map and AGENTS.md carry the same risk (code and its documentation agree at one
+      source, principle 7); a contract test on the structural list is cheap and removes a
+      whole class of stale-map findings. Trade-off: the test parses box-drawing text, which
+      is brittle, so a generated block is the better target.
+    where:
+      - beads-rust@e69db8ba203f:tests/agents_md_contract.rs#L1-L22
+      - beads-rust@e69db8ba203f:tests/agents_md_contract.rs#L35-L61
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an agent starting from a stale map (failures_it_prevents #1); b: reading-map has
+        no listed check in the summary of AGENTS.md; c: the same drift was found on several
+        modules; d: it is a test. Effort 1: one check. One source.
+    final_score: 8
+    keywords:
+      - map drift
+      - AGENTS.md contract
+    decision: {state: candidate}
+
   - key: one-line-cite-plus-local-delta
     domains:
       - docs-style
@@ -84,11 +127,10 @@ lessons:
       Local-machine-only (gated on specific paths/env/SSH alias),
       External-contributor-guardrail (default for everyone else) — with an upfront rule
       telling any agent how to determine which sections apply to it.
-    notable: >-
-      The gating conditions are concrete and checkable by an agent, not just prose: "Local
-      Can machine workflow applies only on Can's own workstation or Windows VM setup, for
-      example when `/home/can/Projects/herdr`, `HERDR_ENV=1`, or the `windows-wirt` SSH
-      alias exists. If those facts are not true, skip local machine workflow."
+    notable: |-
+      The gating conditions are concrete and checkable by an agent, not just prose: "Local Can machine workflow applies only on Can's own workstation or Windows VM setup, for example when `/home/can/Projects/herdr`, `HERDR_ENV=1`, or the `windows-wirt` SSH alias exists. If those facts are not true, skip local machine workflow."
+
+      Update @fc0f99a5c54e: Changed. At fc0f99a5c54e maintainer authority is no longer the hard-coded account `ogulcancelik`: it needs the username in .github/MAINTAINERS plus the canonical remote plus write access (AGENTS.md L10-L16), and the CLAUDE.md symlink was removed (b796ca60), so AGENTS.md stands alone. The layering itself still holds; refresh `what` and add the new where. See new lesson verified-maintainer-default-deny-for-agents.
     where:
       - herdr@a0678a3:AGENTS.md
     legacy_where: '`AGENTS.md` (Scope and Audience section)'
@@ -122,6 +164,12 @@ lessons:
       Certain phrases ("chốt", "final", "ok ship it") are treated as settlement triggers
       that mandate same-turn spec capture — the agent is expected to detect settlement
       itself, unprompted, rather than waiting to be told to document something.
+    notable: >-
+      Certain phrases ('chốt', 'final', 'ok ship it') are settlement triggers that require
+      same-turn spec capture, so the agent detects settlement itself rather than waiting to
+      be told to document. It risks false triggers and extra writes in exchange for no
+      settled decision going unrecorded; for forgent it supports the owner-attention goal
+      because a settled decision not written down gets re-asked.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md; beehive@1.3.9:AGENTS.md
     contrast: new
@@ -189,6 +237,43 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: docs-pinned-to-release-not-main
+    domains:
+      - docs-style
+      - config-packaging
+    layer: history
+    what: >-
+      Quyết định: docs công bố mô tả bản RELEASE mới nhất chứ không phải main;
+      `docs/cli-docs.pin` ghim tag release mà CLI reference sinh/kiểm drift từ đó; không
+      viết 'coming soon'; escape hatch ẩn không được ghi vào docs; có shim cho phát hành cũ.
+    notable: >-
+      Nguồn lỗi cụ thể: site publish từ main nhưng người dùng chạy release, nên doc sinh từ
+      source main mô tả tính năng chưa ai chạy được (storage backends, pool claiming... giữa
+      v1.1.0 và quyết định). Cổng drift vẫn giữ nhưng nay thực thi chính sách 'docs =
+      release' thay vì 'docs = main'; pin được nâng trong quy trình release. Với fgOS:
+      `fgos` chạy release đã kích hoạt chứ không phải source đang sửa; tài liệu hướng người
+      dùng/agent trong repo mô tả main có thể lệch bản đã cài — cần một chính sách nói rõ
+      tài liệu nào mô tả activated release.
+    where:
+      - beads@d021f43ba033:engdocs/decisions/2026-07-17-docs-release-pin.md#L10-L41
+    contrast: new
+    host: docs/platform/packaging-distribution/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (instructions stay correct). a: agent đọc doc mô tả tính năng bản cài chưa
+        có (fgOS: activated release khác working tree); b: chưa thấy chính sách pin; d: pin
+        + drift check. Một nguồn; effort 2.
+    final_score: 3
+    decision: {state: candidate}
+
   - key: docs-next-staging-mirror
     domains:
       - docs-style
@@ -199,22 +284,20 @@ lessons:
       copied into the real stable docs during release review; a `just release-docs-check`
       recipe mechanically diffs stable vs staged copies, English vs `ja`/`zh-cn`
       translations, and refuses to release on any mismatch.
-    notable: >-
-      `justfile`'s `release-docs-check` recipe is unusually exhaustive: it diffs
-      config-reference JSON, root README/CHANGELOG, every stable `.mdx` against its staged
-      counterpart, checks every staged `.mdx` has a matching released doc, and confirms
-      `ja`/`zh-cn` translations exist for every English doc (and vice versa) — turning "did
-      we forget to update docs" into a hard CI-style gate rather than a checklist.
+    notable: |-
+      `justfile`'s `release-docs-check` recipe is unusually exhaustive: it diffs config-reference JSON, root README/CHANGELOG, every stable `.mdx` against its staged counterpart, checks every staged `.mdx` has a matching released doc, and confirms `ja`/`zh-cn` translations exist for every English doc (and vice versa) — turning "did we forget to update docs" into a hard CI-style gate rather than a checklist.
+
+      Update @fc0f99a5c54e: Extended. docs/next is still the draft mirror, but there are now docs/preview/website (mutable snapshot written only by preview CI, committed atomically with distribution/preview.json) and docs/versions/<x.y.z> (seeded from the tagged docs/next by release CI). Feature work must not edit docs/next/CHANGELOG.md, to avoid conflicts between long-lived branches.
     where:
       - herdr@a0678a3:docs/next/README.md
       - herdr@a0678a3:docs/next/CHANGELOG.md
-      - herdr@a0678a3:docs/next/website/src/content/docs
-      - herdr@a0678a3:website/src/content/docs
       - herdr@a0678a3:scripts/docs_translation_parity.py
     legacy_where: >-
       `docs/next/README.md`, `docs/next/CHANGELOG.md`, `docs/next/website/src/content/docs/`
       (mirrors `website/src/content/docs/`), `justfile` (`release-docs-check` recipe),
-      `scripts/docs_translation_parity.py`
+      `scripts/docs_translation_parity.py`;
+      herdr@a0678a3:docs/next/website/src/content/docs;
+      herdr@a0678a3:website/src/content/docs
     contrast: new
     score:
       relevance: 1
@@ -236,27 +319,6 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: glossary-driven-vocab
-    domains:
-      - docs-style
-    layer: content
-    what: >-
-      GLOSSARY.md định nghĩa mọi thuật ngữ harness (agent, lane, trace tier, entropy score,
-      harness delta...); các doc khác cite về đây.
-    notable: một nguồn vocabulary duy nhất — chống drift ngữ nghĩa giữa docs.
-    where:
-      - repository-harness@14e6f10:docs/GLOSSARY.md
-    contrast: new
-    score:
-      relevance: 1
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 1
-      why: One glossary that other docs cite helps term drift but no host failure is named.
-    final_score: 0
-    decision: {state: candidate}
-
   - key: numbered-docs-progression
     domains:
       - docs-style
@@ -269,7 +331,7 @@ lessons:
       01/08/09 chính là thể loại "reference learning" forgent đang xây — có trước, đáng học
       format.
     where:
-      - beehive@e70602a:01-distillation.md
+      - beehive@e70602a:docs/01-distillation.md
     legacy_where: '`docs/00..11-*.md`, đặc biệt `01-distillation.md`, `08/09-*-adoption.md`'
     contrast: new
     score:
@@ -295,6 +357,12 @@ lessons:
       interview questions: "bootstrap is inventory, harvest is meaning." A bundle repo has
       no bootstrap-equivalent — its indexes are pure functions regenerated via `bee.mjs
       knowledge index`, never skeletoned.
+    notable: >-
+      Separate a mechanical inventory pass (writes only what code and tree prove, marks
+      every meaning as an Open Gap, asks no questions) from a meaning-bearing harvest, and
+      regenerate indexes as pure functions instead of skeletoning them. It accepts that a
+      bootstrap output is shallow by design. For forgent it is a doc-capture nuance, not a
+      harness/orchestration mechanism.
     where: []
     legacy_where: '`bee-scribing/SKILL.md` §Modes (bootstrap).; beehive@1.18.3:bee-scribing/SKILL.md'
     contrast: new
@@ -353,35 +421,6 @@ lessons:
       - change-protocols
       - immutable ADR
       - doc-contract
-    decision: {state: candidate}
-
-  - key: component-taxonomy-coverage
-    domains:
-      - docs-style
-    layer: content
-    what: >-
-      HARNESS_COMPONENTS.md map mọi file/capability vào 11 responsibilities (task spec,
-      context selection, tool access, memory, state, observability, failure attribution,
-      verification, permissions, entropy, intervention) + cross-reference NexAU 7 components
-      kèm trạng thái Covered/Partial/Missing.
-    notable: >-
-      taxonomy 11-responsibility là khung phân loại harness tổng quát tốt — đối chiếu được
-      với taxonomy của forgent.
-    where:
-      - repository-harness@14e6f10:docs/HARNESS_COMPONENTS.md
-    contrast: new
-    score:
-      relevance: 1
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 2
-      why: >-
-        Mapping every file to 11 harness responsibilities with covered/partial/missing is a
-        coverage view; host has an architecture map but no failure named.
-    final_score: 0
-    also_fits:
-      - project:forgent
     decision: {state: candidate}
 
   - key: evidence-gated-parity-ledger
@@ -546,6 +585,12 @@ lessons:
       the rebuild bar with two worked contrast examples: "The React hook debounces and
       PATCHes /api/jobs" (fails — names tech) vs "edits are saved automatically shortly
       after typing stops" (passes).
+    notable: >-
+      Defines the unit of documentation by observable behavior, not technology, and tests
+      wording with a pass/fail pair (a hook that debounces and PATCHes fails; 'edits are
+      saved shortly after typing stops' passes). The cost is that a spec cannot name
+      implementation, so readers lose quick technical pointers. For forgent it is a small
+      wording check for area specs, not a mechanism the platform lacks.
     where: []
     legacy_where: >-
       `bee-scribing/SKILL.md` (Role and area definition, §Tech-agnostic rule).;
@@ -723,6 +768,36 @@ lessons:
       why: Host CLAUDE.md is a bare import of AGENTS.md with the same no-backticks warning.
     decision: {state: candidate}
 
+  - key: component-taxonomy-coverage
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      HARNESS_COMPONENTS.md map mọi file/capability vào 11 responsibilities (task spec,
+      context selection, tool access, memory, state, observability, failure attribution,
+      verification, permissions, entropy, intervention) + cross-reference NexAU 7 components
+      kèm trạng thái Covered/Partial/Missing.
+    notable: |-
+      taxonomy 11-responsibility là khung phân loại harness tổng quát tốt — đối chiếu được với taxonomy của forgent.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/HARNESS_COMPONENTS.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Mapping every file to 11 harness responsibilities with covered/partial/missing is a
+        coverage view; host has an architecture map but no failure named.
+    also_fits:
+      - project:forgent
+    status: removed
+    decision: {state: candidate}
+
   - key: contributor-guidelines-pr-rejection-bar
     domains:
       - docs-style
@@ -734,14 +809,10 @@ lessons:
       the problem is real; confirm core-vs-plugin scope; disclose
       model/harness/version/installed-plugins; show the human the full diff before
       submitting).
-    notable: >-
-      Explicit "What We Will Not Accept" list: third-party dependencies (zero-dependency by
-      design), Anthropic-guidance "compliance" rewrites of skill content (their internal
-      philosophy deliberately differs and requires eval evidence to change), speculative
-      fixes ("my review agent flagged this" explicitly rejected as a problem statement),
-      bulk/spray-and-pray PRs. New-harness PRs require a session-transcript acceptance test;
-      skill-content changes require adversarial pressure testing plus before/after eval
-      results.
+    notable: |-
+      Explicit "What We Will Not Accept" list: third-party dependencies (zero-dependency by design), Anthropic-guidance "compliance" rewrites of skill content (their internal philosophy deliberately differs and requires eval evidence to change), speculative fixes ("my review agent flagged this" explicitly rejected as a problem statement), bulk/spray-and-pray PRs. New-harness PRs require a session-transcript acceptance test; skill-content changes require adversarial pressure testing plus before/after eval results.
+
+      Update @522986dabe61: Extended: AGENTS.md#L9-L56 now says PRs without a human-written summary under 200 words are closed, agent-written PRs for others' issues are refused, and skill-behavior changes require before/after eval results.
     where:
       - superpowers@3dcbd5c:AGENTS.md
       - superpowers@3dcbd5c:CLAUDE.md
@@ -841,6 +912,30 @@ lessons:
         theo ERROR/WHY/FIX; nâng chuẩn chung khi có CLI thứ hai
       local: error-why-fix
 
+  - key: glossary-driven-vocab
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      GLOSSARY.md định nghĩa mọi thuật ngữ harness (agent, lane, trace tier, entropy score,
+      harness delta...); các doc khác cite về đây.
+    notable: |-
+      một nguồn vocabulary duy nhất — chống drift ngữ nghĩa giữa docs.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/GLOSSARY.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: One glossary that other docs cite helps term drift but no host failure is named.
+    status: removed
+    decision: {state: candidate}
+
   - key: llm-md-agent-front-door
     domains:
       - docs-style
@@ -882,6 +977,11 @@ lessons:
     what: >-
       Each functional area gets exactly one spec file that is updated in place forever —
       never `-v2`, `-new`, or date-suffixed variants.
+    notable: >-
+      Each functional area gets exactly one spec file updated in place forever, never a -v2,
+      -new or date-suffixed variant. It trades history-in-filenames for a single
+      authoritative document; forgent's documentation write door already enforces one unit
+      per claim grown in place, so this only confirms it.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md
     contrast: already-covered
@@ -1008,10 +1108,10 @@ lessons:
       context file *is* the bootstrap mechanism (Shape C), whereas Claude Code/Codex get
       their bootstrap through hooks/native discovery and use their instructions files for
       pure contributor prose instead.
-    notable: >-
-      Two unrelated things share the "instructions file" concept across harnesses —
-      contributor-facing prose (Claude/Codex) vs bootstrap delivery (Gemini) — and the
-      file's role changes depending on whether the harness has an independent hook system.
+    notable: |-
+      Two unrelated things share the "instructions file" concept across harnesses — contributor-facing prose (Claude/Codex) vs bootstrap delivery (Gemini) — and the file's role changes depending on whether the harness has an independent hook system.
+
+      Update @522986dabe61: Stale: CLAUDE.md was deleted and AGENTS.md is now a type-change (symlink) at HEAD; AGENTS.md also grew an agent-contribution policy (human-authored PR summary, no batch issue trawling, evals required for skill changes).
     where:
       - superpowers@3dcbd5c:AGENTS.md
       - superpowers@3dcbd5c:CLAUDE.md
@@ -1068,8 +1168,8 @@ lessons:
       `docs/reading-map.md#documentation-reading-map` = index 1 dòng/vị trí "cái gì sống ở
       đâu", kèm mục "chưa specced" và "elsewhere" — bản đồ điều hướng cho agent lạ.
     notable: trả lời Fresh Session Test câu "how is it organized".
-    where:
-      - beehive@e70602a:docs/reading-map.md
+    where: []
+    legacy_where: beehive@e70602a:docs/reading-map.md
     contrast: already-covered
     host: docs/reading-map.md
     score:
@@ -1080,6 +1180,7 @@ lessons:
       effort: 1
       why: A one-line-per-location map for a stranger agent is host docs/reading-map.md.
     decision: {state: candidate}
+    legacy: true
 
   - key: templates-first
     domains:
@@ -1090,8 +1191,8 @@ lessons:
       (Context/Decision/Reasoning/Alternatives/Implications), spec-intake,
       validation-report, high-risk-story 4 file.
     notable: mọi artifact loại đều có khuôn — agent điền form thay vì sáng tác cấu trúc.
-    where:
-      - repository-harness@14e6f10:docs/platform/documentation/history/templates
+    where: []
+    legacy_where: repository-harness@14e6f10:docs/platform/documentation/history/templates
     contrast: already-covered
     host: docs/platform/documentation/spec.md
     score:
@@ -1102,3 +1203,4 @@ lessons:
       effort: 1
       why: Host documentation area owns templates and a write door; confirms the choice.
     decision: {state: candidate}
+    legacy: true

@@ -13,11 +13,10 @@ lessons:
       cố quan sát: analyst được dặn "write no files" vẫn implement + commit source); pin vào
       `Explore` (agent read-only của Claude Code). Dispatch lỗi tạo → re-dispatch ĐÚNG một
       lần rồi dừng; synthesis chạy từ PARTIAL returns, không bao giờ chờ vô hạn đủ N helper.
-    notable: >-
-      làm cứng critical-rule-13 (fan-out "gather down-tier"): ranh giới read-only ép bằng
-      CAPABILITY + synthesis không-treo từ partial. Bài học phổ quát: "một lệnh read-only
-      trong prompt bị bỏ qua khi capability vẫn cho ghi" — cùng gene "hook là lưới, không
-      phải người gác" áp cho fan-out. Trực tiếp cho fan-out an toàn của forgent.
+    notable: |-
+      làm cứng critical-rule-13 (fan-out "gather down-tier"): ranh giới read-only ép bằng CAPABILITY + synthesis không-treo từ partial. Bài học phổ quát: "một lệnh read-only trong prompt bị bỏ qua khi capability vẫn cho ghi" — cùng gene "hook là lưới, không phải người gác" áp cho fan-out. Trực tiếp cho fan-out an toàn của forgent.
+
+      Update @aa8f54301c6d: Not at head: docs/specs/doctrine-layer.md is missing, and the 'Fan out the gathering' rule 12 text has 0 hits at head (4 files at cursor). Also dispatch-prepare-payload-builder (dispatch-prepare.mjs, dispatch-guard.mjs missing) and native-codex-wait-discipline (doctrine-layer.md, codex-agent-wait-loop/CONTEXT.md missing).
     where:
       - beehive@94b4a31:docs/specs/doctrine-layer.md
       - beehive@94b4a31:skills/bee-compounding/SKILL.md
@@ -73,10 +72,10 @@ lessons:
       (`WORKTREE_ATTESTATION_UNAVAILABLE`, `WORKTREE_IDENTITY_MISMATCH`,
       `WORKTREE_BASE_ANCESTRY_MISMATCH`, `WORKTREE_RESERVED_DIFF_MISMATCH`) stop on any
       divergence.
-    notable: >-
-      Explicit threat model: "a same-UID worker is cooperative and fallible, not a security
-      principal" — git metadata is treated as consistency evidence the orchestrator itself
-      reads, not as an authorization signal a worker could assert.
+    notable: |-
+      Explicit threat model: "a same-UID worker is cooperative and fallible, not a security principal" — git metadata is treated as consistency evidence the orchestrator itself reads, not as an authorization signal a worker could assert.
+
+      Update @aa8f54301c6d: Not present at head: `.bee/bin/lib/worktree-store.mjs` and `.gitattributes` are absent; head's swarming skill still has reservations on a shared checkout (decision 0018 rejects worktree-per-worker). Head predates the mechanism; lesson stays valid at its own pin, but a fresh clone of origin/main cannot reproduce it.
     where:
       - beehive@05a131f:.bee/bin/lib/state.mjs
       - beehive@05a131f:.bee/bin/lib/worktree-store.mjs
@@ -130,6 +129,64 @@ lessons:
         + frozen-judge), không đổi kiến trúc; E2: beehive hardened qua nhiều vòng, dogfood;
         F2: mở rộng module đã có (`normalizePath`/Set matching tái dùng được), không phải
         máy mới
+    legacy: true
+
+  - key: native-codex-wait-discipline
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      Từ 94b4a31 (codex-agent-wait-loop, AGENTS critical-rule 15): `wait_agent` rỗng của
+      native Codex (timeout/no-completion) CHỈ là chờ rỗng — im lặng ≠ thất bại. Cấm 2 lần
+      wait liên tiếp sau chờ rỗng; trước mọi bounded-wait sau đó phải làm việc task-local
+      thật (≥1 hành động cụ thể) HOẶC chụp đúng một `list_agents` rồi gửi đúng một
+      commentary nêu trạng thái agent sống + hành động kế. Timeout GIỮ nguyên mọi
+      agent/claim/reservation, không bao giờ cấp phép interrupt/duplicate-dispatch/release.
+    notable: >-
+      bản anti-loop cho NATIVE agent (đối xứng lệnh cấm polling file/scratchpad cho harness
+      subagent); doctrine-anchored, RED/GREEN pressure-tested 3 kịch bản. **Là
+      tiền-điều-kiện chống-loop của fan-out** — forgent đã ghi "anti-loop là precondition
+      của fan-out"; đây là cơ chế cụ thể cho agent chờ-không-treo, không phá điều phối.
+    where:
+      - beehive@94b4a31:docs/specs/doctrine-layer.md
+      - beehive@94b4a31:AGENTS.md
+      - beehive@94b4a31:docs/history/codex-agent-wait-loop/CONTEXT.md
+    legacy_where: >-
+      spec `docs/specs/doctrine-layer.md` B6/R9-R10, `AGENTS.md` (rule 15),
+      `docs/history/codex-agent-wait-loop/CONTEXT.md` D1-D7
+    contrast: new
+    host: tầng chống-loop của orchestrator fan-out forgent (nối AGENTS critical rules)
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: repeated empty waits treated as failure or silent spin waste owner and lead
+        attention; b: no host wait rule for codex-native heads; cheap wording rule.
+    final_score: 12
+    keywords:
+      - wait_agent
+      - empty-wait
+      - progress interval
+      - no consecutive waits
+      - doctrine anchor
+      - non-failure timeout
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row native-agent-empty-wait-discipline
+        (beehive:native-codex-wait-discipline): **Từ delta scan beehive 2026-07-18
+        (codex-agent-wait-loop)**: `wait_agent` rỗng của native agent CHỈ là chờ rỗng (im
+        lặng≠thất bại); cấm 2 wait liên tiếp; trước bounded-wait sau phải làm việc thật HOẶC
+        1 list_agents + 1 commentary; timeout giữ nguyên mọi agent/claim/reservation. **Là
+        TIỀN-ĐIỀU-KIỆN chống-loop của fan-out** — forgent đã ghi memory "anti-loop là
+        precondition của fan-out"; ĐI CẶP `anti-loop-recovery-matrix`. R3 chạm mọi dispatch
+        fan-out; E2 beehive dogfood + RED/GREEN pressure-test 3 kịch bản; F1
+        doctrine/convention
     legacy: true
 
   - key: dispatch-prepare-payload-builder
@@ -210,13 +267,10 @@ lessons:
       waves + diagnostics. Cycle refusal tại MỌI `cells add`/`update` đổi deps:
       all-or-nothing, chỉ chặn cycle mà chính write này tạo ra hoặc tham gia (pre-existing
       cycle không chặn write khác).
-    notable: >-
-      schedule là DERIVED-never-stored (tính theo yêu cầu, không bao giờ stale),
-      advisory-nhưng-mặc-định (orchestrator được lệch nếu nêu lý do); overlap dùng chung
-      `pathsOverlap` với reservations (empty files = chồng-không-gì). Bản MÁY-TÍNH kế thừa
-      `status-token-wave-dispatch` (vốn tính wave trong prompt orchestrator) — cùng "việc kế
-      = truy vấn dẫn xuất" nhưng cho SONG SONG + cycle-safety tại cửa ghi. Trực tiếp cho
-      fan-out reactive của forgent.
+    notable: |-
+      schedule là DERIVED-never-stored (tính theo yêu cầu, không bao giờ stale), advisory-nhưng-mặc-định (orchestrator được lệch nếu nêu lý do); overlap dùng chung `pathsOverlap` với reservations (empty files = chồng-không-gì). Bản MÁY-TÍNH kế thừa `status-token-wave-dispatch` (vốn tính wave trong prompt orchestrator) — cùng "việc kế = truy vấn dẫn xuất" nhưng cho SONG SONG + cycle-safety tại cửa ghi. Trực tiếp cho fan-out reactive của forgent.
+
+      Update @aa8f54301c6d: Not present at head: `.bee/bin/lib/schedule.mjs` missing; `computeSchedule`/`detectCycles` have 0 hits at head (7 and 6 files at cursor 05a131f). Head predates it.
     where:
       - beehive@94b4a31:.bee/bin/lib/schedule.mjs
       - beehive@94b4a31:.bee/bin/bee.mjs
@@ -282,15 +336,10 @@ lessons:
       `br audit coordination` chuẩn hóa snapshot thành `coordination_incident` append vào
       `.beads/interactions.jsonl` với `snapshot_hash` (JSON sorted-keys) — flight recorder
       content-addressed, không phải store thứ hai.
-    notable: >-
-      **hội tụ độc lập với beehive:cross-session-atomic-claims** ở đúng nguyên tắc "reclaim
-      đòi bằng chứng, không cướp-nhầm" (beehive: reclaim cần CẢ TTL-hết LẪN heartbeat-cũ;
-      br: audit-comment-first + missing-data-không-phải-proof). Khác tầng: beehive enforce
-      cơ học bằng O_EXCL lock; br là tầng ADVISORY thuần-đọc phía trên, tách phân-loại
-      (pure, no I/O) khỏi hành-động (human-gated). Đúng thứ forgent multi-agent fan-out cần:
-      một lớp "khuyên có bằng chứng" không bao giờ tự tay cướp việc. Đi cặp
-      same-checkout-multi-session-coordination (mechanical) — br cho mảnh advisory-evidence
-      còn thiếu.
+    notable: |-
+      **hội tụ độc lập với beehive:cross-session-atomic-claims** ở đúng nguyên tắc "reclaim đòi bằng chứng, không cướp-nhầm" (beehive: reclaim cần CẢ TTL-hết LẪN heartbeat-cũ; br: audit-comment-first + missing-data-không-phải-proof). Khác tầng: beehive enforce cơ học bằng O_EXCL lock; br là tầng ADVISORY thuần-đọc phía trên, tách phân-loại (pure, no I/O) khỏi hành-động (human-gated). Đúng thứ forgent multi-agent fan-out cần: một lớp "khuyên có bằng chứng" không bao giờ tự tay cướp việc. Đi cặp same-checkout-multi-session-coordination (mechanical) — br cho mảnh advisory-evidence còn thiếu.
+
+      Update @e69db8ba203f: No longer purely advisory: docs/COORDINATION_EVIDENCE.md at HEAD adds `br coordination reclaim` (guarded handoff, revision-bound) and uses the owner's last_active_ts heartbeat in quiet-time. `coordination status` itself still never mutates. New advice emits only reclaim_issue; the old comment-then-claim purposes remain readable only. See new lesson guarded-reclaim-compare-and-swap. scripts/stale-claims.sh (new) exits 0/1/2 on any non-fresh claim, a ready CI gate on hidden in-progress work.
     where:
       - beads-rust@ab0288cb:docs/COORDINATION_EVIDENCE.md
       - beads-rust@ab0288cb:src/coordination.rs
@@ -333,22 +382,112 @@ lessons:
         same-checkout-multi-session-coordination — mảnh advisory bổ khuyết cho fan-out. R3;
         E2; F2 classifier + audit append
 
+  - key: release-writer-authority-before-render
+    domains:
+      - orchestration
+      - safety
+    layer: enforcement
+    what: >-
+      A successful `br update` captures an owned receipt, finishes auto-export and storage
+      teardown under the writer lock, then drops every owner of the write authority BEFORE
+      rendering stdout/stderr. Output backpressure can no longer extend a completed
+      mutation's lock lifetime.
+    notable: >-
+      Measured incident: a prebuilt br 0.7.6 blocked in anon_pipe_write while holding
+      workspace and database write locks; a second writer timed out at 1000 ms with
+      DATABASE_LOCKED until stdout was drained. The fix is an ordering rule (capture, finish
+      under lock, release, then render/warn) plus regressions that block stdout and require
+      a second writer to finish. The same rule defers stderr tracing and pending-merge
+      warnings until read startup ends, with the retained buffer capped at 256 KiB (first
+      and last 128 KiB plus an omitted-middle notice). For fgOS this is the generic
+      lock-holder discipline: a head or the land door must never hold the merge slot or
+      main-checkout lock while writing to a pane or pipe a slow reader can stall. Trade-off:
+      receipts must be buffered as owned values, and diagnostics may arrive late.
+    where:
+      - beads-rust@e69db8ba203f:docs/reliability/ENGINE_OPERATING_MODEL.md#L177-L201
+      - beads-rust@e69db8ba203f:docs/reliability/ENGINE_OPERATING_MODEL.md#L320-L330
+    contrast: new
+    host: docs/platform/holder-lock/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: heads colliding on locks (failures_it_prevents); b: no host rule about releasing
+        a lock before output; d: a test that blocks stdout and requires a second holder to
+        finish; e: reproduced with a hash-identified binary and exact exit code. One source,
+        measured.
+    final_score: 12
+    keywords:
+      - backpressure
+      - writer authority
+      - DATABASE_LOCKED
+    decision: {state: candidate}
+
+  - key: model-selection-warning
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      SDD's "Model Selection" section tells the controller to pick a model tier per
+      task/review complexity and warns: "An omitted model inherits your session's model...
+      which silently defeats this section."
+    notable: >-
+      Directly connects to the `sdd-strict-cost-experiment-ladder` finding (self-improvement
+      domain) that cheap-controller/cheap-reviewer configurations silently degrade review
+      quality without any error signal — this warning is the mitigation.
+    where:
+      - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
+      - superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-strict-cost-sdd-design.md
+    contrast: extends
+    host: packages/session-host/contracts/head-permissions.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: an omitted model silently inherits the session model, defeating per-task tiering
+        and cost control; b: host has no warning or required-model check at dispatch.
+    final_score: 12
+    keywords:
+      - model tier selection
+      - silent-default-inheritance risk
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row model-tier-omission-silent-default
+        (superpowers:model-selection-warning +
+        superpowers:sdd-strict-cost-experiment-ladder): **From superpowers full scan
+        2026-07-28.** Two converging findings: (1) an omitted `model:` field on a subagent
+        dispatch silently inherits the *session's* model rather than erroring, defeating any
+        cost-tier policy without a signal; (2) measured proof this matters — a
+        cheap-controller config caused a per-task quality gate to "collapse into
+        plan-compliance advocacy" (planted defect shipped 4/5 runs) and cheap reviewers
+        "cleanly flagged 0 of 10 planted defects." Relevant directly to this repo's own
+        `cost-tiered-delegation` memory/convention — worth a hard-fail-on-missing-tier check
+        rather than a silent default. R2: dispatch-layer subsystem; E2: measured with
+        planted-defect eval, not just asserted; F2: a validation check on the
+        dispatch-payload builder
+
   - key: computed-parallel-wave-schedule
     domains:
       - orchestration
     layer: content
     what: 'Porting-log row: computed-parallel-wave-schedule (beehive:computed-parallel-schedule)'
-    notable: >-
-      **From deep-dive parallel-decomposition-and-merge (2026-08-05).** beehive tính SÓNG
-      chạy song song được bằng Kahn layering trên `open`/`claimed`, cộng Tarjan
-      cycle-detection tại cửa ghi deps — derived-never-stored, "cell chồng file dời sang
-      wave sau thay vì bị từ chối". fgOS đã có phát-hiện-chồng
-      (`footprintOverlap`/`footprintConflicts`) nhưng dừng ở BÁO CẶP xung đột, chưa XẾP
-      THÀNH SÓNG thực thi. Giá trị thật chỉ hiện ra khi có ≥2 executor (agy/opencode) chạy
-      thật song song — xem Open Questions trong deep-dive trước khi ưu tiên, tránh lặp lỗi
-      YAGNI-gắn-nhầm của `worktree-merge-semantic-gate`. R2: một subsystem (state/graph
-      query), không chạm execution; E2: beehive dogfood (94b4a31), một nguồn; F2: hàm thuần
-      mới tái dùng `frontier()`/`footprintOverlap` đã có + một verb đọc-only
+    notable: |-
+      **From deep-dive parallel-decomposition-and-merge (2026-08-05).** beehive tính SÓNG chạy song song được bằng Kahn layering trên `open`/`claimed`, cộng Tarjan cycle-detection tại cửa ghi deps — derived-never-stored, "cell chồng file dời sang wave sau thay vì bị từ chối". fgOS đã có phát-hiện-chồng (`footprintOverlap`/`footprintConflicts`) nhưng dừng ở BÁO CẶP xung đột, chưa XẾP THÀNH SÓNG thực thi. Giá trị thật chỉ hiện ra khi có ≥2 executor (agy/opencode) chạy thật song song — xem Open Questions trong deep-dive trước khi ưu tiên, tránh lặp lỗi YAGNI-gắn-nhầm của `worktree-merge-semantic-gate`. R2: một subsystem (state/graph query), không chạm execution; E2: beehive dogfood (94b4a31), một nguồn; F2: hàm thuần mới tái dùng `frontier()`/`footprintOverlap` đã có + một verb đọc-only
+
+      Update @aa8f54301c6d: Same as computed-parallel-schedule: schedule.mjs absent at head. Duplicate-ish key pair; the deep-dive's gap 3 rests on the 1.x line.
     where:
       - beehive@94b4a31:.bee/bin/lib/schedule.mjs
       - beehive@94b4a31:.bee/bin/bee.mjs
@@ -386,6 +525,98 @@ lessons:
         `worktree-merge-semantic-gate`. R2: một subsystem (state/graph query), không chạm
         execution; E2: beehive dogfood (94b4a31), một nguồn; F2: hàm thuần mới tái dùng
         `frontier()`/`footprintOverlap` đã có + một verb đọc-only
+
+  - key: external-seat-budget-for-reasoning-models
+    domains:
+      - orchestration
+      - routing
+    layer: history
+    what: >-
+      Issue #82: seats routed to hosted reasoning models via an OpenAI-compatible endpoint
+      returned empty or truncated text, because max_tokens 1200 and a 90 s timeout were
+      spent on thinking before any visible answer. The fix raises max_tokens to 4000 and the
+      timeout to 240 s in all four host mirrors of the skill.
+    notable: >-
+      A fixed output/time budget written for first-party models silently starves reasoning
+      models: the call is 'empty', the Fallback rule (SKILL.md L385) re-runs the seat as an
+      Anthropic subagent, and the panel looks healthy while it has lost its provider
+      diversity. The trade-off is a slower worst case per seat (240 s). For fgOS the
+      transferable point is that a dispatch budget must be per executor class, and an
+      executor that falls back must make the fallback visible as a degraded result, not as
+      an ordinary success. The Codex seat in the same file still has 60 s, so the budget is
+      tuned per incident, not derived from the model class.
+    where:
+      - council-of-high-intelligence@0f69c0c6f9db:SKILL.md#L377-L385
+      - council-of-high-intelligence@fe66500:CHANGELOG.md#L14
+    contrast: extends
+    host: docs/platform/host-invocation-routing/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (dispatch of agents to other model runtimes). a: a head or worker routed to
+        a reasoning model with a fixed token/time budget returns nothing and the run is
+        treated as done or silently re-run elsewhere; b: no host rule yet ties dispatch
+        budget to executor class or marks fallback as degraded (not verified in the host
+        spec, hence a weak b); e: the failure passes unnoticed, and the source shows an
+        issue plus fix. One source, measured in practice. peripheral: it applies to external
+        model seats of a panel, a narrow part of orchestration.
+    final_score: 12
+    keywords:
+      - max_tokens
+      - timeout
+      - reasoning model
+      - silent fallback
+    decision: {state: candidate}
+
+  - key: sdd-rulings-not-stalls-four-stop-conditions
+    domains:
+      - orchestration
+      - workflow
+    layer: enforcement
+    what: >-
+      SDD's controller may not park on a human during a plan run: conflicts, ambiguities,
+      plan defects and even a cap it would ask to exceed are decided by the controller and
+      written to the progress ledger as `Ruling: <decision> — <why> — <cost if wrong>`.
+      Exactly four things stop it: an irreversible/destructive op, a security-sensitive
+      action, a side effect outside the worktree (merge, shared push, publish), and a plan
+      so broken every path is a guess.
+    notable: >-
+      A closed, short list of stop conditions plus a fixed ruling line format (decision,
+      reason, cost if wrong) turns 'ask the owner' into a recorded, reviewable decision,
+      with the stated trade-off that a wrong ruling costs visible rework while a parked
+      session costs the owner's day. fgOS already states 'ready plan runs unattended' and a
+      beyond-the-rule list, but spread over prose and without a ledger line format that the
+      final reviewer can read; the four-item stop list and the ruling record are a
+      ready-made shape for the lead's closing report.
+    where:
+      - superpowers@522986dabe61:skills/subagent-driven-development/SKILL.md#L17-L31
+      - >-
+        superpowers@522986dabe61:skills/subagent-driven-development/references/fix-loop.md#L59-L77
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        Core (orchestration, release the human). a: a lead that stalls on an owner question
+        blocks the plan (failures: owner left waiting); b: the host rule names
+        beyond-the-rule items but has no per-decision record format; d: the ruling line is
+        checkable. One source.
+    final_score: 9
+    decision: {state: candidate}
 
   - key: advisor-consult-mechanism
     domains:
@@ -501,112 +732,245 @@ lessons:
         thật; F2: thêm bước phán + chỗ ghi lựa chọn, không phải máy mới
     legacy: true
 
-  - key: native-codex-wait-discipline
-    domains:
-      - orchestration
-    layer: enforcement
-    what: >-
-      Từ 94b4a31 (codex-agent-wait-loop, AGENTS critical-rule 15): `wait_agent` rỗng của
-      native Codex (timeout/no-completion) CHỈ là chờ rỗng — im lặng ≠ thất bại. Cấm 2 lần
-      wait liên tiếp sau chờ rỗng; trước mọi bounded-wait sau đó phải làm việc task-local
-      thật (≥1 hành động cụ thể) HOẶC chụp đúng một `list_agents` rồi gửi đúng một
-      commentary nêu trạng thái agent sống + hành động kế. Timeout GIỮ nguyên mọi
-      agent/claim/reservation, không bao giờ cấp phép interrupt/duplicate-dispatch/release.
-    notable: >-
-      bản anti-loop cho NATIVE agent (đối xứng lệnh cấm polling file/scratchpad cho harness
-      subagent); doctrine-anchored, RED/GREEN pressure-tested 3 kịch bản. **Là
-      tiền-điều-kiện chống-loop của fan-out** — forgent đã ghi "anti-loop là precondition
-      của fan-out"; đây là cơ chế cụ thể cho agent chờ-không-treo, không phá điều phối.
-    where:
-      - beehive@94b4a31:docs/specs/doctrine-layer.md
-      - beehive@94b4a31:AGENTS.md
-      - beehive@94b4a31:docs/history/codex-agent-wait-loop/CONTEXT.md
-    legacy_where: >-
-      spec `docs/specs/doctrine-layer.md` B6/R9-R10, `AGENTS.md` (rule 15),
-      `docs/history/codex-agent-wait-loop/CONTEXT.md` D1-D7
-    contrast: new
-    host: tầng chống-loop của orchestrator fan-out forgent (nối AGENTS critical rules)
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 2
-      effort: 1
-      why: >-
-        a: repeated empty waits treated as failure or silent spin wastes owner/lead
-        attention; b: no host wait rule for codex-native heads; cheap wording rule.
-    final_score: 8
-    keywords:
-      - wait_agent
-      - empty-wait
-      - progress interval
-      - no consecutive waits
-      - doctrine anchor
-      - non-failure timeout
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row native-agent-empty-wait-discipline
-        (beehive:native-codex-wait-discipline): **Từ delta scan beehive 2026-07-18
-        (codex-agent-wait-loop)**: `wait_agent` rỗng của native agent CHỈ là chờ rỗng (im
-        lặng≠thất bại); cấm 2 wait liên tiếp; trước bounded-wait sau phải làm việc thật HOẶC
-        1 list_agents + 1 commentary; timeout giữ nguyên mọi agent/claim/reservation. **Là
-        TIỀN-ĐIỀU-KIỆN chống-loop của fan-out** — forgent đã ghi memory "anti-loop là
-        precondition của fan-out"; ĐI CẶP `anti-loop-recovery-matrix`. R3 chạm mọi dispatch
-        fan-out; E2 beehive dogfood + RED/GREEN pressure-test 3 kịch bản; F1
-        doctrine/convention
-    legacy: true
-
-  - key: model-selection-warning
+  - key: wait-primitives
     domains:
       - orchestration
     layer: content
     what: >-
-      SDD's "Model Selection" section tells the controller to pick a model tier per
-      task/review complexity and warns: "An omitted model inherits your session's model...
-      which silently defeats this section."
+      Two first-class wait verbs for scripting: `wait output <pane> --match <text|regex>`
+      for generic command completion, and `wait agent-status <pane> --status <state>` for
+      coding-agent lifecycle. Waits match immediately if already true or block for the next
+      transition.
     notable: >-
-      Directly connects to the `sdd-strict-cost-experiment-ladder` finding (self-improvement
-      domain) that cheap-controller/cheap-reviewer configurations silently degrade review
-      quality without any error signal — this warning is the mitigation.
+      SKILL.md explicitly tells agents to separate the two: "Inspect before waiting. Read
+      current output first, then wait for the next state." and to use `pane run`/`wait
+      output` for ordinary commands vs `agent start`/`wait agent-status` for agent targets.
     where:
-      - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
-      - superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-strict-cost-sdd-design.md
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+      - herdr@a0678a3:src/api/wait.rs
+      - herdr@a0678a3:SKILL.md
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: polling sleeps to await a pane or agent state waste waits and attention; b: host
+        has session read/type but no match or agent-status wait verb; d: lands as a
+        scriptable verb.
+    final_score: 9
+    keywords:
+      - wait output
+      - wait agent-status
+      - event subscription
+      - blocking CLI wait
+    decision: {state: candidate}
+
+  - key: task-reviewer-diff-scoped-merge
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      SDD's per-task review was root-caused (2026-06-09) doing "branch-review-scale work on
+      single-task diffs" (one reviewer ran 50+ Bash commands over ~200s) because the
+      reviewer prompt inherited a merge-readiness template. Fix: merged spec-compliance +
+      code-quality into one self-contained, diff-scoped `task-reviewer-prompt.md` with a
+      third verdict channel (`⚠️ Cannot verify from diff`).
+    notable: >-
+      Root cause was template inheritance, not reviewer instructions — a case of the wrong
+      prompt shape silently expanding review scope.
+    where:
+      - superpowers@3dcbd5c:skills/subagent-driven-development/task-reviewer-prompt.md
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: reviewer on single-task diffs ran branch-scale work (50+ commands, ~200s) slowing
+        ship; b: no diff-scoped reviewer prompt with a cannot-verify verdict in host; e:
+        measured root cause. Serves orchestration review speed.
+    final_score: 9
+    keywords:
+      - diff-scoped review
+      - merge-readiness-template leak
+      - cannot-verify verdict
+    decision: {state: candidate}
+
+  - key: sdd-helpers-bind-to-cwd-repo-never-the-plan-path
+    domains:
+      - orchestration
+      - tooling
+    layer: enforcement
+    what: >-
+      All five SDD helper scripts resolve the repository through one script, sdd-repo: the
+      current directory's working tree exactly as git picks it, `-C DIR` to override, never
+      the plan file's location. Outside a repo (or with no commit when HEAD is needed) it
+      exits 2 with a message that says what to do. Skills tell the agent to run helpers by
+      absolute path from the working tree, and a test fails if a skill names a helper by
+      relative path.
+    notable: >-
+      Fixes a concrete collision: an executor in a linked worktree holds the plan path in
+      the main checkout, and guessing the repo from the plan path would silently write the
+      workspace and commits into the wrong checkout (or into the plugin cache when run from
+      the skill directory). One authority for 'which repo', a loud refusal, and a test of
+      the skill text. Maps directly to fgOS's main-checkout and worktree collision failure.
+    where:
+      - superpowers@522986dabe61:skills/subagent-driven-development/scripts/sdd-repo#L7-L22
+      - superpowers@522986dabe61:skills/subagent-driven-development/scripts/sdd-repo#L38-L54
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L87-L89
     contrast: extends
-    host: packages/session-host/contracts/head-permissions.v1.json
+    host: docs/platform/git/spec.md
     score:
       relevance: 2
       facts:
         - a
         - b
-      impact: 2
-      evidence: 2
+        - d
+        - e
+      impact: 4
+      evidence: 1
       effort: 1
       why: >-
-        a: omitted model silently inherits the session model, defeating tiering; b: host has
-        no warning or required-model check at dispatch.
+        In scope (concurrent heads collide on the main checkout). a: helper writes into the
+        wrong checkout; b: no equivalent single repo-resolution rule in skill helpers; d:
+        exit 2 plus text test; e: silent. One source. peripheral: the pass agent scored it
+        2, a refinement of a mechanism the host already has, not a new capability for the
+        core domain.
     final_score: 8
+    decision: {state: candidate}
+
+  - key: sole-opener-lease-gates-checkpoint
+    domains:
+      - orchestration
+      - safety
+    layer: enforcement
+    what: >-
+      Every persistent database open holds a shared opener lease file beside the DB;
+      periodic and exit-time WAL checkpoints first try to upgrade to exclusive and are
+      skipped when any peer process has it open. A separate transition lock serializes
+      upgrades, and new openers wait out an exclusive hold then refuse after five seconds.
+    notable: >-
+      Born from the August 2026 corruption incident (concurrent multi-process checkpoint did
+      not register against peers' read snapshots; four concurrent processes stayed clean
+      when they never checkpointed). The containment is a protocol rather than a patch:
+      dangerous maintenance runs only when the actor is the provable sole user, skips
+      silently otherwise, and the consequence (WAL growth under swarm load) is documented
+      and surfaced by doctor. Stress receipts before and after (8 workers x 60 s: 32
+      recovery artifacts vs 0) justify it. For fgOS: the general rule for any shared-store
+      maintenance (compaction, journal rotation, main-checkout reset) is registration of all
+      users plus an upgrade-to-exclusive attempt that fails open to skipping. Specific to
+      SQLite WAL, hence low relevance as code.
+    where:
+      - beads-rust@e69db8ba203f:docs/reliability/ENGINE_OPERATING_MODEL.md#L54-L58
+      - beads-rust@e69db8ba203f:docs/reliability/ENGINE_OPERATING_MODEL.md#L60-L96
+    contrast: extends
+    host: docs/platform/holder-lock/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: the mechanism is SQLite-specific, the pattern (maintenance only as
+        provable sole user) transfers. a: concurrent heads collide on shared state; b:
+        holder-lock does not state a skip-when-peers-present rule for maintenance; e:
+        measured 32 vs 0 corruption artifacts. Evidence 2: measured in practice.
+    final_score: 6
     keywords:
-      - model tier selection
-      - silent-default-inheritance risk
+      - opener lease
+      - checkpoint
+      - sole opener
+    decision: {state: candidate}
+
+  - key: independent-feature-worktrees
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      Từ 94b4a31 (worktree-parallelism/isolation): trục điều phối THỨ HAI cạnh claim/lane —
+      cô lập CÂY thay vì khóa trong một checkout. `resolveRoots` trả typed 3-giá-trị
+      (`ordinary`/`linked-valid`/`linked-invalid`) validate 2 chiều con-trỏ git (`.git` file
+      ↔ `gitdir` ↔ back-pointer trong namespace `worktrees/<id>`); `decideWorktreeStore`
+      thuần, fail-closed, ĐỌC grants như tham số (worktree KHÔNG tự cấp được);
+      `bootstrapWorktreeStore` dựng `.bee/` riêng cho worktree (feature/phase/gates ĐỘC LẬP,
+      copy-if-absent, idempotent); merge-back giao dịch (verify xanh trên main + bằng chứng
+      pre/post SHA trước commit); log-tier union-merge (`.gitattributes merge=union` cho
+      decisions/backlog/review-candidates.jsonl) + `replayLog` dedup khi tái hợp. Verbs `bee
+      worktree register/list/unregister`.
+    notable: |-
+      grant CHỈ đọc từ main store = worktree không tự-cấp-quyền (chống forge); resolution fail-closed typed (`linked-invalid` → deny trước khi ghi). Lấp đúng chỗ matrix từng ghi beegog:✗ "worktree-isolation (deferred)". Nay bee có CẢ HAI trục: khóa-trong-cây (claims/lanes) VÀ cô-lập-cây (worktrees) — human chọn kiến trúc nào hợp fan-out forgent (đối chiếu symphony isolated-runner + `same-checkout-multi-session-coordination`).
+      Notable thêm (05a131f): từ primitive thành **con đường lát sẵn**. `bee worktree new --feature <slug>` tạo worktree + grant + bootstrap trong một lệnh, mọi pre-check đều typed và zero-mutation, chỉ `git worktree add` là bước có thẩm quyền; hỏng sau đó thì rollback best-effort và nêu `worktree register` làm đường nhận tay. `--base-ref` giải bằng `rev-parse --verify ... ^{commit}` (không dùng `check-ref-format`, vốn từ chối oan `HEAD~1`) và truyền SHA đã giải, không truyền chuỗi ref. Mọi thao tác sửa registry (`writeGrant`/`removeGrant`/`new`/`merge`/cleanup) nay serial dưới một khoá `worktree-admin`, với cặp locked/unlocked tường minh vì `withStoreLock` KHÔNG reentrant — một lần acquire lồng nhau sẽ tự đợi chính mình tới timeout. Bootstrap cố ý không copy phase/gates/workers của main: worktree không được thừa hưởng một gate chưa tự kiếm. Hai nhánh tách entry riêng: `cross-worktree-holds-ledger` và `worktree-merge-staged-verify-gate`. Doctrine đi kèm (D9, lane-first): feature mới trong checkout đang bận là LANE trước, grant worktree chỉ lấy tại Gate 3 và chỉ khi thực sự chồng file — chủ động giảm số lần phải dùng tới bộ máy này.
+    where:
+      - beehive@05a131f:.bee/bin/lib/state.mjs
+      - beehive@05a131f:.bee/bin/lib/worktree-store.mjs
+      - beehive@05a131f:.gitattributes
+      - beehive@05a131f:.bee/bin/bee.mjs
+      - beehive@05a131f:docs/specs/workflow-state.md
+      - beehive@05a131f:docs/history/worktree-isolation/CONTEXT.md
+    legacy_where: >-
+      `.bee/bin/lib/state.mjs` (resolveRoots L420-477), `.bee/bin/lib/worktree-store.mjs`
+      (decideWorktreeStore/readGrants/bootstrap/replayLog L34-271), `.gitattributes`
+      (union-merge L1-9), `.bee/bin/bee.mjs` (worktree handlers L1917-2004), spec
+      `docs/specs/workflow-state.md` B20, `docs/history/worktree-isolation/CONTEXT.md` D1-D4
+    contrast: extends
+    host: docs/platform/git/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 3
+      why: >-
+        a: worktree identity confusion lands writes in wrong tree; b: host worktree door
+        exists but lacks a typed two-way pointer validation; d: fail-closed decision
+        function. Serves orchestration isolation.
+    final_score: 6
+    keywords:
+      - worktree
+      - resolveRoots
+      - three-valued resolution
+      - grant-main-store-only
+      - bootstrapWorktreeStore
+      - union-merge
+      - worktree new
+      - worktree-admin lock
+      - non-reentrant
+      - lane-first D9
     decision:
       state: candidate
       reason: >-
-        porting-log row model-tier-omission-silent-default
-        (superpowers:model-selection-warning +
-        superpowers:sdd-strict-cost-experiment-ladder): **From superpowers full scan
-        2026-07-28.** Two converging findings: (1) an omitted `model:` field on a subagent
-        dispatch silently inherits the *session's* model rather than erroring, defeating any
-        cost-tier policy without a signal; (2) measured proof this matters — a
-        cheap-controller config caused a per-task quality gate to "collapse into
-        plan-compliance advocacy" (planted defect shipped 4/5 runs) and cheap reviewers
-        "cleanly flagged 0 of 10 planted defects." Relevant directly to this repo's own
-        `cost-tiered-delegation` memory/convention — worth a hard-fail-on-missing-tier check
-        rather than a silent default. R2: dispatch-layer subsystem; E2: measured with
-        planted-defect eval, not just asserted; F2: a validation check on the
-        dispatch-payload builder
+        porting-log row worktree-isolation-axis (beehive:independent-feature-worktrees):
+        **Từ delta scan beehive 2026-07-18 (worktree-parallelism/isolation)**: cô lập git
+        worktree per-feature thay vì khóa-trong-checkout — typed 3-valued resolution +
+        validate 2 chiều git, grant read MAIN-store-only (worktree không tự-cấp), bootstrap
+        store độc-lập gate/phase, merge-back giao dịch verify-xanh + pre/post SHA, log
+        union-merge. ĐỐI CHIẾU `same-checkout-multi-session-coordination` (trục khóa) +
+        symphony isolated-runner — human chọn khóa-cây HAY cô-lập-cây cho fan-out fgOS. R2
+        subsystem; E2 beehive dogfood + họ worktree symphony/harness; F3 subsystem
+        (store+resolve+grant+merge-back). **Phạm vi hẹp `.fgos/`-trong-`fgw/<id>` đã chốt
+        riêng, KHÔNG chọn 1 trong 2 vế câu hỏi này** — xem
+        `docs/decisions/0020-chan-fgos-khoi-worktree-worker.md` (chặn-cây: không symlink,
+        không copy). Trục rộng (đa-agent tách nhánh tính năng song song) vẫn `candidate`,
+        chưa chốt
+    legacy: true
 
   - key: cross-session-atomic-claims
     domains:
@@ -689,13 +1053,10 @@ lessons:
       contention. WAL checkpoint PASSIVE mỗi 50 mutation (không chặn reader/writer).
       Mid-mutation DB hỏng → `retry_mutation_with_jsonl_recovery` rebuild DB từ JSONL rồi
       chạy lại closure (staged event-attribution phải sống qua retry).
-    notable: >-
-      bài học concurrency thực chiến: (a) tách lock chờ-được vs lock thử-rồi-bỏ theo ngữ
-      nghĩa; (b) khi backend busy-wait đốt CPU, tắt nó và tự backoff+jitter ở app-level để
-      chống thundering-herd — cực hợp forgent nếu swarm nhiều agent tranh cùng store. Đối
-      chiếu cạn: beehive dùng O_EXCL file claim + TTL/heartbeat; br thêm chiều
-      backoff-jitter chống contention storm mà beehive chưa cần (chưa nhiều writer đồng
-      thời).
+    notable: |-
+      bài học concurrency thực chiến: (a) tách lock chờ-được vs lock thử-rồi-bỏ theo ngữ nghĩa; (b) khi backend busy-wait đốt CPU, tắt nó và tự backoff+jitter ở app-level để chống thundering-herd — cực hợp forgent nếu swarm nhiều agent tranh cùng store. Đối chiếu cạn: beehive dùng O_EXCL file claim + TTL/heartbeat; br thêm chiều backoff-jitter chống contention storm mà beehive chưa cần (chưa nhiều writer đồng thời).
+
+      Update @e69db8ba203f: Mechanism extended, not changed: default busy_timeout is now 0 and write retries honor shutdown (commit f5e16b89); a new shared opener lease and inode lock (src/sync/db_inode_lock.rs) sit beside .write.lock. src/coordination.rs and src/health.rs exist at HEAD.
     where:
       - beads-rust@ab0288cb:src/coordination.rs
       - beads-rust@ab0288cb:src/health.rs
@@ -783,6 +1144,98 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: guarded-reclaim-compare-and-swap
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      The read-only coordination classifier gained a guarded `br coordination reclaim`: the
+      status output emits one exact command carrying the observed assignee, `updated_at`
+      revision, workspace and snapshot paths; the verb re-reads evidence, re-applies policy,
+      and in one transaction writes the audit comment and transfers ownership only if
+      assignee and revision still match.
+    notable: >-
+      This is the next step after classification: advice becomes a compare-and-swap handoff.
+      Guards: explicit non-empty actor different from the previous assignee, workspace
+      identity cannot change between observation and action, an owner's recent or
+      future-dated heartbeat cannot authorize reclaim, and an explicit human-owner policy
+      beats agent metadata so a human name in an agent export cannot enable reclamation. A
+      separate comment-then-claim sequence is rejected because the comment changes
+      updated_at and invalidates the guard; old two-command advice in saved snapshots is
+      explicitly obsolete. For fgOS: supervisor takeover of a stale claim or session should
+      be one revision-bound verb, not read, decide, write. Trade-off: the advice string is
+      long and must be regenerated before use.
+    where:
+      - beads-rust@e69db8ba203f:docs/COORDINATION_EVIDENCE.md#L236-L276
+      - beads-rust@e69db8ba203f:src/cli/commands/coordination.rs#L28-L66
+      - beads-rust@e69db8ba203f:src/cli/commands/coordination.rs#L86-L100
+    contrast: extends
+    host: docs/platform/agent-coordination/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: two heads taking over the same stale claim is a collision failure; b: the
+        existing lesson coordination-evidence-classifier is advisory only; d: revision-bound
+        verb refuses when stale; e: a lost race is silent without the revision. One source,
+        same line of descent as the existing classifier lesson.
+    final_score: 6
+    keywords:
+      - reclaim
+      - if-unchanged
+      - ownership revision
+    decision: {state: candidate}
+
+  - key: lease-ttl-heartbeat-reclaim-grace
+    domains:
+      - orchestration
+      - harness
+    layer: enforcement
+    what: >-
+      Một worker claim việc thì nhận lease có TTL (`--ttl`), giữ sống bằng `bd heartbeat`;
+      `bd reclaim` là reaper đưa in_progress có lease quá hạn về open, xoá assignee, ghi
+      recovery event. Có `--dry-run` đọc-thuần, cửa sổ ân hạn `--older-than` (mặc định 2×
+      TTL), lọc phạm vi theo label/assignee/id.
+    notable: >-
+      Cơ chế phục hồi worker chết có hình dạng đầy đủ: lease+heartbeat (sống), grace window
+      (không cướp việc của worker chỉ tạm dừng do GC/lệch đồng hồ), preview trùng snapshot
+      với lần chạy thật, và replica guard — lease chỉ có nghĩa trên replica đã cấp nó;
+      reaper bỏ qua lease của replica khác (chỉ `--any-replica --id <id>` mới phá), kèm 2
+      bất biến người vận hành phải giữ: grace > chu kỳ sync và TTL > chu kỳ sync. Guard là
+      opt-in (cần node_id per-store, cấm commit node_id vào config tracked, không fallback
+      hostname) nên môi trường chưa đặt tên giữ hành vi cũ thay vì tự làm mồ côi việc. Đánh
+      đổi: reclaim chạy theo timer của supervisor, không phải sự kiện. Với fgOS: claim hiện
+      là ref trên origin (`held-other-machine`) và supervisor stateless-wake; chưa thấy
+      TTL+grace+preview cho claim bị bỏ rơi.
+    where:
+      - beads@d021f43ba033:cmd/bd/reclaim.go#L19-L76
+    contrast: extends
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: claim của head chết/treo giữ việc mãi (failure 'concurrent heads collide'/bị chặn
+        vô hạn); b: claim chỉ có held-other-machine, chưa thấy hết hạn/reaper cho claim; d:
+        thành check chạy bằng timer của supervisor; e: bị bỏ rơi lặng lẽ. Một nguồn
+        (changelog cũ chỉ nhắc, nay có code+guard) nên evidence 1.
+    final_score: 6
+    decision: {state: candidate}
+
   - key: goal-check-every-done-yourself
     domains:
       - orchestration
@@ -824,78 +1277,126 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: wait-primitives
+  - key: program-status-blocked-vs-working
     domains:
       - orchestration
+      - harness
     layer: content
     what: >-
-      Two first-class wait verbs for scripting: `wait output <pane> --match <text|regex>`
-      for generic command completion, and `wait agent-status <pane> --status <state>` for
-      coding-agent lifecycle. Waits match immediately if already true or block for the next
-      transition.
+      Pi reports its state to the terminal with the OSC 7501 Program Status Protocol:
+      working, blocked (a dialog or login waits for a person), done, error, idle. Messages
+      never carry prompts or model output, and reports go out only after the terminal
+      answers a support query. Extensions get `ui_prompt_start`/`ui_prompt_end` so a host
+      can tell waiting-for-user from running.
     notable: >-
-      SKILL.md explicitly tells agents to separate the two: "Inspect before waiting. Read
-      current output first, then wait for the next state." and to use `pane run`/`wait
-      output` for ordinary commands vs `agent start`/`wait agent-status` for agent targets.
+      A supervisor that watches panes needs one cheap signal that separates 'working' from
+      'blocked on a human', and the agent itself should emit it. Privacy is by construction
+      (only the session name or first error line travels) and nested prompts coalesce into
+      one blocked span. A dialog `blockedKind` (permission, question, login) was added later
+      so a dashboard can say why.
     where:
-      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
-      - herdr@a0678a3:src/api/wait.rs
-      - herdr@a0678a3:SKILL.md
-    contrast: new
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/terminal-setup.md#L250-L262
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/extensions.md#L697-L713
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L280-L280
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L838-L838
+    contrast: extends
+    host: docs/platform/supervision/spec.md
     score:
-      relevance: 2
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a watcher cannot tell a head blocked on an owner dialog from one still working,
+        so it either nags or leaves the owner waiting; b: the supervision spec reads plans,
+        questions and sessions but I found no agent-emitted blocked/working signal (grep for
+        blocked/waiting on found only plan frontmatter fields). Shipped in a released
+        terminal protocol since 1.1.0.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: parked-tool-call-waits-on-signal
+    domains:
+      - orchestration
+      - workflow
+    layer: content
+    what: >-
+      A durable tool may return a park (`sleep` on signal keys and/or a deadline, or `wait`
+      on child tasks) instead of a result. The call then holds no process; on wake
+      `execute()` runs again with `api.wake` and `api.checkpoint`, and an optional `cancel`
+      cleans up the external work. The tool memoizes its own idempotency key before the
+      external call so a rerun finds the same job.
+    notable: >-
+      One door for 'wait for the outside world' (CI webhook, a person, a subagent): park,
+      signal, rerun with the checkpoint. A subagent is submitted with `notify: {taskId,key}`
+      and the parent parks on the settled signal. Rules are enforced: a park that breaks
+      them ends the call with an `invalid_park` error result, a rerun after a crash is
+      allowed only for `replay: safe` tools, otherwise the model gets an `interrupted`
+      result. It is the mechanism that would let a step wait on an owner answer without
+      blocking other work.
+    where:
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L398-L438
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L341-L341
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L214-L261
+    contrast: extends
+    host: docs/platform/questions/spec.md
+    score:
+      relevance: 3
       facts:
         - a
         - b
         - d
       impact: 3
-      evidence: 1
-      effort: 1
+      evidence: 2
+      effort: 3
       why: >-
-        a: polling sleeps to await a pane or agent state wastes waits; b: host has session
-        read/type but no match/agent-status wait verb; d: scriptable verb.
+        a: a head or tool that waits on an owner answer or CI result either holds a process
+        or blocks unrelated work (failure 'owner left waiting on a question that blocks
+        unrelated work'); b: the host parks questions in the store but has no park/wake
+        contract for a step that waits on an external signal; d: invalid_park and
+        replay-safe declarations are mechanical checks. Docs show crash-tested examples
+        40-43 (not run here).
     final_score: 6
-    keywords:
-      - wait output
-      - wait agent-status
-      - event subscription
-      - blocking CLI wait
     decision: {state: candidate}
 
-  - key: task-reviewer-diff-scoped-merge
+  - key: one-task-per-session-with-visible-busy-line
     domains:
       - orchestration
+      - routing
     layer: content
     what: >-
-      SDD's per-task review was root-caused (2026-06-09) doing "branch-review-scale work on
-      single-task diffs" (one reviewer ran 50+ Bash commands over ~200s) because the
-      reviewer prompt inherited a merge-readiness template. Fix: merged spec-compliance +
-      code-quality into one self-contained, diff-scoped `task-reviewer-prompt.md` with a
-      third verdict channel (`⚠️ Cannot verify from diff`).
+      The shared skill tells agents to send a new task only to a session that is not already
+      on one, and, when the directory shows a `doing:` line under the chosen session even if
+      it reads idle, not to send into it but to ask the user to start a new session. The
+      directory renders `doing:` (agent view) or `↳` (human view) from the agent's own
+      transcript.
     notable: >-
-      Root cause was template inheritance, not reviewer instructions — a case of the wrong
-      prompt shape silently expanding review scope.
+      A rule plus a visible fact: the busy signal is part of the directory every sender
+      reads, and the instruction names the exact marker. It accepts the cost (a human step
+      to start a session) to avoid a task being interleaved into unrelated work and its
+      context. fgOS routes to a head by role; no rule tells a sender to refuse a head that
+      is mid-task.
     where:
-      - superpowers@3dcbd5c:skills/subagent-driven-development/task-reviewer-prompt.md
-    contrast: new
+      - reason-network@ba138a77de03:src/skill.md#L36-L44
+      - reason-network@ba138a77de03:src/render.rs#L185-L189
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
     score:
-      relevance: 2
+      relevance: 3
       facts:
         - a
         - b
-        - e
-      impact: 3
+      impact: 2
       evidence: 1
       effort: 1
       why: >-
-        a: reviewer on single-task diffs ran branch-scale work (50+ commands, ~200s) slowing
-        ship; b: no diff-scoped reviewer prompt with a cannot-verify verdict in host; e:
-        measured root cause.
+        a: mail sent into a head that is mid-task lands in the wrong context (the
+        'concurrent heads collide' failure); b: host mailbox has typed nudges for idle heads
+        (spec 15.8) but no sender-side rule to refuse a busy target. One source.
     final_score: 6
-    keywords:
-      - diff-scoped review
-      - merge-readiness-template leak
-      - cannot-verify verdict
     decision: {state: candidate}
 
   - key: rescue-ladder
@@ -930,6 +1431,51 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: single-execution-worker-for-tiny-small
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      `tiny`/`small` never get a wave — implementation runs through exactly ONE dispatched
+      execution worker under the same execution contract as a swarm worker (AO14). Multiple
+      cells in a `small` lane's 1-3 cells run **serially**, one live worker at a time
+      (hardening-7) — "two or more live small-lane workers for one feature is a
+      standard/high-risk wave shape wearing a small lane." After `[DONE]` the orchestrator,
+      never the worker, authors the done-report from the worker's verbatim diff plus its own
+      fresh verify re-run.
+    notable: >-
+      Tiny and small lanes get no wave: exactly one dispatched execution worker runs,
+      serially if there are several cells, under the same contract as a swarm worker. The
+      orchestrator, not the worker, writes the done-report from the verbatim diff and its
+      own fresh verify run. The trade-off is no parallelism on small work, in return for a
+      clear one-worker invariant. For forgent it would add that invariant to its lane rule
+      so a small feature cannot grow into a wave.
+    where: []
+    legacy_where: >-
+      `bee-swarming/SKILL.md` §Single execution worker.;
+      beehive@1.18.3:bee-swarming/SKILL.md
+    contrast: extends
+    host: domains/coding/skills/fgos-coding-delivering/SKILL.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an orchestrator coding in its own session or several live workers on a small
+        feature breaks lane discipline; b: host lane rule lacks the one-worker invariant.
+    final_score: 6
+    keywords:
+      - AO14
+      - single worker
+      - hardening-7
+      - serial doctrine
+    decision: {state: candidate}
+    legacy: true
+
   - key: sdd-ledger-and-circuit-breaker
     domains:
       - orchestration
@@ -952,7 +1498,7 @@ lessons:
       are pre-judging."
     where:
       - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
-      - superpowers@3dcbd5c:re-review-prompt.md
+      - superpowers@3dcbd5c:skills/subagent-driven-development/re-review-prompt.md
     contrast: extends
     host: domains/coding/skills/fgos-coding-delivering/SKILL.md
     score:
@@ -976,6 +1522,96 @@ lessons:
       - fix round R/5
       - load-bearing finding
       - parked-with-ruling
+    decision: {state: candidate}
+
+  - key: pinned-tier-agent-types
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      Từ 05a131f: mỗi tier có-model được render thành MỘT agent type cụ thể — `bee-gather`
+      (generation, Read/Grep/Glob), `bee-extract` (extraction, rẻ nhất, chỉ tra cứu
+      đã-hẹp-sẵn), `bee-review` (review, thêm Bash nhưng read-only). `PINNED_AGENT_TYPE`
+      khiến dispatch mang marker tier NHƯNG `subagent_type: "general-purpose"` bị deny
+      (`generic-type-denied`): type chung không mang danh tính tier nên sẽ chạy dưới model
+      mặc định của runtime chứ không phải model của tier.
+    notable: >-
+      vá đúng lỗ của `model-guard-tier-transport` bản cũ — khai tier trong prompt là chưa
+      đủ, phải có **hiện thân agent** gắn model. Cả ba template cùng một hợp đồng:
+      read-only, trả digest (paths + fact có anchor `file:line` + trích nguyên văn chỉ khi
+      được hỏi), không đăng ký swarm, không giữ reservation; quyết định
+      (accept/reject/synthesis) ở lại orchestrator. Cùng gene `read-only-analyst-fanout`:
+      ranh giới ép bằng CAPABILITY, không bằng câu dặn.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-gather.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-extract.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-review.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-guard.mjs
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a generic subagent type lets a dispatch escape its tier's model and capability
+        bound; b: host agent definitions are not pinned per tier; d: a generic-type deny
+        check is mechanically testable.
+    final_score: 4.5
+    keywords:
+      - PINNED_AGENT_TYPE
+      - bee-gather/bee-extract/bee-review
+      - generic-type-denied
+      - TIER_MODEL
+      - digest contract
+    decision: {state: candidate}
+
+  - key: send-idempotency-proven-not-dispatched
+    domains:
+      - orchestration
+      - integration-contract
+    layer: enforcement
+    what: >-
+      A send may carry an idempotency key scoped to the sending session; the daemon
+      fingerprints (to, body, reply_to, wake, notify, files) and keeps a receipt per key. A
+      send failure is typed `send_not_dispatched` only when the code can prove nothing
+      reached any recipient: a key that already exists, a failed receipt lookup, or a
+      receipt failure after a push all leave the answer untyped.
+    notable: >-
+      Failure phase comes from side effects, never from error text
+      (`SendError.not_dispatched`, defaulting to 'may have dispatched' whenever a key is
+      present). That lets a caller whose response was lost retry the same logical send
+      safely: a typed refusal means it may resend or tell the user it failed; anything else
+      means 'ask for the receipt by key'. Tests pin each ambiguous case (pending key, failed
+      lookup, receipt failure after push, retries do not push again). For fgOS this is the
+      exact distinction a head needs when `mailbox send` times out: did the mail go or not.
+    where:
+      - reason-network@ba138a77de03:src/daemon/mail.rs#L229-L262
+      - reason-network@ba138a77de03:src/daemon/mail.rs#L322-L334
+      - reason-network@ba138a77de03:src/proto.rs#L296-L330
+      - reason-network@ba138a77de03:src/daemon/mail.rs#L1547-L1560
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a head whose `mailbox send` reply is lost cannot tell sent from not-sent, so it
+        either duplicates a wake or drops a request (the 'owner left waiting' / collision
+        failures); b: the host spec has idempotent append but no sender-visible 'proven not
+        dispatched' answer (spec line 409 covers append order only); d: becomes a typed
+        refusal code plus a receipt-by-key read. One source.
+    final_score: 4.5
     decision: {state: candidate}
 
   - key: claim-next-pull-selection
@@ -1221,81 +1857,6 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: independent-feature-worktrees
-    domains:
-      - orchestration
-    layer: enforcement
-    what: >-
-      Từ 94b4a31 (worktree-parallelism/isolation): trục điều phối THỨ HAI cạnh claim/lane —
-      cô lập CÂY thay vì khóa trong một checkout. `resolveRoots` trả typed 3-giá-trị
-      (`ordinary`/`linked-valid`/`linked-invalid`) validate 2 chiều con-trỏ git (`.git` file
-      ↔ `gitdir` ↔ back-pointer trong namespace `worktrees/<id>`); `decideWorktreeStore`
-      thuần, fail-closed, ĐỌC grants như tham số (worktree KHÔNG tự cấp được);
-      `bootstrapWorktreeStore` dựng `.bee/` riêng cho worktree (feature/phase/gates ĐỘC LẬP,
-      copy-if-absent, idempotent); merge-back giao dịch (verify xanh trên main + bằng chứng
-      pre/post SHA trước commit); log-tier union-merge (`.gitattributes merge=union` cho
-      decisions/backlog/review-candidates.jsonl) + `replayLog` dedup khi tái hợp. Verbs `bee
-      worktree register/list/unregister`.
-    notable: |-
-      grant CHỈ đọc từ main store = worktree không tự-cấp-quyền (chống forge); resolution fail-closed typed (`linked-invalid` → deny trước khi ghi). Lấp đúng chỗ matrix từng ghi beegog:✗ "worktree-isolation (deferred)". Nay bee có CẢ HAI trục: khóa-trong-cây (claims/lanes) VÀ cô-lập-cây (worktrees) — human chọn kiến trúc nào hợp fan-out forgent (đối chiếu symphony isolated-runner + `same-checkout-multi-session-coordination`).
-      Notable thêm (05a131f): từ primitive thành **con đường lát sẵn**. `bee worktree new --feature <slug>` tạo worktree + grant + bootstrap trong một lệnh, mọi pre-check đều typed và zero-mutation, chỉ `git worktree add` là bước có thẩm quyền; hỏng sau đó thì rollback best-effort và nêu `worktree register` làm đường nhận tay. `--base-ref` giải bằng `rev-parse --verify ... ^{commit}` (không dùng `check-ref-format`, vốn từ chối oan `HEAD~1`) và truyền SHA đã giải, không truyền chuỗi ref. Mọi thao tác sửa registry (`writeGrant`/`removeGrant`/`new`/`merge`/cleanup) nay serial dưới một khoá `worktree-admin`, với cặp locked/unlocked tường minh vì `withStoreLock` KHÔNG reentrant — một lần acquire lồng nhau sẽ tự đợi chính mình tới timeout. Bootstrap cố ý không copy phase/gates/workers của main: worktree không được thừa hưởng một gate chưa tự kiếm. Hai nhánh tách entry riêng: `cross-worktree-holds-ledger` và `worktree-merge-staged-verify-gate`. Doctrine đi kèm (D9, lane-first): feature mới trong checkout đang bận là LANE trước, grant worktree chỉ lấy tại Gate 3 và chỉ khi thực sự chồng file — chủ động giảm số lần phải dùng tới bộ máy này.
-    where:
-      - beehive@05a131f:.bee/bin/lib/state.mjs
-      - beehive@05a131f:.bee/bin/lib/worktree-store.mjs
-      - beehive@05a131f:.gitattributes
-      - beehive@05a131f:.bee/bin/bee.mjs
-      - beehive@05a131f:docs/specs/workflow-state.md
-      - beehive@05a131f:docs/history/worktree-isolation/CONTEXT.md
-    legacy_where: >-
-      `.bee/bin/lib/state.mjs` (resolveRoots L420-477), `.bee/bin/lib/worktree-store.mjs`
-      (decideWorktreeStore/readGrants/bootstrap/replayLog L34-271), `.gitattributes`
-      (union-merge L1-9), `.bee/bin/bee.mjs` (worktree handlers L1917-2004), spec
-      `docs/specs/workflow-state.md` B20, `docs/history/worktree-isolation/CONTEXT.md` D1-D4
-    contrast: extends
-    host: docs/platform/git/spec.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 2
-      effort: 3
-      why: >-
-        a: worktree identity confusion lands writes in wrong tree; b: host worktree door
-        exists but lacks a typed two-way pointer validation; d: fail-closed decision
-        function; restructures worktree resolution.
-    final_score: 4
-    keywords:
-      - worktree
-      - resolveRoots
-      - three-valued resolution
-      - grant-main-store-only
-      - bootstrapWorktreeStore
-      - union-merge
-      - worktree new
-      - worktree-admin lock
-      - non-reentrant
-      - lane-first D9
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row worktree-isolation-axis (beehive:independent-feature-worktrees):
-        **Từ delta scan beehive 2026-07-18 (worktree-parallelism/isolation)**: cô lập git
-        worktree per-feature thay vì khóa-trong-checkout — typed 3-valued resolution +
-        validate 2 chiều git, grant read MAIN-store-only (worktree không tự-cấp), bootstrap
-        store độc-lập gate/phase, merge-back giao dịch verify-xanh + pre/post SHA, log
-        union-merge. ĐỐI CHIẾU `same-checkout-multi-session-coordination` (trục khóa) +
-        symphony isolated-runner — human chọn khóa-cây HAY cô-lập-cây cho fan-out fgOS. R2
-        subsystem; E2 beehive dogfood + họ worktree symphony/harness; F3 subsystem
-        (store+resolve+grant+merge-back). **Phạm vi hẹp `.fgos/`-trong-`fgw/<id>` đã chốt
-        riêng, KHÔNG chọn 1 trong 2 vế câu hỏi này** — xem
-        `docs/decisions/0020-chan-fgos-khoi-worktree-worker.md` (chặn-cây: không symlink,
-        không copy). Trục rộng (đa-agent tách nhánh tính năng song song) vẫn `candidate`,
-        chưa chốt
-    legacy: true
-
   - key: cross-worktree-holds-ledger
     domains:
       - orchestration
@@ -1384,8 +1945,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: parallel workers on a small feature collide; b: serial rule not in host; same
-        lesson as single-execution-worker (same lineage).
+        peripheral: same lesson as single-execution-worker from the same lineage; the
+        one-worker serial rule for small work adds no new mechanism beyond that.
     final_score: 4
     keywords:
       - AO14
@@ -1394,68 +1955,33 @@ lessons:
       - done-report by orchestrator
     decision: {state: candidate}
 
-  - key: single-execution-worker-for-tiny-small
+  - key: sdd-fix-loop-resume-then-fresh-stronger-adjudicate-only-at-cap
     domains:
       - orchestration
-    layer: content
-    what: >-
-      `tiny`/`small` never get a wave — implementation runs through exactly ONE dispatched
-      execution worker under the same execution contract as a swarm worker (AO14). Multiple
-      cells in a `small` lane's 1-3 cells run **serially**, one live worker at a time
-      (hardening-7) — "two or more live small-lane workers for one feature is a
-      standard/high-risk wave shape wearing a small lane." After `[DONE]` the orchestrator,
-      never the worker, authors the done-report from the worker's verbatim diff plus its own
-      fresh verify re-run.
-    where: []
-    legacy_where: >-
-      `bee-swarming/SKILL.md` §Single execution worker.;
-      beehive@1.18.3:bee-swarming/SKILL.md
-    contrast: extends
-    host: domains/coding/skills/fgos-coding-delivering/SKILL.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 1
-      effort: 1
-      why: >-
-        a: orchestrator coding in its own session or several live workers on a small feature
-        breaks lane discipline; b: host lane rule lacks the one-worker invariant.
-    final_score: 4
-    keywords:
-      - AO14
-      - single worker
-      - hardening-7
-      - serial doctrine
-    decision: {state: candidate}
-    legacy: true
-
-  - key: pinned-tier-agent-types
-    domains:
-      - orchestration
+      - quality-gates
     layer: enforcement
     what: >-
-      Từ 05a131f: mỗi tier có-model được render thành MỘT agent type cụ thể — `bee-gather`
-      (generation, Read/Grep/Glob), `bee-extract` (extraction, rẻ nhất, chỉ tra cứu
-      đã-hẹp-sẵn), `bee-review` (review, thêm Bash nhưng read-only). `PINNED_AGENT_TYPE`
-      khiến dispatch mang marker tier NHƯNG `subagent_type: "general-purpose"` bị deny
-      (`generic-type-denied`): type chung không mang danh tính tier nên sẽ chạy dưới model
-      mặc định của runtime chứ không phải model của tier.
+      The fix loop is a five-round cap per task: rounds 1-3 resume the original implementer
+      with findings verbatim, rounds 4-5 dispatch a fresh implementer on a more capable
+      model that reads the report file of earlier attempts; each round needs covering tests,
+      command and output in the fix report before re-review, re-review is scoped to the fix
+      diff, minors go to the ledger as deferred, and the controller adjudicates open
+      findings only when round 5 ends (park with a ruling, or rule the smallest unblocking
+      change if load-bearing). Final review gets ONE fix dispatch for all findings, never
+      one per finding.
     notable: >-
-      vá đúng lỗ của `model-guard-tier-transport` bản cũ — khai tier trong prompt là chưa
-      đủ, phải có **hiện thân agent** gắn model. Cả ba template cùng một hợp đồng:
-      read-only, trả digest (paths + fact có anchor `file:line` + trích nguyên văn chỉ khi
-      được hỏi), không đăng ký swarm, không giữ reservation; quyết định
-      (accept/reject/synthesis) ở lại orchestrator. Cùng gene `read-only-analyst-fanout`:
-      ranh giới ép bằng CAPABILITY, không bằng câu dặn.
+      Concrete escalation ladder with a stated reason (three failed resumes mean the
+      implementer cannot see its own problem) and a rule that adjudicating earlier is
+      'pre-judging under another name'. Extends the existing ledger/circuit-breaker lesson
+      with resume-vs-fresh semantics and the single-fix-wave cost rule. For fgOS it informs
+      lead fix-round policy and the per-round proof requirement.
     where:
-      - beehive@05a131f:skills/bee-hive/templates/agents/bee-gather.md.tmpl
-      - beehive@05a131f:skills/bee-hive/templates/agents/bee-extract.md.tmpl
-      - beehive@05a131f:skills/bee-hive/templates/agents/bee-review.md.tmpl
-      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-guard.mjs
-    contrast: new
+      - >-
+        superpowers@522986dabe61:skills/subagent-driven-development/references/fix-loop.md#L20-L57
+      - >-
+        superpowers@522986dabe61:skills/subagent-driven-development/references/final-review.md#L27-L40
+    contrast: extends
+    host: core/skills/fgos-coding-delivering/
     score:
       relevance: 2
       facts:
@@ -1466,16 +1992,94 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        a: generic subagent type lets a dispatch escape its tier's capability bound; b: host
-        agent definitions are not tier-pinned; d: generic-type deny check; some overlap with
-        persona permissions.
+        In scope (plans, gates, proof). a: an unbounded or per-finding fix cycle burns
+        budget (the notes say a final fix wave cost more than all tasks combined); b: host
+        delivering skill has no resume-vs-fresh ladder; d: round counter in a ledger. One
+        source. peripheral: the pass agent scored it 2, a refinement of a mechanism the host
+        already has, not a new capability for the core domain.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: afg-allowance-budget-allocator
+    domains:
+      - orchestration
+      - config-packaging
+    layer: enforcement
+    what: >-
+      One person's token budget and schedule are spread over repositories by a separate
+      allocate script that picks the next repository and writes a per-repository allowance
+      file (jobs at once, expiry, optional token cap and work kinds). The run script only
+      reads it: an expired, unreadable or missing-when-it-began allowance denies new jobs,
+      and spent tokens are measured from usage logs across the repo's worktrees since the
+      grant.
+    notable: >-
+      Separates who may spend capacity (allocator, owned by the payer) from what a run may
+      do (per-repo policy), joined by one small file with a hard expiry, so a crashed
+      allocator cannot leave an unbounded grant. Missing-after-granted is a denial, not a
+      default. For fgOS: a model for ceilings on unattended runs across many projects that
+      share one machine and subscription.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L967-L1030
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/allocate.py#L1-L40
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L75-L81
+    contrast: new
+    host: docs/platform/agent-coordination
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 3
+      why: >-
+        Core domain (orchestration). a: unattended runs exceed an approved budget; b: no
+        host allowance across projects; d: allowance file + denial codes. Effort 3: a new
+        component. One source.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: orchestrator-judges-fans-out-fixes
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      `ce-resolve-pr-feedback`: orchestrator GIỮ mọi thread từ một fetch, tự judge từng item
+      ở legitimacy gate trung tâm, rồi CHỈ fan-out subagent cho item đã duyệt fix. Subagent
+      thực thi fix, KHÔNG phán fix có đáng không. "Default to fixing, not doubting —
+      validation is a tripwire, not a gate." Non-convergence: khi nhiều nit cùng gốc, raise
+      MỘT `needs-human` cấp approach rồi dừng fix từng cái. Authority: "being invoked is NOT
+      authorization" — hành động trong scope thừa kế (fix/commit/push/reply/resolve), loại
+      trừ merge/rebase/force-push.
+    notable: >-
+      HỘI TỤ ĐỘC LẬP với beehive critical-rule-13 ("fan out the gathering, keep the
+      deciding") — CE tới cùng luật từ hướng PR-review: judge-altitude ở orchestrator,
+      fan-out chỉ cho I/O/fix. "Judge centrally" bắt được reviewer sai hệ thống mà
+      fan-out-judge bỏ lỡ. Tín hiệu mạnh cho routing-model-per-interface candidate.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/references/evaluation-rubric.md
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: subagents judging whether a fix is worthwhile spread unreviewed edits; b: host
+        has no central legitimacy gate with a needs-human raise on a shared root cause.
     final_score: 3
     keywords:
-      - PINNED_AGENT_TYPE
-      - bee-gather/bee-extract/bee-review
-      - generic-type-denied
-      - TIER_MODEL
-      - digest contract
+      - central judgment
+      - legitimacy gate
+      - fan-out fixes only
+      - non-convergence
+      - inherited authority
     decision: {state: candidate}
 
   - key: advisor-consult
@@ -1517,6 +2121,128 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: afg-run-lease-and-derived-board
+    domains:
+      - orchestration
+      - harness
+    layer: enforcement
+    what: >-
+      One autonomous run per repository holds a lease (token, 3 h TTL renewed by every state
+      write; the token is never echoed to logs, a second begin only learns holder and
+      expiry). Every later command takes the token and fails lease-lost if it was taken
+      over. A board is recomputed from GitHub plus an append-only ledger (open PRs, unlanded
+      jobs, parked items, each with its next step and who takes it) so 'what is in flight'
+      never depends on a run's memory; a run may not end while an item on the board can
+      still move.
+    notable: >-
+      Same single-writer idea fgOS already has in claims and lock fences, but with two
+      details worth stealing: the board is derived on demand from external facts and the
+      ledger, and the lease is renewed as a side effect of work and on long waits
+      (heartbeat), so a dead run frees itself without a janitor. Also: begin is called
+      before any branch or worktree is made so a locked run leaves nothing behind.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L57-L57
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L950-L958
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L1958-L1998
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L7-L15
+    contrast: extends
+    host: docs/platform/agent-coordination
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: the host already has claims and lock fences, the gap is small. a: two
+        runs act on the same repository or an orphaned run's PRs are forgotten; d: token +
+        TTL + derived board are scripts. No gap (b) claimed. One source.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: drop-notice-commits-with-the-drop
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      Every path that deletes unread mail (forgotten session, unapproved hold, turned-down
+      message, outbox expiry) goes through one function, `drop_unread`, which writes a
+      notice to the sender in the same SQLite transaction as the delete. The notice carries
+      the reason and the first 100 chars of the lost message; mail whose origin machine is
+      unknown (`source` NULL, from before the upgrade) gets no notice and its origin is
+      backfilled later from presence evidence.
+    notable: >-
+      One door for 'mail vanished' plus atomicity (notice and delete commit together or not
+      at all) closes the silent-loss hole the previous mailbox had ('no expiry notice to the
+      sender'). It also refuses to guess: a notice is sent only on proven origin, and only
+      to a session that is provably the same sender. fgOS's mailbox already sends a notice
+      on TTL expiry; the new part is the same-transaction guarantee and one door for every
+      drop path.
+    where:
+      - reason-network@ba138a77de03:src/store.rs#L676-L710
+      - reason-network@ba138a77de03:src/store.rs#L732-L768
+      - reason-network@ba138a77de03:src/store.rs#L771-L785
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md#L192
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: fgOS already sends a notice at TTL expiry (agent-mailbox spec line 192);
+        a: a drop path that skips the notice leaves a sender waiting forever on a reply (the
+        'left waiting' failure); d: one function all drop paths must use. The gain is the
+        single door and the transaction, not the notice itself.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: machine-turn-fifo-lanes
+    domains:
+      - orchestration
+      - harness
+    layer: enforcement
+    what: >-
+      Heavy checks on a shared machine go through machine_turn: a first-come ticket queue
+      (ticket files in a directory owned by the user) in front of up to three flock lanes;
+      one lane normally, two more only while processors are idle, all lanes for a
+      measurement (--alone). A waiter renews its run lease about every five minutes and
+      fails with a clear 'try later' on timeout. Workers are told to keep scratch in their
+      own folder, stop processes by id never by name, and delete exact literal paths only.
+    notable: >-
+      Replaces 'whoever asks at the right moment gets the lock' with first-come ordering and
+      makes the capacity rule explicit (spare processors, or alone for timing). The waiting
+      heartbeat keeps a queued run from losing its lease. For fgOS it informs how heads
+      share a Cargo target or test host; exact-path deletion matches the existing
+      Destructive Cleanup rule.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L811-L866
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L873-L883
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L49-L56
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: fgOS already serialises by target and holder locks; gap not claimed. a:
+        concurrent heads collide on shared machine resources; d: lock and queue in a script.
+        One source. Relevance: orchestration is a core domain, but the host already has
+        holder locks; the new part is only FIFO tickets and idle-lane admission
+    final_score: 2
+    decision: {state: candidate}
+
   - key: unattended-agent-accepted-risk-posture
     domains:
       - orchestration
@@ -1548,9 +2274,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: unattended bypassPermissions agents bound only by a worktree, not a sandbox; host
-        confinement is stricter, so lesson is the explicit owner-accepted-risk recording; no
-        gap fact b.
+        peripheral: host confinement is stricter; the lesson only adds the practice of
+        recording accepted risk explicitly.
     final_score: 2
     keywords:
       - bypassPermissions
@@ -1559,46 +2284,40 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: orchestrator-judges-fans-out-fixes
+  - key: durable-task-phase-checkpoints
     domains:
       - orchestration
+      - harness
     layer: content
     what: >-
-      `ce-resolve-pr-feedback`: orchestrator GIỮ mọi thread từ một fetch, tự judge từng item
-      ở legitimacy gate trung tâm, rồi CHỈ fan-out subagent cho item đã duyệt fix. Subagent
-      thực thi fix, KHÔNG phán fix có đáng không. "Default to fixing, not doubting —
-      validation is a tripwire, not a gate." Non-convergence: khi nhiều nit cùng gốc, raise
-      MỘT `needs-human` cấp approach rồi dừng fix từng cái. Authority: "being invoked is NOT
-      authorization" — hành động trong scope thừa kế (fix/commit/push/reply/resolve), loại
-      trừ merge/rebase/force-push.
+      pi-durable runs every answer, model turn and tool call as a durable task: a state
+      machine whose phases save a checkpoint, so a restarted process continues from the last
+      one. A wait is a stored sleep that ends a phase (never a mid-phase block), and a host
+      that gets evicted is told by `wake()` {active, at} when to wake it.
     notable: >-
-      HỘI TỤ ĐỘC LẬP với beehive critical-rule-13 ("fan out the gathering, keep the
-      deciding") — CE tới cùng luật từ hướng PR-review: judge-altitude ở orchestrator,
-      fan-out chỉ cho I/O/fix. "Judge centrally" bắt được reviewer sai hệ thống mà
-      fan-out-judge bỏ lỡ. Tín hiệu mạnh cho routing-model-per-interface candidate.
+      Waiting is data in the task record, not a held process: a phase reruns from its top
+      after a restart, so what the next phase needs goes in the checkpoint. The same rule
+      covers timers, retry backoff and polls. fgOS's run-supervisor already makes every step
+      idempotent with a receipt, but a long step is rerun whole; the checkpoint-per-phase
+      shape is the finer grain for any head work that sleeps on a clock or a signal.
     where:
-      - compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/SKILL.md
-      - >-
-        compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/references/evaluation-rubric.md
-    contrast: new
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L99-L99
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L140-L162
+    contrast: extends
+    host: docs/platform/run-supervisor/spec.md
     score:
-      relevance: 2
+      relevance: 3
       facts:
         - a
         - b
       impact: 2
       evidence: 1
-      effort: 2
+      effort: 3
       why: >-
-        a: subagents judging whether a fix is worthwhile spread unreviewed edits; b: no
-        central legitimacy gate with a needs-human raise on shared root cause in host.
+        a: a crash or restart mid-step reruns the whole step, so a long unattended run
+        repeats or loses work; b: the host spec gives a step-level receipt only, not a
+        stored sleep or phase checkpoint. One source, docs only (no run of the code).
     final_score: 2
-    keywords:
-      - central judgment
-      - legitimacy gate
-      - fan-out fixes only
-      - non-convergence
-      - inherited authority
     decision: {state: candidate}
 
   - key: fleet-dispatch-and-merge-loop
@@ -1679,15 +2398,54 @@ lessons:
       evidence: 1
       effort: 3
       why: >-
-        a: dispatch to a codex app-server without a handshake/idle-reconciliation loop
-        leaves a hung agent undetected; b: host drives agents via CLI panes, not JSON-RPC;
-        heavy to adopt.
+        peripheral: host drives agents through CLI panes, not a JSON-RPC app-server, so the
+        handshake and idle-reconciliation loop is heavy to adopt and tied to one agent CLI.
     final_score: 1.33
     keywords:
       - codex
       - app-server
       - adapter
       - idle reconcile
+    decision: {state: candidate}
+
+  - key: ownership-handoff-journaled-phases
+    domains:
+      - orchestration
+      - workflow
+    layer: content
+    what: >-
+      Hợp đồng chuyển quyền sở hữu tiến trình/dữ liệu (server Dolt direct-local từ legacy-gc
+      sang bd): yêu cầu nêu danh tính chuẩn (root real-path, database, endpoint, owner hiện
+      tại); thực hiện qua 5 pha có journal nguyên tử (prepared → target_configured →
+      old_owner_stopped → verified → committed), mỗi retry resume từ pha bền cuối, retry đã
+      commit là no-op; lỗi trước `committed` thì owner cũ vẫn có thẩm quyền; không bao giờ
+      kill tiến trình chưa xác minh.
+    notable: >-
+      Mẫu chuyển giao có thể làm lại và có đường quay: snapshot, chỉ dừng owner được nhận
+      diện dương tính (sống hay không rõ thì fail closed), xác minh trước khi commit,
+      dry-run và mọi từ chối có `mutates=false` và không mở provider. Tương ứng với hợp đồng
+      handoff của fgOS ở mức agent-to-agent nhưng cho tài nguyên hệ thống; hữu ích cho
+      handoff lead/supervisor khi thay đầu phiên. Còn là thiết kế (chữ 'eventual CLI/API'),
+      chưa là mã đã kiểm — đánh dấu thiết kế.
+    where:
+      - beads@d021f43ba033:engdocs/design/ownership-handoff-contract.md#L15-L31
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        Adjacent (hợp đồng dành cho Gas City, không phải agent). a: chuyển giao không
+        idempotent có thể hỏng giữa chừng; b: chưa thấy mẫu pha journal cho chuyển quyền hệ
+        thống. Chỉ là design doc nên impact 2, evidence 1. peripheral: the source only has a
+        design document for it, no shipped mechanism, and fgOS hands claims over through the
+        work-item door.
+    final_score: 1
     decision: {state: candidate}
 
   - key: sdd-workspace-and-review-scripts
@@ -1703,11 +2461,10 @@ lessons:
       `review-package PLAN_FILE BASE HEAD` builds one diff-package file (`git log
       --oneline`, `git diff --stat`, `git diff -U10`) so reviewers read one file instead of
       running git themselves.
-    notable: >-
-      Workspace is plan-scoped specifically to fix a real observed bug: an unscoped
-      `.superpowers/sdd/progress.md` let a follow-up plan in the same tree read a
-      *different* plan's ledger as its own progress (68 files accumulated across 3 plans in
-      the wild before the fix).
+    notable: |-
+      Workspace is plan-scoped specifically to fix a real observed bug: an unscoped `.superpowers/sdd/progress.md` let a follow-up plan in the same tree read a *different* plan's ledger as its own progress (68 files accumulated across 3 plans in the wild before the fix).
+
+      Update @522986dabe61: Extended: new sdd-repo (single repo authority), task-start/task-done in executing-plans, task-brief fixes (IDs like A1/6b/2.1, refuse unclosed code fence, preserve briefs on lookup failure), helpers run via bash. Workspace path no longer a single flat name; per-plan workspaces handle same-filename plans.
     where:
       - superpowers@3dcbd5c:skills/subagent-driven-development/scripts/sdd-workspace
       - superpowers@3dcbd5c:skills/subagent-driven-development/scripts/task-brief
@@ -1720,8 +2477,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        b: no helper scripts that resolve a git-ignored per-plan workspace and slice a task
-        brief by fence-aware awk; d: scripts; no concrete host failure named.
+        peripheral: helper scripts for one skill's loop (workspace, task brief, review
+        package); no host failure named.
     final_score: 0
     keywords:
       - plan-scoped workspace
@@ -1755,8 +2512,9 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Addressing split (agent target vs plain pane) is a herdr CLI detail; host
-        terminal-control already separates the concepts, no concrete host failure shown.
+        peripheral: herdr's addressing split between agent targets and plain panes is a CLI
+        detail; host terminal-control already separates the concepts and no host failure is
+        shown.
     final_score: 0
     keywords:
       - agent start
@@ -1792,8 +2550,9 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        b: host council synthesizes but lacks the rule that the synthesizer sits out rounds
-        and prefers an unrepresented provider; no concrete failure named, so no fact a.
+        peripheral: no concrete host failure from a participant synthesizing is named; the
+        sit-out and unrepresented-provider rule is a refinement of the existing council
+        synthesis.
     final_score: 0
     also_fits:
       - skill:fgos-group-thinking
@@ -1938,42 +2697,6 @@ lessons:
       - project:marketing-cockpit
     decision: {state: candidate}
 
-  - key: multiagent-routing-and-slots
-    domains:
-      - orchestration
-    layer: content
-    what: >-
-      Routing quyết định theo thứ tự tường minh: explicit flag > auto role-detection (git
-      config `beads.role`, SSH heuristic fallback) > default. Coordination primitives:
-      assign, atomic claim, **merge slots**. Contributor namespace isolation (ID prefix
-      riêng); agent signing (execution trail trong commit/comment).
-    notable: >-
-      danh tính agent lấy từ MÔI TRƯỜNG (git config/SSH) thay vì khai báo trong prompt —
-      chống giả mạo rẻ hơn model-guard của beehive; execution-trail signing cho audit "ai
-      làm gì".
-    where:
-      - beads@303e263:docs/multi-agent
-      - beads@303e263:engdocs/CONTRIBUTOR_NAMESPACE_ISOLATION.md
-      - beads@303e263:engdocs/AGENT_SIGNING.md
-    contrast: extends
-    host: docs/platform/resource-referee/spec.md
-    score:
-      relevance: 2
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 2
-      why: >-
-        b: explicit-flag > role-detection > default order and merge slots partly exist in
-        host (land merge slot); namespaced ids and signing are gap; no fact a named.
-    final_score: 0
-    keywords:
-      - role detection
-      - merge slot
-      - namespace
-      - signing
-    decision: {state: candidate}
-
   - key: extraction-tier-grounding-scouts
     domains:
       - orchestration
@@ -2002,8 +2725,8 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        b: host researching exists but no cheap-tier scout dossier scaled by consequence; no
-        concrete failure fact, so only b.
+        peripheral: cheap scout dossiers are a cost optimization; host researching already
+        exists and no concrete failure is named.
     final_score: 0
     keywords:
       - grounding dossier
@@ -2050,6 +2773,44 @@ lessons:
       - upstream
     decision: {state: candidate}
 
+  - key: multiagent-routing-and-slots
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      Routing quyết định theo thứ tự tường minh: explicit flag > auto role-detection (git
+      config `beads.role`, SSH heuristic fallback) > default. Coordination primitives:
+      assign, atomic claim, **merge slots**. Contributor namespace isolation (ID prefix
+      riêng); agent signing (execution trail trong commit/comment).
+    notable: >-
+      danh tính agent lấy từ MÔI TRƯỜNG (git config/SSH) thay vì khai báo trong prompt —
+      chống giả mạo rẻ hơn model-guard của beehive; execution-trail signing cho audit "ai
+      làm gì".
+    where:
+      - beads@303e263:engdocs/CONTRIBUTOR_NAMESPACE_ISOLATION.md
+      - beads@303e263:engdocs/AGENT_SIGNING.md
+    legacy_where: beads@303e263:docs/multi-agent
+    contrast: extends
+    host: docs/platform/resource-referee/spec.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: explicit-flag > detection > default order and merge slots partly exist
+        in the host land merge slot; namespaced ids and signing are gaps but no failure is
+        named.
+    final_score: 0
+    keywords:
+      - role detection
+      - merge slot
+      - namespace
+      - signing
+    decision: {state: candidate}
+    legacy: true
+
   - key: scheduler-swarm-planning
     domains:
       - orchestration
@@ -2080,9 +2841,8 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        b: deterministic ranking output with an explicit tie-break contract not in host; d:
-        schema-versioned output; plus lock-timeout profiles; no named host failure (no fact
-        a).
+        peripheral: no named host failure (no fact a); the versioned ranking contract and
+        capacity bands are a useful idea but not a demonstrated gap in fgOS orchestration.
     final_score: 0
     keywords:
       - br scheduler
@@ -2093,91 +2853,38 @@ lessons:
       - capacity planning
     decision: {state: candidate}
 
-  - key: socket-api-control-surface
+  - key: bakeoff-independent-candidates
     domains:
       - orchestration
+      - planning
     layer: content
     what: >-
-      A single local socket (Unix domain socket / Windows named pipe) exposes
-      newline-delimited JSON RPC covering server, workspace, tab, pane, worktree, layout,
-      agent, plugin, and event-subscription methods — the same surface used by the CLI,
-      integrations, and third-party clients.
+      ce-bakeoff develops at least two independent candidate approaches from the same brief
+      (default three, one recovery launch aimed at an unexplored dimension), has an
+      independent assessor compare them while the coordinator compares too, reconciles
+      disagreement on evidence, verifies the synthesis, and otherwise returns an explicit
+      incomplete/unresolved result. It never impersonates several agents in one context, and
+      does not authorize implementation.
     notable: >-
-      `herdr api schema --json` prints a full bundled JSON Schema document
-      (`docs/next/api/herdr-api.schema.json`) covering "raw requests, success responses,
-      error responses, emitted events, and subscription events" — the protocol is
-      self-describing for tool authors rather than only documented in prose.
+      Exploration before commitment, with honest failure states: fewer than two usable
+      independent outputs is 'incomplete', not a manufactured winner. Overlaps fgOS council
+      and delphi workflows, which judge developed material; the new part is developing
+      candidates under a shared brief and a recovery rule.
     where:
-      - herdr@a0678a3:src/api/mod.rs
-      - herdr@a0678a3:src/api/schema
-      - herdr@a0678a3:workspaces.rs
-      - herdr@a0678a3:panes.rs
-      - herdr@a0678a3:agents.rs
-      - herdr@a0678a3:plugins.rs
-      - herdr@a0678a3:events.rs
-      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
-    legacy_where: >-
-      `src/api/mod.rs`, `src/api/schema/` (per-area schema modules: `workspaces.rs`,
-      `panes.rs`, `agents.rs`, `plugins.rs`, `events.rs`, etc.),
-      `docs/next/website/src/content/docs/socket-api.mdx`
+      - compound-engineering-plugin@58772c33a194:skills/ce-bakeoff/SKILL.md#L12-L40
     contrast: extends
-    host: docs/platform/terminal-control/spec.md
-    score:
-      relevance: 2
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 3
-      why: >-
-        b: one JSON RPC socket shared by CLI and third parties; host terminal-control
-        already has a host API, no concrete failure.
-    final_score: 0
-    keywords:
-      - socket API
-      - JSON RPC
-      - dot-notation methods
-      - JSON Schema
-      - sessionsnapshot
-    also_fits:
-      - upstream
-    decision: {state: candidate}
-    legacy: true
-
-  - key: federation-topologies
-    domains:
-      - orchestration
-    layer: content
-    what: >-
-      Multi-repo federation: hub-spoke / mesh / hierarchical; Phase 1 = manual Dolt remotes
-      (tracer bullet), Phase 2 = config-driven SyncOrchestrator (ADR multi-remote);
-      multi-repo hydration + discovered-work inheritance xuyên repo; sovereignty tiers
-      T1–T4.
-    notable: >-
-      bài toán "nhiều repo cùng một đồ thị việc" — chưa nguồn nào khác chạm; đáng theo dõi
-      cho forgent nếu platform quản việc xuyên nhiều project. Phase-1-tracer-bullet trước
-      orchestrator là kỷ luật ship đáng học.
-    where:
-      - beads@303e263:docs/multi-agent
-      - beads@303e263:engdocs/adr
-      - beads@303e263:FEDERATION-SETUP.md
-    contrast: new
+    host: core/workflows
     score:
       relevance: 1
       facts: []
       impact: 0
       evidence: 1
-      effort: 3
+      effort: 2
       why: >-
-        peripheral: multi-repo Dolt federation is beads-specific; fgOS single-owner project
-        model has no stated federation need.
+        peripheral: fgos-group-thinking already runs multi-agent comparison; no failure from
+        the goal is shown here. Relevance: peripheral: judging workflows exist; only
+        candidate generation is new
     final_score: 0
-    keywords:
-      - federation
-      - hub-spoke
-      - SyncOrchestrator
-      - sovereignty
-    also_fits:
-      - upstream
     decision: {state: candidate}
 
   - key: p2p-store-and-forward-mesh
@@ -2191,11 +2898,10 @@ lessons:
       re-sent every 30 s for messages older than 20 s; the receiver acks
       `stored/delivered/held/refused/retry` within 5 s. Presence is pushed on change and at
       least every minute; dial back-off doubles from 2 s to 60 s.
-    notable: >-
-      Two machines dialing at once keep the connection dialed by the smaller key
-      (`is_duplicate`); a stale old connection is replaced. A team can pin its own relay so
-      no machine ever contacts n0. Dedupe is `INSERT OR IGNORE` on the message ULID, so
-      redelivery after a lost ack is safe.
+    notable: |-
+      Two machines dialing at once keep the connection dialed by the smaller key (`is_duplicate`); a stale old connection is replaced. A team can pin its own relay so no machine ever contacts n0. Dedupe is `INSERT OR IGNORE` on the message ULID, so redelivery after a lost ack is safe.
+
+      Update @ba138a77de03: CHANGED: relay URLs are no longer compiled in for teams without their own relay; the engine fetches a signed list every 6 h (src/relays.rs) and homes on the nearest; relays go through HTTPS_PROXY when direct fails (ed604af). Core store-and-forward and outbox (7 days, resend each 30 s) still hold.
     where:
       - reason-network@19b1fbf:src/net.rs
       - reason-network@19b1fbf:src/daemon/mail.rs
@@ -2230,11 +2936,10 @@ lessons:
       already-admitted machine), per-machine `members` entries (last writer wins, ties
       broken by signature), `invites` (hash of secret, expiry, optional person), and `meta`.
       Entries stamped more than a day ahead are refused.
-    notable: >-
-      Admissions are kept forever so "who may sign" never depends on arrival order; tests
-      assert convergence under any merge order, forged entries rejected, and invites dying
-      with their maker. A removed machine is shown the state that says so before being
-      disconnected, and the team link is replaced on removal.
+    notable: |-
+      Admissions are kept forever so "who may sign" never depends on arrival order; tests assert convergence under any merge order, forged entries rejected, and invites dying with their maker. A removed machine is shown the state that says so before being disconnected, and the team link is replaced on removal.
+
+      Update @ba138a77de03: CHANGED: names in a team can now be verified by a Reason sign-in proof (RS256 JWS, compiled-in key, never removed) and relays come from a signed list; see new lesson pinned-trust-keys-and-typed-signed-documents. The member-key signature model still holds.
     where:
       - reason-network@19b1fbf:src/team.rs
       - reason-network@19b1fbf:src/daemon/teamops.rs
@@ -2258,6 +2963,90 @@ lessons:
       - upstream
     decision: {state: candidate}
 
+  - key: socket-api-control-surface
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      A single local socket (Unix domain socket / Windows named pipe) exposes
+      newline-delimited JSON RPC covering server, workspace, tab, pane, worktree, layout,
+      agent, plugin, and event-subscription methods — the same surface used by the CLI,
+      integrations, and third-party clients.
+    notable: >-
+      `herdr api schema --json` prints a full bundled JSON Schema document
+      (`docs/next/api/herdr-api.schema.json`) covering "raw requests, success responses,
+      error responses, emitted events, and subscription events" — the protocol is
+      self-describing for tool authors rather than only documented in prose.
+    where:
+      - herdr@a0678a3:src/api/mod.rs
+      - herdr@a0678a3:src/api/schema/plugins.rs
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+    legacy_where: >-
+      `src/api/mod.rs`, `src/api/schema/` (per-area schema modules: `workspaces.rs`,
+      `panes.rs`, `agents.rs`, `plugins.rs`, `events.rs`, etc.),
+      `docs/next/website/src/content/docs/socket-api.mdx`; herdr@a0678a3:src/api/schema;
+      herdr@a0678a3:workspaces.rs; herdr@a0678a3:panes.rs; herdr@a0678a3:agents.rs;
+      herdr@a0678a3:events.rs
+    contrast: extends
+    host: docs/platform/terminal-control/spec.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: herdr's own local RPC surface; host terminal-control already has a host
+        API, no concrete failure.
+    final_score: 0
+    keywords:
+      - socket API
+      - JSON RPC
+      - dot-notation methods
+      - JSON Schema
+      - sessionsnapshot
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: federation-topologies
+    domains:
+      - orchestration
+    layer: content
+    what: >-
+      Multi-repo federation: hub-spoke / mesh / hierarchical; Phase 1 = manual Dolt remotes
+      (tracer bullet), Phase 2 = config-driven SyncOrchestrator (ADR multi-remote);
+      multi-repo hydration + discovered-work inheritance xuyên repo; sovereignty tiers
+      T1–T4.
+    notable: >-
+      bài toán "nhiều repo cùng một đồ thị việc" — chưa nguồn nào khác chạm; đáng theo dõi
+      cho forgent nếu platform quản việc xuyên nhiều project. Phase-1-tracer-bullet trước
+      orchestrator là kỷ luật ship đáng học.
+    where:
+      - beads@303e263:FEDERATION-SETUP.md
+    legacy_where: beads@303e263:docs/multi-agent; beads@303e263:engdocs/adr
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: multi-repo Dolt federation is beads-specific; fgOS single-owner project
+        model has no stated federation need.
+    final_score: 0
+    keywords:
+      - federation
+      - hub-spoke
+      - SyncOrchestrator
+      - sovereignty
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
   - key: auto-polling-bounded
     domains:
       - orchestration
@@ -2271,7 +3060,7 @@ lessons:
       Status (v1): moved-to-symphony @9cc306d
     where:
       - repository-harness@14e6f10:crates/harness-symphony/src/auto.rs
-      - repository-harness@14e6f10:state.rs
+      - repository-harness@14e6f10:crates/harness-symphony/src/state.rs
     contrast: extends
     host: core/instructions/ready-plan-runs-unattended.md
     score:
@@ -2306,8 +3095,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Group-thinking workflows already run blind-first rounds with fixed round budgets;
-        independent confirmation only.
+        peripheral: fgos-group-thinking workflows already run blind-first rounds with fixed
+        round budgets, so this only confirms them.
     decision: {state: candidate}
 
   - key: convergent-orchestration-protocol
@@ -2334,8 +3123,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Independent source's subagent prompt contract and status sign-off match the host's
-        own protocol; recorded as convergence.
+        peripheral: already covered; the lesson only confirms the host's own protocol, so it
+        is recorded as convergence with no gap to close.
     keywords:
       - orchestration-protocol
       - already-adopted
@@ -2364,8 +3153,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Declared-footprint rule with stop-and-report on conflict is what lead/holder-lock
-        already do.
+        peripheral: declared-footprint rule with stop-and-report on conflict is what lead
+        and holder-lock already do; independent agreement.
     keywords:
       - file ownership
       - parallel-phase conflict stop
@@ -2397,7 +3186,9 @@ lessons:
       impact: 0
       evidence: 1
       effort: 3
-      why: Host already has an agent-mailbox area for same-repo agent messaging; one source.
+      why: >-
+        peripheral: host already has an agent-mailbox area for same-repo agent messaging;
+        single source, no gap shown.
     keywords:
       - agent mail
       - MCP
@@ -2498,8 +3289,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Identical team-mode trailer is Claude Code agent-team specific; host personas carry
-        their own role boundaries.
+        peripheral: the identical team-mode trailer is specific to Claude Code agent teams;
+        host personas carry their own role boundaries.
     keywords:
       - team-mode trailer
       - shutdown_response protocol
@@ -2622,8 +3413,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Role catalog with allowlist-encoded authority is claudekit's roster; host persona
-        table in head-permissions already does it.
+        peripheral: the roster of tool-allowlist roles is claudekit's; the host persona
+        table in head-permissions already encodes authority boundaries.
     keywords:
       - per-role tool allowlist
       - model-per-role assignment
@@ -2658,8 +3449,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Stable never-reused opaque handles match host terminal-control handles; hierarchy is
-        herdr UX.
+        peripheral: herdr UX hierarchy; its stable never-reused handles already match host
+        terminal-control handles.
     keywords:
       - workspace
       - tab
@@ -2703,8 +3494,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        Host worktree door already creates/removes worktrees with dirty guard and never
-        deletes the branch; convergence.
+        peripheral: host worktree door already creates and removes worktrees with a dirty
+        guard and keeps the branch; convergence.
     keywords:
       - git worktree
       - workspace grouping

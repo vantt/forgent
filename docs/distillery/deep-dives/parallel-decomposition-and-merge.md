@@ -1,7 +1,7 @@
 ---
 topic: parallel-decomposition-and-merge
 date: 2026-08-05
-based_on: [beehive@1.18.3, beehive@05a131f, symphony@2f0b257, repository-harness@0a79bbe, beads@777d24b87, beads-viewer-rust@7f96da4]
+based_on: [beehive@05a131f, symphony@2f0b257, repository-harness@0a79bbe, beads@777d24b87, beads-viewer-rust@7f96da4]
 entries: [beehive:cell-schema, beehive:worktree-protected-attestation, beehive:goal-check-every-done-yourself, beehive:fleet-dispatch-and-merge-loop, beehive:unattended-agent-accepted-risk-posture, beehive:fan-out-cost-tiering-rubric, beehive:three-tier-model-rubric-with-pinned-agent-types, beehive:cell-task-unit, beehive:orchestrator-assigns-workers, beehive:independent-feature-worktrees, beehive:computed-parallel-schedule, beehive:worktree-merge-staged-verify-gate, beehive:frozen-judge-file-scope, beehive:cross-session-atomic-claims, symphony:isolated-run-contract, repository-harness:orchestration-protocol-v1, beads:multiagent-routing-and-slots, beads-viewer-rust:mcp-agent-mail-coordination]
 updated: 2026-08-06
 ---
@@ -9,6 +9,12 @@ updated: 2026-08-06
 # Deep-dive: chia task con song song + tránh xung đột footprint + hợp nhất cha/con
 
 > stale vs repository-harness@0a79bbe (9cc306d→0a79bbe, 2026-08-07) — cited `orchestration-protocol-v1` explicitly RETAINED KHÔNG ĐỔI (decision 0022/0023 miễn protocol-v1 khỏi control-plane freeze); Phase 5 chỉ siết ranh giới Symphony bằng 1 CI test mới (`tests/boundary/test-phase5-optional-consumer-split.sh`), không đổi protocol/contract. Kết luận + 3 khoảng-trống của dive này KHÔNG cần cập nhật.
+
+
+> **Re-read 2026-12-25 against beehive@aa8f543 (origin/main, v0.1.x line) (corrections).** The cursor `05a131f` (v1.7.10) is not an ancestor of that head: the two lines diverge at `088fcd8`.
+> - True for the 1.x line, absent at origin/main: `computeSchedule`/`detectCycles`, worktree attestation with typed `WORKTREE_*_MISMATCH` halts, the staged `git merge --no-ff --no-commit` verify gate, the herding fleet loop with its `bypassPermissions` posture, AGENTS.md rule 12 ("Fan out the gathering"), "stdout is the digest" and the "never fixed at planning" tier rule.
+> - Still true at both: the cell as a self-contained JSON unit with a runnable `verify` and cap-requires-proof (`cells.mjs` L196, L240); the frozen judge (`bee-swarming/SKILL.md#L45`); the orchestrator re-running verify; same-checkout reservations as the isolation primitive (decision 0018); tiny/small work running in-session; `resolveTier` with ceiling/model/budget/cli tiers.
+> - Context for the central contrast: decision 0024 (`docs/decisions/0024-harness-cross-pollination-analysis.md` §1) compares repository-harness's worktree and copied-DB isolation with bee's same-checkout reservations: harness is safer on blast radius, bee on false "done". Gap 2 (worktree identity attestation) describes a mechanism beehive adopted later, not a long-standing one.
 
 **Bottom Line:** forgentX đã hội tụ độc lập với phần lớn "cell" của beehive — footprint khai báo, `acceptance` clause đòi evidence, và merge dàn trận verify-trước-commit (`src/runner/merge.mjs`) đều đã có, không phải khoảng trống. Câu hỏi thật của user (Claude tự điều phối song song trong-phiên = học mô hình cell; đẩy việc ra ngoài cho agy/opencode = giữ cách chia hiện tại) tách đúng: forgentX đang và nên đi theo nhánh THỨ HAI — không phải beehive's in-chat cell-swarm (giả định worker là subagent Claude cùng phiên), mà là symphony/bee-herding's isolated-run-contract (giả định worker là một tiến trình NGOÀI, kém tin cậy hơn). Khoảng trống thật, xếp theo giá trị: (1) footprint hiện chỉ là cố vấn tiền-dispatch giữa các item READY và một frozen-judge hẹp (chỉ file dạng test/CI/lockfile) — chưa có gác NGAY LÚC merge kiểm diff thực so với footprint khai cho MỌI file, việc này quan trọng hơn khi executor là agy/opencode (kém tin hơn subagent Claude cùng nhà); (2) không có attestation danh tính worktree (baseCommit/headRef) chụp TRƯỚC dispatch bởi chính orchestrator — hiện chỉ kiểm tại merge; (3) không có lịch sóng-song-song TÍNH ĐƯỢC (Kahn/Tarjan) — `fgos ready`/`fgos graph` cho biết cái gì sẵn sàng nhưng không tính được "sóng nào chạy được cùng lúc, sóng nào phải đợi vì chồng footprint". Không khoảng trống nào đòi kiến trúc mới; cả ba đều là phần mở rộng của máy đã có (`frozen-judge.mjs`, `graph-metrics.mjs`, `merge.mjs`).
 

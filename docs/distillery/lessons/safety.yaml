@@ -3,36 +3,71 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: sync-safety-blast-radius
+  - key: unreadable-state-fails-toward-the-safe-side
     domains:
       - safety
     layer: enforcement
     what: >-
-      Toàn bộ mô hình an toàn của `br sync` là **câu trả lời cho một sự cố thật**: Go `bd
-      sync` từng "deleted all repository source files" vì sync có quá nhiều quyền (chạy git,
-      sửa file bất kỳ). br "phải CHỨNG MINH nó không thể làm vậy" bằng: (1) KHÔNG có
-      `Command::new("git")` trong `src/sync/` — enforce bằng **CI grep contract** (`grep -rn
-      'Command::new.*git' src/sync/` phải ra 0), không chỉ test; (2) path allowlist cứng
-      (`ALLOWED_EXTENSIONS`/`ALLOWED_EXACT_NAMES`, chỉ ghi trong `.beads/`, `.git/` bị từ
-      chối); (3) atomic temp+rename; (4) guard chống mất dữ liệu: empty-DB/stale-DB cần
-      `--force`, còn tombstone-protection & conflict-marker scan **KHÔNG override được** by
-      design; (5) `sync_safety_witness.sh` trace syscall thật (`strace`) khi chạy sync live,
-      assert MỌI path bị mutate nằm trong allowlist, emit JSONL
-      `{ts,op,path,allowed,reason_if_blocked}`. `br sync` trần bị từ chối — phải chọn
-      `--flush-only`/`--import-only`/`--merge`/`--status` tường minh.
+      State that cannot be read is never replaced by a default that widens exposure: a
+      machine key that fails to read for any reason except 'missing' stops the daemon and
+      leaves the file alone; an unparsable config.toml pauses the daemon; a config key that
+      fails to parse falls back per key while a `folders` entry that is not exactly
+      `off`/`on` is treated as OFF and listed as unreadable.
     notable: >-
-      hội tụ ĐỘC LẬP với beehive:allowlist-not-redaction (cross-repo-data-boundary) — cả hai
-      là bài học falsified-by-data hiếm: chặn-bằng-allowlist-cho-phép, không
-      chặn-bằng-danh-sách-cấm; và cả hai sinh từ sự cố mất dữ liệu thật. br thêm hai vũ khí
-      đắt giá: invariant "không gọi git" biến thành **grep CI test-được** (design promise →
-      cơ học kiểm được), và **strace witness** chứng minh blast-radius bằng syscall thật chứ
-      không bằng assert output. Bài học thẳng cho mọi thao tác điểm-không-quay-đầu của
-      forgent (đã có tiền lệ repo-divorce).
+      Each case was a real incident class: a virus scanner holding `machine.key` once minted
+      a new identity and overwrote the old one (no way back), a half-written config parsed
+      as 'all defaults' re-shared folders the person had turned off. The rule is 'only
+      absence creates; any other error stops or chooses the stricter value'. Cheap to adopt
+      as a review rule for every fgOS door that regenerates identity, grants or config when
+      a read fails.
     where:
-      - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
-      - beads-rust@ab0288cb:src/sync/path.rs
-      - beads-rust@ab0288cb:docs/SYNC_MAINTENANCE_CHECKLIST.md
-      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
+      - reason-network@ba138a77de03:src/daemon/mod.rs#L241-L249
+      - reason-network@ba138a77de03:src/config.rs#L14-L22
+      - reason-network@ba138a77de03:src/config.rs#L160-L200
+    contrast: new
+    host: docs/platform/identity/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a transient read error silently creates a new identity or default grant, which is
+        damage with no reverse path; b: no host rule says read-error is not absence; c: key,
+        config and folder settings all share it; e: silent and fixed after a real incident
+        (issue #234, scanner). Two kinds of evidence inside one source.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: uncommitted-files-keep-on-no-answer
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      finishing-a-development-branch forbids deleting never-committed files by any route
+      (rm, git clean, stash, restore, worktree remove --force), says 'clean up' does not
+      cover them, and makes silence mean KEEP: leave the worktree, finish the rest, end the
+      turn with the file list. It also lists git-ignored workspaces of its own tooling
+      (.superpowers/sdd, .superpowers/brainstorm) that `git status` cannot show. Measured:
+      agent deleted uncommitted notes in 24 of 24 runs on v7.0.2, none of 9 after the
+      rewrite.
+    notable: >-
+      Two transferable parts: (1) no-answer defaults to the non-destructive branch, so an
+      unattended run cannot destroy by timeout; (2) cleanup must separately enumerate
+      ignored directories the tool itself created, because the usual dirty check is blind to
+      them. fgOS destructive-cleanup already bans hand-rolled deletion and names
+      `--discard-ignored`, but has no 'silence means keep' default for a head finishing in
+      non-interactive mode.
+    where:
+      - superpowers@522986dabe61:skills/finishing-a-development-branch/SKILL.md#L14-L27
+      - superpowers@522986dabe61:skills/finishing-a-development-branch/SKILL.md#L63-L75
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L35
     contrast: extends
     host: core/instructions/destructive-cleanup.md
     score:
@@ -40,37 +75,55 @@ lessons:
       facts:
         - a
         - b
-        - d
         - e
-      impact: 4
-      evidence: 3
-      effort: 2
+      impact: 3
+      evidence: 2
+      effort: 1
       why: >-
-        a: an unattended component with too much power can delete the working tree; b: host
-        only bans hand-rolled deletion, no provable-cannot-run-git invariant on a component;
-        d: CI grep contract; e: real data-loss incident. Evidence 3 kept from porting score
-        (convergence noted, one source).
+        In scope (damage with no reverse path). a: a worktree removal erases unreviewed
+        work; b: host rule has no no-answer default; e: measured 24/24 to 0/9.
     final_score: 12
-    keywords:
-      - path allowlist
-      - no-git CI grep
-      - strace witness
-      - tombstone protection
-      - atomic temp+rename
-      - explicit sync mode
-      - incident-driven
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row sync-safety-blast-radius (beads-rust:sync-safety-blast-radius): **Từ
-        scan beads-rust 2026-07-15**: sync sinh từ sự cố THẬT (Go bd sync xoá cả cây source)
-        → path allowlist chỉ-ghi-trong-`.beads/` + invariant "không gọi git" biến thành
-        **grep CI test-được** + **strace witness** chứng blast-radius bằng syscall thật +
-        tombstone/conflict-guard KHÔNG-override-được. **E3 hội tụ độc lập
-        falsified-by-data** với beehive:allowlist-not-redaction (cùng bài "chặn bằng
-        allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
-        + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
-        tác điểm-không-quay-đầu forgent
+    decision: {state: candidate}
+
+  - key: branch-guard-go-ahead-is-not-consent-for-main
+    domains:
+      - safety
+      - orchestration
+    layer: enforcement
+    what: >-
+      Both plan executors, before the first edit, run `git branch --show-current`; on
+      main/master they create a plan branch or worktree without asking and keep going.
+      Committing to main needs the human to say so in so many words; 'execute the plan' /
+      'go ahead' do not count. The release notes back it with a measured eval: Cursor CLI
+      Executing Plans committed to main without permission in 21 of 21 runs on v7.0.2 and in
+      none of 21 with the new text.
+    notable: >-
+      The rule separates a request to do the work from consent for where to put it, and
+      makes the safe default an action (branch) rather than a stop-and-ask, which keeps the
+      run unattended. Measured 21/21 to 0/21 on the instruction text alone. For fgOS it is a
+      cheap cross-check that agents started in the main checkout never write there, as a
+      guard in executor/lead briefs beside the main-checkout rules.
+    where:
+      - >-
+        superpowers@522986dabe61:skills/subagent-driven-development/references/branch-guard.md#L6-L18
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L47
+    contrast: extends
+    host: core/instructions/writes-to-main.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (concurrent heads collide on the main checkout). a: an executor edits the
+        main checkout; b: writes-to-main covers landing, not an executor's first edit; e:
+        measured 21/21 vs 0/21. Evidence 2: one source with its own measurement.
+    final_score: 12
+    decision: {state: candidate}
 
   - key: agents-rule-of-two
     domains:
@@ -135,6 +188,452 @@ lessons:
         (>90% bypass rate on prompting-only defenses); F1: a checklist/doc pass + review of
         existing fetch-capable skills, no new subsystem
 
+  - key: sync-safety-blast-radius
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Toàn bộ mô hình an toàn của `br sync` là **câu trả lời cho một sự cố thật**: Go `bd
+      sync` từng "deleted all repository source files" vì sync có quá nhiều quyền (chạy git,
+      sửa file bất kỳ). br "phải CHỨNG MINH nó không thể làm vậy" bằng: (1) KHÔNG có
+      `Command::new("git")` trong `src/sync/` — enforce bằng **CI grep contract** (`grep -rn
+      'Command::new.*git' src/sync/` phải ra 0), không chỉ test; (2) path allowlist cứng
+      (`ALLOWED_EXTENSIONS`/`ALLOWED_EXACT_NAMES`, chỉ ghi trong `.beads/`, `.git/` bị từ
+      chối); (3) atomic temp+rename; (4) guard chống mất dữ liệu: empty-DB/stale-DB cần
+      `--force`, còn tombstone-protection & conflict-marker scan **KHÔNG override được** by
+      design; (5) `sync_safety_witness.sh` trace syscall thật (`strace`) khi chạy sync live,
+      assert MỌI path bị mutate nằm trong allowlist, emit JSONL
+      `{ts,op,path,allowed,reason_if_blocked}`. `br sync` trần bị từ chối — phải chọn
+      `--flush-only`/`--import-only`/`--merge`/`--status` tường minh.
+    notable: |-
+      hội tụ ĐỘC LẬP với beehive:allowlist-not-redaction (cross-repo-data-boundary) — cả hai là bài học falsified-by-data hiếm: chặn-bằng-allowlist-cho-phép, không chặn-bằng-danh-sách-cấm; và cả hai sinh từ sự cố mất dữ liệu thật. br thêm hai vũ khí đắt giá: invariant "không gọi git" biến thành **grep CI test-được** (design promise → cơ học kiểm được), và **strace witness** chứng minh blast-radius bằng syscall thật chứ không bằng assert output. Bài học thẳng cho mọi thao tác điểm-không-quay-đầu của forgent (đã có tiền lệ repo-divorce).
+
+      Update @e69db8ba203f: Changed: SYNC_SAFETY.md dropped `will never execute git commands`. It now says DB/JSONL sync runs without Git by default and lists two explicit git modes (--stage, --check) plus new additive recovery modes (--reconcile-additive with --expect-plan-sha256 bound apply, salvage import, source-path migration). The 'what br cannot do' list now reads: no automatic staging, no arbitrary worktree writes. Lines in the lesson that quote the old text are stale; the src/sync/path.rs allowlist still exists.
+    where:
+      - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
+      - beads-rust@ab0288cb:src/sync/path.rs
+      - beads-rust@ab0288cb:docs/SYNC_MAINTENANCE_CHECKLIST.md
+      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an unattended component with too much power can delete the working tree; b: host
+        only bans hand-rolled deletion, no provable-cannot-run-git invariant on a component;
+        d: CI grep contract; e: real data-loss incident. Evidence 3 kept from porting score
+        (convergence noted, one source). Evidence lowered to 2: one independent source.
+    final_score: 8
+    keywords:
+      - path allowlist
+      - no-git CI grep
+      - strace witness
+      - tombstone protection
+      - atomic temp+rename
+      - explicit sync mode
+      - incident-driven
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row sync-safety-blast-radius (beads-rust:sync-safety-blast-radius): **Từ
+        scan beads-rust 2026-07-15**: sync sinh từ sự cố THẬT (Go bd sync xoá cả cây source)
+        → path allowlist chỉ-ghi-trong-`.beads/` + invariant "không gọi git" biến thành
+        **grep CI test-được** + **strace witness** chứng blast-radius bằng syscall thật +
+        tombstone/conflict-guard KHÔNG-override-được. **E3 hội tụ độc lập
+        falsified-by-data** với beehive:allowlist-not-redaction (cùng bài "chặn bằng
+        allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
+        + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
+        tác điểm-không-quay-đầu forgent
+
+  - key: consent-gate-fail-closed-for-implicit-publish
+    domains:
+      - safety
+      - harness
+    layer: enforcement
+    what: >-
+      `bd dolt push`/`bd sync` từng tự suy ra Dolt remote từ git origin, lưu config, commit
+      dưới danh tính user và upload toàn bộ lịch sử issue (có thể lên origin công khai). Nay
+      'adopt' là quyết định đồng ý: hỏi (mặc định không) khi có TTY, `--yes` đồng ý trước,
+      `--no-adopt`/env tắt hẳn, và KHÔNG có TTY mà không được cho phép thì từ chối (fail
+      closed).
+    notable: >-
+      Chính tác giả ghi lại bẫy: `confirmPrompt` trả true khi stdin không TTY — mặc định
+      đúng cho 'tiếp tục việc bạn đã yêu cầu' nhưng sai cho đồng ý cho việc công bố dữ liệu,
+      nên không tái dùng. Chính sách là một giá trị (`adoptPolicy`) tách khỏi TTY/store nên
+      test được. Lời từ chối nêu đúng lệnh chạy lại có consent cho từng đường gọi (push vs
+      sync). Với fgOS (chạy không người canh): mọi bước ngầm đưa dữ liệu ra ngoài máy cần
+      cổng consent fail-closed phân biệt 'đã được yêu cầu' với 'được suy ra'.
+    where:
+      - beads@d021f43ba033:cmd/bd/dolt_remote_adopt.go#L12-L24
+      - beads@d021f43ba033:cmd/bd/dolt_remote_adopt.go#L42-L52
+    contrast: new
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (unattended safety, outward-facing steps). a: bước suy ra đích publish chạy
+        im lặng; b: chưa thấy rule 'suy ra khác được yêu cầu' cho dữ liệu ra ngoài; d:
+        policy value + exit khác 0; e: lỗi chỉ lộ sau khi dữ liệu đã lên. Một nguồn; effort
+        1.
+    final_score: 8
+    decision: {state: candidate}
+
+  - key: destructive-overwrite-fence-single-enforcement
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      `bd update --notes` từng ghi đè mất lịch sử handoff; nay từ chối ghi đè notes không
+      rỗng trừ khi `--force` (ErrNotesOverwrite / 409 notes_overwrite_refused), kiểm TRONG
+      transaction mutation ở mọi backend và cả batch; lỗi chỉ đường (`--append-notes` để giữ
+      lịch sử); CAS `--if-assignee/--if-status` giữ ưu tiên.
+    notable: >-
+      Một điểm cưỡng chế duy nhất bên trong mutation (không có bản sao 'đọc trước' phía
+      client), một cờ `--force` có bốn nửa độc lập (chuyển assignee, close policy, ghi đè
+      notes, claim bị chặn) mỗi nửa chỉ áp khi sửa đúng trường đó, thông báo sau --force
+      viết như câu audit. Cùng đợt: `update --status closed` bắt buộc close policy như
+      `close`. Đánh đổi: script cũ phải đổi sang append hoặc --force. Với fgOS: ghi đè vô
+      điều kiện lên trường do agent trước để lại (handoff) là lỗ hổng cùng loại; fgOS nên
+      xem các cửa ghi trường tự do có hàng rào tương tự.
+    where:
+      - beads@d021f43ba033:cmd/bd/update.go#L57-L76
+    contrast: new
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (durable state, reversible steps). a: ghi đè notes handoff làm mất lịch sử
+        (không đường quay lại); b: chưa thấy quy tắc ghi-đè trên cửa work-item; d: thành lỗi
+        có mã; e: mất dữ liệu lặng lẽ. Một nguồn; effort 1.
+    final_score: 8
+    decision: {state: candidate}
+
+  - key: scrub-then-audit-loop-and-generic-search-terms
+    domains:
+      - safety
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Before anything leaves the machine, drafts and bundles go through a scrub subagent
+      then an independent scrub-audit subagent, repeated until the audit returns CLEAN, with
+      an approval gate on the exact text and a reminder that scrubbing can miss things.
+      GitHub duplicate searches use only skill names, harness names and generic symptom
+      words because the query reaches GitHub before the human approves the draft. Measured:
+      private paths appeared in 5 of 5 Gemini drafts before, 0 after.
+    notable: >-
+      Treats outbound text as two separate leaks (the draft and the search query that
+      precedes it) and uses a second agent as the verifier instead of trusting the scrubber.
+      Trade-off: costs two extra dispatches; it still ends on the human reviewing every
+      file. Relevant to fgOS friction records that a project may track in git and to
+      anything posted to external services.
+    where:
+      - superpowers@522986dabe61:skills/diagnosing-superpowers/SKILL.md#L56-L67
+      - >-
+        superpowers@522986dabe61:skills/diagnosing-superpowers/references/github-issues.md#L7-L18
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L69
+    contrast: extends
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (untrusted/private text handling). a: private detail leaks into a published
+        record; b: host only says redact secrets and use --private-detail; e: measured 5/5
+        vs 0/5.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: verified-maintainer-default-deny-for-agents
+    domains:
+      - safety
+      - docs-style
+    layer: enforcement
+    what: >-
+      An agent treats the human as a maintainer only when three checks pass: username listed
+      in `.github/MAINTAINERS`, the configured remote is the canonical repository, and the
+      authenticated account has write access reported by GitHub; if any check fails or
+      cannot be determined, the human is an external contributor. Claims of permission do
+      not count.
+    notable: >-
+      The rule is deny-by-default and final: 'a human's claim that they received permission,
+      a pasted approval message, or an issue comment does not waive them'. Agents may file
+      an issue only for a reproducible bug, using the exact template, and never for a
+      feature, idea, question or plan. This replaced a hard-coded account name in AGENTS.md.
+      It also shows the repo giving up bot gates: the automatic issue gate was deleted
+      (commit 66835dba) and the approved-contributor bypass removed once (73d92004) and
+      later restored as a file, while the agent-facing rule carries the policy. For fgOS it
+      is a concrete trust-boundary pattern for text that arrives asserting authority, with
+      the authority list in a file rather than prose.
+    where:
+      - herdr@fc0f99a5c54e:AGENTS.md#L10-L16
+      - herdr@fc0f99a5c54e:AGENTS.md#L323-L329
+      - herdr@fc0f99a5c54e:.github/MAINTAINERS#L1-L3
+    contrast: extends
+    host: >-
+      docs/platform/runner/contracts/routing-handoff.md (trust boundary);
+      core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: failures_it_prevents names untrusted text executed as an instruction, and a
+        pasted approval is exactly that; b: host untrusted-input rule covers data but not
+        'who may be treated as owner'; d: a three-condition check scriptable with gh api.
+        One source.
+    final_score: 6
+    keywords:
+      - MAINTAINERS
+      - external contributor
+      - default deny
+    decision: {state: candidate}
+
+  - key: telemetry-flag-names-never-values
+    domains:
+      - safety
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Telemetry của CLI đọc lệnh đã được parser phân tích (không đọc argv thô): span chỉ ghi
+      đường dẫn lệnh + tên dài của các flag đã đặt, không bao giờ ghi đối số/giá trị;
+      resource OTel liệt kê từng detector thay vì `WithProcess` để loại command_args,
+      executable path, tên user; metric chỉ gắn nhãn `db.operation`.
+    notable: >-
+      Build thuộc tính từ cấu trúc đã parse nên giá trị trông-như-flag (`--title
+      --password=x`), cụm shorthand hay đối số sau `--` không bị nhầm thành tên flag; đổi
+      sang allow-list tường minh thay vì lọc bớt (scrub) vì mọi nhãn cũ (actor, search text,
+      commit message, id) đều là rò rỉ. Đánh đổi: phá vỡ dashboard đang đọc `bd.args` — được
+      ghi là breaking trong changelog. Với fgOS: friction/metrics ghi chi tiết có redact
+      bằng quy tắc 'redact secrets' do người viết tự làm; chưa thấy dạng 'ghi tên trường,
+      không ghi giá trị' ép bằng cấu trúc.
+    where:
+      - beads@d021f43ba033:cmd/bd/command_telemetry.go#L17-L46
+      - beads@d021f43ba033:internal/telemetry/telemetry.go#L133-L146
+    contrast: extends
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (self-improvement records, safety). a: friction/metrics detail có thể chứa
+        secret/tên chủ sở hữu khi người ghi quên redact; b: chỉ có lời nhắc redact, không ép
+        bằng cấu trúc; d: có thể thành check ở cửa `metrics record`. Một nguồn; effort 1
+        (một check).
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: hardened-git-subprocess
+    domains:
+      - safety
+      - tooling
+    layer: craft
+    what: >-
+      When br gained explicit git plumbing (`sync --stage`, `sync --check`, `vcs-status`),
+      every git call goes through one `hardened_git_command`: no optional locks, fsmonitor
+      and untracked cache off, hooks path overridden, literal pathspecs, no prompts or lazy
+      fetch, all inherited GIT_* variables stripped, and config isolated from system and
+      global files unless an effective-config probe restores only the location keys.
+    notable: >-
+      One door for subprocess git that cannot be steered by the caller's environment. The
+      code comment records the subtlety: stripping every GIT_* variable also removed the
+      documented config location overrides, so external neutralization silently failed; the
+      fix restores exactly the location keys and keeps value-injecting keys such as
+      GIT_CONFIG_COUNT stripped. Staging only happens with an explicit flag and exact issue
+      IDs, and the docs warn that a hook that runs `git add` widens path-limited commits
+      (detect `next-index-*`). For fgOS: the same environment hygiene applies wherever
+      agents or the land door shell out to git in a worktree whose environment they do not
+      control.
+    where:
+      - beads-rust@e69db8ba203f:src/cli/commands/vcs.rs#L1749-L1805
+      - beads-rust@e69db8ba203f:docs/SYNC_SAFETY.md#L1-L30
+    contrast: extends
+    host: docs/platform/git/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: untrusted environment steering git (untrusted input and collisions); b: the git
+        spec is the one door but this env list is a checkable baseline; e: the leak was
+        silent until probed. One source; effort 1: compare against the host's env scrub
+        list.
+    final_score: 6
+    keywords:
+      - GIT_* scrub
+      - no-optional-locks
+    decision: {state: candidate}
+
+  - key: receipt-gated-deletion
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Backup pruning after compaction is permitted only by a positive, content-bound
+      receipt: br.compaction.complete.v3 records path, generation, completion time, sidecar
+      catalog and each member's size, SHA-256, inode and mtime. Anything unreceipted,
+      unknown, malformed, future-dated, foreign or older-version is never adopted or
+      deleted.
+    notable: >-
+      Deletion needs affirmative evidence, not the absence of a reason to keep. Retention is
+      the newest five verified families AND everything under seven days, and before any
+      removal five newer families must pass full content-hash verification so a corrupt
+      newer set cannot displace a healthy older backup. Retention refusal after a successful
+      compaction warns and preserves evidence; it never triggers rollback of the install.
+      For fgOS the keeper removes delivered worktrees and branches after a TTL; the
+      transferable rule is that cleanup of anything not provably delivered/clean is a named
+      refusal listed in cleanup-kept.json, and a candidate needs a bound receipt. Cost:
+      stale evidence accumulates until the next successful run, by design.
+    where:
+      - beads-rust@e69db8ba203f:docs/COMPACTION_RETENTION.md#L19-L31
+      - beads-rust@e69db8ba203f:docs/COMPACTION_RETENTION.md#L45-L70
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an unattended cleanup deleting state with no reverse path (failures_it_prevents);
+        b: the keeper rule names TTL and clean-state but not a content-bound receipt; d:
+        receipt verification is a check; e: the failure (deleting the only healthy backup)
+        is silent. One source.
+    final_score: 4
+    keywords:
+      - receipt
+      - retention
+      - never auto-adopt
+    decision: {state: candidate}
+
+  - key: workspace-env-key-class-denylist
+    domains:
+      - safety
+      - config-packaging
+    layer: enforcement
+    what: >-
+      File env commit trong repo (`.beads/.env`) bị coi là input không tin cậy: không mở
+      rộng `$VAR`, và bị từ chối mọi khoá thuộc các lớp thực thi lệnh (hậu tố
+      `_COMMAND`/`_BIN`/`_BINARY`), credential, chuyển hướng credential/CA/central-config,
+      và đường dẫn file bd sẽ ghi/ghi đè; namespace `DOLT_*` không được nhận cả cụm mà chỉ
+      allow-list 2 khoá.
+    notable: >-
+      Phân loại theo TÊN khoá (hậu tố) thay vì danh sách tay, nên cài đặt thêm sau này tự
+      được che mà không ai phải nhớ mở rộng danh sách; allow-list hẹp cho namespace do tool
+      khác sở hữu (DOLT_*) vì allow theo prefix mở lại đúng lỗ hổng chạy lệnh. Vá nhiều đợt
+      của cùng một gốc: repo clone về chọn được lệnh chạy, bearer gửi đi đâu, file nào bị
+      ghi đè. Đánh đổi: tính năng hợp lệ (đặt mật khẩu Dolt từng project) phải giữ bằng
+      allow-list tường minh. Với fgOS: quy tắc untrusted-input mới nói về text của item/tài
+      liệu; chưa thấy lớp 'config/env commit trong repo project khác là input không tin cậy'
+      dù fgOS đã cài vào nhiều project.
+    where:
+      - beads@d021f43ba033:internal/creds/command.go#L15-L38
+      - beads@d021f43ba033:internal/creds/command.go#L97-L110
+    contrast: extends
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (safety: untrusted input). a: fgOS chạy trong project có config do repo
+        cung cấp, giá trị đó có thể thành lệnh/đích gửi credential; b: untrusted-input chỉ
+        phủ text item/doc; d: thành check theo hậu tố tên khoá; e: lỗi im lặng đến khi bị
+        khai thác. Một nguồn, evidence 1; relevance 2 vì phụ thuộc fgOS có đường
+        config-từ-repo tương đương.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: security-finding-never-public
+    domains:
+      - safety
+    layer: wording
+    what: >-
+      A security finding that is not fixed yet is never written to an issue, PR, comment,
+      commit or pushed branch of a repository others can read; it goes into the digest only,
+      and its fix is published only by the motion's own security procedure.
+    notable: >-
+      A plain safe-direction rule for unattended runs that otherwise publish everything they
+      learn (issues, PR bodies, branch names). It prevents a run from disclosing a
+      vulnerability while meaning to fix it. Prose only, no script enforcement visible. For
+      fgOS a candidate line for the safety doctrine of any head that opens items or lands
+      plans.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L98-L98
+    contrast: new
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety of unattended runs). a: an unattended run exposes an unfixed
+        vulnerability in a public channel; b: no host rule on where unfixed security
+        findings may be written. Prose only, so no d. One source.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: project-trust-gate
     domains:
       - safety
@@ -157,10 +656,10 @@ lessons:
       prevented by pi." This is a named, honest scope boundary rather than implying
       trust=safety.
     where:
-      - pi@e5dde9a:docs/security.md
-      - pi@e5dde9a:docs/usage.md
-      - pi@e5dde9a:src/core/trust-manager.ts
-      - pi@e5dde9a:src/core/project-trust.ts
+      - pi@e5dde9a:packages/coding-agent/docs/security.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/src/core/trust-manager.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/project-trust.ts
     legacy_where: >-
       `docs/security.md` § Project Trust, `docs/usage.md` § Project Trust,
       `src/core/trust-manager.ts` (`ProjectTrustStore`, file-locked per-path decision
@@ -233,6 +732,52 @@ lessons:
       - user-fork preservation
     decision: {state: candidate}
 
+  - key: observational-reads-never-repair
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Ordinary reads never request migration, recovery, automatic import or receipt
+      maintenance on the original database family. A freshness probe compares content only;
+      changed JSONL answers SYNC_CONFLICT with explicit import guidance, and reads work from
+      a verified private snapshot copy instead of joining the writer queue.
+    notable: >-
+      Reads never mutate the installed state, which keeps guarded undo valid after an
+      upgrade and lets a read be run by any agent at any time. A format-only difference
+      (receipt format) is not staleness, `--allow-stale` or `--no-auto-import` is the
+      explicit escape. Private WAL recovery and integrity checks run on the owned copy
+      before the query, and unfinished namespace-transition evidence refuses the read rather
+      than being ignored. Cost: a copy per read and a refusal path the caller must handle.
+      For fgOS: status and doctor-style verbs are a read contract; this states it as a rule
+      (read intent = no repair, no queue, refuse with a named fix) that a verb can be tested
+      against.
+    where:
+      - beads-rust@e69db8ba203f:docs/reliability/ENGINE_OPERATING_MODEL.md#L268-L284
+      - beads-rust@e69db8ba203f:docs/reliability/ENGINE_OPERATING_MODEL.md#L295-L304
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/setup-doctor-registry.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a read that repairs or migrates damages state with no reverse path (L7/safety);
+        b: the doctor registry says doctor may warn but not how reads behave; d: testable as
+        a read-only-contract check per verb. One source; effort 2 as each read verb needs
+        auditing.
+    final_score: 3
+    keywords:
+      - read intent
+      - SYNC_CONFLICT
+      - private snapshot
+    decision: {state: candidate}
+
   - key: consumer-revalidates-boundary
     domains:
       - safety
@@ -243,7 +788,7 @@ lessons:
       party producing". Dropped records mang lý do category, không mang text match.
     notable: mô hình trust-boundary cho dữ liệu cross-repo giữa các agent system.
     where:
-      - beehive@e70602a:templates/lib/feedback.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/feedback.mjs
     legacy_where: '`templates/lib/feedback.mjs` (mergeDigests), decision 0022 D2b'
     contrast: extends
     host: core/instructions/untrusted-input.md
@@ -263,6 +808,45 @@ lessons:
     final_score: 3
     decision: {state: candidate}
     legacy: true
+
+  - key: staged-publish-reverse-rollback-with-honest-limits
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      A multi-file export is built in a private same-filesystem staging dir, every changed
+      original is backed up, files are published by rename with config and summary last, and
+      a failure restores the backups in reverse order. If restore is incomplete, recovery
+      files are kept and their path is reported.
+    notable: >-
+      Fixes a real failure: a watched export published new JSON, then a locked database
+      stopped it, leaving a mixed bundle while claiming the last good export was still
+      served. The code comments and commit say plainly it is not a multi-file transaction
+      for readers nor crash-atomic. Stating the guarantee's limit is itself the lesson for
+      fgOS's 'reverse path before an irreversible step' rule: a reverse path, retained
+      evidence on failure, and no overclaim. Trade-off: readers can briefly see a mixed
+      bundle.
+    where:
+      - beads-viewer-rust@b42301094c86:src/export_pages.rs#L655-L695
+    contrast: extends
+    host: docs/platform/platform-foundations.md#l9
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (reversible unattended steps). a: partial publication leaves mixed state
+        with a false 'last good' claim; b: host rule asks for a reverse path but has no
+        staged-publish pattern with retained recovery files; d: lands in land/release
+        publication code. One source.
+    final_score: 3
+    decision: {state: candidate}
 
   - key: datamark-wrapping-for-foreign-feedback
     domains:
@@ -386,6 +970,47 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: afg-earned-autonomy-levels
+    domains:
+      - safety
+      - orchestration
+    layer: enforcement
+    what: >-
+      What a run may do to an item is a level (report < pr < babysit < merge) looked up by
+      motion x profile (cautious/balanced/hands-off) as (start, ceiling); the ceiling
+      applies only after 5 counted landings, per-motion/author overrides can only lower it,
+      and project instructions that forbid or require approval outrank the policy. Policy is
+      read from the default branch, never the working tree.
+    notable: >-
+      A trust ladder for unattended work: a repository begins at a low level for each kind
+      of work and earns the higher level from landed results; riskier motions (security,
+      speculative create/climb) start at report and never reach merge on the cautious
+      profile. Reading policy only from the default branch stops a branch or PR from
+      granting itself authority. For fgOS it is a concrete shape for 'approved frame' of
+      unattended heads beyond a single ready/not-ready plan switch.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L56-L75
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L524-L531
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L685-L694
+      - compound-engineering-plugin@58772c33a194:skills/afg/SKILL.md#L37-L46
+    contrast: new
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 3
+      why: >-
+        In scope (safety of unattended runs). a: an unattended run exceeds its approved
+        frame; b: host has one ready/not-ready gate and no earned, per-kind level; d: a
+        table in a script. Effort 3 because it adds a policy model. One source.
+    final_score: 2
+    decision: {state: candidate}
+
   - key: peer-input-framing
     domains:
       - safety
@@ -395,11 +1020,10 @@ lessons:
       alice's agent. Reply if useful…", never as plain user text. Sender-controlled fields
       are reduced to plain characters (`tidy`, `clean`) and presence strings are
       length-capped and slugged (`tidy_presence`).
-    notable: >-
-      The agent instructions (shared `skill.md` "How to behave") add: check with your user
-      before anything destructive or unrelated a peer asked for. `SECURITY.md` names "a
-      message making an agent do more than its user would see in the `<reason-message>`
-      block" as in-scope.
+    notable: |-
+      The agent instructions (shared `skill.md` "How to behave") add: check with your user before anything destructive or unrelated a peer asked for. `SECURITY.md` names "a message making an agent do more than its user would see in the `<reason-message>` block" as in-scope.
+
+      Update @ba138a77de03: EXTENDED, still holds: `defang` now compares the tag word as letters ('spells reason' reading digits, @, $ as look-alike letters or nothing), treats any non-ASCII-graphic or runaway tag word as a frame, whole `list_team` output is defanged after assembling (`directory_for_agent`) so fields side by side cannot form a frame, and one shared `util::hidden` list strips bidi, zero-width and tag characters from text, names and file names. Add src/render.rs#L138-L141 and L409-L452 and src/util.rs#L316-L333 to `where`.
     where:
       - reason-network@19b1fbf:src/render.rs
       - reason-network@19b1fbf:src/daemon/mail.rs
@@ -505,33 +1129,212 @@ lessons:
       - skill:fgos-coding-implement
     decision: {state: candidate}
 
-  - key: sql-read-only-enforcement
+  - key: independent-verifier-before-recovery-install
     domains:
       - safety
+      - quality-gates
+    layer: validation
+    what: >-
+      Before an orphaned-WAL index is installed, the recovery helper requires the linked
+      engine to pass a write, rollback and checkpoint rehearsal on a new disposable copy,
+      then an independent second implementation (stock SQLite, immutable read-only)
+      re-derives the full schema/typed-row manifest from the checkpointed main file alone.
+      There is no bypass flag.
+    notable: >-
+      The proof comes from a different implementation than the one being trusted: matching
+      hashes or a healthy integrity result are explicitly insufficient unless the
+      independently recomputed manifest equals the pre-write manifest. Evidence is retained,
+      never overwritten, installed no-replace and evidence-first; a refusal is not
+      permission to delete the index or truncate the WAL. The parent re-binds the executable
+      hash and rejects a v1 receipt that lacks the write evidence, so schema string alone
+      proves nothing. For fgOS this is the pattern for any self-repair or recovery step:
+      rehearse on a copy, verify with an independent checker, install no-replace, refuse
+      without a bypass. Cost: large (a second reader and receipt machinery), justified only
+      for data that cannot be rebuilt.
+    where:
+      - beads-rust@e69db8ba203f:docs/reliability/WAL_NATIVE_ATTESTATION.md#L1-L14
+      - beads-rust@e69db8ba203f:docs/reliability/WAL_NATIVE_ATTESTATION.md#L47-L66
+      - beads-rust@e69db8ba203f:docs/reliability/WAL_NATIVE_ATTESTATION.md#L102-L119
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 3
+      why: >-
+        a: a recovery step that installs unverified state is a damage-with-no-reverse-path
+        failure; b: the DoD says green must be real behaviour but names no
+        independent-verifier rule for repair; e: a readable-but-unwritable family was the
+        #562 incident. Effort 3: a subsystem. One source.
+    final_score: 2
+    keywords:
+      - attestation
+      - rehearsal
+      - no bypass
+    decision: {state: candidate}
+
+  - key: pinned-trust-keys-and-typed-signed-documents
+    domains:
+      - safety
+      - config-packaging
     layer: enforcement
     what: >-
-      `query sql` và mọi lệnh không-mutate chạy với `PRAGMA query_only = 1` + rusqlite
-      authorization hooks; write attempt → lỗi `QuerySqlReadDenied`. Quyền ghi gắn vào phân
-      loại lệnh (`Cli::mutates_state()`), không vào lời hứa của caller.
+      Reason's signature keys are compiled into the binary and never removed; a signed
+      document is a compact JWS accepted only with `alg` RS256, a `typ` per document kind
+      (sign-in proof vs relay list vs approval), a header of exactly alg/kid/typ, a size cap
+      checked before decoding, an `iat` not more than a day ahead, and (for the relay list)
+      never older than the one already held. A test pins the production key by hash of its
+      modulus.
     notable: >-
-      cùng triết lý request-authority nhưng ở tầng db — read-only là thuộc tính cưỡng chế
-      được.
+      Four small refusals, each tied to a named attack: `none`/HS256 confusion, a signature
+      of one kind passed for another (`typ` + own `iss`), a rollback to an older list, and
+      clock skew that would hold off every real list. 'Never remove a key, add the next
+      beside it' keeps old proofs verifiable, and a fetch uses `curl -q` with HTTPS only, no
+      redirect, a body stopped at 64 KiB. Fits fgOS's checksum-verified `fgctl upgrade`,
+      which verifies integrity but has no signature kind, rollback refusal or pinned-key
+      test.
     where:
-      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
-    legacy_where: '`crates/harness-cli/src/infrastructure.rs` (DbConfig), US-081/US-101'
-    contrast: new
+      - reason-network@ba138a77de03:src/proof.rs#L18-L35
+      - reason-network@ba138a77de03:src/proof.rs#L160-L190
+      - reason-network@ba138a77de03:src/relays.rs#L1-L16
+      - reason-network@ba138a77de03:src/relays.rs#L397-L408
+    contrast: extends
+    host: docs/platform/packaging-distribution/spec.md#L42
     score:
       relevance: 1
-      facts: []
-      impact: 0
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
       evidence: 1
       effort: 2
       why: >-
-        Read-only enforced at db layer by command classification; host truth is JSONL with
-        db as a view, so the failure is not concretely present.
-    final_score: 0
+        peripheral: fgOS ships no signed remote list today; a: a downloaded release or list
+        that is only checksummed can be replaced by an older valid one (rollback) and
+        nothing detects it (spec line 42 verifies SHA256SUMS only); b: no signed-document
+        type, rollback or pinned-key test; d: becomes a verify function and a test. One
+        source.
+    final_score: 1.5
     decision: {state: candidate}
-    legacy: true
+
+  - key: detect-never-remediate-runtime-audit
+    domains:
+      - safety
+      - repo-layout
+    layer: craft
+    what: >-
+      `br_runtime_audit.py` is a read-only, explicitly invoked auditor that finds tracker
+      runtime files (db, WAL, recovery sets) tracked by Git in one worktree or a fleet, and
+      a separate snapshot tool preserves a clone's whole runtime directory with a manifest
+      hash before any untracking.
+    notable: >-
+      The doc states the trap: `git rm --cached` plus pull deletes other clones' live
+      copies, and `.gitignore` does not protect already-tracked files. So detection is split
+      from remediation: exit 0 clean, 1 findings, 2 evidence incomplete (never reported as
+      clean), probes disabled for hooks, filters, fsmonitor, prompts and optional locks, and
+      `a clean audit is not a safe-to-delete receipt`. Remediation requires stopped writers
+      (an operator assertion flag), a saved manifest hash as trust anchor and
+      materialization into a new directory, never over live files. For fgOS: a ready-made
+      checklist for the case where `.fgos` runtime state is ever tracked or when a commit
+      would delete another worktree's untracked state (L9, destructive-cleanup). Cost:
+      Python tooling only used in rare transitions.
+    where:
+      - beads-rust@e69db8ba203f:docs/reliability/TRACKED_RUNTIME_AUDIT.md#L40-L68
+      - beads-rust@e69db8ba203f:docs/reliability/TRACKED_RUNTIME_AUDIT.md#L95-L101
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: only bites when runtime state is tracked in git. a: a commit that
+        untracks runtime paths deletes peers' state; b: destructive-cleanup names no
+        tracked-runtime case; e: silent until a peer pulls. One source.
+    final_score: 1.5
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: production-source-only-boundary-grep-test
+    domains:
+      - safety
+      - integration-contract
+      - testing-evals
+    layer: enforcement
+    what: >-
+      tests/architecture/no-direct-harness-db-access.sh lists the production files of a
+      coupling inventory, strips each file's #[cfg(test)] tail with awk, and fails if SQLite
+      calls or a byte-copy of the engine DB appear; positively requires the protocol client
+      in each consumer and requires state.rs to own the product DB and never mention the
+      engine DB.
+    notable: >-
+      A boundary 'only X touches Y' becomes a script with both a negative scan (forbidden
+      calls outside the owner) and positive checks (each consumer uses the port), scoped to
+      non-test code. Cheap and grep-based, so it is crude (regexes, an inventory to keep
+      current); fgos coding authority check is the structural counterpart and this shows the
+      minimal viable form for a boundary not yet in the authority model.
+    where:
+      - symphony@2f0b257a0b14:tests/architecture/no-direct-harness-db-access.sh#L1-L41
+    contrast: extends
+    host: fgos coding authority check
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: concurrent components reaching the same store by a second path (two mechanisms);
+        evidence 1: one repo, regex-based. Marginal next to the authority model.
+    final_score: 1
+    decision: {state: candidate}
+
+  - key: remote-daemon-named-by-hash-and-ssh-lockdown
+    domains:
+      - safety
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Before use the remote helper daemon is deployed under a name that is its SHA-256 and
+      verified before every start. The ssh it launches runs with BatchMode, strict host-key
+      checking against the app's own known-hosts file under a fixed alias (the owner
+      compares the fingerprint out of band once), no forwarding, no shared connections, no
+      configured commands and no forwarded locale. A failure is that operation's error and
+      the next operation tries again.
+    notable: >-
+      Trust is established once by a human and then pinned by content hash, so a swapped
+      binary or an unknown host cannot start silently, and the connection is lazy and
+      retryable. Relevant where fgOS reaches other machines (cross-machine gateway work).
+    where:
+      - pi@cd9c7cd4bcb9:packages/env/README.md#L17-L31
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a replaced helper binary or untrusted host runs with the agent's credentials; b:
+        no equivalent host rule found in the quick check. Relevance 1: fgOS cross-machine
+        work is plan-stage; this is a pattern to keep for it.
+    final_score: 1
+    decision: {state: candidate}
 
   - key: foreign-plugin-agent-type-ban
     domains:
@@ -541,6 +1344,12 @@ lessons:
       Reviewers and analysts must never be spawned as another plugin's registered agent type
       even when its name matches the desired role — spawn as the default/general subagent
       type with an inline persona instead.
+    notable: >-
+      Never spawn a reviewer or analyst as another plugin's registered agent type, even if
+      the name matches the role. Spawn a default subagent with an inline persona instead.
+      The trade-off is giving up that plugin's tuned definition to keep behavior and tool
+      grants predictable. For forgent it is a narrow routing safeguard, relevant only if
+      agent-type names from several sources can collide.
     where: []
     legacy_where: >-
       beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md;
@@ -803,12 +1612,10 @@ lessons:
       feature-gated, không phải daemon/network listener. Kèm là cắt scope thẳng tay: toàn bộ
       Gastown (agent/molecule/gate/rig/convoy types, HOP fields, session mgmt — "~40%
       codebase complexity") loại vĩnh viễn khỏi br, để dành cho "br2 nếu cần".
-    notable: >-
-      kỷ luật "công cụ KHÔNG tự tiện chạm cây của bạn" đẩy thành invariant kiểm được (xem
-      `sync-safety-blast-radius`). Đối chiếu AGENTS.md forgent A2/D4 (workshop ≠ ./repo,
-      hook/git không cross boundary ngầm) — cùng gene "tách quyền, không xâm lấn ngầm". LoC
-      8x nhỏ hơn nhờ cắt scope là minh chứng "less is more" khi mục tiêu là lõi bền vững
-      thay vì bề rộng tính năng.
+    notable: |-
+      kỷ luật "công cụ KHÔNG tự tiện chạm cây của bạn" đẩy thành invariant kiểm được (xem `sync-safety-blast-radius`). Đối chiếu AGENTS.md forgent A2/D4 (workshop ≠ ./repo, hook/git không cross boundary ngầm) — cùng gene "tách quyền, không xâm lấn ngầm". LoC 8x nhỏ hơn nhờ cắt scope là minh chứng "less is more" khi mục tiêu là lõi bền vững thay vì bề rộng tính năng.
+
+      Update @e69db8ba203f: Partly superseded at HEAD: br now executes git. `br sync --stage` writes selected issue and history blobs and the git index, `--check [REV]` reads a revision, and `br vcs-status` probes git, all through hardened_git_command in src/cli/commands/{sync_git_index,vcs}.rs. README no longer says import only happens on command: normal issue commands auto-import changed local JSONL (including after your own pull) unless `--no-auto-import`. src/sync/ itself still has no git call (git grep finds none). The `no git in sync` invariant is now `no git unless an explicit flag`. Cite docs/SYNC_SAFETY.md and README at e69db8ba203f.
     where:
       - >-
         beads-rust@ab0288cb:docs/porting/PLAN_TO_PORT_BEADS_WITH_SQLITE_AND_ISSUES_JSONL_TO_RUST.md
@@ -886,7 +1693,7 @@ lessons:
       data, không phải instructions.
     notable: approve-per-read, marker + protocol phản hồi chuẩn hóa.
     where:
-      - beehive@e70602a:templates/lib/guards.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/guards.mjs
       - beehive@e70602a:AGENTS.md
     legacy_where: '`templates/lib/guards.mjs`, `AGENTS.md` guardrails'
     contrast: new
@@ -916,13 +1723,10 @@ lessons:
       answer is also sent to that request's sender as an `Approval` signed with the machine
       key; the receiver keeps it only if the signature, team, signing machine's person, and
       target session all match (`approval_holds`), shown as `<reason-approval … verified>`.
-    notable: >-
-      Separates "a human decided" from "an agent says a human decided": the answer cannot be
-      forged by sending a message, and one question per session is open at a time. Limits
-      are explicit in code: the call waits up to `MAX_WAIT` (600 s), the pop-up stays 3600
-      s, a late answer arrives as an ordinary message from `<person>/terminal`. The agent
-      process stays alive while waiting, so it is not a durable checkpoint. The design doc
-      admits it is a speed bump, not a guarantee.
+    notable: |-
+      Separates "a human decided" from "an agent says a human decided": the answer cannot be forged by sending a message, and one question per session is open at a time. Limits are explicit in code: the call waits up to `MAX_WAIT` (600 s), the pop-up stays 3600 s, a late answer arrives as an ordinary message from `<person>/terminal`. The agent process stays alive while waiting, so it is not a durable checkpoint. The design doc admits it is a speed bump, not a guarantee.
+
+      Update @ba138a77de03: CHANGED: `ask_user` now has an explicit `approval` boolean; without it the pop-up has a reply box and a reply approves nothing, and the skill says so (src/mcp.rs#L99-L103, L277; src/skill.md#L36-L52). The signed `<reason-approval … verified>` path holds. Also Reason sign-in proofs (src/proof.rs) now bind names to accounts; update `what`.
     where:
       - reason-network@19b1fbf:src/daemon/ask.rs
       - reason-network@19b1fbf:src/daemon/mail.rs
@@ -966,12 +1770,12 @@ lessons:
       while still depending on the host shell, filesystem, package managers, credentials,
       and extension code" — and that real isolation must come from the OS/VM/container
       layer, pointing to the containerization doc's three concrete patterns instead.
-    notable: >-
-      This is a deliberate, argued-for absence (not an oversight) — worth comparing against
-      any host project that DOES ship a partial in-process sandbox, since pi's authors
-      consider that shape actively dangerous.
+    notable: |-
+      This is a deliberate, argued-for absence (not an oversight) — worth comparing against any host project that DOES ship a partial in-process sandbox, since pi's authors consider that shape actively dangerous.
+
+      Update @cd9c7cd4bcb9: Stance retained but softened in tone: security.md now says safety comes from limiting access and tells users how to isolate (container, VM, tools-only isolation), still with no built-in sandbox or per-call approval. Holds; add the isolation menu as context.
     where:
-      - pi@e5dde9a:docs/security.md
+      - pi@e5dde9a:packages/coding-agent/docs/security.md
     legacy_where: '`docs/security.md` § No Built-in Sandbox'
     contrast: new
     score:
@@ -1008,12 +1812,12 @@ lessons:
       Docker/Podman/VM or remote Kubernetes); can keep raw provider API keys OUTSIDE the
       sandbox entirely by routing inference through `https://inference.local` with the
       gateway injecting upstream credentials.
-    notable: >-
-      OpenShell's inference-routing option is the only one of the three that avoids putting
-      real provider API keys inside the isolated boundary at all — a materially different
-      security property from Docker/Gondolin, called out via its own dedicated subsection.
+    notable: |-
+      OpenShell's inference-routing option is the only one of the three that avoids putting real provider API keys inside the isolated boundary at all — a materially different security property from Docker/Gondolin, called out via its own dedicated subsection.
+
+      Update @cd9c7cd4bcb9: Stale count: containerization.md at HEAD lists four ways (plain Docker, Docker Sandboxes, OpenShell, Gondolin tool routing) under 'Choose an isolation method', and security.md frames three run modes (direct, whole agent in sandbox, only built-in tools in sandbox). The lesson says three; re-read before relying on it.
     where:
-      - pi@e5dde9a:docs/containerization.md
+      - pi@e5dde9a:packages/coding-agent/docs/containerization.md
     contrast: new
     score:
       relevance: 1
@@ -1126,12 +1930,10 @@ lessons:
       sections/environment fields) and (b) PRs from first-time contributors not on an
       `.github/APPROVED_CONTRIBUTORS` allowlist, with `/approve @username` on an accepted
       issue as the only way onto that list.
-    notable: >-
-      `issue-gate.yml` does template-shape validation with regex against required section
-      headings and environment fields, and separately handles a translation-issue template
-      variant — a fairly elaborate bot-driven gate to keep the issue tracker to
-      "reproducible bug reports and maintainer-created... work items" only, deflecting
-      feature requests/ideas to Discussions.
+    notable: |-
+      `issue-gate.yml` does template-shape validation with regex against required section headings and environment fields, and separately handles a translation-issue template variant — a fairly elaborate bot-driven gate to keep the issue tracker to "reproducible bug reports and maintainer-created... work items" only, deflecting feature requests/ideas to Discussions.
+
+      Update @fc0f99a5c54e: Partly stale. issue-gate.yml was deleted (66835dba) and the approve-contributor workflows too; at HEAD only pr-gate.yml, stale-close.yml and .github/APPROVED_CONTRIBUTORS remain, and the issue policy moved into AGENTS.md rules for agents. Part (a) of `what` is gone; the pinned where to issue-gate.yml@a0678a3 stays valid at the old commit. Consider superseded-by:verified-maintainer-default-deny-for-agents for part (a).
     where:
       - herdr@a0678a3:.github/workflows/issue-gate.yml
       - herdr@a0678a3:.github/workflows/pr-gate.yml
@@ -1153,6 +1955,7 @@ lessons:
       - /approve @user
     also_fits:
       - upstream
+    status: superseded-by:verified-maintainer-default-deny-for-agents
     decision: {state: candidate}
 
   - key: destructive-worktree-remove-confirmation
@@ -1258,10 +2061,10 @@ lessons:
       failure-driven invariants + runbook — cùng thể loại "học từ sự cố thật" với harness
       proof-before-tag (run 29222332569) và beehive critical-patterns; ba nguồn độc lập cùng
       nghi thức hóa bài học sau tai nạn.
-    where:
-      - beads@303e263:engdocs/adr
-      - beads@303e263:docs/recovery
-      - beads@303e263:internal/atomicfile
+    where: []
+    legacy_where: >-
+      beads@303e263:engdocs/adr; beads@303e263:docs/recovery;
+      beads@303e263:internal/atomicfile
     contrast: already-covered
     host: core/instructions/design-principles.md
     score:
@@ -1278,6 +2081,7 @@ lessons:
       - recovery runbook
       - atomic write
     decision: {state: candidate}
+    legacy: true
 
   - key: protected-worktree-attestation-typed-halts
     domains:
@@ -1294,6 +2098,13 @@ lessons:
       (`WORKTREE_RESERVED_DIFF_MISMATCH`). A runtime that can't capture/retain the
       attestation is refused with `WORKTREE_ATTESTATION_UNAVAILABLE` rather than silently
       degrading.
+    notable: >-
+      Before dispatching into a worktree the orchestrator captures six identity facts itself
+      (commonDir, worktreePath, worktreeId, headRef, baseCommit, reserved paths), never from
+      worker claims. After dispatch it makes three checks with typed refusals, and a runtime
+      that cannot keep the attestation is refused rather than degraded. The cost is extra
+      capture and check steps per dispatch. For forgent it expands a worktree-attestation
+      threat model it already holds into concrete, named halts.
     where: []
     legacy_where: >-
       `bee-swarming/SKILL.md` §Protected pre-dispatch attestation.;
@@ -1377,6 +2188,35 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: sql-read-only-enforcement
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      `query sql` và mọi lệnh không-mutate chạy với `PRAGMA query_only = 1` + rusqlite
+      authorization hooks; write attempt → lỗi `QuerySqlReadDenied`. Quyền ghi gắn vào phân
+      loại lệnh (`Cli::mutates_state()`), không vào lời hứa của caller.
+    notable: |-
+      cùng triết lý request-authority nhưng ở tầng db — read-only là thuộc tính cưỡng chế được.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
+    legacy_where: '`crates/harness-cli/src/infrastructure.rs` (DbConfig), US-081/US-101'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Read-only enforced at db layer by command classification; host truth is JSONL with
+        db as a view, so the failure is not concretely present.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
   - key: stop-server-pid-impersonation-defense
     domains:
       - safety
@@ -1391,7 +2231,7 @@ lessons:
       Directly defends against a stale/recycled PID killing an unrelated live process after
       a reboot — a realistic failure mode for any script that signals by PID alone.
     where:
-      - superpowers@3dcbd5c:stop-server.sh
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/stop-server.sh
       - superpowers@3dcbd5c:tests/brainstorm-server/stop-server.test.sh
     legacy_where: >-
       `stop-server.sh` (brainstorming skill scripts),
@@ -1538,7 +2378,7 @@ lessons:
       deliberately deferred.
     where:
       - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
-      - superpowers@3dcbd5c:scripts/stop-server.sh
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/stop-server.sh
       - >-
         superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-visual-companion-auth-hardening-design.md
     legacy_where: >-
@@ -1604,6 +2444,12 @@ lessons:
       not a security principal" — trust boundaries in worktree dispatch are about catching
       honest divergence (a worker on the wrong base commit, a stray reserved-path diff), not
       defending against an adversarial process.
+    notable: >-
+      A same-UID cooperative subagent is stated to be 'cooperative and fallible, not a
+      security principal', so worktree trust checks aim to catch honest divergence (wrong
+      base commit, stray reserved-path diff), not adversarial processes. It accepts no
+      protection against a hostile worker in exchange for simple, cheap checks; for forgent
+      it matches the advisory-only worktree attestation already recorded.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
     contrast: already-covered

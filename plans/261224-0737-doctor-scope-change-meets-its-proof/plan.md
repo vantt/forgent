@@ -75,7 +75,7 @@ the limit, so it could be deferred later without anyone noticing.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Check the scope beside the registry](phase-01-check-the-scope-beside-the-registry.md) | - | apps/fgos/src/wiring/doctor/mod.rs, test/rust-host/closing-block.test.mjs, packages/git/contracts/mutation-census.v1.json | 1 | draft |
+| 1 | [Check the scope beside the registry](phase-01-check-the-scope-beside-the-registry.md) | - | apps/fgos/src/wiring/doctor/mod.rs, test/rust-host/closing-block.test.mjs, packages/git/contracts/mutation-census.v1.json | 1 | parked |
 
 ## Unattended run
 
