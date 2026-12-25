@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The event store's fetch-mapping refusals say how to get out"
-status: draft
+status: running
 blockedBy: []
 source:
   - plans/discussions/ds-vtd7ibasfm-discover-p-32aibvgmma/DISCUSSION.md
@@ -13,7 +13,9 @@ footprint:
   - docs/platform/event-store/spec.md
   - changelog.d/261225-2026-event-store-refusals-name-the-way-out.md
   - plans/261225-2026-event-store-refusals-name-the-way-out/**
-base: 064e678843c3c08569a119d40f7c7153a92b0609
+lead: head:lead-forgent-261225-2026-event-764f2
+host: fg-server2-jdp2bv
+base: 5fb5eb4f4543aea4c74089ca974defbb949e6bdc
 created: 2026-12-25
 ---
 
@@ -90,7 +92,7 @@ of which pass the error on. None needs a change.
 
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
-| 1 | [Refusals name the way out](phase-01-refusals-name-the-way-out.md) | - | packages/event-store/rust/src/refspec.rs, packages/event-store/rust/tests/offline_sync.rs, apps/fgos/src/wiring/doctor/git.rs, docs/platform/event-store/spec.md, changelog.d/261225-2026-event-store-refusals-name-the-way-out.md | draft |
+| 1 | [Refusals name the way out](phase-01-refusals-name-the-way-out.md) | - | packages/event-store/rust/src/refspec.rs, packages/event-store/rust/tests/offline_sync.rs, apps/fgos/src/wiring/doctor/git.rs, docs/platform/event-store/spec.md, changelog.d/261225-2026-event-store-refusals-name-the-way-out.md | running |
 
 ## Unattended run
 
