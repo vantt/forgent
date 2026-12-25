@@ -50,9 +50,9 @@ Status meanings: `draft` being written or blocked on an owner answer; `ready` pa
 check and may be picked up; `running` a leader holds it; `done` delivered; `withdrawn`
 dropped (kept for history).
 
-A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. Its phase file
-carries one line `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1, and the check fails a
-`parked` row whose file lacks it. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
+A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. The reason and the
+lifter are facts of the record (`fgos backlog set ... --status parked --reason --lifts`, both required); the phase
+file carries no line for them and nothing is landed for a park. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
 parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is
 `fgos backlog set plan:<dir>#phase-<id> --status ready`, which the lead (or, with no live lead, the supervisor) writes
 when the lifter is satisfied.
