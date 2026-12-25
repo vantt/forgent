@@ -3283,7 +3283,7 @@
               },
               "lifts": {
                 "type": "string",
-                "description": "The block the status lifts."
+                "description": "What ends a parked wait: owner question ids (q-<id>), plan directories or backlog rows (p-/tsk-), joined by `,` or `and`. Free text is refused."
               },
               "layer-c": {
                 "type": "string",

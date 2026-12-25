@@ -79,7 +79,7 @@ Through the door, never in the phase table. When a phase's work starts, inline o
 `fgos backlog set plan:<dir>#phase-<id> --status running`; a phase lifted from `parked` back to `ready` records
 `running` again when it starts again. Its `done` is then the phase's end, and the pair is how phase time is read
 (`phase-time`). Record `--status done` once the phase is merged into the plan branch and verified there, or
-`--status parked --reason <why> --lifts <lifter>` to park it. `fgos land --paths` is for the plan directory's text (the
+`--status parked --reason <why> --lifts <q-id | plan dir | row id>` to park it. `fgos land --paths` is for the plan directory's text (the
 phase file's note, a decision, a corrected brief), never for a status; the head land frame refuses such a land when it
 changes the plan's footprint, its host while it runs, or drops its contract marker.
 
@@ -94,9 +94,11 @@ When parking a phase on another party (an owner answer, another plan or an outsi
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,
 also park that phase with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id |
-plan dir | persona>"` and put the same line directly under the phase file's H1, landed once with `fgos land --paths`.
-A lifter made only of question ids, plan directories and row ids (joined by `,` or `and`) is watched: the keeper
-mails you when all of it is over. Any other text is not. `fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
+plan dir | row id>"` and put the same line directly under the phase file's H1, landed once with `fgos land --paths`.
+`lifts` takes only question ids, plan directories and row ids (joined by `,` or `and`), and the keeper mails you when
+all of it is over; a persona or a sentence is refused. A fault only another party can clear is named by its backlog row
+(ask for one in the `coordination-help` above); a wait with no such row or plan asks the owner (`fgos questions ask`)
+and names that question. `fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
 `ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`: you do, while you are live; with no live lead and
 the lifter an answered or defaulted owner question or a `done` plan, the supervisor does. `parked` is a phase status
 only, never a plan status.

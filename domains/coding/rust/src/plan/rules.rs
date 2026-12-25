@@ -679,7 +679,7 @@ impl<'a> Checker<'a> {
             } else if phase.status == "parked" {
                 let text = phase.file.as_ref().and_then(|f| read_if_file(&dir.join(f)));
                 if !text.is_some_and(|t| is_parked_line(&first_line_after_h1(&t))) {
-                    errors.push(shape(format!("phase {id}: a parked phase's file carries `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1")));
+                    errors.push(shape(format!("phase {id}: a parked phase's file carries `Parked: <reason>; lifts: <q-id | plan dir | row id>` directly under its H1")));
                 }
             }
         }

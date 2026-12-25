@@ -234,7 +234,7 @@ pub struct Phase {
     pub parked: Option<Parked>,
 }
 
-/// The `Parked: <reason>; lifts: <q-id | plan dir | persona>` line under a phase file's H1.
+/// The `Parked: <reason>; lifts: <q-id | plan dir | row id>` line under a phase file's H1.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parked {
     pub reason: String,

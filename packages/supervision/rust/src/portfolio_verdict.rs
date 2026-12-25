@@ -4,7 +4,8 @@
 //! `fgos-write-scope`, layers, cycles and groups through `fgos-graph`, and the verdict through
 //! `fgos-resource-referee`. `fgos resource-check --plan/--units/--portfolio` and live admission all call it, so
 //! no second builder exists. [`portfolio_verdict`] builds one unit per plan.
-use crate::portfolio::Plan;
+use crate::{park::lift_conditions, portfolio::Plan};
+use fgos_work_item::model::lifts::LIFTS_ACCEPTED;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
@@ -477,6 +478,7 @@ pub fn portfolio_verdict(
     let policy =
         json!({"source": PORTFOLIO_POLICY_SOURCE, "sha256": sha256_hex(PORTFOLIO_RULESET)});
     let mut answer = evaluate_units(&units, &ruleset, &policy)?;
+    hold_unwatched_parks(&mut answer, plans);
     if let Some(plan) = focus {
         let object = answer.as_object_mut().expect("a verdict is an object");
         if let Some(Value::Array(findings)) = object.get_mut("findings") {
@@ -499,6 +501,41 @@ pub fn portfolio_verdict(
         }
     }
     Ok(answer)
+}
+
+/// A parked phase of an unfinished plan whose park line names nothing the keeper can check holds its plan: nobody
+/// would be woken when the wait is over. A phase with no readable park line is the plan contract's finding.
+fn hold_unwatched_parks(answer: &mut Value, plans: &[Plan]) {
+    let mut added = Vec::new();
+    for plan in plans
+        .iter()
+        .filter(|p| !matches!(p.status.as_str(), "done" | "withdrawn"))
+    {
+        for phase in plan.phases.iter().filter(|p| p.status == "parked") {
+            let Some(parked) = &phase.parked else {
+                continue;
+            };
+            if lift_conditions(&parked.lifts).is_none() {
+                added.push(json!({
+                    "code": "parked-lifts-not-checkable",
+                    "class": "blocking",
+                    "check": "door",
+                    "nodes": [plan.dir],
+                    "evidence": format!(
+                        "phase {}: `lifts: {}` is free text; write {LIFTS_ACCEPTED}",
+                        phase.id, parked.lifts
+                    ),
+                }));
+            }
+        }
+    }
+    if added.is_empty() {
+        return;
+    }
+    if let Some(Value::Array(findings)) = answer.get_mut("findings") {
+        findings.extend(added);
+        answer["verdict"] = json!("reject");
+    }
 }
 
 fn sha256_hex(text: &str) -> String {

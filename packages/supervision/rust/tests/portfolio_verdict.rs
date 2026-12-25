@@ -1,6 +1,6 @@
 //! The portfolio verdict is the referee's answer over every plan: blocking findings for a broken plan graph or
 //! footprint, collisions between active plans reported, finished plans never dangling.
-use fgos_supervision::portfolio::{read_plan, Plan};
+use fgos_supervision::portfolio::{read_plan, Parked, Phase, Plan};
 use fgos_supervision::portfolio_verdict::portfolio_verdict;
 use serde_json::{json, Value};
 
@@ -192,4 +192,39 @@ fn the_fixture_portfolio_reports_a_cycle_a_dangling_edge_and_an_overlap_but_noth
         answer["collisions"],
         json!([{"a": "overlap-one", "b": "overlap-two", "shared": ["src/shared/"]}])
     );
+}
+
+#[test]
+fn a_free_text_park_line_holds_its_unfinished_plan() {
+    let parked = |dir: &str, status: &str, lifts: &str| {
+        let mut plan = plan(dir, status, &[], &[]);
+        plan.phases = vec![Phase {
+            id: "2".into(),
+            title: "two".into(),
+            depends_on: Vec::new(),
+            footprint: Vec::new(),
+            wave: None,
+            status: "parked".into(),
+            file: None,
+            parked: Some(Parked {
+                reason: "why".into(),
+                lifts: lifts.into(),
+            }),
+        }];
+        plan
+    };
+    let plans = [
+        parked("free", "draft", "supervisor"),
+        parked("named", "draft", "q-abc123 and p-abc123"),
+        parked("over", "done", "secretary"),
+    ];
+    let answer = portfolio_verdict(&plans, &[], None).unwrap();
+    assert_eq!(
+        codes(&answer),
+        [(
+            "parked-lifts-not-checkable".to_owned(),
+            vec!["free".to_owned()]
+        )]
+    );
+    assert_eq!(answer["verdict"], json!("reject"));
 }

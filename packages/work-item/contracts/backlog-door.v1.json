@@ -26,7 +26,7 @@
         "--key": { "type": "string", "description": "An idempotency key: a repeat of the same key answers the first write." },
         "--status": { "type": "string", "description": "The new status. done needs the item delivered, or a done plan that closes it (backlog or todo item)." },
         "--reason": { "type": "string", "description": "Why the status changes." },
-        "--lifts": { "type": "string", "description": "The block the status lifts." },
+        "--lifts": { "type": "string", "description": "What ends a parked wait: owner question ids (q-<id>), plan directories or backlog rows (p-/tsk-), joined by `,` or `and`. Free text is refused." },
         "--layer-c": { "type": "string", "description": "The layer C status." },
         "--work-type": { "type": "string", "description": "The work type." },
         "--ceiling": { "type": "string", "description": "The ceiling." },
@@ -52,7 +52,7 @@
       },
       "required": [],
       "answer": { "target": "item id or artifact address", "versions": ["accepted event keys in write order; last is the current version"], "planCheck": "not-shipped, only on a plan set ready under a release that ships no coding pack to check it" },
-      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved"]
+      "refusals": ["stale-base-version", "replayed-key", "transition-not-allowed", "claim-not-held", "unknown-item", "unknown-layer-c", "stage-not-derivable", "caller-unresolved", "unknown-domain", "unknown-work-type", "invalid-ceiling", "not-a-goal", "strategic-theme-unknown", "value-fact-unknown", "value-fact-evidence-required", "value-fact-on-goal", "facet-needs-goal", "lifts-not-checkable", "nothing-to-set", "host-invalid", "host-change-refused", "lock-busy", "plan-contract-failed", "end-state-not-approved"]
     },
     {
       "verb": "link",

@@ -52,8 +52,12 @@ check and may be picked up; `running` a leader holds it; `done` delivered; `with
 dropped (kept for history).
 
 A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. Its phase file
-carries one line `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1, and the check fails a
-`parked` row whose file lacks it. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
+carries one line `Parked: <reason>; lifts: <q-id | plan dir | row id>` directly under its H1, and the check fails a
+`parked` row whose file lacks it. `lifts` names only what the keeper can check: owner question ids, plan directories
+and backlog rows (`p-`, `tsk-`), joined by `,` or `and`; remarks go in parentheses or after the first sentence. A
+persona or a sentence is refused, by the door (`lifts-not-checkable`) and, in a plan not `done` or `withdrawn`, by
+the check (`parked-lifts-not-checkable`). A wait with no such condition asks the owner (`fgos questions ask`) and names
+that question. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
 parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is
 `fgos backlog set plan:<dir>#phase-<id> --status ready`, which the lead (or, with no live lead, the supervisor) writes
 when the lifter is satisfied.
