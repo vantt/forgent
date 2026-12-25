@@ -3207,6 +3207,48 @@ lessons:
         **Đối chiếu** same-checkout-multi-session-coordination: mail vs lock — human cân
         nhắc kiến trúc nào hợp fan-out fgOS
 
+  - key: one-fresh-session-per-item-then-code-regenerates-indexes
+    domains:
+      - orchestration
+      - workflow
+    layer: enforcement
+    what: >-
+      The runner loops over the concepts and starts a new session (random id) for each one,
+      with a message that says to write exactly one document for that concept. After every
+      concept and the optional web pass are done, plain code regenerates all `index.md`
+      files, keeping the root frontmatter byte for byte; the model is used only to
+      synthesize a directory description. A concept id filter fails with a named error when
+      an id is unknown.
+    notable: >-
+      Fan-out is one agent session per item, so no item's context leaks into another and a
+      failed item can be re-run alone; the derived files (indexes) are rebuilt by
+      deterministic code at the end rather than edited by each agent, so they cannot drift
+      or collide. For fgOS this is the case for generated, never agent-edited, aggregate
+      files in a parallel plan, which fgOS already does for backlog and plan.md rendering;
+      the item-per-session loop is sequential here, so no parallelism evidence.
+    where:
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/runner.py#L225-L234
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/runner.py#L278-L298
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/bundle/index.py#L52-L65
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/bundle/index.py#L79-L95
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (orchestration). Host already renders aggregates from the event record
+        (work-item-door), so this is convergence; no failure fgOS lacks a fix for, so no
+        facts. Evidence 2. Effort 1. peripheral: the pass agent scored it 2, a refinement of
+        a mechanism the host already has, not a new capability for the core domain.
+    keywords:
+      - session per concept
+      - regenerate indexes
+    decision: {state: candidate}
+
   - key: orchestrator-assigns-workers
     domains:
       - orchestration

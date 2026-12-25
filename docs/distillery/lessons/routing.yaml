@@ -216,46 +216,6 @@ lessons:
         thần; F1 convention + enum
     legacy: true
 
-  - key: request-class-loop-dispatch
-    domains:
-      - routing
-    layer: content
-    what: >-
-      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
-      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
-      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
-      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
-      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
-      định.
-    notable: |-
-      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của request-authority-model (harness).
-
-      Update @485fd4062be1: Superseded: AGENTS.md at 485fd4062be1 has no request class loop; docs/CONTEXT_RULES.md gone. See no-default-task-routing-consumer-owns-workflow.
-    where:
-      - repository-harness@9cc306d:AGENTS.md
-      - repository-harness@9cc306d:docs/HARNESS.md
-      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
-    contrast: extends
-    host: core/skills/fgos-routing
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 2
-      effort: 1
-      why: >-
-        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
-        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
-        check; three whereentries one source. Evidence lowered to 2: one independent source.
-    final_score: 18
-    keywords:
-      - request class
-      - read-only exemption
-    decision: {state: candidate}
-
   - key: two-layer-skill-discovery
     domains:
       - routing
@@ -890,6 +850,44 @@ lessons:
         loop-detection dispatch_chain max-depth 5. **Điều kiện đã resolve 2026-07-13:
         forgent CHỐT tiến tới reactive fan-out** → hướng đã định; port khi dựng tầng
         reactive (F3 subsystem, chưa ngay). E1: một nguồn
+
+  - key: bundle-description-says-when-to-use
+    domains:
+      - routing
+      - docs-style
+    layer: content
+    what: >-
+      The bundle-root `index.md` frontmatter carries `okf_version`, `title`, `description`
+      (one sentence on the scope and when to use the bundle) and `license`; an agent with
+      several bundles reads the description to pick one. The consumer skill's first step
+      reads it, the generator writes it and the validator warns when the root index lacks it
+      (W125).
+    notable: >-
+      It applies the skill-description idea to knowledge: a short 'use when' sentence at the
+      entry point drives selection before any content loads. A producer that regenerates the
+      index must keep this frontmatter. fgOS equivalent would be area specs carrying a
+      one-line 'use this when'.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L459-L479
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L28-L31
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L91-L91
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L300-L310
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: this selects a knowledge bundle, not an agent, model or skill, so it is
+        adjacent to routing; the reading map already routes docs. a: without it selection
+        among many bundles is guesswork; d: W125 enforces it. One source.
+    final_score: 2
+    decision: {state: candidate}
 
   - key: gate-beads-event-driven
     domains:
@@ -1571,6 +1569,46 @@ lessons:
       - exit codes
       - rediscover
     status: removed
+    decision: {state: candidate}
+
+  - key: request-class-loop-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
+      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
+      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
+      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
+      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
+      định.
+    notable: |-
+      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của request-authority-model (harness).
+
+      Update @485fd4062be1: Superseded: AGENTS.md at 485fd4062be1 has no request class loop; docs/CONTEXT_RULES.md gone. See no-default-task-routing-consumer-owns-workflow.
+    where:
+      - repository-harness@9cc306d:AGENTS.md
+      - repository-harness@9cc306d:docs/HARNESS.md
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
+        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
+        check; three whereentries one source. Evidence lowered to 2: one independent source.
+    keywords:
+      - request class
+      - read-only exemption
+    status: superseded-by:no-default-task-routing-consumer-owns-workflow
     decision: {state: candidate}
 
   - key: runnable-derived-dispatch

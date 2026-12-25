@@ -1454,5 +1454,106 @@ sources:
       # Symphony — Feature Index
 
       Local orchestrator chạy Harness stories: discover runnable work qua public Harness CLI protocol → chuẩn bị workspace cô lập → giao agent một run contract → validate kết quả → giữ product changes + durable changeset reviewable. **Standalone product** — KHÔNG cần checkout Harness, KHÔNG link source, KHÔNG đọc DB tables, KHÔNG copy SQLite; chỉ nói chuyện qua typed protocol. Tách khỏi repository-harness (E11, decision 0009 phía harness); các entry `moved-to-symphony` trong `sources/repository-harness.md` là ảnh chụp phía harness lúc tách — index này là symphony HIỆN TẠI (2f0b257), đã tiến hóa. ~11K LOC Rust (crate `harness-symphony`) + React/Electron web-ui. Inventory gốc: `plans/reports/distill-inventory-260713-2122-symphony-*.md`.
+  - name: open-knowledge-format
+    type: git-repo
+    url: https://github.com/open-knowledge-format/open-knowledge-format.git
+    derived_from:
+      - okf
+    cursor: dfef2d1572ab
+    analyzed: '2026-12-25'
+    domains_covered:
+      - docs-style
+      - context-memory
+      - integration-contract
+      - quality-gates
+      - safety
+      - tooling
+      - repo-layout
+      - testing-evals
+      - skills
+      - routing
+      - config-packaging
+      - ux
+      - harness
+      - hooks
+      - workflow
+      - orchestration
+      - planning
+      - self-improvement
+    coverage:
+      at: dfef2d1572ab
+      read:
+        - >-
+          git log (31 commits; the 25 after ad30107 grouped by theme and the skills/eval
+          commits read in full)
+        - SPEC.md (all 943 lines, v0.3) compared with okf SPEC.md at 8a8ff87bfd38 (v0.2)
+        - skills/okf-consume/SKILL.md and references/trust.md (all)
+        - >-
+          skills/okf-generate/SKILL.md, references/migration.md,
+          references/attested-computations.md (all)
+        - >-
+          skills/okf-generate/scripts/validate.py (finding codes, header, check_verified,
+          resolve and path checks)
+        - skills/okf-consume/scripts/scan.py (lines 1-60, 117-245)
+        - tests/test_skills.py (all)
+        - connectors/gcp-knowledge-catalog.md (all)
+        - usecases/ossie/README.md (lines 1-260 of the stage one and stage two core)
+        - >-
+          README.md (use cases section) and plugin manifests (.claude-plugin,
+          skills/.codex-plugin, .antigravity-plugin)
+        - >-
+          bundles/acme_retail: log.md, gross-margin-legacy.md, revenue-ytd.md,
+          attesters/sql_equality.py
+        - >-
+          src/reference_agent/bundle/document.py (lines 20-120), bundle/index.py diff,
+          prompts and bundle_tools.py diffs since ad30107
+        - >-
+          git ls-tree of HEAD (148 files) to confirm every path cited by the existing okf
+          lessons still exists
+        - CONTRIBUTING.md
+        - skills/okf-generate/SKILL.md
+        - skills/okf-consume/SKILL.md (header and rules, via commit 9ba943a diff)
+        - skills/.claude-plugin/plugin.json
+        - .claude-plugin/marketplace.json
+        - .gitignore
+        - tests/test_skills.py (L1-215)
+        - src/reference_agent/agent.py
+        - src/reference_agent/runner.py
+        - src/reference_agent/prompts/reference_instruction.md
+        - src/reference_agent/tools/bundle_tools.py
+        - src/reference_agent/tools/web_tools.py
+        - src/reference_agent/tools/context.py
+        - src/reference_agent/bundle/index.py (L15-110)
+        - commit messages and diffs 9ba943a, a4b2b3b, aabe5cc
+        - git ls-tree of HEAD (checked for hooks, CI, AGENTS.md, plans)
+      not_read:
+        - path: usecases/ossie/README.md lines 260-end
+          reason: >-
+            stage two worked examples and appendices; the mechanism is stated in lines
+            196-260
+        - path: bundles/crypto_bitcoin, bundles/ga4, bundles/stackoverflow, samples/
+          reason: >-
+            example data bundles; only the quoting and index-frontmatter changes show in the
+            diff stat
+        - path: bundles/*/viz.html, src/reference_agent/viewer/static/
+          reason: >-
+            generated viewer output and UI; the viewer lesson is already recorded and
+            unchanged in mechanism
+        - path: >-
+            src/reference_agent/sources/, tools/source_tools.py, agent.py, runner.py, web/,
+            tests other than test_skills.py
+          reason: unchanged since ad30107 or not in the diff since; covered by earlier okf passes
+        - path: skills/okf-generate/references/frontmatter.md and templates.md
+          reason: field and template reference, restates the spec
+        - path: SPEC.md Appendix A and B
+          reason: worked example and v0.1 to v0.2 history, nothing new for fgOS
+        - path: CODE_OF_CONDUCT.md, CONTRIBUTING.md, LICENSE.md, pyproject.toml
+          reason: project housekeeping, outside the goal
+        - path: src/reference_agent/web/fetcher.py, sources/bigquery.py, viewer/
+          reason: crawl and BigQuery adapters and the viewer; outside the six domains
+        - path: bundles/, samples/, usecases/
+          reason: example data; read by the first pass for its domains
+        - path: tests/ other than test_skills.py
+          reason: tests of the reference agent internals; not workflow mechanisms
 
 intake: []

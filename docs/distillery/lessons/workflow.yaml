@@ -352,6 +352,51 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: second-pass-write-may-augment-never-shrink
+    domains:
+      - workflow
+      - orchestration
+    layer: enforcement
+    what: >-
+      When a later pass (the web pass) rewrites a concept that an earlier pass built from
+      real metadata, the write tool compares the new document with the one on disk and
+      refuses if the `# Schema` field set loses any field or the `sources` list gets
+      shorter. The error names up to ten missing fields and tells the agent to read the
+      existing doc again and re-call with everything preserved.
+    notable: >-
+      Pass ordering is enforced by the write tool, not by the prompt: the first pass owns
+      the facts taken from authoritative metadata, and a later pass may only add. A
+      merge-by-addition check on the two cheapest invariants (field names, source count) is
+      enough to stop the common loss of data in a re-synthesized document, and it needs no
+      model judgement. For fgOS this matches the rule that a producer keeps what it does not
+      own, applied to a second agent writing the same file in a different stage.
+    where:
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/tools/bundle_tools.py#L153-L197
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/runner.py#L278-L298
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (workflow, orchestration). a: two stages writing the same artifact can drop
+        what the first stage computed, a collision inside one item; d: lands as a count/set
+        check in the stage's write path. Evidence 2: shipped in the reference agent with a
+        specific refusal text. Effort 1. peripheral: the pass agent scored it 2, a
+        refinement of a mechanism the host already has, not a new capability for the core
+        domain.
+    final_score: 8
+    keywords:
+      - augment not replace
+      - web pass
+      - schema field set
+    decision: {state: candidate}
+
   - key: phased-chain-with-four-gates
     domains:
       - workflow

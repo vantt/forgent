@@ -274,6 +274,44 @@ lessons:
     final_score: 3
     decision: {state: candidate}
 
+  - key: usecase-layer-proves-conventions-before-core-spec
+    domains:
+      - docs-style
+      - integration-contract
+    layer: craft
+    what: >-
+      OKF keeps the core spec minimal and refers to other standards instead of absorbing
+      them; pairings go in `usecases/<name>/` guides (boundary, how to link, what an agent
+      does, a worked example). They are layered on the core, a bundle that ignores them
+      stays conformant, and a convention that proves itself across several use cases can be
+      proposed for the core.
+    notable: >-
+      A promotion path (use case first, core after repeated use) avoids freezing a
+      convention before it has evidence, and keeps the conformance floor unchanged. The
+      Ossie guide even states where it goes one step past the spec (fragments). Maps to
+      fgOS's rule that a new product area gets a spec before code and to L10 (extend through
+      the door).
+    where:
+      - open-knowledge-format@dfef2d1572ab:README.md#L93-L123
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L39-L44
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L127-L131
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        Adjacent: process for growing a spec. a: absorbing every standard into the core
+        bloats the contract; b: the promotion rule is not written in fgOS design principles.
+        Not d or e. One source.
+    final_score: 2
+    decision: {state: candidate}
+
   - key: docs-next-staging-mirror
     domains:
       - docs-style
@@ -506,9 +544,10 @@ lessons:
     what: >-
       Standard Markdown links express directed relationships beyond the directory tree;
       bundle-relative absolute links are recommended, but broken links are tolerated.
-    notable: >-
-      Tree layout is only organization; the knowledge model is graph-shaped. Broken links
-      are visible/incomplete knowledge, not automatic parse failure.
+    notable: |-
+      Tree layout is only organization; the knowledge model is graph-shaped. Broken links are visible/incomplete knowledge, not automatic parse failure.
+
+      Update @dfef2d1572ab: The v0.2 recommendation of bundle-absolute links is gone: v0.3 6 gives one resolution rule for links and path fields, both in-bundle forms are valid, and the spec no longer recommends one (skills advise relative links in bodies, leading / in path fields). Path fields that resolve to a concept are now graph edges (6.4). Broken links are still accepted.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/viewer/generator.py

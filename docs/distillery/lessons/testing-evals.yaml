@@ -1126,7 +1126,9 @@ lessons:
         says green must be real but has no convention for a suite stating its own
         non-coverage; d: a fixed final line plus a tree-snapshot helper. One source. No
         concrete present failure in the host was established (fact a unproven), so no fact
-        counts.
+        counts. No concrete present failure in the host was established (fact a unproven),
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts.
     final_score: 0
     keywords:
       - tree snapshot

@@ -774,6 +774,46 @@ lessons:
       - two-stage review
     decision: {state: candidate}
 
+  - key: validator-severity-tiers-stable-codes-injected-clock
+    domains:
+      - quality-gates
+      - tooling
+    layer: validation
+    what: >-
+      `validate.py` reports errors (conformance failures), warnings (values that miss other
+      sections, including non-concept .md files) and info (stale concept, verification older
+      than content), each with a stable code (E00x, W1xx, I20x) and a path and line. Exit 0
+      with no errors (also no warnings under `--strict`), 1 on errors, 2 on a usage or setup
+      problem; `--json` for machines and `--now` injects the clock so staleness is testable.
+    notable: >-
+      It maps the spec's hard floor and its advisory families onto three levels, so advisory
+      trust and lifecycle metadata can never fail a bundle but are still surfaced, and a
+      reader can cite a code instead of prose. The shipped example bundles are run through
+      it in tests, so the examples are conformance fixtures, not decoration. The injected
+      clock is what makes the freshness tests deterministic. Overlaps fgOS lint severity
+      lessons; the new parts are stable codes per finding and an injectable now.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L16-L30
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L100-L106
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L151-L168
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L193-L205
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L270-L284
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (quality-gates). a: one severity for everything makes teams either ignore
+        the tool or fail on advice; d: exit codes and strict mode are the gate. Related
+        severity lessons exist from other sources but cover different mechanisms. Effort 1.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: deletion-gated-by-subagent-verification
     domains:
       - quality-gates
@@ -920,6 +960,51 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: verification-expires-on-content-change
+    domains:
+      - quality-gates
+      - context-memory
+    layer: enforcement
+    what: >-
+      OKF v0.3 computes a concept's trust tier only from verification events whose `at` is
+      equal to or later than `generated.at`; an earlier event stays as history ("verified
+      before the last change") but gives no tier. `generated.at` moves only on a meaningful
+      change, not on format, whitespace or link repair.
+    notable: >-
+      v0.2 derived the tier from `verified` alone, so an agent rewrite after a human review
+      still showed 'human-reviewed' although the human never read the new text. v0.3 lists
+      this as one of its two breaking changes and accepts that tiers can only go down ('the
+      safe direction'). scan.py computes it mechanically and the validator raises info I204
+      so the producer must re-verify. The same shape fits fgOS approvals: an approval or
+      review counts only while the content it covered is unchanged.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L325-L335
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L728-L735
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L306-L306
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L163-L175
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L316-L332
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L418-L419
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (quality-gates). a: an approval recorded before a later rewrite is still
+        read as approval, which is the 'called done before it is durable' failure; d: it is
+        a pure timestamp comparison that becomes a check; e: the stale approval is invisible
+        while wrong, and v0.3 shipped it as a breaking correction. One line of descent
+        (extends okf generation-verification-separation). Host fact b not claimed: I did not
+        confirm whether fgOS invalidates an approval when the approved plan text changes.
+    final_score: 3
+    decision: {state: candidate}
+
   - key: afg-guard-probe-verdict
     domains:
       - quality-gates
@@ -967,6 +1052,47 @@ lessons:
         faked' failure of L5/L9; b: the host's rule is prose and reviewer-checked, no
         executed probe; d: lands as a script step in the closing gate for any diff touching
         a guard file. One source.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: attestation-gate-outcome-table
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The consumer skill maps each outcome of an attested computation to exactly what may be
+      shown: passed and fresh shows value, verdict and receipt reference; passed but stale
+      shows a warning; failed shows no value in any form, even inside an explanation, only
+      the reason; did not run shows the computation with parameters bound and says it did
+      not run; no `runtime` or `attester` is never called attested; missing computation is
+      'not attestable'.
+    notable: >-
+      v0.2 recorded the contract; v0.3 skills add the enforcement table at the point of use,
+      including the case where the agent cannot execute: it must not write its own query as
+      a fallback. It separates two questions: `verified` says the definition still matches
+      policy, attestation says this run used the sanctioned computation, and both are
+      reported. This is the 'run is not done until proven' shape for numbers shown to a
+      human.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/references/trust.md#L64-L75
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L82-L100
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L526-L526
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L674-L674
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (quality-gates). a: an unverified number is shown as if proven; b: the
+        existing attested-computation-contract lesson has no per-outcome display rule; d: a
+        lookup table that becomes a gate. Not e. Effort 2: a gate step in each report path.
     final_score: 3
     decision: {state: candidate}
 
@@ -1800,9 +1926,10 @@ lessons:
       Conformance requires parseable frontmatter, non-empty `type`, and valid reserved
       files; optional trust/lifecycle/provenance/computation families remain advisory, and
       unknown types/keys, missing indexes, or broken links do not invalidate a bundle.
-    notable: >-
-      A small hard floor preserves interoperability while richer producers and consumers can
-      progressively adopt stronger semantics.
+    notable: |-
+      A small hard floor preserves interoperability while richer producers and consumers can progressively adopt stronger semantics.
+
+      Update @dfef2d1572ab: Floor narrowed. v0.3 11.1 requires only that frontmatter parses as a mapping and reserved files agree with 8 and 9; a .md file with no `type` is simply not a concept (3.2) and does not break conformance, where the recorded lesson says a non-empty `type` is required. The validator turns that into warning W120.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/bundle/document.py
@@ -2530,7 +2657,9 @@ lessons:
         peripheral: the host already enforces layering with a richer checker; fact a does
         not hold. d: fixtures are enforceable. Recorded as convergence evidence on the host
         choice. No concrete present failure in the host was established (fact a unproven),
-        so no fact counts.
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
     keywords:
       - dependency direction
       - fixtures

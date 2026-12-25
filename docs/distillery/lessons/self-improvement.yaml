@@ -1250,6 +1250,56 @@ lessons:
       - skill:ak-dogfood
     decision: {state: candidate}
 
+  - key: skill-wording-edits-from-eval-findings-under-a-size-cap
+    domains:
+      - self-improvement
+      - skills
+    layer: wording
+    what: >-
+      OKF's skill text is revised from the findings of a local eval run, and each revision
+      is a small commit that names the observed agent failure. Commit 9ba943a 'Tighten
+      attestation, identity, answer format, and skill triggers from eval findings' adds 'do
+      not show the value in any form, even inside an explanation' and 'never infer an id
+      from the machine'; commit aabe5cc records that a description sentence sending change
+      tasks to okf-generate made some agents skip okf-consume on read questions, so the
+      sentence moved to the body. Edits are bounded by a word cap (commit a4b2b3b trims
+      okf-generate to stay under it) and the test suite pins name, description length (at
+      most 1024) and body length (under 500 lines). The eval directory itself is local and
+      ignored, not shipped.
+    notable: >-
+      This is the self-improvement loop in its smallest form: eval result, one targeted
+      wording change, size gate, commit message that says which behavior it fixed. For fgOS
+      the useful parts are the commit-message convention (the failure the wording fixes is
+      the subject) and the hard size cap checked by a test, so a skill fix cannot grow the
+      always-loaded text without notice. It does not give a way to decide which finding to
+      fix first; the eval harness is not in the repo, so the loop cannot be replayed from
+      the source.
+    where:
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L103-L118
+      - open-knowledge-format@9ba943afe5a8
+      - open-knowledge-format@aabe5cc29ab2
+      - open-knowledge-format@a4b2b3ba5dcb
+    contrast: extends
+    host: core/skills/_shared
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (self-improvement, skills). b: fgOS skills have no per-skill size test tied
+        to a fix history that I found in this pass; d: lands as one test over skill
+        frontmatter and body size plus a commit-message habit. Evidence 1: single small
+        source, evals not visible. Effort 1. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
+    final_score: 0
+    keywords:
+      - eval findings
+      - word cap
+      - skill triggers
+    decision: {state: candidate}
+
   - key: concepts-living-glossary
     domains:
       - self-improvement

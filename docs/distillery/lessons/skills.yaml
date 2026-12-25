@@ -108,6 +108,50 @@ lessons:
       - workflow-in-description anti-pattern
     decision: {state: candidate}
 
+  - key: skill-pair-read-write-split-with-body-handoff
+    domains:
+      - skills
+      - routing
+    layer: craft
+    what: >-
+      OKF ships two skills over one format: `okf-consume` only reads and answers,
+      `okf-generate` creates, repairs, migrates and records verification. Each says to use
+      the other for the other job, and the hand-off sits in the skill body, not in the
+      description.
+    notable: >-
+      Commit aabe5cc: a description sentence that sent change tasks to okf-generate made
+      some agents skip okf-consume for plain read questions, so the hand-off moved to the
+      body and the generator's description now claims 'repair and verification tasks'
+      explicitly (a repair request is otherwise ambiguous between the two). Converges with
+      the existing skill-description-trap lesson (a description steers whether the body is
+      read). Tests also pin the limits: name pattern, description at most 1024 characters,
+      body under 500 lines.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L3-L3
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L12-L12
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L3-L3
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L16-L16
+      - open-knowledge-format@aabe5cc29ab2
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L112-L118
+    contrast: extends
+    score:
+      relevance: 3
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        Core domain skills. a: a routing hint in a description makes an agent skip the skill
+        it needed, the 'worked without the rule it needed' failure; d: the size limits are
+        already a test; e: the miss is silent and was found by evals. Evidence 2: this
+        agrees with skill-description-trap from another source; the pair split itself is one
+        source. Effort 1: move one sentence and add the explicit repair claim.
+    final_score: 18
+    decision: {state: candidate}
+
   - key: bulletproofing-against-rationalization
     domains:
       - skills
@@ -1516,7 +1560,9 @@ lessons:
         loop over the skill manifest. One source, and its design contradicts fgOS routing,
         so kept low. No concrete present failure in the host was established (fact a
         unproven), so no fact counts. peripheral: a refinement of how a skill is invoked,
-        not a new capability for the skills domain.
+        not a new capability for the skills domain. No concrete present failure in the host
+        was established (fact a unproven), so no fact counts. No concrete present failure in
+        the host was established (fact a unproven), so no fact counts.
     final_score: 0
     keywords:
       - allow_implicit_invocation

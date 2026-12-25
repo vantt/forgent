@@ -253,6 +253,52 @@ lessons:
         + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
         tác điểm-không-quay-đầu forgent
 
+  - key: unreadable-value-fails-closed-absent-is-neutral
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      v0.3 splits bad input into two cases. Null, empty string and empty list equal an
+      absent key (neutral). A value that is present but unreadable fails closed: an
+      unparseable `stale_after` is never fresh, an unknown `status` is not current, and an
+      entry missing its required key is ignored with a warning, while the bundle stays
+      conformant.
+    notable: >-
+      v0.2 (as recorded in the okf lessons) ignored invalid freshness values; v0.3 reverses
+      that for the dangerous direction: a malformed expiry can no longer pass as fresh.
+      Absent means 'no claim made', malformed means 'a claim was made and cannot be read',
+      and the consumer must not give the second the benefit of the first. scan.py and the
+      validator implement it and tests pin each case (a, b, c in
+      test_scan_applies_v03_value_rules). A useful template for fgOS config and contract
+      readers that today may default a bad value to 'fine'.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L345-L347
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L364-L369
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L676-L683
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L178-L188
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L210-L210
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L335-L352
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety, quality-gates). a: an expiry or status that cannot be parsed is
+        served as current knowledge, the stale-context failure in the goal; b: no explicit
+        absent-versus-malformed rule is recorded in the lessons; d: becomes a parse rule
+        plus a test; e: fails silently, since nothing marks the value wrong. One line of
+        descent.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: consent-gate-fail-closed-for-implicit-publish
     domains:
       - safety
@@ -371,6 +417,90 @@ lessons:
         In scope (untrusted/private text handling). a: private detail leaks into a published
         record; b: host only says redact secrets and use --private-detail; e: measured 5/5
         vs 0/5.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: generator-never-self-attests-human-verification
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The generator skill forbids adding a `verified` entry to content it generated in the
+      same run. It adds a `human:<id>` entry only when that person confirmed the content,
+      asked for the recording and stated their id; it never infers an id from the machine
+      (login name, git config); without an id it records nothing and says why. On an update
+      it keeps every existing `verified` entry and tells the user which concepts now need
+      re-verification.
+    notable: >-
+      Only the `human:` scheme earns the top trust tier, so the identity of the verifier is
+      the whole security of the tier; a model that fills it in from ambient identity forges
+      a review. For fgOS the parallel is owner answers and approvals: record a human
+      decision only on the human's stated act, never from ambient identity. fgOS resolves
+      the writer identity through the host for state writes, which is a different question
+      from who approved.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L22-L23
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L122-L124
+      - >-
+        open-knowledge-format@dfef2d1572ab:skills/okf-generate/references/migration.md#L13-L13
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L423-L436
+    contrast: extends
+    host: docs/platform/identity/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety). a: an agent writes a human approval that never happened, the
+        'frame exceeded' and 'green faked' failures; d: tier derivation from the actor
+        scheme is mechanical; e: a forged review is invisible. Fact b not claimed since the
+        identity spec already covers who wrote, which is not who approved. One source.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: resolved-paths-stay-inside-the-root
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      A consumer reads only files under the bundle root, does not follow symbolic links that
+      leave it, and must not read from the local file system any link or path-field value
+      that resolves outside the root (it is external). Dot-paths are not part of the bundle.
+      One resolution rule covers links and path fields, and scan.py's `inside()` check gates
+      every candidate.
+    notable: >-
+      Bundle content can be authored by agents or taken from other organizations, so a path
+      in frontmatter is untrusted input that must not become a file read elsewhere. Written
+      as a MUST NOT in the consumer rules, not as advice, and implemented as a containment
+      check in the scanner. Matches fgOS's rule to treat text from a document as data,
+      applied to path-shaped fields.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L116-L116
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L383-L383
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L666-L666
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L135-L154
+    contrast: extends
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety). a: a document-supplied path makes a tool read or follow something
+        outside its allowed tree, the untrusted-text failure in the goal; b: the
+        untrusted-input rule says never run it, but names no containment check for
+        path-shaped values; d: a containment test. One source.
     final_score: 6
     decision: {state: candidate}
 
@@ -632,6 +762,53 @@ lessons:
         vulnerability in a public channel; b: no host rule on where unfixed security
         findings may be written. Prose only, so no d. One source.
     final_score: 4
+    decision: {state: candidate}
+
+  - key: sanctioned-computation-copy-not-author
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      An agent supplies only values for the declared typed `parameters`; the computation is
+      either an inline fenced block under a `Computation` heading or a file named by
+      `computation`. The producer copies it exactly from a sanctioned source and cites it;
+      if none exists it describes the metric without one and reports the gap (an unreviewed
+      query is stored only as a draft Reference, never linked as a computation). The
+      attester re-binds the computation and compares it with the expanded artifact in the
+      receipt.
+    notable: >-
+      A typed surface that accepts only parameters turns 'did the sanctioned computation
+      run?' into a mechanical comparison instead of a judgement, so a rewritten query,
+      replaced file or changed dependency fails the check. v0.3 also makes the locator
+      deterministic (first fenced block under the heading at any level; validator W126 asks
+      for exactly one). Fit for fgOS wherever an agent might author what it should only
+      parameterize (runner recipes, release steps, host argv).
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L594-L602
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L24-L24
+      - >-
+        open-knowledge-format@dfef2d1572ab:skills/okf-generate/references/attested-computations.md#L3-L11
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L90-L91
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L469-L478
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (safety, integration-contract). a: an unattended run executes a command the
+        agent wrote instead of the approved one; b: the okf contract lesson lists the fields
+        but not the values-only rule or the copy-and-cite producer rule; d: re-binding and
+        comparison is a check. Plan 'Host steps' already name exact argv, so part of this is
+        already covered; effort 2.
+    final_score: 3
     decision: {state: candidate}
 
   - key: project-trust-gate
@@ -1176,6 +1353,46 @@ lessons:
       - attestation
       - rehearsal
       - no bypass
+    decision: {state: candidate}
+
+  - key: closed-by-default-declared-request-surface
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Stage two of the Ossie guide lists, per metric, the exhaustive set of dimensions the
+      agent may group, filter or order by; anything unlisted is refused even if the model
+      would permit it, new model fields stay unavailable until someone adds them, and a
+      default time dimension stops accidental cross-period sums. The guide states it relies
+      on cooperating consumers, not access control.
+    notable: >-
+      An allowlist per unit makes a wrong request a refusal instead of a plausible wrong
+      number, and 'governs grouping, filtering and ordering alike' closes the loophole where
+      an excluded field is still usable as a filter. Adoption is additive and per metric, so
+      no migration. The honest limit (not access control) is itself a good habit. Parallel
+      to fgOS permission tables, but the scope here is data-query semantics.
+    where:
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L209-L209
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L222-L224
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L245-L249
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L255-L255
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        Adjacent: about one data domain, not agent running; the pattern (closed allowlist,
+        cooperating consumer, additive adoption) transfers to head permissions. a: a
+        plausible wrong result is accepted; b: no closed-by-default request list recorded;
+        d: rejection up front. Effort 2.
+    final_score: 1.5
     decision: {state: candidate}
 
   - key: pinned-trust-keys-and-typed-signed-documents

@@ -63,6 +63,45 @@ lessons:
         hội tụ harness; F1 scripts + convention
     legacy: true
 
+  - key: skills-dir-as-plugin-root-for-three-agent-marketplaces
+    domains:
+      - config-packaging
+      - skills
+    layer: ecosystem
+    what: >-
+      OKF makes `skills/` the plugin root so an install copies only the skills, with one set
+      of skill folders served through Claude Code, Codex and Antigravity manifests;
+      marketplaces stay at the repo root where owner/repo installs look. Tests assert name,
+      version and description agree across the five manifests,
+      name/license/version/publisher match the skill frontmatter, and every relative link in
+      a skill resolves (code fences stripped).
+    notable: >-
+      The multi-CLI packaging is the same problem fgOS has with Claude Code, Codex, omp, pi
+      and agy: one skill source, per-harness manifests, and drift between them is silent.
+      The new points over existing lessons are scoping the plugin root to the skills folder
+      and a link-resolution test for skill markdown.
+    where:
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L66-L97
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L121-L140
+      - open-knowledge-format@dfef2d1572ab:.claude-plugin/marketplace.json#L7-L12
+      - open-knowledge-format@dfef2d1572ab:skills/.codex-plugin/plugin.json#L19-L19
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (config-packaging, skills). a: manifests drift apart per CLI and an install
+        carries different metadata; d: the agreement is a test. Evidence 2: agrees with the
+        superpowers codex-marketplace lesson and the version-bump-drift lesson, which are
+        independent of okf. Mostly already known mechanism; effort 1.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: integration-asset-versioning
     domains:
       - config-packaging

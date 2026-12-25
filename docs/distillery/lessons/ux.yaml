@@ -223,6 +223,43 @@ lessons:
       - ordering invariant
     decision: {state: candidate}
 
+  - key: answer-contract-fixed-vocabulary-trust-report
+    domains:
+      - ux
+      - quality-gates
+    layer: wording
+    what: >-
+      The consume skill ends every answer with the answer first, then Concepts used (id,
+      trust tier, status, freshness, and attested or not attested for a value), Citations
+      (footnote label to the source's title and resource) and Gaps (what the bundle does not
+      cover), and requires each OKF term exactly as the skill writes it, not paraphrased
+      (commit 9f4d2f8).
+    notable: >-
+      A one-read report with fixed field names and fixed vocabulary can be string-checked by
+      an eval and scanned by a person, and the 'Gaps' line forces the agent to say what it
+      did not find. The exact-term rule was added after eval findings. Compare
+      owner-communication: a stable shape lowers the owner's cost to read.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L102-L108
+      - open-knowledge-format@9f4d2f815e5b
+      - open-knowledge-format@9ba943afe5a8
+    contrast: extends
+    host: core/skills/_shared/owner-communication.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        Adjacent (ux, only in scope where it cuts owner attention). a: reports whose terms
+        vary cannot be checked mechanically; d: fixed terms allow a string check. One
+        source.
+    final_score: 2
+    decision: {state: candidate}
+
   - key: lane-output-format
     domains:
       - ux

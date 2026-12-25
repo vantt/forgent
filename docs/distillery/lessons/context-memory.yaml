@@ -232,9 +232,10 @@ lessons:
     what: >-
       Optional `stale_after` is an absolute ISO-8601 instant; consumers can mechanically
       mark a concept stale with `now >= stale_after` without guessing a relative TTL.
-    notable: >-
-      Freshness is explicit and consumer-independent. Invalid or timezone-less values are
-      ignored rather than guessed.
+    notable: |-
+      Freshness is explicit and consumer-independent. Invalid or timezone-less values are ignored rather than guessed.
+
+      Update @dfef2d1572ab: Partly superseded. v0.3 5.5 says an unparseable `stale_after` is never fresh (fail closed), where the recorded lesson says invalid values are ignored; date-only values are accepted again (start of that day in UTC); a date-time without an offset is still invalid; stale means 'check again', not false. See new lesson unreadable-value-fails-closed-absent-is-neutral. Pinned okf@ad30107 lines stay true at that commit.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/bundle/document.py
@@ -702,6 +703,40 @@ lessons:
       - changeset sync
     decision: {state: candidate}
 
+  - key: conflict-resolution-precedence-order
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      When two concepts disagree the consumer prefers, in order and first difference wins: a
+      current status over deprecated or unknown, a higher trust tier, a non-stale concept,
+      the later `generated.at`. It must tell the user about the conflict and the choice, and
+      if no step decides it shows both answers with the concept behind each.
+    notable: >-
+      A short written tie-break instead of 'use judgement' makes agent answers reproducible
+      and reviewable, and every input is a field the scan script already prints. It is prose
+      in the skill, not enforced by code, so the order itself is not tested. Compare fgOS
+      rules that say which instruction wins; this one ranks knowledge sources by lifecycle,
+      trust and freshness.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/references/trust.md#L53-L62
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L71-L80
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (context-memory). a: two stale or conflicting sources and the agent picks
+        one arbitrarily; b: no ranked tie-break among knowledge sources is recorded. Not d,
+        not e: it is advice prose, no check. One line of descent.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: critical-patterns-digest
     domains:
       - context-memory
@@ -866,9 +901,10 @@ lessons:
       `generated` records who/when last meaningfully changed content; `verified` records
       independent confirmation events. Consumers derive `unverified`, `machine-confirmed`,
       or `human-reviewed` tiers.
-    notable: >-
-      Authorship and confirmation are deliberately separate axes. A document can change
-      without being reverified, or be reverified without regeneration.
+    notable: |-
+      Authorship and confirmation are deliberately separate axes. A document can change without being reverified, or be reverified without regeneration.
+
+      Update @dfef2d1572ab: Extended by a breaking v0.3 change: a trust tier counts only verification events at or after `generated.at`, and `generated.at` moves only on a meaningful change. The 'verified independent of generated' framing still holds for storage but no longer for the derived tier. See new lesson verification-expires-on-content-change.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/bundle/document.py
@@ -1918,7 +1954,7 @@ lessons:
     notable: |-
       hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git + db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI JSONL-truth khi multi-agent write trở thành tải chính.
 
-      Update @d021f43ba033: Lesson 'contradicts' dựa trên PROPOSAL đa backend; nay SQLite được hỗ trợ cạnh Dolt và các backend server khác bị rút. Dolt vẫn là lõi mặc định nhưng không còn là nguồn chân lý duy nhất — xem lại nhãn 'contradicts' (và phiên bản: go dolt v2.6.0, schema migration 0073-0074, `bd version --json` báo latest_schema_migration).
+      Update @d021f43ba033: Lesson 'contradicts' dựa trên PROPOSAL đa backend; nay SQLite được hỗ trợ cạnh Dolt và các backend server khác bị rút. Dolt vẫn là lõi mặc định nhưng không còn là nguồn chân lý duy nhất — xem lại nhãn 'contradicts' (và phiên bản: go dolt v2.6.0, schema migration 0073-0074, `bd version --json` báo latest_schema_migration). CAUTION (checked 2026-12-25): the proposal notice says SQLite stays, but `docs/cli-reference/init.md` at the same head says `bd init --backend` is dolt only and lists sqlite among removed backends that print migration guidance. Treat SQLite as a conformance/adapter artefact, not a user-selectable backend, until proven otherwise.
     where:
       - beads@303e263:PROPOSAL-pluggable-storage-backends.md
     legacy_where: beads@303e263:engdocs/design; beads@303e263:docs/core-concepts
