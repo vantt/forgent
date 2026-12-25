@@ -67,7 +67,7 @@ only the trunk can answer: did the trunk move under the same paths.
 |---|---|---|
 | `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from the config key each shipped domain pack names in its manifest (`generatedFiles`; the coding pack names `verify.regenerate.files`), read from the trusted main checkout without starting the pack; a derived path both sides changed does not count as an overlap. No shipped pack or no verified release means no derived file, which only makes the overlap check stricter; an invalid pack manifest refuses the land with the pack's code. |
 | `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
-| `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the branch deleted or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
+| `LandOutcome` | the landed commit, the target, `nothing_to_land`, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the branch deleted or kept, timings | What one land did. `nothing_to_land` marks a paths land with nothing to commit: the commit is then the target commit that already holds the named files and no path is landed; `fgos land` answers it as `landed: false` with `mainSha` and an empty `landedPaths` (`landed: true` otherwise), exit 0, and records the attempt as `nothing-to-land`. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
 | `LandRefusal` | `{ code, detail, cleanup_note, retryable, step, at, timed_out }` | Why a land did not commit. `step` is the land step it arose in (`sync`, `prepare`, `commit`, `push`, `publish`; none outside every step), `at` the sub-step of the Git call (`fetch`, `fast-forward main`, ...), `timed_out` the Git command that ran out of time with its prepare, spawn and run times (subcommand and flags, never a value), also appended to `detail`. |
 | `LandProgress` | `Fn(phase, attempt)` | Progress callback for the ticket. |
 | Land attempt | `fgos.land.attempt` | One record per attempt, with `slotHeldMs`. |
@@ -94,6 +94,18 @@ that touched them. The check runs on the tip the attempt read, before the slot, 
 that must hold the slot across its own work (the work-item checkpoint) uses `with_target_slot` and `land_paths_held`;
 a plain paths land is the same two calls, one code path.
 
+**Nothing to land.** A paths land whose named files the trunk already holds succeeds. A plain paths land first looks,
+without the slot, and answers at once when all of these hold: the local target is what origin holds (equal to its
+tracking ref, or else to one read of origin's tip, which a previous paths land leaves necessary); no named path is dirty;
+every named entry matches a tracked file; the local target did not move meanwhile. It then commits, fetches and pushes
+nothing and does no closing work, so earlier candidates wait for the next land that takes the slot. The look only answers
+this no-op: any failed or disagreeing read goes on to the slot path, and an entry that is `.fgos` or under it always does,
+because the overlap read does not report untracked files there while the commit takes them. The look does not fetch, so
+it does not catch the main checkout up when origin moved since the last fetch (`fgos land --catch-up` and the keeper do).
+On the slot path, a commit that selects nothing gives the same answer, except that a plain paths land still refuses
+`land-paths-empty` when a named entry matches no tracked file. A client holding the slot (`land_paths_held`) is not
+asked that: its list may name a file it has just removed.
+
 **Catch-up.** `catch_up` takes the target's merge slot and then fetches and fast-forwards the main checkout, so it waits
 behind a land in flight; a head's `session write` and `fgos land --catch-up` rely on that wait. The keeper uses
 `catch_up_if_behind`, which first reads origin's tip of the checked-out target and takes no slot when that tip equals both
@@ -118,6 +130,7 @@ in its own worktree, re-verifies as its domain doctrine says and lands again (fo
 | `claim-lost` | The branch serves a running plan whose claim ref on origin now names another machine, or a higher epoch than this machine recorded: the claim was taken over (work-state spec, "Claim ref"). Nothing is merged; the branch, its commits and its worktree are untouched and a coordination event names the new holder. Not retryable here: the new holder decides what to do with the branch. |
 | `land-outside-footprint` | The branch changed a path outside the caller's footprint globs. |
 | `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or named by a paths land. |
+| `land-paths-empty` | A paths land named no path, or has nothing to commit and a named entry matches no tracked file (a mistyped path, an ignored file, a repeated land of a deletion already on main); the detail names each such entry. Named files that are tracked and unchanged are not refused (section 3, "Nothing to land"). |
 | `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
 | `land-retries-exhausted` | The target kept moving for the whole retry budget. |
 | `land-recovery-required` | A journalled land needs `fgos git recover`. |
@@ -159,6 +172,15 @@ branch that serves no running plan, a claim without a base, or a file that canno
 no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
 
 ## 6. Lịch sử quyết định
+
+- 2026-12-24 — A paths land with nothing to change is a success, not a refusal (plan `261224-1020-paths-land-clean-no-op`,
+  row `p-v7p5np5gsa`, owner answer `q-nlxc66m7xx`; no new D-ADR, no locked law changes). It was refused
+  `land-paths-empty` after taking the merge slot, recorded as an instability, and each caller learned to read the code as
+  success. The door now answers it (section 3, "Nothing to land"), and the look before the slot follows the pattern of
+  `catch_up_if_behind`. A named path main does not hold is still refused, so a typo is never answered as delivered.
+  **Rejected:** success for every empty land (a mistyped plan directory would read as delivered); asking origin on every
+  look (a network call an equal tracking ref makes needless); keeping the refusal and only not recording it (each caller
+  would still need its own special case).
 
 - 2026-12-21 — A land of a branch serving a running plan is fenced by the claim epoch (discussion `ds-czb3fvckeo`: two-level fencing; plan `261221-1051-host-aware-claims` phase 03; no new D-ADR, no locked law changes): `claim-lost` before anything is merged. **Rejected:** deleting the lost machine's branch.
 

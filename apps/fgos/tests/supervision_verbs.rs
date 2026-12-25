@@ -2259,6 +2259,61 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     );
 }
 
+// The wiring proof of the no-op answer of a paths land (when it is given is owned by
+// `packages/land/rust/tests/land.rs`): no other test reads what the host answers and records for it.
+#[test]
+fn a_paths_land_of_unchanged_files_exits_0_and_records_no_refusal() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_paths_land_of_unchanged_files_exits_0_and_records_no_refusal: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("land-noop", WATCHER_CONFIG);
+    let project = scene.project();
+    let tip = git(&project, &["rev-parse", "refs/heads/main"]);
+    let argv = ["land", "--paths", "src.txt", "--message", "unchanged"];
+    let answer = scene.data(&[argv.as_slice(), &["--json"]].concat());
+    assert_eq!(answer["landed"], false, "{answer}");
+    assert_eq!(answer["landedPaths"], serde_json::json!([]), "{answer}");
+    assert_eq!(answer["mainSha"], tip, "{answer}");
+    let rows = |kind: &str| {
+        scene.data(&[
+            "metrics",
+            "query",
+            "--kind",
+            kind,
+            "--by",
+            "fgos.land.outcome",
+            "--json",
+        ])["rows"]
+            .clone()
+    };
+    let attempts = rows("fgos.land.attempt");
+    assert_eq!(attempts.as_array().unwrap().len(), 1, "{attempts}");
+    assert_eq!(
+        attempts[0]["group"]["fgos.land.outcome"], "nothing-to-land",
+        "{attempts}"
+    );
+    assert_eq!(attempts[0]["count"], 1, "{attempts}");
+    let refusals = scene.data(&["metrics", "query", "--kind", "fgos.land.refusal", "--json"]);
+    assert_eq!(refusals["rows"], serde_json::json!([]), "{refusals}");
+    let friction = scene.data(&["friction", "classes", "--json"]);
+    assert!(!friction.to_string().contains("land-"), "{friction}");
+    let said = scene.run(&argv);
+    assert!(said.status.success(), "{}", text(&said));
+    assert!(
+        text(&said).contains(&format!(
+            "nothing to land: main {tip} already holds the named paths"
+        )),
+        "{}",
+        text(&said)
+    );
+
+    fs::write(project.join("src.txt"), "edited\n").unwrap();
+    let landed = scene.data(&[argv.as_slice(), &["--json"]].concat());
+    assert_eq!(landed["landed"], true, "{landed}");
+    assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
+}
+
 #[test]
 fn a_land_onto_the_trunk_asks_the_human_gate_door_through_the_real_host_and_no_iron_law() {
     // Owns: the host wires the land's consent port to the human gate door (the Iron Law refusal is retired), and
