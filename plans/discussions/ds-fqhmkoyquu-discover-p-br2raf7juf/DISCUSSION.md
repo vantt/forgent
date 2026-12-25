@@ -10,7 +10,7 @@ case: wf-run-1798152423225-f1bdf134
 
 # Discovery: Split the runner loop src/runner/loop.mjs from runner
 
-discussion: paused
+discussion: open
 
 ## 1. Trạng thái hiện tại
 
