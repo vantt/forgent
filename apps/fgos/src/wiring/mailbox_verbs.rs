@@ -23,8 +23,9 @@ mod typed_wake;
 use super::mailbox_body;
 use super::mailbox_config::project_mailbox;
 use super::mailbox_identity::{
-    address, alias_holder, handle_conflicts, head_roles_of, holder_left, identified, is_alias,
-    names_role, register_confined_head, sender_role, session_of, state_root, Addressed,
+    address, address_resolved, alias_holder, handle_conflicts, head_roles_of, holder_left,
+    identified, is_alias, names_role, register_confined_head, sender_role, session_of, state_root,
+    Addressed,
 };
 use super::mailbox_remote;
 use crate::exit_codes;
@@ -763,7 +764,8 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             // The session an alias names, asked before anything is registered or routed: one its process has
             // left is refused here, so registering it cannot take the address from the session now running.
             let holder = is_alias(to).then(|| alias_holder(to)).flatten();
-            let left = holder.as_ref().is_some_and(|holder| {
+            let listed = holder.as_ref().and_then(|answer| answer.as_ref().ok());
+            let left = listed.is_some_and(|holder| {
                 holder_left(
                     &fgos_dir,
                     holder,
@@ -771,10 +773,10 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                     &loaded.limits,
                 )
             });
-            let holder_key = holder
+            let holder_key = listed
                 .filter(|_| !left)
-                .and_then(|listed| listed.ids?.cli_session)
-                .and_then(|cli| WriterKey::new(cli.id).ok());
+                .and_then(|listed| listed.ids.as_ref()?.cli_session.as_ref())
+                .and_then(|cli| WriterKey::new(cli.id.clone()).ok());
             register_confined_heads(
                 &fgos_dir,
                 &record,
@@ -798,7 +800,8 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                     Ok(heads) => heads.as_slice(),
                     Err(text) => return failed(text.clone(), *json, warning),
                 };
-                match address(state_root().as_deref(), &fgos_dir, to, heads) {
+                let root = state_root();
+                match address_resolved(root.as_deref(), &fgos_dir, to, heads, holder) {
                     Addressed::Head { key, role_holder } => {
                         let recipient = match &role_holder {
                             Some((role, _)) => Recipient::Role {

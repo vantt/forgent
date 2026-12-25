@@ -27,7 +27,7 @@ use fgos_identity::directory::{
 };
 use fgos_identity::resolve::{HeadRef, WriterKey as IdentityKey, ENV_ORDER};
 use fgos_identity::session::cli_of;
-use fgos_identity::{session_for, Candidate, Liveness as IdentityLiveness, SessionInfo};
+use fgos_identity::{session_for, Candidate, Liveness as IdentityLiveness, Refusal, SessionInfo};
 use fgos_mailbox::hook::resolve::HEAD_REQUEST_SOCKET_ENV;
 use fgos_mailbox::hook::shell::BoundHead;
 use fgos_mailbox::verbs::HeadView;
@@ -370,10 +370,11 @@ fn bound_agent(listed: &Listed) -> Option<(&CliSessionIds, Record)> {
     Some((cli, tuple.to_record()))
 }
 
-/// The session Identity says holds the alias `to`; `None` when it names no one
-/// session.
-pub fn alias_holder(to: &str) -> Option<Listed> {
-    resolve(&state_root()?, to, &judge_here, None, &NoTerminal).ok()
+/// What Identity's one lookup answers for the alias `to`; `None` when the
+/// caller may not read Identity's state. A send asks once and hands the answer
+/// to [`address_resolved`], so the holder it judged is the holder it routes to.
+pub fn alias_holder(to: &str) -> Option<Result<Listed, Refusal>> {
+    Some(resolve(&state_root()?, to, &judge_here, None, &HerdrTabs))
 }
 
 /// Whether the process of the Claude session `holder` has gone over to another
@@ -621,6 +622,18 @@ pub fn address(
     to: &str,
     heads: &[HeadView],
 ) -> Addressed {
+    address_resolved(state_root, fgos_dir, to, heads, None)
+}
+
+/// [`address`], for a caller that already asked Identity who `to` names
+/// ([`alias_holder`]): it routes by that answer and does not ask again.
+pub fn address_resolved(
+    state_root: Option<&Path>,
+    fgos_dir: &Path,
+    to: &str,
+    heads: &[HeadView],
+    resolved: Option<Result<Listed, Refusal>>,
+) -> Addressed {
     let unknown = |candidates| Addressed::Refused(AliasRefusal::Unknown { candidates });
     let Some(root) = state_root else {
         return unknown(Vec::new());
@@ -652,7 +665,7 @@ pub fn address(
         key: view.key.clone(),
         role_holder: is_role.then(|| (to.to_string(), info.handle.clone())),
     };
-    match resolve(root, to, &judge_here, None, &HerdrTabs) {
+    match resolved.unwrap_or_else(|| resolve(root, to, &judge_here, None, &HerdrTabs)) {
         Ok(listed) => ours
             .iter()
             .find(|(view, info)| {
