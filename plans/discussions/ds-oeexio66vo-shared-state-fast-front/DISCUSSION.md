@@ -15,7 +15,7 @@ Vòng 1 (2026-12-25): đã đo, chưa chốt gì. Số đo cho thấy việc ghi
 lệnh **giữ khoá trong lúc chờ git**, các lượt chạy nền đọc lại quá nhiều, và việc đưa chữ lên main. Hướng shaper đề xuất: không dựng thêm
 một lớp mới, mà làm cho Event Store thật sự là lớp nhanh đó.
 
-Đang mở: hướng đi (Q1), ý kiến cố vấn về ba tầng (Q2), nghĩa của "không mất" (Q3).
+Cố vấn độc lập đã trả lời Q2: chưa nên làm sổ giành việc. Đang chờ owner: Q1 kèm Q3 (`q-kkog6ptzre`).
 
 ## 2. Mục tiêu & đề bài
 
@@ -57,7 +57,9 @@ chạy tay 3 lần.
 |---|---|---|---|
 | F1 | Ghi một sự kiện vốn đã là "ghi tại chỗ trước, git sau": lệnh trả lời sau khi ghi đĩa, việc đóng gói vào git chạy ở tiến trình riêng | `docs/platform/event-store/spec.md` mục 9, 16 | đã kiểm trong tài liệu |
 | F2 | Phần ghi của kho từng đo p95 43,5 ms | `plans/reports/verification-261020-2012-event-store-store-proof-gate.md`, 2026-10-20 | số cũ, chưa đo lại |
-| F3 | Đọc một ref claim tốn hai lượt tới origin (hỏi, rồi tải), đẩy claim thêm một lượt. Ba lượt là khoảng 2-3 giây, trong khi khoá bị giữ 7-22 giây | `read_doc`, `publish_doc` trong `apps/fgos/src/wiring/backlog_door.rs` | số lượt: đọc code. Phần còn lại đi đâu: chưa biết |
+| F3 | Một lần đọc claim là ba lượt tới origin (hỏi; rồi lượt tải tự hỏi lại và tải), một lần đẩy cũng ba (hỏi, đẩy, hỏi lại). Tạo claim: 3 lượt; kết thúc bằng `backlog set`: 6; trả claim: 9. Sửa số "hai đọc, một đẩy" shaper ghi lúc đầu vòng 1 | `read_doc`, `publish_doc` trong `backlog_door.rs`; `packages/git/rust/src/remote.rs` | code: shaper kiểm phần hỏi trước và sau; bảng số lượt theo lệnh là của cố vấn |
+| F3a | Đọc hay ghi claim phải lấy khoá `event-seal`, chờ tối đa 10 giây; lượt đồng bộ sự kiện giữ khoá này suốt lúc tải và đẩy qua mạng | `on_ref` trong `backlog_door.rs`; `sync_guarded` trong `packages/event-store/rust/src/sync.rs`; `p-r3th6yhciw` cũng ghi các lần chờ 10 giây này | đã kiểm trong code |
+| F3b | 11 trên 23 lần giữ khoá dài (6 của keeper, 5 của `set`) có khoảng trống đúng khoảng 10 giây, tức nhiều khả năng là hết giờ chờ `event-seal`. Sáu lần `set` sạch chỉ 5,9-6,8 giây, trong đó mạng khoảng 80% | cố vấn ghép hồ sơ khoá với thời điểm thao tác git | suy luận: chưa thấy ai giữ khoá vì khoá này chưa có hồ sơ |
 | F4 | `query ready` chậm hơn `show` khoảng 10 lần, nên phần thêm không nằm ở việc đọc kho mà ở dữ kiện gom thêm để xếp thứ tự | hai lệnh đọc cùng một view | suy luận, chưa tách |
 | F5 | Tranh nhau một việc không phải chỗ nghẽn: không thấy ca nào hai máy cùng thắng; nhiều nhất 14 claim còn thấy trong một ngày | `ds-dewrrfsb7k` §3 | đã đo ở đó, là số tối thiểu |
 | F6 | Kế hoạch `261224-2100` (done) đặt tiêu chí khoá `work-item-record` giữ dưới 1 giây; hồ sơ hôm nay có 106 trên 251 lần vượt | hồ sơ khoá | đã đo; chưa rõ bao nhiêu lần thuộc bản trước bản sửa |
@@ -76,9 +78,23 @@ chạy tay 3 lần.
 
 | # | Câu | Trạng thái |
 |---|---|---|
-| Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | sẽ hỏi owner sau khi có ý kiến cố vấn |
-| Q2 | Ba tầng có nhanh thật không? | đang hỏi cố vấn độc lập, chỉ đưa số đo, không đưa kết luận của shaper |
+| Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | chờ owner, `q-kkog6ptzre` |
+| Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
 | Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận cùng Q1 |
+
+### Ý kiến cố vấn về ba tầng (vòng 1)
+
+Cố vấn nhận số đo, không nhận kết luận của shaper. Kết luận: **chưa làm sổ**. Các con số ước tính dưới đây là của cố vấn, chưa đo.
+
+- Sổ bớt khoảng 3,5-4 giây chờ mạng mỗi lần tạo claim, tức khoảng một phút một ngày; không giúp gì cho việc lên main, `query ready` hay keeper.
+- Sổ thêm lỗi mới: máy giữ sổ chết khi quyền chưa tới origin; hai sổ lúc bàn giao; máy đã chạy rồi bị origin từ chối. Sổ là một bộ điều phối
+  trực tuyến, trái quyết định 2026-10-17.
+- Làm trước, theo thứ tự: (1) claim không chờ lượt đồng bộ sự kiện: không giữ `event-seal` qua mạng, hoặc cho ref claim khoá riêng, và ghi hồ
+  sơ khoá này để biết chắc ai giữ; (2) tính thứ tự ưu tiên trước khi lấy khoá ghi; (3) gom lượt gọi origin, ước tạo claim còn 1,5-2 giây.
+- Mở lại chuyện sổ khi, trong hai tuần sau các bước trên: chờ mạng vì claim quá 10 phút một ngày mỗi project, hoặc thua giành việc quá khoảng
+  10 lần một ngày, hoặc có luồng việc thật cần claim dưới 1 giây.
+- Phản biện mạnh nhất: claim ít có thể vì nó chậm và máy còn ít. Trả lời: có sổ thì vẫn cần các bước trên.
+- Còn phải tìm: `backlog add` giữ khoá riêng trung vị 10,3 giây (35 lần), chưa rõ vì sao.
 
 ### Đã có chỗ khác lo, không bàn lại ở đây
 
@@ -103,6 +119,7 @@ lần đổi.
 
 - 2026-12-25 (vòng 1) — Phiên mở từ row `p-visehu5hoy`. Supervisor báo qua thư: owner hỏi về tốc độ của Event Store; dặn đo trước khi chọn cơ
   chế và đọc các row, thảo luận liên quan. Shaper đo và ghi §3; nhờ cố vấn độc lập đánh giá ba tầng.
+- 2026-12-25 (vòng 1, tiếp) — Cố vấn: chưa làm sổ (§3). Shaper kiểm lại trong code điểm chính (F3a), sửa F3, hỏi owner Q1 (`q-kkog6ptzre`).
 
 ## 6. Thiết kế đã chốt {#design}
 
