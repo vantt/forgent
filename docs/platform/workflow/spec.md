@@ -647,7 +647,7 @@ thứ hai. Chữ của worker vào file chỉ dưới dạng trích dẫn (dữ 
 
 **Trước:** chuỗi `brief → draft → approval (gate) → publish`; gate người mặc định consent; publish ghi `content/published/**`.
 
-**Sau:** milestone `brief-ready`, `draft-reviewed`, `copy-approved`, `publish-recorded`. Brief → draft là **SHOULD** ("nghiên cứu khán giả giảm rework"), **MAY instead** đi thẳng draft khi cập nhật nhỏ. MUST `human-consent` gắn **digest của đúng bản copy** trước activity publish; MUST `write-scope-isolation` trên Unit publish cục bộ. "Nội dung đã lên kênh ngoài" là dòng **unenforced** (RUL-WF-17). Sửa copy sau khi duyệt làm `copy-approved` thành `stale`; publish bị từ chối tới khi duyệt lại.
+**Sau:** chuỗi `brief → draft → brand-check → approval (gate) → publish`; milestone `brief-ready`, `draft-reviewed`, `brand-checked`, `copy-approved`, `publish-recorded`. Brief → draft là **SHOULD** ("nghiên cứu khán giả giảm rework"), **MAY instead** đi thẳng draft khi cập nhật nhỏ. MUST `human-consent` gắn **digest của đúng bản copy** trước activity publish; MUST `write-scope-isolation` trên Unit publish cục bộ. "Nội dung đã lên kênh ngoài" là dòng **unenforced** (RUL-WF-17). Sửa copy sau khi duyệt làm `copy-approved` thành `stale`; publish bị từ chối tới khi duyệt lại. Gate `dependsOn` cả `draft` và `brand-check`, vì digest duyệt chỉ tính report của các step đó. Unit publish có `verify` từ chối bài thiếu `source_piece` hoặc lấy nguồn từ một bài phái sinh.
 
 ## 11. Acceptance battery
 
