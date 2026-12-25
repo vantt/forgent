@@ -60,11 +60,12 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 2 (2026-12-25). Owner chọn A cho D4: không gắn việc với máy của bước trước. Owner hỏi thêm cơ chế chạy ra sao và cách làm
-việc khi muốn một việc nằm ở một máy, yêu cầu thật thân thiện vì máy luôn kẹt. Shaper đề xuất phần đó ở §6 và AC9 đến AC12.
-Phần này mở rộng nghiệm thu, nên thảo luận chưa chốt.
+Vòng 3 (2026-12-25), **tạm dừng việc duyệt**. Owner mở lại D2: khi đã có fgosd, watcher, keeper và số liệu tài nguyên, bộ chia việc có
+nên tập trung gần fgosd, mỗi máy chỉ kéo việc của mình từ một bảng giao việc chung. Shaper so ba cách ở §3 "Bảng giao việc chung" và
+đề xuất cách 2: có bảng chung, nhưng chỉ gán máy lúc máy có chỗ. Phần Hand-off và §6 còn theo vòng 2, sẽ viết lại khi U2 rõ.
 
-Câu hỏi `q-6qi3j7gcgn` (Q1) đã quá hạn và chỉ mô tả thiết kế vòng 1. Khi U1 rõ, shaper hỏi duyệt lại bằng một câu thay thế nó.
+Đã rõ từ vòng 2: D4, owner chọn A (không gắn việc với máy của bước trước). U1 chờ sau U2. Câu hỏi `q-6qi3j7gcgn` (Q1) đã quá hạn và
+sẽ được thay bằng câu mới.
 
 ## 2. Mục tiêu & đề bài
 
@@ -87,6 +88,29 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
 | Q1 | Duyệt thiết kế | D4: owner chọn A; duyệt cả thiết kế chờ U1 | `q-6qi3j7gcgn`, sẽ được thay |
+
+| U2 | Ai gán việc cho máy: bảng chung và máy tự lấy lúc có chỗ, hay một bộ chia gán trước | chờ owner; đề xuất cách 2 | bảng dưới |
+
+### Bảng giao việc chung (vòng 3) {#shared-board}
+
+Sự thật đã kiểm (đọc tài liệu và code, 2026-12-25):
+
+- `fgosd` đã có code trên main. Quyết định đã chốt: nó chỉ gõ nhịp, "does no business work: it detects, decides and measures nothing"
+  (`docs/platform/fgosd/spec.md` §2). Việc quyết ai làm gì tiếp là của keeper trong từng project (`docs/platform/supervision/spec.md`).
+- Owner đã chọn "máy rảnh tự kéo, không máy nào đứng ra chia" (`ds-wp7ibx6xtx` D5, 2026-12-22) và "no online coordinator" (2026-10-17,
+  `docs/platform/event-store/spec.md` §12). Một bộ chia trung tâm là thay hai quyết định này.
+- Sổ giành việc nhanh có một máy giữ sổ đã được bàn, chưa chốt, thuộc `p-visehu5hoy`. Số đo ở `ds-dewrrfsb7k`: chỗ nghẽn là đưa thay đổi
+  lên main, không phải giành quyền.
+- Chưa có một chỗ nào cho thấy cả thứ tự việc, máy của từng việc và chỗ trống của từng máy.
+
+| Cách | Ai quyết | Được | Mất |
+|---|---|---|---|
+| 1. Như vòng 2, không có bảng | từng máy, lúc có chỗ | ít việc nhất | owner không nhìn thấy việc nào sẽ ở đâu |
+| 2. Bảng chung, gán lúc có chỗ | mọi máy tính cùng một luật trên cùng dữ liệu; claim trên origin phân xử | một chỗ để nhìn và đổi máy; máy chết không ảnh hưởng máy khác | cột dự kiến có thể cũ vài phút |
+| 3. Một bộ chia gán trước cho từng máy | một máy được bầu | nhìn cả cụm khi quyết | phải bầu máy chia, thay khi nó chết; việc nằm trong phần của máy đầy trong khi máy khác vừa trống |
+
+Lý do nghiêng về 2: khi các máy luôn đầy, không biết trước máy nào trống trước, nên gán sớm dễ gán sai. Đây là suy luận, chưa đo ở đây.
+Xem lại nếu hai máy tranh nhau thường xuyên, hoặc cụm lên nhiều máy.
 
 ## 4. Quyết định đã chốt
 
@@ -111,6 +135,9 @@ chọn `Approve`.
 - 2026-12-25 Vòng 2. Owner: "A. nhưng mà cơ chế thì như thế nào. và ux (cách làm việc) nên diễn ra theo cách nào nếu người dùng có ý
   định muốn việc nào đó sẽ làm ở máy nào đó. hãy làm cho ux thật thân thiện, vì tài nguyên máy luôn kẹt." Shaper đo F6, tìm ra F8,
   F9 và đề xuất phần UX ở §6; hỏi lại U1.
+- 2026-12-25 Vòng 3. Owner: "khoan nha, thật ra giờ đã có fgosd, watcher, keeper và nhiều thông tin về tài nguyên và chia việc trên các
+  máy, liệu bộ chia việc có nên tập trung ở khu vực gần của fgosd, khi này mỗi máy chỉ pull việc của mình từ bảng giao việc chung."
+  Mở lại D2. Shaper kiểm `fgosd`, keeper và các quyết định cũ, so ba cách, đề xuất cách 2 (U2).
 
 ## 6. Thiết kế đã chốt {#design}
 
