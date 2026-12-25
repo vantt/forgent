@@ -1802,7 +1802,7 @@ fn idle_herdr_slots(scene: &Scene, keys: &[&str], agent_running: bool) -> IdleHe
         .join("../../packages/run-supervisor/rust/tests/fixtures/fake-herdr-pane.py");
     let dir = scene.root.join("herdr");
     fs::create_dir_all(&dir).unwrap();
-    let socket = scene.root.join("herdr.sock");
+    let socket = dir.join("herdr.sock");
     let server = UnixListener::bind(&socket).unwrap();
     fs::write(
         dir.join("explain.json"),
