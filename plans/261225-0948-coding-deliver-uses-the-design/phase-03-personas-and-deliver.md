@@ -9,11 +9,9 @@ Capability: code:implement.
 1. Add `core/agents/investigator.yaml` and `core/agents/red-team.yaml` from the draft.
 2. In `deliver.yaml` give each dispatching activity `unit.persona`: check-plan and review-item code-reviewer,
    implement-item and scoped-subtask fullstack-developer, fix-verify-red debugger, scout and resolve researcher.
-3. Writing activities get `unit.verify: fgos coding test run`.
-4. Add the activity `red-team-slice` (operation review-item, pattern solo, persona red-team, proof review-verdict),
-   routed for a high or critical slice.
-5. `fgos workflow compile`; a loosening refusal stops the phase and goes to the lead.
+3. In `investigate.yaml` and `shape.yaml` give investigate-cause `unit.persona: investigator`.
+4. `npm run fgos:dev -- workflow compile` (the installed release lacks the new check); a loosening refusal stops the phase and goes to the lead.
 
-**Verify:** `fgos workflow compile --check` and `node --test test/setup/packaged-definitions.test.mjs`.
+**Verify:** `npm run fgos:dev -- workflow compile --check` and `node --test test/setup/packaged-definitions.test.mjs`.
 
 **Rollback:** revert the phase branch.

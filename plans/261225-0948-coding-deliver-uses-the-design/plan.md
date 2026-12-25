@@ -13,6 +13,12 @@ footprint:
   - packages/execution/rust/**
   - apps/fgos/tests/**
   - apps/fgos/src/wiring/**
+  - packages/execution/engine/**
+  - packages/session-host/**
+  - core/task-specs/**
+  - core/config-schema/**
+  - core/config-standard/**
+  - .fgos/config.yaml
   - core/agents/**
   - core/skills/**
   - core/instructions/**
@@ -40,14 +46,16 @@ passing a shell command.
 
 ## Acceptance criteria
 
-- [core] An activity of a guide workflow can declare `unit.persona` and `unit.verify`; a case run of that activity carries both to the unit. Proof: tests in `packages/workflow/rust/tests/admission.rs`.
-- [core] `workflow propose` prints no `--verify` for a slice whose activity declares `unit.verify`, and does not require a slice `verify` then. Proof: `packages/workflow/rust/tests/propose.rs`.
-- [core] `fgos workflow compile --check` fails on a key in an operation, activity or activity `unit` that the engine does not read, naming the file. Proof: `packages/workflow/rust/tests/compile.rs`.
-- [core] `coding/deliver` declares a persona for every activity that dispatches a worker, and `unit.verify: fgos coding test run` for the writing ones. Proof: `fgos workflow show --id coding/deliver`.
-- [core] Skills `fgos-leading` and `fgos-coding-leading` exist and the shaping, planning and delivering skills tell their leader to read both. Proof: `npm run build:skills` leaves no diff and `rg -l fgos-coding-leading domains/coding/skills` lists all three.
-- [core] The delivering skill starts no second review by prose; a high or critical slice gets a red-team activity declared in `coding/deliver`. Proof: `fgos workflow show --id coding/deliver`.
-- [core][live-proof: secretary] Five plans delivered after the release: unit pass rate, ready-to-land time, parks and owner questions are reported against the 2026-12-24 figures.
-- [debt-ok] `leading-a-plan.md` keeps only what a lead looks up (commands, refusals); order sentences live in the workflow file.
+- [core] A project may declare `capabilities.<cap>.unitVerify`; a unit with no verify of its own runs it, and falls back to `verify` when it is absent. The final gate keeps `verify`. A head session cannot patch `unitVerify`. Proof: `packages/execution/rust/tests/core_loops.rs` and the session-host permission tests.
+- [core] This repository declares `unitVerify: fgos coding test run` for `code:implement`. Proof: `.fgos/config.yaml`.
+- [core] For a guide run by a head role, `workflow propose` prints no `--verify` and requires no slice `verify`. Proof: `packages/workflow/rust/tests/propose.rs`.
+- [core] An activity may declare `unit.persona`; a case run binds it to the producer seat, and a checker seat takes the persona of the guide's review activity. It survives `--resume`. Proof: tests in `packages/execution/engine/tests/unit_run.rs`.
+- [core] `fgos workflow compile --check` fails on an unread key in an operation, activity or activity `unit`, and every packaged workflow passes. Loading an existing compiled file is not made stricter. Proof: `packages/workflow/rust/tests/compile.rs`.
+- [core] `coding/deliver` and `coding/investigate` declare a persona for every activity that dispatches a worker. Proof: `fgos workflow show`.
+- [core] Skills `fgos-leading` and `fgos-coding-leading` exist and the shaping, planning and delivering skills tell their leader to read both. Proof: `npm run build:skills` leaves no diff.
+- [core] The delivering skill asks one review for a normal slice; a high or critical slice gets one more reader with the `red-team` agent. Proof: `domains/coding/skills/fgos-coding-delivering/SKILL.md`.
+- [core][live-proof: secretary] Five plans delivered after the release: unit pass rate, ready-to-land time, parks and owner questions, against the 2026-12-24 measures (units passed 19 of 122, unit verify passed 5 of 51, median ready-to-done 10.7 hours).
+- [debt-ok] `leading-a-plan.md` keeps only what a lead looks up; order sentences live in the workflow file.
 
 ## Non-goals
 
@@ -58,30 +66,32 @@ passing a shell command.
 
 ## Approach
 
-- Unit verify and persona are read from the registered, pinned workflow definition at admission
-  (`activity_unit_of`, today `pattern` and `params` only).
-- Rejected: the host reading the narrow command from a recorded slice list. Verify runs outside the head's cage
-  (`packages/run-supervisor/rust/src/head_relay.rs:129-130`), so a lead-authored command would cross that boundary.
-- Rejected: `persona` on operations. The activity `unit` already carries `pattern` and is one place, not two.
-- `fgos coding test run` selects the affected tests against main; it is the existing door, so no new runner. In a
-  phase worktree it also covers earlier phases, which is wider and not wrong.
-- Reused: `activity_unit_of`, the `unit.persona` and `unit.verify` fields of a Unit, the affected-test verb.
-- impact-analysis: degraded (no graph query was run; callers were traced with `rg`).
+- The unit check is project configuration, not a workflow string: a workflow ships to every project, and a fixed
+  test command would pass empty or fail in a project it does not fit. The key is read from the main checkout.
+- Rejected: the host reading the narrow command from a recorded slice list, because a lead-authored command would run
+  outside its cage (`packages/run-supervisor/rust/src/head_relay.rs:129-130`).
+- The command still runs branch code (tests, build scripts) outside the cage, as `cargo test --workspace` does today.
+- Persona is read from the case's pinned definition where the unit is loaded and is kept in the unit record.
+- Rejected: a red-team activity in the guide. `propose` refuses two review activities
+  (`guide-activity-ambiguous`) and nothing would route it; the second reader stays a step of the delivering skill.
+- impact-analysis: full by `fgos dispatch decide`; callers were traced with `rg`.
 
 Risk map:
 
 | component | risk | proof |
 |---|---|---|
-| admission reads new unit keys | high: a branch must not choose its own check | the value comes from the case's pinned definition; test that a changed worktree file does not change it |
-| compile rejects unread keys | medium: an existing project workflow stops compiling | compile every packaged workflow; the old compiled file stays in force on failure |
-| persona on a `reviewed` pattern | medium: it may bind the producer only, or both seats | test names which seat gets it |
+| unit check narrows from the whole workspace to affected tests | high: a miss reaches the integration step | the gate still runs `verify` on the whole tree |
+| persona on a `reviewed` pattern | high: the checker could take the producer's persona | a test names both seats |
+| compile rejects unread keys | medium: `deliver.yaml` carries `unit.kind` | allow `pattern, params, persona, capability, kind, step, units, seats, roleTasks`; compile every packaged workflow |
 | moving order out of skill prose | medium: a lead loses a step no guard holds | phase 4 lists each removed sentence and its new place |
+| release order | medium: prose changes at land, engine only at release | the delivering skill change ships with the same release |
 
 ## Authority map
 
 | New thing | Model row | Note |
 |---|---|---|
-| activity unit persona and verify at admission | workflow | extends `activity_unit_of` |
+| activity unit persona at admission | workflow | extends `activity_unit_of` |
+| unitVerify config key | workflow | a fallback before `verify`, same resolver |
 | rejection of unread definition keys | workflow | extends the existing load checks |
 | personas investigator and red-team | coding-domain | agent definitions |
 | skills fgos-leading and fgos-coding-leading | coding-domain | prose only; fgos-leading is domain-free and sits in core/skills |
@@ -90,8 +100,8 @@ Risk map:
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [engine reads unit persona and verify](phase-01-engine-unit-keys.md) | - | packages/workflow/rust/**, packages/execution/rust/**, apps/fgos/tests/**, apps/fgos/src/wiring/**, docs/platform/workflow/spec.md, core/skills/fgos-workflow/references/definition-syntax.md | 1 | draft |
-| 2 | [lead skills](phase-02-lead-skills.md) | - | core/skills/fgos-leading/**, domains/coding/skills/fgos-coding-leading/**, domains/coding/skills/fgos-coding-shaping/**, domains/coding/skills/fgos-coding-planning/**, test/helpers/packaged-definitions.mjs | 1 | draft |
+| 1 | [engine: unit check key and persona](phase-01-engine-unit-keys.md) | - | packages/workflow/rust/**, packages/execution/rust/**, packages/execution/engine/**, packages/session-host/**, apps/fgos/tests/**, apps/fgos/src/wiring/**, core/config-schema/**, core/config-standard/**, .fgos/config.yaml, docs/platform/workflow/spec.md, core/skills/fgos-workflow/references/definition-syntax.md | 1 | draft |
+| 2 | [lead skills](phase-02-lead-skills.md) | - | core/skills/fgos-leading/**, domains/coding/skills/fgos-coding-leading/**, domains/coding/skills/fgos-coding-shaping/**, domains/coding/skills/fgos-coding-planning/**, test/helpers/packaged-definitions.mjs, core/task-specs/** | 1 | draft |
 | 3 | [personas and the deliver workflow](phase-03-personas-and-deliver.md) | 1 | core/agents/**, domains/coding/workflows/**, domains/coding/compiled.json, packages/agent-start-context/goldens/**, .claude/agents/** | 2 | draft |
 | 4 | [delivering prose and task-specs](phase-04-delivering-prose.md) | 2, 3 | domains/coding/skills/fgos-coding-delivering/**, domains/coding/task-specs/**, core/skills/fgos-workflow/references/leading-a-plan.md | 3 | draft |
 | 5 | [integration and closing](phase-05-integration.md) | 1, 2, 3, 4 | .agents/skills/**, .claude/skills/**, plugins/fgOS/**, changelog.d/261225-0948-coding-deliver-uses-the-design.md, plans/261225-0948-coding-deliver-uses-the-design/reports/** | 4 | draft |
@@ -109,7 +119,7 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The unit check for coding slices becomes a command declared in the workflow and run by the host outside the cage | |
+| A new config key names a command the host runs outside the cage for each unit; heads cannot patch it | |
 
 ### Split
 Phases by ownership, engine first; each phase is revertable alone, so no compatibility shim is added.
@@ -121,5 +131,23 @@ Phases by ownership, engine first; each phase is revertable alone, so no compati
 
 ## Risks and rollback
 
-A release carrying phase 1 with an old definition behaves as today: no new keys, nothing read. Revert the plan's merge
-commit to roll back; an open case keeps its pinned definition.
+Undo order: activate the previous release, then revert the plan's merge commit, then re-open affected cases (an open
+case keeps its pinned definition). A project without `unitVerify` behaves as before.
+
+## Reality check
+
+Reader: two fresh agents, a validator and a red team, neither of which wrote the plan.
+Worst case: a project's unit check passes without running anything, or `propose` refuses every coding plan; both came from the first draft and are designed out.
+Not checked: no test or build was run by the readers; the packaged workflows were not scanned for unread keys.
+
+| finding | disposition |
+|---|---|
+| A second review activity makes `propose` refuse every plan and nothing routes it | accepted: no new activity, the delivering skill keeps the second reader for high risk |
+| A fixed test command in the workflow passes empty or fails in other projects | accepted: replaced by the project key `unitVerify` |
+| Unit persona also seats the checker | accepted: producer only, checker takes the review persona |
+| Refusing unread keys rejects `deliver.yaml` and could drop old compiled files | accepted: compile only, with the allowed list |
+| Engine crate, task-specs and config files were outside the footprint | accepted: footprint widened |
+| `investigator` had no consumer | accepted: declared in investigate and shape |
+| Changing persona or verify is not judged a loosening | rejected: the workflow no longer carries a command, and a persona grants no permission |
+| Rollback ignored activation | accepted: undo order written |
+| Branch code runs outside the cage during a unit check | deferred: already true of `cargo test`, stated in Approach and in the owner question |
