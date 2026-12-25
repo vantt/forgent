@@ -1,7 +1,9 @@
 //! `fgos hook mailbox-sync --dir <project> --remote <name>`: the detached child the mailbox
 //! hook and the mailbox verbs start (through `fgos_process::mapped::spawn_detached`)
 //! when mail may cross machines and the last sync is older than
-//! `eventStore.sync.intervalSec`. It runs one opportunistic Event Store sync of
+//! `eventStore.sync.intervalSec`. The scheduler's `mailbox-sync` job starts it with no
+//! arguments in the project root, and it then takes the remote from config and holds the
+//! job's lock. It runs one opportunistic Event Store sync of
 //! the clone. First it publishes the mailbox heads of this machine into the
 //! shared directory (Identity's signed `session-published` events, which is
 //! what makes a head addressable from another machine; signing runs
@@ -10,21 +12,24 @@
 //! tries the seal lock and gives up when another process holds it. The child
 //! writes nothing to the mailbox record, prints nothing unless it failed, and
 //! ends with status 0 on every path: nobody waits for it.
-use super::identity_log::StoreLogDoor;
+use super::identity_log::{sync_events, StoreLogDoor};
 use super::mailbox_body::{self, BodyFetch, Retention};
 use super::mailbox_config::{project_mailbox, CrossMachine};
 use super::mailbox_identity::{session_of, state_root};
 use super::mailbox_ingest::{self, Hold};
 use super::mailbox_remote;
 use fgos_event_store::clone as event_store_clone;
-use fgos_event_store::sync::{sync, sync_status, SyncRequest};
+use fgos_event_store::sync::sync_status;
+use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Wait as LockWait};
 use fgos_identity::current::machine_info;
 use fgos_identity::directory;
 use fgos_identity::shared::{self, LogDoor};
 use fgos_mailbox::limits::Loaded;
 use fgos_mailbox::record::{Paths, Record, Reported, Wait};
 use fgos_mailbox::verbs;
-use fgos_mailbox_core::{AckStage, Limits, MailId, RemoteAckFacts, Timestamp};
+use fgos_mailbox_core::{
+    AckStage, Limits, MailId, NudgeReport, RemoteAckFacts, RemoteWake, Timestamp,
+};
 use fgos_process::facts::judge_here;
 use fgos_process::mapped::spawn_detached;
 use std::ffi::OsString;
@@ -38,25 +43,70 @@ pub fn main(args: &[OsString]) -> ! {
     std::process::exit(0)
 }
 
-/// The two flags, in this order: `--dir <project> --remote <name>`; the hook
-/// reads both from its config snapshot, so the child reads no config for them.
-fn parse(args: &[OsString]) -> Option<(PathBuf, String)> {
+/// Who started the child, as its arguments say.
+#[derive(Debug, PartialEq, Eq)]
+enum Call {
+    /// No arguments: the scheduler's job, started in the project root. The job row is shared by
+    /// every project, so it can name neither a directory nor a remote.
+    Scheduled,
+    /// `--dir <project> --remote <name>`, in this order: the hook and the verbs read both from
+    /// their config snapshot.
+    Named { dir: PathBuf, remote: String },
+}
+
+/// `None` for arguments of neither form.
+fn parse(args: &[OsString]) -> Option<Call> {
     match args {
+        [] => Some(Call::Scheduled),
         [dir_flag, dir, remote_flag, remote]
             if dir_flag == "--dir"
                 && remote_flag == "--remote"
                 && !dir.is_empty()
                 && !remote.is_empty() =>
         {
-            Some((PathBuf::from(dir), remote.to_str()?.to_owned()))
+            Some(Call::Named {
+                dir: PathBuf::from(dir),
+                remote: remote.to_str()?.to_owned(),
+            })
         }
         _ => None,
     }
 }
 
+/// The lock of the scheduler's `mailbox-sync` job, taken with one try: the pulse only asks whether
+/// it is held. `None` when another run still holds it, or when it cannot be taken (said on stderr).
+fn take_job_lock(dir: &Path) -> Option<Handle> {
+    let job = super::scheduler::job_lock(dir, "mailbox-sync");
+    if let Some(parent) = job.path.parent() {
+        if let Err(why) = std::fs::create_dir_all(parent) {
+            eprintln!("mailbox-sync: job lock: {why}");
+            return None;
+        }
+    }
+    match acquire(&job, Mode::Ex, LockWait::Try, 0) {
+        Acquire::Acquired(handle) => Some(handle),
+        Acquire::Held { .. } | Acquire::Timeout { .. } => None,
+        Acquire::Unavailable { reason, detail } => {
+            eprintln!("mailbox-sync: job lock: {}: {detail}", reason.as_str());
+            None
+        }
+    }
+}
+
 fn run(args: &[OsString]) {
-    let Some((dir, remote)) = parse(args) else {
+    let Some(call) = parse(args) else {
+        eprintln!("mailbox-sync: expected no arguments, or `--dir <project> --remote <name>`");
         return;
+    };
+    let (dir, named_remote) = match call {
+        Call::Named { dir, remote } => (dir, Some(remote)),
+        Call::Scheduled => match std::env::current_dir() {
+            Ok(dir) => (dir, None),
+            Err(why) => {
+                eprintln!("mailbox-sync: working directory: {why}");
+                return;
+            }
+        },
     };
     let fgos_dir = dir.join(".fgos");
     let (loaded, cross) = match project_mailbox(&fgos_dir) {
@@ -67,13 +117,22 @@ fn run(args: &[OsString]) {
             return;
         }
     };
+    // Held until the sync ends. A child the hook or a send started is not the job.
+    let _job = match named_remote {
+        Some(_) => None,
+        None => match take_job_lock(&dir) {
+            Some(handle) => Some(handle),
+            None => return,
+        },
+    };
+    let remote = named_remote.unwrap_or_else(|| cross.remote.clone());
     stamp(&fgos_dir, &remote);
     if let Err(why) = publish_heads(&dir, &fgos_dir, &loaded.limits) {
         eprintln!("mailbox-sync: {why}");
     }
     // Bodies are fetched only after an event sync that ran to its end: a body fetch that did not
     // follow an event fetch says nothing about whether a body is gone.
-    let events_fetched = match publish(&dir, &remote) {
+    let events_fetched = match sync_events(&dir, &remote, false, true) {
         Ok(ran) => ran,
         Err(why) => {
             eprintln!("mailbox-sync: {why}");
@@ -94,7 +153,7 @@ fn run(args: &[OsString]) {
     match take_mail(&fgos_dir, &loaded, &cross, &bodies) {
         Ok(taken) => {
             if taken.settled {
-                if let Err(why) = publish(&dir, &remote) {
+                if let Err(why) = sync_events(&dir, &remote, false, true) {
                     eprintln!("mailbox-sync: {why}");
                 }
             }
@@ -217,11 +276,7 @@ fn take_mail(
     let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
     // The wake of mail from another machine runs here, after the record's hold is released and
     // never in the hook, through the same nudge as a send on this machine.
-    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
-    let nudge = super::mailbox_verbs::system_nudge(&versions);
-    let wake = |wake: &fgos_mailbox_core::RemoteWake| {
-        fgos_mailbox::verbs::nudge_remote(wake, &versions, &nudge)
-    };
+    let wake = remote_nudge(loaded);
     let hold = Hold {
         record: &record,
         limits: &loaded.limits,
@@ -240,6 +295,15 @@ fn take_mail(
             unread: report.held_machines.into_iter().collect(),
         }
     })
+}
+
+/// The nudge a mail from another machine gets, whichever way it came.
+pub(super) fn remote_nudge(loaded: &Loaded) -> impl Fn(&RemoteWake) -> Option<NudgeReport> {
+    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
+    move |wake| {
+        let nudge = super::mailbox_verbs::system_nudge(&versions);
+        fgos_mailbox::verbs::nudge_remote(wake, &versions, &nudge)
+    }
 }
 
 /// What taking mail left for the rest of the sync.
@@ -318,33 +382,9 @@ fn publish_heads(main: &Path, fgos_dir: &Path, limits: &Limits) -> Result<(), St
     Ok(())
 }
 
-/// One opportunistic sync of the clone `dir` is in; nothing for a directory
-/// in no repository. The hook starts this child only for a clone with a store
-/// or a migrated-events fence. Whether the sync ran to its end: false for a
-/// directory in no repository and when another process held the seal.
-fn publish(dir: &Path, remote: &str) -> Result<bool, String> {
-    let Some(clone) =
-        event_store_clone::open(dir).map_err(|f| format!("{}: {}", f.reason, f.detail))?
-    else {
-        return Ok(false);
-    };
-    let request = SyncRequest {
-        layout: &clone.layout,
-        machine: &clone.machine,
-        remote,
-        no_push: false,
-        opportunistic: true,
-        held_ranks: &[],
-        hot_lock_depth: 0,
-    };
-    sync(&clone.driver, &clone.repo, request)
-        .map(|synced| !synced.busy)
-        .map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, Call};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -353,11 +393,14 @@ mod tests {
         let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(
             parse(&args(&["--dir", "/project", "--remote", "origin"])),
-            Some((PathBuf::from("/project"), "origin".to_owned()))
+            Some(Call::Named {
+                dir: PathBuf::from("/project"),
+                remote: "origin".to_owned()
+            })
         );
+        assert_eq!(parse(&args(&[])), Some(Call::Scheduled));
         for bad in [
-            &[][..],
-            &["--dir"],
+            &["--dir"][..],
             &["--dir", "/project"],
             &["--dir", "", "--remote", "origin"],
             &["--dir", "/project", "--remote", ""],

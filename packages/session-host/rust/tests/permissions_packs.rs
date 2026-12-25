@@ -2,7 +2,7 @@
 //! loader is read once per process when the table is built, and `tests/permissions.rs` (the owner of compiled-table
 //! decisions) reads the table with no loader installed.
 
-use fgos_session_host::forwarder::can_i;
+use fgos_session_host::forwarder::{can_i, plan, Planned};
 use fgos_session_host::permissions::{self, Decision, PackRows, Policy};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -41,6 +41,10 @@ fn loader() -> Vec<(String, Result<PackRows, String>)> {
                             { "prefix": "demo tool run", "decision": "allow", "refuseFlags": ["--force"] },
                             { "prefix": "demo tool show", "decision": "deny" }
                         ]),
+                    ),
+                    (
+                        "lead",
+                        json!([{ "prefix": "demo check", "decision": "allow", "ticket": { "flags": ["base"] } }]),
                     ),
                 ]),
             }),
@@ -115,6 +119,67 @@ fn a_pack_row_is_decided_like_a_table_row_and_inherited_by_every_persona_from_th
         Path::new("/p"),
     );
     assert_eq!(decision, Decision::Deny, "{why}");
+}
+
+#[test]
+fn a_ticket_row_takes_its_prefix_the_worktree_and_its_listed_flags_and_nothing_else() {
+    permissions::install_pack_loader(loader);
+    let run = |persona: &str, line: &str| {
+        plan(
+            persona,
+            &json!(argv(line)),
+            Path::new("/p"),
+            Path::new("/p/stage"),
+        )
+    };
+    let ticket = |words: &str| {
+        Ok(Planned::Ticket {
+            verb: "demo check".to_owned(),
+            words: argv(words),
+            worktree: "/w".to_owned(),
+        })
+    };
+    let rule = permissions::decide("lead", &argv("demo check"))
+        .unwrap()
+        .rule
+        .unwrap();
+    assert_eq!(rule.ticket, Some(vec!["base".to_owned()]));
+    for line in [
+        "demo check --base main --worktree /w",
+        "demo check --worktree=/w --json --base=main",
+    ] {
+        assert_eq!(
+            run("lead", line),
+            ticket("demo check --base main --json"),
+            "{line}"
+        );
+    }
+    assert_eq!(
+        run("lead", "demo check --worktree /w"),
+        ticket("demo check --json")
+    );
+    // Only a lead holds the row, and `can-i` judges each argv as the run does.
+    for persona in ["planner", "supervisor", "secretary", "shaper"] {
+        let refused = run(persona, "demo check --worktree /w");
+        assert!(!matches!(refused, Ok(Planned::Ticket { .. })), "{persona}");
+    }
+    for line in [
+        "demo check",
+        "demo check --base main",
+        "demo check --worktree",
+        "demo check --worktree /w extra",
+        "demo check --worktree /w --force yes",
+        "demo check --worktree /w --worktree /w",
+        "demo check --worktree /w --base main --base=main",
+        "demo check --worktree /w --base",
+        "demo check --worktree /w --base=",
+        "demo check --worktree /w --base -x",
+        "demo check --worktree /w --base=-x",
+    ] {
+        assert!(run("lead", line).is_err(), "{line}");
+        let (decision, why) = can_i("lead", &json!(argv(line)), Path::new("/p"));
+        assert_eq!(decision, Decision::Deny, "{line}: {why}");
+    }
 }
 
 #[test]

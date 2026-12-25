@@ -1,0 +1,1 @@
+- Fixed: `fgos metrics prune --compact` was refused as an unknown flag, so quiet metric shards could not be folded.

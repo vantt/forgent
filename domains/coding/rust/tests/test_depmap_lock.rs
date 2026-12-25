@@ -20,7 +20,8 @@ fn a_second_writer_waits_and_a_dead_holders_lock_is_free() {
         });
         return;
     }
-    let main = std::env::temp_dir().join(format!("fgos-coding-map-lock-{}", std::process::id()));
+    let main = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-coding-map-lock-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&main);
     std::fs::create_dir_all(&main).unwrap();
     let mut holder = Command::new(std::env::current_exe().unwrap())

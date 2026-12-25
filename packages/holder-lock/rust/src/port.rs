@@ -2119,7 +2119,8 @@ mod proof_tests {
     #[test]
     fn ffi_handover_retains_the_marks_the_owner_took_before_it_locked() {
         use std::os::fd::AsRawFd;
-        let path = std::env::temp_dir().join(format!("fgos-ffi-reach-{}", std::process::id()));
+        let path = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ffi-reach-{}", std::process::id()));
         let resource = Resource::new("proof", &path);
         let floor = fgos_process::facts::creation_mark().unwrap();
         let owner = match acquire(&resource, Mode::Ex, Wait::Try, 2000) {
@@ -2197,7 +2198,8 @@ mod proof_tests {
     #[test]
     fn ffi_handover_does_not_skip_a_copy_created_before_the_loan() {
         use std::os::fd::AsRawFd;
-        let path = std::env::temp_dir().join(format!("fgos-ffi-copy-{}", std::process::id()));
+        let path = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ffi-copy-{}", std::process::id()));
         let resource = Resource::new("proof", &path);
         let floor = fgos_process::facts::creation_mark().unwrap();
         let owner = match acquire(&resource, Mode::Ex, Wait::Try, 2000) {
@@ -2241,8 +2243,8 @@ mod proof_tests {
 
     fn node_lock(name: &str) -> (PathBuf, Resource, File, NodeLock) {
         use std::os::fd::AsRawFd;
-        let path =
-            std::env::temp_dir().join(format!("fgos-node-lock-{name}-{}", std::process::id()));
+        let path = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-node-lock-{name}-{}", std::process::id()));
         let file = open_lock_file(&path).unwrap();
         let lock = match unsafe { lock_fd(file.as_raw_fd(), Mode::Ex, Wait::Try, 2000, &[]) } {
             LockFd::Acquired(lock) => lock,
@@ -2312,7 +2314,7 @@ mod proof_tests {
     #[test]
     fn old_or_unreadable_pid_marks_use_the_start_time_fallback_and_kill_holders() {
         for unreadable in [false, true] {
-            let path = std::env::temp_dir().join(format!(
+            let path = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-proof-fallback-{}-{unreadable}",
                 std::process::id()
             ));
@@ -2358,7 +2360,8 @@ mod proof_tests {
 
     #[test]
     fn proof_boundary_keeps_processes_created_during_the_previous_proof_eligible() {
-        let path = std::env::temp_dir().join(format!("fgos-proof-boundary-{}", std::process::id()));
+        let path = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-proof-boundary-{}", std::process::id()));
         let handle = match acquire(&Resource::new("proof", &path), Mode::Ex, Wait::Try, 2000) {
             Acquire::Acquired(h) => h,
             other => panic!("{other:?}"),

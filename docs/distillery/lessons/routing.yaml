@@ -14,10 +14,14 @@ lessons:
       handoff sentence cố định gọi tên skill kế ("Invoke bee-X skill"), tạo chain khép kín
       ...swarming → scribing → compounding → hive; `.bee/HANDOFF.json` hiện diện → surface
       và chờ, never auto-resume.
-    notable: >-
-      router hai nửa: bảng chọn cửa vào + câu handoff cuối mỗi skill; hook chain-nudge
-      (SubagentStop) đọc phase và nhắc lại bước kế — chain được harness đẩy đi, không sống
-      bằng trí nhớ agent. Mặt cơ chế của staged-chain-with-gates (workflow).
+    notable: |-
+      router hai nửa: bảng chọn cửa vào + câu handoff cuối mỗi skill; hook chain-nudge (SubagentStop) đọc phase và nhắc lại bước kế — chain được harness đẩy đi, không sống bằng trí nhớ agent. Mặt cơ chế của staged-chain-with-gates (workflow).
+
+      Update @aa8f54301c6d: Could not confirm at head: grep for 'First skill' in skills/bee-hive/SKILL.md returns nothing (the table may be worded differently); path checks for bee-hive/SKILL.md, references/routing-and-contracts.md and hooks/bee-chain-nudge.mjs exist. Mechanism not re-read; flag low-confidence.
+
+      Update @485fd4062be1: Its repository-harness where entries (orchestration contract, interface.rs) are gone; the beehive evidence is untouched. Evidence from this source should no longer count.
+
+      Update @ec0bf319dd83: CHANGED in placement: the 'Request type -> First skill' table is no longer in skills/bee-hive/SKILL.md; it lives in skills/bee-hive/references/routing-and-contracts.md#L24-L40, and SKILL.md now opens with 'Triage first' (lane decided from the request alone before a second skill loads, docs/tiny/small skip bee-planning). Router prose cut 35,815 -> 29,115 bytes (805bf2b). Lesson still true; update the where and mention triage-first-early-exit.
     where:
       - beehive@e70602a:skills/bee-hive/SKILL.md
       - beehive@e70602a:skills/bee-hive/references/routing-and-contracts.md
@@ -108,10 +112,10 @@ lessons:
       dropped (capped, dropped terminal); `claimCell` đòi execution gate approved + mọi deps
       đã capped; `capCell` đòi verify pass được ghi nhận (+ red-failure evidence khi
       behavior_change); `readyCells()` suy ra tập cell chạy được từ deps-capped.
-    notable: >-
-      "việc kế tiếp" là truy vấn dẫn xuất từ trạng thái, không phải danh sách tay — hội tụ
-      độc lập với runnable predicate của harness
-      (repository-harness:runnable-derived-dispatch).
+    notable: |-
+      "việc kế tiếp" là truy vấn dẫn xuất từ trạng thái, không phải danh sách tay — hội tụ độc lập với runnable predicate của harness (repository-harness:runnable-derived-dispatch).
+
+      Update @485fd4062be1: Source path crates/harness-cli/src/infrastructure.rs and contract gone at head; beehive@ evidence remains valid. Drop repository-harness where from ranking evidence or mark that part removed.
     where:
       - beehive@e70602a:skills/bee-hive/templates/lib/cells.mjs
       - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
@@ -166,14 +170,10 @@ lessons:
       `delegated-from`…, Decision 004 "Edge Schema Consolidation" dồn cả quan-hệ-thực-thể
       vào bảng edge); "10 loại" là hình trong docs, không phải hình trong code
       (`internal/types/types.go:781-818`).
-    notable: >-
-      hội tụ thứ **5** của "next-work = derived query" (readyCells ↔ runnable ↔
-      board-precedence ↔ signal-consume ↔ bd ready) — và taxonomy dependency giàu nhất: phân
-      biệt blocking/non-blocking cho phép đồ thị mang cả tri thức (caused-by, validates) lẫn
-      điều phối mà không nghẹt ready-set. Đợt 777d24b siết đúng hai chỗ đồ thị-việc dễ hỏng
-      ngầm: thứ-tự-lấy-việc thành hợp đồng test-được (FIFO công bằng, không đói việc cũ) và
-      phát-hiện-chu-trình phủ toàn đồ thị hợp nhất chứ không riêng blocks — bài học cho bất
-      kỳ hệ ready-queue nào của forgent.
+    notable: |-
+      hội tụ thứ **5** của "next-work = derived query" (readyCells ↔ runnable ↔ board-precedence ↔ signal-consume ↔ bd ready) — và taxonomy dependency giàu nhất: phân biệt blocking/non-blocking cho phép đồ thị mang cả tri thức (caused-by, validates) lẫn điều phối mà không nghẹt ready-set. Đợt 777d24b siết đúng hai chỗ đồ thị-việc dễ hỏng ngầm: thứ-tự-lấy-việc thành hợp đồng test-được (FIFO công bằng, không đói việc cũ) và phát-hiện-chu-trình phủ toàn đồ thị hợp nhất chứ không riêng blocks — bài học cho bất kỳ hệ ready-queue nào của forgent.
+
+      Update @d021f43ba033: Vẫn đúng: comparator r2Less còn ở cmd/bd/protocol/ready_front_test.go#L233-L240; enum DependencyType vẫn 19 hằng nhưng dòng đã dời thành internal/types/types.go#L1505-L1535 (lesson ghi L781-L818 — cập nhật pin). Lease TTL+heartbeat không còn 'unreleased' mà là cơ chế đủ (xem lesson mới lease-ttl-heartbeat-reclaim-grace). Mới: `bd ready --claim` và `--ttl`.
     where:
       - beads@777d24b:README.md
       - beads@777d24b:CHANGELOG.md
@@ -217,122 +217,6 @@ lessons:
         Decision 004 dồn cả entity-quan-hệ vào edge) + hn tách bảng dependency cùng tinh
         thần; F1 convention + enum
     legacy: true
-
-  - key: request-class-loop-dispatch
-    domains:
-      - routing
-    layer: content
-    what: >-
-      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
-      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
-      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
-      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
-      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
-      định.
-    notable: >-
-      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của
-      request-authority-model (harness).
-    where:
-      - repository-harness@9cc306d:AGENTS.md
-      - repository-harness@9cc306d:docs/HARNESS.md
-      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
-    contrast: extends
-    host: core/skills/fgos-routing
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 2
-      effort: 1
-      why: >-
-        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
-        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
-        check; three whereentries one source. Evidence lowered to 2: one independent source.
-    final_score: 18
-    keywords:
-      - request class
-      - read-only exemption
-    decision: {state: candidate}
-
-  - key: runnable-derived-dispatch
-    domains:
-      - routing
-    layer: content
-    what: >-
-      Tầng 2 (task-routing): "việc chạy được kế tiếp" là predicate SQL dẫn xuất — runnable =
-      status planned AND verify_command non-empty AND mọi dependency blocker đã implemented;
-      cycle bị chặn từ lúc insert dep/hierarchy (DFS); contract cấm consumer tự suy lại
-      ("Consumers use this field and must not reproduce the SQL rules"); `query work-graph`
-      trả stories + edges trong 1 transaction kèm revision hash.
-    notable: >-
-      next-work do store tính và cam kết như contract — chống drift khi nhiều consumer; hội
-      tụ độc lập với readyCells của beehive (beehive:cell-status-lifecycle).
-    where:
-      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
-      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
-    contrast: extends
-    host: packages/work-item/contracts/backlog-door.v1.json
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 2
-      effort: 1
-      why: >-
-        a: consumers re-deriving runnable work drift apart (two mechanisms, same job); b:
-        backlog query ready exists but contract does not forbid re-derivation; d: cycle
-        check at insert; two independent sources converge.
-    final_score: 18
-    keywords:
-      - runnable
-      - work-graph
-    decision: {state: candidate}
-
-  - key: protocol-next-action-table
-    domains:
-      - routing
-    layer: content
-    what: >-
-      Tầng 3 (cross-system routing): contract v1 khai báo next-action của external
-      orchestrator thành bảng quyết định dữ liệu: `database_state` (missing → init tường
-      minh, current → proceed, needs_migration → migrate rồi rediscover, unsupported →
-      terminal); exit code 0/2/3/4/5 với "branch on error code, never on message"; mutation
-      timeout = unknown outcome → rediscover + query status (vd `db changeset status`) trước
-      khi retry.
-    notable: >-
-      routing tầng 3 ở dạng decision table trong contract chứ không phải router code — mọi
-      bên gọi route giống nhau, upgrade CLI không đổi hành vi route; mặt routing của
-      orchestration-protocol-v1 (integration-contract).
-    where:
-      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
-      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
-    contrast: extends
-    host: docs/platform/runner/contracts/routing-handoff.md
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 1
-      effort: 1
-      why: >-
-        a: external orchestrator branching on error messages breaks on upgrade; b:
-        routing-handoff lacks a data decision table of state->next action with exit codes;
-        d: contract table is testable; one source.
-    final_score: 9
-    keywords:
-      - database_state
-      - exit codes
-      - rediscover
-    decision: {state: candidate}
 
   - key: two-layer-skill-discovery
     domains:
@@ -461,6 +345,98 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: catalog-owned-routing-with-subset-doctor
+    domains:
+      - routing
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Which signals the router owns was hardcoded in three places (router frozenset,
+      `signal_dispatch.py` mirror, Go `defaultAllowlist`); the Python mirror was already
+      stale (missing `spawn.completed` and `sub-flow.run.failed`). Ownership now lives once,
+      as `routed_by: orchestrator` in the signal catalog; both Python modules read it at
+      load and the stale mirror was deleted. Go keeps a literal and a doctor check (SO1)
+      asserts it is a SUBSET of the catalog's owned set. The router's `route_signal` also
+      lost its silent fall-through: an unowned signal now returns the existing 'business
+      no-op' false.
+    notable: >-
+      Three transferable ideas: (1) one source with every consumer reading it; (2) where a
+      consumer cannot read the source (Go without a YAML dependency), keep its literal and
+      let a doctor check assert the relation, here subset not equality, because the daemon's
+      allowlist is deliberately narrower policy; (3) an if/elif dispatch chain with no final
+      `else` turns every unknown name into success. The commit message records the
+      investigation of every caller before changing the return contract. Fits the host where
+      Node and Rust consumers share routing tables.
+    where:
+      - marketing-cockpit@6d232cfd33c7
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_signal_ownership.py#L1-L34
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/orchestrator-signal-router.py#L184-L201
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a stale routing mirror drops signals, the 'two mechanisms drift apart' failure;
+        c: three copies, one already stale; d: SO1 is a doctor check; e: the stale copy and
+        the silent fall-through both went unnoticed. Evidence 2: a commit that fixed a
+        measured drift. Effort 2: a catalog field plus one check. peripheral: the pass agent
+        scored it 2, a refinement of a mechanism the host already has, not a new capability
+        for the core domain.
+    final_score: 8
+    keywords:
+      - routed_by
+      - subset check
+      - fall-through
+      - HANDLED_SIGNALS
+    decision: {state: candidate}
+
+  - key: use-a-different-provider-for-checks-and-a-stronger-tier-for-the-gate
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Review, test and product checks run on a different provider from the builder so they
+      do not share its blind spots; roles were assigned from a replayed bench with recorded
+      counts. Short frequent judgments run on a cheap tier, but the land gate was moved off
+      the cheap tier because a wrong call breaks the branch everyone builds on. A
+      single-provider variant states the loss.
+    notable: >-
+      Tier follows the cost of a wrong decision, not the frequency of the call, and the
+      choice is backed by a bench.
+    where:
+      - archon-software-factory@97958297ad02:.pack/models/recommended.yaml#L12-L20
+      - archon-software-factory@97958297ad02:.pack/models/recommended.yaml#L26-L33
+      - archon-software-factory@97958297ad02:.pack/models/claude-only.yaml#L1-L16
+    contrast: extends
+    host: core/instructions/rul104-better-not-bigger.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a checker that shares the builder's model misses what it misses; b: the host
+        routes by rigor but states no rule that reviewers use another provider. One source.
+    final_score: 6
+    keywords:
+      - provider
+      - tier
+      - bench
+    decision: {state: candidate}
+
   - key: model-per-role-assignment
     domains:
       - routing
@@ -535,6 +511,50 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: judge-and-route-are-separate-steps-with-a-fixed-verb-set
+    domains:
+      - routing
+      - workflow
+    layer: enforcement
+    what: >-
+      Triage runs a judge that changes nothing and returns two or three realistic options
+      (verb, effect, cost) plus a recommendation from a fixed vocabulary of 11 verbs, then a
+      script decides routing. build, narrow and split hand on; every other verdict becomes
+      an ask with context, options and a recommendation. Before judging it looks for what
+      already decides the thing the item touches, and a PRD is held to the policy's bar
+      (hypothesis and signal).
+    notable: >-
+      Judgement stays with the model, routing stays in code, and the closed verb set makes
+      bindings keyed on option ids possible. Converges with the no-DSL design (a closed
+      catalog, not expressions).
+    where:
+      - archon-software-factory@97958297ad02:triage/triage.yaml#L21-L26
+      - archon-software-factory@97958297ad02:triage/triage.yaml#L84-L124
+      - archon-software-factory@97958297ad02:judge/judge.yaml#L41-L56
+      - archon-software-factory@97958297ad02:judge/commands/judge.md#L31-L36
+      - archon-software-factory@97958297ad02:policy/triage.md#L5-L13
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: routing decided inside a model's free text drifts; b: host workflows are
+        closed-catalog but have no judge-then-script triage; d: an enum and a script. One
+        source.
+    final_score: 4.5
+    keywords:
+      - judge
+      - verdict
+      - closed vocabulary
+    decision: {state: candidate}
+
   - key: discovery-before-mutation-client
     domains:
       - routing
@@ -573,42 +593,6 @@ lessons:
       - preflight
       - discovery-before-mutation
       - exit code
-    decision: {state: candidate}
-
-  - key: mutates-state-command-gate
-    domains:
-      - routing
-    layer: enforcement
-    what: >-
-      Tầng 2 (task-routing): mọi lệnh CLI phân loại tập trung bởi `Cli::mutates_state()` —
-      per-variant lẫn per-flag (audit chỉ mutate khi record-evidence; propose khi
-      --commit/--accept/--reject; db khi apply/rebuild, snapshot/status thì không). Phân
-      loại này cấp phát epoch-fence guard: lệnh mutate bị chặn khi journal chưa terminal
-      (complete/compensated), read-only được phép ở fenced/switched_pending_validation;
-      journal hỏng/thiếu SHA → fail-closed.
-    notable: >-
-      "được chạy hay không" gắn vào danh tính lệnh, không vào lời hứa caller — một
-      classifier nuôi cả fence, SQL read-only (sql-read-only-enforcement) lẫn machine
-      protocol.
-    where:
-      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
-      - repository-harness@9cc306d:crates/harness-cli/src/epoch_fence.rs
-    contrast: extends
-    host: packages/session-host/contracts/head-permissions.v1.json
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 1
-      effort: 2
-      why: >-
-        a: a command run during a fence/migration or by wrong head damages state; b: host
-        head-permissions are per persona, not a central per-command/per-flag mutates
-        classifier; d: classifier drives guard code; one source.
-    final_score: 4.5
     decision: {state: candidate}
 
   - key: cross-project-routing
@@ -914,10 +898,10 @@ lessons:
       `dispatch_chain[]` max depth 5 (từ chối nếu workflow đã có trong chain). Rule cứng:
       consumer phải pending→consumed trước khi đọc payload, consumed→resolved trước khi run
       completed.
-    notable: >-
-      event-driven workflow chaining với loop-guard + ttl/starvation — routing qua pub-sub
-      signal thay vì gọi trực tiếp; mô hình khác hẳn chain tuyến tính của beehive, cho phép
-      fan-out/reactive.
+    notable: |-
+      event-driven workflow chaining với loop-guard + ttl/starvation — routing qua pub-sub signal thay vì gọi trực tiếp; mô hình khác hẳn chain tuyến tính của beehive, cho phép fan-out/reactive.
+
+      Update @b8ab3db2ea9a: Signal ownership is now catalog-driven (`routed_by: orchestrator`, 6d232cfd) with a Go subset check (SO1); the hardcoded router frozensets are gone. artifacts.yaml and triggers.yaml still exist at head.
     where:
       - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
       - marketing-cockpit@588d800:.fgOS/runtime/triggers.yaml
@@ -949,6 +933,44 @@ lessons:
         loop-detection dispatch_chain max-depth 5. **Điều kiện đã resolve 2026-07-13:
         forgent CHỐT tiến tới reactive fan-out** → hướng đã định; port khi dựng tầng
         reactive (F3 subsystem, chưa ngay). E1: một nguồn
+
+  - key: bundle-description-says-when-to-use
+    domains:
+      - routing
+      - docs-style
+    layer: content
+    what: >-
+      The bundle-root `index.md` frontmatter carries `okf_version`, `title`, `description`
+      (one sentence on the scope and when to use the bundle) and `license`; an agent with
+      several bundles reads the description to pick one. The consumer skill's first step
+      reads it, the generator writes it and the validator warns when the root index lacks it
+      (W125).
+    notable: >-
+      It applies the skill-description idea to knowledge: a short 'use when' sentence at the
+      entry point drives selection before any content loads. A producer that regenerates the
+      index must keep this frontmatter. fgOS equivalent would be area specs carrying a
+      one-line 'use this when'.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L459-L479
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L28-L31
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L91-L91
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L300-L310
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: this selects a knowledge bundle, not an agent, model or skill, so it is
+        adjacent to routing; the reading map already routes docs. a: without it selection
+        among many bundles is guesswork; d: W125 enforces it. One source.
+    final_score: 2
+    decision: {state: candidate}
 
   - key: gate-beads-event-driven
     domains:
@@ -1055,10 +1077,10 @@ lessons:
       consumed_dispatched → resolved` | `expired`/`abandoned`) với **claim protocol** ADR
       0032: atomic filesystem rename làm CAS-lock, `state:` field là nguồn chân lý (reader
       tin state không tin filename).
-    notable: >-
-      ba state machine (task/workflow/signal) declarative, adapter implement; rename-CAS
-      claim cho signal hội tụ độc lập với symphony:changeset-content-sha-immutability
-      (atomic rename lock) và story-status CAS của harness.
+    notable: |-
+      ba state machine (task/workflow/signal) declarative, adapter implement; rename-CAS claim cho signal hội tụ độc lập với symphony:changeset-content-sha-immutability (atomic rename lock) và story-status CAS của harness.
+
+      Update @b8ab3db2ea9a: state.yaml unchanged; artifacts.yaml changed only in manifest_schema (see four-zone-storage-separation).
     where:
       - marketing-cockpit@588d800:.fgOS/runtime/state.yaml
       - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
@@ -1483,6 +1505,42 @@ lessons:
         new.
     decision: {state: candidate}
 
+  - key: mutates-state-command-gate
+    domains:
+      - routing
+    layer: enforcement
+    what: >-
+      Tầng 2 (task-routing): mọi lệnh CLI phân loại tập trung bởi `Cli::mutates_state()` —
+      per-variant lẫn per-flag (audit chỉ mutate khi record-evidence; propose khi
+      --commit/--accept/--reject; db khi apply/rebuild, snapshot/status thì không). Phân
+      loại này cấp phát epoch-fence guard: lệnh mutate bị chặn khi journal chưa terminal
+      (complete/compensated), read-only được phép ở fenced/switched_pending_validation;
+      journal hỏng/thiếu SHA → fail-closed.
+    notable: |-
+      "được chạy hay không" gắn vào danh tính lệnh, không vào lời hứa caller — một classifier nuôi cả fence, SQL read-only (sql-read-only-enforcement) lẫn machine protocol.
+
+      Update @485fd4062be1: Removed: crates/harness-cli deleted (0027). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+      - repository-harness@9cc306d:crates/harness-cli/src/epoch_fence.rs
+    contrast: extends
+    host: packages/session-host/contracts/head-permissions.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a command run during a fence/migration or by wrong head damages state; b: host
+        head-permissions are per persona, not a central per-command/per-flag mutates
+        classifier; d: classifier drives guard code; one source.
+    status: removed
+    decision: {state: candidate}
+
   - key: phase-machine-cli-owned
     domains:
       - routing
@@ -1556,6 +1614,124 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: protocol-next-action-table
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 3 (cross-system routing): contract v1 khai báo next-action của external
+      orchestrator thành bảng quyết định dữ liệu: `database_state` (missing → init tường
+      minh, current → proceed, needs_migration → migrate rồi rediscover, unsupported →
+      terminal); exit code 0/2/3/4/5 với "branch on error code, never on message"; mutation
+      timeout = unknown outcome → rediscover + query status (vd `db changeset status`) trước
+      khi retry.
+    notable: |-
+      routing tầng 3 ở dạng decision table trong contract chứ không phải router code — mọi bên gọi route giống nhau, upgrade CLI không đổi hành vi route; mặt routing của orchestration-protocol-v1 (integration-contract).
+
+      Update @485fd4062be1: Removed with the v1 contract (0027). status: removed.
+    where:
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: external orchestrator branching on error messages breaks on upgrade; b:
+        routing-handoff lacks a data decision table of state->next action with exit codes;
+        d: contract table is testable; one source.
+    keywords:
+      - database_state
+      - exit codes
+      - rediscover
+    status: removed
+    decision: {state: candidate}
+
+  - key: request-class-loop-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
+      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
+      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
+      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
+      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
+      định.
+    notable: |-
+      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của request-authority-model (harness).
+
+      Update @485fd4062be1: Superseded: AGENTS.md at 485fd4062be1 has no request class loop; docs/CONTEXT_RULES.md gone. See no-default-task-routing-consumer-owns-workflow.
+    where:
+      - repository-harness@9cc306d:AGENTS.md
+      - repository-harness@9cc306d:docs/HARNESS.md
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
+        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
+        check; three whereentries one source. Evidence lowered to 2: one independent source.
+    keywords:
+      - request class
+      - read-only exemption
+    status: superseded-by:no-default-task-routing-consumer-owns-workflow
+    decision: {state: candidate}
+
+  - key: runnable-derived-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): "việc chạy được kế tiếp" là predicate SQL dẫn xuất — runnable =
+      status planned AND verify_command non-empty AND mọi dependency blocker đã implemented;
+      cycle bị chặn từ lúc insert dep/hierarchy (DFS); contract cấm consumer tự suy lại
+      ("Consumers use this field and must not reproduce the SQL rules"); `query work-graph`
+      trả stories + edges trong 1 transaction kèm revision hash.
+    notable: |-
+      next-work do store tính và cam kết như contract — chống drift khi nhiều consumer; hội tụ độc lập với readyCells của beehive (beehive:cell-status-lifecycle).
+
+      Update @485fd4062be1: Removed with crates/harness-cli (decision 0027, ea7902d). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: consumers re-deriving runnable work drift apart (two mechanisms, same job); b:
+        backlog query ready exists but contract does not forbid re-derivation; d: cycle
+        check at insert; two independent sources converge.
+    keywords:
+      - runnable
+      - work-graph
+    status: removed
+    decision: {state: candidate}
+
   - key: story-status-single-door
     domains:
       - routing
@@ -1566,10 +1742,10 @@ lessons:
       complete` — `reject_ordinary_story_implementation()` từ chối mọi update thường nhắm
       status đó; update là compare-and-set `--expected-status` (+ `--require-runnable`) so
       trạng thái trong cùng write transaction, lệch → CONFLICT exit 3, không ghi gì.
-    notable: >-
-      CAS biến state-routing thành an toàn đa-orchestrator — story bị process khác đổi trạng
-      thái thì lệnh sau conflict thay vì retire nhầm stale work; mặt transition của
-      story-complete-atomic (quality-gates).
+    notable: |-
+      CAS biến state-routing thành an toàn đa-orchestrator — story bị process khác đổi trạng thái thì lệnh sau conflict thay vì retire nhầm stale work; mặt transition của story-complete-atomic (quality-gates).
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
     where:
       - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
       - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
@@ -1588,6 +1764,7 @@ lessons:
       - compare-and-set
       - CAS
       - expected-status
+    status: removed
     decision:
       state: candidate
       reason: >-

@@ -51,7 +51,7 @@ fn seed_model(project: &Path) {
 
 /// A fresh checkout has no `.fgos`: the verb needs a project, so the test builds one holding a copy of the real model.
 fn temp_project() -> PathBuf {
-    let project = std::env::temp_dir().join(format!(
+    let project = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-locate-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -182,7 +182,7 @@ fn authority_model_prints_the_loaded_model_with_door_slugs_and_writes_nothing() 
 
 #[test]
 fn a_project_that_is_not_fgos_is_active_through_the_model_directory_its_configuration_names() {
-    let project = std::env::temp_dir().join(format!(
+    let project = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-configured-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -259,7 +259,7 @@ fn seeded_repo(dir: &Path) {
 
 /// A seeded project committed in a main checkout `<base>/main`, with a linked worktree `<base>/wt` on its own branch.
 fn seeded_main_and_linked_worktree() -> (PathBuf, PathBuf) {
-    let base = std::env::temp_dir().join(format!(
+    let base = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-wt-test-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -445,7 +445,7 @@ fn authority_render_in_linked_worktree_with_dir_main_renders_the_worktree_and_le
 
 #[test]
 fn authority_declare_update_changes_a_component_row_and_rerenders_the_views() {
-    let project = std::env::temp_dir().join(format!(
+    let project = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-update-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -574,7 +574,7 @@ exit 4
 
     impl Scene {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-coding-authority-project-{}-{}",
                 std::process::id(),
                 PROJECTS.fetch_add(1, Ordering::SeqCst)

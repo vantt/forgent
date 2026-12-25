@@ -768,7 +768,8 @@ mod tests {
             project_git_request(&os(&["git", "recover", "t-1"])).ticket,
             None
         );
-        let root = std::env::temp_dir().join(format!("fgos-ticket-read-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-read-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for bad in ["", "../x", ".hidden", "a/b"] {
             assert!(
@@ -786,7 +787,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_ticket_read_returns_record_log_tail_and_live_processes_and_changes_nothing() {
-        let root = std::env::temp_dir().join(format!("fgos-ticket-parts-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-parts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join(".fgos/runtime/head-tickets/lead-x");
         std::fs::create_dir_all(&dir).unwrap();
@@ -870,7 +872,8 @@ mod tests {
 
     #[test]
     fn a_checkout_the_git_door_refuses_is_the_callers_usage_error_with_no_data() {
-        let dir = std::env::temp_dir().join(format!("fgos-git-incidents-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-git-incidents-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".git"), "not a gitdir pointer\n").unwrap();
         let request = GitRequest {

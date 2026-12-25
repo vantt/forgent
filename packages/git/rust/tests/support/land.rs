@@ -36,8 +36,19 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
+        Self::new_in(&fgos_process::test_support::temp_dir())
+    }
+
+    /// For a child process whose fixture its parent reads: the parent starts it with its own temp dir as
+    /// `TMPDIR`, so the fixture stays when the child exits and leaves when the parent does.
+    #[allow(dead_code)]
+    fn new_in_parent_temp_dir() -> Self {
+        Self::new_in(&std::env::temp_dir())
+    }
+
+    fn new_in(parent: &Path) -> Self {
         use std::os::unix::fs::PermissionsExt;
-        let temp = std::env::temp_dir().join(format!(
+        let temp = parent.join(format!(
             "fgos-land-{}-{}-{}",
             module_tag(),
             std::process::id(),

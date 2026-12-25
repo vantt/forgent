@@ -141,7 +141,7 @@ fn restore_crash_child() {
     let mut input = String::new();
     std::io::stdin().read_to_string(&mut input).unwrap();
     let at = input.trim().parse().unwrap();
-    let f = Fixture::new();
+    let f = Fixture::new_in_parent_temp_dir();
     dirty(&f);
     println!(
         "FIXTURE {}",
@@ -167,6 +167,7 @@ fn restore_crash_child() {
 fn run_child(at: usize) -> (Fixture, Vec<String>, std::process::ExitStatus) {
     use std::{io::Write, process::Stdio};
     let mut child = Command::new(std::env::current_exe().unwrap())
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             &child_name("restore_crash_child"),

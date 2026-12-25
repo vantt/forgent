@@ -23,7 +23,8 @@ fn git(dir: &Path, args: &[&str]) {
 /// and the store's 0700 lock directories.
 fn project() -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
-    let base = std::env::temp_dir().join(format!("fgos-choice-store-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-choice-store-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let state = base.join("state");
     let root = base.join("repo");

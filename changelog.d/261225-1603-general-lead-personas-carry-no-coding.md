@@ -1,0 +1,1 @@
+- Changed: the general `researcher` persona no longer lists the coding discovery skill (the coding workflows name it; the investigation skill stays, its task-spec needs a persona that provides it), and the general lead persona and "Leading a plan" speak of a unit's workspace and delivery, not of git worktrees and plan branches; that part is in `fgos-coding-delivering`.

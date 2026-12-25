@@ -425,7 +425,7 @@ mod tests {
 
     #[test]
     fn write_then_check_round_trips_and_detects_drift_and_absence() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgctl-shim-test-{}-{}",
             std::process::id(),
             crate::store::now_millis()
@@ -955,7 +955,7 @@ mod tests {
     #[test]
     fn sh_shims_are_executable_and_cmd_shims_are_not_required_to_be() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgctl-shim-mode-{}-{}",
             std::process::id(),
             crate::store::now_millis()

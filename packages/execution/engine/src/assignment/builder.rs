@@ -808,6 +808,19 @@ pub fn build_unit_run_assignment(
             Value::Array(strings(sync.and_then(|s| s.get("conflicts")))),
         );
     }
+    // The runner's own merge commit is the evidence of the round it opens. A later round answers findings, and the
+    // merge is no evidence for that.
+    if !read_only
+        && round.as_u64() == Some(1)
+        && sync.and_then(|s| s.get("status")).and_then(Value::as_str) == Some("merged")
+    {
+        if let Some(sha) = sync
+            .and_then(|s| s.pointer("/commit/sha"))
+            .filter(|s| s.is_string())
+        {
+            a.insert("syncMerge".into(), sha.clone());
+        }
+    }
     let slot = match seat.get("role").and_then(Value::as_str) {
         Some("producer") => Some("producer"),
         Some(role) if CHECKER_SEATS.iter().any(|(name, _, _)| *name == role) => Some("checker"),

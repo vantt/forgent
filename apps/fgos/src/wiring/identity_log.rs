@@ -13,7 +13,7 @@ use fgos_event_store::{
     legacy_import::write_readiness,
     read::{read_checkpointed, ReadRequest},
     registry::Registry,
-    sync::sync_status,
+    sync::{sync, sync_status, SyncRequest},
 };
 use fgos_git::GitDriver;
 use fgos_identity::shared::{self, EntryLog, LogDoor, RawEvent};
@@ -28,6 +28,44 @@ fn store_fault(reason: &'static str, error: impl std::fmt::Debug) -> Refusal {
         detail: format!("{error:?}"),
         candidates: Vec::new(),
     }
+}
+
+/// The remote the clone `dir` is in syncs its events with (`eventStore.remote`).
+pub fn events_remote(dir: &Path) -> Result<String, Refusal> {
+    match fgos_config::provider::effective_value(dir, "eventStore.remote")? {
+        Some(value) => value
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| store_fault("event-store-config", "eventStore.remote is not text")),
+        None => Ok("origin".to_owned()),
+    }
+}
+
+/// One Event Store sync of the clone `dir` is in. An `opportunistic` one gives up when another process holds the
+/// seal, else it waits for it. Whether it ran to its end: false for a directory in no repository and for one given up.
+pub fn sync_events(
+    dir: &Path,
+    remote: &str,
+    no_push: bool,
+    opportunistic: bool,
+) -> Result<bool, String> {
+    let Some(clone) =
+        fgos_event_store::clone::open(dir).map_err(|f| format!("{}: {}", f.reason, f.detail))?
+    else {
+        return Ok(false);
+    };
+    let request = SyncRequest {
+        layout: &clone.layout,
+        machine: &clone.machine,
+        remote,
+        no_push,
+        opportunistic,
+        held_ranks: &[],
+        hot_lock_depth: 0,
+    };
+    sync(&clone.driver, &clone.repo, request)
+        .map(|synced| !synced.busy)
+        .map_err(|e| e.to_string())
 }
 
 #[derive(Debug)]
@@ -128,14 +166,8 @@ impl StoreLog {
     /// The write admission every writer of the Event Store passes before it appends: a clone whose
     /// pinned legacy ref or fetch mapping is missing is refused.
     fn admit_write(&self) -> Result<(), Refusal> {
-        let remote = fgos_config::provider::effective_value(&self.dir, "eventStore.remote")?;
-        let remote = match &remote {
-            Some(value) => value.as_str().ok_or_else(|| {
-                store_fault("event-store-config", "eventStore.remote is not text")
-            })?,
-            None => "origin",
-        };
-        write_readiness(&self.driver, &self.repo, remote).map_err(|e| Refusal {
+        let remote = events_remote(&self.dir)?;
+        write_readiness(&self.driver, &self.repo, &remote).map_err(|e| Refusal {
             reason: "event-store-write-refused",
             detail: e.to_string(),
             candidates: Vec::new(),

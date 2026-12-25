@@ -309,7 +309,8 @@ fn a_directory_without_a_readable_sound_result_has_no_settled_result() {
     assert_eq!(edges["missingFile"], Value::Null);
     assert_eq!(edges["invalidJson"], Value::Null);
     assert_eq!(edges["corruptRecord"], Value::Null);
-    let dir = std::env::temp_dir().join(format!("run-result-edges-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("run-result-edges-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     assert!(read_settled_result(&dir, "r").is_none());
     std::fs::write(dir.join("result.json"), "{not json").unwrap();

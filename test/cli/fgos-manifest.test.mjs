@@ -115,7 +115,7 @@ test('every shape list has vector rows on its true and its false side', () => {
   }
 });
 
-test('docs-index manifest flags reflect what the verb actually does (tsk-1wn D2/D4)', () => {
+test('docs-index manifest flags reflect what the verb actually does', () => {
   const entry = manifestEntry('docs-index');
   // externalEffect: true -- it writes docs/enduser-docs-index.json, a real
   // file outside .fgos/.

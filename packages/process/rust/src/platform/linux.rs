@@ -1059,7 +1059,8 @@ mod tests {
 
     #[test]
     fn an_argv_or_environment_still_empty_inside_exec_is_read_again_until_it_appears() {
-        let dir = std::env::temp_dir().join(format!("fgos-cmdline-{}", std::process::id()));
+        let dir =
+            crate::test_support::temp_dir().join(format!("fgos-cmdline-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         std::os::unix::fs::symlink("/bin/sh", dir.join("exe")).unwrap();
@@ -1114,7 +1115,8 @@ mod tests {
 
     #[test]
     fn many_empty_argv_entries_in_one_scan_cost_at_most_one_settle_window() {
-        let dir = std::env::temp_dir().join(format!("fgos-settle-many-{}", std::process::id()));
+        let dir = crate::test_support::temp_dir()
+            .join(format!("fgos-settle-many-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let filter = ScanFilter {
@@ -1176,7 +1178,8 @@ mod tests {
 
     #[test]
     fn late_entries_in_one_scan_are_not_cut_off_by_earlier_empty_ones() {
-        let dir = std::env::temp_dir().join(format!("fgos-settle-late-{}", std::process::id()));
+        let dir = crate::test_support::temp_dir()
+            .join(format!("fgos-settle-late-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let filter = ScanFilter {

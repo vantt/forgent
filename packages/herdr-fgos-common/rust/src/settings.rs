@@ -59,7 +59,8 @@ mod tests {
         tag: &str,
         files: &[(&str, &str)],
     ) -> (std::path::PathBuf, impl Fn(&str) -> Option<String>) {
-        let dir = std::env::temp_dir().join(format!("herdr-settings-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("herdr-settings-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for (rel, text) in files {
             let path = dir.join(rel);

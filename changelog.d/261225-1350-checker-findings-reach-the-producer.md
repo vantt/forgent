@@ -1,0 +1,1 @@
+- Fixed: a fix round now receives what the reviewer or red-team found (their claim summary), not just "Seat reviewer reported findings".

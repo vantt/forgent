@@ -1,5 +1,5 @@
 //! The reading of a plan's text, shared by every rule: the frontmatter (through `fgos-yaml-doc`), the named sections,
-//! the phase table, the Unattended run section, the Authority map, a parked phase's line and a phase file's steps.
+//! the phase table, the Unattended run section, the Authority map, a phase file's steps.
 //! The statuses, columns, lanes and fast-lane limits are the plan vocabulary
 //! (`packages/supervision/contracts/plan-vocabulary.v1.json`), embedded; the supervisor's own reader
 //! (`packages/supervision/rust/src/portfolio.rs`) reads the same vocabulary and the same table shape.
@@ -576,33 +576,6 @@ fn link_target(cell: &str) -> Option<String> {
         from = start;
     }
     None
-}
-
-/// The first non-blank line after the first H1 of a phase file, trimmed; empty when there is none.
-pub fn first_line_after_h1(text: &str) -> String {
-    let lines = lines(text);
-    let Some(h1) = lines.iter().position(|l| l.starts_with("# ")) else {
-        return String::new();
-    };
-    lines[h1 + 1..]
-        .iter()
-        .find(|l| !l.trim().is_empty())
-        .map(|l| l.trim().to_owned())
-        .unwrap_or_default()
-}
-
-/// Whether `line` is `Parked: <reason>; lifts: <who>`.
-pub fn is_parked_line(line: &str) -> bool {
-    let Some(rest) = line.strip_prefix("Parked:") else {
-        return false;
-    };
-    rest.match_indices(';').any(|(at, _)| {
-        !rest[..at].trim().is_empty()
-            && rest[at + 1..]
-                .trim_start()
-                .strip_prefix("lifts:")
-                .is_some_and(|who| !who.trim().is_empty())
-    })
 }
 
 /// The top-level numbered steps under a phase file's `## Steps` heading (fenced code and indented lines do not

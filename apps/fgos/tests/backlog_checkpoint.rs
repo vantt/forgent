@@ -113,7 +113,8 @@ fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
         body();
         return;
     }
-    let dir = std::env::temp_dir().join(format!("fgos-swp-reparent-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-swp-reparent-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let out = dir.join("stdout");
@@ -266,8 +267,8 @@ mod load {
     }
 
     fn scratch(label: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("plans/backlog")).unwrap();
         fs::create_dir_all(dir.join("domains/coding")).unwrap();
@@ -2230,8 +2231,8 @@ mod verb {
 
     impl RepoScene {
         pub(super) fn new(label: &str) -> Self {
-            let root =
-                std::env::temp_dir().join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
+            let root = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("home")).unwrap();
             fs::create_dir_all(root.join("state")).unwrap();
@@ -2880,6 +2881,48 @@ mod verb {
                 let json = out.answer.to_json();
                 assert_eq!(json["skipped"][0]["path"], bad.as_str(), "{json}");
                 assert_eq!(json["landed"], true, "{json}");
+            },
+        );
+    }
+
+    // No existing proof reaches the land door with pending bytes that equal the trunk: the others commit something.
+    #[test]
+    fn a_checkpoint_whose_files_all_equal_the_trunk_lands_nothing_and_still_settles() {
+        run_in_child(
+            "verb::a_checkpoint_whose_files_all_equal_the_trunk_lands_nothing_and_still_settles",
+            || {
+                let scene = RepoScene::new("equal-trunk");
+                // A first land generates the index, so the index equals the trunk too.
+                scene.add_row("p-cdefghijkl", "A row", "a-row");
+                scene.checkpoint().unwrap();
+                let path = "plans/demo/notes.md";
+                let bytes = b"# Notes\n".to_vec();
+                fs::create_dir_all(scene.project.join("plans/demo")).unwrap();
+                fs::write(scene.project.join(path), &bytes).unwrap();
+                git(&scene.project, &["add", path]);
+                git(&scene.project, &["commit", "-qm", "notes"]);
+                git(&scene.project, &["push", "-q", "origin", "trunk"]);
+                // The checkout's copy lags, so the checkpoint writes the pending bytes and takes the path to the
+                // land door, which finds the trunk already holds them.
+                fs::write(scene.project.join(path), "# Older notes\n").unwrap();
+                PendingFileStore::under(&scene.project)
+                    .record(&PendingFile {
+                        path: path.into(),
+                        bytes,
+                    })
+                    .unwrap();
+                let tip = scene.remote_tip();
+
+                let out = scene.checkpoint().expect("nothing to commit is a success");
+                assert!(!out.answer.landed, "{:?}", out.answer);
+                assert!(out.answer.paths.is_empty(), "{:?}", out.answer);
+                assert!(out.answer.main_sha.is_none(), "{:?}", out.answer);
+                assert_eq!(scene.remote_tip(), tip);
+                assert_eq!(
+                    PendingFileStore::under(&scene.project).list().unwrap(),
+                    Vec::new(),
+                    "the record is settled"
+                );
             },
         );
     }

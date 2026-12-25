@@ -30,7 +30,7 @@ const IGNORED_PREFIXES = ['node_modules/', '.git/', '.fgos/runtime/tmp/'];
 const TOOL_COMMANDS = new Set(['cargo', 'rustc']);
 // The workspace's own binaries: started from anywhere (a per-run cargo target outside the checkout included), the
 // test depends on the crate that builds them (`verify.tests.rust.artifacts` names it).
-const WORKSPACE_BINARIES = new Set(['fgos', 'fgctl', 'fgosd']);
+const WORKSPACE_BINARIES = new Set(['fgos', 'fgctl', 'fgosd', 'fgos-message-bus']);
 
 function install(logFile, root) {
   const owner = process.env[DEP_OWNER_ENV] || ownerOf(process.argv[1], root);
@@ -62,7 +62,7 @@ function install(logFile, root) {
   };
   const SHELLS = new Set(['sh', 'bash', 'dash', 'zsh']);
   // Paths inside a shell string (`bash -c`, `options.shell`, `execSync`) that point at a workspace binary, not a dir.
-  const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/|[A-Za-z]:[\\/])(?:[^\s"';&|()<>]*[\\/])?(?:fgos|fgctl|fgosd))(?=$|[\s"';&|()<>])/g;
+  const SHELL_BINARY_PATH = /(?:^|[\s"'=])((?:\/|\.\.?\/|\.fgos\/|target\/|[A-Za-z]:[\\/])(?:[^\s"';&|()<>]*[\\/])?(?:fgos|fgctl|fgosd|fgos-message-bus))(?=$|[\s"';&|()<>])/g;
   const noteShell = (script, cwd) => {
     for (const [, p] of script.matchAll(SHELL_BINARY_PATH)) if (!isDir(p, cwd)) deps.add(`rust:bin:${path.basename(p)}`);
   };

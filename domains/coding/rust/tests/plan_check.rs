@@ -158,7 +158,7 @@ impl Drop for Scratch {
 }
 
 fn project() -> Scratch {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-coding-plan-check-{}-{}",
         std::process::id(),
         ROOTS.fetch_add(1, Ordering::SeqCst)
@@ -758,35 +758,6 @@ fn a_malformed_phase_table_is_refused_at_every_status_and_a_missing_one_only_whe
     assert!(!no_table("draft").contains(&"no phase table with a footprint column".to_owned()));
     assert!(no_table("ready").contains(&"no phase table with a footprint column".to_owned()));
     assert!(no_table("running").contains(&"no phase table with a footprint column".to_owned()));
-}
-
-#[test]
-fn a_parked_phase_carries_its_parked_line_directly_under_the_h1_of_its_file() {
-    let rows = [
-        "| 1 | [a](phase-01.md) | - | `src/a/` | 1 | parked |",
-        "| 2 | b | - | `src/b/` | 1 | ready |",
-    ];
-    let with_file = |file: Option<&str>| {
-        let root = project();
-        let dir = add(&root, "p", &plan_with(&[], &rows, SECTIONS));
-        if let Some(text) = file {
-            write(&dir.join("phase-01.md"), text);
-        }
-        messages(&check(&Stub::default(), &dir).errors)
-    };
-    assert!(with_file(Some(
-        "# Phase 1\n\nParked: waits on the owner; lifts: q-abc123\n\nbody\n"
-    ))
-    .is_empty());
-    assert!(has(
-        &with_file(Some("# Phase 1\n\nbody\n\nParked: late; lifts: q-1\n")),
-        "parked phase"
-    ));
-    assert!(has(
-        &with_file(Some("# Phase 1\n\nParked: no lifter named\n")),
-        "parked phase"
-    ));
-    assert!(has(&with_file(None), "parked phase"));
 }
 
 #[test]

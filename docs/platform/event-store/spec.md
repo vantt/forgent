@@ -612,7 +612,7 @@ Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-r
 
 Migration selects its attempt id inside `import_legacy` under event-seal and returns it with the pin as execution metadata; the tracked fence keeps only `legacyRefOid`, `sealDigest` and `fromCommit`. The quiesce gate excludes another running `fgos events migrate` process; the seal is released before ScopedCommit, and Git's known-id refusal remains the final arbiter. A settled committed attempt whose HEAD was subsequently reset by hand retains its id and fails closed into Git recovery; it is not silently retried. This checkout predates Git 05's `Outcome::CommitRejected` variant, so attempt selection decodes the existing serialized outcome tag until integration permits a direct enum match.
 
-Routine consumers use the fixed root `.fgos/`. A porting log is no longer a legacy root (2026-12-25): the legacy import carries only the Work files, and a `porting/` entry in a legacy tree is refused as an unsafe entry.
+Routine consumers use the fixed root `.fgos/`. A porting log is no longer a legacy root (2026-12-25): the legacy import carries only the Work files and no read returns porting events. A legacy commit sealed while porting was live still holds `porting/<dir>/events.jsonl`; the seal is immutable, so its verification accepts those files and still recomputes the seal over them. Any other top directory is refused as an unsafe entry.
 
 Config defaults merged by `fgos setup` (retired in 12f8a187a) (added only when missing, global then project):
 

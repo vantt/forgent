@@ -25,7 +25,9 @@ fn kill_at(r: &Repo, op: &str, point: &str, prefix: Option<usize>) {
         let result = BufReader::new(stdout).read_line(&mut line);
         let _ = tx.send((result, line));
     });
-    let reached = rx.recv_timeout(Duration::from_secs(20));
+    // A hang guard, not a speed claim: a child that dies closes its stdout and answers at once, and a child that
+    // lives has only its disk to wait for, which on a loaded machine has taken more than 20 s.
+    let reached = rx.recv_timeout(Duration::from_secs(300));
     // Kill and reap on every path, so a failed rendezvous cannot strand a lock.
     let _ = child.kill();
     let status = child.wait().unwrap();

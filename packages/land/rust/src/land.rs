@@ -62,13 +62,16 @@ pub struct LandCommand {
 pub struct LandOutcome {
     pub main_sha: String,
     pub landed_paths: Vec<String>,
+    /// A paths land found nothing to commit: `main_sha` is the target commit that already holds the named
+    /// files, and nothing was committed or pushed.
+    pub nothing_to_land: bool,
     /// The races this land lost before it landed: the remote or the target moved first.
     pub retries: u32,
     /// Set when the land delivered but its push record stayed open; names the record and the
     /// recovery verb. The land itself is not failed.
     pub push_record_warning: Option<String>,
-    /// Set when the land published but the main checkout did not end equal to the landed commit; names
-    /// the repair verb. The land itself is not failed.
+    /// Set when origin holds the commit but the main checkout did not end equal to it, or the local target
+    /// could not be moved or read; names the repair. The land itself is not failed.
     pub checkout_warning: Option<String>,
     /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
     /// not run. Never a refusal.
@@ -87,7 +90,7 @@ pub struct LandOutcome {
     /// holding it (a branch land's ask includes the prepare's own setup before the slot is taken).
     pub slot_wait_ms: u64,
     /// Milliseconds from the merge slot's release to the end of the land call: the closing work of a delivered
-    /// land (candidate and worktree removal, branch deletion, freeing earlier candidates).
+    /// land (candidate removal, branch deletion, freeing earlier candidates).
     pub tail_ms: u64,
     /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
     pub tail_steps: Vec<TailStep>,
@@ -360,6 +363,15 @@ pub fn land_with(command: &LandCommand, ports: &LandPorts<'_>, hooks: LandHooks<
         hooks,
         ..Lander::new(ports)
     };
+    // A paths land with nothing to change needs no merge slot. The look made nothing, so it has no closing work.
+    if let (None, Some(paths)) = (&command.branch, &command.paths) {
+        if let Some(found) = lander.already_on_trunk(command, paths) {
+            return LandRun {
+                result: Ok(found),
+                outside_steps: Vec::new(),
+            };
+        }
+    }
     let result = match (&command.branch, &command.paths) {
         (Some(branch), None) => lander.land_branch(command, branch),
         (None, Some(paths)) => lander.land_paths(command, paths),
@@ -516,6 +528,9 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
 #[allow(clippy::large_enum_variant)]
 enum Attempt {
     Landed(LandOutcome),
+    /// Origin holds the commit but the local target is not known to hold it (the publish failed, or the target
+    /// could not be read after it): delivered, with the branch and its worktree left in place.
+    LandedLocalBehind(LandOutcome),
     /// The remote moved first: the push was rejected and nothing was published.
     RemoteMoved,
     /// Another writer moved the target before this attempt held the merge slot, so nothing was pushed.
@@ -714,6 +729,17 @@ fn name_recovery(mut refusal: LandRefusal) -> LandRefusal {
         );
     }
     refusal
+}
+
+/// The warning of a delivered land whose local target may not hold the commit: what failed, and both repair
+/// steps, since recovery closes an open operation without moving a target that was never published.
+fn local_behind_warning(commit: &str, what: &str, cause: &LandRefusal) -> String {
+    format!(
+        "the land is delivered (origin holds {commit}), but {what} ({}: {}); run `fgos git recover` to settle any \
+         operation left open; the local branch moves with the next catch-up (`fgos land --catch-up`, the keeper, \
+         or the next land)",
+        cause.code, cause.detail
+    )
 }
 
 /// The first parent and the subject line of a raw commit object.
@@ -1444,7 +1470,7 @@ impl Lander<'_> {
             let ended = self.now();
             attempt_ms.push(millis(ended.saturating_duration_since(began)));
             // A land that keeps losing races stops at the first retry decision past its budget.
-            if !matches!(attempt, Attempt::Landed(_))
+            if !matches!(attempt, Attempt::Landed(_) | Attempt::LandedLocalBehind(_))
                 && ended.saturating_duration_since(first) > RETRY_BUDGET
             {
                 return Err(refuse(
@@ -1467,6 +1493,13 @@ impl Lander<'_> {
                     self.hold.step("delete-branch", || {
                         self.delete_merged_branch(branch, &target, &mut outcome)
                     });
+                    return Ok(outcome);
+                }
+                Attempt::LandedLocalBehind(mut outcome) => {
+                    let short = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+                    outcome.branch_kept = Some(format!(
+                        "{short} kept: the local {target} is not known to hold the commit yet"
+                    ));
                     return Ok(outcome);
                 }
                 // Another writer moving the target before this attempt held the slot costs nothing: the land reads
@@ -1821,10 +1854,23 @@ impl Lander<'_> {
                 .publish_land(p.repo, session, &evidence, &wal::OsFileSystem, p.wait_ms);
         let receipt = match published {
             Ok(receipt) => receipt,
+            // Origin holds the commit, so the land is delivered whatever stopped the local publish. The session
+            // stays unsettled for `fgos git recover`.
             Err(e) => {
-                let mut refusal = at("publish")(e);
-                refusal.step = Some("publish");
-                return Err(self.unsettled(live, refusal));
+                live.take();
+                self.hold.stop();
+                self.note_release_load();
+                let mut outcome = outcome(&candidate.candidate, changed, races);
+                outcome.push_record_warning = push_record_warning;
+                outcome.checkout_warning = Some(local_behind_warning(
+                    &candidate.candidate,
+                    &format!("publishing it to the local {target_branch} failed"),
+                    &from_git(e),
+                ));
+                outcome.slot_wait_ms = self.hold.wait_millis();
+                outcome.slot_held_ms = self.hold.millis();
+                self.progress("tail");
+                return Ok(Attempt::LandedLocalBehind(outcome));
             }
         };
         let checkout_warning = match receipt.checkout {
@@ -1854,13 +1900,32 @@ impl Lander<'_> {
             },
             Checkout::Reconciled | Checkout::NotApplicable => None,
         };
-        let main = self.resolve(dest)?.ok_or_else(|| {
-            refuse(
-                "land-target-unknown",
-                format!("{dest} is absent after publish"),
-            )
-        })?;
-        let mut outcome = outcome(main.as_str(), changed, races);
+        // The land is delivered: a failed read of the local target is a warning, never a refusal.
+        let read = self.resolve(dest).and_then(|main| {
+            main.ok_or_else(|| {
+                refuse(
+                    "land-target-unknown",
+                    format!("{dest} is absent after publish"),
+                )
+            })
+        });
+        let unread_target = read.is_err();
+        let (main, checkout_warning) = match read {
+            Ok(main) => (main.as_str().to_owned(), checkout_warning),
+            Err(cause) => {
+                let unread = local_behind_warning(
+                    &candidate.candidate,
+                    &format!("the local {target_branch} could not be read after the publish"),
+                    &cause,
+                );
+                let warning = match checkout_warning {
+                    Some(earlier) => format!("{earlier}; {unread}"),
+                    None => unread,
+                };
+                (candidate.candidate.clone(), Some(warning))
+            }
+        };
+        let mut outcome = outcome(&main, changed, races);
         outcome.push_record_warning = push_record_warning;
         outcome.checkout_warning = checkout_warning;
         outcome.slot_wait_ms = self.hold.wait_millis();
@@ -1869,7 +1934,11 @@ impl Lander<'_> {
         }
         self.progress("tail");
         outcome.slot_held_ms = self.hold.millis();
-        Ok(Attempt::Landed(outcome))
+        Ok(if unread_target {
+            Attempt::LandedLocalBehind(outcome)
+        } else {
+            Attempt::Landed(outcome)
+        })
     }
 
     /// The landed paths whose index entry or working-tree file differs from the landed HEAD, read from the
@@ -2046,7 +2115,91 @@ impl Lander<'_> {
         paths: &[String],
     ) -> Result<LandOutcome, LandRefusal> {
         let held = self.take_slot(command.target.as_deref(), self.ports.slot_wait_ms)?;
-        self.paths_held(command, paths, &held)
+        let outcome = self.paths_held(command, paths, &held)?;
+        // Only here is "nothing to commit" judged against a mistyped path: a client holding the slot itself may
+        // name a file it has just removed.
+        if outcome.nothing_to_land {
+            let unmatched = in_step("commit", self.unmatched_entries(paths))?;
+            if !unmatched.is_empty() {
+                let detail = format!(
+                    "nothing to commit, and no tracked file matches: {}",
+                    unmatched.join(", ")
+                );
+                return in_step("commit", Err(refuse("land-paths-empty", detail)));
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// The named entries that match no tracked file, as the caller spelled them.
+    fn unmatched_entries(&self, paths: &[String]) -> Result<Vec<String>, LandRefusal> {
+        let p = self.ports;
+        let tracked = p.git.all_tracked_paths(p.repo).map_err(from_git)?;
+        let invalid =
+            |e: fgos_write_scope::ScopeError| refuse("land-request-invalid", e.to_string());
+        let mut unmatched = Vec::new();
+        for entry in paths {
+            let scope =
+                fgos_write_scope::canonicalize_all(std::slice::from_ref(entry)).map_err(invalid)?;
+            let mut found = false;
+            for path in &tracked {
+                if fgos_write_scope::matches_including_store(path, &scope).map_err(invalid)? {
+                    found = true;
+                    break;
+                }
+            }
+            if !found {
+                unmatched.push(entry.clone());
+            }
+        }
+        Ok(unmatched)
+    }
+
+    /// The look a paths land takes before the merge slot: `Some` only when the local target is what origin holds,
+    /// no named path is dirty, every entry matches a tracked file and the target did not move meanwhile. It only
+    /// answers the no-op: any failed or disagreeing read is `None`, and the slot path judges the land. An entry
+    /// under `.fgos/` is never looked at, because the overlap read skips untracked files there while the commit
+    /// takes them.
+    fn already_on_trunk(&self, command: &LandCommand, paths: &[String]) -> Option<LandOutcome> {
+        let p = self.ports;
+        let scope = fgos_write_scope::canonicalize_all(paths).ok()?;
+        let in_store = |entry: &String| entry == ".fgos" || entry.starts_with(".fgos/");
+        if scope.is_empty() || scope.iter().any(in_store) {
+            return None;
+        }
+        let branch = self.checked_out_target(command.target.as_deref()).ok()?;
+        let dest = format!("refs/heads/{branch}");
+        let tip = self.resolve(&dest).ok()??;
+        let dirty = p
+            .git
+            .main_checkout_overlap(p.repo, &[], Some(&scope), None)
+            .ok()?;
+        if dirty.is_some() || !self.unmatched_entries(paths).ok()?.is_empty() {
+            return None;
+        }
+        // A paths land leaves the tracking ref behind what it pushed, so a difference asks origin itself.
+        let tracking = format!("refs/remotes/{}/{branch}", p.remote.name);
+        if self.resolve(&tracking).ok()?.as_ref() != Some(&tip)
+            && self.origin_tip(&ref_name(&dest).ok()?).ok()?.as_ref() != Some(&tip)
+        {
+            return None;
+        }
+        (self.resolve(&dest).ok()?.as_ref() == Some(&tip)).then(|| nothing_to_land(tip.as_str(), 0))
+    }
+
+    /// Origin's tip of `name`, read under no lock; `None` when origin does not advertise it.
+    fn origin_tip(&self, name: &RefName) -> Result<Option<Oid>, LandRefusal> {
+        let p = self.ports;
+        let advertised = in_step(
+            "sync",
+            p.git
+                .inspect_remote(p.repo, vec![], p.remote, std::slice::from_ref(name))
+                .map_err(at("read origin")),
+        )?;
+        Ok(advertised
+            .into_iter()
+            .find(|r| &r.name == name)
+            .map(|r| r.oid))
     }
 
     /// A paths land under `held`: sync, commit exactly `paths`, push; a lost race undoes the commit and starts over.
@@ -2163,10 +2316,7 @@ impl Lander<'_> {
             Err(e) => return Err(from_git(e)),
         };
         let Some(commit) = result.oid else {
-            return Err(refuse(
-                "land-paths-empty",
-                "the named paths have no changes to land",
-            ));
+            return Ok(Some(nothing_to_land(tip.as_str(), retries)));
         };
         self.made(Made::Committed {
             commit: commit.clone(),
@@ -2359,18 +2509,12 @@ impl Lander<'_> {
         let branch = self.checked_out_target(target)?;
         let dest = format!("refs/heads/{branch}");
         let name = ref_name(&dest)?;
-        let advertised = in_step(
-            "sync",
-            p.git
-                .inspect_remote(p.repo, vec![], p.remote, std::slice::from_ref(&name))
-                .map_err(at("read origin")),
-        )?;
-        let Some(tip) = advertised.into_iter().find(|r| r.name == name) else {
+        let Some(tip) = self.origin_tip(&name)? else {
             return Ok(false);
         };
         let tracking = format!("refs/remotes/{}/{}", p.remote.name, branch);
-        Ok(self.resolve(&dest)?.as_ref() == Some(&tip.oid)
-            && self.resolve(&tracking)?.as_ref() == Some(&tip.oid))
+        Ok(self.resolve(&dest)?.as_ref() == Some(&tip)
+            && self.resolve(&tracking)?.as_ref() == Some(&tip))
     }
 
     /// The target of a paths land: the branch the main checkout has checked out, since that is the
@@ -2445,11 +2589,20 @@ impl Lander<'_> {
     }
 }
 
+/// The answer of a paths land with nothing to commit: `main_sha` holds the named files.
+fn nothing_to_land(main_sha: &str, retries: u32) -> LandOutcome {
+    LandOutcome {
+        nothing_to_land: true,
+        ..outcome(main_sha, Vec::new(), retries)
+    }
+}
+
 /// A delivered land's outcome before its closing steps fill the rest.
 fn outcome(main_sha: &str, landed_paths: Vec<String>, retries: u32) -> LandOutcome {
     LandOutcome {
         main_sha: main_sha.into(),
         landed_paths,
+        nothing_to_land: false,
         retries,
         push_record_warning: None,
         checkout_warning: None,

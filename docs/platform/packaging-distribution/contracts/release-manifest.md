@@ -99,7 +99,7 @@ Schema version 1 is frozen as shown here. Schema version 2 (section 10) replaces
 | `sourceRevision` | string | Optional | Git commit hash from which release was built (section 11). |
 | `createdAt` | string | Optional | ISO 8601 UTC time of the source commit, not of the build (section 11). |
 | `target` | object | Yes | Target platform info (`os`, `arch`, optional `libc`). |
-| `entries` | object | Yes | Native executable entry points (`fgos`, optional `fgosRunner`, optional `fgctl`, `fgosd`; see sections 9 and 11). |
+| `entries` | object | Yes | Native executable entry points (`fgos`, optional `fgosRunner`, optional `fgctl`, `fgosd`, `messageBus`; see sections 9 and 11). |
 | `components` | object | Yes | Payload component locators (see sections 4 and 10). Exactly one payload entry. |
 | `requires` | object | Yes in V1, optional in V2 | System prerequisites (optional `node`, `git` semver range strings). `node` is a V1 field. |
 | `stateSchemas` | object | Optional | Work-state schema compatibility (`read`, `write`, `migrations`). In V1, `migrations` is reserved and must be empty. |
@@ -255,7 +255,7 @@ under `bin/` and the content payload under `share/fgos` (the files `package.json
 with no Node code, no production dependencies and no native addon. V1 is read only so an
 older release can still be activated by `fgctl repair` or a rollback.
 
-## 11. Shipped fgosd and the source commit
+## 11. Shipped fgosd, message-bus and the source commit
 
 `entries.fgosd` is optional and omitted when absent (never `null`), so the digest of a
 release built before it is unchanged. When present it is the release-relative path of the
@@ -264,6 +264,10 @@ machine daemon (`<release>/bin/fgosd`, or `<release>/bin/fgosd.exe` on a Windows
 broken. The shipped binary is at most 5 MB. A reader without the field ignores the entry
 name and reads the rest of the manifest, so an older `fgctl` can stage and activate the
 release.
+
+`entries.messageBus` is optional and omitted when absent, under the same rules: `<release>/bin/fgos-message-bus`
+(`.exe` on a Windows target), the program `fgosd` keeps as a part. The door that installs `fgosd` installs it beside
+`fgosd` (`docs/platform/message-bus/spec.md`, section 11).
 
 The builder writes `sourceRevision` (the HEAD commit of the packaged checkout) and
 `createdAt` (that commit's committer time, UTC). Both are omitted when the packaged

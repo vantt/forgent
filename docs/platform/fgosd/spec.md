@@ -51,8 +51,8 @@ sessions its pulses started alive.
 | N4 | Tell | the state of each part, its last death and why |
 | N5 | Listen | start, stop and restart, the whole or one part |
 
-The first release has N1, N3, N4 and N5 for the whole daemon. N2, and N5 per part, arrive with the first part that
-needs them (the gateway). N5 is the owner's verbs:
+The first release has N1 to N4, and N5 for the whole daemon. N5 per part arrives with the first part that needs it
+(the gateway). N5 is the owner's verbs:
 
 | Verb | What it does |
 |---|---|
@@ -155,7 +155,7 @@ Both roles together, 20 projects, the pulsed processes not counted.
 |---|---|---|
 | Private memory | at most 10 MB | the OS's private figure, not RSS |
 | Memory growth | at most 256 KB between turn 1,000 and 10,000 | a test with a fake clock |
-| Idle CPU | under 0.06 CPU seconds per minute | process CPU time of both roles in a 45 s window between two pulses, scaled to a minute. A minute that holds a beat of 20 pulses reads higher; it is printed, not judged |
+| Idle CPU | under 0.06 CPU seconds per minute | process CPU time of both roles summed over four 40 s windows, each between two pulses, scaled to a minute (one Windows accounting step of 15.6 ms reads as 0.0059 s/min). A minute that holds a beat of 20 pulses reads higher; it is printed, not judged |
 | Binary | at most 5 MB | size of the released file |
 | Program entry to first pulse call | under 50 ms | measured inside |
 | A death seen to the first restart | under 1 s | measured inside |
@@ -188,13 +188,27 @@ Measured by the fgosd workflow, run 51701977702 (commit `90dd7c0b63`, GitHub's h
 started with `CREATE_NO_WINDOW`, and a detached process started through the process door gets a hidden console, so a
 console program it starts opens no window either.
 
-## 8. Declaration of a part (agreed, not built)
+## 8. Parts
 
-Each part of N2 is one row: name; command; when it is on (always, or under a condition such as "a paired machine
-exists"); how to tell it is alive; whether it belongs to fgOS or to a project. Adding a part adds a row, not code. A
-failing part is restarted by itself with growing waits and drags no other down. The first release of N2 runs only
-fgOS's own parts; a project's long-lived process will run only after the machine's owner agreed on that machine, so
-downloading a project starts nothing.
+A part is a long-lived program of fgOS that the worker keeps alive. The list is compiled into `fgosd` and written in
+`packages/fgosd/contracts/parts.v1.json`: name, program file beside `fgosd`, arguments, when it runs, how it says it
+is ready, owner. Neither a project nor a configuration can add one, and `fgosd` reads no configuration for one. Today
+there is one: `message-bus`, always on, which decides by itself to stay off the network.
+
+- A part is kept by the worker's own rules (section 4): the same states, waits between restarts and "cannot stop",
+  so a failing part is retried by itself and drags no other part and no pulse down. A part that found its lock held
+  is tried again every 5 s without backing off.
+- A part is started through the same process door as a pulse, with `fgosd`'s environment, and its standard input held
+  open. It is up once it prints `ready` (30 s limit).
+- To stop it, its standard input is closed; 5 s later it is killed. The worker stops its parts before it ends
+  (stopped, restarted, replaced, removed), and a part whose worker died sees its input close. The next worker ends
+  a part it finds still running before it starts another.
+- A missing program file is a reported state, not an error; the part starts when the file appears, and a replaced
+  file restarts it.
+- `status.json` and `fgos daemon status` show each part's state, restarts, last death and reason.
+
+A project's long-lived process is not a part; it may run only after the machine's owner agrees on that machine, and
+nothing builds that yet.
 
 ## Lịch sử quyết định
 

@@ -36,6 +36,13 @@ pub enum Planned {
     Run(Vec<String>),
     /// File one owner question carrying this argv (the caller's own words, no `--json`).
     Ask(Vec<String>),
+    /// Run `words` (the row's prefix, the listed flags, `--json`) as a ticket in the linked worktree `worktree` names;
+    /// the ticket is named `verb`, the row's prefix.
+    Ticket {
+        verb: String,
+        words: Vec<String>,
+        worktree: String,
+    },
 }
 
 /// Why an argv is refused: the contract's `argv-not-allowed`, or `recipient-not-allowed` for a `--to` outside the
@@ -351,7 +358,64 @@ fn check_row_args(words: &[String], rule: &Rule) -> Result<(), Refused> {
             return refuse(format!("{flag} takes a whole number up to {most}"));
         }
     }
+    if let Some(flags) = &rule.ticket {
+        ticket_args(words, &rule.prefix, flags)?;
+    }
     Ok(())
+}
+
+/// The flag screen of a ticket row: after the row's prefix only `--worktree <value>` (required) and each of `flags` at
+/// most once with a value, as `--flag value` or `--flag=value`; `--json` is accepted and ignored. A bare word, or a
+/// value that is empty or starts with `-`, is refused. Returns the words the step runs (the prefix, the flags given,
+/// `--json`) and the worktree.
+fn ticket_args(
+    words: &[String],
+    prefix: &[String],
+    flags: &[String],
+) -> Result<(Vec<String>, String), Refused> {
+    let line = prefix.join(" ");
+    let Some(tail) = words.strip_prefix(prefix) else {
+        return refuse(format!("{line} must open the argv"));
+    };
+    let mut run = prefix.to_vec();
+    let mut worktree = None;
+    // The only flags this row knows, as the words that spell them; the worktree's comes first.
+    let known: Vec<String> = std::iter::once("worktree")
+        .chain(flags.iter().map(String::as_str))
+        .map(|name| format!("--{name}"))
+        .collect();
+    let mut seen: Vec<&str> = Vec::new();
+    let mut tail = tail.iter();
+    while let Some(word) = tail.next() {
+        // Only the bare word: `--json=value` is judged as any other.
+        if word == "--json" {
+            continue;
+        }
+        let Some(flag) = known.iter().find(|flag| permissions::spells(word, flag)) else {
+            return refuse(format!("{line} does not take {word:?}"));
+        };
+        if seen.contains(&flag.as_str()) {
+            return refuse(format!("{line} takes {flag} once"));
+        }
+        seen.push(flag);
+        // What `spells` accepted is the flag alone or `flag=value`.
+        let inline = word.get(flag.len() + 1..);
+        let value = match inline.or_else(|| tail.next().map(String::as_str)) {
+            Some(value) if !value.is_empty() && !value.starts_with('-') => value,
+            _ => return refuse(format!("{flag} takes a value")),
+        };
+        if *flag == known[0] {
+            worktree = Some(value.to_owned());
+        } else {
+            run.push(flag.clone());
+            run.push(value.to_owned());
+        }
+    }
+    let Some(worktree) = worktree else {
+        return refuse(format!("{line} needs --worktree <path>"));
+    };
+    run.push("--json".into());
+    Ok((run, worktree))
 }
 
 /// What the table says about `argv` for `persona` (the answer of `fgos can-i`): `allow` or `ask` as the table has it,
@@ -431,6 +495,14 @@ pub fn plan(
                 ));
             }
             check_row_args(&words, &rule)?;
+            if let Some(flags) = &rule.ticket {
+                let (words, worktree) = ticket_args(&words, &rule.prefix, flags)?;
+                return Ok(Planned::Ticket {
+                    verb: rule.prefix.join(" "),
+                    words,
+                    worktree,
+                });
+            }
             if let Some(bytes) = patch {
                 stage_patch(patch_stage, &bytes)?;
                 words[2] = patch_stage.to_string_lossy().into_owned();

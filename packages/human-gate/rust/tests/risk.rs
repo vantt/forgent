@@ -92,7 +92,7 @@ fn repo_root() -> PathBuf {
 /// worktree made by fgOS carries no `.fgos` and a checkout that does may hold local state beside them.
 pub(super) fn repo_classes() -> Vec<PathClass> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let base = std::env::temp_dir().join(format!(
+    let base = fgos_process::test_support::temp_dir().join(format!(
         "fgos-human-gate-config-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

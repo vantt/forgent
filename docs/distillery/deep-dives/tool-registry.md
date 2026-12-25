@@ -1,13 +1,20 @@
 ---
 topic: tool-registry
 date: 2026-07-30
-based_on: [repository-harness@0a79bbe, beads@777d24b87, symphony@2f0b257, compound-engineering-plugin@32fae6c]
-entries: [repository-harness:tool-registry-capability, repository-harness:doctor-preflight, beads:capability-gated-storage-interface, symphony:optional-provider-degrade-ladder, compound-engineering-plugin:bundled-skill-scripts]
+based_on: [repository-harness@485fd4062be1, beads@d021f43ba033, symphony@2f0b257, compound-engineering-plugin@58772c33a194]
+entries: [repository-harness:doctor-preflight, beads:capability-gated-storage-interface, symphony:optional-provider-degrade-ladder, compound-engineering-plugin:bundled-skill-scripts]
 ---
 
 # Deep-dive: tool-registry
 
-> stale vs repository-harness@0a79bbe (9cc306d→0a79bbe, 2026-08-07) — một health-check THỨ HAI, tách biệt, xuất hiện: crate Rust `harness` mới (khác `harness-cli` được cite ở `doctor-preflight`) tự có `doctor()` riêng (7 check: transaction pending, resolution pending, merge-tool availability, provenance hợp lệ, path-safety từng file quản lý) cho CHÍNH installer/updater engine, không phải cho project-registered tool. Không đụng đến outbound/inbound registry pattern đã cite (đó vẫn là `harness-cli`'s registry) — nhưng nếu re-dive, đáng đối chiếu 2 kiểu "doctor" trong cùng 1 dự án: một cái self-check-cho-chính-harness, một cái registry-cho-tool-ngoài.
+> **Re-read 2026-12-25** (repository-harness 0a79bbe→485fd4062be1, beads 777d24b87→d021f43ba033, compound-engineering-plugin 32fae6c→58772c33a194; symphony@2f0b257 giữ nguyên pin — không có out-file mới, không re-verify)
+> - **repository-harness: GONE (nguồn cơ chế).** `docs/TOOL_REGISTRY.md`, `crates/harness-cli/**`, `scripts/schema/003/005-*.sql`, `docs/CONTEXT_RULES.md` không còn ở head (có ở `repository-harness@0a79bbe:docs/TOOL_REGISTRY.md`, `…:crates/harness-cli/src/domain.rs`); `0027-end-protocol-v1…` kết thúc protocol v1, xoá control plane SQLite (`repository-harness@485fd4062be1:docs/decisions/0027-*.md`). Lesson `tool-registry-capability` nay `status: removed` → bỏ khỏi `entries`. Mọi mô tả "Cơ chế / Bước 0-2 / SQL / `tool check`" của harness bên dưới là **lịch sử** (tag `harness-cli-v0.1.22`), không còn là nguồn sống.
+> - **Vẫn đúng, thậm chí mạnh hơn:** nguyên tắc "registry chỉ trả fact, agent áp policy bằng prose". `AGENTS.md` ở head: "Identify missing capabilities… Report what is unavailable or unproven instead of inventing commands or claiming success" và "Harness provides context and optional tools, without a task database or orchestration lifecycle" (`repository-harness@485fd4062be1:AGENTS.md#L9-L23`). Không còn registry nào — capability thiếu chỉ là điều agent phải báo cáo.
+> - **Thay đổi về doctor:** crate Rust mới `crates/harness` có `doctor()` riêng cho installer/updater (`repository-harness@485fd4062be1:crates/harness/src/application/service.rs#L447-L452`) — self-check cho chính harness, không phải registry cho tool ngoài. `doctor-preflight` (đang `moved-to:symphony`) giữ nguyên.
+> - **beads: vẫn đúng, mở rộng một nấc.** `bd doctor` embedded nay có thêm `--check=export` (read-only, GH#6955) bên cạnh artifacts/conventions/pollution; `validate`/`--perf`/`--deep`/`--server`/`--migration` vẫn server-gated; payload `code: "embedded_unsupported"` + `checks_unsupported_in_embedded_mode` còn (`beads@d021f43ba033:cmd/bd/doctor.go#L104-L110`, `#L268-L292`, `#L509-L514`). **Đã đổi:** `PROPOSAL-pluggable-storage-backends.md` nay "Historical — superseded 2026-07-16": adapter PostgreSQL/MySQL bị rollback, chỉ còn embedded Dolt / Dolt server / SQLite sau storage interface (`beads@d021f43ba033:PROPOSAL-pluggable-storage-backends.md#L1-L12`) → "nhiều backend" yếu đi, "capability = interface" vẫn đứng.
+> - **compound-engineering-plugin: vẫn đúng.** Script đóng gói qua `SKILL_DIR` + `command -v`: `skills/ce-setup/SKILL.md#L53-L57` (`check-health`), `skills/ce-sweep/scripts/sweep-state.py` còn. **Đã đổi:** `repo-profile-cache.py` (liệt trong lesson `bundled-skill-scripts` `what`) bị xoá (#1172) — đừng dùng làm ví dụ; `command -v` giờ chủ yếu dò interpreter Python (`skills/afg/SKILL.md#L21`), cùng mẫu.
+> - **Không ảnh hưởng khuyến nghị:** "Giải pháp tổng hợp" vẫn đứng (nó dựa vào US-027 + ladder của symphony, và fgOS đã hiện thực qua `fgos dispatch decide`, xem dưới). Chỉ lưu ý: harness upstream đã bỏ chính registry này, nên đây là **bài học đã dừng ở nguồn**, không phải thứ để theo dõi upstream tiếp.
+> - Không verify được: nội dung `symphony@2f0b257:docs/OPTIONAL_TOOLING.md` (nguồn không có trong pass này).
 
 > The whole `fgos tool` verb (`register`, `check`, `query`, `remove`) is retired; ask `fgos dispatch decide --for <capability>` instead.
 
@@ -19,7 +26,7 @@ Harness (repository-harness) và các dự án dùng chung nó (symphony, beads,
 
 ## Cách từng nguồn giải quyết
 
-### repository-harness — registry 2 chiều, data-only, agent-applied policy
+### repository-harness — registry 2 chiều, data-only, agent-applied policy *(đã xoá ở head 485fd40 — lịch sử @0a79bbe)*
 
 **Cơ chế** (`docs/TOOL_REGISTRY.md`, schema `scripts/schema/003-tool-registry.sql` + `005-tool-extensions.sql`, code `crates/harness-cli/src/{domain,application,interface,infrastructure}.rs`):
 

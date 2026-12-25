@@ -83,7 +83,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
-        let temp = std::env::temp_dir().join(format!(
+        let temp = fgos_process::test_support::temp_dir().join(format!(
             "fgos-land-tx-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -372,9 +372,14 @@ fn a_push_that_cannot_reach_the_remote_is_not_settled_and_names_the_recovery_ver
 }
 
 #[test]
-fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_verb() {
+fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_verb() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
+    let worktree = f.temp.join("topic-wt");
+    git(
+        &f.main,
+        &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
+    );
     // A file the land writes in the main checkout is edited right after the push reached the remote:
     // publish refuses the dirty overlap with the remote already holding the candidate.
     lose_push_answer(&f, "after");
@@ -382,13 +387,51 @@ fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_ver
         &f,
         &format!("echo local > {}\n", f.main.join("a").display()),
     );
-    let refusal = f.land(&branch("topic")).unwrap_err();
-    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
-    assert!(
-        !refusal.retryable,
-        "a refusal after the push is recovery, not busy"
-    );
+    let before = f.local_tip();
+    let out = f.land(&branch("topic")).unwrap();
+
+    let candidate = f.remote_tip();
+    assert_ne!(candidate, before);
+    assert_eq!(out.main_sha, candidate);
+    assert_eq!(out.landed_paths, vec!["a".to_string()]);
+    assert_eq!(f.local_tip(), before);
+    let warning = out.checkout_warning.expect("the failed publish is named");
+    for part in [
+        "main-checkout-dirty-overlap",
+        "fgos git recover",
+        "fgos land --catch-up",
+        "the keeper",
+        "the next land",
+    ] {
+        assert!(warning.contains(part), "{part}: {warning}");
+    }
     assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+    let kept = out.branch_kept.expect("why the branch stays");
+    assert!(kept.contains("not known to hold"), "{kept}");
+    assert_eq!(out.branch_deleted, None);
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+    assert!(worktree.join("a").exists());
+
+    git(&f.main, &["checkout", "-q", "--", "a"]);
+    // The open operation is the one whose pins are left: `refs/fgos/git-operations/<id>/...`.
+    let id = git(
+        &f.main,
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)",
+            "refs/fgos/git-operations",
+        ],
+    );
+    let id = id.split('/').nth(3).unwrap();
+    f.env
+        .driver
+        .recover_land_within(&f.env.repo, vec![], "fixture", id, 30_000)
+        .unwrap();
+    f.catch_up().unwrap();
+    assert_eq!(f.local_tip(), candidate);
+    assert_eq!(f.remote_tip(), candidate, "nothing was pushed again");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
 }
 
 #[test]
@@ -1067,6 +1110,8 @@ fn a_land_by_another_writer_settles_the_pending_chain_of_a_killed_writer_and_lan
     f.topic("left", &[("b", "left\n")]);
     f.topic("next", &[("c", "next\n")]);
     let child = Command::new(std::env::current_exe().unwrap())
+        // A killed child removes nothing: what it makes lands in this process's temp dir and leaves with it.
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             "killed_writer_child_begins_a_land_and_waits",
@@ -1172,6 +1217,8 @@ struct SlotHolder(std::process::Child);
 impl SlotHolder {
     fn start(f: &Fixture) -> Self {
         let child = Command::new(std::env::current_exe().unwrap())
+            // A killed child removes nothing: what it makes lands in this process's temp dir and leaves with it.
+            .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
             .args([
                 "--exact",
                 "slot_holder_child_holds_the_merge_slot_and_waits",
@@ -1490,6 +1537,106 @@ fn an_empty_paths_set_is_refused() {
     let f = Fixture::new();
     let refusal = f.land(&paths(&[])).unwrap_err();
     assert_eq!(refusal.code, "land-paths-empty");
+
+    // Nothing to commit and a name no tracked file matches: a typo is never answered as delivered.
+    fs::write(f.main.join(".git/info/exclude"), "ignored.log\n").unwrap();
+    fs::write(f.main.join("ignored.log"), "noise\n").unwrap();
+    for named in ["missing.txt", "*.nothing", "ignored.log"] {
+        let refusal = f.land(&paths(&["a", named])).unwrap_err();
+        assert_eq!(refusal.code, "land-paths-empty", "{named}: {refusal}");
+        assert!(
+            refusal.detail.ends_with(&format!("matches: {named}")),
+            "only the unmatched entry is named: {refusal}"
+        );
+    }
+}
+
+/// A paths land that waits for the merge slot not at all, so a held slot answers at once.
+fn land_paths_now(
+    f: &Fixture,
+    names: &[&str],
+) -> Result<LandOutcome, fgos_land::land::LandRefusal> {
+    run_land(&f.env, "now", &f.ids, &paths(names), 0)
+}
+
+// Why no existing test proves it: the only other test of a paths land with nothing to commit names no existing file.
+#[test]
+fn a_paths_land_of_files_the_trunk_already_holds_answers_nothing_to_land_without_the_merge_slot() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.main.join(".fgos/notes")).unwrap();
+    for store in [".fgos/config.yaml", ".fgos/notes/kept.md"] {
+        fs::write(f.main.join(store), "base\n").unwrap();
+        git(&f.main, &["add", "-f", store]);
+    }
+    git(&f.main, &["commit", "-qm", "store"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+    let tracking = "refs/remotes/origin/trunk";
+    let assert_no_op = |out: LandOutcome| {
+        assert!(out.nothing_to_land, "{out:?}");
+        assert_eq!(out.main_sha, f.local_tip());
+        assert!(out.landed_paths.is_empty());
+        assert!(
+            out.outside_steps.is_empty() && out.tail_steps.is_empty(),
+            "{out:?}"
+        );
+    };
+
+    let holder = SlotHolder::start(&f);
+    let tip = f.local_tip();
+    assert_no_op(land_paths_now(&f, &["a", "b"]).unwrap());
+    // Origin moved since the last fetch: the look fetches nothing and answers from what it holds.
+    f.move_remote("moved.txt", "from elsewhere\n");
+    assert_no_op(land_paths_now(&f, &["a"]).unwrap());
+    assert_eq!(f.local_tip(), tip);
+    assert_eq!(git(&f.main, &["rev-parse", tracking]), tip);
+    assert!(git_ok(&f.main, &["diff", "--quiet", "HEAD"]));
+
+    // Right after a paths land the tracking ref still lags behind what it pushed.
+    drop(holder);
+    fs::remove_file(f.temp.join("slot-held")).unwrap();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    f.land(&paths(&["a"])).unwrap();
+    assert_ne!(git(&f.main, &["rev-parse", tracking]), f.local_tip());
+    let _holder = SlotHolder::start(&f);
+    let pushed = f.remote_tip();
+    assert_no_op(land_paths_now(&f, &["a"]).unwrap());
+    assert_eq!(f.remote_tip(), pushed);
+
+    // An edit is never answered early, and neither is any entry under `.fgos/`.
+    let assert_needs_slot = |name: &str| {
+        let refusal = land_paths_now(&f, &[name]).unwrap_err();
+        assert_eq!(refusal.code, "merge-slot-busy", "{name}: {refusal}");
+    };
+    fs::write(f.main.join("b"), "edited\n").unwrap();
+    assert_needs_slot("b");
+    fs::write(f.main.join(".fgos/config.yaml"), "edited\n").unwrap();
+    assert_needs_slot(".fgos/config.yaml");
+    assert_needs_slot("./.fgos/config.yaml");
+    fs::write(f.main.join(".fgos/notes/new.md"), "new\n").unwrap();
+    assert_needs_slot(".fgos/notes");
+}
+
+// Why no existing test proves it: a paths land that has to catch up first is only proven with a file to commit.
+#[test]
+fn a_paths_land_that_finds_nothing_after_its_catch_up_answers_nothing_to_land() {
+    let f = Fixture::new();
+    f.move_remote("moved.txt", "from elsewhere\n");
+    git(
+        &f.main,
+        &["fetch", "-q", "origin", "trunk:refs/remotes/origin/trunk"],
+    );
+
+    let holder = SlotHolder::start(&f);
+    let refusal = land_paths_now(&f, &["a"]).unwrap_err();
+    assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
+    drop(holder);
+
+    let out = f.land(&paths(&["a"])).unwrap();
+    assert!(out.nothing_to_land, "{out:?}");
+    assert!(out.landed_paths.is_empty());
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert!(f.main.join("moved.txt").exists());
 }
 
 #[test]
@@ -1655,7 +1802,7 @@ fn install_git_shim() -> &'static Path {
             .map(|d| Path::new(d).join("git"))
             .find(|c| c.is_file())
             .expect("git on PATH");
-        let dir = std::env::temp_dir().join(format!("fgos-land-tx-shim-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir().join(format!("fgos-land-tx-shim-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let script = r#"#!/bin/sh
 cmd=''; dir=''
@@ -1671,6 +1818,17 @@ if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
 if [ "$cmd" = merge-base ] && [ -f "$(dirname "$(pwd)")/stall-merge-base" ]; then exec sleep 60; fi
 # A stalled diff once a candidate is pinned: the land's read of what the candidate changes.
 if [ "$cmd" = diff ] && [ -f "$(dirname "$(pwd)")/stall-candidate-diff" ] && [ -n "$(find .git/refs/fgos -name candidate 2>/dev/null)" ]; then exec sleep 60; fi
+# One failed read of the local trunk after a publish, armed by the `fail-trunk-read` file: the publish's checkout
+# update marks the point, its own closing read of the trunk passes and the read after it fails.
+f="$(dirname "$(pwd)")/fail-trunk-read"
+case "$*" in
+  *"read-tree -m -u "*) [ -f "$f" ] && : > "$f.published" ;;
+  *for-each-ref*" -- refs/heads/trunk")
+    if [ -f "$f.published" ]; then
+      if [ -f "$f.passed" ]; then rm -f "$f" "$f.published" "$f.passed"; exit 128; fi
+      : > "$f.passed"
+    fi ;;
+esac
 if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi
@@ -1724,6 +1882,33 @@ fn descendant_script(f: &Fixture, fetch: bool) -> String {
         ));
     }
     s
+}
+
+/// Owns the failed read of the local target after a successful publish: the land is delivered and settled, and
+/// the branch and its worktree stay. The failed-publish test never reaches that read.
+#[test]
+fn a_trunk_read_that_fails_after_the_publish_keeps_the_branch_and_its_worktree() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let worktree = f.temp.join("topic-wt");
+    git(
+        &f.main,
+        &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
+    );
+    fs::write(f.temp.join("fail-trunk-read"), "").unwrap();
+    let out = f.land(&branch("topic")).unwrap();
+
+    assert!(!f.temp.join("fail-trunk-read").exists(), "the read failed");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), out.main_sha, "the publish succeeded");
+    let warning = out.checkout_warning.expect("the failed read is named");
+    assert!(warning.contains("could not be read"), "{warning}");
+    let kept = out.branch_kept.expect("why the branch stays");
+    assert!(kept.contains("not known to hold"), "{kept}");
+    assert_eq!(out.branch_deleted, None);
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+    assert!(worktree.join("a").exists());
+    assert_eq!(pins(&f), "", "the published operation is settled");
 }
 
 /// Owns the delivered decision for a remote tip that descends from the candidate: another push

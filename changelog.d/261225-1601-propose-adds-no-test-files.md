@@ -1,0 +1,1 @@
+- Removed: `fgos workflow propose` no longer searches for tests and adds them to a slice's `writes`; the `expansions` field, the `test-scan-too-wide` refusal and `finalWrites` are gone. Name in `writes` every test a slice edits; the verify runs the tests that exercise the change.

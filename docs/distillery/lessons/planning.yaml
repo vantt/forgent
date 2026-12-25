@@ -13,12 +13,10 @@ lessons:
       bước "enrich in-place lên implementation-ready" của bản two-pass cũ. bee-validating
       đọc một plan "byte-identical với cái người đã duyệt"; luật drift của briefing vì thế
       thu hẹp lại chỉ còn bắn trên thay đổi CELL (plan không còn drift được nữa).
-    notable: >-
-      đảo ngược có chủ đích `unified-plan-two-pass` (entry ngay dưới) — hai lượt enrich
-      in-place từng là điểm bán của bee, dogfood cho thấy nó làm "cái người duyệt" và "cái
-      đem thi hành" trôi khỏi nhau mà không ai thấy. Bất biến rẻ hơn diff. Đi cùng D3/D4:
-      không còn plan.md bắt buộc duy nhất — tiny không có plan (cell LÀ micro-plan), small
-      mặc định chỉ là scoping synthesis được log.
+    notable: |-
+      đảo ngược có chủ đích `unified-plan-two-pass` (entry ngay dưới) — hai lượt enrich in-place từng là điểm bán của bee, dogfood cho thấy nó làm "cái người duyệt" và "cái đem thi hành" trôi khỏi nhau mà không ai thấy. Bất biến rẻ hơn diff. Đi cùng D3/D4: không còn plan.md bắt buộc duy nhất — tiny không có plan (cell LÀ micro-plan), small mặc định chỉ là scoping synthesis được log.
+
+      Update @aa8f54301c6d: Not at head: 'byte-identical'/immutable plan.md after Gate 2 has 0 hits in bee-planning/bee-validating at head; head's tiny/small merged gate (bee-planning/SKILL.md#L85) still lets validating enrich the plan. Pinned at 05a131f so still valid there.
     where:
       - beehive@05a131f:skills/bee-planning/SKILL.md
       - beehive@05a131f:skills/bee-planning/references/planning-reference.md
@@ -91,6 +89,48 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: afg-speculative-job-decision-sentence
+    domains:
+      - planning
+      - workflow
+      - self-improvement
+    layer: enforcement
+    what: >-
+      A job nobody asked for (climb, create) cannot start without a one-sentence 'if this
+      comes out X we do Y, otherwise Z' (regex-enforced); the digest later prints each
+      sentence beside what became of the job. A third consecutive speculative job that takes
+      up the same idea while another self-parked idea was never tried is refused
+      (follow-up-limit) and the idea is parked again with what its jobs learned.
+    notable: >-
+      Prevents self-generated work from being invented to keep an unattended run busy: a job
+      whose two outcomes lead to the same next step is declared not worth starting, and the
+      owner can later audit whether results changed anything. The check is a cheap syntactic
+      gate, so it forces the thought, not the quality of the thought; the digest closes the
+      loop. Maps to fgOS items opened by agents themselves (backlog rows from friction)
+      which today carry no stated decision they would change.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L35-L35
+      - compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L79-L83
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L2395-L2400
+    contrast: new
+    host: plans/backlog.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (planning, owner attention). a: agent-opened work consumes unattended
+        budget with no stated payoff; b: no host field says what a self-opened item would
+        change; d: a required field checked by a regex at open. One source.
+    final_score: 6
+    decision: {state: candidate}
+
   - key: plan-verification-discipline
     domains:
       - planning
@@ -126,6 +166,46 @@ lessons:
       - re-grep discipline
       - '[UNVERIFIED] tag'
       - caller enumeration
+    decision: {state: candidate}
+
+  - key: builder-check-subagent-replaces-spec-document-reviewer
+    domains:
+      - planning
+      - quality-gates
+    layer: validation
+    what: >-
+      Brainstorming dispatches a fresh subagent that role-plays a talented builder in the
+      domain, hands it only the design document, says it cannot talk to the author, and asks
+      for only the questions where a wrong guess would matter, ranked, with reasons;
+      'nothing important left' is a valid answer. The controller sorts the answers into
+      piles, settles minor ones itself, marks them as its own, and brings the human one
+      round of questions that change what gets built. It replaced a spec-document reviewer.
+    notable: >-
+      Tests a design by the downstream consumer's ability to plan from it, rather than by a
+      style reviewer, and bounds the output so reviewer noise does not become owner
+      questions. The reversed earlier document-review loop is already a lesson; this is its
+      replacement and its shape. For fgOS it is a candidate acceptance check for a settled
+      discussion before a planner starts, serving release-the-human by batching questions.
+    where:
+      - superpowers@522986dabe61:skills/brainstorming/builder-check-prompt.md#L1-L22
+      - superpowers@522986dabe61:skills/brainstorming/SKILL.md#L287-L304
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L234
+    contrast: extends
+    host: core/skills/fgos-coding-planning/
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (plans prove readiness; owner not asked what the system could decide). a: a
+        planner starts on an under-specified discussion; b: no consumer-simulation check; d:
+        a prompt with a defined output. One source.
+    final_score: 6
     decision: {state: candidate}
 
   - key: unified-plan-artifact
@@ -278,6 +358,93 @@ lessons:
       - session-scoped Tasks bridge
     decision: {state: candidate}
 
+  - key: plan-names-owners-readers-and-what-disappears
+    domains:
+      - planning
+    layer: content
+    what: >-
+      A plan must lay out the smallest and the most complete option (a third if one exists),
+      each with what it builds on, a size from xs to xl and a cost, and recommend one. It
+      states who the outcome is for and what would show it arrives, which existing primitive
+      carries it, what the change removes (an add-only plan must say why no smaller shape
+      exists), and what neighbouring things it leaves alone. For each fact it creates or
+      moves it lists one owner and every reader by file and symbol. When two or more paths
+      already decide the same thing, the plan ends in an ask naming them and the one owner
+      that would replace them.
+    notable: >-
+      Gets add-alongside (L10) and second owners into the plan before code. The not-doing
+      list is later checked and reported as noticed.
+    where:
+      - archon-software-factory@97958297ad02:plan/commands/plan.md#L53-L65
+      - archon-software-factory@97958297ad02:plan/plan.yaml#L66-L102
+      - archon-software-factory@97958297ad02:plan/commands/plan.md#L69-L74
+      - archon-software-factory@97958297ad02:plan/commands/plan.md#L47
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a plan adds a local rule beside existing deciders (the L10 failure); b:
+        plan-contract has size and approach but no owners-and-readers table or disappears
+        field; d: required plan fields. One source.
+    final_score: 3
+    keywords:
+      - owners
+      - readers
+      - disappears
+      - not doing
+    decision: {state: candidate}
+
+  - key: split-keeps-whole-unless-a-member-cannot-share-the-change
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Split decides whether an item worth building in full is built whole or as members. The
+      member schema requires an apart field: why this member cannot be part of the same
+      change as the rest. A split that keeps the item whole and still has questions ends
+      whole_ask and starts nothing; cut-review checks per member that it is one usable
+      outcome, that one review can verify it, and that it does not wait for later with no
+      ruling.
+    notable: >-
+      Default is whole; each cut must be justified by a reason that cannot be satisfied
+      inside one change, never by layer or file. This is the opposite of plan-contract's
+      size rule (split by file boundary first), so the two should be compared before either
+      is copied.
+    where:
+      - archon-software-factory@97958297ad02:split/split.yaml#L1-L8
+      - archon-software-factory@97958297ad02:split/split.yaml#L54-L55
+      - archon-software-factory@97958297ad02:split/split.yaml#L84
+      - archon-software-factory@97958297ad02:policy/split.md#L7-L33
+      - archon-software-factory@97958297ad02:split/commands/cut.md#L13
+      - archon-software-factory@97958297ad02:split/commands/cut.md#L34-L43
+    contrast: contradicts
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a plan cut by file leaves members that cannot be verified alone; b: the host's
+        rule says split by file first. One source.
+    final_score: 2
+    keywords:
+      - split
+      - apart
+      - whole
+    decision: {state: candidate}
+
   - key: greedy-topk-unblock-and-whatif
     domains:
       - planning
@@ -289,11 +456,10 @@ lessons:
       issue → đếm direct unblocks (blocker mở duy nhất), transitive unblocks (delta
       actionable), ngày tiết kiệm (2.0d/transitive), PageRank delta, số cycle bị phá.
       `plan.rs` phân rã open issue thành connected component = track song song.
-    notable: >-
-      Bộ ba "chọn-k-để-mở-khóa-nhiều-nhất + mô-phỏng-nếu-làm-X + tách-track-song-song" là
-      ĐÚNG hình bài toán fgOS multi-agent + reactive fan-out: quyết định fan ra việc gì để
-      tối đa hóa việc-sẵn-sàng kế tiếp. Greedy submodular là khung chuẩn cho "impact-first
-      work selection".
+    notable: |-
+      Bộ ba "chọn-k-để-mở-khóa-nhiều-nhất + mô-phỏng-nếu-làm-X + tách-track-song-song" là ĐÚNG hình bài toán fgOS multi-agent + reactive fan-out: quyết định fan ra việc gì để tối đa hóa việc-sẵn-sàng kế tiếp. Greedy submodular là khung chuẩn cho "impact-first work selection".
+
+      Update @b42301094c86: a56a216/e21e297/7d051f6 rewrite what-if to compute real readiness and metric deltas, and plan selection across all tracks; earlier what-if output at 7f96da4 was approximate, so the lesson's 'what' may describe superseded behaviour. Re-read src/analysis/whatif.rs before ranking it.
     where:
       - beads-viewer-rust@7f96da4:src/analysis/advanced.rs
       - beads-viewer-rust@7f96da4:src/analysis/whatif.rs
@@ -343,12 +509,10 @@ lessons:
       số CHUẨN HÓA tổng = 1.0; năm preset điều chỉnh trọng số rồi renormalize (Default,
       GraphHeavy, PriorityFirst, QuickWins, RiskAverse). Mỗi khuyến nghị trả về
       từng-thành-phần, không phải blackbox.
-    notable: >-
-      Đây là bước `beads` KHÔNG có: beads `ready` là *derived query* nhị phân (đủ điều kiện
-      hay không); bvr biến "ready-set" thành **thứ hạng giải-thích-được** trộn cấu
-      trúc-đồ-thị (42%) với tín hiệu vận-hành (58%). Cực sát nhu cầu fgOS "work-item nào
-      tiếp theo" khi lifecycle bán-tự-động cần LÝ DO chọn việc, không chỉ chọn. Risk đảo dấu
-      + staleness cap 90 ngày là hai mẹo tránh điểm phân kỳ.
+    notable: |-
+      Đây là bước `beads` KHÔNG có: beads `ready` là *derived query* nhị phân (đủ điều kiện hay không); bvr biến "ready-set" thành **thứ hạng giải-thích-được** trộn cấu trúc-đồ-thị (42%) với tín hiệu vận-hành (58%). Cực sát nhu cầu fgOS "work-item nào tiếp theo" khi lifecycle bán-tự-động cần LÝ DO chọn việc, không chỉ chọn. Risk đảo dấu + staleness cap 90 ngày là hai mẹo tránh điểm phân kỳ.
+
+      Update @b42301094c86: 1a35456 and 7a75221 gate top picks on true claimability (open, unassigned, non-epic, no open children, opt-in not-ready labels) and truncate after picking; scoring is still transparent but the gate is new. Paths still exist.
     where:
       - beads-viewer-rust@7f96da4:src/analysis/triage.rs
       - beads-viewer-rust@7f96da4:benches/triage.rs
@@ -547,6 +711,40 @@ lessons:
       - project:forgent
     decision: {state: candidate}
 
+  - key: done-flip-enumerates-every-acceptance-clause-with-cited-evidence
+    domains:
+      - planning
+      - quality-gates
+    layer: wording
+    what: >-
+      Scribing's row-to-done flip now enumerates every clause of the row's Condition of
+      Satisfaction with cited evidence; any unevidenced clause keeps the row in-flight with
+      a Delivered:/Remaining: annotation (split allowed when the delivered subset ships
+      alone); a silent full flip on partial delivery is never allowed, and the compounding
+      fallback is identical and never looser. The first flip executed under the rule (P57)
+      is recorded in the decision-memory spec close.
+    notable: >-
+      Same shape as the host's [core]/[debt-ok] acceptance marks and named-debt remainder,
+      reached independently; the sharper wording is 'silent full flip on partial delivery is
+      never allowed' and the requirement that every clause cites evidence.
+    where:
+      - beehive@e750945e10ea
+      - beehive@ec0bf319dd83:docs/specs/decision-memory.md#L1-L12
+    contrast: already-covered
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        Host already marks criteria core or debt-ok and records remainders as named debt;
+        recorded to show convergence, not ranked.
+    decision: {state: candidate}
+
   - key: epic-story-hierarchy
     domains:
       - planning
@@ -557,11 +755,10 @@ lessons:
       hierarchy add/remove`, DFS cycle detection), `query work-graph --json` trả stories +
       edges trong 1 transaction kèm revision hash, `story update` dạng compare-and-set với
       runnable precondition.
-    notable: >-
-      dependency là dữ liệu query được; work-graph snapshot nhất quán là nền cho external
-      orchestrator. Lịch sử thú vị: tại 14e6f10 hai bảng này là **schema mồ côi** — không
-      CLI write path, không doc (deep-dive 11/07 §9); 2 ngày sau upstream tự vá đúng lỗ hổng
-      đó — case study "schema built ahead of tooling" và giá trị của việc theo dõi delta.
+    notable: |-
+      dependency là dữ liệu query được; work-graph snapshot nhất quán là nền cho external orchestrator. Lịch sử thú vị: tại 14e6f10 hai bảng này là **schema mồ côi** — không CLI write path, không doc (deep-dive 11/07 §9); 2 ngày sau upstream tự vá đúng lỗ hổng đó — case study "schema built ahead of tooling" và giá trị của việc theo dõi delta.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
     where:
       - repository-harness@9cc306d:crates/harness-cli/src/application.rs
     legacy_where: >-
@@ -578,6 +775,7 @@ lessons:
       why: >-
         Host work-item door already holds dependencies and cycle-safe links with backlog
         query; recorded.
+    status: removed
     decision: {state: candidate}
     legacy: true
 
@@ -722,6 +920,43 @@ lessons:
       - upstream
     decision: {state: candidate}
     legacy: true
+
+  - key: trace-callable-surface-before-planning-delegation
+    domains:
+      - planning
+      - quality-gates
+    layer: craft
+    what: >-
+      Cell 2's spec said the new dispatcher would 'delegate to the existing helpers'
+      handlers', but all four legacy CLI files export nothing and self-execute on import;
+      only validating found it (iteration 1: 6 blockers). The answer was already in the
+      code: the helpers delegate to `lib/*.mjs`, so the dispatcher became a fifth thin
+      wrapper over the same lib exports.
+    notable: >-
+      Before a plan names a delegation or integration mechanism, trace what the target
+      actually exports; if a thinner shared layer sits underneath, delegate to that. bee's
+      own two-stage pipeline (validate-before-build) caught it, so this is evidence for a
+      validating step that reads the export surface, rather than a new mechanism. The wave
+      also shows layered gates each missing something the next caught (planning, validating,
+      5-reviewer wave, re-review).
+    where:
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L17-L17
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L31-L31
+      - beehive@aa8f54301c6d:skills/bee-hive/templates/bee.mjs#L1-L18
+    contrast: already-covered
+    host: core/skills (fgos-coding-validating reality check)
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a plan whose step relies on a callable surface that does not exist wastes a build
+        cycle; fgOS validating already judges plans against real evidence, so only the
+        'trace the export surface' wording is new. Not ranked (already covered).
+    decision: {state: candidate}
 
   - key: unified-plan-two-pass
     domains:

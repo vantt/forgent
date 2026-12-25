@@ -108,6 +108,50 @@ lessons:
       - workflow-in-description anti-pattern
     decision: {state: candidate}
 
+  - key: skill-pair-read-write-split-with-body-handoff
+    domains:
+      - skills
+      - routing
+    layer: craft
+    what: >-
+      OKF ships two skills over one format: `okf-consume` only reads and answers,
+      `okf-generate` creates, repairs, migrates and records verification. Each says to use
+      the other for the other job, and the hand-off sits in the skill body, not in the
+      description.
+    notable: >-
+      Commit aabe5cc: a description sentence that sent change tasks to okf-generate made
+      some agents skip okf-consume for plain read questions, so the hand-off moved to the
+      body and the generator's description now claims 'repair and verification tasks'
+      explicitly (a repair request is otherwise ambiguous between the two). Converges with
+      the existing skill-description-trap lesson (a description steers whether the body is
+      read). Tests also pin the limits: name pattern, description at most 1024 characters,
+      body under 500 lines.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L3-L3
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L12-L12
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L3-L3
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L16-L16
+      - open-knowledge-format@aabe5cc29ab2
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L112-L118
+    contrast: extends
+    score:
+      relevance: 3
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        Core domain skills. a: a routing hint in a description makes an agent skip the skill
+        it needed, the 'worked without the rule it needed' failure; d: the size limits are
+        already a test; e: the miss is silent and was found by evals. Evidence 2: this
+        agrees with skill-description-trap from another source; the pair split itself is one
+        source. Effort 1: move one sentence and add the explicit repair claim.
+    final_score: 18
+    decision: {state: candidate}
+
   - key: bulletproofing-against-rationalization
     domains:
       - skills
@@ -120,10 +164,10 @@ lessons:
       imperative/authority language works on LLMs, while explicitly flagging Reciprocity and
       Liking as principles to avoid for discipline-enforcement content ("Conflicts with
       honest feedback culture").
-    notable: >-
-      Deliberately picks Authority/Commitment/Scarcity/Social-Proof rhetoric while ruling
-      out Reciprocity/Liking as counter-productive for compliance-style skills — a specific,
-      sourced claim about which persuasion levers suit discipline vs rapport content.
+    notable: |-
+      Deliberately picks Authority/Commitment/Scarcity/Social-Proof rhetoric while ruling out Reciprocity/Liking as counter-productive for compliance-style skills — a specific, sourced claim about which persuasion levers suit discipline vs rapport content.
+
+      Update @522986dabe61: Path moved: persuasion-principles.md now at skills/writing-skills/references/persuasion-principles.md (new bulletproofing.md also exists in references/). Mechanism unchanged.
     where:
       - superpowers@3dcbd5c:skills/writing-skills/SKILL.md
       - superpowers@3dcbd5c:skills/writing-skills/persuasion-principles.md
@@ -192,6 +236,55 @@ lessons:
       - negative-result documentation
     also_fits:
       - skill:instruction-audit
+    decision: {state: candidate}
+
+  - key: skill-kernel-read-at-step
+    domains:
+      - skills
+      - quality-gates
+      - testing-evals
+    layer: enforcement
+    what: >-
+      SKILL.md files were cut 6-20x (ce-code-review 847 to 41 lines, 15083 to 1215 words;
+      ce-work 437 to 66) into a kernel: Outcome (result, next consumer, done, intent) first,
+      then an ordered spine whose detail lives in references. The kernel states that a
+      reference must be read at the step it governs, a read made earlier does not count, and
+      an unreadable required reference means stop (never approximate or fall back). Tests
+      pin each mechanism to the file that owns it, including the phrase that an early read
+      does not satisfy the step.
+    notable: >-
+      Progressive disclosure alone leaves the agent free to skim references at load and
+      never act on them; this adds the missing rule plus a stop condition and a test. The
+      test comments record why: hosts that read every owner at load never re-read at the
+      acting step, and later unconditional re-reads produced fake reads (reading to
+      /dev/null, wc). So a re-read now fires only when the text left context. For fgOS
+      skills: an enforceable 'read at the step' rule and a stop-if-unreadable default.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/ce-work/SKILL.md#L9-L18
+      - compound-engineering-plugin@58772c33a194:skills/ce-code-review/SKILL.md#L23-L25
+      - >-
+        compound-engineering-plugin@58772c33a194:tests/skills/ce-work-outcome-spine.test.ts#L9-L13
+      - >-
+        compound-engineering-plugin@58772c33a194:tests/skills/ce-work-outcome-spine.test.ts#L49-L55
+    contrast: extends
+    host: core/skills/instruction-audit/SKILL.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        Core domain (skills). a: an agent works without the contract or reference it needed
+        because it was loaded early and not applied; b: host already has progressive
+        disclosure (docs-style lesson) but no 'a read made before does not count' /
+        stop-if-unreadable rule; d: test pins; e: fake re-reads observed in a session audit.
+        Evidence 2: measured in a session audit. One source.
+    final_score: 12
     decision: {state: candidate}
 
   - key: skill-description-budget-gate
@@ -359,6 +452,96 @@ lessons:
         (skill self-improvement loop); E2 có outcome đo được thật (không chỉ đề xuất), khớp
         category "một nguồn đã dogfood/đo được"; F1 doctrine + template nhỏ
 
+  - key: skill-size-ceiling-enforced-for-compaction-reattach
+    domains:
+      - skills
+      - context-memory
+    layer: validation
+    what: >-
+      A test fails when any skills/*/SKILL.md reaches 20,000 bytes because Claude Code
+      re-attaches an invoked skill truncated to 20,000 characters after compaction; content
+      needed only sometimes moves into references/ files that the SKILL.md tells the agent
+      to read at the step that needs them (SDD split fix-loop, final-review, resuming,
+      branch-guard, batching out of its SKILL.md).
+    notable: >-
+      Names a real, silent failure of long skills: after compaction the tail of the skill is
+      gone, and the agent does not know. The check is mechanical (bytes, stricter than
+      chars) and the remedy is progressive disclosure keyed to workflow steps. For fgOS it
+      gives a concrete number and a CI-able test for core/skills, where fgOS has size
+      notions but no compaction-derived ceiling.
+    where:
+      - superpowers@522986dabe61:tests/skill-size/test-skill-size.sh#L4-L25
+      - superpowers@522986dabe61:skills/writing-skills/references/discovery.md#L127-L131
+      - superpowers@522986dabe61:skills/subagent-driven-development/SKILL.md#L114-L127
+    contrast: new
+    host: core/skills/
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        Core (skills stay small and correct). a: an oversized skill loses its tail after
+        compaction; b: no host ceiling test; d: a byte check; e: silent. One source,
+        measured against a Claude Code behavior it cites (#2481).
+    final_score: 12
+    decision: {state: candidate}
+
+  - key: router-cut-against-the-always-loaded-doc-verified-row-by-row-with-terminating-pointers
+    domains:
+      - skills
+      - context-memory
+    layer: craft
+    what: >-
+      router-cost measured a cold route paying ~50-60k tokens of prose before one routing
+      decision (AGENTS.md 19 KB auto-loaded, a 34 KB router skill, a 21 KB planner skill, a
+      34 KB reference). bee-hive/SKILL.md was cut 35,815 to 29,115 bytes by removing only
+      what AGENTS.md genuinely carries, verified row by row against the real file, with a
+      one-line pointer naming the rule and its home and all 11 headings kept; the worker
+      caught two rows the orchestrator's cut list mis-mapped (their AGENTS.md rules pointed
+      back to the skill, so following the brief would have built a circular pointer), and
+      three items proved NOT carried and were kept. The ten verbatim string pins were
+      preserved byte for byte.
+    notable: >-
+      Anything a router restates from an auto-loaded file is paid twice on every cold route;
+      the cut is only safe if each pointer chain terminates at a home that holds the full
+      rule, which is why the reachability gate (pointer integrity) shipped first. The author
+      also corrects its own estimate: ~1,675 tokens saved per cold route, not the ~5k
+      projected, and says cutting further would remove route-critical prose. Later AGENTS.md
+      and the reference grew (17.7 to 20.1 KB, 32 to 41 KB) as material moved, so the saving
+      is on the route, not on the repo. For fgOS: the effective-instructions block is loaded
+      into every head; the same row-by-row 'who carries it' audit and circular-pointer check
+      apply.
+    where:
+      - beehive@805bf2b692c1
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L1-L30
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L81-L96
+    contrast: extends
+    host: core/instructions/platform-operating-laws.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an agent works without the rule it needed because instructions were too large or
+        scattered (first failure in the goal); b: the host's L8 placement rule exists but no
+        row-by-row duplication audit with a circular-pointer check is named; c: every cold
+        route; e: silent token cost, measured. One source; triage-first-early-exit already
+        records the lane triage half.
+    final_score: 12
+    decision: {state: candidate}
+
   - key: dual-catalog-skills-manifest
     domains:
       - skills
@@ -446,9 +629,10 @@ lessons:
       section (không bao giờ block, defer ambiguous vào Outstanding Questions, output
       structured), Red Flags list, handoff sentence cuối, CREATION-LOG.md ghi quá trình TDD
       + debt.
-    notable: >-
-      khuôn thống nhất 15/15 skill; headless contract giúp orchestrator compose skill máy
-      móc.
+    notable: |-
+      khuôn thống nhất 15/15 skill; headless contract giúp orchestrator compose skill máy móc.
+
+      Update @ec0bf319dd83: PARTLY VIOLATED BY THE SOURCE ITSELF: docs/04-skills-spec.md#L14 still says SKILL.md < 200 lines, but at ec0bf319dd83 bee-hive is 208 lines, bee-reviewing 208, bee-scribing 218 and bee-herding 417 (the herding skill, adopted from a PR, is twice the ceiling); no suite enforcing the ceiling was found by grep. Convention is not machine-enforced here.
     where:
       - beehive@e70602a:docs/04-skills-spec.md
       - beehive@e70602a:docs/07-contracts.md
@@ -859,6 +1043,92 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: no-dev-material-inside-installed-skill-dirs
+    domains:
+      - skills
+      - safety
+    layer: validation
+    what: >-
+      A test fails if any skills/ directory contains CREATION-LOG.md or test-*.md.
+      Pressure-test scenarios ('This is a real scenario. You must choose and act') installed
+      next to SKILL.md were found by agents mid-task and read as live instructions (#2277),
+      so scenarios moved to tests/.
+    notable: >-
+      Everything under an installed skill directory is data the agent greps during normal
+      work; test fixtures that are phrased as instructions become prompt injection from the
+      host's own repo. The fix is a layout rule with a failing test, not advice. fgOS
+      projects skills from core/skills into installs, so its generated payload should be
+      checked the same way.
+    where:
+      - superpowers@522986dabe61:tests/skill-layout/test-no-dev-files-in-skills.sh#L4-L24
+    contrast: new
+    host: core/skills/
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (untrusted text executed as instruction). a: a fixture is taken as a live
+        instruction; b: no host check of skill dir contents; d: a find-based test. One
+        source. peripheral: a packaging hygiene check on installed skill directories, not a
+        core skill mechanism.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: agent-addressed-cli-help-footer-and-embedded-skill
+    domains:
+      - skills
+      - tooling
+    layer: wording
+    what: >-
+      Every `herdr` help output ends with a block addressed to an AI ('Use these resources
+      ONLY IF your task specifically asks you to'): if no Herdr skill is in context, run
+      `herdr --skill`, which prints the skill file compiled into the binary with
+      include_str!. A CLI test asserts the footer appears on every help variant.
+    notable: >-
+      The skill ships inside the binary it describes, so version and instructions cannot
+      drift, and discovery happens at the point of use rather than through a separate
+      install step. The 'SKIP if a Herdr skill is already in your context' clause avoids
+      reloading what the agent has. Later commit ee5bfb50 removed the links to
+      agent-guide.md and llms.txt from the footer and pointed agents at the repository
+      source and docs, a reduction to fewer entry points. For fgOS: a help footer plus an
+      embedded skill is a cheap way to get instructions to an agent that arrives without
+      them, and to keep them version-matched.
+    where:
+      - herdr@fc0f99a5c54e:src/cli.rs#L47-L52
+      - herdr@fc0f99a5c54e:src/main.rs#L450-L450
+      - herdr@fc0f99a5c54e:src/main.rs#L737-L741
+      - herdr@fc0f99a5c54e:tests/cli/surface.rs#L287-L291
+    contrast: extends
+    host: core/skills/ (shipped skills); fgos help output
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an agent that never loaded the matching skill drives the CLI from guesses
+        (instructions too scattered or stale); b: not checked whether fgos help carries an
+        agent-addressed pointer; d: a footer test. One source (the earlier lesson
+        shipped-agent-skill-file covers the file, this covers delivery). peripheral: the
+        pass agent scored it 2, a refinement of a mechanism the host already has, not a new
+        capability for the core domain.
+    final_score: 6
+    keywords:
+      - '--skill'
+      - include_str
+      - agent help footer
+    decision: {state: candidate}
+
   - key: trigger-only-descriptions
     domains:
       - skills
@@ -1005,6 +1275,53 @@ lessons:
       - severity taxonomy
     decision: {state: candidate}
 
+  - key: disposable-session-repro-skill-with-hard-limits
+    domains:
+      - skills
+      - safety
+      - harness
+    layer: content
+    what: >-
+      A project-local skill (herdr-throwaway-repro) lets an agent inside the user's own
+      session reproduce an issue in a disposable named session, with non-negotiable limits:
+      never the default session, never stop or kill the main server, no pkill or guessed
+      PIDs, unique session name, close only the pane it created, read ids from output and
+      never construct them, scratch work in /var/tmp, no paid agent tokens without approval.
+    notable: >-
+      It opens with 'the installed binary is the authority; CLI syntax may have changed
+      since this skill was written' and tells the agent to read --help before acting, which
+      keeps a skill small and correct as the tool moves. It also records a trap found in
+      use: HERDR_ENV is inherited, so the nested launch is rejected unless nesting is
+      enabled in the config the disposable client actually loads. For fgOS (heads started in
+      panes through fgos session start) it is a ready pattern for a safe experiment sandbox
+      and for writing skills as limits plus discovery steps rather than copied syntax.
+    where:
+      - herdr@fc0f99a5c54e:.agents/skills/herdr-throwaway-repro/SKILL.md#L12-L22
+      - herdr@fc0f99a5c54e:.agents/skills/herdr-throwaway-repro/SKILL.md#L24-L41
+      - herdr@fc0f99a5c54e:.agents/skills/herdr-throwaway-repro/SKILL.md#L53-L57
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: a skill for Herdr's own sessions, only the pattern transfers. a: a head
+        that kills processes by pattern or reuses a session damages the shared host
+        (concurrent heads collide); b: the host destructive-cleanup rule covers file
+        deletion, not live sessions. One source.
+    final_score: 4
+    keywords:
+      - throwaway session
+      - nested
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
   - key: skill-metadata-deletion-tracking
     domains:
       - skills
@@ -1015,9 +1332,10 @@ lessons:
       installer removes stale files from a user's machine on upgrade. CI enforces both
       directions: a real deletion missing its entry, and a `deletions[]` entry that still
       matches a live file.
-    notable: >-
-      upgrade cleanliness (no orphaned files left behind on a user's install after a rename)
-      is CI-enforced, not left to a changelog note or manual uninstall step.
+    notable: |-
+      upgrade cleanliness (no orphaned files left behind on a user's install after a rename) is CI-enforced, not left to a changelog note or manual uninstall step.
+
+      Update @ed8a1fa7a9db: Extended by new lesson retired-mechanism-triple-proof (verification test); consider cross-linking.
     where:
       - claudekit-engineer@ed8a1fa7:scripts/check-metadata-deletions.js
       - claudekit-engineer@ed8a1fa7:claude/metadata.json
@@ -1252,6 +1570,58 @@ lessons:
       - trusted-vs-external reviewer
     decision: {state: candidate}
 
+  - key: explicit-only-skill-policy-tested
+    domains:
+      - skills
+      - routing
+      - context-memory
+    layer: enforcement
+    what: >-
+      Every distributed skill ships agents/openai.yaml with allow_implicit_invocation: false
+      and a SKILL.md description that opens "Use only when the user explicitly invokes
+      $name"; an installer test walks every skill listed in both install manifests and fails
+      if the flag is missing, is true, or the description lacks the explicit-only opening.
+      Descriptions were shortened to carry only that rule plus one line of purpose.
+    notable: >-
+      Moves from "skills are routed by classification" to "skills never self-activate", and
+      makes the policy a per-skill checked invariant rather than prose. The trade-off is
+      giving up automatic skill discovery for predictability and a tiny always-loaded
+      surface; the test honestly scopes itself to configuration ("host activation and agent
+      compliance require separate runtime evidence"). For fgOS this is a counterpoint to
+      description-based routing: a cheap guard that a skill's trigger policy and description
+      stay consistent across the whole catalog.
+    where:
+      - >-
+        repository-harness@485fd4062be1:tests/installer/assert-agent-authority-contract.sh#L88-L99
+      - >-
+        repository-harness@485fd4062be1:.agents/skills/encode-invariant/agents/openai.yaml#L5-L6
+      - repository-harness@485fd4062be1:.agents/skills/improve-harness/SKILL.md#L1-L4
+    contrast: contradicts
+    host: core/skills (fgos-routing selects skills from live catalog)
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (skills trigger policy). Fact a does not hold: fgOS routes deliberately and
+        has no failure from implicit triggering recorded here; b: no catalog-wide check that
+        every skill declares its invocation policy consistently with its description; d: one
+        loop over the skill manifest. One source, and its design contradicts fgOS routing,
+        so kept low. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. peripheral: a refinement of how a skill is invoked,
+        not a new capability for the skills domain. No concrete present failure in the host
+        was established (fact a unproven), so no fact counts. No concrete present failure in
+        the host was established (fact a unproven), so no fact counts. No concrete present
+        failure in the host was established (fact a unproven), so no fact counts.
+    final_score: 0
+    keywords:
+      - allow_implicit_invocation
+    also_fits:
+      - skill:instruction-audit
+    decision: {state: candidate}
+
   - key: dual-audience-agent-docs
     domains:
       - skills
@@ -1261,11 +1631,10 @@ lessons:
       (an agent *operating* Herdr from inside a pane) vs `herdr.dev/agent-guide.md` (an
       agent *teaching a human* how to set up/use/troubleshoot Herdr, referenced from the
       docs homepage as a paste-this-prompt onboarding flow).
-    notable: >-
-      "Herdr also serves a separate guide at `herdr.dev/agent-guide.md` for a different
-      job... The skill is for an agent operating Herdr; the guide is for an agent teaching a
-      human." Docs homepage literally instructs users to paste a prompt telling their own
-      agent to fetch that guide URL first.
+    notable: |-
+      "Herdr also serves a separate guide at `herdr.dev/agent-guide.md` for a different job... The skill is for an agent operating Herdr; the guide is for an agent teaching a human." Docs homepage literally instructs users to paste a prompt telling their own agent to fetch that guide URL first.
+
+      Update @fc0f99a5c54e: Weakened. CLI help no longer points agents at herdr.dev/agent-guide.md or llms.txt (ee5bfb50); it points to the repository source and docs. distribution/agent-guide.md still exists at HEAD but is no longer advertised. The SKILL (operate) versus guide (understand) split is partly collapsed.
     where:
       - herdr@a0678a3:docs/next/website/src/content/docs/agent-skill.mdx
       - herdr@a0678a3:docs/next/website/src/content/docs/index.mdx
@@ -1297,11 +1666,10 @@ lessons:
       coding agent how to drive Herdr's CLI/socket API from inside a Herdr-managed pane
       (pane IDs, split/run/read, waits, workspace/tab commands, safety rules). Installed
       with `npx skills add ogulcancelik/herdr --skill herdr -g`.
-    notable: >-
-      The skill's first instruction is a hard gate: `test "${HERDR_ENV:-}" = 1` — "If the
-      check fails, say that you are not running inside Herdr and stop. Do not inspect or
-      control the focused Herdr session from outside Herdr." This is a self-contained safety
-      precondition baked into the skill file itself, not just documentation.
+    notable: |-
+      The skill's first instruction is a hard gate: `test "${HERDR_ENV:-}" = 1` — "If the check fails, say that you are not running inside Herdr and stop. Do not inspect or control the focused Herdr session from outside Herdr." This is a self-contained safety precondition baked into the skill file itself, not just documentation.
+
+      Update @fc0f99a5c54e: Moved. Root SKILL.md is gone; the skill is skills/herdr/SKILL.md, compiled into the binary (src/main.rs L450) and printed by `herdr --skill`; AGENTS.md says it tracks the latest stable release and installs from master with `npx skills add herdrdev/herdr --skill herdr -g` (repo owner changed from ogulcancelik). Existing where stays valid at the old commit. The HERDR_ENV gate is still the first instruction.
     where:
       - herdr@a0678a3:SKILL.md
       - herdr@a0678a3:docs/next/website/src/content/docs/agent-skill.mdx

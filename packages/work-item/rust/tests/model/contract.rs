@@ -94,6 +94,8 @@ fn every_refusal_the_crate_builds_carries_exactly_the_fields_its_contract_row_li
         check_base_version(&view, "p-aaaaaaaa", "").unwrap_err(),
         check_idempotency(&view, "p-aaaaaaaa", "k1").unwrap_err(),
         check_artifact_status(&view, "plan:a", "parked", None, None).unwrap_err(),
+        check_artifact_status(&view, "plan:a#phase-1", "parked", Some("why"), Some("lead"))
+            .unwrap_err(),
         check_item_exists(&view, "p-gone").unwrap_err(),
         layer.check_layer_c("feature", "x", "todo").unwrap_err(),
         derive_stage(&[StageDecl::new("execute", &["go"])], &stage_input).unwrap_err(),

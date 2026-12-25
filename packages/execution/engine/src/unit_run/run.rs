@@ -55,7 +55,7 @@ use super::start::{
 };
 use super::sync::{
     effective_write_scope, owes_sync_only_pass, refused_sync_outcome, sync_brief, sync_only_pass,
-    sync_summary,
+    sync_spent_no_worker, sync_summary,
 };
 use super::syntax_check::{unparsable_write, UNCHECKED};
 use super::verify::{answer_of_verify, tested_tree_digest, Verdict};
@@ -369,11 +369,20 @@ fn settle_admission<H: UnitRunHost>(
     let unit = result
         .cloned()
         .unwrap_or_else(|| failed_unit_facts(scope, &held));
-    let settle = unit_run_settle(
+    let mut settle = unit_run_settle(
         &held.case_id,
         Some(&held.unit_run_id),
         &unit_facts_of(&unit),
     );
+    // A sync that needed no worker gives its reservation back: the ledger reads `not-started`, which spends nothing
+    // of the frame and lets a resume that does start a worker settle the same reservation again.
+    if scope
+        .unit_record
+        .as_ref()
+        .is_some_and(|r| sync_spent_no_worker(r, seat_launches_used(r)))
+    {
+        settle["outcome"] = json!(NOT_STARTED_OUTCOME);
+    }
     match port.settle(&held.reservation_id, &settle) {
         Ok(()) => scope.settled_case = Some(true),
         Err(error) => {
@@ -529,12 +538,79 @@ fn run_unit_body<H: UnitRunHost + Sync>(
     } else {
         admit_fresh_unit(host, &base, scope)?
     };
+    if options.get("abortSync") == Some(&json!(true)) {
+        return abort_open_sync(host, &base, scope, started);
+    }
     // The custody of a writing run is held here, outside the run's shared state, so seats that run together
     // borrow it while the record is locked by one of them at a time.
     let custody = scope.custody.take();
     let outcome = run_started(host, &base, scope, started, resuming, custody.as_ref());
     scope.custody = custody;
     outcome
+}
+
+/// `--resume <id> --abort-sync`: takes the merge the run left open off its worktree, conflicted files restored to
+/// the branch's own, and records it `aborted`. No seat is bound and the case is not settled again.
+fn abort_open_sync<H: UnitRunHost>(
+    host: &H,
+    base: &StartBase<'_>,
+    scope: &mut RunScope,
+    started: Started,
+) -> Res<Value> {
+    scope.admission = None;
+    let id = started.unit_run_id;
+    let mut record = started.unit_record;
+    let refused = |why: &str| {
+        config(format!(
+            "cannot abort the merge of unit run \"{id}\": {why}"
+        ))
+    };
+    let worktree = PathBuf::from(text(record.get("worktree")).unwrap_or_default());
+    // A caller that names a worktree may only touch that one.
+    if base.options.get("worktree").is_some_and(|w| !w.is_null())
+        && std::fs::canonicalize(&base.worktree).ok() != std::fs::canonicalize(&worktree).ok()
+    {
+        return Err(refused(&format!(
+            "it ran in {}, not in the --worktree named",
+            worktree.display()
+        )));
+    }
+    let sync = record.get("sync").cloned().unwrap_or(Value::Null);
+    let operation = text(sync.get("operationId"))
+        .filter(|_| {
+            matches!(
+                text(sync.get("status")),
+                Some("pending" | "conflicted" | "failed")
+            )
+        })
+        .ok_or_else(|| refused("it left no merge open"))?
+        .to_string();
+    let (driver, repo) = host
+        .git(&worktree, &base.main_root)
+        .map_err(|e| RunUnitError::other("git-error", e))?;
+    let writer = text(record.get("gitWriter"))
+        .map(str::to_string)
+        .unwrap_or_else(|| host.git_writer());
+    let git = UnitGit {
+        driver: &driver,
+        repo: &repo,
+        custody: scope.custody.as_ref(),
+        writer: &writer,
+    };
+    let state = git
+        .abort_open_merge(&operation)
+        .map_err(|e| git_error(e.cause))?;
+    // `done`: the merge was already committed, so there is nothing to take off.
+    let status = if state == "done" { "merged" } else { "aborted" };
+    record["sync"]["status"] = json!(status);
+    publish_unit_record(&base.assignments_dir.join(&id), &record)
+        .map_err(|e| RunUnitError::other("unit-record-not-written", e))?;
+    Ok(json!({
+        "unitRunId": id,
+        // The abort itself succeeded; what happened to the merge is `sync.status`.
+        "outcome": "pass",
+        "sync": sync_summary(record.get("sync")),
+    }))
 }
 
 /// What the seats of one run share: the run's record and its scope, one holder at a time.
@@ -894,6 +970,12 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                     )));
                 }
             }
+        }
+        if status == Some("aborted") {
+            return Err(config(format!(
+                "cannot resume unit run \"{id}\": its merge of {} was aborted; start a new run",
+                text(sync.get("ref")).unwrap_or_default()
+            )));
         }
         if status != Some("conflicted") {
             return Ok(());

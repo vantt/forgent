@@ -1,0 +1,19 @@
+{
+  "request": "Deliver plans/261225-1225-mailbox-delivery-latency-and-loss (row p-whvn2fgyep). This case carries phase 2.",
+  "slices": [
+    {
+      "id": "refuse-session-not-running",
+      "objective": "Phase 2: follow phase-02-refuse-session-not-running.md step by step and the Approach and Non-goals of plan.md. Acceptance criteria 3 and 4. Show the failing test red before the fix. Do not land and do not edit files under plans/. Put the measurement of step 1 in your result summary; the lead records it in the plan's reports.",
+      "writes": [
+        "apps/fgos/src/wiring/mailbox_verbs.rs",
+        "apps/fgos/src/wiring/mailbox_identity.rs",
+        "apps/fgos/tests/mailbox_routes.rs"
+      ],
+      "verify": "cargo test -p fgos --test all mailbox_routes",
+      "inputs": [
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/plan.md",
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/phase-02-refuse-session-not-running.md"
+      ]
+    }
+  ]
+}

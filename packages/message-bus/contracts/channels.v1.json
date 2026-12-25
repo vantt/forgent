@@ -1,0 +1,109 @@
+{
+  "contract": { "id": "message-bus/channels", "version": 1 },
+  "description": "What message-bus carries between two machines of one owner and hands to the receiving fgos: the channels, the item, the answer, the hello, the frame limits and the refusal words. Implemented by packages/message-bus/rust.",
+  "channels": [
+    {
+      "name": "mail",
+      "service": "call",
+      "delivery": "each",
+      "maxBytes": 32768,
+      "deadlineMs": 30000,
+      "receiver": "agent-mailbox"
+    },
+    {
+      "name": "notice",
+      "service": "cast",
+      "delivery": "merge",
+      "mergeKey": "project directory",
+      "maxBytes": 1024,
+      "deadlineMs": 30000,
+      "receiver": "watcher"
+    },
+    {
+      "name": "status",
+      "service": "cast",
+      "delivery": "merge",
+      "mergeKey": "source machine and kind",
+      "maxBytes": 4096,
+      "deadlineMs": 60000,
+      "receiver": "identity"
+    }
+  ],
+  "item": {
+    "file": "<main checkout>/.fgos/runtime/message-bus/outbox/<createdAtMs, 13 digits>.<cast|call>.<id>.json",
+    "write": "temporary file, then rename; a reader takes only names of this shape",
+    "cap": 500,
+    "overCap": "the oldest cast item is removed to make room; with no cast item left the new item is refused queue-full",
+    "fields": {
+      "v": "required number, 1",
+      "id": "required string of ASCII letters, digits and dashes, unique on the sending machine",
+      "channel": "required string, a channel name",
+      "to": "optional string, the destination machine; absent means every usable peer",
+      "from": "optional string, the source machine; the receiving message-bus sets it from the peer's proved key and overwrites what the peer sent",
+      "createdAtMs": "required number, wall clock of the sender in milliseconds",
+      "deadlineMs": "required number, the instant after which the item is dropped as expired",
+      "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps"
+    }
+  },
+  "peerFrame": {
+    "description": "What one link frame carries between two buses, as one JSON object: an item, or the answer to a call item. Either is sent again every 2 s until the peer's program confirms it: an item until its deadline, an answer for 60 s. The project id is the same for every clone of the project on every machine. An empty frame carries nothing: it is sent to a peer that has had nothing for 2 s, so a lost connection is noticed, and a receiver ignores it.",
+    "item": { "frame": "item", "project": "required string, the project id", "item": "required object, an item as item declares it" },
+    "answer": { "frame": "answer", "project": "required string, the project id", "answer": "required object, an answer as answer declares it" }
+  },
+  "answerItem": {
+    "description": "What the sending component of a call item receives on the same channel, delivered in the project directory the call was offered from.",
+    "from": "the answering machine; for a refusal this side's bus states itself (unreachable, queue-full, expired, not-ready) the machine the call was for, and the empty string when the call named none",
+    "body": {
+      "id": "required string, the id of the call item answered",
+      "answer": "required string: a word of answers or of refusals",
+      "code": "optional string, why a mail was refused"
+    }
+  },
+  "linkStatus": {
+    "description": "A status item the bus tells Identity itself, when a link comes up or is lost and again each minute; from is the machine of the link.",
+    "body": { "kind": "link", "up": "required boolean" }
+  },
+  "deliver": {
+    "argv": "<active release>/bin/fgos internal message-bus deliver --channel <name> --dir <project>",
+    "input": "one item per line",
+    "output": "one answer per line"
+  },
+  "answer": {
+    "fields": {
+      "id": "required string, the id of the item answered",
+      "answer": "required string: a word of answers or of refusals",
+      "code": "optional string, why a mail was refused"
+    }
+  },
+  "answers": {
+    "received": "the mailbox record holds the mail, taken now or before",
+    "refused": "the receiver judged the item and refused it; code says why",
+    "already-judged": "the id was judged before and holds no message",
+    "began": "a merged receiver starts its real work; notices arriving from now on need one more run",
+    "done": "a cast item was handled"
+  },
+  "refusals": {
+    "not-running": "no message-bus on this machine accepts items, so nothing was written",
+    "unknown-channel": "the channel is not in this table",
+    "too-large": "the body is over the channel's maxBytes",
+    "expired": "the deadline passed before delivery",
+    "queue-full": "the outbox or the peer's queue is full",
+    "not-ready": "the receiving side cannot take the item now; nothing was recorded",
+    "unreachable": "the peer did not confirm receipt in time"
+  },
+  "hello": {
+    "description": "The first message each way after the handshake; the link carries it without reading it.",
+    "fields": {
+      "v": "required number, 1",
+      "version": "required string, the message-bus version",
+      "channels": "required list of channel names this side understands"
+    }
+  },
+  "frame": {
+    "alpn": "fgos-bridge/1",
+    "maxFrameBytes": 65536,
+    "maxHelloBytes": 4096,
+    "maxStreamsPerConnection": 64,
+    "maxUnfinishedHandshakes": 16
+  }
+}

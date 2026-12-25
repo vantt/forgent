@@ -36,3 +36,9 @@ test('the Rust host rejects an undeclared flag on every native verb and accepts 
   const ok = spawnSync(HOST, ['version', '--dir', cwd, '--json'], { cwd, encoding: 'utf8', input: '' });
   assert.equal(ok.status, 0, ok.stderr);
 });
+
+test('the host lets the shard compaction dry run through to the observe store', { skip: !HOST || !fs.existsSync(HOST) }, () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-compact-flag-'));
+  const result = spawnSync(HOST, ['metrics', 'prune', '--compact', '--dir', cwd, '--json'], { cwd, encoding: 'utf8', input: '' });
+  assert.equal(result.status, 0, result.stderr);
+});

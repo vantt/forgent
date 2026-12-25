@@ -1087,32 +1087,21 @@ fn widened_text_refuses_invalid_footprint_entries() {
     }
 }
 
-#[test]
-fn the_park_line_accepts_the_spacing_the_plan_contract_check_accepts() {
-    use fgos_supervision::portfolio::read_parked;
-    let p = read_parked("# P\n\nParked: x;lifts: q-1\n").unwrap();
-    assert_eq!((p.reason.as_str(), p.lifts.as_str()), ("x", "q-1"));
-    let p = read_parked("# P\n\nParked:x ;  lifts:q-2\n").unwrap();
-    assert_eq!((p.reason.as_str(), p.lifts.as_str()), ("x", "q-2"));
-    assert!(read_parked("# P\n\nParked: x lifts: q-1\n").is_none());
-}
-
 fn parked_plan(second_status: &str) -> Plan {
     let text = format!(
         "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | done |\n| 2 | [b](phase-02.md) | - | `y/` | 2 | parked |\n| 3 | [c](phase-03.md) | - | `z/` | 2 | {second_status} |\n"
     );
     let mut plan = read_plan("parked", &text).unwrap();
-    fgos_supervision::portfolio::attach_parked(&mut plan, &|file| {
-        Some(match file {
-            "phase-02.md" => {
-                "# Phase 2\n\nParked: waits on the owner; lifts: q-abc123\n\nbody\n".to_string()
-            }
-            "phase-03.md" => {
-                "# Phase 3\n\nParked: another plan lands first; lifts: plan-two\n".to_string()
-            }
-            _ => String::new(),
+    let park = |reason: &str, lifts: &str| {
+        Some(fgos_supervision::portfolio::Parked {
+            reason: reason.to_string(),
+            lifts: lifts.to_string(),
         })
-    });
+    };
+    plan.phases[1].parked = park("waits on the owner", "q-abc123");
+    if second_status == "parked" {
+        plan.phases[2].parked = park("another plan lands first", "plan-two");
+    }
     plan
 }
 
@@ -1171,6 +1160,11 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     let mixed = view(parked_plan("ready"));
     assert_eq!(mixed.rows[0].lead_live, Some(false));
     assert!(mixed.rows[0].parked.is_none());
+    assert_eq!(
+        mixed.to_json()["plans"][0]["parkedSome"][0]["lifts"],
+        "q-abc123",
+        "a park beside other work is still shown"
+    );
 }
 
 #[test]

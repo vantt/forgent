@@ -326,6 +326,15 @@ fn main() {
                 .collect();
             std::process::exit(wiring::daemon::internal(route, &rest));
         }
+        // `message-bus deliver`: the items that arrived from another machine, handed to their receivers (see
+        // `wiring::message_bus`).
+        if args.get(2).is_some_and(|a| a == "message-bus") {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::message_bus::internal(&rest));
+        }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).
         if args.get(2).is_some_and(|a| a == "source-payload") {

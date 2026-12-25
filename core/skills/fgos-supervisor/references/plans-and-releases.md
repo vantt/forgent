@@ -7,17 +7,21 @@ For the supervisor: every running plan of a wake, a lead event, a done plan and 
 You may widen any `ready` or `running` plan with `fgos supervisor widen <plan-dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` for an approved acceptance criterion (supervision spec §4.2); the lead uses the same verb for its own plan only, and overlap is advice, not a hold. A wrong widen still waiting is taken back with `--withdraw` in place of `--criterion` (`fgos supervisor widen <plan-dir> --phase <id> --path <p> --withdraw`), for any plan at any status. A checkpoint warning that names a held widen goes to that plan's lead; when the plan has no live lead, you withdraw it yourself.
 
 A `running` plan whose row carries `parked` (every remaining phase is `parked`, each with its `reason` and `lifts`) is not
-a gone lead: do not restart it and the keeper starts none. Route each lifter (an owner question, another plan, a persona)
+a gone lead: do not restart it and the keeper starts none. Route each lifter (an owner question, another plan, a backlog row)
 and leave the plan until a phase returns to `ready`. Who sets it: with a live lead (`leadLive: true`) the lead
 does. With no live lead and the lifter an answered or defaulted owner question or a `done` plan, you set each parked phase back to
 `ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`, once, at that checkpoint.
+
+Event `park-lifted` (ref `plan:<dir>#phase-<id>`): everything that phase's `lifts` names is over and no live lead was
+mailed. Read the outcome (the answer may say stay parked): set the phase `ready`, or park it again with the new lifter.
+A `parkedSome` list on a row is the parked phases of a plan that still has other work.
 
 A `running` plan with `leadUnnamed: true` names no lead: do not start a lead for it (one may already run), report it to the
 owner, and leave it held. Restart only a `running` plan whose `leadLive` is `false` (its named `lead` role has no live
 holder in this project). Handle `leadLive: false`, or an event `head-gone` or `plan-no-progress`: read the phase statuses
 (`fgos backlog show plan:<dir>` and the plan directory), then restart the lead (`fgos session start lead --name <headName>`; the lead resumes from the phase
 record and `fgos request result`), park the phases with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>"
---lifts "<the lifter>"`, or ask the owner. Only the supervisor
+--lifts "<q-id | plan dir | row id>"`, or ask the owner. Only the supervisor
 stops a lead (`fgos session stop lead --name <headName> --reason "<why>"`); a lead never does.
 
 Event `lead-ended` (the host read the lead's attempt as retired or ended): read the phase statuses (`fgos backlog show
@@ -30,7 +34,7 @@ plan:<dir>`), not only plans named by
 an event. An empty queue and `leadLive: true` prove neither progress nor a real wait. For a live lead with unfinished
 phases and no recorded progress, use `fgos session read head:lead-<headName>` and `fgos request result <ticket id>` for
 any pending ticket named in the plan. Leave a busy lead or a genuinely running ticket alone; park an external wait with
-its reason with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<the lifter>"`. If the lead is idle without a verified ongoing wait and no open event names it, run
+its reason with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id | plan dir | row id>"`. If the lead is idle without a verified ongoing wait and no open event names it, run
 `fgos supervisor raise --kind coordination-help --ref head:lead-<headName> --reason "idle lead with unfinished phases; no fresh watcher event"`
 before typing; an event naming only the plan does not authorize typing into its lead. Apply the same idle check below
 to this event. Do not wait for a fresh `session-idle` or `plan-no-progress`: handled rows may remain duplicates.

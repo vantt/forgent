@@ -179,7 +179,8 @@ fn serve_config(
     timeout: Duration,
     configure: impl FnOnce(Config) -> Config,
 ) -> Served {
-    let dir = std::env::temp_dir().join(format!("fgos-head-req-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-req-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
@@ -1821,6 +1822,51 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
 }
 
 #[test]
+fn a_free_gate_seat_goes_to_the_longest_waiting_live_check() {
+    let (served, worktree) = serve_lead("gate-order", &gate_recipe(1, "ran"));
+    let dir = served.dir.join("gate-state/locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let mut waiter = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let runner = fgos_process::facts::identity_of(fgos_process::ProcId(waiter.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    let now = fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    fs::write(
+        dir.join("earlier.waiting.json"),
+        json!({"role": "head:lead-y", "ticket": "earlier", "since": now,
+            "arrived": "2020-01-01T00:00:00.000Z", "runner": runner})
+        .to_string(),
+    )
+    .unwrap();
+    let ask = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy()}),
+        );
+        settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        )
+    };
+    // The seat is free, but an earlier check is in line for it.
+    let settled = ask("go1");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(!served.dir.join("ran").exists());
+    // Its process dies: the marker it left holds nothing, though it is still fresh.
+    let _ = waiter.kill();
+    let _ = waiter.wait();
+    let settled = ask("go2");
+    assert_eq!(settled["state"], "done", "{settled}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
 fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout()
 {
     let body = release_host(&gate_recipe(1, "ran"), "free");
@@ -3059,7 +3105,8 @@ fn reaper_settles_the_dead_ticket_of_an_ambiguous_checkout_names_the_unjudged_on
 }
 
 fn reap_scratch_project(tag: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!("fgos-reap-{tag}-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-reap-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let project = base.join("proj");
     fs::create_dir_all(&project).unwrap();
@@ -4338,6 +4385,14 @@ fn a_confined_shaper_records_its_question_lands_its_own_branch_and_mails_the_sec
 fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_mailed_to_the_secretary(
 ) {
     let served = serve_shaper("shaper-refused");
+    // A refused read lost nothing and a refused recording stops no work: neither is raised.
+    for argv in [
+        ["session", "read", "other"],
+        ["metrics", "record", "--nonsense"],
+    ] {
+        let refused = ask_argv(&served.socket, &argv);
+        assert_ne!(refused["result"], "done", "{argv:?}: {refused}");
+    }
     // `session write` is not a shaper row: refused by the table, twice, raised once.
     for _ in 0..2 {
         let refused = request(
@@ -4597,7 +4652,8 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
 // ---- Identity's side of the role check, against a real state root -----------------------------------
 
 fn state_root(name: &str, machine_id: bool) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-head-id-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-id-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     if machine_id {
@@ -4728,7 +4784,8 @@ fn session_envelope(dir: &Path, script: &Path) -> Value {
 #[test]
 fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_session_asks_for_none(
 ) {
-    let dir = std::env::temp_dir().join(format!("fgos-head-env-bad-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-env-bad-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let root = state_root("env-bad", true);
     let script = dir.join("host.sh");
@@ -4806,7 +4863,8 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
 
 #[test]
 fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_environment_only() {
-    let dir = std::env::temp_dir().join(format!("fgos-head-env-ok-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-env-ok-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
@@ -5059,7 +5117,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         pid,
         start_time: facts::identity_of(ProcId(pid)).unwrap().start_time,
     };
-    let dir = std::env::temp_dir().join(format!("fgos-head-req-bind-{pid}"));
+    let dir = fgos_process::test_support::temp_dir().join(format!("fgos-head-req-bind-{pid}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("req.sock");
@@ -7097,22 +7155,9 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
 }
 
 #[test]
-fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behind() {
-    let (served, worktree) = serve_lead("gate-check-no-yield", &gate_recipe(1, "ran"));
+fn a_check_that_gives_up_waiting_leaves_no_marker_behind() {
+    let (served, worktree) = serve_lead("gate-check-marker", &gate_recipe(1, "ran"));
     let root = served.dir.join("gate-state");
-    write_waiting_marker(&root, "chk-other", &iso_at(0));
-    check_request(
-        &served.socket,
-        "cy1",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/cy1.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(served.dir.join("ran").exists());
 
     // A check that queues writes its own marker and removes it when it gives up.
     let mut holder = hold_gate_seat(&root, 0);
@@ -7363,7 +7408,8 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
 
 #[test]
 fn the_retired_route_name_head_request_is_refused_head_restart_required_naming_both_releases() {
-    let root = std::env::temp_dir().join(format!("fgos-head-restart-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-restart-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let run_dir = root.join("run");
     fs::create_dir_all(&run_dir).unwrap();

@@ -18,6 +18,7 @@
 use super::identity_log::StoreLogDoor;
 use super::mailbox_body;
 use super::mailbox_config::CrossMachine;
+use super::mailbox_verbs::link_receipts::{self, Receipt};
 use fgos_identity::current::{current_session, machine_info};
 use fgos_identity::pins::{self, PinState};
 use fgos_identity::shared::{self, MachineRef};
@@ -212,6 +213,15 @@ pub struct SentSummary {
     pub refused: std::collections::BTreeMap<String, usize>,
     /// The most recent sends, oldest first, one per mail.
     pub recent: Vec<SentRow>,
+    /// The delay from send to receipt of each send this summary covers that has a signed answer,
+    /// listed or not.
+    pub receipt_delays_ms: Vec<u64>,
+}
+
+/// The delay from a send to the receiving machine's settlement of it. The two times come from two
+/// machines' clocks, so a receiver that runs behind counts as no delay.
+fn receipt_delay_ms(sent_secs: u64, settled_secs: u64) -> u64 {
+    settled_secs.saturating_sub(sent_secs).saturating_mul(1000)
 }
 
 /// What became of one send: when it left, who it went to and the receiving machine's answer.
@@ -231,6 +241,9 @@ pub struct SentRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     None,
+    /// The machine said over the direct link that it holds the mail; its signed settlement, which
+    /// always wins, has not arrived.
+    Received(u64),
     Offered(u64),
     Refused(String, u64),
 }
@@ -242,6 +255,21 @@ const PREVIEW_CHARS: usize = 60;
 const BODY_REF_PREVIEW: &str = "(body in the mail-body ref)";
 
 impl SentSummary {
+    /// Shows a send the link reported received as such, while no settlement says more.
+    pub fn mark_received(&mut self, receipts: &[Receipt]) {
+        for row in &mut self.recent {
+            if row.answer == Answer::None {
+                if let Some(at) = receipts
+                    .iter()
+                    .find(|r| r.id == row.id)
+                    .and_then(|r| r.received_at_ms)
+                {
+                    row.answer = Answer::Received(at / 1000);
+                }
+            }
+        }
+    }
+
     pub fn text(&self) -> String {
         let refused: usize = self.refused.values().sum();
         let reasons: Vec<String> = self
@@ -260,6 +288,20 @@ impl SentSummary {
         )
     }
 
+    /// The delay from send to receipt as the envelope carries it.
+    pub fn receipt_latency_json(&self) -> Value {
+        verbs::delay_shape(self.receipt_delays_ms.clone())
+    }
+
+    /// The delay from send to receipt as one operator line.
+    pub fn receipt_latency_line(&self) -> String {
+        let delay = self.receipt_latency_json();
+        format!(
+            "cross-machine: send to receipt (ms): n={} p50={} p95={} max={} (two machines' clocks, so it includes clock skew)",
+            delay["n"], delay["p50"], delay["p95"], delay["max"]
+        )
+    }
+
     /// The recent sends as the envelope carries them.
     pub fn recent_json(&self) -> Value {
         self.recent
@@ -267,6 +309,7 @@ impl SentSummary {
             .map(|row| {
                 let answer = match &row.answer {
                     Answer::None => json!({ "state": "none" }),
+                    Answer::Received(at) => json!({ "state": "received", "at": at }),
                     Answer::Offered(at) => json!({ "state": "offered", "at": at }),
                     Answer::Refused(reason, at) => {
                         json!({ "state": "refused", "reason": reason, "at": at })
@@ -291,6 +334,7 @@ impl SentSummary {
                 let took = |at: u64| at.saturating_sub(row.sent_secs);
                 let answer = match &row.answer {
                     Answer::None => "no answer yet".to_owned(),
+                    Answer::Received(at) => format!("received after {} s", took(*at)),
                     Answer::Offered(at) => format!("offered to the session after {} s", took(*at)),
                     Answer::Refused(reason, at) => {
                         format!("refused ({}) after {} s", printable(reason), took(*at))
@@ -449,6 +493,9 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
         Default::default();
     let mut rows: Vec<SentRow> = Vec::new();
     let mut answered_at: std::collections::BTreeMap<String, u64> = Default::default();
+    // id -> the signed send time, and the earliest time its machine signed an answer.
+    let mut signed_sent_at: std::collections::BTreeMap<String, u64> = Default::default();
+    let mut received_at: std::collections::BTreeMap<String, u64> = Default::default();
     for event in events
         .iter()
         .filter(|e| e.event_type == MAIL_SENT && e.origin == own_origin && recent(&e.ts))
@@ -456,6 +503,9 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
         let payload = &event.payload;
         if let (Some(id), Some(to)) = (payload["id"].as_str(), payload["to"]["machine"].as_str()) {
             sent.insert(id.to_owned(), (to.to_owned(), None));
+            if let Some(at) = payload["sentAt"].as_str().and_then(iso_utc_secs) {
+                signed_sent_at.insert(id.to_owned(), at);
+            }
             rows.push(SentRow {
                 id: id.to_owned(),
                 to: payload["to"]["id"].as_str().unwrap_or_default().to_owned(),
@@ -482,12 +532,23 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
             _ => continue,
         };
         answered_at.insert(settlement.id.clone(), settlement.at);
+        // A time that cannot be read is 0 and says nothing about the delay.
+        if settlement.at != 0 {
+            let first = received_at
+                .entry(settlement.id.clone())
+                .or_insert(settlement.at);
+            *first = (*first).min(settlement.at);
+        }
         if let Some((_, state)) = sent.get_mut(&settlement.id) {
             *state = Some(settled);
         }
     }
     let mut summary = SentSummary {
         sent: sent.len(),
+        receipt_delays_ms: received_at
+            .iter()
+            .filter_map(|(id, at)| Some(receipt_delay_ms(*signed_sent_at.get(id)?, *at)))
+            .collect(),
         ..Default::default()
     };
     for row in &mut rows {
@@ -783,10 +844,13 @@ pub fn send(
                 detail: "this clone has no Event Store".into(),
                 candidates: Vec::new(),
             })?;
-        log.append(MAIL_SENT, payload)
+        log.append(MAIL_SENT, payload.clone())?;
+        Ok::<_, Refusal>(payload)
     })();
     match appended {
-        Ok(()) => {
+        Ok(payload) => {
+            // The event is written, so the answer below no longer depends on the link.
+            link_receipts::submit_sent(ctx, main, &payload, body, &target.machine.id);
             if let Some(hint) = hint {
                 mark_answered(ctx, hint);
             }
@@ -812,7 +876,8 @@ mod tests {
     fn a_flagged_send_signs_ack_within_sec_under_its_versions_domain_and_an_unflagged_send_is_unchanged(
     ) {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("fgos-remote-send-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-remote-send-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -878,6 +943,12 @@ mod tests {
             assert_eq!(flagged_keys, keys(&plain));
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_delay_to_a_receipt_is_never_negative_when_the_receivers_clock_is_behind() {
+        assert_eq!(super::receipt_delay_ms(100, 107), 7_000);
+        assert_eq!(super::receipt_delay_ms(100, 40), 0);
     }
 
     #[test]

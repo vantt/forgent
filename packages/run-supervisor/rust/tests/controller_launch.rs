@@ -13,7 +13,7 @@ fn vector() -> Value {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-controller-launch-{name}-{}",
         std::process::id()
     ));

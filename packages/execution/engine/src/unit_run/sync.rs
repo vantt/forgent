@@ -106,6 +106,11 @@ pub fn owes_sync_only_pass(unit_record: &Value) -> bool {
         && unit_record.pointer("/bindings/producer~11").is_none()
 }
 
+/// Whether a sync-only unit ended with no worker started: its run spends nothing of a case frame.
+pub fn sync_spent_no_worker(unit_record: &Value, seat_launches: u64) -> bool {
+    unit_record.pointer("/unit/syncOnly") == Some(&Value::Bool(true)) && seat_launches == 0
+}
+
 /// The outcome that ends a run whose merge refused to start: git failing, or a commit that landed holding the
 /// wrong set, is a failure; anything else refused and left no merge open.
 pub fn refused_sync_outcome(reason: &str) -> &'static str {

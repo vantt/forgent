@@ -186,7 +186,7 @@ mod tests {
     static PROJECTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     fn project(config: &str) -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-coding-settings-{}-{}",
             std::process::id(),
             PROJECTS.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
@@ -263,8 +263,8 @@ mod tests {
         {
             let root =
                 project("# @fgos:v1\nverify:\n  tests:\n    node:\n      weights: link/w.json\n");
-            let outside =
-                std::env::temp_dir().join(format!("fgos-coding-outside-{}", std::process::id()));
+            let outside = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-coding-outside-{}", std::process::id()));
             std::fs::create_dir_all(&outside).unwrap();
             std::fs::write(outside.join("w.json"), r#"{"fileCpu": {"private": 1}}"#).unwrap();
             std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();

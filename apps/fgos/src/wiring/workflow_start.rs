@@ -811,7 +811,8 @@ mod tests {
 
     #[test]
     fn plain_path_refs_are_digested_run_refs_skipped_and_a_missing_file_marked_unreadable() {
-        let root = std::env::temp_dir().join(format!("fgos-ref-digests-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ref-digests-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("policy.md"), "close in 6 days").unwrap();
         let refs: Vec<String> = [

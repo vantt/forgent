@@ -1,7 +1,7 @@
 ---
 id: ds-3cjiyhtr45
 title: "Discovery: Drop the legacy dispatch-decide-hook.mjs marker from the agent hook table"
-status: open
+status: paused
 source:
   - p-vaf4iuuzlw
 created: 2026-12-24

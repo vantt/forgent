@@ -1274,7 +1274,8 @@ mod tests {
 
     #[test]
     fn unreadable_wait_requires_unchanged_bytes_and_consecutive_idle_polls() {
-        let dir = std::env::temp_dir().join(format!("unreadable-wait-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("unreadable-wait-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("result-1.json");
         fs::write(&path, "bad").unwrap();
@@ -1319,7 +1320,8 @@ mod tests {
 
     #[test]
     fn a_socket_directory_other_users_can_enter_is_refused() {
-        let dir = std::env::temp_dir().join(format!("fgos-open-dir-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-open-dir-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();

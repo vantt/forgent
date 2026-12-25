@@ -153,7 +153,9 @@ pub(crate) fn allowed(path: &str) -> bool {
     p.iter().all(|s| safe(s))
         && (path == "events.jsonl"
             || path == "seal.json"
-            || (p.len() == 2 && p[0] == "events" && p[1].strip_suffix(".jsonl").is_some_and(safe)))
+            || (p.len() == 2 && p[0] == "events" && p[1].strip_suffix(".jsonl").is_some_and(safe))
+            // Porting events are read by nothing, but a sealed legacy tree may still hold them.
+            || (p.len() >= 2 && p[0] == "porting" && p.last() == Some(&"events.jsonl")))
 }
 
 #[cfg(test)]
@@ -168,10 +170,12 @@ mod tests {
             "events/Lpt1.jsonl",
             "events/trailing..jsonl",
             "events/NUL.jsonl",
-            "porting/events.jsonl",
+            "porting/CON/events.jsonl",
+            "porting/a:b/events.jsonl",
         ] {
             assert!(!allowed(p), "{p}");
         }
         assert!(allowed("events/work.jsonl"));
+        assert!(allowed("porting/docs/state/events.jsonl"));
     }
 }

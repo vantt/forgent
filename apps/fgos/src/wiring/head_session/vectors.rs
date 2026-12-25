@@ -296,8 +296,8 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
     let file: Value = serde_json::from_str(VECTORS).unwrap();
     let mut codes = std::collections::BTreeSet::new();
     for (i, v) in file["vectors"].as_array().unwrap().iter().enumerate() {
-        let root =
-            std::env::temp_dir().join(format!("head-session-vec-{}-{i}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("head-session-vec-{}-{i}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let world = World {
@@ -404,7 +404,8 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
 
 #[test]
 fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes() {
-    let root = std::env::temp_dir().join(format!("head-session-pool-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("head-session-pool-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let store = json!({ "use": "anthropic", "resumeArgs": ["--resume", "{sessionId}"] });
@@ -469,7 +470,7 @@ fn an_argument_code_is_validation_a_rotation_conflict_and_any_other_refusal_prec
 
 /// What the start request carries as the domain fact when the model port answers `answer` for an item with no domain.
 fn domain_fact_for(answer: Option<&str>) -> Value {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "head-session-domain-{}-{}",
         std::process::id(),
         answer.unwrap_or("none")

@@ -343,23 +343,21 @@ impl GitDriver {
                 || p.starts_with(".git/")
                 || is_store_path(p)
             {
-                self.abort_sync_scoped(repo, &scope, &wal, &chain)?;
+                self.abort_sync_scoped(repo, &scope, &wal, &chain, true)?;
                 return Err(failure("unscopable-conflict-path"));
             }
         }
         let staged = self.staged(repo, &scope)?;
-        let state = wal.append(
-            &chain,
-            Phase::SyncState {
-                conflicts: conflicts.clone(),
-                index_digest: self.sync_index_digest(repo, &scope, &conflicts)?,
-                clean_modes: clean_modes
-                    .into_iter()
-                    .filter(|(p, _)| staged.contains(p) && !conflicts.contains(p))
-                    .collect(),
-                staged: staged.clone(),
-            },
-        )?;
+        let lists = wal::SyncLists {
+            conflicts: conflicts.clone(),
+            index_digest: self.sync_index_digest(repo, &scope, &conflicts)?,
+            clean_modes: clean_modes
+                .into_iter()
+                .filter(|(p, _)| staged.contains(p) && !conflicts.contains(p))
+                .collect(),
+            staged: staged.clone(),
+        };
+        let state = self.record_sync_lists(repo, &scope, &wal, &chain, lists)?;
         let mut receipt = if conflicts.is_empty() && !prepare_only {
             self.finish_sync(repo, &scope, &wal, &state)
         } else {
@@ -379,6 +377,109 @@ impl GitDriver {
         receipt.staged = staged;
         receipt.warnings.extend(admission_warnings);
         Ok(receipt)
+    }
+    /// Records what the merge left: in the record itself when it fits one, else
+    /// as a durable blob that is pinned before the record names it.
+    fn record_sync_lists(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        wal: &Wal,
+        chain: &wal::Chain,
+        lists: wal::SyncLists,
+    ) -> Result<wal::Chain> {
+        // The stored form is not checked again by the journal's transition.
+        if !lists.is_valid() {
+            return Err(recovery("sync-state-recovery-required"));
+        }
+        let index_digest = lists.index_digest.clone();
+        let bytes =
+            serde_json::to_vec(&serde_json::to_value(&lists).map_err(failure)?).map_err(failure)?;
+        let listed = Phase::SyncState(lists);
+        if wal::phase_fits(chain, &listed)? {
+            return Ok(wal.append(chain, listed)?);
+        }
+        let blob = crate::publication::write_durable_object(
+            repo,
+            "blob",
+            &bytes,
+            |args, input| {
+                let out = self.checkout_call(repo, scope, args, input, false)?;
+                if out.success {
+                    Ok(out.stdout)
+                } else {
+                    Err(out.error("sync-state-write-failed"))
+                }
+            },
+            |_| Ok(()),
+        )?;
+        crate::refs::install_pin(
+            self,
+            repo,
+            handle(scope, repo)?,
+            &format!("{}/state", chain.last().operation_id),
+            &blob,
+        )?;
+        Ok(wal.append(
+            chain,
+            Phase::SyncStateStored {
+                blob: blob.as_str().into(),
+                index_digest,
+            },
+        )?)
+    }
+    /// The lists a Sync recorded, from either step; `None` when it recorded
+    /// none. A stored blob that is gone or does not validate needs recovery.
+    pub(crate) fn sync_lists(
+        &self,
+        repo: &RepoHandle,
+        scope: &LockScope<'_>,
+        chain: &wal::Chain,
+    ) -> Result<Option<wal::SyncLists>> {
+        let Some(phase) = chain
+            .records()
+            .iter()
+            .map(|r| &r.phase)
+            .find(|p| p.is_sync_state())
+        else {
+            return Ok(None);
+        };
+        let (blob, index_digest) = match phase {
+            Phase::SyncState(lists) => return Ok(Some(lists.clone())),
+            Phase::SyncStateStored { blob, index_digest } => (blob, index_digest),
+            _ => return Ok(None),
+        };
+        let invalid = || recovery("sync-state-recovery-required");
+        // The writer stores any size, so the read accepts the size Git reports.
+        let size = self.checkout_call(repo, scope, &["cat-file", "-s", blob], &[], false)?;
+        let size: usize = String::from_utf8_lossy(&size.stdout)
+            .trim()
+            .parse()
+            .ok()
+            .filter(|_| size.success)
+            .ok_or_else(invalid)?;
+        let out =
+            self.checkout_call_within(repo, scope, &["cat-file", "blob", blob], &[], false, size)?;
+        if !out.success {
+            return Err(invalid());
+        }
+        // The id is the content's hash: hash what was read, so damage shows.
+        let read = self.checkout_call(
+            repo,
+            scope,
+            &["hash-object", "--stdin", "--no-filters"],
+            &out.stdout,
+            false,
+        )?;
+        let lists: wal::SyncLists = serde_json::from_slice(&out.stdout).map_err(|_| invalid())?;
+        if !read.success
+            || String::from_utf8_lossy(&read.stdout).trim() != blob
+            || lists.index_digest != *index_digest
+            || !lists.is_valid()
+        {
+            return Err(invalid());
+        }
+        Ok(Some(lists))
     }
     /// Paths the producer's HEAD changed since its merge base with the target;
     /// `None` when the histories share no base, so every store path restores.
@@ -637,13 +738,8 @@ impl GitDriver {
         {
             return Err(recovery("sync-commit-effect-unknown"));
         }
-        let recorded = prior
-            .records()
-            .iter()
-            .find_map(|r| match &r.phase {
-                state @ Phase::SyncState { .. } => Some(state.clone()),
-                _ => None,
-            })
+        let recorded = self
+            .sync_lists(repo, &scope, &prior)?
             .ok_or_else(|| recovery("sync-state-recovery-required"))?;
         let authority = Authority {
             scope: &scope,
@@ -692,7 +788,8 @@ impl GitDriver {
                 },
             )?;
         }
-        next = wal.append(&next, recorded)?;
+        // Listed or stored is decided again: a longer id can cross the bound.
+        next = self.record_sync_lists(repo, &scope, &wal, &next, recorded)?;
         self.finish_sync(repo, &scope, &wal, &next)
             .map_err(|mut e| {
                 e.operation_id = Some(next_id.into());
@@ -828,13 +925,9 @@ impl GitDriver {
                         && merge.as_ref() == Some(target)
                         && &now == head
                     {
-                        let conflicts = chain
-                            .records()
-                            .iter()
-                            .find_map(|r| match &r.phase {
-                                Phase::SyncState { conflicts, .. } => Some(conflicts.clone()),
-                                _ => None,
-                            })
+                        let conflicts = self
+                            .sync_lists(repo, scope, &chain)?
+                            .map(|lists| lists.conflicts)
                             .unwrap_or_default();
                         return Ok(info(id, head, target, "rejected-open", conflicts, None));
                     }
@@ -952,9 +1045,14 @@ impl GitDriver {
         if merge.as_ref() != Some(target) || &now != head {
             return Err(failure("foreign-merge-head"));
         }
-        let conflicts = match chain.last_state() {
-            Phase::SyncState { conflicts, .. } => conflicts.clone(),
-            Phase::TargetAttempt { .. } if !finish => {
+        let recorded = if chain.last_state().is_sync_state() {
+            self.sync_lists(repo, scope, &chain)?
+        } else {
+            None
+        };
+        let conflicts = match (recorded, chain.last_state()) {
+            (Some(lists), _) => lists.conflicts,
+            (None, Phase::TargetAttempt { .. }) if !finish => {
                 return Ok(info(
                     id,
                     head,
@@ -990,12 +1088,17 @@ impl GitDriver {
             message,
             ..
         } = payload.as_ref();
-        let Phase::SyncState {
+        let lists = if chain.last_state().is_sync_state() {
+            self.sync_lists(repo, scope, chain)?
+        } else {
+            None
+        };
+        let Some(wal::SyncLists {
             conflicts,
             staged,
             index_digest,
             ..
-        } = chain.last_state()
+        }) = &lists
         else {
             return Err(recovery("sync-state-recovery-required"));
         };
@@ -1135,6 +1238,27 @@ impl GitDriver {
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
+        self.abort_sync_keeping(repo, held, writer, id, true)
+    }
+    /// [`Self::abort_sync`], but the conflicted files go back to the branch's own instead of keeping the resolver's
+    /// bytes: a caller that will not finish them would otherwise be left with dirt that refuses its next merge.
+    pub fn abort_sync_discarding(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        writer: &str,
+        id: &str,
+    ) -> Result<SyncResult> {
+        self.abort_sync_keeping(repo, held, writer, id, false)
+    }
+    fn abort_sync_keeping(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        writer: &str,
+        id: &str,
+        keep_resolutions: bool,
+    ) -> Result<SyncResult> {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let scope = scope(repo, held)?;
@@ -1150,7 +1274,7 @@ impl GitDriver {
             return Err(failure("sync-merge-lost"));
         }
         let chain = wal.inspect(id)?;
-        let warnings = self.abort_sync_scoped(repo, &scope, &wal, &chain)?;
+        let warnings = self.abort_sync_scoped(repo, &scope, &wal, &chain, keep_resolutions)?;
         let mut receipt = info(
             id,
             &state.head,
@@ -1168,6 +1292,7 @@ impl GitDriver {
         scope: &LockScope<'_>,
         wal: &Wal,
         chain: &wal::Chain,
+        keep_resolutions: bool,
     ) -> Result<Vec<String>> {
         let OperationKind::Sync(payload) = &chain.intent().kind else {
             return Err(failure("not-sync-operation"));
@@ -1182,32 +1307,25 @@ impl GitDriver {
         owned.extend(self.unmerged(repo, scope)?);
         owned.sort();
         owned.dedup();
-        let recorded = chain.records().iter().find_map(|r| match &r.phase {
-            Phase::SyncState {
-                conflicts, staged, ..
-            } => Some((conflicts, staged)),
-            _ => None,
-        });
-        if let Some((conflicts, staged)) = recorded {
+        let recorded = self.sync_lists(repo, scope, chain)?;
+        if let Some(lists) = &recorded {
             if owned
                 .iter()
-                .any(|p| !conflicts.contains(p) && !staged.contains(p))
+                .any(|p| !lists.conflicts.contains(p) && !lists.staged.contains(p))
             {
                 return Err(failure("foreign-staged-index"));
             }
         }
         // Preserve resolver bytes only on recorded conflict paths. All clean
         // merge paths came from the target; Git refused to overwrite local dirt.
-        let conflicts = recorded.map(|(c, _)| c.clone()).unwrap_or_default();
+        let (conflicts, modes) = recorded
+            .map(|lists| (lists.conflicts, lists.clean_modes))
+            .unwrap_or_default();
         let clean: Vec<_> = owned
             .iter()
             .filter(|p| !conflicts.contains(p))
             .cloned()
             .collect();
-        let modes = chain.records().iter().find_map(|r| match &r.phase {
-            Phase::SyncState { clean_modes, .. } => Some(clean_modes),
-            _ => None,
-        });
         let mut failed = false;
         for p in &clean {
             failed |= self
@@ -1220,9 +1338,9 @@ impl GitDriver {
                 .is_err();
         }
         #[cfg(unix)]
-        if let Some(modes) = modes {
+        {
             use std::os::unix::fs::PermissionsExt;
-            for (p, mode) in modes {
+            for (p, mode) in &modes {
                 let path = root(repo)?.join(p);
                 if fs::symlink_metadata(&path)
                     .is_ok_and(|m| m.is_file() && !m.file_type().is_symlink())
@@ -1238,6 +1356,31 @@ impl GitDriver {
         failed |= self
             .stage_paths(repo, scope, &["reset", "-q", "HEAD"], &conflicts)
             .is_err();
+        if !keep_resolutions {
+            // The index now says what HEAD holds: a tracked path gets HEAD's bytes back, a path the branch does not
+            // have (deleted here, changed by the target) is the file the merge wrote, and goes.
+            for p in &conflicts {
+                let one = std::slice::from_ref(p);
+                if self
+                    .checkout_text(repo, scope, &["ls-files", "--", p])?
+                    .is_empty()
+                {
+                    failed |= match fs::remove_file(root(repo)?.join(p)) {
+                        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+                        Ok(()) => false,
+                    };
+                } else {
+                    failed |= self
+                        .stage_paths(
+                            repo,
+                            scope,
+                            &["restore", "--source=HEAD", "--worktree"],
+                            one,
+                        )
+                        .is_err();
+                }
+            }
+        }
         if failed {
             return Err(recovery("commit-worktree-restore-required"));
         }

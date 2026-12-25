@@ -1,0 +1,38 @@
+{
+  "request": "Deliver plans/261225-1225-mailbox-delivery-latency-and-loss (row p-whvn2fgyep). This case carries the plan branch: the merges of phases 1, 2, 4 and 6, then phase 3 and phase 5.",
+  "slices": [
+    {
+      "id": "status-per-route",
+      "objective": "Phase 3: follow phase-03-status-per-route.md step by step and the Approach and Non-goals of plan.md, on the plan branch where the earlier phases are merged. Acceptance criteria 5. The lead runs the closing gate and the land. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/mailbox/rust/store/src/verbs.rs",
+        "packages/mailbox/rust/store/tests/verbs.rs",
+        "apps/fgos/src/wiring/mailbox_remote.rs",
+        "apps/fgos/src/wiring/mailbox_verbs.rs",
+        "apps/fgos/tests/mailbox_routes.rs"
+      ],
+      "verify": "cargo test -p fgos-mailbox",
+      "dependsOn": [],
+      "inputs": [
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/plan.md",
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/phase-03-status-per-route.md"
+      ]
+    },
+    {
+      "id": "spec-and-changelog",
+      "objective": "Phase 5: follow phase-05-integration.md step by step and the Approach and Non-goals of plan.md, on the plan branch where the earlier phases are merged. Acceptance criteria 8 (steps 1 and 2 only). The lead runs the closing gate and the land. Do not land and do not edit files under plans/.",
+      "writes": [
+        "docs/platform/agent-mailbox/spec.md",
+        "changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md"
+      ],
+      "verify": "cargo test -p fgos --test all mailbox",
+      "dependsOn": [
+        "status-per-route"
+      ],
+      "inputs": [
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/plan.md",
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/phase-05-integration.md"
+      ]
+    }
+  ]
+}

@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 static DIRS: AtomicUsize = AtomicUsize::new(0);
 
 fn temp(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-coding-run-{label}-{}-{}",
         std::process::id(),
         DIRS.fetch_add(1, Ordering::SeqCst)
@@ -910,6 +910,7 @@ fn a_child_with_a_stderr_copy_writes_its_whole_stderr_to_the_file() {
         cwd: root.clone(),
         scrub: true,
         stderr_copy: Some(copy.clone()),
+        stdout_to_stderr: false,
     });
     assert_eq!(code, 3);
     assert_eq!(fs::read_to_string(&copy).unwrap(), "one\ntwo\n");
@@ -933,6 +934,7 @@ fn the_cargo_child_never_receives_a_foreign_host_and_keeps_a_pinned_state_root()
         cwd: root.clone(),
         scrub: true,
         stderr_copy: None,
+        stdout_to_stderr: false,
     });
     assert_eq!(code, 0);
     assert_eq!(

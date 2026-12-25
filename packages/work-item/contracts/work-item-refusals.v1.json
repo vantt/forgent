@@ -205,6 +205,13 @@
       "carries": ["id"]
     },
     {
+      "code": "lifts-not-checkable",
+      "category": "validation",
+      "verbs": ["set"],
+      "when": "A phase is set parked with a --lifts that the keeper cannot check: anything but owner question ids (q-<id>), plan directories and backlog rows (p-/tsk-) joined by `,`, `and` or `+`. Nothing is written.",
+      "carries": ["lifts", "accepted"]
+    },
+    {
       "code": "event-store-unsupported-platform",
       "category": "precondition",
       "verbs": ["*"],

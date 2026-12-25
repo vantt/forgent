@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 const VECTOR: &str = include_str!("../../contracts/controller/lease.v1.json");
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-controller-lease-{name}-{}",
         std::process::id()
     ));

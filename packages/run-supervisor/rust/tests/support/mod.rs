@@ -116,7 +116,7 @@ pub struct Attempt {
 /// The directory `Attempt::new(name, ..)` uses, for options built before it.
 #[track_caller]
 pub fn attempt_dir(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
+    fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-attempt-{}-{name}-{}",
         owner_tag(),
         std::process::id()

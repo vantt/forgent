@@ -17,12 +17,10 @@ lessons:
       phase exploring/Gate 1 KHÔNG bao giờ mechanized, PreCompact/SubagentStop không bao giờ
       block, fail-open khi inject.mjs thiếu/lỗi. Banner to theo mức (NORMAL / FULL AUTOPILOT
       / TOTAL — ZERO STOPS).
-    notable: >-
-      floor không còn tuyệt-đối mà THEO MỨC — `full`/`total` là người CHỦ ĐỘNG gỡ sàn
-      high-risk, honor literally không dựng lại stop họ đã bỏ; nhưng agent vẫn bị cấm
-      tự-nới. Stop-net biến "zero stops" từ lời hứa prompt thành cơ chế runtime test-được
-      (matrix + loop-guard + fail-open). Cho forgent mẫu autopilot-CÓ-MỨC cho lifecycle
-      bán-tự-động (human-gates conditional theo stage).
+    notable: |-
+      floor không còn tuyệt-đối mà THEO MỨC — `full`/`total` là người CHỦ ĐỘNG gỡ sàn high-risk, honor literally không dựng lại stop họ đã bỏ; nhưng agent vẫn bị cấm tự-nới. Stop-net biến "zero stops" từ lời hứa prompt thành cơ chế runtime test-được (matrix + loop-guard + fail-open). Cho forgent mẫu autopilot-CÓ-MỨC cho lifecycle bán-tự-động (human-gates conditional theo stage).
+
+      Update @aa8f54301c6d: Four levels (off/normal/full/...) not at head: bee-bypass-gate/SKILL.md#L41 still describes the boolean `gate_bypass: true`. 1.x-line feature.
     where:
       - beehive@94b4a31:skills/bee-bypass-gate/SKILL.md
       - beehive@94b4a31:.bee/bin/lib/state.mjs
@@ -72,50 +70,96 @@ lessons:
         config levels + hook logic
     legacy: true
 
-  - key: request-authority-model
+  - key: non-interactive-cli-seat-closed-stdin-and-no-repo-check
     domains:
       - harness
-    layer: content
+      - orchestration
+    layer: enforcement
     what: >-
-      Mọi request phân 2 lớp quyền: **read-only**
-      (answer/explain/review/diagnose/plan/status — không bootstrap, không intake, không
-      trace, không đổi durable state) vs **change** (bootstrap → intake → execute → trace).
-      CONTEXT_RULES có bảng authority gate; FEATURE_INTAKE thêm read-only exemption tường
-      minh.
+      Issue #84: a seat run through `codex exec` failed when the working directory was not a
+      git repo and could hang forever waiting on an open stdin. The fix adds
+      `--skip-git-repo-check` and `</dev/null` to the exact command line in the skill.
     notable: >-
-      trị đúng bệnh "câu hỏi cũng sinh nghi thức" — intake gate chỉ áp cho mutation. Đi kèm
-      "bounded retrieval": không preload mọi doc, dừng khi câu trả lời đã có bằng chứng.
+      Launching another agent CLI as a non-interactive child needs two explicit guards that
+      an interactive shell hides: no environment precondition (git repo) and a closed stdin
+      so it can never block on input. The cost is one flag and one redirect; the gain is
+      that a seat cannot hang the whole round. For fgOS, whose runner launches agent CLIs
+      unattended, this is a checklist item for every host-driver port (does it run outside a
+      repo, does it read stdin) and a candidate negative test of the launcher, not prose.
     where:
-      - repository-harness@9cc306d:AGENTS.md
-      - repository-harness@9cc306d:docs/HARNESS.md
-      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
-    legacy_where: >-
-      `AGENTS.md`, `docs/HARNESS.md` §Request-Class Loops, `docs/CONTEXT_RULES.md` (E12,
-      US-101)
+      - council-of-high-intelligence@0f69c0c6f9db:SKILL.md#L316
+      - council-of-high-intelligence@fe66500:CHANGELOG.md#L13
+    contrast: new
+    host: docs/platform/host-invocation-routing/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (how agents are started and supervised). a: an unattended launch that waits
+        on stdin stalls a run with no human to type; b: no host spec line was found that
+        requires closed stdin / no-repo tolerance for every driver (not exhaustively
+        searched); d: becomes a launcher contract test; e: the hang is silent. Evidence 2:
+        one source, shown fixed in practice. peripheral: it applies to launching external
+        CLI seats, a narrow part of the harness.
+    final_score: 16
+    keywords:
+      - codex exec
+      - skip-git-repo-check
+      - stdin
+      - hang
+    decision: {state: candidate}
+
+  - key: busy-state-from-the-agents-own-transcript
+    domains:
+      - harness
+      - orchestration
+    layer: enforcement
+    what: >-
+      A Codex session counts as busy until the rollout file its hooks named records a turn
+      end (`task_complete` or `turn_aborted`); a periodic reader (`end_codex_turns`) reads
+      only the appended tail of each rollout, from the end backwards, and flips the session
+      to idle once every rollout since the last idle shows an end. Wake mail waits for the
+      next tool call while a turn runs, and an interrupted turn hands it over within
+      seconds.
+    notable: >-
+      Hooks alone mislabeled sessions busy for up to six hours because Codex runs no Stop
+      hook on a failed or interrupted turn or for an internal subagent, and a single tool
+      call can run for hours with no hook at all; the transcript is the only fact that tells
+      running from over. The reader is incremental (remembers how far it read, re-reads if
+      the file shrank), refuses non-regular files (a hook-named FIFO would block), and fails
+      to 'stay busy' when the file cannot be read. Matches fgOS's rule to decide from real
+      system state rather than an in-memory copy.
+    where:
+      - reason-network@ba138a77de03:src/codex.rs#L1-L66
+      - reason-network@ba138a77de03:src/daemon/sessions.rs#L668-L700
     contrast: extends
-    host: docs/platform/system-overview/spec.md
+    host: docs/platform/session-host/spec.md
     score:
       relevance: 3
       facts:
         - a
         - b
-        - d
-      impact: 3
+        - c
+        - e
+      impact: 4
       evidence: 2
-      effort: 1
+      effort: 2
       why: >-
-        a: a read-only question (explain, status) bootstraps intake and writes durable
-        state, burdening the owner and main; b: host's fgos-secretary answers status inline
-        but has no stated read-vs-change authority gate for every request; d: checkable gate
-        before write. Source used it in two docs.
-    final_score: 18
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row request-authority-model
-        (repository-harness:request-authority-model): Read-only vs change request; E2:
-        harness E12 + beehive docs-lane cùng hướng
-    legacy: true
+        a: a supervisor that trusts hook events keeps a dead turn 'busy' and holds mail or
+        dispatch for hours; b: no host rule reads the agent's own transcript to settle
+        busy/idle (session-host spec reads screen state); c: three separate hook gaps
+        (failure, interrupt, subagent) plus long tool calls; e: the failure is silent and
+        the commit measured it (six hours, issue #274) and fixed it. One source, used in
+        practice.
+    final_score: 12
+    decision: {state: candidate}
 
   - key: fail-open-hook-wrapper
     domains:
@@ -126,9 +170,10 @@ lessons:
       `.logs/hook-log.jsonl`, and always exits 0 on internal failure — except the small set
       of hooks whose entire purpose is to exit 2/block (scout-block, privacy-block,
       simplify-gate's hard path, workflow-artifact-gate).
-    notable: >-
-      a hook crashing never blocks the user's turn; blocking is an explicit, named minority
-      of hooks, not the default failure mode.
+    notable: |-
+      a hook crashing never blocks the user's turn; blocking is an explicit, named minority of hooks, not the default failure mode.
+
+      Update @ed8a1fa7a9db: Its blind spot (silent missing module) is covered by new lesson hook-shipped-require-resolvability-test.
     where:
       - claudekit-engineer@ed8a1fa7:claude/hooks/lib/hook-logger.cjs
     legacy_where: '`claude/hooks/*.cjs`, shared via `claude/hooks/lib/hook-logger.cjs`'
@@ -164,16 +209,10 @@ lessons:
       (truths/artifacts/key_links/prohibitions), verify command, trace. `cap` từ chối đóng
       cell nếu thiếu verify output + files_changed; `behavior_change` còn đòi bằng chứng
       before-state (`red_failure_evidence`).
-    notable: >-
-      "plans are prompts" — cell tự chứa đủ để dispatch; chống "it works now" bằng cơ chế,
-      không bằng niềm tin. Từ 05a131f: cell mọc thêm một tầng lịch sử — `trace.attempts`
-      append-only (xem `cell-lifetime-budgets-anti-loop`), `trace.semantic_judge` (xem
-      `semantic-judge-verdict-loop`), `trace.budget_resets`, `trace.judge_overrides`. Cái
-      bẫy được ghi rõ: `trace.deviations` bị `capCell` GHI ĐÈ mỗi lần cap, nên nó không phải
-      chỗ để lịch sử — chỉ các key append-only mới là sổ. Trace cũng scale theo lane (tiny:
-      một dòng kết quả; small: + files_changed; standard: + deviations/friction; high-risk:
-      + link spike + verification_evidence), nhưng cell nào `behavior_change:true` thì bắt
-      buộc `verification_evidence` ở MỌI lane.
+    notable: |-
+      "plans are prompts" — cell tự chứa đủ để dispatch; chống "it works now" bằng cơ chế, không bằng niềm tin. Từ 05a131f: cell mọc thêm một tầng lịch sử — `trace.attempts` append-only (xem `cell-lifetime-budgets-anti-loop`), `trace.semantic_judge` (xem `semantic-judge-verdict-loop`), `trace.budget_resets`, `trace.judge_overrides`. Cái bẫy được ghi rõ: `trace.deviations` bị `capCell` GHI ĐÈ mỗi lần cap, nên nó không phải chỗ để lịch sử — chỉ các key append-only mới là sổ. Trace cũng scale theo lane (tiny: một dòng kết quả; small: + files_changed; standard: + deviations/friction; high-risk: + link spike + verification_evidence), nhưng cell nào `behavior_change:true` thì bắt buộc `verification_evidence` ở MỌI lane.
+
+      Update @58772c33a194: ce-work/SKILL.md and lfg/SKILL.md still exist, but both were rewritten to short kernels (ce-work 437 to 66 lines, lfg 83 to 57); the where line ranges for these files no longer match the current text. Mechanism not re-verified beyond the kernel.
     where:
       - beehive@05a131f:docs/02-architecture.md
       - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
@@ -357,6 +396,81 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: aborted-batch-every-tool-call-gets-a-result
+    domains:
+      - harness
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Fix in agent 1.6.0: tool calls skipped by an abort in the middle of a batch used to
+      leave no tool result in the transcript; each now gets an 'Operation aborted' error
+      result, and with an aborted signal the loop returns that result before looking up the
+      tool or running `beforeToolCall`. A message stopped by the token limit fails all its
+      tool calls rather than executing possibly truncated arguments.
+    notable: >-
+      A transcript invariant: every tool call has exactly one result, whatever stopped the
+      run. Providers reject a history with a dangling call, so the invariant is also a
+      resume-safety property.
+    where:
+      - pi@cd9c7cd4bcb9:packages/agent/CHANGELOG.md#L32-L32
+      - pi@cd9c7cd4bcb9:packages/agent/src/agent-loop.ts#L273-L279
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - e
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        peripheral: a: an aborted mid-batch run leaves a call with no result and the next
+        request or resume fails; e: fixed in a release after issue 9986 (silent until the
+        next request). Cheap to check in any transcript store.
+    final_score: 8
+    decision: {state: candidate}
+
+  - key: crash-loop-counts-as-failed-attempt
+    domains:
+      - harness
+      - safety
+    layer: enforcement
+    what: >-
+      A work item that deterministically kills its process (out of memory or CPU before the
+      next checkpoint) would be resumed forever. pi-durable counts a model request the host
+      died during as a failed attempt under the retry setting, ends the run with reason
+      `interrupted` when retries run out, caps replay-safe tool reruns with `restartLimit`
+      (`restart_limit` result), and aborts tasks flagged `abandonOnRestart` before they run
+      again.
+    notable: >-
+      Resume is bounded by counting each interrupted attempt, so a poison request ends
+      instead of looping, and the cap is per kind of work (model request, replayable tool,
+      un-replayable tool). Non-replayable calls are never silently rerun: the model gets an
+      `interrupted` error with the output committed so far. The host's recovery matrix is
+      idempotent per step but states no restart counter.
+    where:
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L263-L267
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L341-L341
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L458-L460
+    contrast: extends
+    host: docs/platform/run-supervisor/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 3
+      why: >-
+        a: an unattended run that crashes the head on the same input is resumed again and
+        again (failure: unattended run exceeds its frame/damages state); b: the quoted host
+        recovery matrix has no per-item restart cap; d: a counter and limit setting is a
+        mechanical check. Docs and changelog only.
+    final_score: 6
+    decision: {state: candidate}
+
   - key: compaction-approval-mitigation
     domains:
       - harness
@@ -388,6 +502,41 @@ lessons:
     keywords:
       - approval-state mitigation
       - auto-compact
+    decision: {state: candidate}
+
+  - key: daemon-exits-when-its-runtime-dies
+    domains:
+      - harness
+    layer: enforcement
+    what: >-
+      The daemon's tokio runtime installs a panic hook: if the panic happens on a worker
+      thread parked in the I/O driver (marked via on_thread_park/unpark), tokio cannot
+      recover, so the process logs the reason and exits with 101, letting the login service
+      or the next client start a fresh daemon.
+    notable: >-
+      A process that holds the singleton lock but answers nobody is worse than a crash:
+      nothing replaces it. The check is narrow (only a panic while idle in the driver) so
+      ordinary task panics keep running. Shows the supervisor-side rule 'a holder that
+      cannot serve must release the lock by dying' for fgOS's lock-holding daemons.
+    where:
+      - reason-network@ba138a77de03:src/daemon/runtime.rs#L1-L45
+    contrast: new
+    host: docs/platform/holder-lock/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: one runtime and platform (PRoot Android); a: a wedged holder keeps the
+        lock and refuses every land/session (the lock-collision failure); b: no host rule
+        exits a lock holder that lost its runtime; e: silent, the process looks alive. One
+        source.
+    final_score: 6
     decision: {state: candidate}
 
   - key: agent-first-cli-contract-hardened
@@ -508,12 +657,10 @@ lessons:
       thay `## Success Criteria` CHỈ cho epic (LLM codegen hay sinh "Acceptance Criteria" —
       accommodation additive, phủ cả 3 đường lint/create --validate/doctor
       --check=conventions).
-    notable: >-
-      cùng gene agent-facing-docs với fgOS nhưng ở mức CLI-contract: mọi lệnh có đường
-      máy-đọc, mọi tương tác agent bị cấm đường interactive — "agent không được dùng UI của
-      người". Đợt 777d24b cho thấy hợp đồng này TIẾN HÓA theo lỗi thực của agent: filter
-      thêm để tránh full-scan, lint nới để khớp thói quen sinh của LLM — contract chạy theo
-      hành vi agent quan sát được, không phải suy diễn trước.
+    notable: |-
+      cùng gene agent-facing-docs với fgOS nhưng ở mức CLI-contract: mọi lệnh có đường máy-đọc, mọi tương tác agent bị cấm đường interactive — "agent không được dùng UI của người". Đợt 777d24b cho thấy hợp đồng này TIẾN HÓA theo lỗi thực của agent: filter thêm để tránh full-scan, lint nới để khớp thói quen sinh của LLM — contract chạy theo hành vi agent quan sát được, không phải suy diễn trước.
+
+      Update @d021f43ba033: STALE một phần: AGENT_INSTRUCTIONS.md KHÔNG còn là 'hợp đồng hành vi 520 dòng' mà chỉ 9 dòng trỏ sang AGENTS.md (commit 0773e6334, #7223); AGENTS.md (250 dòng) nay là 'contributor-only', tách khỏi chỉ dẫn người dùng bd, với AGENTS.md lồng nhau + bảng routing + CLAUDE.md anh em, được test docsync ép. `--no-color` (cmd/bd/main.go#L1258) và nới Acceptance Criteria cho epic (internal/validation/template.go#L139) vẫn đúng. Sửa phần '520 dòng'.
     where:
       - beads@777d24b:AGENTS.md
       - beads@777d24b:AGENT_INSTRUCTIONS.md
@@ -591,10 +738,10 @@ lessons:
       Copilot, Devin, Droid, Qoder, Cursor) always stay on screen-manifest detection because
       their hooks don't cover every lifecycle transition (e.g. permission cancellations,
       interrupts).
-    notable: >-
-      Explicit two-column authority table ("Lifecycle authority" vs "Session identity") —
-      the design deliberately avoids two competing sources of truth per pane rather than
-      trying to merge/vote between hook and screen signals.
+    notable: |-
+      Explicit two-column authority table ("Lifecycle authority" vs "Session identity") — the design deliberately avoids two competing sources of truth per pane rather than trying to merge/vote between hook and screen signals.
+
+      Update @fc0f99a5c54e: Needs extension. A third in-band authority exists, OSC 7501 program status, which takes over a pane while active and resets process detection (275f864a, 3e31b84e); self-reported agents (pane report-agent with a source and seq) are a further source. Codex turn hooks were dropped (287da807), so Codex status comes from screen detection. The one-authority-at-a-time principle still holds. See new lessons osc-7501-in-band-program-status and agent-self-report-contract-with-fenced-seq.
     where:
       - herdr@a0678a3:docs/next/website/src/content/docs/agents.mdx
       - herdr@a0678a3:docs/next/website/src/content/docs/integrations.mdx
@@ -661,6 +808,62 @@ lessons:
     final_score: 6
     decision: {state: candidate}
     legacy: true
+
+  - key: agent-self-report-contract-with-fenced-seq
+    domains:
+      - harness
+      - integration-contract
+      - hooks
+    layer: enforcement
+    what: >-
+      Any coding agent can become a first-class pane citizen from its own code: report state
+      (idle/working/blocked), report the command that resumes its session, and release on
+      exit, all through `$HERDR_BIN_PATH pane report-agent` using the env vars every pane
+      inherits. No Herdr release or PR is needed.
+    notable: >-
+      The contract is small and defensive. `--source` names the reporter (the `herdr:`
+      prefix is reserved), `--seq` must strictly increase across sessions and Herdr ignores
+      a report that is not higher than the last accepted one, so late async reports cannot
+      overwrite newer state. A resume command is validated (plain command name on PATH, no
+      apostrophe or control character, at most 64 args and 8 KiB; else
+      `invalid_resume_argv`) and is accepted only from the source that already holds the
+      pane (`resume_not_accepted`). If an agent exits without releasing, Herdr clears it
+      once the pane is back at an idle shell, so release is an optimisation and not a
+      correctness need. The doc also tells the reporter to send in the background with a
+      short timeout, drop queued older states, and do nothing when HERDR_ENV is unset. For
+      fgOS this is a worked answer to 'how does a head in any agent CLI (Codex, omp, pi,
+      agy) tell the supervisor its state without the supervisor scraping its screen', with
+      the ordering and injection hazards already handled. It differs from the existing
+      per-agent-integration-hooks lesson (Herdr-owned hooks) by moving ownership to the
+      agent vendor.
+    where:
+      - herdr@fc0f99a5c54e:docs/next/website/src/content/docs/add-herdr-support.mdx#L28-L34
+      - herdr@fc0f99a5c54e:docs/next/website/src/content/docs/add-herdr-support.mdx#L53-L76
+      - herdr@fc0f99a5c54e:src/app/api/panes.rs#L1565-L1567
+      - herdr@fc0f99a5c54e:src/app/api/panes.rs#L1683-L1691
+    contrast: extends
+    host: packages/session-host/contracts/head-permissions.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: by design the supervisor watches heads of several agent CLIs and screen-only
+        inference misreports blocked or done, and an unordered report can overwrite newer
+        state; b: no host contract states a reporter protocol with monotonic ordering and an
+        argv admission rule; d: becomes a verb schema plus admission checks. One source.
+    final_score: 4.5
+    keywords:
+      - report-agent
+      - seq
+      - resume argv
+      - release-agent
+    decision: {state: candidate}
 
   - key: agent-detection-manifests
     domains:
@@ -849,11 +1052,10 @@ lessons:
       extension/SDK tools), `--no-tools`/`-nt` (drop everything). `defaultTools` in
       settings.json controls the startup set; an empty array starts with zero built-ins
       while preserving extension/SDK tools.
-    notable: >-
-      `--tools`/`-t` replaces the whole tool surface with a strict allowlist (extension +
-      custom tools included), which is a different axis from `--no-builtin-tools` (drops
-      only the four defaults). Read-only mode is a documented recipe: `pi --tools
-      read,grep,find,ls -p "Review the code"`.
+    notable: |-
+      `--tools`/`-t` replaces the whole tool surface with a strict allowlist (extension + custom tools included), which is a different axis from `--no-builtin-tools` (drops only the four defaults). Read-only mode is a documented recipe: `pi --tools read,grep,find,ls -p "Review the code"`.
+
+      Update @cd9c7cd4bcb9: Changed: default tools are still read, bash, edit, write (cli.md) but are adjustable with `+name`/`-name` (1.1.0), `*` patterns and `--no-mcp` (1.0.4), `defaultTools` setting, plus optional powershell, codemode and tool_search tools. The 'small fixed set' framing needs a qualifier.
     where:
       - pi@e5dde9a:packages/coding-agent/docs/quickstart.md
       - pi@e5dde9a:packages/coding-agent/docs/usage.md
@@ -965,6 +1167,99 @@ lessons:
       - ordered wait
     decision: {state: candidate}
     legacy: true
+
+  - key: bootstrap-skipped-for-child-sessions-by-structure-and-marker
+    domains:
+      - harness
+      - context-memory
+    layer: enforcement
+    what: >-
+      Bootstrap injection is made harness-structural instead of prompt-compliance: OpenCode
+      skips sessions that have a parentID (child task sessions) with a bounded cache; Hermes
+      returns the bootstrap only when is_first_turn and platform != 'subagent'; OpenCode
+      decides 'already injected' by matching the bootstrap's own opening line at the start
+      of a part, so a user prompt that merely mentions the tag no longer disables it. Pi
+      keeps the injected message's timestamp stable between compactions so prompt caching is
+      not broken.
+    notable: >-
+      Moves 'workers must not restart controller workflows' out of a SUBAGENT-STOP note that
+      depends on model compliance and into a structural child-session signal per harness,
+      and replaces a substring guard with a start-anchored marker. Trade-off: one detection
+      per harness. Directly relevant to fgOS head-start rituals vs worker sessions and to
+      keeping injected context byte-stable for cache hits.
+    where:
+      - superpowers@522986dabe61:.opencode/plugins/superpowers.js#L117-L120
+      - superpowers@522986dabe61:.opencode/plugins/superpowers.js#L149-L160
+      - superpowers@522986dabe61:.hermes-plugin/__init__.py#L108-L125
+      - superpowers@522986dabe61:.pi/extensions/superpowers.ts#L17-L44
+    contrast: extends
+    host: core/instructions/head-start-ritual.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (agent starts without the right context, or workers get the wrong one). a:
+        child sessions restart design cycles; b: host has no stated structural child test;
+        e: silent until observed. Evidence 1: one source, though several harnesses.
+        peripheral: the pass agent scored it 2, a refinement of a mechanism the host already
+        has, not a new capability for the core domain.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: osc-7501-in-band-program-status
+    domains:
+      - harness
+      - hooks
+    layer: enforcement
+    what: >-
+      A program inside a PTY can report its own agent status in-band with the private OSC
+      7501 sequence (state=idle|working|done|blocked|error|clear, optional app) and can send
+      `OSC 7501;?` to learn which states and kinds the host honours; the host answers with
+      the supported list.
+    notable: >-
+      In-band means no socket, env var or binary on PATH is needed, so it works through SSH,
+      containers and wrappers where HERDR_BIN_PATH does not exist. The parser is strict and
+      bounded (payload under 4096 bytes, control characters rejected, key and value lengths
+      capped, unknown state rejected, non-empty id rejected so only the root program is
+      addressed). While a program status is active it owns the pane: the screen-detected
+      fallback label is saved, process detection is reset, and on process exit the status is
+      cleared and detection resumes (commit 275f864a). Trade-off: a further status source
+      beside hooks, screen manifests and the self-report CLI, so arbitration order must stay
+      explicit. For fgOS it is the lowest-dependency channel for a head to say 'blocked on a
+      permission question' to its pane host, and shows the capability-query handshake that
+      lets a reporter degrade cleanly.
+    where:
+      - herdr@fc0f99a5c54e:src/pane/osc.rs#L540-L544
+      - herdr@fc0f99a5c54e:src/pane/osc.rs#L591-L622
+      - herdr@fc0f99a5c54e:src/pane/terminal.rs#L46-L47
+      - herdr@fc0f99a5c54e:src/terminal/state.rs#L413-L500
+    contrast: new
+    host: packages/session-host/contracts/head-permissions.v1.json
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: by design a head blocked on a question is invisible to the supervisor unless
+        something observes the pane (the owner left waiting on unrelated work); b: host has
+        no status channel that survives a wrapper boundary. Not enforceable as a gate, so no
+        d. One source, and unverified on any other terminal.
+    final_score: 3
+    keywords:
+      - osc 7501
+      - program status
+      - capability query
+    decision: {state: candidate}
 
   - key: ci-owned-verify-gate
     domains:
@@ -1168,6 +1463,44 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: program-resume-command-keeps-restrictions
+    domains:
+      - harness
+      - safety
+    layer: content
+    what: >-
+      Pi tells the terminal how to relaunch the session after a restart (OSC 7577 Program
+      Resume): a command holding the session id, agent and session dirs and every
+      restriction or resource flag exactly as typed. It updates the command on start, resume
+      and fork, removes it when a new session is empty or on quit, and strips the terminal
+      token from its own environment so child processes cannot register commands.
+    notable: >-
+      A resumed session must come back under the same tool restrictions, not a wider
+      default; the report is withdrawn when relative flags would point elsewhere. The
+      terminal runs the command only if its own rule trusts that exact flag combination, and
+      a combination no rule lists comes back as a plain shell, never as an unrestricted
+      agent. The token removal keeps the registration door closed to the agent's own
+      subprocesses.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/terminal-setup.md#L264-L290
+    contrast: extends
+    host: docs/platform/session-host/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: a: a wake that resumes without the old restrictions or dirs widens a
+        confined head; b: the wake rule in session-host/spec.md lists resume conditions
+        (resumeArgs, context fraction) but no rule that restriction flags travel with the
+        command or that the token is hidden from children. One source.
+    final_score: 2
+    decision: {state: candidate}
+
   - key: task-loop-nine-steps
     domains:
       - harness
@@ -1243,6 +1576,43 @@ lessons:
       - G1-G4
     decision: {state: candidate}
     legacy: true
+
+  - key: execution-env-port-with-differential-conformance
+    domains:
+      - harness
+      - testing-evals
+    layer: content
+    what: >-
+      Tools run against an `ExecutionEnv` port. `RemoteExecutionEnv` talks to a small Rust
+      daemon over ssh stdio and must give results that match `NodeExecutionEnv` on the
+      remote machine; a shared env conformance suite and a differential test check every
+      rule the docs list (recursive mkdir, rm, listDir order, command shell choice, staged
+      writes that an abort cannot half-apply). The daemon, not Node, kills the whole process
+      group or job object on timeout or abort.
+    notable: >-
+      Hexagonal in practice: the adapter is proven against the reference adapter, and the
+      semantics doc is a list of rules the standard library does not follow, each owned by a
+      test. That is a model of 'one owning proof per behaviour' at an adapter boundary.
+    where:
+      - pi@cd9c7cd4bcb9:packages/env/README.md#L1-L10
+      - pi@cd9c7cd4bcb9:packages/env/docs/semantics.md#L1-L22
+      - pi@cd9c7cd4bcb9:packages/env/README.md#L85-L90
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: a: a second driver (remote, container) drifts from the first and agents
+        see different file or command behaviour; b: fgOS names drivers behind ports in
+        design-principles 3 but states no differential proof between drivers. Relevance 2:
+        harness adapters. Effort 3: needs a reference driver and a conformance suite.
+    final_score: 1.33
+    decision: {state: candidate}
 
   - key: remote-manifest-hot-reload
     domains:
@@ -1391,6 +1761,8 @@ lessons:
     notable: |-
       tiến hóa harness được đo bằng benchmark ngoài (compliance %, trace quality, lane accuracy), không tự phán.
       Status (v1): PHASE2.md/PHASE5.md removed @0a79bbe (Phase 1-2, 5 hoàn tất; nội dung roadmap SQLite-centric cũ dồn vào `docs/compatibility/phase-*-legacy.md`); PHASE3.md/PHASE4.md cũng removed từ root, thay bằng roadmap repository-centered mới (xem `repository-centered-default-workflow`, `control-plane-freeze-staged-runway` ở domain workflow) + bản cũ lưu `docs/compatibility/phase-3-active-observability-legacy.md`, `phase-4-mechanical-verification-legacy.md`
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
     where:
       - repository-harness@14e6f10:docs/HARNESS_MATURITY.md
     legacy_where: '`docs/HARNESS_MATURITY.md` (PHASE2.md–PHASE5.md gốc đã removed, xem Status)'
@@ -1519,3 +1891,94 @@ lessons:
       reason: >-
         porting-log row six-questions-acceptance
         (repository-harness:repo-as-os-six-questions): Định nghĩa "done" cho platform layer
+
+  - key: request-authority-model
+    domains:
+      - harness
+    layer: content
+    what: >-
+      Mọi request phân 2 lớp quyền: **read-only**
+      (answer/explain/review/diagnose/plan/status — không bootstrap, không intake, không
+      trace, không đổi durable state) vs **change** (bootstrap → intake → execute → trace).
+      CONTEXT_RULES có bảng authority gate; FEATURE_INTAKE thêm read-only exemption tường
+      minh.
+    notable: |-
+      trị đúng bệnh "câu hỏi cũng sinh nghi thức" — intake gate chỉ áp cho mutation. Đi kèm "bounded retrieval": không preload mọi doc, dừng khi câu trả lời đã có bằng chứng.
+
+      Update @485fd4062be1: Mechanism removed at 485fd40: AGENTS.md no longer splits requests into read-only vs change classes or ephemeral vs durable plans; docs/CONTEXT_RULES.md deleted. Only the authority-before-policy rule survives. Mark status superseded-by:no-default-task-routing-consumer-owns-workflow; where at 9cc306d stays valid.
+    where:
+      - repository-harness@9cc306d:AGENTS.md
+      - repository-harness@9cc306d:docs/HARNESS.md
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    legacy_where: >-
+      `AGENTS.md`, `docs/HARNESS.md` §Request-Class Loops, `docs/CONTEXT_RULES.md` (E12,
+      US-101)
+    contrast: extends
+    host: docs/platform/system-overview/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a read-only question (explain, status) bootstraps intake and writes durable
+        state, burdening the owner and main; b: host's fgos-secretary answers status inline
+        but has no stated read-vs-change authority gate for every request; d: checkable gate
+        before write. Source used it in two docs.
+    status: superseded-by:no-default-task-routing-consumer-owns-workflow
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row request-authority-model
+        (repository-harness:request-authority-model): Read-only vs change request; E2:
+        harness E12 + beehive docs-lane cùng hướng
+    legacy: true
+
+  - key: write-tool-stamps-provenance-and-refuses-with-repair-instruction
+    domains:
+      - harness
+      - workflow
+    layer: enforcement
+    what: >-
+      The reference agent's only way to persist a concept is the `write_concept_doc` tool.
+      The tool fills `generated.by` (agent and model) and `generated.at` itself when the
+      agent leaves them out, reorders frontmatter to a fixed key order, validates the
+      document, and on failure returns an error that names the missing keys and tells the
+      agent to re-call with the complete frontmatter. The prompt says the agent must call it
+      exactly once and not print the document in its reply.
+    notable: >-
+      The write door is also the gate: provenance is stamped by code, not trusted from the
+      model, and a refusal carries its own repair instruction so the agent retries correctly
+      without a human. The prompt rule 'exactly once, then no more tool calls' bounds the
+      loop. For fgOS this is the same shape as a work-item door that derives fields itself
+      and refuses with a code; the new detail is the refusal text written for an agent to
+      act on, and the stamp-if-absent default that still allows an override.
+    where:
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/tools/bundle_tools.py#L104-L151
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/prompts/reference_instruction.md#L5-L19
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (harness, workflow). fgOS already has one write door per fact with refusal
+        codes (work-item-door); b: agent-facing repair text in a refusal is only partly
+        done. Recorded as convergence, not ranked high. Effort 1. No concrete present
+        failure in the host was established (fact a unproven), so no fact counts.
+        peripheral: the pass agent scored it 2, a refinement of a mechanism the host already
+        has, not a new capability for the core domain.
+    keywords:
+      - write_concept_doc
+      - stamp generated
+      - repair instruction
+    decision: {state: candidate}

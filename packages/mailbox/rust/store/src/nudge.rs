@@ -14,9 +14,10 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// What the woken session reads first: the label says the line is not the
-/// user's, and the command is the pointer flow (`inbox --claim`).
-pub const NUDGE_LINE: &str = "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
+/// The one line every wake channel sends: the `[fgOS]` label and the pointer
+/// flow (`inbox --claim`). It names no sender; the mail itself says it is from
+/// another agent.
+pub const NUDGE_LINE: &str = "[fgOS] You have mail, read it with: fgos mailbox inbox --claim";
 
 const POLL: Duration = Duration::from_millis(10);
 

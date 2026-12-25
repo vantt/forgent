@@ -1,0 +1,1 @@
+- Changed: an acknowledged or cancelled answered question and a `coach-due` while a coach is live are closed before any supervisor wake, and a shaper's refused read or refused friction or metrics record raises no help event.

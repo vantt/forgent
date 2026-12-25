@@ -1,0 +1,20 @@
+{
+  "request": "Deliver plans/261225-1225-mailbox-delivery-latency-and-loss (row p-whvn2fgyep). This case carries phase 6.",
+  "slices": [
+    {
+      "id": "wake-line",
+      "objective": "Phase 6: follow phase-06-wake-line.md step by step and the Approach and Non-goals of plan.md. Acceptance criteria 10. Show the failing test red before the fix. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/mailbox/rust/store/src/nudge.rs",
+        "packages/mailbox/rust/store/tests/nudge.rs",
+        "packages/session-host/rust/tests/typed_wake.rs",
+        "test/live/mailbox-heads.live.mjs"
+      ],
+      "verify": "cargo test -p fgos-mailbox nudge",
+      "inputs": [
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/plan.md",
+        "plans/261225-1225-mailbox-delivery-latency-and-loss/phase-06-wake-line.md"
+      ]
+    }
+  ]
+}

@@ -116,6 +116,12 @@ test('R1 & R2: Release tree builder stages release tree and produces canonical m
     assert.equal(fgosdFile.digest, hashFile(path.join(tempOut, manifest.entries.fgosd)));
     assert.equal(fgosdFile.digest, hashFile(fgosdPath));
     assert.ok(fs.statSync(path.join(tempOut, manifest.entries.fgosd)).size <= 5 * 1024 * 1024, 'fgosd is at most 5 MB');
+    const busPath = releaseBinaryPath(releaseOutputDir(), 'fgos-message-bus');
+    assert.equal(manifest.entries.messageBus, `bin/${path.basename(busPath)}`);
+    const busFile = manifest.files.find((f) => f.path === manifest.entries.messageBus);
+    assert.ok(busFile, 'entries.messageBus must have a files[] entry');
+    assert.equal(busFile.mode, '755');
+    assert.equal(busFile.digest, hashFile(busPath));
     // The manifest says which commit was packaged and when that commit was made.
     const head = spawnSync('git', ['-C', REPO_ROOT, 'log', '-1', '--no-show-signature', '--format=%H %ct'], { encoding: 'utf8' });
     assert.equal(head.status, 0, head.stderr);
@@ -188,6 +194,7 @@ test('a failed build removes what it staged and a non-empty output directory is 
     fs.copyFileSync(releaseBinaryPath(releaseOutputDir(), 'fgos'), releaseBinaryPath(path.join(output, 'release'), 'fgos'));
     fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgctl'), 'fixture fgctl');
     fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgosd'), 'fixture daemon');
+    fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgos-message-bus'), 'fixture bus');
     fs.writeFileSync(releaseBinaryPath(path.join(output, 'release'), 'fgos-coding'), 'fixture pack');
     const env = { ...process.env, CARGO_TARGET_DIR: output };
     const build = (outDir) => buildRustDistribution({ repoRoot: repo, outDir, env });

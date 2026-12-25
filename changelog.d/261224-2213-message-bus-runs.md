@@ -1,0 +1,1 @@
+- Added: the owner's machines hear about mail, main and each other within seconds over a direct link beside git. The release ships `fgos-message-bus`, `fgosd` installs and keeps it, and the `message-bus` doctor row says when a confirmed machine cannot be heard. It opens no network port until another machine is confirmed, and `messageBus.enabled: false` switches it off.

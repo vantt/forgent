@@ -98,7 +98,7 @@ test('findAgentYamlFiles reads the project and core tiers through the host listi
   }
 });
 
-test('findAgentYamlFiles refuses a name two tiers claim (D33) and a rigor off the scale, naming each file', () => {
+test('findAgentYamlFiles refuses a name two tiers claim and a rigor off the scale, naming each file', () => {
   const dir = mkTempDir();
   try {
     fs.mkdirSync(path.join(dir, 'core', 'agents'), { recursive: true });

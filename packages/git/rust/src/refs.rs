@@ -585,6 +585,48 @@ pub(crate) fn install_pin(
     fgos_durable_file::sync_directory(&objects).map_err(failure)?;
     Ok(())
 }
+/// Drops the pin that holds a Sync's stored lists, before the operation's own
+/// pin is released. A record that names the blob allows only that object; with
+/// none (a stop between the pin and its record) the pin goes at the value read.
+pub(crate) fn release_state_pin(
+    driver: &GitDriver,
+    repo: &RepoHandle,
+    admin: &fgos_holder_lock::Handle,
+    chain: &wal::Chain,
+) -> Result<()> {
+    let pin = RefName::parse(&format!(
+        "refs/fgos/git-operations/{}/state/candidate",
+        chain.last().operation_id
+    ))
+    .map_err(failure)?;
+    let ExpectedTip::Oid(held) = direct(driver, repo, &pin)? else {
+        return Ok(());
+    };
+    if chain
+        .stored_sync_blob()
+        .is_some_and(|blob| blob != held.as_str())
+    {
+        return Err(recovery("pin-release-recovery-required"));
+    }
+    let out = driver.publication_call(
+        repo,
+        admin,
+        &durable_args(&[
+            "update-ref",
+            "--no-deref",
+            "-d",
+            pin.as_str(),
+            held.as_str(),
+        ]),
+        &[],
+        false,
+        Duration::from_secs(30),
+    )?;
+    if !out.success || direct(driver, repo, &pin)? != ExpectedTip::Absent {
+        return Err(recovery("pin-release-recovery-required"));
+    }
+    sync_refs(repo, &pin)
+}
 pub(crate) fn release_pin<F: wal::FileSystem>(
     driver: &GitDriver,
     repo: &RepoHandle,
@@ -1649,7 +1691,8 @@ mod custody_key_tests {
     /// `dispatch-cwd` path filled with the one-door key, under the trusted main root's `.fgos`.
     #[test]
     fn custody_lock_path_is_the_dispatch_cwd_registry_path_of_the_directory() {
-        let root = std::env::temp_dir().join(format!("fgos-custody-key-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-custody-key-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         // The driver trusts only a directory no group or other user can write, whatever the umask.
         #[cfg(unix)]

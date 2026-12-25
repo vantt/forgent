@@ -675,6 +675,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "branch",
             "paths",
             "message",
+            "note",
             "footprint",
             "target",
             "squash",
@@ -685,6 +686,8 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "worktree",
             "writes",
             "sync",
+            "resume",
+            "abort-sync",
             "plan",
             "phase",
             "timeout",
@@ -699,7 +702,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         ],
         "worktree create" => &["branch", "base"],
         "workflow start" => &["request", "frame", "inherit", "worktree"],
-        "workflow gate" => &["worktree", "writes", "capability"],
+        "workflow gate" => &["worktree", "writes"],
         "request result" => &["wait"],
         "session start" => &["name", "for-question"],
         "session rotate" => &["name", "reason"],
@@ -958,18 +961,30 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 if let Some(message) = call.value("message")? {
                     args.insert("message".to_owned(), json!(message));
                 }
+                if let Some(note) = call.value("note")? {
+                    args.insert("note".to_owned(), json!(note));
+                }
                 return Ok(Value::Object(args));
             }
             "run" => {
-                let [prompt] = words.as_slice() else {
-                    return Err("bad-args: run takes one prompt".to_owned());
-                };
-                args.insert("prompt".to_owned(), json!(prompt));
+                let aborting = call.flags().flag("abort-sync").is_some();
+                match words.as_slice() {
+                    [prompt] => {
+                        args.insert("prompt".to_owned(), json!(prompt));
+                    }
+                    // A sync-only run and an abort of a merge carry no prompt.
+                    [] if aborting || call.flags().flag("sync").is_some() => {}
+                    _ => return Err("bad-args: run takes one prompt".to_owned()),
+                }
+                if aborting {
+                    args.insert("abortSync".to_owned(), json!(true));
+                }
                 for flag in [
                     "provider",
                     "capability",
                     "worktree",
                     "sync",
+                    "resume",
                     "plan",
                     "phase",
                     "timeout",
@@ -1012,7 +1027,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 };
                 args.insert("case".to_owned(), json!(case));
                 text(&mut args, "worktree", "worktree")?;
-                text(&mut args, "capability", "capability")?;
                 if let Some(writes) = list("writes")? {
                     args.insert("writes".to_owned(), json!(writes));
                 }
@@ -1937,7 +1951,8 @@ mod confined_tests {
         assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
         assert_eq!(call.args["stdin"], "{\"title\":\"from stdin\"}");
 
-        let file = std::env::temp_dir().join(format!("backlog-input-{}.json", std::process::id()));
+        let file = fgos_process::test_support::temp_dir()
+            .join(format!("backlog-input-{}.json", std::process::id()));
         std::fs::write(&file, "{\"title\":\"from a file\"}").unwrap();
         let named = file.to_str().unwrap();
         let call = confined_head_call_with_reader(
@@ -2017,6 +2032,29 @@ mod confined_tests {
             checked += 1;
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn a_heads_run_needs_a_prompt_unless_it_only_syncs_or_aborts_a_merge() {
+        let synced = built(&["run", "--sync", "main", "--writes", "a"]);
+        assert_eq!(
+            synced.args,
+            serde_json::json!({ "sync": "main", "writes": ["a"] })
+        );
+        let aborted = built(&[
+            "run",
+            "--resume",
+            "unit-run-1",
+            "--abort-sync",
+            "--worktree",
+            "/w",
+        ]);
+        assert_eq!(
+            aborted.args,
+            serde_json::json!({ "resume": "unit-run-1", "abortSync": true, "worktree": "/w" })
+        );
+        let neither = confined(&["run", "--writes", "a"]).expect("a framed verb");
+        assert!(neither.is_err(), "{:?}", neither.map(|c| c.args));
     }
 
     #[test]
@@ -2211,6 +2249,10 @@ mod confined_tests {
                 verb: "land",
                 args: json!({"branch": "feature"})
             }
+        );
+        assert_eq!(
+            built(&["land", "feature", "--note", "- why: a\nrejected: b"]).args,
+            json!({"branch": "feature", "note": "- why: a\nrejected: b"})
         );
         let refused = confined(&["land", "feature", "--test", "a.test"])
             .unwrap()
@@ -2683,7 +2725,8 @@ mod confined_tests {
 
     #[test]
     fn the_hosts_own_dir_of_this_project_leaves_a_window_argv_and_any_other_dir_stays() {
-        let base = std::env::temp_dir().join(format!("fgos-window-dir-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-window-dir-{}", std::process::id()));
         let project = base.join("project");
         let sub = project.join("sub");
         let other = base.join("other");

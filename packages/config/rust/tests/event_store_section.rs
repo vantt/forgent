@@ -130,8 +130,8 @@ fn a_refusal_that_names_the_section_or_reaches_a_strict_caller_is_the_callers() 
 #[test]
 fn a_project_is_read_from_its_files_over_the_global_directory_and_a_missing_home_is_refused() {
     use fgos_config::event_store::ReadError;
-    let base =
-        std::env::temp_dir().join(format!("fgos_event_store_project_{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_event_store_project_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let (home, project) = (base.join("home"), base.join("project"));
     std::fs::create_dir_all(home.join(".fgos")).unwrap();

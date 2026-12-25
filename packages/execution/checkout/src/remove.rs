@@ -471,7 +471,8 @@ mod tests {
 
     #[test]
     fn a_failed_put_back_keeps_the_set_aside_bytes_and_names_them() {
-        let root = std::env::temp_dir().join(format!("fgos-checkout-aside-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-checkout-aside-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let (worktree, aside) = (root.join("wt"), root.join(".wt.provisioned"));
         fs::create_dir_all(&aside).unwrap();

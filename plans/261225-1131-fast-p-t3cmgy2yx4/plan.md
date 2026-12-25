@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "The description of mailbox.remote.bodyLifetimeSec says mail, not message"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: 218fbc7beff84d8f0c483994a7b32010f2c3d657
-host: fg-server2-jdp2bv
 source:
   - p-t3cmgy2yx4
 footprint:
@@ -39,7 +37,7 @@ The description of mailbox.remote.bodyLifetimeSec says mail, not message
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-t3cmgy2yx4](phase-01-fast-lane.md) | - | `plans/261225-1131-fast-p-t3cmgy2yx4/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-t3cmgy2yx4](phase-01-fast-lane.md) | - | `plans/261225-1131-fast-p-t3cmgy2yx4/**` | 1 | running |
 
 ## Unattended run
 

@@ -55,7 +55,8 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!("fgos-doc-locate-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doc-locate-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join("home")).unwrap();
         fs::create_dir_all(root.join("state")).unwrap();

@@ -27,8 +27,8 @@ impl TempFgos {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let root =
-            std::env::temp_dir().join(format!("fgos-mailbox-{tag}-{}-{nanos}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-mailbox-{tag}-{}-{nanos}", std::process::id()));
         static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
         let guard = ONE_AT_A_TIME
             .lock()

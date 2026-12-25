@@ -740,59 +740,6 @@ impl ProcessPlatform for Windows {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::process::Command;
-
-    use super::*;
-
-    fn me() -> ProcTuple {
-        crate::facts::self_identity().expect("this process is readable")
-    }
-
-    #[test]
-    fn open_verified_refuses_a_wrong_start_time_and_waits_on_a_matching_one() {
-        let mut wrong = me();
-        wrong.start_time = "1".to_string();
-        assert!(open_verified(&wrong).is_none());
-        let handle = open_verified(&me()).expect("this process matches its own tuple");
-        assert!(!handle.ended().unwrap());
-        assert!(!handle.wait(Duration::from_millis(10)).unwrap());
-    }
-
-    #[test]
-    fn a_verified_handle_sees_its_child_end() {
-        let mut child = Command::new("cmd")
-            .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
-            .spawn()
-            .unwrap();
-        let tuple = Windows
-            .child_identity(ProcId(child.id()))
-            .expect("the child is live");
-        let handle = open_verified(&tuple).expect("the tuple names the child");
-        child.kill().unwrap();
-        assert!(handle.wait(Duration::from_secs(5)).unwrap());
-        assert_eq!(handle.start_time().unwrap(), None);
-        let _ = child.wait();
-    }
-
-    #[test]
-    fn a_pid_that_names_nothing_is_not_opened() {
-        let err = WaitHandle::open(ProcId(u32::MAX - 3))
-            .err()
-            .expect("no such process");
-        assert_eq!(err.raw_os_error(), Some(ERROR_INVALID_PARAMETER));
-    }
-
-    #[test]
-    fn typed_start_time_of_this_process_equals_its_string_form() {
-        let tuple = me();
-        let parts = Windows.start_time_of(tuple.pid).expect("readable");
-        assert!(matches!(parts, StartTime::FileTime(_)));
-        assert_eq!(parts.to_string(), tuple.start_time);
-    }
-}
-
 /// Memory the machine can hand out without paging, in bytes (`ullAvailPhys` of `GlobalMemoryStatusEx`). `None` when
 /// the system does not answer.
 pub fn memory_available_bytes() -> Option<u64> {
@@ -878,4 +825,57 @@ pub fn disk_space(path: &std::path::Path) -> Option<crate::facts::DiskSpace> {
         total_bytes: total,
         free_bytes: free,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::process::Command;
+
+    use super::*;
+
+    fn me() -> ProcTuple {
+        crate::facts::self_identity().expect("this process is readable")
+    }
+
+    #[test]
+    fn open_verified_refuses_a_wrong_start_time_and_waits_on_a_matching_one() {
+        let mut wrong = me();
+        wrong.start_time = "1".to_string();
+        assert!(open_verified(&wrong).is_none());
+        let handle = open_verified(&me()).expect("this process matches its own tuple");
+        assert!(!handle.ended().unwrap());
+        assert!(!handle.wait(Duration::from_millis(10)).unwrap());
+    }
+
+    #[test]
+    fn a_verified_handle_sees_its_child_end() {
+        let mut child = Command::new("cmd")
+            .args(["/C", "ping -n 30 127.0.0.1 >NUL"])
+            .spawn()
+            .unwrap();
+        let tuple = Windows
+            .child_identity(ProcId(child.id()))
+            .expect("the child is live");
+        let handle = open_verified(&tuple).expect("the tuple names the child");
+        child.kill().unwrap();
+        assert!(handle.wait(Duration::from_secs(5)).unwrap());
+        assert_eq!(handle.start_time().unwrap(), None);
+        let _ = child.wait();
+    }
+
+    #[test]
+    fn a_pid_that_names_nothing_is_not_opened() {
+        let err = WaitHandle::open(ProcId(u32::MAX - 3))
+            .err()
+            .expect("no such process");
+        assert_eq!(err.raw_os_error(), Some(ERROR_INVALID_PARAMETER));
+    }
+
+    #[test]
+    fn typed_start_time_of_this_process_equals_its_string_form() {
+        let tuple = me();
+        let parts = Windows.start_time_of(tuple.pid).expect("readable");
+        assert!(matches!(parts, StartTime::FileTime(_)));
+        assert_eq!(parts.to_string(), tuple.start_time);
+    }
 }

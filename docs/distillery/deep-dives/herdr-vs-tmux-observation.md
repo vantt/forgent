@@ -1,10 +1,22 @@
 ---
 topic: herdr-vs-tmux-observation
 date: 2026-07-18
-based_on: [herdr@a0678a3]
+based_on: [herdr@fc0f99a5c54e]
 entries: [herdr:agent-detection-manifests, herdr:status-authority-arbitration, herdr:agent-state-machine, herdr:socket-api-control-surface, herdr:workspace-tab-pane-model, herdr:native-agent-session-restore, herdr:session-snapshot-bootstrap-rpc, herdr:direct-attach-single-writer-ownership, herdr:wait-primitives]
 compares_against: forgent tmux operator cockpit (decision ef6ed305)
 ---
+
+
+> **Re-read 2026-12-25** (herdr a0678a3 → fc0f99a5c54e; kết luận "giữ tmux, mượn pattern" **vẫn đứng**, hai số liệu và ba caveat đã đổi):
+> - **Đổi — số manifest/integration:** "19 manifest + 14 integration" nay là 22 manifest nhúng (`herdr@fc0f99a5c54e:src/detect/manifests/*.toml`) + 23 file ở `distribution/agent-detection/` (có `index.toml`, manifest cập nhật từ xa), và 18 integration (`herdr@fc0f99a5c54e:docs/next/website/src/content/docs/integrations.mdx#L2`, thêm antigravity, grok, letta, mastracode, …).
+> - **Đổi — "Codex trust-prompt đọc thành idle" (§3):** manifest Codex nay có rule `trust_directory` → `blocked` (`herdr@fc0f99a5c54e:distribution/agent-detection/codex.toml#L34-L53`). Caveat này chỉ còn đúng cho prompt lạ chưa có rule.
+> - **Đổi — "send ≠ submit" (§3):** `agent prompt` nay ghi chữ + Enter trễ thành một submission có thứ tự, từ chối `agent_blocked` khi pane đang blocked và có `agent_prompt_stalled` (`herdr@fc0f99a5c54e:docs/next/website/src/content/docs/cli-reference.mdx#L361`); `pane run` submit nguyên tử (`#L271`). `send-text`/`send-keys` vẫn không submit (`#L271`). Tức hố "gửi Enter sớm mất submission" giờ có đường vào an toàn, nhưng chỉ khi đi qua `agent prompt`.
+> - **Vẫn đúng — `idle` mập mờ:** docs vẫn nói prompt lạ có thể hiện `idle`, "idle status is not authorization to approve", và fallback `default_known_agent_idle_fallback` (`herdr@fc0f99a5c54e:docs/next/website/src/content/docs/agents.mdx#L76-L80`). Antigravity/Grok còn tính idle khi tác vụ nền chạy tiếp.
+> - **Đổi (chưa chứng minh sửa) — `HERDR_SESSION`:** docs nay liệt kê rõ thứ tự `--session` > `HERDR_SOCKET_PATH` > `HERDR_SESSION` > mặc định (`herdr@fc0f99a5c54e:docs/next/website/src/content/docs/socket-api.mdx#L643-L648`) và code đọc env đó (`herdr@fc0f99a5c54e:src/session.rs#L86-L99`). Quan sát "bị lờ im lặng" là của 0.7.3; tôi không chạy được nên không khẳng định đã sửa.
+> - **Mở rộng — status authority (§3, entry `status-authority-arbitration`):** ngoài hook-authority còn có OSC 7501 in-band và agent tự báo (`pane report-agent` có `--source`/`--seq`); Codex bỏ turn hooks, quay về screen detection (herdr@fc0f99a5c54e, theo `out-herdr.json`, commit 287da807). Nguyên tắc "một authority tại một thời điểm" vẫn giữ. Hai lesson mới: `osc-7501-in-band-program-status`, `agent-self-report-contract-with-fenced-seq`.
+> - **Còn đúng:** `wait agent-status` chờ Working/Blocked (`herdr@fc0f99a5c54e:src/api/wait.rs#L212-L247`); `--takeover` + single-writer direct attach (`herdr@fc0f99a5c54e:docs/next/website/src/content/docs/persistence-remote.mdx#L135`); `--remote`, `events.subscribe`, `notification.show` (`socket-api.mdx#L100-L110`, `persistence-remote.mdx#L51`); `src/agent_resume.rs`, `src/persist/snapshot.rs`, `src/workspace.rs` còn tồn tại.
+> - **Không kiểm chứng được:** "binary 34MB" (không đo lại); bảng vendored/patch (hook chặn đường dẫn). `entries` vẫn hợp lệ — cả 9 key đều còn `active`, không removed/superseded; mọi `where` cũ vẫn trỏ commit a0678a3 nên vẫn đọc được.
+> - **Ảnh hưởng tới §5:** không đổi khuyến nghị. Pattern 1 (hook-authority) nên đọc thành "một authority + self-report có `seq` đơn điệu" (lesson mới `agent-self-report-contract-with-fenced-seq`) — gần với nhu cầu supervisor của fgOS hơn screen-detect.
 
 # herdr vs the tmux observation cockpit — is herd hơn không?
 
@@ -50,7 +62,7 @@ fgOS đã có ở tầng cao hơn, sạch hơn.
 | Chuông chờ-người | ✓ tmux `monitor-activity`/BEL | ✓✓ `notification.show` native + `wait agent-status` | **herdr** nhẹ nhàng hơn |
 | Đa phiên chung 1 checkout (P35) | ~ phải tự kỷ luật (beehive claims/holds) | ✓✓ single-writer ownership + `--takeover`, observer read-only vô hạn | **herdr** (pattern đáng mượn) |
 | Attach từ xa / điện thoại, sống qua restart | ~ `tmux attach` + ssh, tự lo | ✓✓✓ `--remote` thin-client, detach/reattach sống qua restart, SSH điện thoại | **herdr** rõ rệt |
-| Điều khiển **heterogeneous** third-party agent bạn KHÔNG kiểm soát | ✗ tmux không hiểu agent | ✓✓✓ 19 manifest + 14 integration + native resume | **herdr** — nhưng fgOS agent tự report state, nên ít cần |
+| Điều khiển **heterogeneous** third-party agent bạn KHÔNG kiểm soát | ✗ tmux không hiểu agent | ✓✓✓ 22 manifest + 18 integration + native resume (số 19/14 cũ đã lỗi thời) | **herdr** — nhưng fgOS agent tự report state, nên ít cần (re-read: nay 22 manifest + 18 integration) |
 | AI tự lái multiplexer | ~ tmux CLI thô | ✓✓ 1 socket JSON-RPC tự mô tả, agent spawn/read/wait nhau | **herdr** — nhưng đây là coordination tầng *pane*, không phải tầng *work* mà fgOS đang xây |
 
 Đọc bảng: herdr thắng ở **remote-attach tương tác, ownership đa-writer, phát hiện
@@ -66,11 +78,11 @@ lên nền herdr nếu fgOS phải *lái* agent qua nó:
   đang kẹt ở prompt lần-đầu chưa nhận diện. Gửi lệnh lúc đó **giết agent thật** (quan
   sát trực tiếp). Tức: không được tin `idle` của herdr; phải tự screen-scrape shape
   màn hình — đúng thứ herdr lẽ ra làm hộ. (herdr:agent-detection-manifests có giới hạn thật.)
-- **send ≠ submit.** `agent send` chỉ gõ chữ, không gửi. Phải poll màn hình xác nhận
+- **send ≠ submit** *(re-read: `agent prompt` nay submit có thứ tự; `send-text` vẫn không)*. `agent send` chỉ gõ chữ, không gửi. Phải poll màn hình xác nhận
   chữ đã lên rồi mới gửi phím submit; gửi Enter sớm **mất submission** (đo 2 lần).
-- **`HERDR_SESSION` bị lờ im lặng** (0.7.3) — chỉ `--session` cô lập; theo spec chữ
+- **`HERDR_SESSION` bị lờ im lặng** (0.7.3; docs mới ghi nó được tôn trọng, chưa chạy lại) — chỉ `--session` cô lập; theo spec chữ
   literal thì mọi workspace mọc vào session sống của operator.
-- **Codex trust-prompt đọc thành `idle` không phải `blocked`** — phá luôn flow
+- **Codex trust-prompt đọc thành `idle` không phải `blocked`** *(re-read: đã có rule `blocked` ở fc0f99a)* — phá luôn flow
   session-start của chính spec.
 
 tmux không có bất kỳ hố nào trong số này: `send-keys` ngu và đoán được; không có tầng

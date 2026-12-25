@@ -15,6 +15,8 @@ unicode-normalization = "0.1"
 unicode-general-category = "1"
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 # The real-store proof only: the crate itself reaches the store through the QuestionLog port.
 fgos-event-store = { path = "../../event-store/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }

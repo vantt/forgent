@@ -338,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-124 rows, in the order the doctor runs them.
+125 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -383,6 +383,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `machine-daemon` | machine daemon: when any job of the scheduler's table is enabled, fgosd pulses this project: the OS entry is current, fgosd holds its lock, the project is listed, it had a good pulse in the last 15 minutes and no timer of its own is left; passes where fgosd does not apply and says why, warns when the owner stopped it or its lock cannot be read, and names the other projects still on their own timer; the fix installs or repairs fgosd and then removes this project's old timer, and leaves a stopped fgosd stopped | `fgos doctor --fix --only machine-daemon` |
 | `machine-daemon-linger` | machine daemon on Linux: without lingering the user service manager ends fgosd at logout and does not start it before a login; warns and prints loginctl enable-linger; no fix | none registered |
 | `machine-daemon-projects` | machine daemon: a listed project whose directory is gone or that has no active release cannot be pulsed; warns, and the fix removes only the entries whose directory is gone | `fgos doctor --fix --only machine-daemon-projects` |
+| `message-bus` | message bus: with another machine confirmed and messageBus.enabled on, warns when message-bus is not running, when the running bus finds no tailscale, or when a confirmed machine was never reached; passes while no other machine is confirmed; no fix | none registered |
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |

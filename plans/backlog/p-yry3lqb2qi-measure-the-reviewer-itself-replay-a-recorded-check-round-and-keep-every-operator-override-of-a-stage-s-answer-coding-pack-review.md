@@ -19,3 +19,14 @@ fgOS has no number for how right its review is, so a change to review-item, its 
 # Notes
 
 Order position 7 of 7: not urgent, do it only when review reliability becomes a real problem or after p-dwkqrwng6e changes the review shape, so there is a before and an after to compare. Research: plans/reports/research-261224-1305-six-structural-differences-archon-vs-fgos.md and plans/reports/research-261224-1208-archon-refresh-vs-fgos.md section 4 (learning 11). RUL104 (better, not bigger): this adds nothing unless the overturn count shows a real problem, hence doneWhen 1 is a gate. Unverified: where the data for an overturn count lives (ledger, run results, supervisor events) and whether recorded review rounds keep their full inputs.
+
+# Distillery evidence (added 2026-12-25)
+
+Pinned at archon-software-factory@97958297ad02; the lessons are in `docs/distillery/lessons/` (source `archon-software-factory`, status candidate, none decided).
+
+- `operator-overrule-log-measures-the-reviewer`: evals/overrules/README.md#L1-L14 (what the stage returned, what was done instead, why, run id, model, round, prompt hash; kinds scope, wrong, better fix, policy, taste), evals/README.md#L67-L73 (overrules are the source of new cases).
+- `measure-a-stage-by-replaying-the-real-stage-on-recorded-cases`: eval-review-case/eval-review-case.yaml#L20-L48 and #L62-L101 (the real stage runs per case in its own worktree; a hash of prompt and policy marks a new baseline), eval-round/eval-round.yaml#L3-L7 and #L37-L81 (replay twice: fresh review and review as recorded, to isolate a change to the verdict), evals/review/README.md#L9-L11 (score both directions: return the flawed, approve the sound), evals/review/archon/README.md#L3-L12 (cases our own checks passed and a later check found faulty; each verdict marked ran or read).
+- `backtest-an-admission-or-drain-against-what-maintainers-did`: evals/drain/README.md#L3-L14 and evals/admit/README.md#L11-L13 (labels come from what happened, not from opinion; read-only by default).
+- `review-finding-carries-evidence-kind-cost-to-leave-and-if-wrong` and `verdict-sorts-each-finding-inside-caused-or-beside-the-item`: review/review.yaml#L50-L77, verdict/commands/verdict.md#L25-L39. Relates to the review-contract row `p-dwkqrwng6e`, not to this row's scope.
+
+Measured numbers in the source: models were chosen from a bench of 20 replayed check rounds (one model returned 18 of 20, the other 6), see .pack/models/recommended.yaml#L12-L20. The agents that inventoried these areas reported the behaviour; this row's own gate (count the overturn rate first) is unchanged.

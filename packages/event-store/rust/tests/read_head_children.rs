@@ -25,7 +25,7 @@ static PATH_SET: OnceLock<()> = OnceLock::new();
 static HOLDERS: Mutex<usize> = Mutex::new(0);
 
 fn bin_dir() -> PathBuf {
-    std::env::temp_dir().join(format!("es-read-head-bin-{}", std::process::id()))
+    fgos_process::test_support::temp_dir().join(format!("es-read-head-bin-{}", std::process::id()))
 }
 fn log_path() -> PathBuf {
     bin_dir().join("argv.log")

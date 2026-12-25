@@ -138,6 +138,23 @@ pub struct RunningPulse {
     pub started_ms: u64,
 }
 
+/// One part as the worker last saw it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PartStatus {
+    /// `missing`, `off`, `starting`, `ready`, `stopping`, `waiting` or `cannot-stop`.
+    pub state: String,
+    /// The part's process, while there is one.
+    pub process: Option<ProcessRef>,
+    /// Starts after the first one of this worker.
+    pub restarts: u64,
+    /// Wall-clock text of the last end a worker saw.
+    pub last_death_at: Option<String>,
+    /// How that process ended.
+    pub last_death: Option<String>,
+    /// Why it is not up: the missing file, or the last line it printed before it ended.
+    pub reason: Option<String>,
+}
+
 /// `status.json`: a view written by the worker. The lock `fgosd.lock` is the truth of whether it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -163,6 +180,8 @@ pub struct Status {
     pub projects: BTreeMap<String, ProjectStatus>,
     /// Pulses running at the write.
     pub running: Vec<RunningPulse>,
+    /// Per part name.
+    pub parts: BTreeMap<String, PartStatus>,
     /// Files the worker skipped.
     pub problems: Vec<Problem>,
 }
@@ -612,6 +631,22 @@ fn status_value(status: &Status) -> Value {
             row
         })
         .collect();
+    let parts: Map<String, Value> = status
+        .parts
+        .iter()
+        .map(|(name, part)| {
+            let mut row = part
+                .process
+                .as_ref()
+                .map_or_else(|| json!({}), process_value);
+            row["state"] = json!(part.state);
+            row["restarts"] = json!(part.restarts);
+            put(&mut row, "lastDeathAt", part.last_death_at.as_deref());
+            put(&mut row, "lastDeath", part.last_death.as_deref());
+            put(&mut row, "reason", part.reason.as_deref());
+            (name.clone(), row)
+        })
+        .collect();
     let problems: Vec<Value> = status
         .problems
         .iter()
@@ -627,6 +662,7 @@ fn status_value(status: &Status) -> Value {
         "turns": status.turns,
         "projects": projects,
         "running": running,
+        "parts": parts,
         "problems": problems,
     });
     put(&mut value, "bootId", status.boot_id.as_deref());
@@ -674,6 +710,28 @@ fn status_of(value: &Value) -> Result<Status, String> {
             })
         })
         .collect::<Result<_, String>>()?;
+    // A status written before there were parts has none.
+    let parts = value["parts"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, row)| {
+            Ok((
+                name.clone(),
+                PartStatus {
+                    state: text(row, "state")?,
+                    process: match &row["pid"] {
+                        Value::Null => None,
+                        _ => Some(process_of(row)?),
+                    },
+                    restarts: number(row, "restarts")?,
+                    last_death_at: optional_text(row, "lastDeathAt")?,
+                    last_death: optional_text(row, "lastDeath")?,
+                    reason: optional_text(row, "reason")?,
+                },
+            ))
+        })
+        .collect::<Result<_, String>>()?;
     let problems = value["problems"]
         .as_array()
         .ok_or("`problems` must be a list")?
@@ -701,6 +759,7 @@ fn status_of(value: &Value) -> Result<Status, String> {
         memory_bytes: value["memoryBytes"].as_u64(),
         projects,
         running,
+        parts,
         problems,
     })
 }
@@ -814,6 +873,18 @@ mod tests {
                 process: process.clone(),
                 started_ms: 5,
             }],
+            parts: [(
+                "a".to_owned(),
+                PartStatus {
+                    state: "ready".into(),
+                    process: Some(process.clone()),
+                    restarts: 1,
+                    last_death_at: Some("noon".into()),
+                    last_death: Some("exit status: 1".into()),
+                    reason: Some("why".into()),
+                },
+            )]
+            .into(),
             problems: vec![problem(Path::new("/x"), "broken")],
         };
         StatusWriter::default().write(&machine, &status).unwrap();

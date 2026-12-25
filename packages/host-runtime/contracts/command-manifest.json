@@ -497,13 +497,17 @@
           "effect": "write"
         },
         "prune": {
-          "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched.",
+          "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched. --compact instead folds quiet per-process shards into one shard per day and drops nothing but byte-identical lines.",
           "parameters": {
             "type": "object",
             "properties": {
               "apply": {
                 "type": "boolean",
                 "description": "Remove the eligible records; without it nothing changes."
+              },
+              "compact": {
+                "type": "boolean",
+                "description": "Fold shards unchanged for 24 hours into day shards; a dry run without --apply. Takes no --settled."
               },
               "settled": {
                 "type": "string",
@@ -514,6 +518,7 @@
           },
           "examples": [
             "fgos metrics prune",
+            "fgos metrics prune --compact",
             "fgos metrics prune --settled session:abc123 --apply"
           ],
           "effect": "write"
@@ -2847,8 +2852,8 @@
     },
     {
       "name": "land",
-      "invoke": "fgos land <branch> | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
-      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
+      "invoke": "fgos land <branch> [--note <text>] | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
+      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land adds one commit to the target (a merge commit, or with --squash a single commit), even when the branch could be fast-forwarded, and --note puts its text verbatim in that commit's body (read them with `git log --first-parent main`), a paths land commits exactly the named paths with --message. A paths land whose named files are tracked and unchanged succeeds with `landed: false`, an empty `landedPaths` and the target commit that holds them in `mainSha` (without the merge slot when the local target is what origin holds, except for `.fgos/` entries); with nothing to commit, a named path that matches no tracked file is refused `land-paths-empty`. A land that commits answers `landed: true`. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2864,6 +2869,10 @@
             "type": "string",
             "description": "The commit message; required with --paths."
           },
+          "note": {
+            "type": "string",
+            "description": "Branch land only, optional: the body of the landing commit, verbatim."
+          },
           "footprint": {
             "type": "string",
             "description": "The plan footprint a lead's branch land is held to (comma list); set by the request route."
@@ -2874,7 +2883,7 @@
           },
           "squash": {
             "type": "boolean",
-            "description": "Squash a branch into one commit instead of fast-forwarding."
+            "description": "Squash a branch into one commit instead of a merge commit."
           },
           "catch-up": {
             "type": "boolean",
@@ -3278,7 +3287,7 @@
               },
               "lifts": {
                 "type": "string",
-                "description": "The block the status lifts."
+                "description": "What ends a parked wait: owner question ids (q-<id>), plan directories or backlog rows (p-/tsk-), joined by `,` or `and`. Free text is refused."
               },
               "layer-c": {
                 "type": "string",
@@ -4113,7 +4122,7 @@
     },
     {
       "name": "run",
-      "invoke": "fgos run [\"<prompt>\" [--provider <id>[,<id>...]] [--persona <name>] [--writes <a>,<b>] [--capability <c>] [--rigor <r>] [--input <a>,<b>] [--verify \"<cmd>\"] [--plan <plans/dir> [--phase <id>]] [--sync <ref>] | --sync <ref> --writes <a>,<b> | --unit <file|-> | --resume <unitRunId>] [--pattern <name>] [--params <json>] [--param <k=v>] [--reason <text>] [--override <json>] [--effort <low|medium|high|max>] [--timeout <dur>] [--account <pool/account>] [--worktree <wt>] [--dir <mainRoot>] [--json]",
+      "invoke": "fgos run [\"<prompt>\" [--provider <id>[,<id>...]] [--persona <name>] [--writes <a>,<b>] [--capability <c>] [--rigor <r>] [--input <a>,<b>] [--verify \"<cmd>\"] [--plan <plans/dir> [--phase <id>]] [--sync <ref>] | --sync <ref> --writes <a>,<b> | --unit <file|-> | --resume <unitRunId> [--abort-sync]] [--pattern <name>] [--params <json>] [--param <k=v>] [--reason <text>] [--override <json>] [--effort <low|medium|high|max>] [--timeout <dur>] [--account <pool/account>] [--worktree <wt>] [--dir <mainRoot>] [--json]",
       "description": "Door for one task: `fgos run \"<prompt>\"` builds one Unit from the prompt (read-only unless --writes) and runs it headless through a collaboration pattern (solo, reviewed, panel, debate); `--unit <file>` runs one Unit you wrote, `--resume` continues a unit run. Planned work -- several Units with an order, or a registered preset such as a panel discussion -- takes the other door, `fgos workflow start <preset>|--units <file>`.",
       "parameters": {
         "type": "object",
@@ -4168,6 +4177,10 @@
           "sync": {
             "type": "string",
             "description": "One-liner: a ref (branch, tag or commit) the runner merges into the worktree's branch before the worker runs (Unit field syncBase); needs --writes. Without a prompt: a sync-only Unit, no worker unless the merge conflicts. Conflicted paths join the write scope and the brief; the runner commits the merge, never the worker."
+          },
+          "abort-sync": {
+            "type": "boolean",
+            "description": "With --resume: abort the merge that unit run left open in its worktree (conflicted files return to the branch's own) instead of running it on. No worker starts."
           },
           "unit": {
             "type": "string",
@@ -6026,7 +6039,7 @@
           "effect": "write"
         },
         "propose": {
-          "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, tests that exercise changed code are added visibly, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
+          "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6245,7 +6258,7 @@
           "effect": "write"
         },
         "gate": {
-          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one declared as capabilities.<capability>.verify for --capability; there is no flag to pass a different one.",
+          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one the registered workflow declares as verify on the activity (read from the main checkout, never from the worktree); there is no flag to pass a different one.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6269,10 +6282,6 @@
                 "type": "string",
                 "description": "Activity to settle (default integrate)."
               },
-              "capability": {
-                "type": "string",
-                "description": "Capability whose declared verify command (capabilities.<capability>.verify) the gate runs."
-              },
               "timeout": {
                 "type": "string",
                 "description": "Longest the command may run, e.g. 45m (default: runner timeoutMs)."
@@ -6288,12 +6297,11 @@
             "required": [
               "run-id",
               "worktree",
-              "writes",
-              "capability"
+              "writes"
             ]
           },
           "examples": [
-            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
+            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --timeout 45m"
           ],
           "effect": "write"
         }

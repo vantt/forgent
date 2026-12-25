@@ -93,6 +93,11 @@ pub enum ParseArgsError {
     NonUtf8 { index: usize, lossy: String },
 }
 
+/// Whether a token is read as a flag, so it cannot stand as the value of the flag before it.
+pub fn reads_as_flag(token: &str) -> bool {
+    token.starts_with("--")
+}
+
 /// Reads `args` (the tokens after the verb, Node's `rest`) with Node's rules. A token that is not UTF-8 is refused by
 /// position, never lossily converted.
 pub fn parse_args(args: &[OsString]) -> Result<ParsedArgs, ParseArgsError> {
@@ -125,7 +130,7 @@ pub fn parse_args_repeating(
             continue;
         };
         let scalar = match tokens.get(i + 1) {
-            Some(next) if !next.starts_with("--") => {
+            Some(next) if !reads_as_flag(next) => {
                 i += 1;
                 FlagScalar::Str((*next).to_owned())
             }

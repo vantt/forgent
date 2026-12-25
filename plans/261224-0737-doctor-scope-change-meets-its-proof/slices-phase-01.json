@@ -1,0 +1,18 @@
+{
+  "request": "Deliver plans/261224-0737-doctor-scope-change-meets-its-proof (row p-3ycelhhfa5): a change of the scope of the doctor row main-checkout-hook-wired turns a fast host test red in the checks before a land, and the failure names test/rust-host/closing-block.test.mjs. This case carries phase 1, the only phase.",
+  "slices": [
+    {
+      "id": "guard-release-scope",
+      "objective": "Phase 1: follow phase-01-check-the-scope-beside-the-registry.md steps 1 to 5 and the Design of plan.md. Acceptance criteria 1 to 3.\n\nIf packages/git/contracts/mutation-census.v1.json does not exist in the worktree, do not create it; skip every mention of it.\n\nIn test/rust-host/closing-block.test.mjs change a comment only, no assertion. Never edit the doctor registry in the worktree: the selection measurement of step 4 uses a scratch clone under your own temp directory. No plan id, phase number or decision label in code comments, test names or the commit message. Do not commit and do not land; the runner commits. Do not run a --workspace cargo command or a release build.\n\nQuote in your result: the real output of the new test when green, its real red output while it temporarily looked up workflow-case-bindings, and the crates.tests list of the selection measurement. Say plainly what the sandbox did not let you run; never present a quoted figure from the plan as your own measurement.",
+      "writes": [
+        "apps/fgos/src/wiring/doctor/mod.rs",
+        "test/rust-host/closing-block.test.mjs"
+      ],
+      "verify": "cargo test -p fgos wiring::doctor",
+      "inputs": [
+        "plans/261224-0737-doctor-scope-change-meets-its-proof/plan.md",
+        "plans/261224-0737-doctor-scope-change-meets-its-proof/phase-01-check-the-scope-beside-the-registry.md"
+      ]
+    }
+  ]
+}

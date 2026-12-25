@@ -1,6 +1,7 @@
 # The coding domain pack (contract packages/host-runtime/contracts/domain-pack.v1.json): `fgos coding <verb> ...`.
 # The host's pack lane reads its verbs, sub-commands and flags from here (doors and help), the head permission table
-# its `permissions` rows (none: a head runs these verbs in its own cage), the land door `generatedFiles` (the config key
+# its `permissions` rows (a lead's `coding verify` runs as a ticket on the host and every other head's is refused; a head
+# runs the other verbs in its own cage), the land door `generatedFiles` (the config key
 # that lists the files a branch regenerates before land), the plan-file guard and the host's plan content check
 # `planModel` (which files are coding plans, the `contract:` id they carry and the verb that checks them), and the
 # pack's binary embeds this file as its own flag table. Each leaf says its `effect`: a `read` leaf cannot write under
@@ -311,7 +312,7 @@ verbs:
 - name: verify
   effect: write
   invoke: fgos coding verify [--base <ref>]
-  description: 'Run the project''s declared checks (verify.checks) in this worktree, in order, with no shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence.'
+  description: 'Run the project''s declared checks (verify.checks) in this worktree, in order, with no shell, stopping at the first that fails, and record evidence keyed by the tree they ran on: the tree, HEAD, the base and its merge base, the digests of the check and test policy, and each check''s exit and time. The word {base} in a check is replaced by the merge base. A tree that is not clean, or that a check changes, gets no evidence. A lead''s request from inside its sandbox also takes --worktree <path> (a linked worktree of the project) and answers with a ticket that fgos request result reads.'
   parameters:
     type: object
     properties:
@@ -333,4 +334,14 @@ verbs:
   touchesState: false
   externalEffect: true
   paginated: false
-permissions: {}
+permissions:
+  # Verify outlives the bound of a forwarded verb and writes under the main checkout, so only a lead asks for it: its
+  # supervisor runs it as a ticket in the worktree the lead names. Every other head is refused, never asked.
+  head:
+  - prefix: coding verify
+    decision: deny
+  lead:
+  - prefix: coding verify
+    decision: allow
+    ticket:
+      flags: [base]

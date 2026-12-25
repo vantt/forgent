@@ -7,6 +7,7 @@ pub mod agent_hooks;
 pub mod bin_cache;
 pub mod canonical;
 pub mod coexistence;
+mod daemon_bus;
 pub mod daemon_control;
 pub mod daemon_entry;
 pub mod daemon_install;

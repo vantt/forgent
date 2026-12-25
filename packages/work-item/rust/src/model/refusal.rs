@@ -26,10 +26,11 @@ pub mod code {
     pub const VALUE_FACT_EVIDENCE_REQUIRED: &str = "value-fact-evidence-required";
     pub const VALUE_FACT_ON_GOAL: &str = "value-fact-on-goal";
     pub const FACET_NEEDS_GOAL: &str = "facet-needs-goal";
+    pub const LIFTS_NOT_CHECKABLE: &str = "lifts-not-checkable";
 
     /// Every code the model owns: the contract's codes minus the pass-through ones and the door's own
     /// (`both-sides-changed`, `held-claimed`, `held-other-machine`). `writer-unresolved` is listed but built by the door.
-    pub const ALL: [&str; 20] = [
+    pub const ALL: [&str; 21] = [
         STALE_BASE_VERSION,
         REPLAYED_KEY,
         TRANSITION_NOT_ALLOWED,
@@ -50,6 +51,7 @@ pub mod code {
         VALUE_FACT_EVIDENCE_REQUIRED,
         VALUE_FACT_ON_GOAL,
         FACET_NEEDS_GOAL,
+        LIFTS_NOT_CHECKABLE,
     ];
 }
 

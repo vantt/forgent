@@ -187,7 +187,8 @@ fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_re
 #[test]
 fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject() {
     use fgos_execution_engine::unit_run::verify::tested_tree_digest;
-    let root = std::env::temp_dir().join(format!("fgos-tested-digest-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-tested-digest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src/a/sub")).unwrap();
     std::fs::create_dir_all(root.join("src/a/.fgos")).unwrap();
@@ -721,7 +722,7 @@ mod git_backed {
     impl Fixture {
         fn new() -> Self {
             use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1490,7 +1491,8 @@ mod run_loop_vectors {
     #[test]
     fn corpus_unit_records_read_back_and_publish_as_the_same_bytes_and_their_history_matches_node()
     {
-        let temp = std::env::temp_dir().join(format!("fgos-p18-corpus-{}", std::process::id()));
+        let temp = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-p18-corpus-{}", std::process::id()));
         for case in v()["corpusHistory"].as_array().unwrap() {
             let sample = case["sample"].as_str().unwrap();
             let dir = corpus().join(sample);
@@ -1573,7 +1575,7 @@ mod run_loop {
     impl Repo {
         fn new() -> Self {
             use std::os::unix::fs::PermissionsExt;
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-run-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -5184,7 +5186,7 @@ mod run_unit_runs {
         let v = super::vectors("run-unit-runs.json");
         for case in v["runs"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-replay-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -5272,7 +5274,8 @@ mod run_unit_runs {
 fn a_report_ref_stays_hidden_from_a_blind_seat_under_a_read_only_or_odd_fgos() {
     use fgos_execution_engine::unit_run::handoff::hidden_from_blind;
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-blind-ref-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-blind-ref-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let fgos = root.join(".fgos");
     std::fs::create_dir_all(fgos.join("assignments")).unwrap();

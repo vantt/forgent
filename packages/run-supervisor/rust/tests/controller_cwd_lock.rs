@@ -12,7 +12,8 @@ fn vectors() -> Value {
 }
 
 fn scratch(name: &str) -> (PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("fgos-cwdlock-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-cwdlock-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let cwd = root.join("work");
     std::fs::create_dir_all(&cwd).unwrap();

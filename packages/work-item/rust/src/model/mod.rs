@@ -6,6 +6,7 @@ pub mod edges;
 pub mod event;
 pub mod item;
 pub mod layer;
+pub mod lifts;
 pub mod refusal;
 pub mod stage;
 pub mod transition;

@@ -83,7 +83,7 @@ fn write(project: &Path, file: &str, text: &str) {
 /// A project that is not fgOS: authority `active` through `authority.modelDir`, one commit holding an old
 /// violation (`src/adapter/fs.mjs` reaches use-case through no port), a second one adding a new violating edge on that file.
 fn project() -> PathBuf {
-    let project = std::env::temp_dir().join(format!(
+    let project = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-check-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)
@@ -314,7 +314,7 @@ fn a_plan_read_from_stdin_is_judged_and_a_project_without_a_model_has_nothing_to
         "hexagon/port-wiring src/adapter/new.mjs -> src/core/rule.mjs"
     );
 
-    let none = std::env::temp_dir().join(format!(
+    let none = fgos_process::test_support::temp_dir().join(format!(
         "fgos-authority-check-none-{}-{}",
         std::process::id(),
         PROJECTS.fetch_add(1, Ordering::SeqCst)

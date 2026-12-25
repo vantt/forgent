@@ -16,7 +16,7 @@ static LOG: OnceLock<PathBuf> = OnceLock::new();
 /// `for-each-ref` on that git dir runs (once).
 fn logging_git() -> &'static Path {
     LOG.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("fgos-head-in-listing-bin-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir().join(format!("fgos-head-in-listing-bin-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
         let real = Command::new("sh").args(["-c", "command -v git"]).output().unwrap().stdout;
@@ -82,7 +82,7 @@ impl Fixture {
     /// Branch `a` at a second commit, branch `b` at the first; HEAD attached to `a`.
     fn new(name: &str) -> Self {
         logging_git();
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-head-in-listing-{name}-{}",
             std::process::id()
         ));

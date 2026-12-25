@@ -250,6 +250,7 @@ impl Guard<'_> {
                 cwd: machine.dir(),
                 env: std::env::vars_os().collect(),
                 output: output.as_ref(),
+                input: false,
             })
         };
         match start() {

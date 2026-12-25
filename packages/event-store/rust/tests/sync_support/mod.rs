@@ -38,7 +38,7 @@ pub struct World {
 impl World {
     pub fn new() -> Self {
         crate::common::use_driver_helper();
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "es-sync-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

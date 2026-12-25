@@ -97,7 +97,7 @@ fn environment(config: &[(&str, f64)]) -> TestEnvironment {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-supervision-definitions-{name}-{}",
         std::process::id()
     ));

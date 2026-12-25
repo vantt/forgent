@@ -34,7 +34,8 @@ impl Drop for TempDir {
 }
 
 fn temp_dir(prefix: &str) -> TempDir {
-    let dir = std::env::temp_dir().join(format!("fgos-{prefix}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-{prefix}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     TempDir(dir)

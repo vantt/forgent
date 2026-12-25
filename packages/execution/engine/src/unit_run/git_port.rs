@@ -685,6 +685,15 @@ impl<'a> UnitGit<'a> {
         Ok(())
     }
 
+    /// Abort the merge a run left open, the conflicted files included. The state it left: `conflict-aborted`,
+    /// `not-started` (it was already gone) or `done` (already committed).
+    pub fn abort_open_merge(&self, operation_id: &str) -> Result<String, OperationError> {
+        Ok(self
+            .driver
+            .abort_sync_discarding(self.repo, self.held()?, self.writer, operation_id)?
+            .state)
+    }
+
     /// Where the merge this run started stands now.
     pub fn sync_merge_state(&self, operation_id: &str) -> Result<Value, OperationError> {
         let r = self

@@ -683,7 +683,7 @@ pub mod question_source {
                     payload: e["payload"].clone(),
                 })
                 .collect();
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-question-def-{}-{:?}",
                 std::process::id(),
                 std::thread::current().id()
@@ -728,7 +728,7 @@ pub mod question_source {
                 answered("q-3", "c", "2026-12-09T05:00:00.000Z"),
                 answered("q-4", "d", "2026-12-09T05:00:00.000Z"),
             ];
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-plan-owner-wait-{}-{:?}",
                 std::process::id(),
                 std::thread::current().id()

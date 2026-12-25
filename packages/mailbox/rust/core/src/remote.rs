@@ -26,6 +26,58 @@ use std::collections::{BTreeMap, BTreeSet};
 /// clock tolerance) is still recognised.
 const SEEN_MARGIN_SEC: u64 = 3600;
 
+/// `mailbox.remote.maxAgeSec` of the wire contract: an id is never forgotten
+/// while the event that carries its mail is young enough to be taken, however
+/// short the header horizon is configured.
+const MAIL_MAX_AGE_SEC: u64 = 86_400;
+
+/// Ids one sending machine may hold before the host leaves its further mail
+/// from the direct link to Git.
+pub const LINK_IDS_PER_MACHINE: usize = 1024;
+
+/// Ids one sending machine may hold before the host holds back its further
+/// mail from the shared log until old ids age out.
+pub const IDS_PER_MACHINE: usize = 4096;
+
+/// The ids of mails from other machines a record remembers, read once so a
+/// host can tell what is already judged and how much one machine holds.
+#[derive(Debug, Clone, Default)]
+pub struct TakenIds {
+    keys: BTreeSet<String>,
+    per_machine: BTreeMap<String, usize>,
+}
+
+impl TakenIds {
+    pub fn knows(&self, machine: &str, id: &str) -> bool {
+        self.keys.contains(&seen_key(machine, id))
+    }
+
+    pub fn held_by(&self, machine: &str) -> usize {
+        self.per_machine.get(machine).copied().unwrap_or(0)
+    }
+
+    /// Counts a new id of `machine`, unless that machine already holds `cap`.
+    /// A known id is always admitted and counted once.
+    pub fn admit(&mut self, machine: &str, id: &str, cap: usize) -> bool {
+        if self.knows(machine, id) {
+            return true;
+        }
+        if self.held_by(machine) >= cap {
+            return false;
+        }
+        self.keys.insert(seen_key(machine, id));
+        *self.per_machine.entry(machine.to_owned()).or_insert(0) += 1;
+        true
+    }
+}
+
+fn seen_horizon_sec(limits: &Limits) -> u64 {
+    limits
+        .header_horizon_sec()
+        .max(MAIL_MAX_AGE_SEC)
+        .saturating_add(SEEN_MARGIN_SEC)
+}
+
 /// One verified mail from another machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteMail<'a> {
@@ -136,6 +188,35 @@ impl MailboxState {
     /// The highest sequence taken from each store origin.
     pub fn remote_cursor(&self) -> &BTreeMap<String, u64> {
         &self.remote.cursor
+    }
+
+    /// The ids still remembered at `now`.
+    pub fn taken_ids(&self, now: Timestamp, limits: &Limits) -> TakenIds {
+        let now = now.max(self.last_now);
+        let horizon = seen_horizon_sec(limits);
+        let mut taken = TakenIds::default();
+        for (key, _) in self
+            .remote
+            .seen
+            .iter()
+            .filter(|(_, at)| !now.is_past(**at, horizon))
+        {
+            if let Some((machine, _)) = key.split_once('\n') {
+                *taken.per_machine.entry(machine.to_owned()).or_insert(0) += 1;
+                taken.keys.insert(key.clone());
+            }
+        }
+        taken
+    }
+
+    /// Whether this record holds the mail `machine` gave the id `id`.
+    pub fn holds_remote(&self, machine: &str, id: &str) -> bool {
+        self.mails.iter().any(|header| {
+            header
+                .origin
+                .as_ref()
+                .is_some_and(|origin| origin.machine == machine && origin.id == id)
+        })
     }
 
     /// Moves the ingest cursor forward to `cursor` (never back) and marks the
@@ -384,23 +465,10 @@ impl MailboxState {
         changed
     }
 
-    /// Forgets the ids of taken mails past the ingest horizon, and the
-    /// oldest ones past the counters' key bound.
+    /// Forgets the ids of taken mails past the ingest horizon. A younger id is
+    /// never dropped: the shared log may still bring its mail.
     pub(crate) fn forget_old_remote(&mut self, now: Timestamp, limits: &Limits) {
-        let horizon = limits.header_horizon_sec().saturating_add(SEEN_MARGIN_SEC);
+        let horizon = seen_horizon_sec(limits);
         self.remote.seen.retain(|_, at| !now.is_past(*at, horizon));
-        let cap = limits.counters.max_keys as usize;
-        while self.remote.seen.len() > cap {
-            let oldest = self
-                .remote
-                .seen
-                .iter()
-                .min_by_key(|(_, at)| **at)
-                .map(|(key, _)| key.clone());
-            match oldest {
-                Some(key) => self.remote.seen.remove(&key),
-                None => break,
-            };
-        }
     }
 }

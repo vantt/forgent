@@ -90,8 +90,23 @@
             },
             "decision": { "enum": ["allow", "ask", "deny"] },
             "read": { "type": "boolean" },
-            "refuseFlags": { "type": "array", "items": { "type": "string" } }
-          }
+            "refuseFlags": { "type": "array", "items": { "type": "string" } },
+            "ticket": {
+              "description": "Only on an `allow` row: the verb outlives the bound of a forwarded verb, so the run supervisor runs it as a ticket in a linked worktree the caller names. The caller passes the row's prefix, `--worktree <path>` (required) and each listed flag at most once with a value, and nothing else (`--json` is accepted and ignored).",
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["flags"],
+              "properties": {
+                "flags": {
+                  "description": "The flag names the caller may pass, without dashes; `worktree` and `json` are the window's own.",
+                  "type": "array",
+                  "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]*$", "not": { "enum": ["worktree", "json"] } }
+                }
+              }
+            }
+          },
+          "if": { "required": ["ticket"] },
+          "then": { "properties": { "decision": { "const": "allow" } } }
         }
       }
     }

@@ -22,7 +22,8 @@ fn member(root: &Path, dir: &str, name: &str, deps: &str) {
 
 #[test]
 fn a_fixture_workspace_reads_into_crates_with_deps_and_dev_deps() {
-    let root = std::env::temp_dir().join(format!("fgos-coding-cargo-ws-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-coding-cargo-ws-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     write(
         &root,

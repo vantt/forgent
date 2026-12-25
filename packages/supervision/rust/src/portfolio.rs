@@ -230,46 +230,15 @@ pub struct Phase {
     pub status: String,
     /// The phase file named by a link in the title cell, relative to the plan directory.
     pub file: Option<String>,
-    /// Why and by whom a `parked` phase is lifted, read from its phase file (see [`attach_parked`]).
+    /// Why and by whom a `parked` phase is lifted, as the work-item record holds it.
     pub parked: Option<Parked>,
 }
 
-/// The `Parked: <reason>; lifts: <q-id | plan dir | persona>` line under a phase file's H1.
+/// The reason and the lifter (`<q-id | plan dir | row id>`) of a park.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Parked {
     pub reason: String,
     pub lifts: String,
-}
-
-/// Reads the park line: the first non-blank line after the H1 must be `Parked: <reason>; lifts: <who>`.
-pub fn read_parked(phase_text: &str) -> Option<Parked> {
-    let mut lines = phase_text.lines();
-    lines.find(|l| l.starts_with("# "))?;
-    let line = lines.find(|l| !l.trim().is_empty())?;
-    let rest = line.trim().strip_prefix("Parked:")?;
-    // Same grammar as the plan contract check: `;`, optional spaces, then `lifts:`.
-    let (reason, lifts) = rest.rmatch_indices("lifts:").find_map(|(i, _)| {
-        let head = rest[..i].trim_end();
-        head.strip_suffix(';')
-            .map(|r| (r, &rest[i + "lifts:".len()..]))
-    })?;
-    let (reason, lifts) = (reason.trim(), lifts.trim());
-    (!reason.is_empty() && !lifts.is_empty()).then(|| Parked {
-        reason: reason.to_string(),
-        lifts: lifts.to_string(),
-    })
-}
-
-/// Fills `parked` on every `parked` phase whose file `read` can return (given the path relative to the
-/// plan directory). A phase without a readable park line keeps `None`.
-pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
-    for phase in plan.phases.iter_mut().filter(|p| p.status == "parked") {
-        phase.parked = phase
-            .file
-            .as_deref()
-            .and_then(read)
-            .and_then(|t| read_parked(&t));
-    }
 }
 
 /// A plan whose phases not `done`/`withdrawn` are all `parked`: nothing to run until a lifter acts.
@@ -443,16 +412,6 @@ pub fn split_frontmatter(text: &str) -> Option<(&str, &str)> {
     None
 }
 
-/// The plan as `plan.md` alone states it: parked phases carry no park line. The same view on both sides of a
-/// compare means only a real change to `plan.md` differs.
-pub fn without_parked(plan: &Plan) -> Plan {
-    let mut bare = plan.clone();
-    for phase in &mut bare.phases {
-        phase.parked = None;
-    }
-    bare
-}
-
 /// The portfolio verdict admission reads: one referee answer over every plan, or the refusal to compute it.
 pub type Verdict = Result<serde_json::Value, EvalRefusal>;
 
@@ -601,6 +560,8 @@ pub struct ArtifactFacts {
     /// The record's pin (`host`, hard) and preference (`preferHost`, soft) of the plan, or of the row under that id.
     pub pin: Option<String>,
     pub prefer: Option<String>,
+    /// The park the record holds of a parked phase (`set --status parked --reason --lifts`).
+    pub parked: Option<Parked>,
 }
 
 /// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
@@ -657,12 +618,12 @@ pub fn plan_on_record(
         plan.host = facts.host.clone();
     }
     for phase in &mut plan.phases {
-        let status = artifacts
-            .get(&format!("plan:{}#phase-{}", plan.dir, phase.id))
-            .and_then(|f| f.status.as_ref());
-        if let Some(status) = status {
+        let facts = artifacts.get(&format!("plan:{}#phase-{}", plan.dir, phase.id));
+        if let Some(status) = facts.and_then(|f| f.status.as_ref()) {
             phase.status = status.clone();
         }
+        // A park is an event of the record, never a line of a file.
+        phase.parked = facts.and_then(|f| f.parked.clone());
     }
     plan
 }

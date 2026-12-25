@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use fgos_host_runtime::cli_args::reads_as_flag;
 use serde_json::{json, Map, Value};
 
 /// A refused request: a stable code and a plain message.
@@ -339,7 +340,7 @@ fn land(
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["branch", "paths", "message"])?;
+    exact_keys(args, &["branch", "paths", "message", "note"])?;
     let (branch, paths, message) = (args.get("branch"), args.get("paths"), args.get("message"));
     if branch.is_none() == paths.is_none() {
         return Err(bad_args("exactly one of branch and paths"));
@@ -349,6 +350,20 @@ fn land(
     }
     no_dash("branch", branch)?;
     no_dash("message", message)?;
+    // A note is prose and may open with a list dash; only `--` would be read as a flag instead of the value.
+    let note = match args.get("note") {
+        None => None,
+        Some(note) => Some(
+            non_empty_str(Some(note))
+                .filter(|n| !reads_as_flag(n) && !n.contains('\0'))
+                .ok_or_else(|| {
+                    bad_args("note must be a non-empty string that does not start with \"--\"")
+                })?,
+        ),
+    };
+    if note.is_some() && branch.is_none() {
+        return Err(bad_args("note goes with a branch"));
+    }
     for p in paths.and_then(Value::as_array).into_iter().flatten() {
         no_dash("paths", Some(p))?;
     }
@@ -388,6 +403,9 @@ fn land(
             "--footprint".into(),
             footprint,
         ]);
+        if let Some(note) = note {
+            argv.extend(["--note".into(), note.into()]);
+        }
     } else {
         let paths = paths
             .and_then(string_array)
@@ -693,6 +711,9 @@ fn run(
     if COORDINATORS.contains(&caller.persona) {
         return ports.start_ticket("run", coordinator_run_argv(args, ports)?);
     }
+    if caller.persona == "lead" && args.contains_key("abortSync") {
+        return abort_sync(args, caller, ports);
+    }
     let mut allowed = vec!["prompt", "writes", "input"];
     allowed.extend(LEAD_RUN_TEXT_KEYS);
     allowed.extend(RUN_PASSTHROUGH_KEYS);
@@ -703,8 +724,9 @@ fn run(
             "only a lead, the secretary or the supervisor runs",
         ));
     }
-    if !args.contains_key("prompt") {
-        return Err(bad_args("prompt is required"));
+    // A run with a `sync` and no prompt is sync-only; one with neither has nothing to do.
+    if !args.contains_key("prompt") && !args.contains_key("sync") {
+        return Err(bad_args("prompt is required unless the run only syncs"));
     }
     for key in std::iter::once("prompt").chain(LEAD_RUN_TEXT_KEYS) {
         if args.contains_key(key) && non_empty_str(args.get(key)).is_none() {
@@ -749,7 +771,8 @@ fn run(
     }
     // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
-    let mut argv: Vec<String> = vec!["run".into(), text("prompt").unwrap_or_default()];
+    let mut argv: Vec<String> = vec!["run".into()];
+    argv.extend(text("prompt"));
     let mut plan_dir = None;
     if !writes.is_empty() {
         let plan = ports.plan_of_caller()?;
@@ -784,6 +807,33 @@ fn run(
     }
     argv.push("--json".into());
     ports.start_ticket("run", argv)
+}
+
+/// `run --resume <id> --abort-sync --worktree <w>`: aborts the merge one unit run left open in the lead's own plan
+/// worktree. The host refuses a unit run of another worktree. A plain resume is not this door's.
+fn abort_sync(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["abortSync", "resume", "worktree"])?;
+    if args.get("abortSync") != Some(&Value::Bool(true)) {
+        return Err(bad_args("abortSync is true or absent"));
+    }
+    let id = non_empty_str(args.get("resume"))
+        .ok_or_else(|| bad_args("resume is required: the unit run that left the merge open"))?;
+    no_dash("resume", args.get("resume"))?;
+    let (worktree, _) = own_plan_worktree(args, caller, ports)?;
+    let argv = [
+        "run",
+        "--resume",
+        id,
+        "--abort-sync",
+        "--worktree",
+        worktree,
+        "--json",
+    ];
+    ports.start_ticket("run", argv.map(str::to_owned).to_vec())
 }
 
 /// The worktree a lead's case runs in: a linked worktree of the project whose last segment is the lead's plan
@@ -931,20 +981,18 @@ fn within_ceiling(frame: &str, ceiling: &FrameCeiling) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
+/// `workflow gate <case> --worktree <w> --writes <paths>`: the runner's whole-worktree check of a case
 /// in the lead's own plan worktree, settled as a receipt. The check may run long, so it is a ticket.
 fn workflow_gate(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["case", "worktree", "writes", "capability"])?;
-    for key in ["case", "capability"] {
-        if non_empty_str(args.get(key)).is_none() {
-            return Err(bad_args(format!("{key} must be a non-empty string")));
-        }
-        no_dash(key, args.get(key))?;
+    exact_keys(args, &["case", "worktree", "writes"])?;
+    if non_empty_str(args.get("case")).is_none() {
+        return Err(bad_args("case must be a non-empty string"));
     }
+    no_dash("case", args.get("case"))?;
     let writes = args
         .get("writes")
         .and_then(string_array)
@@ -969,8 +1017,6 @@ fn workflow_gate(
         worktree.into(),
         "--writes".into(),
         writes.join(","),
-        "--capability".into(),
-        text("capability"),
         "--json".into(),
     ];
     ports.start_ticket("workflow gate", argv)

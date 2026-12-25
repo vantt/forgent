@@ -893,6 +893,155 @@ fn status_reports_each_signal_from_a_record_seeded_through_the_stores_own_holds_
         before,
         "status judged the deadline without writing it"
     );
+
+    // Delay and loss per route, over a record of its own: a mail is in one route only, and
+    // waiting mail no binding can take is counted apart from role mail that waits for a holder.
+    use fgos_mailbox::record::IngestBatch;
+    use fgos_mailbox_core::{Liveness, Recipient, RegisterRequest, RemoteMail, StoredHead};
+    drop(fgos);
+    let fgos = TempFgos::new("verb-status-routes");
+    let mut short = limits();
+    short.record.ttl_sec = 600;
+    let target = with_head(&fgos, "head-r");
+    let silent = with_head(&fgos, "head-x");
+    let replaced = with_head(&fgos, "head-g");
+    let record = fgos.record();
+    let empty = serde_json::json!({ "n": 0, "waiting": 0, "expired": 0 });
+    let none = status(&fgos.fgos_dir(), T0, &short);
+    for route in ["inbound", "woken", "wakeDropped", "notWoken"] {
+        assert_eq!(none.json["signals"]["byRoute"][route], empty, "{route}");
+    }
+    assert_eq!(none.json["signals"]["unreachable"], 0);
+    assert_eq!(none.json["signals"]["awaitingRoleHolder"], 0);
+
+    let post = |req: fgos_mailbox_core::SendRequest<'_>, secs: u64| {
+        record
+            .send(req, Wait::Try, at(secs), &short)
+            .unwrap()
+            .value
+            .unwrap();
+    };
+    let mut never_read = send_req("s-expired", &silent, "expires");
+    never_read.wake = true;
+    post(never_read, 0);
+    let mut woken = send_req("s-woken", &target, "woken");
+    woken.wake = true;
+    post(woken, 0);
+    let mut dropped = send_req("s-dropped", &target, "dropped");
+    dropped.wake = true;
+    dropped.stop_drains = Default::default();
+    post(dropped, 1);
+    post(send_req("s-plain", &target, "plain"), 2);
+    // Mail from another machine whose wake took effect: inbound only, not woken.
+    let (from, to) = (key("s-remote"), key("head-r"));
+    let clis = common::tested_here().stop_drains();
+    let no_clis = Default::default();
+    let mails = [RemoteMail {
+        machine: "peer",
+        id: "m1",
+        from: &from,
+        handle: None,
+        to: &to,
+        body: "from afar",
+        max_body_bytes: 2048,
+        wake: true,
+        ack_within_sec: None,
+        reply_to: None,
+        stop_drains: &clis,
+        nudge_clis: &no_clis,
+    }];
+    record
+        .ingest(
+            &IngestBatch {
+                mails: &mails,
+                drops: &[],
+                refusals: &[],
+                cursor: &Default::default(),
+            },
+            Wait::Try,
+            at(3),
+            &short,
+        )
+        .unwrap();
+    record
+        .hold(Wait::Try, at(4), &short, |state, ids| {
+            let generation = state.binding(&key("head-r")).unwrap().generation;
+            let claim = state.claim(
+                &key("head-r"),
+                generation,
+                Checkpoint::Step,
+                at(4),
+                &short,
+                ids,
+            );
+            state.finish(&key("head-r"), generation, &claim.token.unwrap(), at(4));
+            Reported::changing(())
+        })
+        .unwrap();
+    // These sends are past the first mail's record TTL, so it expires.
+    post(send_req("s-old", &replaced, "old generation"), 610);
+    let mut for_role = send_req("s-role", &replaced, "old role");
+    for_role.to = Recipient::Role {
+        role: "lead:x".to_string(),
+        key: key("head-g"),
+    };
+    post(for_role, 611);
+    post(send_req("s-fresh", &target, "still reachable"), 612);
+    record
+        .hold(Wait::Try, at(613), &short, |state, ids| {
+            let judged = StoredHead {
+                same_head: false,
+                liveness: Liveness::Dead,
+            };
+            let req = RegisterRequest {
+                key: key("head-g"),
+                cli: fgos_mailbox_core::Cli::new("claude").unwrap(),
+                project: "forgent".to_string(),
+                own_suffix: None,
+                head: "a-new-head-of-head-g".to_string(),
+            };
+            state
+                .register(req, Some(judged), at(613), &short, ids)
+                .unwrap();
+            Reported::changing(())
+        })
+        .unwrap();
+    let before = std::fs::read(fgos.paths().snapshot()).unwrap();
+
+    let answer = status(&fgos.fgos_dir(), at(650), &short);
+
+    let one = |ms: u64, waiting: u64, expired: u64| {
+        serde_json::json!({
+            "n": 1, "p50": ms, "p95": ms, "max": ms, "waiting": waiting, "expired": expired
+        })
+    };
+    let s = &answer.json["signals"];
+    assert_eq!(
+        s["byRoute"],
+        serde_json::json!({
+            "inbound": one(1000, 0, 0),
+            "woken": one(4000, 0, 1),
+            "wakeDropped": one(3000, 0, 0),
+            "notWoken": one(2000, 3, 0),
+        })
+    );
+    assert_eq!(s["unreachable"], 1);
+    assert_eq!(s["awaitingRoleHolder"], 1);
+    for line in [
+        "route inbound (ms): n=1 p50=1000 p95=1000 max=1000 waiting=0 expired=0",
+        "route woken (ms): n=1 p50=4000 p95=4000 max=4000 waiting=0 expired=1",
+        "route wakeDropped (ms): n=1 p50=3000 p95=3000 max=3000 waiting=0 expired=0",
+        "route notWoken (ms): n=1 p50=2000 p95=2000 max=2000 waiting=3 expired=0",
+        "waiting mail nobody can receive: 1",
+        "role mail waiting for a holder: 1",
+    ] {
+        assert!(answer.text.lines().any(|l| l == line), "{}", answer.text);
+    }
+    assert_eq!(
+        std::fs::read(fgos.paths().snapshot()).unwrap(),
+        before,
+        "status wrote nothing"
+    );
 }
 
 /// A nudge that records the keys it was asked for and succeeds.

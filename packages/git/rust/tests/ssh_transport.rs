@@ -57,7 +57,7 @@ fn fake_ssh() -> &'static Path {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-ssh-transport-bin-{}-{nanos}",
             std::process::id()
         ));
@@ -155,7 +155,7 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-ssh-transport-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

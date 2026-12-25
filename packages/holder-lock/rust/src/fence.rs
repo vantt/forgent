@@ -721,7 +721,7 @@ mod tests {
 
     impl Fixture {
         fn new(label: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
+            let dir = fgos_process::test_support::temp_dir().join(format!(
                 "fence-{label}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()

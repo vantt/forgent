@@ -888,8 +888,8 @@ mod tests {
     fn the_model_directory_is_the_configured_one_under_dot_fgos_by_default_and_in_the_tree_when_configured(
     ) {
         let scratch = |name: &str| {
-            let dir =
-                std::env::temp_dir().join(format!("fgos-model-dir-{name}-{}", std::process::id()));
+            let dir = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-model-dir-{name}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join(".fgos")).unwrap();
             dir
@@ -1006,7 +1006,7 @@ mod tests {
     /// A temporary repository holding the real model and every generated view document of this checkout.
     fn seeded_repository(name: &str) -> PathBuf {
         let checkout = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-wiring-authority-{name}-{}",
             std::process::id()
         ));
@@ -1183,7 +1183,7 @@ mod tests {
 
     #[test]
     fn source_tree_returns_the_worktree_when_root_is_main_and_returns_root_otherwise() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-authority-source-tree-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

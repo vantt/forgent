@@ -7,6 +7,7 @@ area: packaging-distribution
 workType: task
 goal: p-nv73qllhlz
 ceiling: execute
+waitingOn: owner:supervisor
 created: 2026-12-17
 createdBy: supervisor:fgos-6kxx@fg-server2
 ---
@@ -17,7 +18,7 @@ Plans 261215-1236-coding-pack-and-authority and 261215-1327-coding-pack-test-and
 
 # Done when
 
-On the active release, `fgos coding verify --base HEAD~1` on a clean checkout of main runs its declared checks and writes evidence, once outside a cage and once from a confined write seat; and one confined seat's verify.regenerate run is recorded. A refused evidence write from the cage gets its own row.
+On the active release, `fgos coding verify --base HEAD~1` on a clean checkout of main runs its declared checks and writes evidence, once outside a cage and once from a confined write seat; and one confined seat's verify.regenerate run is recorded. A refused evidence write from the cage gets its own row. One confined lead run of `fgos coding verify` also records verify evidence through its run supervisor (criterion 5 of plan 261223-2330-lead-verify-ticket), owner supervisor, due 24 hours after the release carrying 15fb8d3bf2 is activated.
 
 # Notes
 

@@ -2013,6 +2013,29 @@
   provider: fgosd
   consumers:
     - packaging-distribution
+    - message-bus
   path: packages/fgosd/contracts/machine-files.v1.json
+  evidence: []
+  status: live
+- id: fgosd/parts.v1
+  canonical: fgosd/parts.v1
+  aliases:
+    - fgosd-parts
+  meaning: "The long-lived parts of fgOS that the machine daemon keeps alive: program file, arguments, when it runs, how it says it is ready, how it is stopped, and its owner."
+  provider: fgosd
+  consumers:
+    - message-bus
+  path: packages/fgosd/contracts/parts.v1.json
+  evidence: []
+  status: live
+- id: message-bus/channels.v1
+  canonical: message-bus/channels.v1
+  aliases:
+    - message-bus-channels
+  meaning: The channel table, the item file, the answer, the hello, the frame limits and the refusal words of message-bus.
+  provider: message-bus
+  consumers:
+    - host-surface
+  path: packages/message-bus/contracts/channels.v1.json
   evidence: []
   status: live

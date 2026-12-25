@@ -45,7 +45,7 @@ impl Drop for Root {
 
 /// A machine named `machine_id` with a freshly minted key and its own state root.
 fn machine(machine_id: &str) -> Root {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-identity-shared-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)

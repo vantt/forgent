@@ -11,7 +11,7 @@ use fgos_run_supervisor::gate::boottime_ns;
 use fgos_run_supervisor::publish::{publish_once, Published};
 
 fn marker(name: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!(
+    let path = fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-portable-marker-{name}-{}",
         std::process::id()
     ));
@@ -281,7 +281,7 @@ fn a_child_in_its_own_session_dies_with_the_gate() {
 fn an_agent_that_cannot_start_ends_the_attempt_like_a_shell_command_that_cannot() {
     let mut options = Options::new(&[]);
     options.command = Some(
-        std::env::temp_dir()
+        fgos_process::test_support::temp_dir()
             .join("fgos-no-such-agent-binary")
             .to_string_lossy()
             .into_owned(),
@@ -314,7 +314,7 @@ fn a_program_the_os_refuses_to_run_ends_the_attempt_with_126() {
     // On Windows only a name ending `.exe` is looked up as a program; a text file under one is the file the OS
     // refuses to run (`not a valid Win32 application`), where a name without it is simply not found (127).
     let suffix = if cfg!(windows) { ".exe" } else { "" };
-    let not_a_program = std::env::temp_dir().join(format!(
+    let not_a_program = fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-not-a-program-{}{suffix}",
         std::process::id()
     ));

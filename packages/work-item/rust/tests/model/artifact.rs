@@ -42,7 +42,7 @@ fn any_move_between_statuses_the_kind_declares_is_allowed() {
                     artifact_status(address, &from, "a"),
                     claim(address, "b"),
                 ]);
-                check_artifact_status(&v, address, &to, Some("r"), Some("l"))
+                check_artifact_status(&v, address, &to, Some("r"), Some("q-l"))
                     .unwrap_or_else(|e| panic!("{address} {from} -> {to}: {e}"));
             }
         }
@@ -59,7 +59,7 @@ fn a_status_the_kind_does_not_declare_is_refused() {
         (DISCUSSION, "nonsense"),
     ] {
         let v = view(vec![artifact_status(address, "draft", "a")]);
-        let refusal = check_artifact_status(&v, address, to, Some("r"), Some("l"))
+        let refusal = check_artifact_status(&v, address, to, Some("r"), Some("q-l"))
             .expect_err(&format!("{address} -> {to}"));
         assert_eq!(
             refusal.code,
@@ -96,12 +96,27 @@ fn plan_goes_running_only_with_a_claim_fact() {
 #[test]
 fn phase_parks_only_with_reason_and_lifter() {
     let v = view(vec![artifact_status(PHASE, "ready", "a")]);
-    for (reason, lifts) in [(None, None), (Some("why"), None), (None, Some("lead"))] {
+    for (reason, lifts) in [(None, None), (Some("why"), None), (None, Some("q-lead"))] {
         let refusal = check_artifact_status(&v, PHASE, "parked", reason, lifts).unwrap_err();
         assert_eq!(refusal.code, code::TRANSITION_NOT_ALLOWED);
         assert_eq!(refusal.carries["condition"], "reason-required");
     }
-    check_artifact_status(&v, PHASE, "parked", Some("waits on p-x"), Some("secretary")).unwrap();
+    check_artifact_status(&v, PHASE, "parked", Some("waits on p-x"), Some("p-x")).unwrap();
+}
+
+#[test]
+fn a_lifter_nothing_can_check_is_refused_and_told_the_accepted_forms() {
+    // A phase the record already holds, and one it does not: both are refused.
+    for v in [
+        view(vec![artifact_status(PHASE, "ready", "a")]),
+        view(Vec::new()),
+    ] {
+        let refusal = check_artifact_status(&v, PHASE, "parked", Some("why"), Some("supervisor"))
+            .unwrap_err();
+        assert_eq!(refusal.code, code::LIFTS_NOT_CHECKABLE);
+        assert_eq!(refusal.carries["lifts"], "supervisor");
+        assert!(refusal.to_string().contains("fgos questions ask"));
+    }
 }
 
 #[test]
@@ -112,7 +127,7 @@ fn parked_phase_returns_to_draft_or_ready_or_is_withdrawn_and_a_plan_cannot_park
             .unwrap_or_else(|e| panic!("parked -> {to}: {e}"));
     }
     let plan = view(vec![artifact_status(PLAN, "ready", "a")]);
-    assert!(check_artifact_status(&plan, PLAN, "parked", Some("r"), Some("l")).is_err());
+    assert!(check_artifact_status(&plan, PLAN, "parked", Some("r"), Some("q-l")).is_err());
 }
 
 #[test]
@@ -146,7 +161,7 @@ fn an_artifact_enters_the_store_at_any_status_its_kind_declares() {
     check_artifact_status(&empty, PLAN, "running", None, None).unwrap();
     check_artifact_status(&empty, PHASE, "parked", None, None).unwrap();
     assert!(check_artifact_status(&empty, DISCUSSION, "done", None, None).is_err());
-    assert!(check_artifact_status(&empty, PLAN, "parked", Some("r"), Some("l")).is_err());
+    assert!(check_artifact_status(&empty, PLAN, "parked", Some("r"), Some("q-l")).is_err());
 }
 
 #[test]

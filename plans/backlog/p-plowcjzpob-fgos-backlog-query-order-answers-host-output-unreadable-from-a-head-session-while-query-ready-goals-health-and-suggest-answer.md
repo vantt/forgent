@@ -19,3 +19,4 @@ On 2026-12-22 on fg-server, `fgos backlog query order` run by the shaper of ds-w
 # Notes
 
 Same code, possibly the same cause: p-kcgp2x4cc4 (questions list --all, still failing on 2026-12-22), p-huxlfxjbmv and p-xwdn7jbma3 (workflow propose). Check them together. The message is produced in packages/session-host/rust/src/forwarder.rs (read_answer) and apps/fgos/src/wiring/head_relay.rs (host_call).
+Seen again 2026-12-25 on fg-server, now with a named code: `query order --json` printed 720100 bytes and was refused reply-too-large, over the 262144 the relay reads (a shaper: 721587 bytes). Duplicate row p-nk4j4qwoyb was closed into this one.

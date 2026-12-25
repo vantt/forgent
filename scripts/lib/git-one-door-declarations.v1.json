@@ -2,6 +2,20 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
+      "path": "packages/fgosd/rust/src/keeper.rs",
+      "siteId": "start:6b2c37ee4d4cb13f290338af5cf20dd3cc22f22e53c65a538ddbca34118b6d35",
+      "class": "configured-binary",
+      "reason": "a part of fgOS compiled into fgosd's part list, started from the file beside fgosd; the list names no git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/message-bus/rust/program/src/tailscale.rs",
+      "siteId": "status:5bbbb553e1108bd2bf9b894a7dae7e3cf24633eaddb511fd2a2617c3a0c5b42c",
+      "class": "configured-binary",
+      "reason": "the tailscale program, by name or as the file of that name on a project entry's PATH, asked for its status; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/distribution/rust/src/daemon_install.rs",
       "siteId": "runs:11c906f5dca00ce4ff954836b32c2b0ae39d284cadb1691a2a88cd6a679dab07",
       "class": "configured-binary",
@@ -48,6 +62,13 @@
       "siteId": "run_verb:aeba26434cfca4863448bf70db3ec085b1bbfca9377e9ee5cc082405c9d742df",
       "class": "configured-binary",
       "reason": "the host binary named by the project's activation record, read per request",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/run-supervisor/rust/src/head_request.rs",
+      "siteId": "run_answering_step:380b9ef5b9ccf8ce9fdf5cce17ec91777e8ed70fb577784382aa1d0107fbab50",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record (the one run_verb resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the shared build directory, not as a route child of the project root",
       "retireWhen": "p-7aqs6rhb2k"
     },
     {

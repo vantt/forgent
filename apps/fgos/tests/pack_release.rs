@@ -91,7 +91,7 @@ impl Scene {
 
     /// As `new`, with `pack_yaml` as the release's coding pack manifest.
     pub(crate) fn with_pack(ships_pack: bool, pack_yaml: &str) -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-pack-release-{}-{}",
             std::process::id(),
             SCENES.fetch_add(1, Ordering::SeqCst)

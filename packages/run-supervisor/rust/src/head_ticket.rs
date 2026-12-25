@@ -928,7 +928,8 @@ mod tests {
 
     #[test]
     fn a_running_ticket_shows_its_progress_and_the_slot_queue_ahead_of_it() {
-        let root = std::env::temp_dir().join(format!("fgos-ticket-view-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-ticket-view-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mine = root.join("lead-a");
         let other = root.join("lead-b");

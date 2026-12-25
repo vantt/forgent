@@ -1304,7 +1304,8 @@ mod tests {
     // launch's private /tmp) must be named in it too; the request vectors use a fake driver that allocates nothing.
     #[test]
     fn a_directory_the_driver_allocated_beyond_the_plan_is_finalized_like_a_planned_home() {
-        let base = std::env::temp_dir().join(format!("fgos-bind-plan-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-bind-plan-{}", std::process::id()));
         let (home, tmp) = (base.join("d1/home"), base.join("d1/tmp"));
         for dir in [&home, &tmp] {
             std::fs::create_dir_all(dir).unwrap();

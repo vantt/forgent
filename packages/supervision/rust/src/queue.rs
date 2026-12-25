@@ -17,10 +17,7 @@ use fgos_git::{GitDriver, RepoHandle, ResolveRepo};
 use fgos_identity::text::iso_utc_now;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::PathBuf,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 const RAISED: &str = "supervision.event-raised";
 const HANDLED: &str = "supervision.event-handled";

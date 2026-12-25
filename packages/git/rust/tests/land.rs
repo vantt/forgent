@@ -1836,7 +1836,8 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
 #[test]
 fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone() {
     use std::os::unix::fs::symlink;
-    let root = std::env::temp_dir().join(format!("fgos-cachedir-tag-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-cachedir-tag-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let dir_named = |name: &str| {
         let dir = root.join(name);
@@ -1887,4 +1888,69 @@ fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone(
     );
 
     fs::remove_dir_all(&root).unwrap();
+}
+/// Commits `files` on the source branch and makes that commit the request's source.
+fn grow_source(f: &mut Fixture, files: impl Iterator<Item = (String, Vec<u8>)>) {
+    git(&f.main, &["checkout", "-q", "source"]);
+    fs::create_dir(f.main.join("many")).unwrap();
+    for (name, bytes) in files {
+        fs::write(f.main.join("many").join(name), bytes).unwrap();
+    }
+    git(&f.main, &["add", "many"]);
+    git(&f.main, &["commit", "-qm", "many files"]);
+    f.request.source = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["checkout", "-q", "trunk"]);
+}
+/// Lands the request and answers the size of its `land-verified` record.
+fn land_and_measure_proof(f: &Fixture, id: &str) -> usize {
+    let mut s = f
+        .driver
+        .prepare_land(
+            &f.repo,
+            vec![],
+            &f.request,
+            "fixture",
+            id,
+            &wal::OsFileSystem,
+            0,
+        )
+        .unwrap();
+    let e = evidence(&s);
+    let receipt = f
+        .driver
+        .publish_land(&f.repo, &mut s, &e, &wal::OsFileSystem, 0)
+        .unwrap();
+    assert!(matches!(receipt.checkout, Checkout::Reconciled));
+    let chain = wal::Wal::open(&f.repo).unwrap().inspect(id).unwrap();
+    let record = chain
+        .records()
+        .iter()
+        .find(|r| matches!(r.phase, wal::Phase::LandVerified { .. }))
+        .unwrap();
+    serde_json::to_vec(record).unwrap().len()
+}
+#[test]
+fn a_land_of_1500_changed_paths_publishes_with_a_bounded_record() {
+    let mut f = Fixture::new();
+    grow_source(
+        &mut f,
+        (0..1499).map(|n| (format!("changed-file-{n:05}.txt"), b"x\n".to_vec())),
+    );
+    assert!(land_and_measure_proof(&f, "large") < 4096);
+    assert_eq!(
+        fs::read(f.main.join("many/changed-file-01498.txt")).unwrap(),
+        b"x\n"
+    );
+}
+#[test]
+fn a_land_past_the_fingerprint_limits_publishes() {
+    for (id, count, size) in [("many", 4200, 2), ("heavy", 1, 65 * 1024 * 1024)] {
+        let mut f = Fixture::new();
+        grow_source(
+            &mut f,
+            (0..count).map(|n| (format!("file-{n:05}"), vec![b'x'; size])),
+        );
+        assert!(land_and_measure_proof(&f, id) < 4096);
+        assert_eq!(git(&f.main, &["rev-parse", "HEAD^2"]), f.request.source);
+    }
 }

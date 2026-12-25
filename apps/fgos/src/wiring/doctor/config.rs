@@ -254,8 +254,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn world(tag: &str) -> (PathBuf, SnapshotRequest) {
-        let base =
-            std::env::temp_dir().join(format!("fgos-doctor-config-{tag}-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-config-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let project = base.join("project");
         let home = base.join("home").join(".fgos");

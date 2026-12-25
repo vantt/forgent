@@ -83,7 +83,7 @@ fn empty_attempt(root: &Path, name: &str, steps: &[&str]) -> (PathBuf, String, V
 /// files that pick the same attempt name must not share a directory.
 #[track_caller]
 fn root() -> PathBuf {
-    std::env::temp_dir().join(format!(
+    fgos_process::test_support::temp_dir().join(format!(
         "fgos-adopt-{}-{}",
         super::owner_tag(),
         std::process::id()

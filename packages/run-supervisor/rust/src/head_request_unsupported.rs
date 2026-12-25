@@ -64,6 +64,29 @@ pub fn is_ticket_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// What [`settle_dead_runner`] did with a ticket.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settled {
+    /// The ticket was stored `failed`/`runner-gone`; no runner has processes to stop here.
+    Stored(Option<String>),
+    /// The stored ticket is no longer the `running` one with the runner the caller judged dead.
+    Changed,
+}
+
+/// Stores the dead runner's ticket as `close_runner_gone` writes it, when it is still `running` with that runner.
+pub fn settle_dead_runner(file: &Path, seen: &Value) -> std::io::Result<Settled> {
+    let fresh = crate::head_ticket::read_file(file)
+        .filter(|t| t["state"] == "running" && t.get("runner") == seen.get("runner"));
+    let Some(fresh) = fresh else {
+        return Ok(Settled::Changed);
+    };
+    let ended_at =
+        fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    let closed = crate::head_ticket::close_runner_gone(&fresh, &ended_at);
+    crate::head_ticket::write(file, &closed, false)?;
+    Ok(Settled::Stored(None))
+}
+
 /// No runner is started through the socket here, so it has no session members.
 pub fn runner_session_members(_runner: &Value) -> Vec<fgos_process::facts::ProcTuple> {
     Vec::new()

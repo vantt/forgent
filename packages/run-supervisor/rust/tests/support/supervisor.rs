@@ -125,7 +125,7 @@ pub fn lock_is_free_ex(path: &Path) -> bool {
 /// binary runs every file in one process: two files that pick the same name would delete each other's run.
 #[track_caller]
 pub fn sup_dir(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
+    fgos_process::test_support::temp_dir().join(format!(
         "fgos-sup-{}-{name}-{}",
         super::owner_tag(),
         std::process::id()
