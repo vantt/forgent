@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the component that lets the owner's machines learn of each other's work within seconds
 Design status: Accepted (settled discussion ds-tavwapf4xk)
-Implementation: Partial. The channel contract, the item, the outbox, the sender's door and the delivery door exist; no process runs yet, so every send answers `not-running`, and every delivery answers `not-ready`
+Implementation: Level 1 is built. The process links the machines, `fgosd` keeps it alive, the release ships and installs it, and doctor looks at it. It runs on no real machine until a release with it is activated, and the path between two real machines is not yet measured
 Canonical: Yes
 Owner: message-bus component
 Source: packages/message-bus/rust (crates fgos-message-bus-link, fgos-message-bus, fgos-message-bus-program)
@@ -16,6 +16,7 @@ Canonical for: The link between the owner's machines, the channels carried over 
 Use this when: Sending something to another of the owner's machines, adding a channel, or changing what trusts a peer
 Do not use this for: Mail itself (docs/platform/agent-mailbox/spec.md), machine keys and pins (docs/platform/identity/spec.md), what a notice leads to (docs/platform/supervision/spec.md), keeping the process alive (docs/platform/fgosd/spec.md)
 Last reviewed: 2026-12-25
+Installed by: packaging-distribution (release manifest `entries.messageBus`)
 Related:
 - docs/platform/agent-mailbox/spec.md
 - docs/platform/identity/spec.md
@@ -122,9 +123,40 @@ that the oldest cast item makes room.
 
 The refusal words are those of the contract.
 
+## 11. Install, switch and health
+
+A release ships `<release>/bin/fgos-message-bus` (`entries.messageBus`). The door that installs `fgosd` puts it beside `fgosd`,
+from the same release and under the same lock. It has a digest and a record of its own
+(`<fgosd state directory>/message-bus.json`), so a release that changes only the bus replaces it, and only a release
+built from a newer commit than the installed bus does. A bus that does not answer its version is not installed and never
+fails `fgosd`; a `fgosd` that does not come up takes its bus back with it; uninstall removes both. `fgosd` restarts the
+part when its file changes (`docs/platform/fgosd/spec.md`, section 8).
+
+`messageBus.enabled: false` closes the link; the process stays up and everything travels through git.
+
+The doctor row `message-bus` warns, and has no fix, when another machine is confirmed, the switch is on, and the process
+is not running, finds no Tailscale, or has never reached a confirmed machine. With no confirmed other machine it passes.
+
 ## Lịch sử quyết định
 
 The settled discussion `ds-tavwapf4xk` (2026-12-24) decided the direct link with no machine in the middle, one
 component with a link crate that does not know the services, one receiving component per kind of goods, a key of the
 bus's own signed by the machine key, and mail, notices and machine status as the first channels. A third package joins the two crates into the program, because a feature switch
 would put the network code into `fgos` in every workspace build.
+
+The same discussion also settled:
+
+- The aim is to control another machine's sessions; level 1 (hearing of each other) is built first, and heavy
+  freight comes much later.
+- A command door, when it is built, trusts the paired machine: an allow-listed command from it runs at once. No part
+  of it exists yet, and the list is approved by the owner before it is built.
+- `fgosd` keeps `message-bus` alive as its first part and lends it its project list. Design, tests and code did not
+  wait for `fgosd`; only switching it on did.
+- "Knows at once" means the whole path, up to the other machine's first step, keeper included. `message-bus` delivers
+  within seconds; making the watcher and keeper that fast is separate work, so only mail is fast end to end.
+- The link is built on `quinn`, a connection is dropped as soon as one question is overdue, and fgOS therefore keeps
+  its own key check, which an independent reader checks before it lands. Another library is reconsidered only if
+  machines must be linked without Tailscale.
+- The bus has a key of its own, signed by the machine key, and links only machines whose key the owner confirmed.
+- The first round is level 1 only, three channels, machines of one Tailscale account, on Linux, macOS and Windows; git
+  keeps the original of every mail.
