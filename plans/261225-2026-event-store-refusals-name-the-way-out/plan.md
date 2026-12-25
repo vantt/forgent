@@ -52,7 +52,7 @@ The discussion's hand-off was approved by the owner on 2026-12-24 (`q-umeeozwjst
 - The other `event-store-refspec-missing` refusals (`read.rs`, `legacy_import.rs`): they are about a legacy ref that was
   not fetched, not about the fetch-mapping record.
 - The refusal for approvals nothing can order (`fetch-provenance-order-unknown`, code `event-store-io`): a Git cause
-  passed through, not one of the three texts the owner approved.
+  passed through, not one of the three texts the owner approved. It has its own row, `p-akhcma4lxw`.
 
 ## Approach
 
@@ -114,15 +114,27 @@ Only the approval of this plan, asked after the reality check.
 
 ## Reality check
 
-Reader: none yet; due before the approval question.
-Worst case: not judged yet.
-Not checked: everything, until a reader who did not write the plan has read it.
+Reader: a fresh general-purpose agent, 2026-12-25, that did not write the plan and was not given the planner's reasoning.
+Worst case: someone follows the text, nothing changes and the same refusal returns; left only for old approvals that name different URLs. No path approves a changed URL. The plan has no formula or threshold. In this repository neither refusal fires today.
+Not checked: no test was run, so the test steps are judged by reading; the states of findings 1 to 4 were read in the code, not reproduced; nothing was tried on macOS or Windows.
 
-None.
+| finding | disposition |
+|---|---|
+| 1. With no remote the fix installs nothing, so "run the fix" alone is a dead end | accepted: both missing texts say the fix repairs the remote once it exists |
+| 2. The fix covers only the configured remote, but `events sync --remote <other>` meets the same refusals | accepted: both missing texts name the configured remote (`eventStore.remote`) |
+| 3. Doctor's warning about `origin` can point at a status that shows another remote | accepted: the changed-URL text names `--remote <name>` |
+| 4. For old approvals that name different URLs, setting the remote back never clears the condition | deferred: `p-akhcma4lxw` holds the case; the risk above now says so plainly |
+| 5. `git config --unset` fails on a key with several values | accepted: phase step 3 says `--unset-all` |
+| 6. The doctor assertions cannot be seen red against the old texts as ordered | accepted: phase step 4 and Verify give an order that works |
+| 7. The recorded URL is shown without credentials | accepted: added to the risks |
+| 8. `docs/platform/git/spec.md` describes the same row and may need an edit | rejected: its lines 723 and 730 list conditions and fixes and stay true; the settled fact gets one home, the Event Store spec |
 
 ## Risks and rollback
 
-- With approvals that predate Git's config sequence and name different URLs, doctor reports the changed URL but
-  `fgos events status` shows no recorded URL (`diagnostics.rs` reports no provenance). The text is then less helpful, never
-  unsafe: nothing is approved.
+- With approvals that predate Git's config sequence and name different URLs, doctor reports the changed URL, but
+  `fgos events status` shows no recorded URL and setting the remote back never clears the condition. The doctor text
+  cannot be followed there; nothing is approved. `p-akhcma4lxw` holds the case, and an accept verb (`p-idrdttjvvn`)
+  would be its way out.
+- `fgos events status` shows a URL without its credentials, so a person who sets an https remote back adds them again.
+- A refused sync also keeps its text in `sync.json`, so the longer text appears there. It holds no URL.
 - Rollback: revert the one commit. No stored format, code or repair changes.
