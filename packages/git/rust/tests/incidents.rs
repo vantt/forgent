@@ -560,6 +560,81 @@ fn a_part_that_cannot_be_read_answers_an_error_in_place_and_hides_no_other_part(
 }
 
 #[test]
+fn a_damaged_ledger_entry_fails_the_worktree_part_only_while_its_operation_directory_exists() {
+    let f = Fixture::new();
+    interrupt_land(&f, "kept-chain");
+    let ledger = f.repo.common_dir().join("fgos/git/compacted");
+    fs::create_dir_all(&ledger).unwrap();
+
+    // Found only in the ledger: the listings that verify every entry refuse, the worktree part reads.
+    fs::write(ledger.join("gone-chain"), b"not a receipt").unwrap();
+    let ledger_only = status(&f);
+    assert!(
+        ledger_only["pendingOperations"]["error"].is_string(),
+        "{ledger_only}"
+    );
+    assert!(
+        ledger_only["retainedLand"]["error"].is_string(),
+        "{ledger_only}"
+    );
+    assert!(
+        ledger_only["worktrees"]["issues"].is_array(),
+        "{ledger_only}"
+    );
+    assert_eq!(
+        ledger_only["journal"]["errors"].as_array().unwrap().len(),
+        1,
+        "{ledger_only}"
+    );
+
+    // The same damage for an operation whose directory still exists reaches the worktree part too.
+    fs::remove_file(ledger.join("gone-chain")).unwrap();
+    fs::write(ledger.join("kept-chain"), b"not a receipt").unwrap();
+    let with_directory = status(&f);
+    for part in ["pendingOperations", "retainedLand", "worktrees"] {
+        assert!(
+            with_directory[part]["error"].is_string(),
+            "{part}: {with_directory}"
+        );
+    }
+    assert_eq!(with_directory["journal"]["initialized"], json!(true));
+}
+
+#[test]
+fn a_status_lists_worktree_issues_in_registration_order_however_long_each_check_takes() {
+    let f = Fixture::new();
+    let names: Vec<String> = (0..12).map(|n| format!("issue-{n}")).collect();
+    for (n, name) in names.iter().enumerate() {
+        let path = f.temp.join(name);
+        git(
+            &f.main,
+            &["worktree", "add", "-q", "--detach", path.to_str().unwrap()],
+        );
+        // A missing checkout is judged at once, a dirty one only after Git has read it.
+        if n % 2 == 0 {
+            fs::write(path.join("stray"), "x\n").unwrap();
+        } else {
+            fs::remove_dir_all(&path).unwrap();
+        }
+    }
+    let registered: Vec<String> = fs::read_dir(f.repo.common_dir().join("worktrees"))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| names.contains(name))
+        .collect();
+
+    let status = status(&f);
+    let listed: Vec<&str> = status["worktrees"]["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|issue| issue["registration"].as_str())
+        .filter(|name| name.starts_with("issue-"))
+        .collect();
+    assert_eq!(listed, registered, "{status}");
+}
+
+#[test]
 fn a_status_that_cannot_open_the_repository_answers_every_part_in_place_with_no_merge_pointer() {
     let f = Fixture::new();
     // A state root that is a file, not a directory: the driver cannot be built.

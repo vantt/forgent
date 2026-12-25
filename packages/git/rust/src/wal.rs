@@ -3860,6 +3860,32 @@ pub struct ScanEntry {
     pub terminal: bool,
     pub error: Option<String>,
 }
+/// Where a status reading found an entry, with the chain the scan inspected there.
+#[derive(Debug)]
+pub(crate) enum Found {
+    Ledger,
+    /// An operation directory. No chain when it holds no intent, was compacted or could not be read.
+    Operation(Option<Chain>),
+}
+/// One scan of the journal, verified as `Wal::scan` verifies it, that the parts of a status answer from.
+#[derive(Debug)]
+pub(crate) struct Reading {
+    pub backlog: Backlog,
+    /// Aligned with `backlog.entries`; empty when the scan kept nothing.
+    pub found: Vec<Found>,
+    /// Whether every operation directory was reached before the scan bound.
+    pub operations_complete: bool,
+}
+impl Reading {
+    /// A plain scan, for a caller that reads each chain it needs itself.
+    pub(crate) fn unkept(backlog: Backlog) -> Self {
+        Self {
+            backlog,
+            found: Vec::new(),
+            operations_complete: true,
+        }
+    }
+}
 #[derive(Debug)]
 pub struct Backlog {
     pub entries: Vec<ScanEntry>,
@@ -3967,15 +3993,21 @@ impl<F: FileSystem> Wal<F> {
     /// Bound covers both operation directories and immutable ledger entries;
     /// reaching it always reports incomplete, never clearance for C5.
     pub fn scan(&self, bound: usize) -> WalResult<Backlog> {
-        self.scan_with(bound, true)
+        Ok(self.scan_with(bound, true, false)?.backlog)
+    }
+    /// `scan` that also keeps each chain it inspects, so a status opens no record and no ledger entry twice.
+    pub(crate) fn scan_keeping_chains(&self, bound: usize) -> WalResult<Reading> {
+        self.scan_with(bound, true, true)
     }
     /// The same scan with each ledger entry counted from directory metadata alone (a valid id, its size and
     /// modification time): no entry is opened, so a damaged entry is counted, not reported. Admission and
     /// recovery never use it; they call `scan`, which verifies every entry.
     pub fn scan_counts(&self, bound: usize) -> WalResult<Backlog> {
-        self.scan_with(bound, false)
+        Ok(self.scan_with(bound, false, false)?.backlog)
     }
-    fn scan_with(&self, bound: usize, verify_ledger: bool) -> WalResult<Backlog> {
+    fn scan_with(&self, bound: usize, verify_ledger: bool, keep: bool) -> WalResult<Reading> {
+        let mut found = Vec::new();
+        let mut operations_complete = true;
         let mut result = Backlog {
             entries: vec![],
             complete: true,
@@ -4004,12 +4036,18 @@ impl<F: FileSystem> Wal<F> {
                 }
                 if seen == bound {
                     result.complete = false;
-                    return Ok(result);
+                    operations_complete = ledger;
+                    return Ok(Reading {
+                        backlog: result,
+                        found,
+                        operations_complete,
+                    });
                 }
                 seen += 1;
+                let mut kept = None;
                 // The ledger is installed durably before any chain deletion.
                 // Re-read it after every failed observation of a root entry.
-                let inspect_entry =
+                let mut inspect_entry =
                     || -> WalResult<(bool, u64, Option<std::time::SystemTime>, bool)> {
                         let metadata = entry.metadata()?;
                         if ledger {
@@ -4025,8 +4063,13 @@ impl<F: FileSystem> Wal<F> {
                             return Ok((true, 0, None, false));
                         }
                         let operation = self.operation(&id, false)?;
-                        let terminal =
-                            !self.has_intent(&operation)? || self.inspect(&id)?.outcome().is_some();
+                        let chain = if self.has_intent(&operation)? {
+                            Some(self.inspect(&id)?)
+                        } else {
+                            None
+                        };
+                        let terminal = chain.as_ref().is_none_or(|c| c.outcome().is_some());
+                        kept = chain.filter(|_| keep);
                         let mut bytes = metadata.len();
                         let mut incomplete = false;
                         let mut counted = 0;
@@ -4089,6 +4132,14 @@ impl<F: FileSystem> Wal<F> {
                         }
                     }
                 }
+                if keep {
+                    found.push(if ledger {
+                        Found::Ledger
+                    } else {
+                        // A chain whose directory then failed to read is not kept.
+                        Found::Operation(kept.filter(|_| error.is_none()))
+                    });
+                }
                 result.entries.push(ScanEntry {
                     operation_id: id,
                     terminal,
@@ -4096,7 +4147,11 @@ impl<F: FileSystem> Wal<F> {
                 });
             }
         }
-        Ok(result)
+        Ok(Reading {
+            backlog: result,
+            found,
+            operations_complete,
+        })
     }
 }
 

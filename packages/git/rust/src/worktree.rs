@@ -378,17 +378,29 @@ impl GitDriver {
         Ok(())
     }
     pub(crate) fn worktree_handle(&self, repo: &RepoHandle, path: &Path) -> Result<WorktreeHandle> {
-        let target = match self.resolve_repo(path, repo.trusted_main_root())? {
-            ResolveRepo::Repository(r) => r,
-            _ => return Err(recovery("worktree-registration-missing")),
-        };
+        let target = self.linked_target(repo, path)?;
+        self.handle_in(repo, path, &target)
+    }
+    /// The repository the checkout at `path` resolves to.
+    fn linked_target(&self, repo: &RepoHandle, path: &Path) -> Result<RepoHandle> {
+        match self.resolve_repo(path, repo.trusted_main_root())? {
+            ResolveRepo::Repository(target) => Ok(target),
+            _ => Err(recovery("worktree-registration-missing")),
+        }
+    }
+    fn handle_in(
+        &self,
+        repo: &RepoHandle,
+        path: &Path,
+        target: &RepoHandle,
+    ) -> Result<WorktreeHandle> {
         if target.work_tree.as_deref() != Some(path)
             || target.common_dir() != repo.common_dir()
             || path == repo.trusted_main_root()
         {
             return Err(failure("worktree-identity-refused"));
         }
-        let (branch, tip) = match self.resolve_head(&target)? {
+        let (branch, tip) = match self.resolve_head(target)? {
             HeadFact::Attached { target, commit } => (Some(target.as_str().into()), commit),
             HeadFact::Detached { commit } => (None, commit),
             _ => return Err(failure("worktree-unborn-refused")),
@@ -401,7 +413,7 @@ impl GitDriver {
         Ok(WorktreeHandle {
             creation_identity,
             path: path.into(),
-            git_dir: target.git_dir,
+            git_dir: target.git_dir.clone(),
             branch,
             tip,
         })
@@ -533,13 +545,19 @@ impl GitDriver {
         path: &Path,
         ignored: IgnoredBytes,
     ) -> Result<()> {
-        let target = match self.resolve_repo(path, repo.trusted_main_root())? {
-            ResolveRepo::Repository(r) => r,
-            _ => return Err(recovery("worktree-registration-missing")),
-        };
+        let target = self.linked_target(repo, path)?;
+        self.worktree_clean_in(repo, path, &target, ignored)
+    }
+    fn worktree_clean_in(
+        &self,
+        repo: &RepoHandle,
+        path: &Path,
+        target: &RepoHandle,
+        ignored: IgnoredBytes,
+    ) -> Result<()> {
         if !missing(&path.join(".fgos"))? {
             let tracked = self.checked(
-                &target,
+                target,
                 &["ls-files", "-v", "-s", "-z", "--", ".fgos"],
                 Policy::Inspect,
             )?;
@@ -553,16 +571,16 @@ impl GitDriver {
                     // Git itself writes a skip-worktree path back when a checkout or
                     // rebase moves HEAD across a commit that changed it. A file that
                     // is exactly what the index records holds nothing worker-made.
-                    if !missing(&file)? && !self.same_as_index(&target, &file, mode, oid)? {
+                    if !missing(&file)? && !self.same_as_index(target, &file, mode, oid)? {
                         return Err(failure("worktree-worker-state-preserved"));
                     }
                 }
             }
         }
-        if self.has_uncommitted_work(&target, path, repo.trusted_main_root())? {
+        if self.has_uncommitted_work(target, path, repo.trusted_main_root())? {
             return Err(failure("worktree-dirty-preserved"));
         }
-        if ignored == IgnoredBytes::Preserve && !self.ignored_entries(&target)?.is_empty() {
+        if ignored == IgnoredBytes::Preserve && !self.ignored_entries(target)?.is_empty() {
             return Err(failure("worktree-ignored-bytes-preserved"));
         }
         if !missing(&target.git_dir().join("locked"))? {
@@ -570,7 +588,7 @@ impl GitDriver {
         }
         if !missing(&path.join(".gitmodules"))?
             || self
-                .checked(&target, &["ls-files", "--stage"], Policy::Inspect)?
+                .checked(target, &["ls-files", "--stage"], Policy::Inspect)?
                 .split(|b| *b == b'\n')
                 .any(|line| line.starts_with(b"160000 "))
         {
@@ -1826,66 +1844,110 @@ impl GitDriver {
     }
     /// Includes raw admin directories omitted by worktree list after a partial prune.
     pub fn inspect_worktree_orphans(&self, repo: &RepoHandle) -> Result<Vec<WorktreeIssue>> {
-        let mut issues = vec![];
+        self.inspect_worktrees(repo, 1)
+    }
+    /// `inspect_worktree_orphans` checking up to `at_once` registrations at a time; the issues keep the
+    /// directory's order.
+    pub(crate) fn inspect_worktrees(
+        &self,
+        repo: &RepoHandle,
+        at_once: usize,
+    ) -> Result<Vec<WorktreeIssue>> {
         let directory = repo.common_dir().join("worktrees");
         if missing(&directory)? {
-            return Ok(issues);
+            return Ok(vec![]);
         }
         admin_identity(&directory)?;
-        for entry in fs::read_dir(&directory).map_err(failure)? {
-            let entry = entry.map_err(failure)?;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !entry.file_type().map_err(failure)?.is_dir() {
-                issues.push(WorktreeIssue {
-                    path: entry.path(),
-                    registration: name,
-                    reason: "partial-admin-entry".into(),
-                });
-                continue;
+        let entries = fs::read_dir(&directory)
+            .map_err(failure)?
+            .collect::<std::io::Result<Vec<_>>>()
+            .map_err(failure)?;
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let check = || {
+            let mut checked = Vec::new();
+            loop {
+                let n = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(entry) = entries.get(n) else {
+                    return checked;
+                };
+                checked.push((n, self.registration_issue(repo, entry)));
             }
-            let admin = entry.path();
-            let backlink = fs::read_to_string(admin.join("gitdir"));
-            let path = backlink
-                .as_ref()
-                .ok()
-                .map(|s| {
-                    crate::driver::backlink_target(&admin, s.trim_end_matches('\n'))
-                        .parent()
-                        .unwrap_or(Path::new("/"))
-                        .to_owned()
-                })
-                .unwrap_or_default();
-            let reason = if backlink.is_err() {
-                Some("partial-admin-entry")
-            } else if missing(&path)? {
-                Some("missing-worktree-preserved")
-            } else if !missing(&admin.join("locked"))? {
-                Some(if lock_names_live_process(&admin.join("locked")) {
-                    "locked-by-live-process"
-                } else {
-                    "locked-registration"
-                })
-            } else {
-                match self.worktree_handle(repo, &path) {
-                    Err(_) => Some("registration-backlink-mismatch"),
-                    Ok(_) => {
-                        if self.worktree_clean(repo, &path).is_err() {
-                            Some("dirty-or-stale-checkout-preserved")
-                        } else {
-                            None
-                        }
-                    }
-                }
-            };
-            if let Some(reason) = reason {
-                issues.push(WorktreeIssue {
-                    path,
-                    registration: name,
-                    reason: reason.into(),
-                });
+        };
+        let mut checked = std::thread::scope(|scope| {
+            let others: Vec<_> = (1..at_once.min(entries.len()))
+                .map(|_| scope.spawn(check))
+                .collect();
+            let mut checked = check();
+            for other in others {
+                checked.extend(
+                    other
+                        .join()
+                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+                );
             }
+            checked
+        });
+        checked.sort_by_key(|(n, _)| *n);
+        checked
+            .into_iter()
+            .filter_map(|(_, issue)| issue.transpose())
+            .collect()
+    }
+    /// What is wrong with one worktree registration, if anything.
+    fn registration_issue(
+        &self,
+        repo: &RepoHandle,
+        entry: &fs::DirEntry,
+    ) -> Result<Option<WorktreeIssue>> {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !entry.file_type().map_err(failure)?.is_dir() {
+            return Ok(Some(WorktreeIssue {
+                path: entry.path(),
+                registration: name,
+                reason: "partial-admin-entry".into(),
+            }));
         }
-        Ok(issues)
+        let admin = entry.path();
+        let backlink = fs::read_to_string(admin.join("gitdir"));
+        let path = backlink
+            .as_ref()
+            .ok()
+            .map(|s| {
+                crate::driver::backlink_target(&admin, s.trim_end_matches('\n'))
+                    .parent()
+                    .unwrap_or(Path::new("/"))
+                    .to_owned()
+            })
+            .unwrap_or_default();
+        let reason = if backlink.is_err() {
+            Some("partial-admin-entry")
+        } else if missing(&path)? {
+            Some("missing-worktree-preserved")
+        } else if !missing(&admin.join("locked"))? {
+            Some(if lock_names_live_process(&admin.join("locked")) {
+                "locked-by-live-process"
+            } else {
+                "locked-registration"
+            })
+        } else {
+            // The repository is resolved once and shared by both checks.
+            let resolved = self.linked_target(repo, &path).and_then(|target| {
+                self.handle_in(repo, &path, &target)?;
+                Ok(target)
+            });
+            match resolved {
+                Err(_) => Some("registration-backlink-mismatch"),
+                Ok(target) => self
+                    .worktree_clean_in(repo, &path, &target, IgnoredBytes::Preserve)
+                    .is_err()
+                    .then_some("dirty-or-stale-checkout-preserved"),
+            }
+        };
+        Ok(reason.map(|reason| WorktreeIssue {
+            path,
+            registration: name,
+            reason: reason.into(),
+        }))
     }
     /// Inspect an absent checkout's registration and require a successful owned
     /// create record. Record the exact removal before touching admin evidence.
