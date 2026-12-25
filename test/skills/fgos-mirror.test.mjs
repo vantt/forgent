@@ -267,7 +267,7 @@ test('every fgos-* dev-skill mirrored into plugins/fgOS/skills also carries user
   }
 });
 
-test('handoff (a non-fgos-* skill mirrored in .agents/skills and .claude/skills) does NOT carry user-invocable: false — only the 14 dev-skills are in scope for D6', () => {
+test('handoff (a non-fgos-* skill mirrored in .agents/skills and .claude/skills) does NOT carry user-invocable: false — only the 14 dev-skills are in scope of that rule', () => {
   const handoffSource = fs.readFileSync(path.join(AGENTS_SKILLS_ROOT, 'handoff', 'SKILL.md'), 'utf8');
   assert.doesNotMatch(readFrontmatter(handoffSource).block, /user-invocable/);
 });

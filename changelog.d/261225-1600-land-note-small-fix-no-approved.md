@@ -1,0 +1,3 @@
+- Added: `fgos land <branch> --note <text>` puts the text verbatim in the body of the commit that lands the branch, merge or squash; read them with `git log --first-parent main`.
+- Changed: a lead may fix a small thing itself (at most 20 changed lines in one file), with tests and a review by another model; a confined head lead still writes only its plan directory.
+- Removed: the `approved` milestone of `coding/deliver` (owner consent on the integrated tree); the case closes on the merge. The end-state approval before `ready` and the land door's high-risk consent are unchanged.

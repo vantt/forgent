@@ -49,3 +49,7 @@ name = "windows_scan"
 # Windows-only: re-executes itself with an unqualified `--exact` test name a joined module cannot match
 [[test]]
 name = "windows_spawn"
+
+[dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = ".", features = ["test-support"] }

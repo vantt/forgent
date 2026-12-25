@@ -1205,7 +1205,7 @@ pub(crate) mod tests {
     impl Scratch {
         pub(crate) fn new(label: &str) -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let dir = std::env::temp_dir().join(format!(
+            let dir = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-doctor-{label}-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)

@@ -314,7 +314,8 @@ fn a_composer_that_does_not_read_back_as_the_line_alone_gets_no_enter() {
 
 #[test]
 fn a_submitted_version_is_not_read_back_again_and_five_are_kept_for_each_cli() {
-    let root = std::env::temp_dir().join(format!("fgos-typed-wake-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-typed-wake-{}", std::process::id()));
     let record = FileVersionRecord::at(&root);
     let pane = || {
         Fake::new(vec![(PaneState::Live, "idle", "❯\n──────")]).after((
@@ -349,7 +350,8 @@ fn a_submitted_version_is_not_read_back_again_and_five_are_kept_for_each_cli() {
 #[test]
 fn a_record_that_cannot_be_written_or_read_does_not_fail_the_typing() {
     // A file stands where the record's directory would be.
-    let root = std::env::temp_dir().join(format!("fgos-typed-wake-file-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-typed-wake-file-{}", std::process::id()));
     std::fs::write(&root, "").unwrap();
     let record = FileVersionRecord::at(&root);
     let pane = Fake::new(vec![(PaneState::Live, "idle", "❯\n──────")])

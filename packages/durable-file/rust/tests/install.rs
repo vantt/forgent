@@ -8,7 +8,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Dir(PathBuf);
 impl Dir {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-durable-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

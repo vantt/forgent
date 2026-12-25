@@ -987,7 +987,8 @@ fn the_queue_adapter_encodes_logical_ids_stably_without_colliding_domain_keys() 
     use fgos_event_store::layout::Layout;
     use fgos_supervision::queue::Queue;
     use std::{fs, os::unix::fs::PermissionsExt, process::Command};
-    let root = std::env::temp_dir().join(format!("keeper-queue-{}", std::process::id()));
+    let root =
+        fgos_process::test_support::temp_dir().join(format!("keeper-queue-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
     struct Fixture(std::path::PathBuf);

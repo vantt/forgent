@@ -26,7 +26,8 @@ struct Case {
 
 fn case(name: &str, settle: &str) -> Case {
     let herdr = FakeHerdr::new(name);
-    let dir = std::env::temp_dir().join(format!("fgos-release-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-release-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let key = format!("att-{name}");

@@ -179,7 +179,8 @@ fn serve_config(
     timeout: Duration,
     configure: impl FnOnce(Config) -> Config,
 ) -> Served {
-    let dir = std::env::temp_dir().join(format!("fgos-head-req-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-req-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
@@ -3104,7 +3105,8 @@ fn reaper_settles_the_dead_ticket_of_an_ambiguous_checkout_names_the_unjudged_on
 }
 
 fn reap_scratch_project(tag: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!("fgos-reap-{tag}-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-reap-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let project = base.join("proj");
     fs::create_dir_all(&project).unwrap();
@@ -4650,7 +4652,8 @@ fn the_contract_names_exactly_the_refusal_codes_and_verbs_the_server_speaks() {
 // ---- Identity's side of the role check, against a real state root -----------------------------------
 
 fn state_root(name: &str, machine_id: bool) -> PathBuf {
-    let root = std::env::temp_dir().join(format!("fgos-head-id-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-id-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     if machine_id {
@@ -4781,7 +4784,8 @@ fn session_envelope(dir: &Path, script: &Path) -> Value {
 #[test]
 fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_session_asks_for_none(
 ) {
-    let dir = std::env::temp_dir().join(format!("fgos-head-env-bad-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-env-bad-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let root = state_root("env-bad", true);
     let script = dir.join("host.sh");
@@ -4859,7 +4863,8 @@ fn an_envelope_that_cannot_serve_a_socket_is_envelope_invalid_and_one_without_a_
 
 #[test]
 fn a_server_built_from_an_envelope_runs_the_route_with_the_first_process_steps_environment_only() {
-    let dir = std::env::temp_dir().join(format!("fgos-head-env-ok-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-env-ok-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let script = dir.join("host.sh");
@@ -5112,7 +5117,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         pid,
         start_time: facts::identity_of(ProcId(pid)).unwrap().start_time,
     };
-    let dir = std::env::temp_dir().join(format!("fgos-head-req-bind-{pid}"));
+    let dir = fgos_process::test_support::temp_dir().join(format!("fgos-head-req-bind-{pid}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let socket = dir.join("req.sock");
@@ -7403,7 +7408,8 @@ fn a_queued_check_names_the_seat_holder_on_its_ticket_and_keeps_its_waiting_mark
 
 #[test]
 fn the_retired_route_name_head_request_is_refused_head_restart_required_naming_both_releases() {
-    let root = std::env::temp_dir().join(format!("fgos-head-restart-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-restart-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let run_dir = root.join("run");
     fs::create_dir_all(&run_dir).unwrap();

@@ -15,7 +15,8 @@ fn fgos() -> PathBuf {
 
 #[test]
 fn the_probe_passes_with_the_fgos_binary_as_helper() {
-    let dir = std::env::temp_dir().join(format!("fgos-semantics-probe-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-semantics-probe-{}", std::process::id()));
     let elapsed = two_process_probe(&dir.join("locks"), &HelperExe(fgos()))
         .expect("probe passes on a local tmp mount");
     assert!(elapsed < 1000.0, "probe took {elapsed} ms");

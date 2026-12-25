@@ -32,7 +32,9 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): đã đối chiếu luật cũ với code và tài liệu đang sống. Đề xuất bỏ luật cấm, giữ nghĩa ở nơi đang có. Câu hỏi còn mở: Q1, bước duyệt của owner.
+Vòng 1 (2026-12-25, shaper): đã đối chiếu luật cũ với code và tài liệu đang sống. Đề xuất bỏ luật cấm, giữ nghĩa ở nơi đang có. Owner chưa trả lời câu hỏi duyệt Q1 (q-tthegl2ddr) trước hạn 2026-12-25 08:53 UTC, nên mặc định được áp dụng: thảo luận vẫn mở. Đây không phải là duyệt; chưa có quyết định nào được chốt.
+
+Vòng 2 (2026-12-25, owner yêu cầu quét lại code): đề xuất vẫn là bỏ luật cấm, nhưng một căn cứ của vòng 1 sai và đã sửa: từng có một lần nhầm tên thật với từ `event` (§3 dòng 10). Q1 nêu căn cứ cũ, nên được thay bằng Q2, hỏi lại với căn cứ đã sửa. Nếu owner chọn `Approve` ở Q2 thì D1 và D2 có hiệu lực và thảo luận chuyển sang bước lập kế hoạch.
 
 ## 2. Mục tiêu & đề bài
 
@@ -45,16 +47,19 @@ Bản đồ kiến trúc cũ (v0.2, 2026-07-16) dành riêng năm từ, mỗi t�
 | 1 | Luật chỉ còn trong file lịch sử, file này ghi "Canonical for: Nothing". Không tìm thấy phép kiểm nào cho nó. | rõ | `docs/platform/system-architecture/history/architecture-map-carriage.md:457`; trích discovery bên dưới |
 | 2 | Code đang dùng `state` theo nghĩa "tình trạng của một thứ", trái nghĩa dành riêng ("view dựng lại được từ event log"). Ví dụ `ComposerState`, `PinState`, `DirtState`. | rõ | `packages/agent-protocol/rust/src/terminal/mod.rs:60`; `packages/identity/rust/src/pins.rs:32`; `packages/git/rust/src/worktree.rs:116` |
 | 3 | `signal` cũng được dùng cho nghĩa khác: tín hiệu tiến trình của hệ điều hành và dấu hiệu lỗi của nhà cung cấp model. | rõ | `packages/execution/node-addon/src/process.rs:89`; `packages/agent-protocol/rust/src/outcome.rs:30` |
-| 4 | Khoảng 154 kiểu dữ liệu Rust có một trong năm từ trong tên. Con số này gồm cả tên dùng đúng nghĩa; chưa phân loại từng tên. | đếm bằng tìm chữ, chưa phân loại | `rg` trên `packages/` và `apps/`, 2026-12-25 |
+| 4 | 174 kiểu dữ liệu Rust trên main có một trong năm từ trong tên (không tính test và mã bên thứ ba; con số 154 ở vòng 1 là một lần tìm chữ khác). Theo từ, có trùng: `Run` 62, `State` 49, `Store` 34, `Event` 31, `Signal` 7. Đã đọc định nghĩa của 22 tên, chưa đọc hết. | đếm bằng tìm chữ; đọc mẫu | `git grep` trên main, 2026-12-25 |
 | 5 | Nghĩa của `event` và `signal` đã có chủ. | rõ | `docs/platform/event-store/spec.md:49` |
 | 6 | Nghĩa của `state` đã có ở L1 (log hay state); luật cho `store` (view dựng lại được, một cửa ghi) ở L3, trong đó điều 1 và 4 đã được D-ADR0055 thay. | rõ | `docs/platform/platform-foundations.md:112`, `:164` |
 | 7 | Nghĩa của danh từ `run` đã được owner chốt lại ngày 2026-10-24: một ghế chạy một lần. | rõ | D-ADR0073 (bộ từ workflow / case / unit / pattern / run), `docs/platform/workflow/spec.md:843` |
 | 8 | CAS-D26 (6) giao phần dữ liệu về `platform-foundations`, không nhắc luật cấm tên. Các dòng 5-7 cho thấy phần nghĩa đã có chỗ, nên không cần chép thêm vào đó. | rõ | `plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md:140` |
 | 9 | Nơi ghi quyết định: scope `architecture-map` dẫn tới spec của `component-authority`. | rõ | `docs/platform/governance.md:561` |
+| 10 | Đã có một lần nhầm thật: hàng đợi "event queue" của supervision dễ lẫn với Event Store. Owner đồng ý ngày 2026-11-27 đổi thành "attention queue", để "event" giữ một nghĩa. Việc đổi tên là p-bmrmckasdn, chưa làm. | rõ | D4, `plans/discussions/ds-64l3h22msc-gateway-cluster/DISCUSSION.md:117` |
+| 11 | `Run` cũng được dùng cho thứ khác một lần chạy của ghế: một job của scheduler, một tiến trình giao thư, ngữ cảnh của một lệnh doctor, một kiểu hàm gọi OS. | rõ | `packages/scheduler/rust/src/ports.rs:19`; `packages/message-bus/rust/service/src/decide.rs:78`; `apps/fgos/src/wiring/doctor/mod.rs:170`; `packages/distribution/rust/src/timer.rs:397` |
+| 12 | Quét lại vẫn không thấy phép kiểm hay tài liệu sống nào nhắc luật năm từ. | tìm chữ | `git grep` trên main, 2026-12-25 |
 
 ## 4. Quyết định đã chốt
 
-Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì có hiệu lực:
+Chưa có. Đề xuất chờ owner duyệt ở Q2 (thay Q1, q-tthegl2ddr); khi được duyệt thì có hiệu lực:
 
 | ID | Đề xuất | Vì sao |
 |---|---|---|
@@ -64,6 +69,9 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì c�
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper đối chiếu luật với code và tài liệu, đề xuất bỏ luật, hỏi owner duyệt (Q1).
+- 2026-12-25 08:53 UTC: q-tthegl2ddr (Q1) hết hạn, owner chưa trả lời; mặc định áp dụng: "The discussion stays open." Đề xuất và thiết kế không đổi.
+- 2026-12-25, vòng 2: owner yêu cầu "quét lại code xem". Shaper quét main, sửa dòng 4, thêm dòng 10-12; đề xuất D1, D2 không đổi.
+- 2026-12-25, sau vòng 2: hỏi lại owner bằng Q2 với căn cứ đã sửa, thay Q1.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -76,9 +84,11 @@ Bản đề xuất, chờ duyệt. Một quyết định mới trong spec của 
 | `store` | L3 trong `docs/platform/platform-foundations.md`, kèm ghi chú D-ADR0055 |
 | `run` | D-ADR0073 trong `docs/platform/workflow/spec.md` |
 
+Bỏ luật chung không đụng tới D4 của ds-64l3h22msc: việc đổi "event queue" thành "attention queue" vẫn giữ. Tên nào gây nhầm thật thì sửa riêng tên đó.
+
 Phương án đã xét và không chọn:
 
-- Giữ luật cho tên thành phần mới, kiểm lúc khai báo: thêm một cơ chế, trong khi chưa thấy sự cố nào do trùng tên thành phần gây ra.
+- Giữ luật cho tên thành phần mới, kiểm lúc khai báo: thêm một cơ chế, trong khi lần nhầm duy nhất tìm thấy (§3 dòng 10) là tên một hàng đợi bên trong thành phần, phép kiểm này không bắt được; nó đã được xử lý bằng một quyết định đổi tên riêng.
 - Giữ nguyên luật: phải đổi tên hàng loạt hoặc lập danh sách ngoại lệ dài.
 
 ## 7. Danh mục hạng mục / task {#tasks}

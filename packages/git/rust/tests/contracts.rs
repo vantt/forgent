@@ -15,7 +15,8 @@ fn validates_both_object_formats() {
 #[test]
 fn ref_syntax_matches_git_for_literal_candidates() {
     // A real repository in the OS temp directory; no production repo writes.
-    let dir = std::env::temp_dir().join(format!("fgos-git-contract-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-git-contract-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     assert!(std::process::Command::new("git")
         .args(["init", "--bare", "--quiet"])

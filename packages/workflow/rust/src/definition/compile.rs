@@ -245,7 +245,7 @@ fn named_of(raw: &Value) -> Vec<(NamedKind, &'static str, &str)> {
 const OPERATION_KEYS: [&str; 8] = [
     "id", "primary", "taskSpec", "role", "reason", "dispatch", "skills", "policy",
 ];
-const ACTIVITY_KEYS: [&str; 7] = [
+const ACTIVITY_KEYS: [&str; 8] = [
     "id",
     "entry",
     "produces",
@@ -253,6 +253,7 @@ const ACTIVITY_KEYS: [&str; 7] = [
     "proof",
     "operation",
     "unit",
+    "verify",
 ];
 const ACTIVITY_UNIT_KEYS: [&str; 9] = [
     "pattern",
