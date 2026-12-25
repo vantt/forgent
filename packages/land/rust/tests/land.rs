@@ -424,12 +424,6 @@ fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_
         ],
     );
     let id = id.split('/').nth(3).unwrap();
-    // The local target is behind what origin took, so a paths land is not answered "nothing to land" early.
-    {
-        let _holder = SlotHolder::start(&f);
-        let refusal = land_paths_now(&f, &["a"]).unwrap_err();
-        assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
-    }
     f.env
         .driver
         .recover_land_within(&f.env.repo, vec![], "fixture", id, 30_000)

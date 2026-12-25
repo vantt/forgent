@@ -1860,7 +1860,6 @@ impl Lander<'_> {
                 live.take();
                 self.hold.stop();
                 self.note_release_load();
-                self.refresh_tracking(target_branch);
                 let mut outcome = outcome(&candidate.candidate, changed, races);
                 outcome.push_record_warning = push_record_warning;
                 outcome.checkout_warning = Some(local_behind_warning(
@@ -1940,31 +1939,6 @@ impl Lander<'_> {
         } else {
             Attempt::Landed(outcome)
         })
-    }
-
-    /// Fetch origin's `branch` into its tracking ref after a delivered land left the local branch behind: a push
-    /// moves neither, and the look before the merge slot (`already_on_trunk`) trusts a tracking ref equal to the
-    /// local branch. Best-effort: the land is delivered whatever this answers.
-    fn refresh_tracking(&self, branch: &str) {
-        let p = self.ports;
-        let Ok(source) = ref_name(&format!("refs/heads/{branch}")) else {
-            return;
-        };
-        let Ok(destination) = ref_name(&format!("refs/remotes/{}/{branch}", p.remote.name)) else {
-            return;
-        };
-        let mapping = RefMapping {
-            source,
-            destination,
-        };
-        let _ = p.git.fetch_refs(
-            p.repo,
-            vec![],
-            p.remote,
-            std::slice::from_ref(&mapping),
-            p.writer,
-            &self.id(),
-        );
     }
 
     /// The landed paths whose index entry or working-tree file differs from the landed HEAD, read from the
