@@ -1,0 +1,199 @@
+name: fgosd
+
+# The machine daemon on the three systems it runs on: its crate, the process door under it, and its budget on a
+# release build; and, in `os-entry`, the daemon kept alive by each system's real OS entry. Every job blocks: a red one is a daemon that is broken or too costly on that system.
+
+on:
+  push:
+    paths:
+      - 'packages/fgosd/**'
+      - 'packages/process/**'
+      - 'packages/holder-lock/**'
+      - 'packages/host-runtime/**'
+      - 'packages/durable-file/**'
+      - 'packages/distribution/rust/**'
+      - 'Cargo.lock'
+      - '.github/workflows/fgosd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest head of a ref runs; a tag run (the release suite) is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  fgosd:
+    name: fgosd (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      # A unix socket path under macOS's default temp directory passes the 104 bytes of sun_path.
+      - name: Short temp directory
+        if: runner.os == 'macOS'
+        run: echo "TMPDIR=/private/tmp" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+          cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
+      - name: Process door and daemon tests
+        timeout-minutes: 20
+        run: cargo test --locked -p fgos-process -p fgos-fgosd --no-fail-fast
+
+      - name: Budget on a release build
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: cargo test --locked --release -p fgos-fgosd --test budget -- --nocapture
+
+  os-entry:
+    name: fgosd through the OS entry (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+          cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
+      - name: A systemd user manager for the runner account
+        if: runner.os == 'Linux'
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+
+      - name: Build
+        timeout-minutes: 30
+        run: cargo test --locked -p fgos-distribution --test daemon_os --no-run
+
+      - name: The real OS entry
+        if: runner.os != 'Windows'
+        timeout-minutes: 20
+        run: cargo test --locked -p fgos-distribution --test daemon_os -- --ignored --nocapture
+
+      # A hosted runner has no log-on session, and a log-on task starts nothing without one. So a new standard
+      # user logs on through Remote Desktop to the same machine, and the test runs as a task in that session
+      # (the facts this rests on: tools/platform-probe/windows-logon-task.ps1).
+      - name: The real OS entry, in the session of a standard user
+        if: runner.os == 'Windows'
+        timeout-minutes: 25
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $user = "fgosd$(Get-Random -Minimum 1000 -Maximum 9999)"
+          $account = "$env:COMPUTERNAME\$user"
+          $password = "Pr0be!" + [guid]::NewGuid().ToString('N').Substring(0, 20)
+          Write-Host "::add-mask::$password"
+          $secure = ConvertTo-SecureString $password -AsPlainText -Force
+          $credential = New-Object System.Management.Automation.PSCredential($account, $secure)
+          $work = "C:\$user"
+          New-LocalUser -Name $user -Password $secure -PasswordNeverExpires | Out-Null
+          Add-LocalGroupMember -Group 'Users' -Member $user
+          Add-LocalGroupMember -Group 'Remote Desktop Users' -Member $user
+          New-Item -ItemType Directory $work | Out-Null
+          & icacls.exe $work /grant "${account}:(OI)(CI)F" | Out-Null
+
+          # The test and the two binaries it installs, side by side: the user has no cargo.
+          $built = cargo test --locked -p fgos-distribution --test daemon_os --no-run --message-format=json |
+              ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { $_.executable }
+          $test = ($built | Where-Object { $_.target.name -eq 'daemon_os' }).executable
+          Copy-Item $test (Join-Path $work 'daemon_os.exe')
+          cargo build --locked -p fgos-fgosd --bins
+          Copy-Item target\debug\fgosd.exe, target\debug\fixture-fgosd-stand-in.exe $work
+          Set-Content (Join-Path $work 'run.cmd') -Encoding ASCII -Value @(
+            '@echo off',
+            'set GITHUB_ACTIONS=true',
+            "`"$work\daemon_os.exe`" --ignored --nocapture > `"$work\out.log`" 2>&1",
+            "echo %errorlevel%> `"$work\rc`"")
+
+          function Invoke-AsUser([string]$command) {
+              $script = Join-Path $work "as-user.cmd"
+              Set-Content $script -Encoding ASCII -Value @('@echo off', "$command > `"$work\as-user.out`" 2>&1", 'exit /b %errorlevel%')
+              $process = Start-Process "$env:SystemRoot\System32\cmd.exe" -ArgumentList '/d', '/c', $script -Credential $credential `
+                  -LoadUserProfile -WorkingDirectory $work -WindowStyle Hidden -Wait -PassThru
+              Get-Content (Join-Path $work 'as-user.out')
+              if ($process.ExitCode -ne 0) { throw "failed as ${user}: $command" }
+          }
+
+          try {
+              Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+              Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -Name UserAuthentication -Value 0
+              Start-Service TermService
+              $client = 'HKCU:\Software\Microsoft\Terminal Server Client'
+              New-Item -Path $client -Force | Out-Null
+              Set-ItemProperty $client -Name AuthenticationLevelOverride -Value 0 -Type DWord
+              & cmdkey.exe "/generic:TERMSRV/127.0.0.2" "/user:$account" "/pass:$password" | Out-Null
+              $mstsc = Start-Process mstsc.exe -ArgumentList '/v:127.0.0.2', '/w:1024', '/h:768' -PassThru
+              $watch = [Diagnostics.Stopwatch]::StartNew()
+              while (-not (& quser.exe 2>$null | Where-Object { $_ -match "^\s*>?$user\s.*Active" })) {
+                  if ($watch.Elapsed.TotalSeconds -gt 120) { throw 'no interactive session for the standard user' }
+                  Start-Sleep -Seconds 2
+              }
+
+              Set-Content (Join-Path $work 'task.xml') -Encoding Unicode -Value @"
+          <?xml version="1.0" encoding="UTF-16"?>
+          <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+            <Principals><Principal id="Author"><UserId>$account</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals>
+            <Settings><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings>
+            <Actions Context="Author"><Exec><Command>$work\run.cmd</Command></Exec></Actions>
+          </Task>
+          "@
+              Invoke-AsUser "schtasks /Create /TN fgosd-test /XML `"$work\task.xml`""
+              Invoke-AsUser 'schtasks /Run /TN fgosd-test'
+              $watch = [Diagnostics.Stopwatch]::StartNew()
+              while (-not (Test-Path (Join-Path $work 'rc'))) {
+                  if ($watch.Elapsed.TotalMinutes -gt 18) { throw 'the test did not end' }
+                  Start-Sleep -Seconds 5
+              }
+              $code = (Get-Content (Join-Path $work 'rc')).Trim()
+              if ($code -ne '0') { throw "the test ended with $code" }
+          }
+          finally {
+              $ErrorActionPreference = 'Continue'
+              Get-Content (Join-Path $work 'out.log') -ErrorAction SilentlyContinue
+              if ($mstsc) { Stop-Process -Id $mstsc.Id -Force -ErrorAction SilentlyContinue }
+              & cmdkey.exe "/delete:TERMSRV/127.0.0.2" | Out-Null
+          }

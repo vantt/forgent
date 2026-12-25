@@ -5,6 +5,7 @@
 pub mod choice;
 pub mod config;
 pub mod confinement;
+pub mod daemon;
 pub mod event_store;
 pub mod execution;
 pub mod git;
@@ -246,6 +247,7 @@ const GROUPS: &[&Rows] = &[
     &choice::GROUP,
     &config::GROUP,
     &confinement::GROUP,
+    &daemon::GROUP,
     &git::GROUP,
     &event_store::GROUP,
     &execution::GROUP,
@@ -618,8 +620,8 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 121);
-        assert_eq!(registry.fixes.len(), 33);
+        assert_eq!(registry.rows.len(), 124);
+        assert_eq!(registry.fixes.len(), 34);
     }
 
     #[test]

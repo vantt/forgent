@@ -3,6 +3,7 @@
 //! take a stale claim over, start the independent review, notify, stop a stuck supervisor and wake the
 //! supervisor. Every rule acts only through a door that already exists, and a rule that fails raises one event
 //! and lets the next rule run. The watcher (`crate::watcher`) only detects; it knows none of this.
+use crate::steps::Steps;
 use crate::{
     portfolio::HeldClaim,
     queue::{
@@ -40,6 +41,12 @@ pub trait Wake {
     fn wake(&self, kind: &str, subject: &str) -> WakeOutcome;
     /// Stop the project's supervisor only when it is live and idle.
     fn stop_stuck(&self, subject: &str) -> StopOutcome;
+    /// Whether this project has a head waiting marker, fresh or expired.
+    fn head_waits(&self) -> bool {
+        false
+    }
+    /// Admission and the keeper without the supervisor decision: it starts and replaces no supervisor.
+    fn admit_waiting(&self) {}
 }
 
 /// The independent review runs through Execution; only a settled successful Unit is recorded.
@@ -191,7 +198,7 @@ pub enum NotifyOutcome {
 /// Tells a human-facing mailbox that an event was raised; `crate::notify::MailboxNotifier` is the real one.
 pub trait Notifier {
     fn notify(&self, event: &RaisedEvent) -> NotifyOutcome;
-    /// Sends one free-form message to the same recipient.
+    /// Sends one free-form mail to the same recipient.
     fn send(&self, text: &str) -> NotifyOutcome;
 }
 
@@ -202,7 +209,7 @@ pub trait Cleanup {
     fn delete_branch(&self, name: &str) -> Result<(), String>;
 }
 
-/// The follow-up rule's two reads and one send: who a backlog row waits on, and a message to that persona.
+/// The follow-up rule's two reads and one send: who a backlog row waits on, and a mail to that persona.
 pub trait Followups {
     /// The persona the row waits on when its `waitingOn` reads `owner:<persona>`; `None` when it names none (or the
     /// row is gone).
@@ -275,6 +282,9 @@ pub struct Report {
     pub problems: Vec<String>,
     /// What the cleanup left alone, and why. Neither an error nor an event.
     pub kept: Vec<Kept>,
+    /// Milliseconds of each step that ran, in order, and of the whole run.
+    pub steps: Vec<(&'static str, u64)>,
+    pub duration_ms: u64,
 }
 
 impl Report {
@@ -297,6 +307,8 @@ impl Report {
             errors: 0,
             problems: Vec::new(),
             kept: Vec::new(),
+            steps: Vec::new(),
+            duration_ms: 0,
         }
     }
 
@@ -326,17 +338,21 @@ fn fail(
 pub fn run(ports: &Ports, settings: &Settings) -> Report {
     let mut r = Report::new();
     let now = ports.clock.now();
+    let mut laps = Steps::new();
     let mut state = ports.ledger.load().unwrap_or_default();
     settle_review(ports, settings, &mut state, now, &mut r);
+    laps.done("settle-review");
     let mut open = match ports.events.unhandled() {
         Ok(open) => open,
         Err(e) => {
             fail(ports, &mut r, "queue", "keeper", "unreadable", e);
             save_ledger(ports, &state, &mut r);
             r.outcome = Outcome::Error;
+            r.steps = laps.laps().to_vec();
             return r;
         }
     };
+    laps.done("queue-read");
     open.sort_by(|a, b| a.ts.cmp(&b.ts));
     state.notified.retain(|id| open.iter().any(|e| e.id == *id));
     // The `not-before` events whose owner got their mail: closed, so no supervisor wake rides on them.
@@ -360,6 +376,7 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             Action::WakeSupervisor | Action::None => {}
         }
     }
+    laps.done("events");
     // The stuck event stays open while the queue is not shrinking, so a busy supervisor is asked again next run.
     let stopped = match open.iter().find(|e| e.kind == STUCK_KIND) {
         Some(event) => match ports.wake.stop_stuck(&event.subject) {
@@ -379,8 +396,10 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
         },
         None => false,
     };
+    laps.done("stop-stuck");
     // A stopped supervisor is replaced by the next run's wake, not this one's. Only a kind whose action is
     // `wake-supervisor` may wake; a kind set to none, notify or review has its own route.
+    let mut admitted = false;
     if !stopped {
         if let Some(oldest) = open.iter().find(|e| {
             e.kind != CLAIM_HOLDER_STALE_KIND
@@ -389,6 +408,8 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
                 && action(settings, &e.kind) == Action::WakeSupervisor
         }) {
             // A refused wake woke nobody. The wake door raises its own failure events, so this is counted only.
+            // Either way the wake door has run admission.
+            admitted = true;
             if ports.wake.wake(&oldest.kind, &oldest.subject) == WakeOutcome::Refused {
                 r.count(
                     "wake",
@@ -400,7 +421,13 @@ pub fn run(ports: &Ports, settings: &Settings) -> Report {
             }
         }
     }
+    // A seat freed by another project, or a reboot, raises no event here: a waiting head is judged every run.
+    if !admitted && ports.wake.head_waits() {
+        ports.wake.admit_waiting();
+    }
+    laps.done("wake");
     save_ledger(ports, &state, &mut r);
+    r.steps = laps.laps().to_vec();
     r.outcome = if r.errors > 0 {
         Outcome::Error
     } else if r.woke + r.notified + r.reviews_started + r.claims_taken + r.cleaned > 0 {
@@ -476,7 +503,7 @@ fn deliver_followup(ports: &Ports, event: &RaisedEvent, r: &mut Report) -> bool 
     true
 }
 
-/// The daily digest: one message to the notify recipient listing every report-only cleanup finding not yet sent,
+/// The daily digest: one mail to the notify recipient listing every report-only cleanup finding not yet sent,
 /// then those findings are handled, so an id is never sent twice (a re-detected finding has the same id and
 /// raises nothing). A recipient that refuses or is missing leaves them open for the next digest.
 pub fn digest(events: &dyn Drain, notifier: &dyn Notifier) -> Result<u64, String> {

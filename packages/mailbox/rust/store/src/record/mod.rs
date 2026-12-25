@@ -34,7 +34,7 @@ pub use snapshot::{snapshot_read_cap, snapshot_write_cap};
 use fgos_durable_file::sync_directory;
 use fgos_holder_lock::{Acquire, LockScope, ScopeError};
 use fgos_mailbox_core::{
-    Claim, Finished, IdSource, Ingested, Limits, MailboxState, MessageId, Refusal, RegisterRefusal,
+    Claim, Finished, IdSource, Ingested, Limits, MailId, MailboxState, Refusal, RegisterRefusal,
     Registered, RemoteDrop, RemoteMail, SendOutcome, SendRequest, SnapshotVersionError, Timestamp,
     WriterKey,
 };
@@ -84,7 +84,7 @@ pub trait ReportsChange {
     fn changed(&self) -> bool;
 }
 
-/// What one ingest hands the record: the verified messages, what was dropped before the core saw it
+/// What one ingest hands the record: the verified mails, what was dropped before the core saw it
 /// (only counted), the refusals its senders are yet to be told, and the cursor to move to.
 #[derive(Clone, Copy)]
 pub struct IngestBatch<'a> {
@@ -94,7 +94,7 @@ pub struct IngestBatch<'a> {
     pub cursor: &'a BTreeMap<String, u64>,
 }
 
-/// What the core answered for each message of one ingest, in order.
+/// What the core answered for each mail of one ingest, in order.
 pub type IngestResults = Vec<Result<Ingested, Refusal>>;
 
 /// A closure's value with the change its core operations reported.
@@ -231,7 +231,7 @@ pub enum RecordError {
     Ids,
     /// A body file of this id exists already; bodies are never overwritten.
     BodyExists {
-        id: MessageId,
+        id: MailId,
     },
     /// A record directory is not a real directory of this user.
     RecordDirUntrusted {
@@ -439,7 +439,7 @@ impl Record {
         )
     }
 
-    /// One hold that sends: the core decides; an accepted message's body is
+    /// One hold that sends: the core decides; an accepted mail's body is
     /// installed before the snapshot that names it; a refusal is saved too,
     /// because it changed the budget and the counters (spec §5.3). The
     /// request's `dead_keys` is the store's own judgement, made in the hold:
@@ -487,10 +487,10 @@ impl Record {
         )
     }
 
-    /// One hold that takes verified mail from other machines: each message
+    /// One hold that takes verified mail from other machines: each mail
     /// is judged by the core in order (dropped ones only counted), the bodies of those taken are
     /// installed before the snapshot that names them, and the ingest cursor
-    /// moves to `cursor` in the same write, so a message and the position
+    /// moves to `cursor` in the same write, so a mail and the position
     /// past it are saved together or not at all. Like a send, the head list
     /// is judged once in the hold, and the record may be refused as full.
     pub fn ingest(
@@ -520,7 +520,7 @@ impl Record {
                     .iter()
                     .map(|mail| state.ingest_remote(mail, &dead, now, limits, ids))
                     .collect();
-                // Every refusal is kept in the same write as the cursor that moves past the message.
+                // Every refusal is kept in the same write as the cursor that moves past the mail.
                 for (id, code) in refusals {
                     state.queue_remote_refusal(id, code, limits);
                 }
@@ -559,7 +559,7 @@ impl Record {
     /// `expected_bytes` (its header's size, read in the same hold that
     /// claimed it) and at most `mailbox.maxBodyBytes`, valid UTF-8.
     /// Anything else is `None`, which the frame shows as a missing body.
-    pub fn body(&self, id: &MessageId, expected_bytes: u64, limits: &Limits) -> Option<String> {
+    pub fn body(&self, id: &MailId, expected_bytes: u64, limits: &Limits) -> Option<String> {
         if expected_bytes > limits.max_body_bytes {
             return None;
         }
@@ -587,7 +587,7 @@ impl Record {
             &mut MailboxState,
             &mut dyn IdSource,
             Option<&BTreeSet<WriterKey>>,
-        ) -> (R, Vec<(MessageId, &'b str)>),
+        ) -> (R, Vec<(MailId, &'b str)>),
         sweep: Sweep,
     ) -> Result<Held<R>, RecordError> {
         let params = self

@@ -1,4 +1,4 @@
-//! Message bodies: one immutable file per accepted message under
+//! Mail bodies: one immutable file per accepted mail under
 //! `record/bodies/`, and the deletion of those no installed snapshot
 //! references.
 //!
@@ -9,7 +9,7 @@
 //! sweep deletes it.
 use super::{sys, Collected, DirId, Paths, RecordError, Sweep, TrustedDirs};
 use fgos_durable_file::{install_once, Installed};
-use fgos_mailbox_core::{MailboxState, MessageId};
+use fgos_mailbox_core::{MailId, MailboxState};
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
@@ -19,10 +19,10 @@ use std::path::Path;
 
 /// Installs the body of `id`, never over an existing file. Only a holder
 /// of the mailbox lock may call it; the send hold is its one caller.
-pub fn install(paths: &Paths, id: &MessageId, bytes: &[u8]) -> Result<(), RecordError> {
+pub fn install(paths: &Paths, id: &MailId, bytes: &[u8]) -> Result<(), RecordError> {
     let name = Paths::body_name(id).ok_or_else(|| RecordError::Io {
         at: "body-name",
-        source: io::Error::new(io::ErrorKind::InvalidInput, "message id is not hex"),
+        source: io::Error::new(io::ErrorKind::InvalidInput, "mail id is not hex"),
     })?;
     match install_once(&paths.bodies_dir(), &name, bytes) {
         Ok(Installed::Created) => Ok(()),
@@ -35,9 +35,9 @@ pub fn install(paths: &Paths, id: &MessageId, bytes: &[u8]) -> Result<(), Record
 }
 
 /// The ids whose body the state still references.
-pub(super) fn referenced(state: &MailboxState) -> BTreeSet<MessageId> {
+pub(super) fn referenced(state: &MailboxState) -> BTreeSet<MailId> {
     state
-        .messages()
+        .mails()
         .filter(|header| header.body_kept)
         .map(|header| header.id.clone())
         .collect()
@@ -52,9 +52,9 @@ pub(super) fn referenced(state: &MailboxState) -> BTreeSet<MessageId> {
 pub(super) fn collect(
     paths: &Paths,
     dirs: &TrustedDirs,
-    dropped: &BTreeSet<MessageId>,
+    dropped: &BTreeSet<MailId>,
     sweep: Sweep,
-    kept: &BTreeSet<MessageId>,
+    kept: &BTreeSet<MailId>,
     collected: &mut Collected,
 ) -> Result<(), String> {
     let bodies = open_dir(&paths.bodies_dir(), dirs.bodies)?;
@@ -91,7 +91,7 @@ fn tally(result: io::Result<bool>, collected: &mut Collected) {
 
 /// The entries of the directory open as `dir` that `keep` does not name,
 /// listed through the descriptor; all must be regular files, judged
-/// without following a symlink. `path` only names it in a message.
+/// without following a symlink. `path` only names it in a mail.
 fn unnamed(
     dir: &File,
     path: &Path,

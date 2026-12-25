@@ -698,3 +698,44 @@ fn a_park_recorded_on_a_phase_keeps_the_keeper_from_a_lead_need_before_the_trunk
         assert_eq!(records[0].hold.is_some(), !needs, "{fact:?}");
     }
 }
+
+#[test]
+fn a_lead_is_due_without_a_seat_only_when_nothing_but_room_keeps_it_from_starting() {
+    let facts = Facts::default();
+    let records_of = |plans: &[portfolio::Plan], facts: &Facts| {
+        Plans {
+            plans,
+            heads: facts,
+        }
+        .records()
+        .unwrap()
+    };
+    let due = |records: &[Record], facts: &Facts| due_unseated(records, facts, &Default::default());
+    let running = [plan("running")];
+    let records = records_of(&running, &facts);
+    assert_eq!(
+        due(&records, &facts),
+        ["head:lead-project-plan".to_owned()].into()
+    );
+    // It waits for an answer.
+    let mut waiting = records.clone();
+    waiting[0].waiting_on = Some(WaitingOn {
+        kind: WaitKind::Person,
+        reference: "q-answer".into(),
+        until: None,
+    });
+    assert!(due(&waiting, &facts).is_empty());
+    // It sleeps until a later instant.
+    let asleep = Facts {
+        until: Some("2999-01-01T00:00:00Z".into()),
+        ..Facts::default()
+    };
+    assert!(due(&records_of(&running, &asleep), &asleep).is_empty());
+    // Every phase left is parked.
+    let mut parked = plan("running");
+    parked.phases[0].status = "parked".into();
+    assert!(due(&records_of(&[parked], &facts), &facts).is_empty());
+    // It has a live head.
+    facts.live.set(ActorState::Live);
+    assert!(due(&records, &facts).is_empty());
+}

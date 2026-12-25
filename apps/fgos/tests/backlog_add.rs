@@ -140,7 +140,7 @@ impl Scene {
             project,
             remote,
             env: BacklogAddEnv {
-                hold: Arc::new(backlog_host::hold_write),
+                hold: Arc::new(backlog_host::hold_add),
                 record: Arc::new(|root, row, caller| {
                     backlog_host::record_row(root, shipped_payload, row, caller)
                 }),
@@ -1387,4 +1387,21 @@ fn discovered_work_is_recorded_from_its_source_item_once_through_the_door() {
         view.items[&by_plan].links.discovered_from.as_deref(),
         Some(from.as_str())
     );
+}
+
+#[test]
+fn the_near_duplicate_search_of_an_add_leaves_other_writes_the_record_lock() {
+    let scene = Scene::new("search-without-record-lock");
+    let project = scene.project.clone();
+    let scene = scene.with_near(Arc::new(move |_, _, _, _| {
+        // Taking it here is what another session's write does meanwhile.
+        drop(
+            backlog_host::hold_write(&project).expect("the record lock is free during the search"),
+        );
+        Err("off in this test".to_owned())
+    }));
+    scene
+        .add(&row("A row added beside other writes"), "lead")
+        .unwrap();
+    assert_eq!(scene.events().len(), 1);
 }

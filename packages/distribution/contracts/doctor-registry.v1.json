@@ -265,8 +265,20 @@
       "scope": "machine"
     },
     {
-      "id": "scheduler-timer",
-      "description": "project scheduler: when any job of the scheduler's table is enabled (presence always is), an OS timer runs fgos scheduler pulse every 60 s and keeps a head a job starts alive after the pulse ends; the one timer replaces the mailbox-sync, account-probe and watcher timers, and its fix removes this project's units of those three; a platform without a timer scheduler only warns",
+      "id": "machine-daemon",
+      "description": "machine daemon: when any job of the scheduler's table is enabled, fgosd pulses this project: the OS entry is current, fgosd holds its lock, the project is listed, it had a good pulse in the last 15 minutes and no timer of its own is left; passes where fgosd does not apply and says why, warns when the owner stopped it or its lock cannot be read, and names the other projects still on their own timer; the fix installs or repairs fgosd and then removes this project's old timer, and leaves a stopped fgosd stopped",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
+      "id": "machine-daemon-linger",
+      "description": "machine daemon on Linux: without lingering the user service manager ends fgosd at logout and does not start it before a login; warns and prints loginctl enable-linger; no fix",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
+      "id": "machine-daemon-projects",
+      "description": "machine daemon: a listed project whose directory is gone or that has no active release cannot be pulsed; warns, and the fix removes only the entries whose directory is gone",
       "owner": "rust:packaging",
       "scope": "machine"
     },
@@ -288,6 +300,13 @@
       "description": "project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself",
       "owner": "rust:supervision",
       "scope": "machine"
+    },
+    {
+      "id": "machine-pressure-readable",
+      "description": "project supervision: the machine's pressure files can be read and fgos presence measure sampled it in the last 10 minutes, or the parallel level does not follow the disk (off Linux the machine uses the fixed seats); a pointer to fgos presence measure that warns and never fails",
+      "owner": "rust:supervision",
+      "scope": "machine",
+      "pointer": true
     },
     {
       "id": "workflow-capabilities-configured",
@@ -569,7 +588,7 @@
     },
     {
       "id": "identity-claims-presence",
-      "description": "read-only pointer: this machine holds claims of plans or discussions but runs no scheduler pulse timer, the one that publishes its presence through the presence job, so peers read it as never seen; warns, never fails, no fix (fgos doctor --fix installs the scheduler-timer)",
+      "description": "read-only pointer: this machine holds claims of plans or discussions but fgosd does not pulse this project, the pulse that publishes its presence through the presence job, so peers read it as never seen; warns, never fails, no fix (fgos doctor --fix sets up the machine daemon)",
       "owner": "rust:identity",
       "scope": "machine",
       "pointer": true
@@ -723,7 +742,11 @@
       "owner": "rust:execution"
     },
     {
-      "id": "scheduler-timer",
+      "id": "machine-daemon",
+      "owner": "rust:packaging"
+    },
+    {
+      "id": "machine-daemon-projects",
       "owner": "rust:packaging"
     },
     {

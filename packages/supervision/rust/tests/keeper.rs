@@ -31,7 +31,8 @@ fn input(step: &str) -> Input {
 }
 fn caps(starts: usize) -> Caps {
     Caps {
-        starts,
+        starts: starts.into(),
+        takes: BTreeMap::new(),
         held: BTreeMap::new(),
         due: BTreeSet::new(),
     }
@@ -664,6 +665,8 @@ struct Fake {
     calls: RefCell<Vec<String>>,
     fail: Cell<Option<&'static str>>,
     admitted: Cell<bool>,
+    /// What every start is refused with.
+    refusal: Cell<Option<&'static str>>,
 }
 impl Fake {
     fn call(&self, name: &str) -> Result<(), String> {
@@ -719,7 +722,8 @@ impl History for Fake {
 impl Players for Fake {
     fn start(&self, _: &Decision, need: &Need) -> Result<(), String> {
         assert_eq!(need.reference, "edit");
-        self.call("start-player")
+        self.call("start-player")?;
+        self.refusal.get().map_or(Ok(()), |why| Err(why.into()))
     }
     fn wake(&self, _: &Decision, need: &Need) -> Result<(), String> {
         assert_eq!(need.reference, "edit");
@@ -789,6 +793,71 @@ fn failures_refuse_before_effects_and_failed_raises_retry_but_failed_starts_cons
         wake::run_keeper(&f.ports(), 101).unwrap()[0].reason,
         "round-cap"
     );
+}
+
+#[test]
+fn a_start_the_seat_pool_refused_is_a_hold_that_costs_no_round_and_the_pass_goes_on() {
+    let mut once = input("a");
+    once.record.needs.as_mut().unwrap().max_rounds = Some(1);
+    let f = Fake {
+        records: vec![once, input("b")],
+        ..Fake::default()
+    };
+    f.refusal.set(Some("lane-pool-full: no seat for the head"));
+    wake::run_keeper(&f.ports(), 100).unwrap();
+    let recorded: Vec<(String, Action, String)> = f
+        .past
+        .borrow()
+        .iter()
+        .map(|d| (d.step.clone(), d.action.clone(), d.reason.clone()))
+        .collect();
+    let start = |step: &str| (step.to_owned(), Action::Start, "actionable".to_owned());
+    let hold = |step: &str| (step.to_owned(), Action::Hold, "lane-pool-full".to_owned());
+    assert_eq!(recorded, [start("a"), hold("a"), start("b"), hold("b")]);
+    // The one function both round counters use: this one and the standing-order planner cap of the host.
+    assert_eq!(keeper::rounds(&f.past.borrow(), "case:a", "a"), 0);
+    f.refusal.set(None);
+    let next = wake::run_keeper(&f.ports(), 101).unwrap();
+    assert_eq!(next[0].action, Action::Start, "{next:?}");
+    assert_eq!(keeper::rounds(&f.past.borrow(), "case:a", "a"), 1);
+    f.refusal.set(Some("lease-refused"));
+    assert_eq!(
+        wake::run_keeper(&f.ports(), 102),
+        Err("lease-refused".into())
+    );
+}
+
+#[test]
+fn with_a_level_a_full_pool_holds_the_starts_that_take_a_seat_and_no_other() {
+    let records = [input("lead"), input("worker"), input("shaper")];
+    let mut full = caps(0);
+    full.takes = BTreeMap::from([
+        (
+            records[0].record.key(),
+            keeper::Seat::Head("head:lead-a".into()),
+        ),
+        (records[1].record.key(), keeper::Seat::Worker),
+    ]);
+    let reasons = |caps: &Caps| {
+        keeper::decide(&records, &[], caps)
+            .into_iter()
+            .map(|d| d.reason)
+            .collect::<Vec<_>>()
+    };
+    full.starts = keeper::Starts::Seats {
+        heads: 0,
+        workers: 0,
+    };
+    assert_eq!(reasons(&full), ["start-cap", "start-cap", "actionable"]);
+    // Each kind has its own number.
+    full.starts = keeper::Starts::Seats {
+        heads: 1,
+        workers: 0,
+    };
+    assert_eq!(reasons(&full), ["actionable", "start-cap", "actionable"]);
+    // With no level one number counts every start.
+    full.starts = keeper::Starts::Shared(1);
+    assert_eq!(reasons(&full), ["actionable", "start-cap", "start-cap"]);
 }
 
 impl Project for Fake {
@@ -868,7 +937,8 @@ impl Admission for Fake {
         Ok(Capacity {
             max_leads: 2,
             fast_lane_leads: 0,
-            free_lanes: 2,
+            head_seats: 2,
+            due_leads: BTreeSet::new(),
         })
     }
     fn admit(&self, _: &Plan, _: &str) -> Result<(), fgos_supervision::wake::AdmitRefusal> {
@@ -1101,7 +1171,8 @@ fn the_keeper_never_starts_a_plan_running_elsewhere_and_raises_a_dead_unnamed_on
         })
         .collect();
     let caps = Caps {
-        starts: 5,
+        starts: 5.into(),
+        takes: BTreeMap::new(),
         held: BTreeMap::new(),
         due: BTreeSet::new(),
     };
@@ -1265,6 +1336,9 @@ mod event_rules {
         mailed: RefCell<Vec<(String, String)>>,
         /// The personas with no head to mail.
         headless: RefCell<Vec<String>>,
+        /// This project has a head waiting marker; `admissions` counts the runs of admission without a wake.
+        head_waits: RefCell<bool>,
+        admissions: RefCell<u32>,
     }
 
     impl Followups for World {
@@ -1354,6 +1428,12 @@ mod event_rules {
         }
     }
     impl Wake for World {
+        fn head_waits(&self) -> bool {
+            *self.head_waits.borrow()
+        }
+        fn admit_waiting(&self) {
+            *self.admissions.borrow_mut() += 1;
+        }
         fn wake(&self, kind: &str, subject: &str) -> WakeOutcome {
             self.wakes.borrow_mut().push(format!("{kind} {subject}"));
             if *self.wake_refuses.borrow() {
@@ -1756,6 +1836,30 @@ mod event_rules {
         let mut s = settings(Action::WakeSupervisor);
         s.actions.insert("review-due".into(), Action::StartReview);
         (w, s)
+    }
+
+    #[test]
+    fn a_run_that_woke_nobody_judges_a_waiting_head_again() {
+        // A review-due event wakes no supervisor.
+        let (w, s) = review_world();
+        at(&w, 1000);
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 0, "no marker, no admission");
+        *w.head_waits.borrow_mut() = true;
+        run(&w, &s);
+        assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (1, 0));
+        // Stopping a stuck supervisor wakes nobody either.
+        let (w, s) = stuck_world();
+        *w.head_waits.borrow_mut() = true;
+        *w.supervisor_idle.borrow_mut() = Some(true);
+        run(&w, &s);
+        assert_eq!(*w.admissions.borrow(), 1);
+        // A wake has run admission already.
+        let w = World::default();
+        *w.head_waits.borrow_mut() = true;
+        open(&w, "plan-ready", "p2", "t0");
+        run(&w, &settings(Action::WakeSupervisor));
+        assert_eq!((*w.admissions.borrow(), w.wakes.borrow().len()), (0, 1));
     }
 
     #[test]

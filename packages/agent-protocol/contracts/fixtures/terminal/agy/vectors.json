@@ -929,23 +929,6 @@
       "expect": {
         "composerState": "unknown"
       }
-    },
-    {
-      "name": "composer-state-version-bump-yields-unknown",
-      "step": "composer-state",
-      "version": "1.9.999",
-      "script": {
-        "frames": [
-          {
-            "at": 0,
-            "file": "ready",
-            "screen": "Antigravity CLI 1.9.999\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n>\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n"
-          }
-        ]
-      },
-      "expect": {
-        "composerState": "unknown"
-      }
     }
   ]
 }

@@ -1,16 +1,17 @@
 {
   "contract": { "id": "internal-route-source-payload", "version": 1 },
   "command": "fgos internal source-payload",
-  "description": "Lists the Node source payload of a checkout: the files package.json declares plus package.json, and inside a Git repository only the tracked and untracked non-ignored ones. The release builder and the checkout drift row use this one rule (packages/distribution/rust/src/source_payload.rs); it reads and writes nothing else.",
+  "description": "Lists the Node source payload of a checkout: the files package.json declares plus package.json, and inside a Git repository only the tracked and untracked non-ignored ones. The release builder and the checkout drift row use this one rule, and the builder also learns here which commit it packages (packages/distribution/rust/src/source_payload.rs); it reads and writes nothing else.",
   "argv": {
     "required": ["<root>", "--protocol 1"],
     "optional": []
   },
   "answer": {
     "stdout": "one JSON line",
-    "ok": { "v": 1, "protocol": 1, "op": "source-payload", "result": "ok", "files": ["<forward-slash path relative to root>", "..."] },
+    "ok": { "v": 1, "protocol": 1, "op": "source-payload", "result": "ok", "files": ["<forward-slash path relative to root>", "..."], "head": { "revision": "<full commit id>", "committedAt": "<committer time, seconds since the epoch>" } },
     "error": { "v": 1, "protocol": 1, "op": "source-payload", "result": "error", "code": "usage | host-version-mismatch | source-payload-refused", "message": "<text>" },
-    "files": "sorted in JavaScript's default string order, each once"
+    "files": "sorted in JavaScript's default string order, each once",
+    "head": "the HEAD commit when <root> is the top level of a Git checkout; null otherwise or when HEAD names no commit"
   },
   "exits": {
     "0": "ok",

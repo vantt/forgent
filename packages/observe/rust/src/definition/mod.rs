@@ -6,7 +6,7 @@
 //! `unmeasured` with the reason; nothing has to be declared as a placeholder.
 
 use crate::contract::RecordSource;
-use crate::query::{run, Query, QueryContext, QueryResult};
+use crate::query::{run_with, Query, QueryContext, QueryResult, SourceReads};
 use crate::record::registry::Registry;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -177,7 +177,7 @@ fn definition_files(path: &Path) -> Result<Vec<std::path::PathBuf>, DefinitionEr
 }
 
 /// Resolves the `configKey` of a parameter. Observe never reads config: the composition root supplies this.
-pub trait ParamResolver {
+pub trait ParamResolver: Sync {
     /// `Ok(None)` when no config layer sets the key; `Err` when the value cannot be read as a number.
     fn config_number(&self, key: &str) -> Result<Option<f64>, String>;
 }
@@ -248,6 +248,10 @@ fn missing_requirement(
 }
 
 pub fn run_definition(def: &Definition, env: &Environment<'_>) -> DefinitionResult {
+    answer(def, env, &SourceReads::default())
+}
+
+fn answer(def: &Definition, env: &Environment<'_>, reads: &SourceReads) -> DefinitionResult {
     if let Some(reason) = missing_requirement(&def.requires, env.registry, env.sources) {
         return unmeasured(def, reason);
     }
@@ -277,7 +281,7 @@ pub fn run_definition(def: &Definition, env: &Environment<'_>) -> DefinitionResu
         now_millis: env.now_millis,
         params,
     };
-    match run(&query, &ctx) {
+    match run_with(&query, &ctx, reads) {
         Ok(result) => DefinitionResult {
             name: def.name.clone(),
             row: def.row.clone(),
@@ -306,7 +310,21 @@ pub fn window(defs: &mut [Definition], since: Option<&str>, until: Option<&str>)
     }
 }
 
-/// Every definition's answer, in the order given.
+/// Every definition's answer, in the order given. They run at the same time and share their source reads: a source
+/// is read once per window however many definitions ask it, and the slowest source sets the run's time, not the sum.
 pub fn run_definitions(defs: &[Definition], env: &Environment<'_>) -> Vec<DefinitionResult> {
-    defs.iter().map(|d| run_definition(d, env)).collect()
+    let reads = SourceReads::default();
+    std::thread::scope(|scope| {
+        let running: Vec<_> = defs
+            .iter()
+            .map(|def| scope.spawn(|| answer(def, env, &reads)))
+            .collect();
+        running
+            .into_iter()
+            .map(|run| {
+                run.join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect()
+    })
 }

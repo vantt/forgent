@@ -6,7 +6,9 @@ use super::prune::{prune_with_lock_wait, PruneError, PruneReport};
 use super::source::RECORDS_STORE;
 use crate::record::registry::{load_registry, EmbeddedDeclaration, Registry};
 use crate::record::types::{Record, SubjectRef};
-use crate::shard::{append_lines, encode_line, open_regular, shard_path, TornTail};
+use crate::shard::{
+    append_lines_unsynced, encode_line, open_regular, shard_path, TornTail, Unsynced,
+};
 use crate::store_lock::{acquire_store_lock_within, StoreLockGuard};
 use serde::Deserialize;
 use std::collections::hash_map::RandomState;
@@ -154,20 +156,28 @@ impl RecordDoor {
 
     /// Validates `record` against the merged registry and appends it to this writer's shard. An empty `id` gets a
     /// random one; a given `id` makes the write idempotent within this writer's shard. A `detail` without a
-    /// redaction stamp is refused. The counters are stored under the same observe lock as the record.
+    /// redaction stamp is refused. The counters are stored under the same observe lock as the record. The shard is
+    /// synced after the lock is released and before this returns.
     pub fn write(&self, record: Record) -> WriteOutcome {
         let checked = self.checked(record);
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         let lock = acquire_store_lock_within(&self.root, self.lock_wait);
-        let outcomes = match &lock {
+        let (mut outcomes, unsynced) = match &lock {
             Ok(_) => self.store(&mut state.seen, vec![checked]),
-            Err(e) => vec![match checked {
-                Checked::Refused(refused) => refused,
-                Checked::Line { .. } => WriteOutcome::Failed(e.to_string()),
-            }],
+            Err(e) => (
+                vec![match checked {
+                    Checked::Refused(refused) => refused,
+                    Checked::Line { .. } => WriteOutcome::Failed(e.to_string()),
+                }],
+                None,
+            ),
         };
         self.count(&mut state, &outcomes, lock.is_ok());
         drop(lock);
+        // A failure here reaches the stored counters with this door's next write.
+        for delta in sync_appended(unsynced, &mut outcomes) {
+            state.pending.add(delta);
+        }
         outcomes.into_iter().next().unwrap_or_else(|| {
             WriteOutcome::Failed("the door stored no outcome for the record".to_owned())
         })
@@ -183,7 +193,8 @@ impl RecordDoor {
     ) -> Vec<WriteOutcome> {
         let checked = records.into_iter().map(|r| self.checked(r)).collect();
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
-        let outcomes = self.store(&mut state.seen, checked);
+        let (mut outcomes, unsynced) = self.store(&mut state.seen, checked);
+        sync_appended(unsynced, &mut outcomes);
         self.count(&mut state, &outcomes, true);
         outcomes
     }
@@ -276,20 +287,37 @@ impl RecordDoor {
     }
 
     /// The locked part: the duplicate check against this writer's shard (and the batch itself), then one append.
-    fn store(&self, seen: &mut SeenIds, batch: Vec<Checked>) -> Vec<WriteOutcome> {
+    /// Returns the appended shard still to be synced.
+    fn store(
+        &self,
+        seen: &mut SeenIds,
+        batch: Vec<Checked>,
+    ) -> (Vec<WriteOutcome>, Option<Unsynced>) {
         let shard = match shard_path(&self.root, RECORDS_STORE) {
             Ok(shard) => shard,
             Err(e) => {
-                return batch
+                let outcomes = batch
                     .into_iter()
                     .map(|c| match c {
                         Checked::Refused(refused) => refused,
                         Checked::Line { .. } => WriteOutcome::Failed(format!("append failed: {e}")),
                     })
-                    .collect()
+                    .collect();
+                return (outcomes, None);
             }
         };
-        let caught_up = seen.catch_up(&shard);
+        // Only a given id can be a duplicate. Reading the shard for a random one would hold the lock for a time
+        // that grows with the shard.
+        let scan = batch.iter().any(|c| {
+            matches!(
+                c,
+                Checked::Line {
+                    deterministic: true,
+                    ..
+                }
+            )
+        });
+        let caught_up = scan.then(|| seen.catch_up(&shard));
         let mut outcomes = Vec::with_capacity(batch.len());
         let mut lines = Vec::new();
         let mut ids = HashSet::new();
@@ -307,15 +335,15 @@ impl RecordDoor {
             };
             if deterministic {
                 match &caught_up {
-                    Err(e) => {
+                    Some(Err(e)) => {
                         outcomes.push(WriteOutcome::Failed(format!("duplicate scan failed: {e}")));
                         continue;
                     }
-                    Ok(()) if seen.ids.contains(&id) || ids.contains(&id) => {
+                    _ if seen.ids.contains(&id) || ids.contains(&id) => {
                         outcomes.push(WriteOutcome::Duplicate);
                         continue;
                     }
-                    Ok(()) => {}
+                    _ => {}
                 }
             }
             outcomes.push(WriteOutcome::Written);
@@ -323,25 +351,51 @@ impl RecordDoor {
             ids.insert(id);
         }
         if lines.is_empty() {
-            return outcomes;
+            return (outcomes, None);
         }
-        if let Err(e) = append_lines(&self.root, RECORDS_STORE, TornTail::Heal, &lines) {
-            for outcome in &mut outcomes {
-                if *outcome == WriteOutcome::Written {
-                    *outcome = WriteOutcome::Failed(format!("append failed: {e}"));
+        let appended =
+            match append_lines_unsynced(&self.root, RECORDS_STORE, TornTail::Heal, &lines) {
+                Ok((_, appended)) => appended,
+                Err(e) => {
+                    fail_written(&mut outcomes, &format!("append failed: {e}"));
+                    return (outcomes, None);
                 }
-            }
-            return outcomes;
-        }
-        seen.ids.extend(ids);
-        // Under the lock nothing else appended, so the shard now ends at this door's own lines.
-        if caught_up.is_ok() {
+            };
+        // Under the lock nothing else appended, so a shard that was read now ends at this door's own lines.
+        if matches!(caught_up, Some(Ok(()))) {
+            seen.ids.extend(ids);
             if let Ok(metadata) = fs::symlink_metadata(&shard) {
                 seen.offset = metadata.len();
             }
         }
-        outcomes
+        (outcomes, Some(appended))
     }
+}
+
+fn fail_written(outcomes: &mut [WriteOutcome], reason: &str) {
+    for outcome in outcomes {
+        if *outcome == WriteOutcome::Written {
+            *outcome = WriteOutcome::Failed(reason.to_owned());
+        }
+    }
+}
+
+/// Syncs what an append left unsynced. On failure the lines it reported written become failures; returns the
+/// counter changes that says.
+fn sync_appended(unsynced: Option<Unsynced>, outcomes: &mut [WriteOutcome]) -> Vec<Delta> {
+    let Some(Err(e)) = unsynced.map(Unsynced::sync) else {
+        return Vec::new();
+    };
+    fail_written(outcomes, &format!("append failed: {e}"));
+    outcomes
+        .iter()
+        .filter(|o| matches!(o, WriteOutcome::Failed(_)))
+        .map(|o| Delta {
+            errors: 1,
+            last_error: o.delta().last_error,
+            ..Delta::default()
+        })
+        .collect()
 }
 
 /// A record after the unlocked checks: its line to append, or the refusal.

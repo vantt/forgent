@@ -1262,8 +1262,8 @@ fn a_plan_takes_the_pin_of_the_record_or_of_the_row_it_cites_and_a_claim_host_be
 }
 
 #[test]
-fn a_preference_holds_admission_for_another_machine_only_while_it_is_fresh_and_not_busy() {
-    use fgos_supervision::portfolio::preference_holds;
+fn admission_waits_for_a_preferred_machine_and_a_hint_needs_a_fresh_one_with_room() {
+    use fgos_supervision::portfolio::takes_a_lead;
     let mut plans = vec![plan("a", "ready", "P1", "2026-11-01", &[], &["x/"])];
     plans[0].prefer_host = Some("m2".to_owned());
     assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-preferred:m2"));
@@ -1275,28 +1275,8 @@ fn a_preference_holds_admission_for_another_machine_only_while_it_is_fresh_and_n
     plans[0].prefer_host = Some("m2".to_owned());
     assert_eq!(hold_of(&plans, 0).as_deref(), Some("held-other-machine:m3"));
 
-    let running = |host: &str, dir: &str| {
-        (
-            format!("plan:{dir}"),
-            ArtifactFacts {
-                status: Some("running".to_owned()),
-                holder: Some("lead".to_owned()),
-                host: Some(host.to_owned()),
-                ..ArtifactFacts::default()
-            },
-        )
-    };
-    let record = BTreeMap::from([running("m2", "x"), running("m2", "y"), running("m9", "z")]);
-    assert!(
-        preference_holds(&record, "m2", true, 3),
-        "fresh, room for one more"
-    );
-    assert!(
-        !preference_holds(&record, "m2", true, 2),
-        "busy: at the cap of its running plans"
-    );
-    assert!(
-        !preference_holds(&record, "m2", false, 3),
-        "not fresh: unknown or stale"
-    );
+    assert!(takes_a_lead(true, Some(1)), "fresh, with room");
+    assert!(!takes_a_lead(true, Some(0)), "full, held or switched off");
+    assert!(!takes_a_lead(true, None), "no number: an older release");
+    assert!(!takes_a_lead(false, Some(3)), "not fresh: unknown or stale");
 }

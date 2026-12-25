@@ -611,9 +611,114 @@ pub fn memory_available_bytes() -> Option<u64> {
     meminfo_available_bytes(&fs::read_to_string("/proc/meminfo").ok()?)
 }
 
+pub(crate) fn running_image() -> std::path::PathBuf {
+    "/proc/self/exe".into()
+}
+
 /// The 1-minute load average of the machine (`/proc/loadavg`).
+pub fn private_bytes(pid: ProcId) -> Option<u64> {
+    rollup_private_bytes(&fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?)
+}
+
+/// The `Private_*` lines of a `smaps_rollup` text, summed; `None` without one.
+fn rollup_private_bytes(text: &str) -> Option<u64> {
+    text.lines()
+        .filter(|line| line.starts_with("Private_"))
+        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .map(|kib| kib.saturating_mul(1024))
+        .reduce(u64::saturating_add)
+}
+
+pub fn cpu_seconds(pid: ProcId) -> Option<f64> {
+    let ticks = read_stat(pid.0).ok()?.cpu_ticks;
+    // SAFETY: sysconf only reads a system constant.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    (hz > 0).then(|| ticks as f64 / hz as f64)
+}
+
 pub fn load_average_1m() -> Option<f64> {
     loadavg_first(&fs::read_to_string("/proc/loadavg").ok()?)
+}
+
+/// The "some" lines of `/proc/pressure/{io,memory,cpu}`.
+pub fn machine_pressure() -> facts::MachinePressure {
+    let read = |file: &str| {
+        pressure_from_text(&fs::read_to_string(Path::new("/proc/pressure").join(file)).ok()?)
+    };
+    facts::MachinePressure {
+        disk: read("io"),
+        memory: read("memory"),
+        cpu: read("cpu"),
+    }
+}
+
+fn pressure_from_text(text: &str) -> Option<facts::PressureReading> {
+    let line = text.lines().find_map(|l| l.strip_prefix("some "))?;
+    let field = |key: &str| line.split_whitespace().find_map(|f| f.strip_prefix(key));
+    let avg300: f64 = field("avg300=")?.parse().ok()?;
+    let total_us = field("total=")?.parse().ok()?;
+    (0.0..=100.0)
+        .contains(&avg300)
+        .then_some(facts::PressureReading { avg300, total_us })
+}
+
+/// Cores, CPU model and total memory from `/proc`; the disk holding `path` from `/sys/dev/block`.
+pub fn hardware(path: &Path) -> facts::Hardware {
+    let text = |file: &str| fs::read_to_string(file).unwrap_or_default();
+    let mut hardware = hardware_from_text(&text("/proc/cpuinfo"), &text("/proc/meminfo"));
+    if let Some(disk) = disk_of(path) {
+        let read = |file: &str| {
+            let value = fs::read_to_string(disk.join(file)).ok()?;
+            Some(value.trim().to_string()).filter(|v| !v.is_empty())
+        };
+        hardware.disk_model = read("device/model");
+        // `size` counts 512-byte sectors whatever the device's own sector size is.
+        hardware.disk_size_bytes = read("size")
+            .and_then(|sectors| sectors.parse::<u64>().ok())
+            .map(|sectors| sectors.saturating_mul(512));
+    }
+    hardware
+}
+
+/// The `/sys` directory of the whole disk holding `path`; `None` for a filesystem with no block device of its own.
+fn disk_of(path: &Path) -> Option<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let dev = fs::metadata(path).ok()?.dev();
+    let device = fs::canonicalize(format!(
+        "/sys/dev/block/{}:{}",
+        libc::major(dev),
+        libc::minor(dev)
+    ))
+    .ok()?;
+    if device.join("partition").exists() {
+        device.parent().map(Path::to_path_buf)
+    } else {
+        Some(device)
+    }
+}
+
+fn hardware_from_text(cpuinfo: &str, meminfo: &str) -> facts::Hardware {
+    let fields = || {
+        cpuinfo
+            .lines()
+            .filter_map(|l| l.split_once(':'))
+            .map(|(key, value)| (key.trim(), value.trim()))
+    };
+    let cores = fields().filter(|(key, _)| *key == "processor").count() as u64;
+    let memory_total_bytes = meminfo
+        .lines()
+        .find_map(|l| l.strip_prefix("MemTotal:"))
+        .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+        .map(|kib| kib.saturating_mul(1024));
+    facts::Hardware {
+        cores: (cores > 0).then_some(cores),
+        cpu_model: fields()
+            .find(|(key, value)| *key == "model name" && !value.is_empty())
+            .map(|(_, value)| value.to_string()),
+        memory_total_bytes,
+        disk_model: None,
+        disk_size_bytes: None,
+    }
 }
 
 fn loadavg_first(text: &str) -> Option<f64> {
@@ -874,6 +979,38 @@ mod tests {
         assert_eq!(loadavg_first("0.52 0.40 0.31 1/812 99\n"), Some(0.52));
         assert_eq!(loadavg_first(""), None);
         assert!(load_average_1m().is_some());
+    }
+
+    #[test]
+    fn a_recorded_pressure_text_parses_and_a_malformed_one_is_unknown() {
+        let text = "some avg10=1.50 avg60=2.00 avg300=12.34 total=987654\nfull avg10=0.00 avg60=0.00 avg300=0.10 total=5\n";
+        assert_eq!(
+            pressure_from_text(text),
+            Some(facts::PressureReading {
+                avg300: 12.34,
+                total_us: 987_654
+            })
+        );
+        for bad in [
+            "",
+            "full avg300=1.00 total=5\n",
+            "some avg10=0.00 total=5\n",
+            "some avg300=x total=5\n",
+            "some avg300=nan total=5\n",
+            "some avg300=1.00 total=-1\n",
+        ] {
+            assert_eq!(pressure_from_text(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn hardware_is_read_from_recorded_cpuinfo_and_meminfo_texts() {
+        let cpuinfo = "processor\t: 0\nmodel name\t: Example CPU @ 3.0GHz\n\nprocessor\t: 1\nmodel name\t: Example CPU @ 3.0GHz\n";
+        let read = hardware_from_text(cpuinfo, "MemTotal:       32000000 kB\n");
+        assert_eq!(read.cores, Some(2));
+        assert_eq!(read.cpu_model.as_deref(), Some("Example CPU @ 3.0GHz"));
+        assert_eq!(read.memory_total_bytes, Some(32_000_000 * 1024));
+        assert_eq!(hardware_from_text("", ""), facts::Hardware::default());
     }
 
     #[test]

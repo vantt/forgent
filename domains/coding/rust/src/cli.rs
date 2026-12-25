@@ -244,6 +244,8 @@ fn test_verb(
     let ports = run::RunPorts {
         spawn: &run::spawn_child,
         queue: &run::full_suite_queue,
+        pressure: &run::pressure_now,
+        agents: &run::agents_now,
         root: root.to_path_buf(),
         main: main.to_path_buf(),
         compile_cache: &|| run::compile_cache(root, main),

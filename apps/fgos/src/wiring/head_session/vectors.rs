@@ -24,6 +24,8 @@ struct World {
     ends: RefCell<Vec<Value>>,
     /// The start requests the opening was asked for, in order.
     opened: RefCell<Vec<Value>>,
+    /// The launch requests, in order.
+    launched: RefCell<Vec<Value>>,
 }
 
 impl World {
@@ -116,7 +118,7 @@ impl StartPorts for World {
         None
     }
     fn runner_config(&self) -> Result<Value, HeadRefusal> {
-        Ok(json!({}))
+        Ok(self.w.get("runner").cloned().unwrap_or_else(|| json!({})))
     }
     fn bind(&self, _: &str, _: &str, _: &Value) -> Result<Value, HeadRefusal> {
         self.refuse("bind")
@@ -126,13 +128,14 @@ impl StartPorts for World {
         Ok(0.5)
     }
     fn kept_transcript(&self, _: &str) -> Option<String> {
-        None
+        self.text("kept").map(str::to_owned)
     }
     fn opening(&self, request: &Value) -> Result<String, HeadRefusal> {
         self.opened.borrow_mut().push(request.clone());
         Ok("hello".into())
     }
-    fn launch(&self, _: &Value) -> Result<Value, SessionLaunchError> {
+    fn launch(&self, request: &Value) -> Result<Value, SessionLaunchError> {
+        self.launched.borrow_mut().push(request.clone());
         match self.text("launch") {
             Some(code) => Err(SessionLaunchError::new(code, "no launch")),
             None => {
@@ -192,6 +195,10 @@ impl StopPorts for World {
         self.text("retire").map_or(Ok(()), |c| Err(c.to_owned()))
     }
     fn end_cli(&self, _: &Value) {}
+    fn work_ended(&self, _: &str, _: &str) -> bool {
+        false
+    }
+    fn free_builds(&self, _: &str, _: Option<(&str, &str)>, _: Option<&Value>) {}
 }
 
 impl RotatePorts for World {
@@ -297,6 +304,7 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
             w: v["world"].clone(),
             ends: RefCell::new(v["world"]["end"].as_array().cloned().unwrap_or_default()),
             opened: RefCell::new(Vec::new()),
+            launched: RefCell::new(Vec::new()),
         };
         let a = &v["args"];
         let answered = match v["verb"].as_str().unwrap() {
@@ -395,6 +403,54 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
 }
 
 #[test]
+fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes() {
+    let root = std::env::temp_dir().join(format!("head-session-pool-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).unwrap();
+    let store = json!({ "use": "anthropic", "resumeArgs": ["--resume", "{sessionId}"] });
+    let mut w = json!({
+        "runner": { "executors": { "claude": { "invocations": [{ "command": "claude", "credentialStore": store }] } } },
+        "kept": "/r/kept",
+        "launch": "lane-pool-full",
+    });
+    let slept = json!({
+        "role": head_role("secretary", "miu"), "retiredReason": "sleep", "contextFraction": 0.1,
+        "provider": "anthropic", "cliSessionId": "abc", "runDir": "/r/01",
+        "placement": { "host": "terminal", "key": "k1" },
+    });
+    let lineage = lineage_of(&root, "secretary", "miu").unwrap();
+    fgos_session_host::placement::write(&lineage, &slept).unwrap();
+    let args = StartArgs {
+        persona: "secretary".into(),
+        name: "miu".into(),
+        ..Default::default()
+    };
+    let world = |w: Value| World {
+        w,
+        ends: RefCell::new(Vec::new()),
+        opened: RefCell::new(Vec::new()),
+        launched: RefCell::new(Vec::new()),
+    };
+    let full = world(w.clone());
+    let refused = start::start(&root, &args, &full).unwrap_err();
+    assert_eq!(refused.code, "lane-pool-full");
+    assert_eq!(
+        full.launched.borrow().len(),
+        1,
+        "no second, fresh, start after the refused resume"
+    );
+    assert_eq!(
+        fgos_session_host::placement::read(&lineage).unwrap(),
+        Some(slept),
+        "the slept record stays as it was"
+    );
+    w.as_object_mut().unwrap().remove("launch");
+    let answer = start::start(&root, &args, &world(w)).unwrap();
+    assert_eq!(answer["wake"]["mode"], "resume", "{answer}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn an_argument_code_is_validation_a_rotation_conflict_and_any_other_refusal_precondition() {
     assert_eq!(HeadRefusal::new("bad-name", "").category(), "validation");
     assert_eq!(
@@ -428,13 +484,14 @@ fn domain_fact_for(answer: Option<&str>) -> Value {
         w,
         ends: RefCell::new(Vec::new()),
         opened: RefCell::new(Vec::new()),
+        launched: RefCell::new(Vec::new()),
     };
     let args = StartArgs {
         persona: "lead".into(),
         name: "t-p".into(),
         ..Default::default()
     };
-    start::place_head(&root, &args, None, None, &world).unwrap();
+    start::place_head(&root, &args, None, None, false, &world).unwrap();
     let fact = world.opened.borrow()[0]["facts"]["domain"].clone();
     let _ = std::fs::remove_dir_all(&root);
     fact

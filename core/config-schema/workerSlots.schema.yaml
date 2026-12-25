@@ -1,11 +1,11 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 $id: urn:fgos:config-schema:workerSlots:v1
 $comment: "owner: run-supervisor"
-description: "The size of this machine's worker seat pool."
+description: "The size of this machine's seat pool and the disk pressure it follows."
 type: object
 properties:
   ceiling:
-    description: Worker seats on this machine (a lead and a nested dispatch take none).
+    description: The start and lowest level of this machine's seat pool, and the worker limit when disk pressure is not measured.
     type: integer
     minimum: 1
     x-fgos-scope: global-only
@@ -13,4 +13,16 @@ properties:
     description: How long a top-level worker seat waits for a free lane before it fails with lane-pool-full. In seconds.
     type: integer
     minimum: 0
+    x-fgos-scope: global-only
+  diskPressureLow:
+    description: Disk pressure (percent, 300 s mean) below which the level may rise.
+    type: integer
+    minimum: 0
+    maximum: 100
+    x-fgos-scope: global-only
+  diskPressureHigh:
+    description: Disk pressure (percent, 300 s mean) from which the level falls.
+    type: integer
+    minimum: 0
+    maximum: 100
     x-fgos-scope: global-only

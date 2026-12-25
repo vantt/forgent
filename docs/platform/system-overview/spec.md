@@ -46,7 +46,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `(cross-area)` | `canonical-json`, `domain-components`, `domain-registry-loader`, `durable-file`, `group-thinking`, `host-surface`, `platform-foundations` | Authority for canonical JSON bytes per RFC 8785.; Domain-specific behavior, workflows, skills, task specs, and doctrine.; General runtime definition registry and config loader for domains, workflows, and declarations.; Authority for how records reach disk durably: temp file, fsync, atomic install.; Versioned group-thinking protocol pack definitions and skill for structured multi-agent deliberation.; CLI entrypoints, top-level verbs, argument parsing, and command execution.; Core platform utilities, foundation laws L1-L10, and cross-cutting helpers. | `docs/platform/component-boundary.md`, `docs/platform/README.md`, `docs/platform/platform-foundations.md` |
 | `agent-confinement` | `agent-confinement` | Single authority for agent isolation, container boundaries, and sandboxing. In agent-harness terms it is the safety and guardrails layer: the guardrails that confine agent processes in a sandbox and refuse unsafe writes outside their grant; the agent CLI's own permission prompts stay inside it. | `docs/platform/agent-confinement/spec.md` |
 | `agent-context-engine` | `agent-context-engine` | One checked store of every fgOS rule: the rule schema, the when: key registry, composition and write-time checks; it hands the start-context component one effective rule set with a digest. | `docs/platform/agent-context-engine/spec.md` |
-| `agent-mailbox` | `agent-mailbox` | Placing a message from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` |
+| `agent-mailbox` | `agent-mailbox` | Placing a mail from one agent session into context of the right live head. | `docs/platform/agent-mailbox/spec.md` |
 | `agent-protocol` | `agent-protocol` | Pure per-CLI adapters (claude, codex, agy, pi, omp) translating CLI output to status. | `docs/platform/agent-protocol/spec.md` |
 | `agent-start-context` | `agent-start-context` | The one composer of the text every fgOS-started agent receives: it fills start facts from live data, selects the agent context engine's rules by when:, places payloads and contributor blocks, applies the delivery budget and writes one record per start. In agent-harness terms it is the context manager at start: it decides what goes into the prompt context of an agent; the context window inside one session stays with the agent CLI. | `docs/platform/agent-start-context/spec.md` |
 | `choice` | `choice` | One verb for fixed-option judgments: pick one option from a small closed set, through a model port, with every call logged. | `docs/platform/choice/spec.md` |
@@ -55,6 +55,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
 | `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
+| `fgosd` | `fgosd` | The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started. | `docs/platform/fgosd/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
 | `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads the owner questions by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
@@ -181,6 +182,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | executor model and derived facts | `executor-model` | `docs/platform/runner/contracts/executor-model.md` |
 | executor doctor judgments | `executor-model` | `docs/platform/runner/contracts/executor-model.md` |
 | REST API, MCP gateway, embedded web dashboard bundle | `fgos-gateway` | `docs/platform/herdr-web-dashboard/spec.md` |
+| the guard and worker of the machine daemon and their restart and hang rules | `fgosd` | `docs/platform/fgosd/spec.md` |
+| the pulse source of every project: which project is pulsed when, and its limits | `fgosd` | `docs/platform/fgosd/spec.md` |
+| the machine files: project entries, wish, installed record and status | `fgosd` | `docs/platform/fgosd/spec.md` |
 | git repository operations | `git` | `docs/platform/git/spec.md` |
 | worktree allocation and removal | `git` | `docs/platform/git/spec.md` |
 | refs management and publication | `git` | `docs/platform/git/spec.md` |

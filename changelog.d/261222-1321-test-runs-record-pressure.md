@@ -1,0 +1,1 @@
+- Added: each `fgos coding test run` records how busy the machine was while it ran (mean disk, memory and CPU pressure, and the seats held at its start and end) on its metrics line and in the project's capacity inbox; every assignment seat, read-only ones too, may now write that one directory, `.fgos/runtime/capacity/inbox`.

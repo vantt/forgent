@@ -1,0 +1,1315 @@
+# Lessons whose primary domain is "testing-evals". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: black-box-conformance-suite
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Từ 05a131f: `scripts/test_conformance.mjs` lái các entrypoint CÔNG KHAI thật
+      (`bee.mjs`, các hook) bằng subprocess trên một store fixture cô lập mỗi kịch bản — hộp
+      đen, không import nội bộ. Khẳng định cả TRẠNG THÁI ÂM: một hành động bị từ chối phải
+      chứng minh **không thay đổi gì**, chứ không chỉ trả về đúng mã deny.
+    notable: >-
+      phần kịch bản đòi phán đoán con người (tiny-lane không nghi thức, Gate 1-3, worker tự
+      chọn cell, timeout subagent, handoff sau compaction) CỐ Ý không được giả lập ở đây mà
+      nằm trong checklist tay — thà thiếu công khai còn hơn xanh giả. Fixture builder cố ý
+      nhân bản chứ không import từ các test khác, vì import chúng sẽ CHẠY chúng như side
+      effect. Khác `pressure-test-scenarios` (eval hành vi agent dưới áp lực): đây là
+      conformance cơ học của bề mặt CLI/hook.
+    where:
+      - beehive@05a131f:scripts/test_conformance.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - black-box conformance
+      - negative-state assertion
+      - isolated fixture per scenario
+      - manual-checklist carve-out
+    decision: {state: candidate}
+    legacy: true
+
+  - key: conformance-against-reference
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Chiến lược port an-toàn: **Go reference CLI** (tool legacy) được commit vào repo, chụp
+      output làm fixture; Rust conformance chạy fixture qua cả hai, so **payload theo cấu
+      trúc + schema** (không string). Fixture đăng ký trong `tests/testdata`
+      (fixture_metadata) với version, categories, intent, expected_failure_signatures,
+      provenance. Kèm stress fixtures đối-nghịch (500-issue, deep chain/cycle/self-dep,
+      malformed metadata) — chỉ yêu cầu load/parse KHÔNG panic. Nhiều mặt-test song song
+      (conformance/schema/e2e/snapshot/stress/bench) vì tool có nhiều HỢP ĐỒNG cùng lúc.
+    notable: >-
+      Reference-oracle + ordering-invariant comparator là khuôn mẫu vàng cho "viết lại/port
+      mà chứng minh tương đương". "Nhiều hợp đồng → nhiều mặt test song song, không tin một
+      lớp nào phủ hết" — trực tiếp cho fgOS khi domain-extension kế thừa base-workflow cần
+      chứng minh parity.
+    where:
+      - beads-viewer-rust@7f96da4:tests/conformance.rs
+      - beads-viewer-rust@7f96da4:tests/stress_fixtures.rs
+      - beads-viewer-rust@7f96da4:PROPOSED_ARCHITECTURE.md
+      - beads-viewer-rust@7f96da4:FEATURE_PARITY.md
+      - beads-viewer-rust@7f96da4:TUI_GAP_ANALYSIS.md
+      - beads-viewer-rust@7f96da4:PLAN_TO_PORT_BEADS_VIEWER_TO_RUST.md
+    contrast: null
+    host: chứng-minh-parity khi domain-extension kế thừa base-workflow forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - Go reference oracle
+      - conformance
+      - ordering-invariant JSON
+      - fixture manifest
+      - stress fixtures
+      - multi-contract testing
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row reference-oracle-conformance
+        (beads-viewer-rust:conformance-against-reference +
+        beads-viewer-rust:evidence-gated-parity-ledger): Port/rewrite
+        chứng-minh-tương-đương: reference CLI làm oracle, so JSON bất-biến-thứ-tự + typed
+        schema (không diff dòng); parity ledger "complete chỉ khi conformance chống lưng" +
+        gap-doc chống over-claim. R2 testing discipline; E2: bvr production + hội tụ với
+        harness CI-release-contract + beehive infra-contract-tests; F2. Hợp lúc fgOS có
+        base-workflow + domain-extension (coding/marketing/HR/finance) cần chứng minh kế
+        thừa đúng
+    legacy: true
+
+  - key: consumer-tolerance-contract-tests
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Tests cover minimal documents, unknown fields/types, bare-versus-list `verified`,
+      stale timestamps, index generation, link handling, and viewer output.
+    notable: >-
+      Compatibility rules are tested at the consumer boundary, not left as prose. Especially
+      valuable are tests for permissive behavior, not only rejection cases.
+    where:
+      - okf@ad30107:tests/test_document.py
+      - okf@ad30107:tests/test_index.py
+      - okf@ad30107:tests/test_bundle_tools.py
+      - okf@ad30107:tests/test_viewer.py
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:bundles/ga4/index.md
+    contrast: null
+    host: documentation parser/projection compatibility tests
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 2
+      why: >-
+        legacy porting score R3 E1 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - consumer contract
+      - compatibility
+      - permissive tests
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row consumer-contract-tolerance (okf:consumer-tolerance-contract-tests +
+        okf:versioned-best-effort-consumption): Preserve unknown fields/types, optional
+        families and legacy fallbacks.
+    legacy: true
+
+  - key: crossfamily-llm-judge
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Eval harness LLM-judge đa nền tảng với **cross-family routing**: Claude chấm output
+      của Gemini và ngược lại (`config.yaml` route Claude→Gemini, Gemini→Claude) để tránh
+      self-bias. Rubric schema: dimensions + weights (sum 1.0) + per-dimension pass
+      threshold + judge guidance anchor; judge template inject vars, chấm per-dimension,
+      output JSON `{score, rationale}`. Baseline schema cho so sánh regression; fixtures 3
+      workflow × 3 case.
+    notable: >-
+      cross-family judge để một model không tự chấm mình — bài học eval sắc; rubric weighted
+      + baseline-regression là mức eval cao (đối chiếu
+      repository-harness:external-benchmark-repo nhưng dùng LLM-judge thay benchmark số).
+    where:
+      - marketing-cockpit@588d800:.fgOS/eval/judges/claude-judge.md
+      - marketing-cockpit@588d800:.fgOS/eval/judges/gemini-judge.md
+      - marketing-cockpit@588d800:.fgOS/eval/schemas/rubric.schema.yaml
+      - marketing-cockpit@588d800:.fgOS/eval/README.md
+    contrast: null
+    host: eval harness forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - cross-family judge
+      - rubric weights
+      - baseline
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row crossfamily-llm-judge (marketing-cockpit:crossfamily-llm-judge):
+        Cross-family judge (model không tự chấm) + rubric weighted + baseline regression;
+        E2: fgOS + hợp gene adversarial-verify của beehive; đáng khi forgent cần eval chất
+        lượng output agent
+    legacy: true
+
+  - key: deterministic-archive-reproducibility-tests
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `test-package-codex-plugin.sh` invokes the real (unstubbed) packaging script and
+      inspects the produced archive directly: verifies excluded source-only paths are
+      absent, executable bits survive, all zip entries show the pinned `(1980,1,1,0,0,0)`
+      timestamp and tar entries show `mtime 0` (via inline `python3`/`zipfile`/`tarfile`
+      snippets), confirms zip and tar.gz produce identical path sets, and that re-running
+      with different metadata-source formats produces byte-identical output (`cmp -s`).
+    notable: >-
+      One of the few tests here that runs the real tool end-to-end (no stubbing)
+      specifically because determinism/reproducibility is the property under test, and
+      stubbing would hide exactly the thing being verified.
+    where:
+      - superpowers@3dcbd5c:tests/codex/test-package-codex-plugin.sh
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - real-tool integration test
+      - byte-identical-output verification
+      - pinned-timestamp assertion
+    decision: {state: candidate}
+    legacy: true
+
+  - key: dev-test-workflow
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `./test.sh` runs the non-LLM test suite (no API keys required); `npm test` runs
+      everything including LLM-dependent tests; `npm test -- test/specific.test.ts` for one
+      file. A hidden `/debug` command writes rendered TUI lines (with ANSI codes) plus the
+      last messages sent to the LLM to `~/.pi/agent/pi-debug.log` for interactive debugging.
+    where:
+      - pi@e5dde9a:docs/development.md
+    legacy_where: '`docs/development.md` § Testing, § Debug Command'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - testsh
+      - npm test
+      - /debug
+      - pi-debuglog
+    decision: {state: candidate}
+    legacy: true
+
+  - key: diff-scoped-browser-test
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `ce-test-browser` test page ảnh hưởng bởi branch/PR bằng browser driver tốt nhất đã
+      duyệt (ưu tiên host-native: Claude Code integrated browser / Cursor / VS Code Simple
+      Browser; fallback `agent-browser`; KHÔNG bao giờ dựng stack thứ ba). Một driver cho cả
+      run. Scope theo diff (`gh pr view --json files` / `git diff --name-only`). Map
+      file→route theo pattern (view→page, controller→route, component→page render nó).
+      External flow (OAuth/email/payment/SMS) → pause hỏi người (pipeline mode log Skip).
+    notable: >-
+      "diff→route mapping" + "external flow pause" là cặp discipline cho test tự động không
+      ảo tưởng: chỉ test cái đổi, và biết cái gì máy KHÔNG test được (external side-effect)
+      thì dừng hỏi người. `ce-test-xcode` là bản iOS/simulator cùng khuôn.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-test-browser/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-test-xcode/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - host-native driver
+      - one-driver-per-run
+      - diff→route map
+      - external-flow pause
+      - agent-browser fallback
+    decision: {state: candidate}
+    legacy: true
+
+  - key: doc-as-contract-grep-tests
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Several harness-adapter tests validate documentation/manifests directly rather than
+      runtime behavior — pure grep or `python3`-heredoc assertions against
+      `antigravity-tools.md`, `.kimi-plugin/plugin.json`, and `pi-tools.md`'s mapping table,
+      checking specific required substrings/fields are present and specific unsupported
+      fields are absent.
+    notable: >-
+      The Pi test's table-only assertion (`text.split('\n').filter(line =>
+      line.startsWith('|'))`) is explicitly commented as guarding against a specific
+      regression: prose mentioning the same keywords would pass even if the actual mapping
+      table were deleted — a deliberately narrower-than-obvious assertion shape.
+    where:
+      - superpowers@3dcbd5c:tests/antigravity/test-antigravity-tools.sh
+      - superpowers@3dcbd5c:tests/kimi/test-plugin-manifest.sh
+      - superpowers@3dcbd5c:tests/pi/test-pi-extension.mjs
+    legacy_where: >-
+      `tests/antigravity/test-antigravity-tools.sh`, `tests/kimi/test-plugin-manifest.sh`,
+      `tests/pi/test-pi-extension.mjs` (table-row-only check).
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - doc-as-contract testing
+      - CI-safe no-runtime-dependency
+      - table-row-only regex
+      - unsupported-field denylist
+    decision: {state: candidate}
+    legacy: true
+
+  - key: drill-tmux-llm-actor-verifier-harness
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      A separate Python eval harness ("Drill", package name `drill`, directory `evals/`)
+      drives real tmux sessions of Claude Code/Codex/Gemini CLI/Copilot CLI, with an LLM
+      actor simulating the user and an LLM verifier judging transcript compliance against
+      YAML scenarios (`evals/scenarios/*.yaml`). Runs are explicitly "slow (3-30+ minutes
+      each)" and real-money LLM calls, "not part of CI today."
+    notable: >-
+      Was previously a separate `obra/drill` git submodule, later "lifted" into the monorepo
+      via rsync with explicit excludes (`.git`, `.venv`, `results`, `.env`, `__pycache__`);
+      positioned as the authoritative behavioral coverage, with the hand-rolled `tests/`
+      bash/node suites kept as narrower supplementary regression checks.
+    where:
+      - superpowers@3dcbd5c:docs/testing.md
+    legacy_where: '`docs/testing.md` (not vendored in this clone — `evals/` absent).'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - Drill harness
+      - LLM actor/verifier
+      - tmux-driven real session
+      - scenario YAML
+    decision: {state: candidate}
+    legacy: true
+
+  - key: e2e-with-fake-binaries-and-isolated-homes
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      The e2e scripts run the real binary against isolated `REASON_NETWORK_HOME` directories
+      (two "machines" over real iroh in `two_machines.py`), replace external programs with
+      logging shell scripts (`REASON_NETWORK_CODEX_BIN`, notification binaries, a fake
+      `reason` CLI), and simulate agents by sending MCP JSON-RPC frames and hook payloads.
+    notable: >-
+      `guided.py` drives the interactive team-creation and join flow through a
+      pseudo-terminal with throwaway homes. The other two cover offline outbox delivery,
+      hold/approve, removal-while-away, long-poll cancel, zombie-free MCP across daemon
+      restarts, and a hook that fails closed-quiet. Limitation: agent behaviour inside the
+      real CLIs (does Codex honour `decision:block`, does Gemini `AfterAgent` continue) is
+      assumed from each CLI's documented contract, not exercised.
+    where:
+      - reason-network@19b1fbf:tests/e2e/two_machines.py
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+      - reason-network@19b1fbf:tests/e2e/guided.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - simulated agent
+      - fake codex
+      - isolated home
+    decision: {state: candidate}
+    legacy: true
+
+  - key: evidence-capture-scripts-for-terminal-protocol
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Standalone Python scripts capture real terminal/keyboard behavior as fixture data
+      rather than relying on assumed escape-sequence specs: `capture_agent_screen.py`
+      repeatedly reads live Herdr pane state for agent-detection fixtures,
+      `capture_key_matrix.py`/`capture_keys.py` record raw key sequences, and
+      `verify_suspicious_keys.py` is an interactive verifier that captures a curated list of
+      "suspicious" keys multiple times and writes a TSV for comparison across terminals.
+    notable: >-
+      This mirrors the "screen detection is evidence-based" principle from `AGENTS.md` at
+      the tooling level — the project has dedicated scripts specifically so that
+      terminal-quirk fixes and detection-manifest edits are backed by captured real evidence
+      (TSV corpora) instead of speculative escape-sequence tables.
+    where:
+      - herdr@a0678a3:scripts/capture_agent_screen.py
+      - herdr@a0678a3:scripts/capture_key_matrix.py
+      - herdr@a0678a3:scripts/capture_keys.py
+      - herdr@a0678a3:scripts/verify_suspicious_keys.py
+      - herdr@a0678a3:tests/fixtures/keyboard_protocol_corpus.tsv
+      - herdr@a0678a3:tests/fixtures/macos_terminal_variants.tsv
+      - herdr@a0678a3:tests/fixtures/linux_terminal_variants.tsv
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - evidence capture
+      - TSV fixture corpus
+      - keyboard protocol corpus
+      - terminal variant matrix
+    decision: {state: candidate}
+    legacy: true
+
+  - key: external-benchmark-repo
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Repo `harness-benchmark` riêng đo từng phase: harness compliance %, trace quality
+      score, lane accuracy (6/6), friction captured (N/6 tasks); phase chỉ được coi là đạt
+      khi benchmark xác nhận.
+    notable: >-
+      eval harness bằng benchmark ngoài, có baseline và delta kỳ vọng khai báo trước — mức
+      trưởng thành eval cao nhất trong 2 reference.
+    where:
+      - repository-harness@14e6f10:CHANGELOG.md
+    legacy_where: >-
+      `CHANGELOG.md` (PHASE2.md–PHASE5.md gốc mang expected-deltas đã removed, xem
+      `maturity-ladder-h0-h5`.Status)
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hermetic-verify-env-sealing
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Từ 05a131f (hardening-1-7-10): mọi suite con do runner spawn đều bị XOÁ
+      `CLAUDE_CODE_SESSION_ID`/`BEE_SESSION_ID` khỏi bản sao env trước khi chạy; các suite
+      nhạy-danh-tính còn tự xoá lần nữa lúc bootstrap của chính chúng (phòng thủ theo tầng).
+    notable: >-
+      trị đúng một kiểu xanh-giả tinh vi: dev chạy verify TỪ BÊN TRONG một phiên harness
+      đang sống, nên test về claim/session vô tình thừa hưởng danh tính phiên thật và xanh
+      vì lý do không tồn tại trên CI. Sau khi seal, local và CI thấy cùng một sự thật (không
+      có danh tính nào). Cùng gene `baseline-gate`: bằng chứng chỉ có giá trị khi môi trường
+      sinh ra nó kiểm soát được.
+    where:
+      - beehive@05a131f:scripts/run_verify.mjs
+      - beehive@05a131f:docs/specs/verify-pipeline.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - hermetic env
+      - session-id scrubbing
+      - ambient identity
+      - local/CI parity
+    decision: {state: candidate}
+    legacy: true
+
+  - key: honest-windows-ci-subset
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Từ 05a131f (rel1710rc-2): CI Windows chạy THẬT trên `windows-latest` nhưng chỉ tập đã
+      chứng là portable — thu hẹp bằng chính discovery của runner (`BEE_VERIFY_ROOT_FILTER`)
+      chứ không bằng danh sách "nên chạy trên Windows" viết tay thứ hai. 4 suite hỏng thật
+      trên Windows nằm trong `BEE_VERIFY_EXCLUDE`, mỗi cái nêu nguyên nhân gốc + số CI run
+      phát hiện + dòng backlog tương ứng, kèm lệnh cấm nới danh sách mà không có backlog
+      row. Cả hai bộ lọc TỪ CHỐI chạy nếu chúng làm rỗng tập suite (không cho phép
+      xanh-tầm-thường). Job kiểm cú pháp `install.ps1` được khai rõ là CHỈ tokenize PS5.1,
+      không phải chạy cài thật.
+    notable: >-
+      hiếm: một job CI tự khai chính xác nó KHÔNG chứng cái gì. Chống đúng cái bẫy "CI xanh"
+      bị đọc rộng hơn phạm vi thật. Đây là `evidence-before-claims` áp cho hạ tầng thay vì
+      cho câu chữ của agent — và là mẫu tốt cho forgent khi hỗ trợ đa nền tảng từng phần.
+    where:
+      - beehive@05a131f:.github/workflows/windows.yml
+      - beehive@05a131f:scripts/run_verify.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - BEE_VERIFY_ROOT_FILTER
+      - BEE_VERIFY_EXCLUDE
+      - dated exclusion block
+      - zero-match refusal
+      - honest subset
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hook-contract-parity-tests
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      test_hook_contracts.mjs (1981 dòng): malformed payload, coverage gaps, byte-parity
+      giữa 2 projection; parity rule: mọi rule trong guards/cells phải được exercise bởi CẢ
+      hook test VÀ helper test.
+    notable: dual-runtime chỉ đứng vững nhờ parity test tự động.
+    where:
+      - beehive@e70602a:hooks/test_hook_contracts.mjs
+      - beehive@e70602a:docs/06-runtime-integration.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hotpath-benchmark-discipline
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      BENCHMARKS.md ghi số đo cụ thể theo đợt tối ưu (05/2026: 81.9% invalid-partial-ID, 96%
+      deferred-parent-exclusion, kết quả điển hình trên M2 Pro); OpenTelemetry coverage tự
+      nhận ~40% với roadmap Tier 1–3 và gap có tên (Dolt server lifecycle, lock-wait).
+    notable: >-
+      benchmark là tài liệu sống có số + tự khai coverage gap — cùng họ external-benchmark
+      của harness nhưng nội bộ, per-hot-path.
+    where:
+      - beads@303e263:BENCHMARKS.md
+    legacy_where: '`BENCHMARKS.md`, `engdocs/`'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: in-process-browser-code-sandbox-testing
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `helper.test.js` evaluates the companion's browser-side `helper.js` inside Node via
+      `new Function('module', src)(moduleShim)` to extract pure functions (e.g. exponential
+      backoff `nextReconnectDelay`), then separately re-executes the *whole* browser script
+      against a hand-built fake DOM/WebSocket/timer environment (`makeEnv()`, `FakeWS`
+      class) to drive real reconnect/status-text state transitions without a real browser.
+    notable: >-
+      Same technique used elsewhere for the bootstrap's inline `<script>` tag
+      (`auth.test.js` extracts and runs it via `new Function('sessionStorage','location',
+      code)(...)` to confirm the key-stripping behavior even when `sessionStorage.setItem`
+      throws).
+    where:
+      - superpowers@3dcbd5c:tests/brainstorm-server/helper.test.js
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - new Function sandboxing
+      - fake DOM/WebSocket/timer harness
+      - pure-function extraction from browser code
+    decision: {state: candidate}
+    legacy: true
+
+  - key: metric-driven-optimize-loop
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `ce-optimize` chạy vòng tối ưu experiment hội tụ về giải tốt nhất, 2 mode: **hard**
+      (metric scalar khách quan) hoặc **judge** (LLM-as-judge chấm chất lượng định tính).
+      Quản hypothesis backlog, chạy parallel/serial, đo mỗi experiment, degenerate-gate lọc,
+      optional runner-up merge. Persistence tuyệt đối: "If you produce a results table in
+      the conversation without writing those results to disk first, you have a bug."
+      Checkpoint CP-0..CP-5 write-then-read-back verify; result.yaml mỗi experiment cho
+      crash recovery.
+    notable: >-
+      THỨ KHÔNG NGUỒN NÀO KHÁC CÓ — eval/optimize loop có kỷ luật như một experiment
+      framework. LLM-as-judge mode đặc biệt hợp khi forgent cần chấm chất lượng output agent
+      (không có metric cứng). Disk-as-truth ở đây là bản mạnh nhất của
+      beehive:state-vs-log-two-physics.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-optimize/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-optimize/references/experiment-log-schema.yaml
+    contrast: null
+    host: tầng eval/tối-ưu output agent của forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 3
+      why: >-
+        legacy porting score R2 E1 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - hard vs judge mode
+      - experiment backlog
+      - degenerate gate
+      - disk checkpoint CP-05
+      - LLM-as-judge
+      - crash recovery
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row metric-driven-optimize-loop
+        (compound-engineering-plugin:metric-driven-optimize-loop): **Từ scan CE
+        2026-07-17**: vòng tối-ưu experiment hard-metric HOẶC LLM-as-judge + hypothesis
+        backlog + degenerate gate + disk checkpoint CP-0..5 write-then-read-back. THỨ KHÔNG
+        NGUỒN NÀO KHÁC CÓ; LLM-judge mode hợp khi forgent cần chấm chất lượng output agent
+        không có metric cứng (đối chiếu marketing-cockpit:crossfamily-llm-judge nhưng đây là
+        optimize-loop, không chỉ eval điểm). R2 subsystem; E1 một nguồn chưa outcome ở ta;
+        F3 framework. Chưa cấp bách, giữ cho khi forgent có surface cần tune định lượng
+    legacy: true
+
+  - key: micro-test-harness-for-instruction-wording
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      A named, reusable methodology for cheaply testing skill-instruction phrasing before
+      committing to a full eval: one API call per sample, system prompt = the guidance
+      variant, user prompt = a realistic scenario, ~$0.15-0.30/sample vs $12/50-min full
+      eval run — "iterate phrasings here; confirm winners in full runs only when the change
+      is structural."
+    notable: >-
+      Used to derive the `skills/positive-instruction-doctrine` findings; explicitly
+      documents a case where the cheap methodology led to *not* shipping a planned change
+      (see that entry).
+    where:
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-positive-instruction-redesign-design.md
+    contrast: null
+    host: how forgent iterates on skill/rule wording before committing to it
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - micro-test harness
+      - cheap-vs-full eval cost ratio
+      - phrasing iteration
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row micro-test-harness-for-instruction-wording
+        (superpowers:micro-test-harness-for-instruction-wording): **From superpowers full
+        scan 2026-07-28.** A named, reusable methodology: one API call per phrasing variant
+        (system prompt = the guidance variant, user prompt = a realistic scenario),
+        ~$0.15-0.30/sample, used to decide instruction wording BEFORE paying for a full
+        behavioral eval — explicitly documented catching a case where the cheap test
+        correctly said "don't ship this change." Directly reusable as a script for tuning
+        fgOS skill/rule prose cheaply instead of guessing. R2: a technique applicable
+        wherever forgent authors enforcement prose; E2: source measured it against real
+        wording changes, not just proposed it; F1: a small standalone script + convention
+    legacy: true
+
+  - key: no-framework-hand-rolled-tests-everywhere
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      No CI workflows exist in this snapshot (`.github/` has only issue/PR templates); no
+      root `npm test`; every JS test is hand-rolled `assert` + local `pass()/fail()`
+      counters run via plain `node`, every shell test is hand-rolled bash with local
+      `pass()/fail()` helpers — the sole exception is `tests/pi/test-pi-extension.mjs`,
+      which uses Node's built-in `node:test`/`node:assert/strict`.
+    notable: >-
+      A deliberate zero-framework-dependency choice consistent with the repo's stated
+      zero-dependency plugin philosophy, extended even into its own test suites.
+    where:
+      - superpowers@3dcbd5c:tests/brainstorm-server/package.json
+    legacy_where: >-
+      all of `tests/*`, `tests/brainstorm-server/package.json` (the only file with a chained
+      `test` script).
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - no jest/mocha/vitest/pytest
+      - hand-rolled assert+counters
+      - node:test sole exception
+    decision: {state: candidate}
+    legacy: true
+
+  - key: parallel-verify-runner-discovery
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Từ 05a131f (verify-parallel-runner + contention-split cs-4): `scripts/run_verify.mjs`
+      thay chuỗi `&&` tuần tự bằng promise-pool có trần đồng thời (mặc định `min(5, số
+      CPU)`), ~90s → ~32s. Tập suite KHÔNG còn là mảng viết tay: glob `test_*.mjs` trên 4
+      root cố định + một danh sách `EXTRA_SUITES` nhỏ cho script có trước quy ước. Suite
+      nhạy-thứ-tự cũng nhận diện bằng QUY ƯỚC TÊN
+      (`*_race.mjs`/`*_lock.mjs`/`*_concurrency.mjs`) và bị gom vào một nhánh serial duy
+      nhất — nhánh đó vẫn chạy song song với phần còn lại.
+    notable: >-
+      lý do bỏ mảng tay không phải thẩm mỹ mà là XUNG ĐỘT: mảng SUITES là điểm va chạm merge
+      của mọi feature thêm test ("exec-xwh1 vs exec-cs3 collided here"). Chạy song song giữ
+      output trung thực bằng cách buffer stdout/stderr từng suite và chỉ in khi FAIL — xanh
+      thì im, đỏ thì đổ đủ. Cho forgent: mẫu "song song hoá verify mà không đánh đổi tính
+      đọc-được của lỗi".
+    where:
+      - beehive@05a131f:scripts/run_verify.mjs
+      - beehive@05a131f:scripts/verify_all.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - run_verifymjs
+      - promise pool
+      - DISCOVERY_ROOTS
+      - SERIAL_NAME_PATTERN
+      - buffer-print-on-failure
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pressure-scenario-test-suite
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      bee-writing-skills treats its own skill prompts as the "production code" under test: a
+      test case is a pressure scenario combining at least 3 distinct pressures run against
+      the skill, and the REFACTOR step requires re-running every existing scenario after any
+      change, not just the new one.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-writing-skills/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - pressure scenario
+      - full-suite re-run
+      - prompt TDD
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pressure-test-scenarios
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Test skill = 3–5 scenario, mỗi cái ≥3 áp lực từ 7 loại (Time, Sunk Cost, Authority,
+      Economic, Exhaustion, Social, Ambiguity); chạy KHÔNG skill trước, ghi violation +
+      rationalization verbatim.
+    notable: eval hành vi agent dưới áp lực, không phải happy path.
+    where:
+      - beehive@e70602a:skills/bee-writing-skills/references/pressure-test-template.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: provider-implementation-test-suite-convention
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      A fixed set of copy-and-adapt test files (`stream.test.ts`, `tokens.test.ts`,
+      `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`,
+      `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`,
+      `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`)
+      exists in `packages/ai/test/` specifically so a NEW custom provider implementation can
+      be validated against the same edge cases every built-in provider already passes,
+      rather than each provider author inventing their own coverage.
+    notable: >-
+      `cross-provider-handoff.test.ts` implies pi tests context HANDOFF BETWEEN different
+      providers mid-session as a first-class scenario, not just single-provider streaming
+      correctness.
+    where:
+      - pi@e5dde9a:docs/custom-provider.md
+    legacy_where: '`docs/custom-provider.md` § Testing Your Implementation'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - provider test suite
+      - cross-provider-handoff
+      - copy-and-adapt test convention
+    decision: {state: candidate}
+    legacy: true
+
+  - key: python-maintenance-test-suite
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      A set of `unittest`-based Python tests (run via `python3 -m unittest scripts.test_*`
+      inside `just test`) validate repo-maintenance scripts themselves: changelog parsing
+      (`test_changelog.py`), manifest checking (`test_agent_detection_manifest_check.py`),
+      config reference sync (`test_config_reference_check.py`), docs translation parity
+      (`test_docs_translation_parity.py`), preview release logic (`test_preview.py`), and
+      vendored-dependency patch/version checks (`test_vendor_libghostty_vt.py`,
+      `test_vendor_portable_pty.py`).
+    notable: >-
+      The project's own release/doc/vendor tooling is treated as first-class code with its
+      own test suite wired into the same `just test`/`just check` gates as the Rust code,
+      not left as untested "just scripts."
+    where:
+      - herdr@a0678a3:scripts/test_changelog.py
+      - herdr@a0678a3:scripts/test_agent_detection_manifest_check.py
+      - herdr@a0678a3:scripts/test_config_reference_check.py
+      - herdr@a0678a3:scripts/test_docs_translation_parity.py
+      - herdr@a0678a3:scripts/test_preview.py
+      - herdr@a0678a3:scripts/test_vendor_libghostty_vt.py
+      - herdr@a0678a3:scripts/test_vendor_portable_pty.py
+    legacy_where: >-
+      `scripts/test_changelog.py`, `scripts/test_agent_detection_manifest_check.py`,
+      `scripts/test_config_reference_check.py`, `scripts/test_docs_translation_parity.py`,
+      `scripts/test_preview.py`, `scripts/test_vendor_libghostty_vt.py`,
+      `scripts/test_vendor_portable_pty.py`, `justfile`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - unittest maintenance tests
+      - scripts as tested code
+      - just test integration
+    decision: {state: candidate}
+    legacy: true
+
+  - key: real-binary-pty-integration-tests
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Integration tests in `tests/*.rs` spawn the actual compiled `herdr` binary inside a
+      real pseudo-terminal (via the `portable-pty` crate) and drive it over Unix sockets/PTY
+      — covering multi-client behavior, thin-client mode, detach/reattach, live handoff,
+      auto-detect launch, headless server mode, and CLI wrapper behavior end-to-end rather
+      than mocking the process boundary.
+    notable: >-
+      `tests/support/mod.rs` implements a PID/runtime-dir registry plus a background
+      watchdog thread (`WATCHDOG_SCAN_INTERVAL`) that force-cleans up orphaned spawned
+      `herdr` processes and runtime directories left behind by a crashed or killed test —
+      real subprocess integration testing needed its own leak-detection infrastructure.
+    where:
+      - herdr@a0678a3:tests/multi_client.rs
+      - herdr@a0678a3:tests/client_mode.rs
+      - herdr@a0678a3:tests/detach_reattach.rs
+      - herdr@a0678a3:tests/live_handoff.rs
+      - herdr@a0678a3:tests/auto_detect.rs
+      - herdr@a0678a3:tests/server_headless.rs
+      - herdr@a0678a3:tests/cli_wrapper.rs
+      - herdr@a0678a3:tests/cross_area.rs
+      - herdr@a0678a3:tests/api_ping.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - portable-pty
+      - real binary spawn
+      - PID watchdog
+      - orphan cleanup
+    decision: {state: candidate}
+    legacy: true
+
+  - key: release-ci-verification
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Release workflow: fmt check + cargo test toàn workspace + bash -n installers + smoke
+      test binary trên cả 5 platform trước khi publish. Từ 9cc306d: thêm release identity
+      guard (tag format, source SHA ancestry, crate/lock version match, annotated-only,
+      proof-run ownership) + upgrade proving từ pinned v0.1.14 trên từng platform + reverify
+      checksums trước publish.
+    notable: >-
+      smoke test đúng lệnh người dùng sẽ chạy, per-platform; identity guard có bộ negative
+      cases đầy đủ.
+    where:
+      - repository-harness@9cc306d:.github/workflows/harness-cli-release.yml
+      - repository-harness@9cc306d:tests/release
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: repo-contract-test-suite
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Thư mục `tests/` mới (53 file, 12 nhóm): release guards
+      (identity/promotion/workflow/recovery), cutover readiness schema (JSON envelope +
+      SHA-256 sidecars, negative: duplicate platforms, substituted releases), boundary
+      asserts (harness-only tree, symphony ownership, history allowlist), core command
+      contracts (positive + negative), schema replay idempotency, installer modes cả
+      PowerShell, task-authority + doc-contracts tests. `premerge.yml` chạy contract +
+      upgrade proving trên mọi PR.
+    notable: >-
+      repo tự mang contract tests cho chính quy trình vận hành của nó (release, separation,
+      authority) — "quy trình cũng có test suite".
+    where:
+      - repository-harness@9cc306d:.github/workflows/premerge.yml
+      - repository-harness@9cc306d:scripts/validate-premerge.sh
+    legacy_where: '`tests/`, `.github/workflows/premerge.yml`, `scripts/validate-premerge.sh`'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: session-transcript-mining-tests
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Integration-level tests invoke the real headless `claude -p` CLI and mine the
+      resulting session JSONL transcript for compliance evidence — e.g. the SDD integration
+      test greps for `"name":"Skill".*"skill":"superpowers:subagent-driven-development"`, ≥2
+      `Agent`/`Task` dispatches, task-tracking tool usage, produced files, `npm test`
+      passing, and commit count; a companion `analyze-token-usage.py` sums
+      input/output/cache tokens per main-session and per-subagent (keyed by
+      `toolUseResult.agentId`) for cost telemetry (reported, not asserted).
+    notable: >-
+      `explicit-skill-request-tests` add a "premature action" check: find the first
+      Skill-invocation line number and grep everything before it for other `tool_use` events
+      (excluding todo/task tools, considered acceptable pre-skill planning) — catching the
+      failure mode of starting work before loading the requested skill. Detection regex is
+      namespace-prefix-agnostic (`"skill":"([^"]*:)?SKILLNAME"`).
+    where:
+      - >-
+        superpowers@3dcbd5c:tests/claude-code/test-subagent-driven-development-integration.sh
+      - superpowers@3dcbd5c:tests/claude-code/analyze-token-usage.py
+    legacy_where: >-
+      `tests/claude-code/test-subagent-driven-development-integration.sh`,
+      `tests/claude-code/analyze-token-usage.py`, `tests/explicit-skill-requests/*`.
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - JSONL transcript mining
+      - premature-tool-invocation detection
+      - namespace-agnostic skill match
+      - token/cost telemetry
+    decision: {state: candidate}
+    legacy: true
+
+  - key: simulation-checklist-and-fast-rubric
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Một script kiểm tra cấu trúc (persona, tương đương giao thức giữa các host,
+      checkpoint, trường verdict, installer) chạy được trong CI, cộng bộ phiên mẫu cho cả ba
+      chế độ kèm rubric chấm nhanh 0–2 điểm mỗi tiêu chí (tối đa 10).
+    notable: >-
+      Giao thức viết bằng văn xuôi vẫn có test "hợp đồng" mechanical; phần chất lượng thảo
+      luận kiểm bằng rubric thay vì cảm tính.
+    where:
+      - council-of-high-intelligence@fd9f4e5:scripts/council-simulation-checklist.sh
+      - council-of-high-intelligence@fd9f4e5:demos/session-pack.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: skill-tdd-meta-testing-prompt
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `bee-writing-skills`' RED→GREEN→REFACTOR discipline, essentially unchanged in shape
+      since v1.3.9, now documents its REFACTOR-phase meta-testing prompt: after an agent
+      chooses wrong despite the skill, ask it "how could the skill have been written
+      differently to make the right option the only acceptable answer?" — routed into one of
+      3 fixed diagnoses (skill was clear but ignored → add the letter/spirit line; skill
+      should've said X → add it verbatim; missed section Y → make it more prominent, move it
+      earlier).
+    where:
+      - beehive@1.18.3:bee-writing-skills/SKILL.md
+    legacy_where: '`bee-writing-skills/SKILL.md` §PHASE 3.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - meta-testing
+      - RED GREEN REFACTOR
+    decision: {state: candidate}
+    legacy: true
+
+  - key: spy-stub-binary-on-path-testing
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      A recurring test pattern across the suite: put a fake executable on `PATH` that only
+      logs its invocation (or answers one narrow call and fails loudly on anything else) to
+      test a wrapper script's argument construction or control flow without depending on the
+      real tool's behavior — used for `shellcheck`/`shfmt` (shell-lint), `gh`
+      (codex-plugin-sync, guaranteeing the dry-run path never actually calls GitHub), and
+      `npm` (systematic-debugging's find-polluter test).
+    notable: >-
+      The codex-plugin-sync test additionally builds full git-repo fixtures on disk
+      (tracked-ignored files, pure-ignored dirs, submodule/pre-commit metadata) to test
+      `rsync --dry-run --itemize-changes` output against regexes, proving stale
+      destination-owned files get flagged for deletion and a second no-op apply correctly
+      reports "No changes."
+    where:
+      - superpowers@3dcbd5c:tests/shell-lint/test-lint-shell.sh
+      - superpowers@3dcbd5c:tests/codex-plugin-sync/test-sync-to-codex-plugin.sh
+      - superpowers@3dcbd5c:tests/systematic-debugging/test-find-polluter.sh
+    contrast: null
+    host: testing wrapper scripts (shell/CLI) that shell out to external tools
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R1 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - spy/stub binary via PATH override
+      - fake gh/shellcheck/npm
+      - git-fixture-based rsync testing
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row spy-stub-binary-on-path-testing
+        (superpowers:spy-stub-binary-on-path-testing): **From superpowers full scan
+        2026-07-28.** Put a fake executable on `PATH` that only logs its invocation args (or
+        answers one narrow call and fails loudly otherwise) to test a wrapper script's
+        argument construction/control flow without depending on the real tool's behavior —
+        used for `shellcheck`/`shfmt`/`gh`/`npm` across the source's own test suite.
+        Directly reusable whenever forgent tests a script that shells out (e.g. any CLI
+        wrapper around `git`/`gh`/`node`). R1: narrow, test-infrastructure-only technique;
+        E2: used repeatedly and consistently across the source's own suite, not a one-off;
+        F1: a test-authoring pattern, no subsystem
+    legacy: true
+
+  - key: structured-qa-report-format
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      The `test` skill's `references/report-format.md` gives a fixed QA report template so
+      testing output is consistently structured across unit/integration/e2e/UI runs and
+      multiple language toolchains (Jest/Vitest/Mocha, pytest, Go, Rust, Flutter).
+    notable: >-
+      cross-references `three-tier-eval-harness` under tooling — this is the analogous
+      fixed-format idea applied to ordinary test runs rather than skill-quality evals.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/test/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/report-format.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - structured QA report
+      - cross-toolchain format
+    decision: {state: candidate}
+    legacy: true
+
+  - key: suites-green-before-gate-b
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      bee-evolving requires two specific automated test suites to pass before Gate B (the
+      human diff review) is even offered — a mechanical precondition ahead of the human
+      judgment step, so the human never reviews a diff that hasn't already cleared automated
+      checks.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-evolving/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - suites green precondition
+      - Gate B ordering
+    decision: {state: candidate}
+    legacy: true
+
+  - key: synthetic-scale-and-witness-harness
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Hạ tầng test/eval theo naming convention chặt (`e2e_*`, `repro_*` cho bug ID,
+      `proptest_*`, `conformance_*` br-vs-Go-bd parity, `storage_*`, shell harness emit
+      JSONL). Notable: **synthetic scale** sinh JSONL tất định 10k–250k issue (CI) tới
+      **1,000,000 issue / 10,000 simulated agent** (`BR_SYNTHETIC_MILLION=1`), validate qua
+      `br sync --import-only`/`doctor`/`sync --status` thật; **contention replay lab** ghi
+      worker-id/command/timing/estimated-lock-wait + "replay seed", replay dựng lại
+      workspace từ trace và báo worker/event phân-kỳ đầu tiên; **NUMA/high-core profile**
+      (lscpu/numactl/hyperfine + strace -c, golden stdout/stderr per command) →
+      `br.numa-read-command-profile.v1`; **E2E coverage matrix** (61 lệnh, 93%, gap có tên)
+      tự-ghi provenance "Original agent: SilentFalcon (opus-4.5)". Sync-safety witness
+      (`sync_safety_witness.sh`) trace syscall thật.
+    notable: >-
+      eval-bằng-corpus-tổng-hợp-tất-định + replay-lab-từ-trace là tầng testing swarm-scale
+      mà forgent multi-agent sẽ cần để chứng minh không vỡ ở tải cao; đối chiếu
+      external-benchmark của harness (delta khai trước) — br thêm "replay từ seed để tái
+      hiện contention bug" và coverage-matrix tự-ghi-model-tác-giả. Bài học: test scale phải
+      tất định + tái hiện được, không phải chạy-một-lần-may-rủi (cùng gene "diễn tập
+      giết-thật" trong critical-patterns forgent).
+    where:
+      - beads-rust@ab0288cb:docs/TESTING_GUIDELINES.md
+      - beads-rust@ab0288cb:docs/SWARM_SCALE_TUNING.md
+      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - synthetic million
+      - contention replay seed
+      - NUMA profile
+      - e2e coverage matrix
+      - conformance br-vs-bd
+      - deterministic scale corpus
+      - provenance
+    decision: {state: candidate}
+    legacy: true
+
+  - key: test-monolith-split-conservation
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Từ 05a131f (contention-split cs-1/cs-2a/cs-2b): monolith `test_lib.mjs` (~9.6k dòng,
+      ~100 section, 430 check) tách theo dải section liền mạch thành các suite theo module
+      dưới `skills/bee-hive/templates/tests/`, kèm **chứng bảo toàn số check** (430 = 204 +
+      226) rồi mới xoá bản gốc; fixture dùng chung trích ra `scripts/lib/test-fixture.mjs`
+      1:1, không đổi hành vi test lúc trích.
+    notable: >-
+      refactor test lớn thường mất lặng lẽ vài assertion; ở đây "conservation proof" là điều
+      kiện để được xoá monolith — kiểm được, không phải niềm tin. Cùng động cơ với discovery
+      cs-4: một file test khổng lồ vừa là điểm va chạm merge vừa là chỗ trốn của test chết.
+      (Nợ còn lại: comment trong `test-fixture.mjs` vẫn tự xưng chỉ được import từ
+      `test_lib.mjs` đã bị xoá — doc stale.)
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/tests/test_cells.mjs
+      - beehive@05a131f:skills/bee-hive/templates/tests/test_claims.mjs
+      - beehive@05a131f:skills/bee-hive/templates/tests/test_state.mjs
+      - beehive@05a131f:scripts/lib/test-fixture.mjs
+      - beehive@05a131f:docs/specs/verify-pipeline.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - check-count conservation
+      - monolith split
+      - shared test fixture
+      - merge-contention hotspot
+    decision: {state: candidate}
+    legacy: true
+
+  - key: test-prune-negative-control
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      `bee-grooming`'s test-prune dimension (test-economy D4/D8): a read-only review-tier
+      scan surfaces duplicate-logic/low-validation-value tests with evidence per candidate.
+      Allowed action: merge near-duplicates into one table-driven test, or delete a
+      genuinely dead case — never a raw line-count cut. Hard gate: every touched suite must
+      run green **after the prune, in the same batch** ("verify later" = not ready).
+      Surviving case(s) must still demonstrably catch what the pruned duplicates caught — "a
+      quieter suite is not proof of a safe prune, a still-triggering guard is."
+    where:
+      - beehive@1.18.3:bee-grooming/SKILL.md
+    legacy_where: '`bee-grooming/SKILL.md` §2 (test-prune).'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - test-prune
+      - negative control
+      - table-driven merge
+    decision: {state: candidate}
+    legacy: true
+
+  - key: verify-manifest-floor-guard
+    domains:
+      - testing-evals
+    layer: null
+    what: >-
+      Từ 05a131f: chống "verify âm thầm rụng suite" bằng HAI kiểm độc lập — (1) sàn đông
+      cứng `SUITE_FLOOR_COUNT` mà tổng suite phát hiện được không bao giờ được tụt dưới, (2)
+      danh sách `MANDATORY_SUITES` chọn lọc, mỗi cái kiểm CẢ tồn tại trên đĩa LẪN có mặt
+      trong mảng `SUITES` mà runner export. Bản thân checker có self-test trên dữ liệu tổng
+      hợp để chứng nó thật sự cắn.
+    notable: >-
+      viết lại vì chính đợt cs-4: khi tập suite chuyển từ mảng-tay sang discovery, phép kiểm
+      "khớp chính xác mảng" mất nghĩa — sàn + membership bắt hai hình thái hỏng KHÁC nhau
+      (suite bị xoá vs suite bị exclude). Đây là một dạng `evidence-before-claims` áp cho
+      chính bộ đo: "xanh" chỉ đáng tin nếu chứng được là đã chạy đủ.
+    where:
+      - beehive@05a131f:scripts/test_verify_manifest.mjs
+      - beehive@05a131f:scripts/run_verify.mjs
+      - beehive@05a131f:docs/specs/verify-pipeline.md
+      - beehive@05a131f:.github/workflows/windows.yml
+    contrast: null
+    host: verify pipeline của forgent/repo
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - SUITE_FLOOR_COUNT
+      - MANDATORY_SUITES
+      - checker self-test bites
+      - discovery-era guard rewrite
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row verify-suite-integrity (beehive:verify-manifest-floor-guard +
+        beehive:hermetic-verify-env-sealing + beehive:honest-windows-ci-subset): Ba mảnh rẻ
+        cùng một luật "bộ đo phải tự chứng": sàn số suite + danh sách bắt buộc (checker có
+        self-test chứng nó cắn); xoá session id khỏi env con (trị xanh-giả khi dev chạy
+        verify TỪ TRONG một phiên harness sống — ca này forgent dính được ngay); và CI tự
+        khai chính xác nó KHÔNG chứng cái gì. F1 vì là script + convention. Kèm
+        `parallel-verify-runner-discovery`: bỏ mảng suite viết tay không vì thẩm mỹ mà vì nó
+        là điểm va chạm merge của mọi feature thêm test
+    legacy: true

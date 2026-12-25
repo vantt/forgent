@@ -1,0 +1,1 @@
+- Fixed: `fgos session type` and the mailbox wake reach an idle session whose CLI has updated to a version nobody listed. The screen decides whether to type; at a version this machine has not submitted a line at, Enter is pressed only after the input box reads back as that line alone, else the answer is `composer-readback-mismatch` and the text stays in the box.

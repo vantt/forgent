@@ -1,8 +1,8 @@
 use crate::common::{spec_limits, t};
 use fgos_mailbox_core::{
     delivery_report, inbox_text, nudge_sentence, record_error_text, record_unavailable_text,
-    refusal_text, Generation, Kind, MessageId, MessageView, NudgeReport, Refusal, SendOutcome,
-    ShortName, VersionClause, WakeDrop,
+    refusal_text, Generation, Kind, MailId, MailView, NudgeReport, Refusal, SendOutcome, ShortName,
+    VersionClause, WakeDrop,
 };
 use serde_json::json;
 
@@ -13,7 +13,7 @@ fn name(text: &str) -> ShortName {
 
 fn outcome(effective_wake: bool, wake_dropped: Option<WakeDrop>) -> SendOutcome {
     SendOutcome {
-        id: MessageId::from_text("a1b2"),
+        id: MailId::from_text("a1b2"),
         to: name("forgent-claude-7f"),
         to_inherited_role: None,
         to_generation: Generation::FIRST,
@@ -208,10 +208,10 @@ fn each_refusal_code_renders_from_its_section_and_policy_refusals_say_do_not_ret
 }
 
 #[test]
-fn an_acknowledgement_request_on_a_reply_to_a_flagged_message_is_refused_with_the_way_out() {
+fn an_acknowledgement_request_on_a_reply_to_a_flagged_mail_is_refused_with_the_way_out() {
     assert_eq!(
         refusal_text(&Refusal::AckOnAck, &spec_limits()),
-        "Refused: ack-on-ack.\nThis message answers one that asked for an acknowledgement; your reply is the acknowledgement and asks for nothing back. Send it again without --need-ack."
+        "Refused: ack-on-ack.\nThis mail answers one that asked for an acknowledgement; your reply is the acknowledgement and asks for nothing back. Send it again without --need-ack."
     );
 }
 
@@ -231,16 +231,16 @@ fn an_inbox_listing_has_one_line_per_pending_item_with_its_state_and_says_no_pen
 ) {
     let limits = spec_limits();
     let items = vec![
-        MessageView {
-            id: MessageId::from_text("a1"),
-            kind: Kind::Message,
+        MailView {
+            id: MailId::from_text("a1"),
+            kind: Kind::Mail,
             from_label: "forgent-codex-2c".to_string(),
             recorded_at: t(10),
             offers: 0,
             in_flight: false,
         },
-        MessageView {
-            id: MessageId::from_text("b2"),
+        MailView {
+            id: MailId::from_text("b2"),
             kind: Kind::Notice,
             from_label: "mailbox".to_string(),
             recorded_at: t(11),
@@ -250,7 +250,7 @@ fn an_inbox_listing_has_one_line_per_pending_item_with_its_state_and_says_no_pen
     ];
     assert_eq!(
         inbox_text(Some(&items), &limits),
-        "a1 message from=forgent-codex-2c state=recorded offers=0\nb2 notice from=mailbox state=in-flight offers=1"
+        "a1 mail from=forgent-codex-2c state=recorded offers=0\nb2 notice from=mailbox state=in-flight offers=1"
     );
     assert_eq!(inbox_text(Some(&[]), &limits), "No pending mail.");
     assert_eq!(

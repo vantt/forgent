@@ -1,7 +1,7 @@
 ---
 id: ds-rdtaqtdla7
 title: "Discovery: The hourly periodic review still binds to gemini and dies before reaching a model on rc.18 (run-error not-sent in 0.3 s, or infra-exec-failed), so no review returns a claim"
-status: open
+status: settled
 source:
   - p-hiuuaescu3
 created: 2026-12-24

@@ -14,6 +14,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use crate::record::store::RECORDS_STORE;
 use fgos_identity::{resolve_current, Source};
 use serde::Serialize;
 use serde_json::Value;
@@ -78,6 +79,17 @@ pub fn writer_shard_name() -> String {
         Source::Env => identity.id.to_string(),
         Source::Pid | Source::Unresolved => format!("pid-{}", identity.id),
     }
+}
+
+/// The shard stem this process appends to in `store`. In the record store, whose readers open every file, a
+/// process with no session id shares the day's shard with the others: one file per process ever run grows without
+/// bound. Appends are serialised by the store lock, so a shared shard is safe.
+pub(crate) fn shard_writer_name(store: &str) -> String {
+    let writer = writer_shard_name();
+    if store == RECORDS_STORE && writer.starts_with("pid-") {
+        return crate::record::store::day_stem(std::time::SystemTime::now());
+    }
+    writer
 }
 
 /// Whether `shard` is named for a session id, which is unique across machines
@@ -148,7 +160,7 @@ pub fn probe_observe_dir(root: &Path) -> io::Result<bool> {
 /// The current writer's shard path, creating the store directories first.
 pub fn shard_path(root: &Path, store: &str) -> io::Result<PathBuf> {
     let dir = store_dir(root, store, true)?.expect("created store directory exists");
-    let writer = writer_shard_name();
+    let writer = shard_writer_name(store);
     let mut components = Path::new(&writer).components();
     if writer.contains(['/', '\\'])
         || !matches!(components.next(), Some(std::path::Component::Normal(_)))
@@ -209,6 +221,29 @@ pub fn append_lines(
     tail: TornTail,
     lines: &[Vec<u8>],
 ) -> io::Result<PathBuf> {
+    let (path, appended) = append_lines_unsynced(root, store, tail, lines)?;
+    appended.sync()?;
+    Ok(path)
+}
+
+/// Appended lines that are not on disk yet.
+#[must_use]
+pub(crate) struct Unsynced(File);
+
+impl Unsynced {
+    pub(crate) fn sync(self) -> io::Result<()> {
+        self.0.sync_all()
+    }
+}
+
+/// [`append_lines`] without the sync: the caller syncs what is returned, which it may do after releasing the
+/// store lock so that no other writer waits on the disk.
+pub(crate) fn append_lines_unsynced(
+    root: &Path,
+    store: &str,
+    tail: TornTail,
+    lines: &[Vec<u8>],
+) -> io::Result<(PathBuf, Unsynced)> {
     let path = shard_path(root, store)?;
     let mut file = open_regular(
         &path,
@@ -235,8 +270,7 @@ pub fn append_lines(
         buffer.extend_from_slice(line);
     }
     file.write_all(&buffer)?;
-    file.sync_all()?;
-    Ok(path)
+    Ok((path, Unsynced(file)))
 }
 
 /// Retains at most cap+1 bytes of a logical line, draining an overflowing one

@@ -5,7 +5,7 @@
   "file": "authoring-source.config.json",
   "copied-from": ".fgos/config.json at ef4a056d7, reshaped at 9758cb1bf (taste moved to runner.roles; seat and marketing blocks removed; council, business and marketing rows removed with the standard's, coding:implement left with its prefer only; the retired Iron Law section removed)",
   "commit": "ef4a056d7",
-  "sha256": "08000e692609c9869fe984231bce28961ef57c89036c2d825b7520545391f589"
+  "sha256": "1bd700a1c4afdc89c157706a3c5c3378324e5a7e8f9519f79594f99c438b345d"
  },
  "exclusions": [
   {

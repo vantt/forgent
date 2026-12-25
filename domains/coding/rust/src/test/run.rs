@@ -15,10 +15,14 @@ use super::plan::{audit, render_audit, render_text, Checkout, Graph, PlanOutcome
 use super::select::{read_json_lines, summarize_runs};
 use super::toolchain::{side, ChildRequest, Toolchain};
 use crate::settings::TestSettings;
+use fgos_process::facts::{MachinePressure, PressureReading};
+use fgos_run_supervisor::machine_capacity::{
+    drop_run, seats_held, RunAgents, RunPressure, RunRecord,
+};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// From this many chosen test files a run is a suite-sized job.
 pub const HEAVY_NODE_FILES: usize = 100;
@@ -260,11 +264,53 @@ pub fn compile_cache_with(
     })
 }
 
-/// What a run reaches outside itself: children, the queue and the main checkout's run files. Production fills them
-/// in the CLI; a test passes fakes.
+/// The machine's pressure totals at one moment, `at` counted from any fixed origin: two snapshots give the mean of
+/// the time between them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct PressureSnapshot {
+    pub at: Duration,
+    pub totals: MachinePressure,
+}
+
+/// The production pressure reader.
+pub fn pressure_now() -> PressureSnapshot {
+    static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    PressureSnapshot {
+        at: ORIGIN.get_or_init(Instant::now).elapsed(),
+        totals: fgos_process::facts::machine_pressure(),
+    }
+}
+
+/// The production count of agents: the seats held on the machine, `None` when a pool cannot be read.
+pub fn agents_now() -> Option<u64> {
+    seats_held(&fgos_holder_lock::lock_root()).total()
+}
+
+/// The mean percent of each resource between two snapshots; an unknown one stays unknown.
+fn mean_pressure(before: PressureSnapshot, after: PressureSnapshot) -> RunPressure {
+    let mean = |from: Option<PressureReading>, to: Option<PressureReading>| {
+        fgos_process::facts::mean_pressure_percent(
+            from?.total_us,
+            to?.total_us,
+            after.at.checked_sub(before.at)?,
+        )
+    };
+    RunPressure {
+        disk: mean(before.totals.disk, after.totals.disk),
+        memory: mean(before.totals.memory, after.totals.memory),
+        cpu: mean(before.totals.cpu, after.totals.cpu),
+    }
+}
+
+/// What a run reaches outside itself: children, the queue, the machine's facts and the main checkout's run files.
+/// Production fills them in the CLI; a test passes fakes.
 pub struct RunPorts<'a> {
     pub spawn: &'a dyn Fn(&ChildSpec) -> i32,
     pub queue: &'a dyn Fn(Seat) -> Result<Hold, String>,
+    /// The machine's pressure totals now ([`pressure_now`]).
+    pub pressure: &'a dyn Fn() -> PressureSnapshot,
+    /// The seats held on the machine now ([`agents_now`]).
+    pub agents: &'a dyn Fn() -> Option<u64>,
     /// The checkout the tests run in.
     pub root: PathBuf,
     /// The main checkout: its `.fgos/runtime` holds the map, the metrics and the scratch files.
@@ -749,7 +795,8 @@ fn merge_recorded(
 }
 
 /// Runs `plan`: prints it, then (inside the queue when the job is heavy) the runner over the chosen files and cargo
-/// over the reached crates, reruns at most [`RERUN_LIMIT`] failing files once, and appends one metrics line.
+/// over the reached crates, reruns at most [`RERUN_LIMIT`] failing files once, appends one metrics line and puts one
+/// record in the project's capacity inbox.
 pub fn run(
     plan: &PlanOutcome,
     args: &RunArgs,
@@ -795,6 +842,12 @@ fn run_body(
     let record_file = scratch.join(format!("test-deps-{pid}.jsonl"));
     let failed_log = scratch.join(format!("test-failed-{pid}.txt"));
     let mut status = 0;
+    // The whole run's facts, from before the first child.
+    let agents_start = (ports.agents)();
+    let pressure_start = (ports.pressure)();
+    let ran_from = Instant::now();
+    // The cargo child's own seconds and pressure.
+    let mut cargo_alone = None;
     let (mut node_seconds, mut node_status, mut rerun) = (None, None, None);
     if shape.runs_node {
         let _ = std::fs::create_dir_all(&scratch);
@@ -865,6 +918,7 @@ fn run_body(
         let cpu_before = fgos_process::facts::children_cpu_seconds();
         let load_before = fgos_process::facts::load_average_1m();
         slot_wait = build_wait.or(suite_wait);
+        let pressure_before = (ports.pressure)();
         let code = (ports.spawn)(
             &side(ports.toolchains, CARGO_SIDE)
                 .expect("a cargo side runs only with a Rust adapter")
@@ -882,7 +936,9 @@ fn run_body(
                     stderr_copy: Some(cargo_stderr.clone()),
                 }),
         );
-        cargo_seconds = Some(started.elapsed().as_secs_f64());
+        let seconds = started.elapsed().as_secs_f64();
+        cargo_alone = Some((seconds, mean_pressure(pressure_before, (ports.pressure)())));
+        cargo_seconds = Some(seconds);
         cargo_cpu_seconds = cpu_before
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
@@ -897,6 +953,12 @@ fn run_body(
         }
     }
     drop(seat);
+    let pressure = mean_pressure(pressure_start, (ports.pressure)());
+    let ran_seconds = ran_from.elapsed().as_secs_f64();
+    let agents = RunAgents {
+        start: agents_start,
+        end: (ports.agents)(),
+    };
     let rust = match &plan.crates {
         Some(crates) if !plan.full && crates.tests.is_empty() => json!("none"),
         Some(crates) if !plan.full => {
@@ -939,7 +1001,22 @@ fn run_body(
     if let Some(rerun) = rerun {
         line["rerun"] = rerun;
     }
+    line["pressure"] = json!(pressure);
+    line["agents"] = json!(agents);
     append_line(&ports.main.join(RUN_METRICS_PATH), &line);
+    // With a cargo child the record is that child's alone: the machine learns by comparing the seconds of runs of
+    // like CPU seconds, which Node time or a wait for a seat would skew.
+    let (seconds, pressure) = cargo_alone.unwrap_or((ran_seconds, pressure));
+    let record = RunRecord {
+        seconds,
+        cpu_seconds: cargo_cpu_seconds,
+        pressure,
+        agents,
+        standard: cargo_status == Some(0) && cache.is_none(),
+    };
+    if let Err(error) = drop_run(&ports.main, &record) {
+        eprintln!("coding test: run not put in the capacity inbox: {error}");
+    }
     status
 }
 

@@ -5,14 +5,17 @@
     "10": { "kinds": ["lease"], "note": "runner, gateway" },
     "15": { "kinds": ["lease"], "note": "attempt" },
     "20": { "kinds": ["mutex"], "note": "merge-slot--<target>" },
+    "25": { "kinds": ["mutex"], "note": "work-item-checkpoint: one portfolio publish at a time, taken under the merge slot" },
     "30": { "kinds": ["lease"], "note": "dispatch cwd" },
     "40": { "kinds": ["mutex"], "note": "worktree-admin" },
     "50": { "kinds": ["mutex"], "note": "main checkout" },
     "55": { "kinds": [], "note": "git index.lock: outside fgOS, no registry row; the hook tries rank 50 once" },
-    "57": { "kinds": ["mutex"], "note": "work-item-record: serialises checks, claim publication and event settlement before event-seal" },
+    "56": { "kinds": ["mutex"], "note": "work-item-effect--<key>: one verb whose slow part runs outside work-item-record" },
+    "57": { "kinds": ["mutex"], "note": "work-item-record: serialises the checks and the append of one work-item write before event-seal; never held across git, network or a merge slot" },
     "58": { "kinds": ["mutex"], "note": "event-seal" },
     "60": { "kinds": ["hot-mutex"], "note": "hot state (events + claims)" },
     "70": { "kinds": ["mutex"], "note": "event-append" },
+    "75": { "kinds": ["mutex"], "note": "lane-door: the machine's seat decision, taken before a seat" },
     "80": { "kinds": ["mutex", "lease"], "note": "leaves: advance, reconcile, recovery, observe, provider account, activation, install, gate, full-suite, repo-config, git-operation, mailbox, session-rotation, test-deps-map" }
   },
   "locks": [
@@ -98,13 +101,31 @@
       "note": "serialises bringing one herdr worker session up (src/runner/dispatch/worker-session-boot.mjs, mailbox lane live twin); <id> is the session name"
     },
     {
+      "name": "lane-door",
+      "kind": "mutex",
+      "scope": "machine",
+      "rank": 75,
+      "v3Path": "<lockRoot>/lane-door.lock",
+      "owner": "run-supervisor",
+      "note": "new lock, no v1 predecessor; held only while one seat decision is made (count, order, seat lock, sidecar, the taker's own waiting marker) and while the machine's capacity files are rewritten (packages/run-supervisor/rust/src/lanes.rs door)"
+    },
+    {
+      "name": "head-seat",
+      "kind": "mutex",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/head-seat/<k>.lock",
+      "owner": "run-supervisor",
+      "note": "new lock, no v1 predecessor; one seat of the machine's leads and planners, counted together with lane against the machine's level. The run supervisor of a lead or planner session holds one for as long as it supervises (packages/run-supervisor/rust/src/lanes.rs)"
+    },
+    {
       "name": "lane",
       "kind": "mutex",
       "scope": "machine",
       "rank": 80,
       "v3Path": "<lockRoot>/lane/<k>.lock",
       "owner": "run-supervisor",
-      "note": "new lock, no v1 predecessor; one seat of the machine's worker pool, k in 0..workerSlots.ceiling. The run supervisor of a top-level worker seat holds one from before it launches the agent until the agent exits (packages/run-supervisor/rust/src/lanes.rs); a head session and a nested dispatch take none"
+      "note": "new lock, no v1 predecessor; one worker seat of the machine pool, k below the machine's level (workerSlots.ceiling while it has none), higher for an adopted agent. The run supervisor of a top-level worker seat holds one from before it launches the agent until the agent exits (packages/run-supervisor/rust/src/lanes.rs); a lead or planner takes head-seat instead, a nested dispatch takes none"
     },
     {
       "name": "gate",
@@ -134,13 +155,61 @@
       "note": "serialises fgOS's seeds of the operator's claude folder-trust store (Rust owner packages/run-supervisor/rust/src/controller/trust_store.rs seed_trust; v1 source retired Node module trust-store.mjs seedTrust), so one seed never drops another's entry"
     },
     {
+      "name": "work-item-checkpoint",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 25,
+      "v3Path": "<fgosDir>/locks/work-item-checkpoint.lock",
+      "owner": "work-item",
+      "recordHolds": true,
+      "note": "one checkpoint or reverse-loaded session write at a time, from its snapshot to its settle, and no `supervisor widen --withdraw` meanwhile (apps/fgos/src/wiring/backlog_checkpoint.rs); held across git and network on purpose, which work-item-record never is"
+    },
+    {
+      "name": "work-item-effect",
+      "kind": "mutex",
+      "scope": "repo",
+      "rank": 56,
+      "v3Path": "<fgosDir>/locks/work-item-effect--<key>.lock",
+      "owner": "work-item",
+      "recordHolds": true,
+      "note": "one work-item verb whose slow part runs outside work-item-record: key `add` (the near-duplicate search) or a plan or discussion address (its claim-ref publication) (apps/fgos/src/wiring/backlog_host.rs); claim CAS still excludes other machines"
+    },
+    {
       "name": "work-item-record",
       "kind": "mutex",
       "scope": "repo",
       "rank": 57,
       "v3Path": "<fgosDir>/locks/work-item-record.lock",
       "owner": "work-item",
-      "note": "serialises the read, the checks and the append of one work-item write in a repository (the near-duplicate search of backlog add runs inside it), so two sessions never both pass the same base-version, key or near-duplicate check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); ranks below event-seal and the Git transport admission ceiling (60) because claim publication runs inside it before event-append; claim CAS still excludes other machines"
+      "recordHolds": true,
+      "note": "serialises the read, the checks and the append of one work-item write in a repository, so two sessions never both pass the same base-version or key check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); never held across git, network or a merge slot; ranks below event-seal"
+    },
+    {
+      "name": "fgosd",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/fgosd.lock",
+      "owner": "fgosd",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); held by the worker for its whole life and the truth of whether it runs; no process domain is ever declared on it, so a successor never kills what a pulse started"
+    },
+    {
+      "name": "fgosd-guard",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/fgosd-guard.lock",
+      "owner": "fgosd",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); held by the guard for its whole life; no process domain is ever declared on it"
+    },
+    {
+      "name": "fgosd-install",
+      "kind": "mutex",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/fgosd-install.lock",
+      "owner": "fgosd",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); serialises installing, replacing and removing the fgosd binary and its OS entry; no process domain is ever declared on it"
     },
     {
       "name": "identity-pins",

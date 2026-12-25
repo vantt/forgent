@@ -38,26 +38,22 @@
   "typedNudges": {
     "claude": {
       "channel": "typed",
-      "source": "packages/agent-protocol/contracts/fixtures/terminal/claude/: composer vectors (the versions are the claude terminal profile's `pinned_version` and `also_tested`, not a list here); typed only through session-host's idle, empty and dialog-free gate"
+      "source": "packages/agent-protocol/contracts/fixtures/terminal/claude/: composer vectors; typed only through session-host's idle, empty and dialog-free gate"
     },
     "codex": {
       "channel": "typed",
-      "versions": ["0.166.0"],
       "source": "packages/agent-protocol/contracts/fixtures/terminal/codex/: composer vectors; raw text and Enter, never the prompt door"
     },
     "agy": {
       "channel": "typed",
-      "versions": ["1.5.18"],
       "source": "packages/agent-protocol/contracts/fixtures/terminal/agy/: composer vectors; this channel does not enable the deferred agy hooks"
     },
     "pi": {
       "channel": "typed",
-      "versions": ["1.3.0"],
       "source": "packages/agent-protocol/contracts/fixtures/terminal/pi/: composer vectors"
     },
     "omp": {
       "channel": "typed",
-      "versions": ["18.11.2"],
       "source": "packages/agent-protocol/contracts/fixtures/terminal/omp/: composer vectors"
     }
   },

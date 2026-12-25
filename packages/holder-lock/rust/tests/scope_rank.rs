@@ -320,3 +320,41 @@ fn borrowed_handle_runs_through_the_existing_io_door_without_extra_inherited_cop
     release(owner);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn a_recorded_hold_names_its_holder_to_a_busy_taker_and_appends_its_duration_on_release() {
+    let _serial = common::serial();
+    let root = common::temp_dir("scope-hold-record");
+    let params = BTreeMap::from([("fgosDir".to_owned(), root.to_string_lossy().into_owned())]);
+    let history = root.join("locks/work-item-record.lock.holds.jsonl");
+    let mut holder = LockScope::seeded(Vec::new()).unwrap();
+    holder
+        .acquire("work-item-record", &params, Wait::Try)
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+
+    let mut taker = LockScope::seeded(Vec::new()).unwrap();
+    let refusal = taker
+        .acquire("work-item-record", &params, Wait::Ms(20))
+        .unwrap_err()
+        .to_string();
+    assert!(refusal.starts_with("lock-busy:"), "{refusal}");
+    assert!(refusal.contains("holder_verb="), "{refusal}");
+    let held_ms: u64 = refusal
+        .split("held_ms=")
+        .nth(1)
+        .and_then(|rest| rest.split(',').next())
+        .and_then(|ms| ms.parse().ok())
+        .unwrap_or_else(|| panic!("no held_ms in {refusal}"));
+    assert!(held_ms >= 30, "{refusal}");
+    assert!(!history.exists(), "a hold is recorded when it ends");
+
+    drop(holder);
+    let lines = std::fs::read_to_string(&history).unwrap();
+    let line: serde_json::Value = serde_json::from_str(lines.trim()).unwrap();
+    assert!(line["heldMs"].as_u64().unwrap() >= 30, "{line}");
+    assert_eq!(line["pid"], std::process::id());
+    assert!(!root
+        .join("locks/work-item-record.lock.holder.json")
+        .exists());
+}

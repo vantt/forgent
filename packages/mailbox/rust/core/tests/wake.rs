@@ -32,13 +32,13 @@ fn within_one_exchange_the_first_max_per_exchange_wake_sends_take_effect_and_the
 
     assert!(!next.effective_wake);
     assert_eq!(next.wake_dropped, Some(WakeDrop::ExchangeQuota));
-    let header = pair.state.message(&next.id).unwrap();
+    let header = pair.state.mail(&next.id).unwrap();
     assert!(header.wake);
     assert!(!header.effective_wake);
 }
 
 #[test]
-fn a_reply_to_a_woken_message_wakes_its_requester_within_the_quota() {
+fn a_reply_to_a_woken_mail_wakes_its_requester_within_the_quota() {
     let mut pair = Pair::new(t(0));
     let quota = u64::from(pair.limits.wake.max_per_exchange);
     let mut sent = Vec::new();
@@ -114,15 +114,15 @@ fn a_wake_false_send_never_takes_effect() {
 
     assert!(!sent.effective_wake);
     assert_eq!(sent.wake_dropped, None);
-    assert!(!pair.state.message(&sent.id).unwrap().effective_wake);
+    assert!(!pair.state.mail(&sent.id).unwrap().effective_wake);
 }
 
 #[test]
-fn a_stop_claim_takes_only_effective_wake_messages_a_dropped_wake_message_waits_for_the_next_step_claim_and_notices_wait_too(
+fn a_stop_claim_takes_only_effective_wake_mails_a_dropped_wake_mail_waits_for_the_next_step_claim_and_notices_wait_too(
 ) {
     let mut pair = Pair::new(t(0));
     let quota = pair.limits.wake.max_per_exchange as usize;
-    // A notice for b: its message to a expired unread.
+    // A notice for b: its mail to a expired unread.
     pair.send("b", A_NAME, "never read", t(0));
     let now = Pair::after(t(0), pair.limits.record.ttl_sec);
     pair.sweep(now);
@@ -144,8 +144,8 @@ fn a_stop_claim_takes_only_effective_wake_messages_a_dropped_wake_message_waits_
         .map(|i| (i.id.clone(), i.kind()))
         .collect();
     assert_eq!(kinds.len(), 3);
-    assert!(kinds.contains(&(sent[quota].id.clone(), Kind::Message)));
-    assert!(kinds.contains(&(fyi.id, Kind::Message)));
+    assert!(kinds.contains(&(sent[quota].id.clone(), Kind::Mail)));
+    assert!(kinds.contains(&(fyi.id, Kind::Mail)));
     assert!(kinds.iter().any(|(_, kind)| *kind == Kind::Notice));
 }
 

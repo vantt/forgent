@@ -1,7 +1,7 @@
 ---
 id: ds-xi2z4w6mqi
 title: "Discovery: A head renamed mid-flight cannot ack or cancel the owner questions it asked under its old role"
-status: open
+status: paused
 source:
   - p-siwamt2owf
 created: 2026-12-24
@@ -10,7 +10,42 @@ case: wf-run-1798115865536-607aa2b7
 
 # Discovery: A head renamed mid-flight cannot ack or cancel the owner questions it asked under its old role
 
+discussion: open
+
+## Hand-off
+
+Không có gì để lập kế hoạch. Owner chọn đóng việc p-siwamt2owf mà không xây gì (2026-12-24, Q1 `q-bang4uy4bp`). Thảo luận dừng tại đây.
+
+- Cách làm khi lại gặp: phiên giám sát hoặc thư ký huỷ hộ câu hỏi dưới tên cũ. Câu đã trả lời khi đó mang trạng thái `cancelled` thay vì `acked`; nội dung trả lời vẫn còn.
+- Mở lại khi: một head bị đổi tên lần nữa mà còn câu hỏi chưa đóng. Khi đó bắt đầu từ phương án B của Q1 (nhận ra phiên theo mã thảo luận), vì nó nhỏ nhất.
+
 ## 1. Trạng thái hiện tại
+
+**Vòng 2 (2026-12-24).** Không còn điểm mở. Owner chọn phương án A của Q1: đóng việc, không xây gì.
+
+**Vòng 1 (2026-12-24).** Việc này ghi từ đúng một lần đổi tên head, ngày 2026-12-04, chạm ba câu hỏi. Kho 894 câu hỏi
+không có lần thứ hai. Shaper hỏi Q1 (`q-bang4uy4bp`) và khuyến nghị đóng.
+
+### Bằng chứng của vòng 1 (đọc trên fg-server, 2026-12-24 khoảng 19:55)
+
+- **Tần suất.** Trong `.fgos/cache/questions.json` (894 câu, từ 2026-11-19), chỉ `q-6gwdfa3xdi` và `q-eyyviqs2e6` bị huỷ với lý do
+  "asker head renamed". Câu thứ ba của lần đó, `q-5rhicf7jzj`, bị huỷ vì đã trả lời trong chat. Cách tìm là khớp chữ trong lý
+  do, nên một lần đổi tên không ai ghi lý do sẽ không hiện ra.
+- **Hậu quả thật.** Câu trả lời của owner không mất: cả hai bản ghi vẫn giữ `answer` sau khi huỷ. Cái sai là trạng thái cuối
+  `cancelled` thay vì `acked`, và một phiên khác phải đóng hộ.
+- **Nguyên nhân gốc yếu đi.** Role cũ lấy từ tên chủ đề (`head:shaper-backlog-to-ready-pipeline`), nên đổi chủ đề là đổi role.
+  Các shaper hỏi trong ngày 2026-12-24 đều mang role theo id thảo luận (`head:shaper-ds-...`), không đổi khi đổi chủ đề. Chưa hết
+  hẳn: `core/skills/fgos-secretary/SKILL.md:82` vẫn mở shaper bằng `--name <slug>`; lần gần nhất thấy là 2026-12-23
+  (`head:shaper-rule-homes`).
+- **Luật có sẵn không dùng lại nguyên được.** `answer` của shaper đã xét "câu hỏi của chính thảo luận mình"
+  (`packages/questions/rust/src/refcheck.rs`, `is_own_discussion`), nhưng so nguyên tên nhánh, mà tên nhánh cũng đổi trong lần
+  đó; và nó đòi cùng role một cách cố ý (sửa sau review `05afda4fbc`, 2026-12-08). Phần không đổi là id `ds-3in4yb5thk`
+  trong tên nhánh ghi kèm câu hỏi.
+- **Mục tiêu cha** `p-6oeh24yhvs` (owner chốt ở `q-g2dy462ael`, 2026-12-20) cho phép mỗi việc con kết thúc `done` hoặc
+  `wontfix` có lý do, nên đóng việc này không làm hỏng mục tiêu.
+- **Component sở hữu:** `questions` (`fgos coding authority locate`). Không cần component mới.
+
+### Kết quả discovery (nguyên văn)
 
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
@@ -33,11 +68,43 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > plans/261219-2357-owner-questions-fewer-right-place-never-stuck/reports/lead-261220-0300-close.md:17 - kept open for that decision
 > .fgos/cache/questions.json - q-6gwdfa3xdi was answered, then cancelled by another session with reason 'asker head renamed, ack refused as not-asker'; my search of this cache showed no owner answer on the A/B/C choice
 
+## 2. Mục tiêu & đề bài
+
+Khi một head đổi tên giữa chừng, nó thành một phiên mới dưới role mới. Kho câu hỏi chỉ cho phiên đã hỏi, hoặc phiên cùng role,
+xác nhận đã nhận câu trả lời; nên head mới bị từ chối với chính các câu nó đã hỏi. Đề bài là quyết xem chuyện này có đáng một
+cơ chế không, và nếu có thì cơ chế nhỏ nhất nào đủ.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| Điểm | Trạng thái |
+|---|---|
+| Lỗi còn trong mã | Rõ: `may_close` trong `packages/questions/rust/src/usecase.rs` chỉ nhận cùng phiên hoặc cùng role |
+| Tần suất | Rõ: một lần trong 894 câu hỏi (giới hạn cách tìm ở §1) |
+| "Đổi tên head" là gì | Rõ: không có lệnh nào; là dừng phiên cũ và mở phiên mới dưới tên khác |
+| Đóng, hay sửa, và sửa kiểu nào | Rõ: đóng, không xây gì. Q1 (`q-bang4uy4bp`), §4 |
+| Câu đã trả lời có được tính không | Rõ nếu sửa: có, vì hai câu kẹt đều đã có câu trả lời |
+| Phiên kế tiếp mở theo tên cũ | Chưa kiểm bằng cách chạy. Đọc mã: tên cũ không còn khớp thư mục thảo luận nào nên lệnh mở bị từ chối `discussion-not-found` |
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+Owner chọn phương án A của Q1 (`q-bang4uy4bp`), 2026-12-24: đóng p-siwamt2owf là `wontfix`, không xây cơ chế nào. Không tạo
+D-ID vì không có quyết định thiết kế nào.
 
-## Hand-off
+## 5. Q&A log
+
+- **2026-12-24, vòng 1 (shaper, một mình).** Đo tần suất, đọc luật ack/cancel và lịch sử của nó, hỏi Q1 (`q-bang4uy4bp`).
+- **2026-12-24, vòng 2.** Owner trả lời "A" trong khung chat của shaper. Cửa `fgos questions answer` từ chối ghi hộ
+  (`answer-not-owner`), nên câu trả lời được ghi ở đây và nhờ thư ký ghi vào kho câu hỏi.
+
+## 6. Thiết kế đã chốt {#design}
+
+Không có: việc được đóng, không có thay đổi mã.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Không có.
+
+## Phụ lục: việc gốc và điểm mở như discovery ghi
 
 **Outcome (the item as written)**
 

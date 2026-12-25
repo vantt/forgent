@@ -2,6 +2,13 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
+      "path": "packages/distribution/rust/src/daemon_install.rs",
+      "siteId": "runs:11c906f5dca00ce4ff954836b32c2b0ae39d284cadb1691a2a88cd6a679dab07",
+      "class": "configured-binary",
+      "reason": "the fgosd a release ships, whose bytes were checked against the release manifest and written beside the install path, asked for its version before it is put in place; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "apps/fgos/src/wiring/doctor/execution.rs",
       "siteId": "models_served_row:75aee0d61535e6e320bdf55e091a34c4285f72f6b619c03e6b071a7cc8c9fda5",
       "class": "configured-binary",

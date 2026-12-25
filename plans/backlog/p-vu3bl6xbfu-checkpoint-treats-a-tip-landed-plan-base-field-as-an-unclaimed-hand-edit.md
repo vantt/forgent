@@ -22,3 +22,5 @@ A claim field whose landed tip value equals the file's value is not reverse-load
 # Notes
 
 Worked around by dropping the three stale entries from .fgos/cache/work-render.json (backup kept). Friction recorded under land-reverse-load-refused.
+
+Supervisor, 2026-12-25: already fixed on main by c6619a355a (2026-12-17) for plans and discussions the store holds no claim on, with the test a_base_landed_on_trunk_after_the_last_render_is_not_reverse_loaded_but_a_hand_edit_of_it_is_still_refused in apps/fgos/tests/backlog_checkpoint.rs. The commit is an ancestor of main; the test was not re-run here. Discovery run unit-run-1798148700358-0e399ec3 judged the same: no code change, only the close remains. A held claim is still checked against the tip, by design per the code comment.

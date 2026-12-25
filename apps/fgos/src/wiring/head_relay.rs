@@ -541,8 +541,8 @@ impl RelayPorts for HostPorts<'_> {
         )
     }
 
-    fn stop_self(&self, reason: &str, worktree: Option<&str>) -> bool {
-        let mut args: Vec<OsString> = vec![
+    fn stop_self(&self, reason: &str) -> bool {
+        let args: Vec<OsString> = vec![
             "internal".into(),
             "head-ticket".into(),
             "--stop-self".into(),
@@ -557,10 +557,7 @@ impl RelayPorts for HostPorts<'_> {
             "--reason".into(),
             reason.into(),
         ];
-        if let Some(worktree) = worktree {
-            args.extend(["--worktree".into(), worktree.into()]);
-        }
-        // What the stop or the removal refused is kept beside the head's own lineage.
+        // What the stop or the freeing of its build output refused is kept beside the head's own lineage.
         let log = super::head_session::lineage_of(
             self.root(),
             &self.envelope.persona,
@@ -587,9 +584,6 @@ impl RelayPorts for HostPorts<'_> {
             artifact,
             state,
             outstanding,
-            worktree: self
-                .session_worktree()
-                .map(|w| w.to_string_lossy().into_owned()),
         }
     }
 
@@ -1090,7 +1084,7 @@ pub fn resolve_plan(
     }
 }
 
-fn plan_of_head(root: &Path, persona: &str, name: &str) -> Result<String, Refusal> {
+pub(super) fn plan_of_head(root: &Path, persona: &str, name: &str) -> Result<String, Refusal> {
     plan_text_of_head(root, persona, name).map(|(dir, _)| dir)
 }
 
@@ -1793,10 +1787,10 @@ fn stop_self(flags: &[String]) -> i32 {
         .current_dir(root)
         .env_remove("FGOS_CONFINED");
     match run_bounded_command(command, None, HOST_VERB_TIMEOUT, |_| ()) {
-        Ok(BoundedOutcome::Exited(out)) if out.status.success() => match value("--worktree") {
-            Some(worktree) => remove_delivered_worktree(Path::new(root), worktree),
-            None => EXIT_DONE,
-        },
+        Ok(BoundedOutcome::Exited(out)) if out.status.success() => {
+            eprint!("{}", String::from_utf8_lossy(&out.stderr));
+            EXIT_DONE
+        }
         Ok(BoundedOutcome::Exited(out)) => {
             eprintln!(
                 "session stop of {persona}-{name} failed: {}",
@@ -1805,42 +1799,6 @@ fn stop_self(flags: &[String]) -> i32 {
             EXIT_ERROR
         }
         _ => EXIT_ERROR,
-    }
-}
-
-/// Removes the worktree the ended session ran in, through the one removal door, which keeps a dirty, live or
-/// undelivered one; a kept worktree is left to the keeper.
-fn remove_delivered_worktree(root: &Path, worktree: &str) -> i32 {
-    let trunk =
-        open_repo(root)
-            .ok()
-            .and_then(|(driver, repo)| match driver.resolve_trunk(&repo, None) {
-                Ok(TrunkFact::Known { trunk, .. }) => Some(trunk.as_str().to_owned()),
-                _ => None,
-            });
-    let Some(trunk) = trunk else {
-        eprintln!("worktree {worktree} is kept: the trunk of this project is not known");
-        return EXIT_ERROR;
-    };
-    let mut command = std::process::Command::new(host_bin());
-    command
-        .args(["worktree", "remove", worktree, "--delivered-to", &trunk])
-        .args(["--discard-ignored", "--delete-branch", "--json"])
-        .current_dir(root)
-        .env_remove("FGOS_CONFINED");
-    match run_bounded_command(command, None, HOST_VERB_TIMEOUT, |_| ()) {
-        Ok(BoundedOutcome::Exited(out)) if out.status.success() => EXIT_DONE,
-        Ok(BoundedOutcome::Exited(out)) => {
-            eprintln!(
-                "worktree {worktree} is kept: {}",
-                String::from_utf8_lossy(&out.stderr).trim()
-            );
-            EXIT_ERROR
-        }
-        _ => {
-            eprintln!("worktree {worktree} is kept: the removal did not answer");
-            EXIT_ERROR
-        }
     }
 }
 

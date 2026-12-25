@@ -596,7 +596,7 @@
       }
     },
     {
-      "name": "composer-state-working-frame-at-the-pinned-version-is-unknown",
+      "name": "composer-state-working-frame-is-unknown",
       "step": "composer-state",
       "version": "2.1.332",
       "source": "real frame recorded at 2.1.332 with fgos session read",
@@ -780,24 +780,6 @@
         }]
       },
       "expect": { "composerState": "empty" }
-    },
-    {
-      "name": "composer-state-version-bump-yields-unknown",
-      "step": "composer-state",
-      "version": "2.9.999",
-      "script": {
-        "frames": [
-          {
-            "at": 0,
-            "file": "ready",
-            "screen": "İİİ Claude Code v2.9.999\n❯\n",
-            "inspection": { "promptText": "❯\n" }
-          }
-        ]
-      },
-      "expect": {
-        "composerState": "unknown"
-      }
     }
   ]
 }

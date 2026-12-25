@@ -1,4 +1,7 @@
-# Phase 9: integration report (open: not landed)
+# Phase 9: integration report
+
+Landed 2026-12-24 as `b43b69343e`. The outcome is in `closing-report.md`; the text below is the history up to the
+second case and is no longer the state.
 
 State on 2026-12-24 05:30 (+07). The code of phases 1 to 8 is on `free-agent-slots-per-machine/p09` at `86b11b36f2`.
 It is not on main. Phase 9 has used both of its approved writing runs and waits for the owner's answer to

@@ -535,8 +535,28 @@ fn classify_dirt(
         &dirt_hashes(before),
         &dirt_hashes(now),
         Some(&scope),
+        &[],
     )
     .unwrap()
+}
+
+#[test]
+fn only_the_runs_own_merge_conflicts_may_be_gone_at_settle() {
+    let dirty = ["src/conflict.rs", "src/conflict.rs.bak"].map(String::from);
+    let got = classify_pre_existing_dirt(
+        &dirty,
+        &dirt_hashes(&[("src/conflict.rs", "h1"), ("src/conflict.rs.bak", "h2")]),
+        &dirt_hashes(&[]),
+        Some(&["src/**".to_string()]),
+        &["src/conflict.rs".to_string(), "src/*".to_string()],
+    )
+    .unwrap();
+    assert_eq!(got[0].disposition, DirtDisposition::Commit);
+    assert_eq!(got[0].after_hash, None);
+    assert_eq!(
+        got[1].disposition,
+        DirtDisposition::Refused("pre-existing-dirt-vanished".into())
+    );
 }
 
 #[test]

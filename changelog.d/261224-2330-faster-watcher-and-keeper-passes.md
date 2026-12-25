@@ -1,0 +1,2 @@
+- Changed: `fgos watcher tick` and `fgos keeper run` record how long each step took, read shared history and records once per pass, and no longer wait 10 s for a contended claim lock; `watcher tick --arrived <kinds>` and `keeper run --events` handle one arrived item without a full pass.
+- Changed: observe records of processes without a session go to one shard per day, and `fgos metrics prune --compact --apply` folds older per-process files into day files.

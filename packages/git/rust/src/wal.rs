@@ -3565,9 +3565,10 @@ pub struct Drained {
 
 /// Whether the housekeeping drain compacts this chain. Land, ScopedCommit and Sync compact in their own doors;
 /// Restore waits for its acknowledgement; a config change stays as provenance. Worktree and Refs chains drain once
-/// their pin is released. A remote transfer drains once it has settled: a non-event transfer holds no pin, so its
-/// recorded outcome settles it, unless the remote outcome is unknown (`fgos git recover` still needs those records);
-/// a publication transfer settles at its released pin.
+/// their pin is released. A remote transfer, on any ref, drains once its outcome is recorded, unless the remote
+/// outcome is unknown (that chain is kept as evidence). The exception is a transfer Publication owns (a
+/// `TRANSFER_ID_PREFIX` id on a `refs/fgos/` resource): it is never drained, because `transfer_finish` and `recover`
+/// in `publication.rs` append the outcome and then compact it themselves, and the drain holds no lock against them.
 fn drains_by_housekeeping(chain: &Chain) -> bool {
     let pin_released = matches!(chain.last_state(), Phase::PinReleased);
     match &chain.intent().kind {
@@ -3577,14 +3578,16 @@ fn drains_by_housekeeping(chain: &Chain) -> bool {
         | OperationKind::RefUpdate { .. }
         | OperationKind::RefDelete => pin_released,
         OperationKind::RemoteFetch { .. } | OperationKind::RemotePush { .. } => {
-            if chain.intent().resource_set[0].starts_with("refs/fgos/") {
-                pin_released
-            } else {
-                matches!(
+            let owned_by_publication = chain
+                .last()
+                .operation_id
+                .starts_with(crate::publication::TRANSFER_ID_PREFIX)
+                && chain.intent().resource_set[0].starts_with("refs/fgos/");
+            !owned_by_publication
+                && matches!(
                     chain.outcome(),
                     Some(o) if !matches!(o, Outcome::Transfer { unknown: true, .. })
                 )
-            }
         }
         _ => false,
     }

@@ -1,0 +1,22 @@
+---
+id: p-3nz2amvxhn
+title: "Live proof on fg-server2: finished claim and presence transfers leave the Git journal, 24 hours after the release that carries plan 261224-0717"
+status: proposed
+area: git
+workType: task
+waitingOn: owner:supervisor
+created: 2026-12-24
+createdBy: supervisor:fgos-6xj5@fg-server
+---
+
+# Why
+
+Criterion 4 of plan 261224-0717-git-journal-drains-finished-transfers can be proved only on an activated release. The plan is done and its code is on main as b86e8e2957. Without a row the proof would be dropped.
+
+# Done when
+
+On fg-server2, 24 hours after the release that carries b86e8e2957 is activated, the git-operation-journal check of fgos doctor --json shows retainedChains below 800, and pendingCount 0 in at least one of three reads a minute apart. The numbers are recorded on this row.
+
+# Notes
+
+Owner: supervisor. The release is not activated yet, so the not-before instant is set when it is. Source: plans/261224-0717-git-journal-drains-finished-transfers/reports/lead-261224-2335-closing-report.md.

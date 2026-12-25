@@ -945,23 +945,6 @@
       "expect": {
         "composerState": "unknown"
       }
-    },
-    {
-      "name": "composer-state-version-bump-yields-unknown",
-      "step": "composer-state",
-      "version": "0.999.0",
-      "script": {
-        "frames": [
-          {
-            "at": 0,
-            "file": "ready",
-            "screen": "OpenAI Codex (v0.999.0)\n\u203a Ask Codex to do anything\n\n  GPT-6.1-Sol medium\n"
-          }
-        ]
-      },
-      "expect": {
-        "composerState": "unknown"
-      }
     }
   ]
 }

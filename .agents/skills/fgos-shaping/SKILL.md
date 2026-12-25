@@ -8,7 +8,7 @@ description: >-
   Socratically round by round. Domain-free: the domain's own doctrine is read
   from domains/<domain>/AGENTS.md. Use when a request needs real back-and-forth
   exploration before anything should be locked, or when an existing design
-  document needs distilling into the same shape. Examples: "let's think this
+  document needs turning into the same shape. Examples: "let's think this
   through before locking anything", "resume yesterday's discussion", "park the
   open questions and carry on".
 ---
@@ -135,7 +135,7 @@ question is refused.
 
 ## Other situations
 
-- A design document to distil instead of a live discussion: open [`references/distill-mode.md`](references/distill-mode.md).
+- A design document to turn into a discussion instead of a live one: open [`references/document-to-discussion-mode.md`](references/document-to-discussion-mode.md).
 - The discussion is ready to settle or pause: open [`references/exits.md`](references/exits.md) before you write
   the hand-off block. A shaper asks the owner to `Approve` and ends with `fgos session finish`; this skill invokes no
   planning or implementation skill.

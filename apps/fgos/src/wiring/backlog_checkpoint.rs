@@ -1,8 +1,13 @@
 //! `fgos backlog checkpoint`: work-item's own render of the portfolio onto the trunk. Work-item is a plain client of
-//! the land door (`fgos_land`): it takes the trunk's merge slot, then its own record lock, renders into the main
-//! checkout and lands exactly the files it wrote through `fgos_land::land_paths_held`, then settles its record.
+//! the land door (`fgos_land`): it takes the trunk's merge slot, then its own checkpoint mutex, renders into the
+//! main checkout and lands exactly the files it wrote through `fgos_land::land_paths_held`, then settles its record.
 //!
-//! One checkpoint, all under the merge slot (rank 20) and then `work-item-record` (rank 57), in rank order:
+//! The record lock (`work-item-record`) is held only to freeze what the checkpoint renders from (the stream, the
+//! pending files and widens) and, at settle, around each deferred store write. Writes of other sessions go on
+//! while git and the network are waited on: the render is of the frozen version, and a deferred write whose fields
+//! another session moved since is not replayed.
+//!
+//! One checkpoint, all under the merge slot (rank 20) and then `work-item-checkpoint` (rank 25), in rank order:
 //!
 //! 1. the main checkout is fast-forwarded to the remote tip (`fgos_land::sync_held`);
 //! 2. the pending footprint widens are written into each named `plan.md`, one at a time; one that breaks its plan is
@@ -219,8 +224,11 @@ pub type BacklogIndexFn<'a> = dyn Fn(&Path, &[String]) -> Result<String, IndexEr
 pub struct CheckpointPort<'a> {
     /// The resolved caller of this checkpoint (`load`, `close_items`, `settle`).
     pub caller: &'a CheckpointCaller,
-    /// Takes the record's write lock (`work-item-record`) until the guard drops; asked once the merge slot is held.
+    /// Takes the checkpoint mutex (`work-item-checkpoint`) until the guard drops; asked once the merge slot is held.
     pub hold: &'a dyn Fn() -> Result<Box<dyn Any>, CheckpointRefusal>,
+    /// Freezes the stream, the pending files and the widens under the record lock: `pending`, `widens`,
+    /// `done_plans`, `load`, `close_items` and `settle` of this attempt answer against that one version.
+    pub freeze: &'a dyn Fn() -> Result<(), CheckpointRefusal>,
     /// Every pending portfolio file waiting for a checkpoint.
     pub pending: &'a dyn Fn() -> Result<Vec<PendingFile>, CheckpointRefusal>,
     /// Every pending footprint widen, per plan.
@@ -575,8 +583,9 @@ pub fn checkpoint(
     target: Option<&str>,
 ) -> Result<CheckpointAnswer, CheckpointRefusal> {
     with_target_slot(ports, target, ports.slot_wait_ms, |held| {
-        let _record = (port.hold)()?;
+        let _one = (port.hold)()?;
         sync_held(ports, held).map_err(from_land)?;
+        (port.freeze)()?;
         under_slot(ports, port, held)
     })
     .map_err(from_land)?
@@ -1357,7 +1366,7 @@ pub fn is_rendered_file(path: &str) -> bool {
     path != BACKLOG_INDEX && feeds_index(path)
 }
 
-/// A head's write of one rendered file (`session write`): under the merge slot and then the record lock, the main
+/// A head's write of one rendered file (`session write`): under the merge slot and then the checkpoint mutex, the main
 /// checkout is fast-forwarded, the file's hand edit is reverse-loaded alone (an invalid one refuses the write with
 /// the load's own code), the one path lands with `command`, and the import is settled once it is published. Its
 /// render and the index wait for the next checkpoint.
@@ -1372,8 +1381,9 @@ pub fn land_reverse_loaded(
         command.target.as_deref(),
         ports.slot_wait_ms,
         |held| {
-            let _record = (port.hold)()?;
+            let _one = (port.hold)()?;
             sync_held(ports, held).map_err(from_land)?;
+            (port.freeze)()?;
             let tip = match ports.git.resolve_head(ports.repo) {
                 Ok(fgos_git::HeadFact::Attached { commit, .. }) => commit,
                 _ => {
@@ -1479,24 +1489,63 @@ pub fn with_record_port<T>(
         main,
         ask: &ask_through_cli,
     };
-    let hold = || super::backlog_host::hold_write(main).map_err(|e| refusal(&e.code, e.detail));
-    let pending = || {
-        pending_store
-            .list()
-            .map_err(|why| refusal("pending-file-unreadable", why))
-    };
-    let widens = || {
-        widen_store
-            .read_all()
-            .map_err(|why| refusal("pending-widen-unreadable", why))
-    };
-    let load = |request: &CheckpointRequest<'_>| checkpoint_load(&env, request, edit);
+    let hold =
+        || super::backlog_host::hold_checkpoint(main).map_err(|e| refusal(&e.code, e.detail));
+    let record = || super::backlog_host::hold_write(main).map_err(|e| refusal(&e.code, e.detail));
+    let frozen: std::cell::RefCell<Option<Frozen>> = Default::default();
     let snapshot = StoreSnapshot::default();
+    let freeze = || {
+        let _record = record()?;
+        let read = snapshot.refresh(&env)?;
+        *frozen.borrow_mut() = Some(Frozen {
+            read,
+            pending: pending_store
+                .list()
+                .map_err(|why| refusal("pending-file-unreadable", why))?,
+            widens: widen_store
+                .read_all()
+                .map_err(|why| refusal("pending-widen-unreadable", why))?,
+        });
+        Ok(())
+    };
+    let taken = || {
+        frozen.borrow().clone().ok_or_else(|| {
+            refusal(
+                "checkpoint-not-frozen",
+                "the record was read before it was frozen",
+            )
+        })
+    };
+    let pending = || taken().map(|f| f.pending);
+    let widens = || taken().map(|f| f.widens);
+    let load = |request: &CheckpointRequest<'_>| {
+        let read = taken()?.read;
+        let log = SnapshotLog {
+            events: &read.events,
+        };
+        let door = door_with(env.door, env.door.caller, &log);
+        checkpoint_load(
+            &CheckpointEnv {
+                door: &door,
+                main: env.main,
+                ask: env.ask,
+            },
+            request,
+            edit,
+        )
+    };
     let done_plans = |root: &Path| checkpoint_done_plans(&env, &snapshot, root);
     let close = |plans: &[PlanRows]| checkpoint_close_items(&env, &snapshot, plans);
     let settle = |settlement: &Settlement<'_>| {
         let mut problems = Vec::new();
-        if let Err(why) = checkpoint_settle(&env, &pending_store, settlement) {
+        let frozen = taken().map_err(|why| why.detail)?;
+        if let Err(why) = checkpoint_settle(
+            &env,
+            &pending_store,
+            settlement,
+            &frozen.read.events,
+            &record,
+        ) {
             problems.push(why);
         }
         for plan in settlement.widens {
@@ -1514,6 +1563,7 @@ pub fn with_record_port<T>(
     let port = CheckpointPort {
         caller: &caller,
         hold: &hold,
+        freeze: &freeze,
         pending: &pending,
         widens: &widens,
         done_plans: &done_plans,
@@ -3088,15 +3138,31 @@ fn skip(path: &str, code: &str, detail: impl Into<String>) -> SkippedFile {
 /// closes, owner questions) attributed to the land's writer, clears the pending files the land carried and records
 /// its renders as the last render. Everything is attempted; what failed comes back together as the land's warning,
 /// and the next checkpoint reads the files and the store again, so none of it is lost.
+///
+/// `frozen` is the stream the checkpoint rendered from. Each write holds the record lock (`hold`) on its own and is
+/// replayed only while the fields it sets are what `frozen` had: a write of another session made meanwhile is never
+/// replaced, its target keeps no render record, and the next checkpoint judges the file against the store again.
 pub fn checkpoint_settle(
     env: &CheckpointEnv<'_>,
     pending: &PendingFileStore,
     settlement: &Settlement<'_>,
+    frozen: &[(u64, Event)],
+    hold: &dyn Fn() -> Result<Box<dyn Any>, CheckpointRefusal>,
 ) -> Result<(), String> {
     let mut problems = Vec::new();
-    let mut unsettled_rows: Vec<String> = Vec::new();
+    let mut unsettled: Vec<String> = Vec::new();
     let caller = ResolvedCaller(caller_info_of(settlement.caller));
     let door = door_with(env.door, &caller, env.door.log);
+    let before = View::fold_converging(frozen.to_vec());
+    // The length the stream has when only the frozen events and this settle's own writes are in it; `others` once
+    // it was found longer than that.
+    let length = || {
+        env.door
+            .log
+            .read_since(0)
+            .map_or(usize::MAX, |events| events.len())
+    };
+    let (mut expected, mut others) = (frozen.len(), false);
     for raw in settlement.after_publish {
         let write: Deferred = match serde_json::from_str(raw) {
             Ok(write) => write,
@@ -3105,97 +3171,52 @@ pub fn checkpoint_settle(
                 continue;
             }
         };
+        let target = write.target().map(str::to_owned);
+        let name = write.name();
         let done = match write {
-            Deferred::SupervisionClaim(claim) => claim.record(&door).map_err(|e| {
-                format!(
-                    "claim {}: {}",
-                    claim.address,
-                    super::backlog_door::refusal_text(&e)
-                )
+            // The question store is its own verb's; asking it holds no record lock.
+            Deferred::Ask { key, question } => ask_owner(env, key, &question),
+            write => hold().map_err(|why| why.detail).and_then(|_record| {
+                others |= length() != expected;
+                let now = door.view().map_err(|e| super::backlog_door::refusal_text(&e))?;
+                if write.overtaken(&before, &now) {
+                    return Err(format!(
+                        "{name}: changed while the checkpoint was landing; its file's value is not applied, and the next \
+                         checkpoint judges it again"
+                    ));
+                }
+                let done = replay(&door, &now, write);
+                expected = length();
+                done
             }),
-            Deferred::Import { target, was, now } => door
-                .import(&target, &was, &now, &WriteOpts::default())
-                .map(|_| ())
-                .map_err(|e| format!("import {target}: {}", super::backlog_door::refusal_text(&e))),
-            Deferred::SetArtifact { address, status } => door
-                .set_artifact(&address, &status, None, None, &WriteOpts::default())
-                .map(|_| ())
-                .map_err(|e| format!("set {address}: {}", super::backlog_door::refusal_text(&e))),
-            // A row another writer already closed (or dropped) is settled: there is nothing left to write.
-            Deferred::Close { ref id, .. }
-                if door.view().is_ok_and(|view| {
-                    view.items
-                        .get(id)
-                        .is_some_and(|item| matches!(item.status.as_str(), "done" | "wontfix"))
-                }) =>
-            {
-                Ok(())
-            }
-            Deferred::Close { id, plan } => door
-                .set(
-                    &id,
-                    &SetItem {
-                        status: Some("done".to_owned()),
-                        closed_by_plan: plan,
-                        ..SetItem::default()
-                    },
-                    &WriteOpts::default(),
-                )
-                .map(|_| ())
-                .map_err(|e| {
-                    unsettled_rows.push(id.clone());
-                    format!("close {id}: {}", super::backlog_door::refusal_text(&e))
-                }),
-            Deferred::SetStatus {
-                id,
-                status,
-                status_c,
-                plan,
-            } => door
-                .set(
-                    &id,
-                    &SetItem {
-                        status,
-                        status_c,
-                        closed_by_plan: plan,
-                        ..SetItem::default()
-                    },
-                    &WriteOpts::default(),
-                )
-                .map(|_| ())
-                .map_err(|e| {
-                    unsettled_rows.push(id.clone());
-                    format!("set {id}: {}", super::backlog_door::refusal_text(&e))
-                }),
-            Deferred::Ask { key, question } => {
-                let reference = question.reference.clone();
-                (env.ask)(&question)
-                    .map_err(|why| format!("question `{}`: {why}", question.headline))
-                    .and_then(|()| {
-                        let mut ledger = RenderLedger::read(env.main)?;
-                        ledger.asked.insert(key);
-                        if let Some((dir, n)) = parse_discussion_q(&reference) {
-                            let entry = ledger.discussion_asked.entry(dir.to_owned()).or_insert(0);
-                            *entry = (*entry).max(n);
-                        }
-                        ledger.save(env.main)
-                    })
-            }
         };
         if let Err(why) = done {
+            unsettled.extend(target);
             problems.push(why);
         }
+    }
+    let tail = hold();
+    if let Err(why) = &tail {
+        problems.push(why.detail.clone());
     }
     if let Err(why) = pending.clear(settlement.files) {
         problems.push(format!("pending files not cleared: {why}"));
     }
-    // A row whose store write failed keeps no render record: its file says what the store does not, so the next land
-    // reads the file again and imports the change instead of finding nothing different.
+    // A target whose store write failed keeps no render record: its file says what the store does not, so the next
+    // land reads the file again and imports the change instead of finding nothing different. A render's position
+    // counts the events it saw; once another session wrote too, only the frozen ones are known to be among them.
+    others |= length() != expected;
     let recorded: Vec<RenderedBlob> = settlement
         .rendered
         .iter()
-        .filter(|blob| !unsettled_rows.contains(&blob.target))
+        .filter(|blob| !unsettled.contains(&blob.target))
         .cloned()
+        .map(|mut blob| {
+            if others {
+                blob.position = blob.position.min(frozen.len() as u64);
+            }
+            blob
+        })
         .collect();
     if let Err(why) = RenderLedger::record(env.main, &recorded) {
         problems.push(format!("render record not written: {why}"));
@@ -3205,6 +3226,143 @@ pub fn checkpoint_settle(
     } else {
         Err(problems.join("; "))
     }
+}
+
+impl Deferred {
+    /// The write as a warning names it.
+    fn name(&self) -> String {
+        let verb = match self {
+            Self::SupervisionClaim(_) => "claim",
+            Self::Import { .. } => "import",
+            Self::SetArtifact { .. } | Self::SetStatus { .. } => "set",
+            Self::Close { .. } => "close",
+            Self::Ask { .. } => "question",
+        };
+        format!("{verb} {}", self.target().unwrap_or_default())
+    }
+
+    /// The store target the write changes; `None` for a question.
+    fn target(&self) -> Option<&str> {
+        match self {
+            Self::SupervisionClaim(claim) => Some(&claim.address),
+            Self::Import { target, .. } => Some(target),
+            Self::SetArtifact { address, .. } => {
+                Some(address.split_once('#').map_or(address.as_str(), |(a, _)| a))
+            }
+            Self::Close { id, .. } | Self::SetStatus { id, .. } => Some(id),
+            Self::Ask { .. } => None,
+        }
+    }
+
+    /// Whether another writer moved what this write sets between `before` and `now`. A row already closed is left to
+    /// the replay, which has nothing to write for it.
+    fn overtaken(&self, before: &View, now: &View) -> bool {
+        let moved = |target: &str, scope: Scope, field: &str| {
+            stored_value(before, target, scope, field) != stored_value(now, target, scope, field)
+        };
+        let status =
+            |id: &str| moved(id, Scope::Item, "status") || moved(id, Scope::Item, "statusC");
+        match self {
+            Self::SupervisionClaim(claim) => {
+                let held = |view: &View| {
+                    view.artifacts
+                        .get(&claim.address)
+                        .and_then(|a| a.claim.as_ref())
+                        .map(|c| (c.holder.clone(), c.host.clone(), c.epoch))
+                };
+                held(before) != held(now)
+            }
+            Self::Import {
+                target,
+                was,
+                now: text,
+            } => diff(Scope::Item, was, text).is_ok_and(|changes| {
+                changes
+                    .iter()
+                    .any(|change| moved(target, Scope::Item, &change.field))
+            }),
+            Self::SetArtifact { address, .. } => {
+                let status =
+                    |view: &View| view.artifacts.get(address).and_then(|a| a.status.clone());
+                status(before) != status(now)
+            }
+            Self::Close { id, .. } => !closed(now, id) && status(id),
+            Self::SetStatus { id, .. } => status(id),
+            Self::Ask { .. } => false,
+        }
+    }
+}
+
+fn closed(view: &View, id: &str) -> bool {
+    view.items
+        .get(id)
+        .is_some_and(|item| matches!(item.status.as_str(), "done" | "wontfix"))
+}
+
+fn replay(door: &super::backlog_door::Door<'_>, now: &View, write: Deferred) -> Result<(), String> {
+    let text = super::backlog_door::refusal_text;
+    match write {
+        Deferred::SupervisionClaim(claim) => claim
+            .record(door)
+            .map_err(|e| format!("claim {}: {}", claim.address, text(&e))),
+        Deferred::Import {
+            target,
+            was,
+            now: file,
+        } => door
+            .import(&target, &was, &file, &WriteOpts::default())
+            .map(|_| ())
+            .map_err(|e| format!("import {target}: {}", text(&e))),
+        Deferred::SetArtifact { address, status } => door
+            .set_artifact(&address, &status, None, None, &WriteOpts::default())
+            .map(|_| ())
+            .map_err(|e| format!("set {address}: {}", text(&e))),
+        // A row another writer already closed (or dropped) is settled: there is nothing left to write.
+        Deferred::Close { id, .. } if closed(now, &id) => Ok(()),
+        Deferred::Close { id, plan } => door
+            .set(
+                &id,
+                &SetItem {
+                    status: Some("done".to_owned()),
+                    closed_by_plan: plan,
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .map(|_| ())
+            .map_err(|e| format!("close {id}: {}", text(&e))),
+        Deferred::SetStatus {
+            id,
+            status,
+            status_c,
+            plan,
+        } => door
+            .set(
+                &id,
+                &SetItem {
+                    status,
+                    status_c,
+                    closed_by_plan: plan,
+                    ..SetItem::default()
+                },
+                &WriteOpts::default(),
+            )
+            .map(|_| ())
+            .map_err(|e| format!("set {id}: {}", text(&e))),
+        Deferred::Ask { .. } => Ok(()),
+    }
+}
+
+/// Asks the owner and remembers on this machine that it did.
+fn ask_owner(env: &CheckpointEnv<'_>, key: String, question: &OwnerQuestion) -> Result<(), String> {
+    (env.ask)(question).map_err(|why| format!("question `{}`: {why}", question.headline))?;
+    let mut ledger = RenderLedger::read(env.main)?;
+    ledger.asked.insert(key);
+    if let Some((dir, n)) = parse_discussion_q(&question.reference) {
+        let entry = ledger.discussion_asked.entry(dir.to_owned()).or_insert(0);
+        *entry = (*entry).max(n);
+    }
+    ledger.save(env.main)
 }
 
 /// True when the record never set or released a claim for `address`: it does not own the file's claim lines yet.
@@ -3306,9 +3464,8 @@ fn checkpoint_index(
     render_index(view, &relative, &discussions, &plans, &order).ok()
 }
 
-/// The stream and its fold as one land attempt read them when it asked which plans the store calls done: the
-/// `close_items` question of the same attempt reuses them instead of folding the stream again. Every attempt's first
-/// question refreshes it; a `close_items` asked with none reads fresh.
+/// The stream and its fold as one checkpoint froze them: every question of the same attempt reuses them instead of
+/// folding the stream again; one asked with none reads fresh.
 #[derive(Default)]
 pub struct StoreSnapshot {
     read: std::cell::RefCell<Option<std::rc::Rc<StoreRead>>>,
@@ -3317,6 +3474,14 @@ pub struct StoreSnapshot {
 struct StoreRead {
     events: Vec<(u64, Event)>,
     view: View,
+}
+
+/// What one freeze read under the record lock.
+#[derive(Clone)]
+struct Frozen {
+    read: std::rc::Rc<StoreRead>,
+    pending: Vec<PendingFile>,
+    widens: Vec<PendingPlan>,
 }
 
 impl StoreSnapshot {
@@ -3343,14 +3508,14 @@ impl StoreSnapshot {
     }
 }
 
-/// The plans the store calls `done` that have a `plans/<dir>/plan.md` under `root`. Reads the store once, keeps
-/// the fold in `snapshot` and answers the directories in name order.
+/// The plans the store calls `done` that have a `plans/<dir>/plan.md` under `root`, in name order, read from the
+/// version `snapshot` holds.
 pub fn checkpoint_done_plans(
     env: &CheckpointEnv<'_>,
     snapshot: &StoreSnapshot,
     root: &Path,
 ) -> Result<Vec<String>, CheckpointRefusal> {
-    let read = snapshot.refresh(env)?;
+    let read = snapshot.current(env)?;
     let ledger = RenderLedger::read(env.main)
         .map_err(|detail| refusal("land-render-ledger-unreadable", detail))?;
     let mut dirs = Vec::new();

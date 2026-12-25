@@ -1,9 +1,9 @@
 //! Send, claim, emit, finish and the read-only inbox (spec §5.2).
 use crate::ack::{AckStage, AckWatch};
 use crate::counters::CounterReason;
-use crate::envelope::{Header, Kind, MessageState};
+use crate::envelope::{Header, Kind, MailState};
 use crate::frame;
-use crate::ids::{AttemptToken, Cli, Generation, IdSource, MessageId, ShortName, WriterKey};
+use crate::ids::{AttemptToken, Cli, Generation, IdSource, MailId, ShortName, WriterKey};
 use crate::limits::Limits;
 use crate::names::{self, ResolveRefusal};
 use crate::notices::{Notice, NoticeReason, NoticeState};
@@ -44,9 +44,9 @@ pub struct SendRequest<'a> {
     pub body: &'a str,
     pub wake: bool,
     /// A hint only; the link is derived by the core (spec §5.4).
-    pub reply_to: Option<MessageId>,
+    pub reply_to: Option<MailId>,
     /// Asks the recipient to acknowledge within this many seconds. The
-    /// caller validates the number; a reply to a message that itself asked
+    /// caller validates the number; a reply to a mail that itself asked
     /// for one cannot ask (the core refuses `ack-on-ack`).
     pub need_ack: Option<u64>,
     /// The sender's head role as Identity holds it, stamped on the mail so a
@@ -114,7 +114,7 @@ pub enum AliasRefusal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendOutcome {
-    pub id: MessageId,
+    pub id: MailId,
     pub to: ShortName,
     /// The role the mail went to instead of the ended session it named, when
     /// a reply to a name that no longer resolves was sent to the role.
@@ -125,7 +125,7 @@ pub struct SendOutcome {
     pub to_cli: Cli,
     pub to_head: String,
     pub depth: u32,
-    pub reply_to: Option<MessageId>,
+    pub reply_to: Option<MailId>,
     pub effective_wake: bool,
     /// Why the sender's wake did not take effect, when it asked for one.
     pub wake_dropped: Option<WakeDrop>,
@@ -157,7 +157,7 @@ pub enum Refusal {
     /// The name resolves to the sender's own key.
     SelfSend,
     ReplyToNotOffered,
-    /// The send asks for an acknowledgement of a reply to a message that
+    /// The send asks for an acknowledgement of a reply to a mail that
     /// asked for one: an acknowledgement asks for nothing back.
     AckOnAck,
     TooLarge {
@@ -277,15 +277,15 @@ impl Checkpoint {
     }
 }
 
-/// One claimed item: a message or a notice, never both.
+/// One claimed item: a mail or a notice, never both.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimedItem {
-    pub id: MessageId,
+    pub id: MailId,
     /// The offer count including this one, printed in the frame; always 1
     /// for a notice, which is offered once.
     pub attempt: u32,
     pub what: ClaimedWhat,
-    /// For a message whose sender asked for an acknowledgement: the seconds
+    /// For a mail whose sender asked for an acknowledgement: the seconds
     /// it gave; its frame then tells the recipient to reply in one line.
     pub ack_within_sec: Option<u64>,
 }
@@ -296,7 +296,7 @@ pub enum ClaimedWhat {
     Notice(NoticeFacts),
 }
 
-/// Who sent a claimed message.
+/// Who sent a claimed mail.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MailFrom {
     /// The sender's short name, or `unregistered_…` for a sender with no
@@ -323,7 +323,7 @@ pub struct MailFrom {
 impl ClaimedItem {
     pub fn kind(&self) -> Kind {
         match self.what {
-            ClaimedWhat::Mail(_) => Kind::Message,
+            ClaimedWhat::Mail(_) => Kind::Mail,
             ClaimedWhat::Notice(_) => Kind::Notice,
         }
     }
@@ -333,9 +333,9 @@ impl ClaimedItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoticeFacts {
     pub reason: NoticeReason,
-    /// The message the notice is about.
-    pub about: MessageId,
-    /// The label of that message's recipient.
+    /// The mail the notice is about.
+    pub about: MailId,
+    /// The label of that mail's recipient.
     pub about_to: String,
 }
 
@@ -365,29 +365,29 @@ impl Claim {
     }
 }
 
-/// One eligible item a claim may take: an index into the messages or the
+/// One eligible item a claim may take: an index into the mails or the
 /// notices.
 #[derive(Debug, Clone, Copy)]
 enum Pick {
-    Message(usize),
+    Mail(usize),
     Notice(usize),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finished {
-    pub offered: Vec<MessageId>,
+    pub offered: Vec<MailId>,
     /// Still in flight with this token but claimed or finished by a
     /// generation that is no longer current; left unchanged.
-    pub ignored: Vec<MessageId>,
+    pub ignored: Vec<MailId>,
     /// Whether the finish changed the state, so the store must write it:
     /// true when any item carried this token.
     pub changed: bool,
 }
 
-/// One pending message as `inbox` shows it.
+/// One pending mail as `inbox` shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MessageView {
-    pub id: MessageId,
+pub struct MailView {
+    pub id: MailId,
     pub kind: Kind,
     pub from_label: String,
     pub recorded_at: Timestamp,
@@ -425,7 +425,7 @@ fn eligible(
     generation: Generation,
     checkpoint: Checkpoint,
 ) -> bool {
-    header.state == MessageState::Recorded
+    header.state == MailState::Recorded
         && &header.to == to
         && header.to_generation == generation
         && (checkpoint.takes_all_pending() || header.effective_wake)
@@ -476,7 +476,7 @@ impl MailboxState {
         }
     }
 
-    /// Records a message for the recipient's current generation, or refuses
+    /// Records a mail for the recipient's current generation, or refuses
     /// it. A refused send adds no header.
     pub fn send(
         &mut self,
@@ -514,21 +514,18 @@ impl MailboxState {
         };
         let parent = admitted
             .parent
-            .and_then(|i| self.messages.get_mut(i))
+            .and_then(|i| self.mails.get_mut(i))
             .map(|parent| {
                 parent.answered = true;
                 parent.id.clone()
             });
-        // A reply that names its message answers it, whatever the derived
+        // A reply that names its mail answers it, whatever the derived
         // parent is (check 4 proved it was offered to this sender).
         let hinted = req.reply_to.as_ref().and_then(|hint| {
-            self.messages
-                .iter_mut()
-                .find(|h| &h.id == hint)
-                .map(|hinted| {
-                    hinted.answered = true;
-                    hinted.id.clone()
-                })
+            self.mails.iter_mut().find(|h| &h.id == hint).map(|hinted| {
+                hinted.answered = true;
+                hinted.id.clone()
+            })
         });
         for answered in parent.iter().chain(hinted.iter()) {
             self.mark_acked(answered, None);
@@ -557,7 +554,7 @@ impl MailboxState {
             limits,
         );
         let header = Header {
-            id: MessageId::mint(ids),
+            id: MailId::mint(ids),
             from_generation,
             from: req.from,
             to: admitted.to,
@@ -576,7 +573,7 @@ impl MailboxState {
             changed_at: now,
             offers: 0,
             answered: false,
-            state: MessageState::Recorded,
+            state: MailState::Recorded,
             origin: None,
             ack_within_sec: req.need_ack,
         };
@@ -616,14 +613,14 @@ impl MailboxState {
                 limits,
             );
         }
-        self.messages.push(header);
+        self.mails.push(header);
         Ok(outcome)
     }
 
     /// Whether an earlier wake to this generation of `to` is still pending:
     /// its nudge is not repeated (the stateless "one outstanding nudge").
     pub(crate) fn wake_outstanding(&self, to: &WriterKey, generation: Generation) -> bool {
-        self.messages.iter().any(|m| {
+        self.mails.iter().any(|m| {
             &m.to == to
                 && m.to_generation == generation
                 && m.effective_wake
@@ -631,19 +628,19 @@ impl MailboxState {
         })
     }
 
-    /// When the oldest message still pending for the current generation of
+    /// When the oldest mail still pending for the current generation of
     /// `key` was recorded: how long the address has had mail it has not
     /// drained. `None` when nothing is pending or the key is not bound.
     pub fn oldest_pending_since(&self, key: &WriterKey) -> Option<Timestamp> {
         let generation = self.current_generation(key)?;
-        self.messages
+        self.mails
             .iter()
             .filter(|m| &m.to == key && m.to_generation == generation && crate::policy::pending(m))
             .map(|m| m.recorded_at)
             .min()
     }
 
-    /// Claims the eligible messages to `key`, oldest first, then its
+    /// Claims the eligible mails to `key`, oldest first, then its
     /// eligible notices, under one attempt token. A bounded step takes only
     /// what fits its budget (see [`Checkpoint`]); what it skips stays
     /// recorded, unchanged. A claim by a generation that is not current
@@ -677,7 +674,7 @@ impl MailboxState {
             return Claim::empty(false, 0);
         }
         let roles: BTreeSet<String> = self
-            .messages
+            .mails
             .iter()
             .filter(|h| crate::policy::pending(h))
             .filter(|h| &h.to != key || h.to_generation != generation)
@@ -689,16 +686,16 @@ impl MailboxState {
                     .is_some_and(|binding| holds_role(binding, role))
             })
             .collect();
-        let routed = self.messages.iter().any(|h| {
-            (h.state == MessageState::Recorded
-                || matches!(h.state, MessageState::InFlight { deadline, .. } if now.max(self.last_now) > deadline))
+        let routed = self.mails.iter().any(|h| {
+            (h.state == MailState::Recorded
+                || matches!(h.state, MailState::InFlight { deadline, .. } if now.max(self.last_now) > deadline))
                 && h.to_role.as_ref().is_some_and(|r| roles.contains(r))
                 && (&h.to != key || h.to_generation != generation)
         });
         if routed {
             self.sweep(now, limits, ids);
-            for h in &mut self.messages {
-                if h.state == MessageState::Recorded
+            for h in &mut self.mails {
+                if h.state == MailState::Recorded
                     && h.to_role.as_ref().is_some_and(|r| roles.contains(r))
                     && (&h.to != key || h.to_generation != generation)
                 {
@@ -745,7 +742,7 @@ impl MailboxState {
         let items = picks
             .into_iter()
             .map(|pick| match pick {
-                Pick::Message(i) => self.take_message(i, &hold, now),
+                Pick::Mail(i) => self.take_mail(i, &hold, now),
                 Pick::Notice(i) => self.take_notice(i, &hold),
             })
             .collect();
@@ -761,15 +758,12 @@ impl MailboxState {
     /// for `generation`.
     fn drained_since_newest(&self, key: &WriterKey, generation: Generation) -> bool {
         let mail = self
-            .messages
+            .mails
             .iter()
             .filter(|h| {
                 &h.to == key
                     && h.to_generation == generation
-                    && matches!(
-                        h.state,
-                        MessageState::Recorded | MessageState::InFlight { .. }
-                    )
+                    && matches!(h.state, MailState::Recorded | MailState::InFlight { .. })
             })
             .map(|h| h.recorded_at);
         let notices = self
@@ -786,7 +780,7 @@ impl MailboxState {
         }
     }
 
-    /// The items a claim takes, in frame order (messages oldest first, then
+    /// The items a claim takes, in frame order (mails oldest first, then
     /// notices), and how many a bounded step skipped as too large alone.
     /// A bounded step stops at the first item that fits alone but not
     /// beside those already taken.
@@ -798,11 +792,11 @@ impl MailboxState {
         limits: &Limits,
     ) -> (Vec<Pick>, u32) {
         let eligible = self
-            .messages
+            .mails
             .iter()
             .enumerate()
             .filter(|(_, h)| eligible(h, key, generation, checkpoint))
-            .map(|(i, _)| Pick::Message(i))
+            .map(|(i, _)| Pick::Mail(i))
             .chain(
                 self.notices
                     .iter()
@@ -839,8 +833,8 @@ impl MailboxState {
     /// The largest frame `pick` can render to, as it would be claimed now.
     fn worst_case_of(&self, pick: Pick, limits: &Limits) -> usize {
         match pick {
-            Pick::Message(i) => {
-                let header = &self.messages[i];
+            Pick::Mail(i) => {
+                let header = &self.mails[i];
                 let item = self.mail_item(header, header.offers.saturating_add(1));
                 match header.body_rendered_bytes {
                     Some(rendered) => frame::bounded_len(&item, rendered, limits),
@@ -853,7 +847,7 @@ impl MailboxState {
         }
     }
 
-    /// The claimed item of a message at offer `attempt`.
+    /// The claimed item of a mail at offer `attempt`.
     fn mail_item(&self, header: &Header, attempt: u32) -> ClaimedItem {
         let sender = self.binding(&header.from);
         let from = match &header.origin {
@@ -908,18 +902,18 @@ impl MailboxState {
         }
     }
 
-    /// Moves one eligible message to in-flight under `hold`.
-    fn take_message(&mut self, i: usize, hold: &Hold<'_>, now: Timestamp) -> ClaimedItem {
-        let header = &mut self.messages[i];
+    /// Moves one eligible mail to in-flight under `hold`.
+    fn take_mail(&mut self, i: usize, hold: &Hold<'_>, now: Timestamp) -> ClaimedItem {
+        let header = &mut self.mails[i];
         header.offers += 1;
         header.changed_at = now;
-        header.state = MessageState::InFlight {
+        header.state = MailState::InFlight {
             token: hold.token.clone(),
             deadline: hold.deadline,
             generation: hold.generation,
         };
         let attempt = header.offers;
-        self.mail_item(&self.messages[i], attempt)
+        self.mail_item(&self.mails[i], attempt)
     }
 
     /// Moves one eligible notice to in-flight under `hold`.
@@ -933,7 +927,7 @@ impl MailboxState {
         self.notice_item(&self.notices[i])
     }
 
-    /// Finishes a claim after its frame was emitted. Each message still in
+    /// Finishes a claim after its frame was emitted. Each mail still in
     /// flight with this token becomes `offered` only when `generation` is
     /// both the address's current one and the claim's; otherwise it is
     /// listed as ignored and left unchanged.
@@ -957,8 +951,8 @@ impl MailboxState {
         let at = self.last_now.max(now);
         let mut touched = false;
         let mut newly_offered = Vec::new();
-        for header in &mut self.messages {
-            let MessageState::InFlight {
+        for header in &mut self.mails {
+            let MailState::InFlight {
                 token: held,
                 generation: claimed_by,
                 ..
@@ -971,7 +965,7 @@ impl MailboxState {
             }
             touched = true;
             if accepts(*claimed_by) {
-                header.state = MessageState::Offered { at };
+                header.state = MailState::Offered { at };
                 header.changed_at = at;
                 if header.ack_within_sec.is_some() {
                     newly_offered.push(header.id.clone());
@@ -1037,7 +1031,7 @@ impl MailboxState {
     /// Pending mail (recorded or in flight) to the current generation of
     /// `key`, oldest first, then its pending notices: what a step claim
     /// (`inbox --claim`) would take or is holding. Read-only.
-    pub fn inbox(&self, key: &WriterKey) -> Vec<MessageView> {
+    pub fn inbox(&self, key: &WriterKey) -> Vec<MailView> {
         let Some(generation) = self.current_generation(key) else {
             return Vec::new();
         };
@@ -1047,7 +1041,7 @@ impl MailboxState {
             .filter(|n| &n.to == key && n.to_generation == generation)
             .map(|n| {
                 let in_flight = matches!(n.state, NoticeState::InFlight { .. });
-                MessageView {
+                MailView {
                     id: n.id.clone(),
                     kind: Kind::Notice,
                     from_label: SYSTEM_LABEL.to_string(),
@@ -1056,25 +1050,20 @@ impl MailboxState {
                     in_flight,
                 }
             });
-        self.messages
+        self.mails
             .iter()
             .filter(|h| &h.to == key && h.to_generation == generation)
-            .filter(|h| {
-                matches!(
-                    h.state,
-                    MessageState::Recorded | MessageState::InFlight { .. }
-                )
-            })
-            .map(|h| MessageView {
+            .filter(|h| matches!(h.state, MailState::Recorded | MailState::InFlight { .. }))
+            .map(|h| MailView {
                 id: h.id.clone(),
-                kind: Kind::Message,
+                kind: Kind::Mail,
                 from_label: h.origin.as_ref().map_or_else(
                     || self.sender_label(&h.from),
                     |origin| remote_label(origin.handle.as_deref().unwrap_or(h.from.as_str())),
                 ),
                 recorded_at: h.recorded_at,
                 offers: h.offers,
-                in_flight: matches!(h.state, MessageState::InFlight { .. }),
+                in_flight: matches!(h.state, MailState::InFlight { .. }),
             })
             .chain(notices)
             .collect()
@@ -1084,13 +1073,10 @@ impl MailboxState {
     /// case in which a drain sweeps and stamps `last_drain_at`, so a drain
     /// of an empty address writes nothing.
     fn has_pending(&self, key: &WriterKey, generation: Generation) -> bool {
-        let mail = self.messages.iter().any(|h| {
+        let mail = self.mails.iter().any(|h| {
             &h.to == key
                 && h.to_generation == generation
-                && matches!(
-                    h.state,
-                    MessageState::Recorded | MessageState::InFlight { .. }
-                )
+                && matches!(h.state, MailState::Recorded | MailState::InFlight { .. })
         });
         mail || self
             .notices

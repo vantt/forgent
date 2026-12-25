@@ -3,11 +3,13 @@
 //! Records live in `.fgos/observe/records/<writerId>.jsonl` through the shard door, under the shared observe lock;
 //! each writer's counters live in `.fgos/observe/records/health/<writerId>.json`, written under the same lock.
 
+mod compact;
 mod door;
 mod health;
 mod prune;
 mod source;
 
+pub use compact::{compact, day_stem, CompactReport, SETTLED_AFTER};
 pub use door::{new_record_id, RecordDoor, WriteOutcome, DEFAULT_LOCK_WAIT};
 pub use health::{Health, HealthSource, HEALTH_DECLARATION, HEALTH_KIND};
 pub use prune::{

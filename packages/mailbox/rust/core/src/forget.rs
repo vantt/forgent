@@ -26,7 +26,7 @@ impl MailboxState {
     /// existed.
     pub fn forget_key(&mut self, key: &WriterKey) -> bool {
         let existed = self.bindings.remove(key).is_some();
-        self.messages.retain(|h| &h.from != key && &h.to != key);
+        self.mails.retain(|h| &h.from != key && &h.to != key);
         self.notices.retain(|n| &n.to != key && &n.about_to != key);
         self.notice_last.retain(|mark, _| !mark.is_of(key));
         self.ack_watch.retain(|w| &w.from != key && &w.to != key);

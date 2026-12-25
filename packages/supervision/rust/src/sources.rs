@@ -130,6 +130,27 @@ pub trait Resolver {
     fn actor(&self, record: &Record) -> ActorState;
     fn answered(&self, question: &str) -> bool;
     fn start_hold(&self, record: &Record) -> Result<Option<String>, String>;
+    /// The seat a start of this record would take; `None` when it takes none.
+    fn seat(&self, _record: &Record) -> Option<Seat> {
+        None
+    }
+}
+
+/// The lead roles among `records` (the plans source's) that the keeper would start in this run were there room:
+/// not live, and waiting on nothing. Each is a lead that is due but has no seat yet.
+pub fn due_unseated(
+    records: &[Record],
+    heads: &dyn Heads,
+    due: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    records
+        .iter()
+        .filter(|r| r.outcome.is_none() && !wait_holds(r, due))
+        .filter_map(|r| r.needs.as_ref())
+        .filter(|need| need.kind == NeedKind::Role)
+        .filter(|need| heads.state(&need.reference) == ActorState::NotLive)
+        .map(|need| need.reference.clone())
+        .collect()
 }
 
 /// A live reservation is authoritative; a recorded start protects the registration gap only.
@@ -196,13 +217,14 @@ pub struct Collected {
 pub fn collect_records(
     sources: &[(&str, Result<&dyn Source, SourceError>)],
     resolver: &dyn Resolver,
-    starts: usize,
+    starts: impl Into<Starts>,
     due: BTreeSet<String>,
 ) -> Result<Collected, String> {
     let mut result = Collected {
         inputs: vec![],
         caps: Caps {
-            starts,
+            starts: starts.into(),
+            takes: BTreeMap::new(),
             held: BTreeMap::new(),
             due,
         },
@@ -248,6 +270,9 @@ pub fn collect_records(
                         && !wait_holds(&record, &result.caps.due)
                         && record.needs.is_some()
                     {
+                        if let Some(seat) = resolver.seat(&record) {
+                            result.caps.takes.insert(record.key(), seat);
+                        }
                         match resolver.start_hold(&record) {
                             Ok(None) => {}
                             Ok(Some(reason)) => {

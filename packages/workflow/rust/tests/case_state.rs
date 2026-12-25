@@ -1729,20 +1729,24 @@ fn reading_the_advance_status_never_makes_an_advance_see_the_lock_held() {
             self.0.store(true, std::sync::atomic::Ordering::Relaxed);
         }
     }
-    let (reads, takes) = std::thread::scope(|s| {
+    let reads = std::sync::atomic::AtomicUsize::new(0);
+    let takes = std::thread::scope(|s| {
         let _stop_reader = StopOnDrop(&stop);
         let reader = s.spawn(|| {
-            let mut reads = 0;
             while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                 live_advance_holder(&run);
                 advance_report(&run, "wf-gate", &state, &events, 0);
-                reads += 1;
+                reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
-            reads
         });
-        let until = Instant::now() + Duration::from_millis(300);
+        // A status read lists the holders of every process on the host, so it is far slower than a take and its pace
+        // depends on the host: keep taking until enough reads ran beside the takes, not for a fixed time only.
+        let started = Instant::now();
         let mut takes = 0;
-        while Instant::now() < until {
+        while started.elapsed() < Duration::from_millis(300)
+            || (reads.load(std::sync::atomic::Ordering::Relaxed) <= 10
+                && started.elapsed() < Duration::from_secs(60))
+        {
             let hold = try_acquire_advance(root, "wf-gate", None).unwrap();
             assert!(
                 hold.is_some(),
@@ -1751,8 +1755,10 @@ fn reading_the_advance_status_never_makes_an_advance_see_the_lock_held() {
             takes += 1;
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        (reader.join().unwrap(), takes)
+        reader.join().unwrap();
+        takes
     });
+    let reads = reads.into_inner();
     assert!(
         reads > 10 && takes > 10,
         "both loops overlapped ({reads} reads, {takes} takes)"

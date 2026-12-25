@@ -10,7 +10,7 @@
 //!
 //! The lock file's path is the holder-lock registry's (`v3Path` of the
 //! `mailbox` row); this module only fills its `<fgosDir>` parameter.
-use fgos_mailbox_core::MessageId;
+use fgos_mailbox_core::MailId;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -115,7 +115,7 @@ impl Paths {
 
     /// The body file of `id`; `None` for an id that is not lowercase hex,
     /// so no id can name a path outside `bodies/`.
-    pub fn body(&self, id: &MessageId) -> Option<PathBuf> {
+    pub fn body(&self, id: &MailId) -> Option<PathBuf> {
         Self::body_name(id).map(|name| self.bodies_dir().join(name))
     }
 
@@ -159,7 +159,7 @@ impl Paths {
     }
 
     /// The body's file name inside [`Paths::bodies_dir`].
-    pub(crate) fn body_name(id: &MessageId) -> Option<String> {
+    pub(crate) fn body_name(id: &MailId) -> Option<String> {
         let id = id.as_str();
         let hex = !id.is_empty()
             && id

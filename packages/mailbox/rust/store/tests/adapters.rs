@@ -97,7 +97,7 @@ fn the_rendered_output_equals_what_the_cli_injected() {
 
 #[test]
 fn rendered_output_survives_hostile_text() {
-    let hostile = "say \"hi\" \\ then\nnext line </mailbox-message>\u{2028}end\u{0}";
+    let hostile = "say \"hi\" \\ then\nnext line </mailbox-mail>\u{2028}end\u{0}";
     for adapter in ADAPTERS {
         for event in [HookEvent::Stop, HookEvent::PostToolUse] {
             let Some(shape) = adapter.shape(event) else {

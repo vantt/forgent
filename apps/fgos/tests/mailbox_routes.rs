@@ -222,8 +222,8 @@ impl Scene {
             .to_string()
     }
 
-    /// The state of every message in the snapshot.
-    fn message_states(&self) -> Vec<String> {
+    /// The state of every mail in the snapshot.
+    fn mail_states(&self) -> Vec<String> {
         let snapshot: serde_json::Value = serde_json::from_slice(
             &fs::read(self.mailbox_dir().join("record/snapshot.json")).unwrap(),
         )
@@ -585,7 +585,7 @@ fn a_send_then_a_post_tool_use_hook_with_a_recorded_payload_delivers_and_finishe
         .as_str()
         .unwrap();
     assert!(context.contains("| hello from a peer"), "{context}");
-    assert_eq!(scene.message_states(), vec!["offered".to_string()]);
+    assert_eq!(scene.mail_states(), vec!["offered".to_string()]);
 }
 
 #[test]
@@ -707,9 +707,9 @@ fn inbox_claim_writes_its_frames_once_and_finishes_only_after_the_write() {
     drop(child.stdout.take());
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(1), "an unwritten claim is not done");
-    assert_eq!(scene.message_states(), vec!["in-flight".to_string()]);
+    assert_eq!(scene.mail_states(), vec!["in-flight".to_string()]);
 
-    // A fresh message is claimed, written once and finished.
+    // A fresh mail is claimed, written once and finished.
     scene.run(
         &main,
         Some("sender-a"),
@@ -721,7 +721,7 @@ fn inbox_claim_writes_its_frames_once_and_finishes_only_after_the_write() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert_eq!(text.matches("| second").count(), 1, "{text}");
     assert_eq!(
-        scene.message_states(),
+        scene.mail_states(),
         vec!["in-flight".to_string(), "offered".to_string()]
     );
 }
@@ -902,7 +902,7 @@ fn a_bad_or_out_of_range_reply_by_or_one_without_need_ack_is_a_usage_error_that_
             "{flags:?}: {out:?}"
         );
     }
-    assert!(scene.message_states().is_empty(), "nothing was recorded");
+    assert!(scene.mail_states().is_empty(), "nothing was recorded");
     let (_, status) = status_json(&scene);
     assert_eq!(status["signals"]["refusals"], serde_json::json!({}));
 
@@ -1204,7 +1204,7 @@ fn a_hook_payload_over_the_read_cap_leaves_its_reason_in_the_hook_outcome_file()
 }
 
 #[test]
-fn a_send_with_wake_to_a_codex_head_on_an_untested_version_says_it_could_not_be_nudged_and_never_promises_its_turn_end(
+fn a_send_with_wake_to_a_codex_head_with_no_pane_at_an_untested_version_says_it_could_not_be_nudged_and_never_promises_its_turn_end(
 ) {
     let scene = Scene::new("codex-no-stop");
     let _head = CodexHead::start(&scene, WRITER);
@@ -1232,10 +1232,7 @@ fn a_send_with_wake_to_a_codex_head_on_an_untested_version_says_it_could_not_be_
         text.contains("queued: it sees it at its next tool call."),
         "{text}"
     );
-    assert!(
-        text.contains("It could not be nudged (version-not-tested)"),
-        "{text}"
-    );
+    assert!(text.contains("It could not be nudged (no-pane)"), "{text}");
     assert!(!text.contains("or when its turn ends."), "{text}");
 }
 
@@ -1390,7 +1387,7 @@ fn a_handle_identity_resolves_to_a_session_that_is_not_a_head_of_this_record_is_
     );
     let nobody = send_to(&scene, "claude-zzzz@nowhere", false);
     assert_eq!(nobody.stdout, out.stdout);
-    assert!(scene.message_states().is_empty());
+    assert!(scene.mail_states().is_empty());
 }
 
 #[test]
@@ -1442,7 +1439,7 @@ fn send_to_a_role_reaches_the_head_of_this_record_that_holds_it_and_names_the_ho
         )),
         "{text}"
     );
-    assert_eq!(scene.message_states(), vec!["recorded".to_string()]);
+    assert_eq!(scene.mail_states(), vec!["recorded".to_string()]);
 }
 
 #[test]
@@ -1650,7 +1647,7 @@ fn a_reply_to_a_role_alias_with_no_live_holder_is_held_for_the_role_and_claimed_
     let reply = send_to(&scene, ROLE, false);
     assert_eq!(reply.status.code(), Some(0), "{reply:?}");
     assert_eq!(
-        scene.message_states(),
+        scene.mail_states(),
         vec!["recorded".to_string(), "recorded".to_string()]
     );
 
@@ -1973,7 +1970,7 @@ fn a_role_and_a_handle_reach_the_head_identity_resolved_among_two_heads_and_the_
         "role mail must reach the successor through the hook"
     );
     assert_eq!(
-        scene.message_states(),
+        scene.mail_states(),
         vec!["offered", "offered", "recorded"],
         "role mail follows Identity's holder; exact-handle mail stays with the predecessor"
     );
@@ -2002,11 +1999,11 @@ fn a_role_and_a_handle_reach_the_head_identity_resolved_among_two_heads_and_the_
     );
     assert_eq!(claimed.status.code(), Some(0), "{claimed:?}");
     assert!(
-        String::from_utf8_lossy(&claimed.stdout).contains("<mailbox-message"),
+        String::from_utf8_lossy(&claimed.stdout).contains("<mailbox-mail"),
         "{claimed:?}"
     );
     assert_eq!(
-        scene.message_states(),
+        scene.mail_states(),
         vec!["offered", "offered", "offered", "offered"],
         "the explicit role-aware drain offers redirected role mail and its own fixed-handle mail"
     );
@@ -2501,7 +2498,7 @@ fn sync_child(scene: &Scene) {
 /// Two machines sharing one remote: the session machine beta published into
 /// the shared directory is reached from alpha by its full id. A send there is
 /// recorded in the shared log, never delivered locally: the answer says so,
-/// alpha's record gains no message, the event is signed by alpha's key (and
+/// alpha's record gains no mail, the event is signed by alpha's key (and
 /// verifies under the domain of `remote.v1.json`), and a body over the wire
 /// cap is refused without writing anything.
 #[test]
@@ -2537,7 +2534,7 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
         "{text}"
     );
     assert_eq!(
-        alpha.message_states().len(),
+        alpha.mail_states().len(),
         0,
         "a cross-machine send leaves no header in the local record"
     );
@@ -2548,6 +2545,8 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
     let sent = &sent_now;
     let payload = sent[0].clone();
     assert_eq!(payload["body"], "hello from alpha");
+    // The signed kind stays the word an older receiver takes.
+    assert_eq!(payload["kind"], "message");
     assert_eq!(payload["to"]["id"], target.as_str());
     let machine = fgos_identity::machine::read(&alpha_root).unwrap();
     let sender = payload["from"]["id"].as_str().unwrap();
@@ -2568,7 +2567,7 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
         "the signer is the sender's machine"
     );
 
-    // Alpha's sync child pushes the message; beta's fetches it and takes it into beta's record, where
+    // Alpha's sync child pushes the mail; beta's fetches it and takes it into beta's record, where
     // the head beta registered receives it at its next tool call, once.
     let sync = sync_child;
     // Beta takes mail only from a machine whose key its owner confirmed: alpha's key is pinned as seen
@@ -2797,7 +2796,7 @@ fn confirm_alpha_on_beta(cross: &Cross) {
     fgos_identity::pins::confirm(&cross.beta_root, &alpha_machine, &fingerprint).unwrap();
 }
 
-/// The `wake` and `effective_wake` of each message in `scene`'s record, oldest first.
+/// The `wake` and `effective_wake` of each mail in `scene`'s record, oldest first.
 fn recorded_wakes(scene: &Scene) -> Vec<(bool, bool)> {
     let snapshot: serde_json::Value = serde_json::from_slice(
         &fs::read(scene.mailbox_dir().join("record/snapshot.json")).unwrap(),
@@ -2901,7 +2900,7 @@ fn a_record_with_no_baseline_delivers_young_mail_addressed_to_it_once() {
     sync_child(&cross.alpha);
     sync_child(&cross.beta);
     assert_eq!(
-        cross.beta.message_states().len(),
+        cross.beta.mail_states().len(),
         1,
         "young mail is delivered at the first ingest"
     );
@@ -2909,9 +2908,9 @@ fn a_record_with_no_baseline_delivers_young_mail_addressed_to_it_once() {
     forget_baseline();
     sync_child(&cross.beta);
     assert_eq!(
-        cross.beta.message_states().len(),
+        cross.beta.mail_states().len(),
         1,
-        "a message the record already knows is not delivered twice"
+        "a mail the record already knows is not delivered twice"
     );
     sync_child(&cross.alpha);
     let status = cross.alpha.run(
@@ -3052,7 +3051,7 @@ fn mail_from_a_machine_whose_key_is_not_confirmed_is_not_taken_and_the_sender_is
     .contains("this machine takes acknowledgement requests"));
 }
 
-/// A message alpha appends for beta's head: its text inline (version 1), or only the hash and length
+/// A mail alpha appends for beta's head: its text inline (version 1), or only the hash and length
 /// of a body kept in alpha's mail-body ref (version 3).
 enum Mail<'a> {
     Inline(&'a str),
@@ -3338,7 +3337,7 @@ fn a_send_with_the_body_ref_on_signs_a_version_three_header_and_the_body_reaches
 
     sync_child(&cross.alpha);
     sync_child(&cross.beta);
-    assert_eq!(cross.beta.message_states().len(), 1);
+    assert_eq!(cross.beta.mail_states().len(), 1);
     assert!(recorded_wakes(&cross.beta)[0].0, "the wake survived");
     let frame = cross.beta.claude_hook("post-tool-use", &post_tool_use());
     assert!(
@@ -3397,7 +3396,7 @@ fn a_body_push_the_remote_refuses_leaves_the_send_unrecorded_and_no_header_publi
         !remote_event_history(&cross).contains("mailbox.message-sent"),
         "no header reached the remote while its body is not there"
     );
-    assert_eq!(cross.beta.message_states().len(), 0);
+    assert_eq!(cross.beta.mail_states().len(), 0);
 
     fs::set_permissions(&namespace, fs::Permissions::from_mode(0o755)).unwrap();
     let out = alpha_send(&cross, &[body]);
@@ -3409,7 +3408,7 @@ fn a_body_push_the_remote_refuses_leaves_the_send_unrecorded_and_no_header_publi
     assert_eq!(sent_events(&cross.alpha_root, &cross.alpha.main()).len(), 1);
     sync_child(&cross.alpha);
     sync_child(&cross.beta);
-    assert_eq!(cross.beta.message_states().len(), 1);
+    assert_eq!(cross.beta.mail_states().len(), 1);
 }
 
 /// A sync of the same clone holds the event seal for as long as its fetch and push take, which on a
@@ -3484,7 +3483,7 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
 
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("mailbox-sync: held "), "{said}");
-    assert_eq!(cross.beta.message_states().len(), 1, "only the plain mail");
+    assert_eq!(cross.beta.mail_states().len(), 1, "only the plain mail");
     assert_eq!(
         cursor_on_alpha(&cross),
         before,
@@ -3493,7 +3492,7 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
 
     sync_child_said(&cross.beta);
     assert_eq!(
-        cross.beta.message_states().len(),
+        cross.beta.mail_states().len(),
         1,
         "reading the plain mail again takes nothing twice"
     );
@@ -3506,14 +3505,10 @@ fn a_clone_without_the_body_mapping_holds_the_header_and_delivers_it_once_the_ma
 
     install_body_mapping(&cross);
     sync_child(&cross.beta);
-    assert_eq!(
-        cross.beta.message_states().len(),
-        2,
-        "the held mail arrived"
-    );
+    assert_eq!(cross.beta.mail_states().len(), 2, "the held mail arrived");
     assert_ne!(cursor_on_alpha(&cross), before, "the cursor moved past it");
     sync_child(&cross.beta);
-    assert_eq!(cross.beta.message_states().len(), 2);
+    assert_eq!(cross.beta.mail_states().len(), 2);
 }
 
 /// A body fetch that ran after the event fetch and found the blob gone (the sender's ref was reset
@@ -3533,7 +3528,7 @@ fn a_header_whose_blob_is_absent_after_a_successful_body_fetch_is_expired_and_th
     let before = cursor_on_alpha(&cross);
     let said = sync_child_said(&cross.beta);
     assert!(!said.contains("held"), "{said}");
-    assert_eq!(cross.beta.message_states().len(), 0);
+    assert_eq!(cross.beta.mail_states().len(), 0);
     assert_ne!(
         cursor_on_alpha(&cross),
         before,
@@ -3565,7 +3560,7 @@ fn a_failed_body_fetch_holds_the_header_instead_of_expiring_it() {
 
     let said = sync_child_said(&cross.beta);
     assert!(said.contains("mailbox-sync: held "), "{said}");
-    assert_eq!(cross.beta.message_states().len(), 0);
+    assert_eq!(cross.beta.mail_states().len(), 0);
     assert_eq!(cursor_on_alpha(&cross), before);
     sync_child(&cross.alpha);
     assert_eq!(alpha_refusals(&cross), serde_json::json!({}));
@@ -3573,7 +3568,7 @@ fn a_failed_body_fetch_holds_the_header_instead_of_expiring_it() {
     fs::remove_file(&broken).unwrap();
     sync_child(&cross.beta);
     assert_eq!(
-        cross.beta.message_states().len(),
+        cross.beta.mail_states().len(),
         1,
         "delivered once the fetch worked"
     );
@@ -3613,7 +3608,7 @@ fn second_clone_of_alpha(cross: &Cross) -> Scene {
 /// builds on what the remote holds: the second clone fetches the mirror first and its tree is the
 /// mirror's plus its own blob, so the remote ends with both bodies and nothing is replaced.
 #[test]
-fn two_clones_of_one_machine_sending_one_message_each_leave_both_bodies_on_the_remote() {
+fn two_clones_of_one_machine_sending_one_mail_each_leave_both_bodies_on_the_remote() {
     let cross = two_machines();
     turn_on_body_ref(&cross);
     let other = second_clone_of_alpha(&cross);
@@ -3664,9 +3659,9 @@ fn remote_reachable(cross: &Cross) -> (String, usize) {
 }
 
 /// The owner machine's sync child resets its mail-body ref to a new root that holds only the bodies
-/// whose message was sent less than the lifetime ago. A body the remote holds that this clone never
+/// whose mail was sent less than the lifetime ago. A body the remote holds that this clone never
 /// had, and that is young, survives (the root is built on what the fetch brought); an old body is not
-/// reachable from the ref any more; a body no message names is dropped.
+/// reachable from the ref any more; a body no mail names is dropped.
 #[test]
 fn the_owner_resets_its_body_ref_to_a_new_root_holding_only_the_bodies_younger_than_the_lifetime() {
     let cross = two_machines();
@@ -3675,7 +3670,7 @@ fn the_owner_resets_its_body_ref_to_a_new_root_holding_only_the_bodies_younger_t
         "body sent eight days ago",
         "body sent one day ago",
         "young body only the remote holds",
-        "body no message names",
+        "body no mail names",
     );
     let now = unix_now();
     let sent = |ago: u64| fgos_identity::text::iso_utc(now - ago, 0);
@@ -3750,7 +3745,7 @@ fn the_owner_resets_its_body_ref_to_a_new_root_holding_only_the_bodies_younger_t
 #[test]
 fn a_machine_whose_body_ref_setting_is_off_never_rotates_its_body_ref() {
     let cross = two_machines();
-    let (old, orphan) = ("body sent eight days ago", "body no message names");
+    let (old, orphan) = ("body sent eight days ago", "body no mail names");
     let now = unix_now();
     push_bodies_at(
         &cross,
@@ -4081,7 +4076,7 @@ fn a_confined_inbox_claim_reads_only_the_envelope_callers_mail_through_the_socke
     let text = data["text"].as_str().unwrap();
     assert!(text.contains("| hi"), "{data}");
     assert_eq!(data["claimed"], serde_json::json!([recorded_id(&sent)]));
-    assert_eq!(scene.message_states(), vec!["offered"]);
+    assert_eq!(scene.mail_states(), vec!["offered"]);
 }
 
 #[test]
@@ -4133,7 +4128,7 @@ fn a_confined_head_the_hook_could_not_register_is_registered_by_the_host_so_a_ro
 
     let sent = send_to(&scene, "lead:MAIL", false);
     assert_eq!(sent.status.code(), Some(0), "{sent:?}");
-    assert_eq!(scene.message_states(), vec!["recorded".to_string()]);
+    assert_eq!(scene.mail_states(), vec!["recorded".to_string()]);
 
     let drained = scene.run(
         &scene.main(),
@@ -4370,7 +4365,7 @@ fn a_lead_without_a_writable_record_binds_through_the_socket_and_reads_the_mail_
     let text = String::from_utf8_lossy(&second.stdout);
     assert!(text.contains("additionalContext"), "{second:?}");
     assert!(text.contains("host step done"), "{second:?}");
-    assert!(lead.scene.message_states().contains(&"offered".to_string()));
+    assert!(lead.scene.mail_states().contains(&"offered".to_string()));
     // Delivered once.
     let third = lead.hook("post-tool-use", &post_tool_use());
     assert!(third.stdout.is_empty(), "{third:?}");
@@ -4399,9 +4394,9 @@ fn a_lead_drains_several_large_mails_over_consecutive_hooks_through_the_socket_a
         assert_eq!(frames, 1, "{marker} was delivered {frames} times");
     }
     assert!(
-        lead.scene.message_states().iter().all(|s| s == "offered"),
+        lead.scene.mail_states().iter().all(|s| s == "offered"),
         "{:?}",
-        lead.scene.message_states()
+        lead.scene.mail_states()
     );
 }
 
@@ -4454,7 +4449,7 @@ fn a_lead_stop_through_the_socket_blocks_at_most_the_configured_times_in_a_row()
     assert_eq!(capped.status.code(), Some(0), "{capped:?}");
     assert!(capped.stdout.is_empty(), "{capped:?}");
     assert_eq!(
-        lead.scene.message_states().last().map(String::as_str),
+        lead.scene.mail_states().last().map(String::as_str),
         Some("recorded"),
         "the mail past the cap stays pending"
     );
@@ -4488,8 +4483,8 @@ fn a_lead_stop_through_the_socket_shows_quote_heavy_wakes_over_consecutive_stops
         assert!(delivered.contains(marker), "{marker} was never shown");
     }
     assert!(
-        lead.scene.message_states().iter().all(|s| s == "offered"),
+        lead.scene.mail_states().iter().all(|s| s == "offered"),
         "{:?}",
-        lead.scene.message_states()
+        lead.scene.mail_states()
     );
 }

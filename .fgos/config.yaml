@@ -422,6 +422,8 @@ verify:
         # @fgos:doc The cargo package that builds the artifact.
         fgctl: fgctl
         # @fgos:doc The cargo package that builds the artifact.
+        fgosd: fgos-fgosd
+        # @fgos:doc The cargo package that builds the artifact.
         fgos-coding: fgos-coding
         # @fgos:doc The cargo package that builds the artifact.
         fgos.node: fgos-node-addon

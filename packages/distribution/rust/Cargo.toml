@@ -10,6 +10,7 @@ autotests = false
 [dependencies]
 fgos-git = { path = "../../git/rust" }
 fgos-durable-file = { path = "../../durable-file/rust" }
+fgos-fgosd = { path = "../../fgosd/rust" }
 fgos-host-runtime = { path = "../../host-runtime/rust" }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 fgos-process = { path = "../../process/rust" }
@@ -48,3 +49,11 @@ name = "install_lock_multiprocess"
 # sets process-global env (`std::env::set_var`)
 [[test]]
 name = "pin_drift"
+
+# builds the real `fgosd` and starts daemons of temporary accounts; its cases take turns
+[[test]]
+name = "daemon_install"
+
+# puts a real entry into the OS of the account it runs on: ignored, and it refuses anywhere but a CI runner
+[[test]]
+name = "daemon_os"

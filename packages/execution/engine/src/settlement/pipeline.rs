@@ -720,6 +720,7 @@ pub fn settle_run_outcome(ports: &SettlementPorts<'_>, input: &SettleInput<'_>) 
         input.dirty_before_snapshots,
         settlement_cwd,
         declared_coverage,
+        &scope.sync_conflicts,
         round_did_nothing,
     )?;
     let (mut policy, mut facts) = judge(&pre_existing_dirt)?;
@@ -1000,6 +1001,7 @@ fn pre_existing_dirt_of(
     snapshots: Option<&BTreeMap<String, (bool, Option<String>)>>,
     cwd: &Path,
     write_scope: Option<&[String]>,
+    merge_conflicts: &[String],
     round_did_nothing: bool,
 ) -> Result<Vec<PreExistingDirt>> {
     let (false, Some(scope)) = (read_only, write_scope) else {
@@ -1036,6 +1038,7 @@ fn pre_existing_dirt_of(
         &before,
         &at_settle,
         Some(scope),
+        merge_conflicts,
     )
     .map_err(scope_error)?;
     // The settle hash is of the bytes a path reads as, the commit pin is of the file itself, so a symbolic link

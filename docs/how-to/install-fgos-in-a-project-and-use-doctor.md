@@ -338,7 +338,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 ### 4.7. Every row and its registered fix
 
 <!-- doctor-catalog:begin -->
-121 rows, in the order the doctor runs them.
+124 rows, in the order the doctor runs them.
 
 | Id | Checks | Fix |
 |---|---|---|
@@ -380,10 +380,13 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `run-supervisor-config` | dispatch.gateKillGraceMs and dispatch.cancelWaitMs read through the config door (each at least 1000 ms) and the cancel wait is not shorter than the grace | none registered |
 | `mailbox-hook` | agent mailbox: whether this project opted in to the mailbox hook rows (mailbox.enabled), and when it did, the record verdict from fgos mailbox status | none registered |
 | `mailbox-claude-accept` | agent mailbox: whether the Claude Code user settings accept cross-session input (crossSessionInbound), which decides if mail wakes an idle Claude session; report only, fgOS never sets it | none registered |
-| `scheduler-timer` | project scheduler: when any job of the scheduler's table is enabled (presence always is), an OS timer runs fgos scheduler pulse every 60 s and keeps a head a job starts alive after the pulse ends; the one timer replaces the mailbox-sync, account-probe and watcher timers, and its fix removes this project's units of those three; a platform without a timer scheduler only warns | `fgos doctor --fix --only scheduler-timer` |
+| `machine-daemon` | machine daemon: when any job of the scheduler's table is enabled, fgosd pulses this project: the OS entry is current, fgosd holds its lock, the project is listed, it had a good pulse in the last 15 minutes and no timer of its own is left; passes where fgosd does not apply and says why, warns when the owner stopped it or its lock cannot be read, and names the other projects still on their own timer; the fix installs or repairs fgosd and then removes this project's old timer, and leaves a stopped fgosd stopped | `fgos doctor --fix --only machine-daemon` |
+| `machine-daemon-linger` | machine daemon on Linux: without lingering the user service manager ends fgosd at logout and does not start it before a login; warns and prints loginctl enable-linger; no fix | none registered |
+| `machine-daemon-projects` | machine daemon: a listed project whose directory is gone or that has no active release cannot be pulsed; warns, and the fix removes only the entries whose directory is gone | `fgos doctor --fix --only machine-daemon-projects` |
 | `stranded-timer-units` | managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker | `fgos doctor --fix --only stranded-timer-units` |
 | `supervisor-events-unhandled` | project supervision: how many events the watcher raised are still unhandled; a pointer to fgos supervisor queue that warns and never fails | none registered |
 | `supervision-pace` | project supervision: runs the read-only pace definitions watcher-overdue and supervisor-idle-burn and warns with their rows, since a stopped watcher cannot report itself | none registered |
+| `machine-pressure-readable` | project supervision: the machine's pressure files can be read and fgos presence measure sampled it in the last 10 minutes, or the parallel level does not follow the disk (off Linux the machine uses the fixed seats); a pointer to fgos presence measure that warns and never fails | none registered |
 | `workflow-capabilities-configured` | no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes | none registered |
 | `capability-serves-valid` | runner.capabilities' "serves" attribute sets are mutually distinct (I19); the schema states their shape | none registered |
 | `worker-slots-ceiling-usable` | workerSlots.ceiling is a positive integer, the number of worker seats per machine (a null or non-positive value leaves the seat pool without a usable size) | none registered |
@@ -446,7 +449,7 @@ to see the registry lints (`doc-alias-broken`, `doc-active-duplicate`,
 | `identity-ssh-keygen` | ssh-keygen from OpenSSH 8.1 or later is installed: the Identity component signs and verifies through it (no crypto library of its own); no fix, install OpenSSH | none registered |
 | `identity-project-id` | this repository carries one project id in the tracked file .fgos/project.json, the same in every clone; absent only warns, and there is no fix: run `fgos identity project --init` once on one machine, commit, pull elsewhere | none registered |
 | `identity-shared-directory` | the shared directory of other machines' sessions, read from its cache (.fgos/cache/identity-directory.json): passes with the counts; warns on entries dropped for a bad signature or a changed key (naming the machine id), on entries of another project than this clone's, and on a machine handle two machines share; no fix, the owner decides | none registered |
-| `identity-claims-presence` | read-only pointer: this machine holds claims of plans or discussions but runs no scheduler pulse timer, the one that publishes its presence through the presence job, so peers read it as never seen; warns, never fails, no fix (fgos doctor --fix installs the scheduler-timer) | none registered |
+| `identity-claims-presence` | read-only pointer: this machine holds claims of plans or discussions but fgosd does not pulse this project, the pulse that publishes its presence through the presence job, so peers read it as never seen; warns, never fails, no fix (fgos doctor --fix sets up the machine daemon) | none registered |
 | `models-served-by-cli` | read-only pointer: tier-cell model ids the CLI of their transport does not serve (agy models), each named with its cell, model and CLI; a CLI with no model list is skipped and named (a warning, never a failure) | none registered |
 | `event-store-open-root` | Event Store open-root | none registered |
 | `event-store-machine-id` | Event Store machine-id | none registered |

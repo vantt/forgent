@@ -141,44 +141,44 @@ test('detached undelivered tip requires a surviving non-fgos ref', {skip:process
   } finally {f.cleanup();}
 });
 
-for (const action of ['remove','relocate']) {
-test(`Worktree ${action} warns once and proceeds with a non-dumpable same-user process`, {skip:process.platform!=='linux'},()=>{
-  // A real PR_SET_DUMPABLE=0 process reproduces ssh-agent/systemd cwd permissions.
+test('one process prints one unreadable-cwd warning naming every non-dumpable process across relocate and remove', {skip:process.platform!=='linux'},()=>{
+  // Real PR_SET_DUMPABLE=0 processes reproduce ssh-agent/systemd cwd permissions.
   const script = `
     import fs from 'node:fs';
     import path from 'node:path';
     import assert from 'node:assert/strict';
     import {spawn} from 'node:child_process';
     import {fixture} from ${JSON.stringify(new URL('./worktree-fixture.mjs',import.meta.url).href)};
-    const f=fixture(); const worker=path.join(f.temp,'worker'); let child;
+    const f=fixture(); const worker=path.join(f.temp,'worker'); const children=[];
     try {
       f.port.createDetached({path:worker,operationId:'create'});
-      child=spawn('python3',['-c',
-        'import ctypes,os,time; assert ctypes.CDLL(None).prctl(4,0,0,0,0)==0; print(os.getpid(),flush=True); time.sleep(60)'],
-        {cwd:f.repoPath,stdio:['ignore','pipe','inherit']});
-      await new Promise((resolve,reject)=>{child.once('error',reject);child.stdout.once('data',resolve);});
-      assert.throws(()=>fs.readlinkSync('/proc/'+child.pid+'/cwd'), /EACCES|EPERM/);
-      console.log('protected-pid='+child.pid);
-      const moved=path.join(f.temp,'moved');
-      if (${JSON.stringify(action)} === 'relocate') {
-        f.port.relocate({source:worker,destination:moved,expectedTip:f.tip,operationId:'move'});
-        assert.equal(fs.existsSync(moved),true);
-      } else {
-        f.port.remove({path:worker,expectedTip:f.tip,deliveredTo:f.tip,evidenceDigest:'a'.repeat(64),operationId:'remove'});
+      for (let i=0;i<2;i++) {
+        const child=spawn('python3',['-c',
+          'import ctypes,os,time; assert ctypes.CDLL(None).prctl(4,0,0,0,0)==0; print(os.getpid(),flush=True); time.sleep(60)'],
+          {cwd:f.repoPath,stdio:['ignore','pipe','inherit']});
+        children.push(child);
+        await new Promise((resolve,reject)=>{child.once('error',reject);child.stdout.once('data',resolve);});
+        assert.throws(()=>fs.readlinkSync('/proc/'+child.pid+'/cwd'), /EACCES|EPERM/);
+        console.log('protected-pid='+child.pid);
       }
+      const moved=path.join(f.temp,'moved');
+      f.port.relocate({source:worker,destination:moved,expectedTip:f.tip,operationId:'move'});
       assert.equal(fs.existsSync(worker),false);
+      assert.equal(fs.existsSync(moved),true);
+      f.port.remove({path:moved,expectedTip:f.tip,deliveredTo:f.tip,evidenceDigest:'a'.repeat(64),operationId:'remove'});
+      assert.equal(fs.existsSync(moved),false);
     } finally {
-      if(child){const done=new Promise(r=>child.once('exit',r));child.kill();await done;}
+      for (const child of children) {const done=new Promise(r=>child.once('exit',r));child.kill();await done;}
       f.cleanup();
     }
   `;
   const result=spawnSync(process.execPath,['--input-type=module','-e',script],{encoding:'utf8',timeout:120000});
   assert.equal(result.status,0,result.stderr);
-  const pid=/protected-pid=(\d+)/.exec(result.stdout)?.[1]; assert.ok(pid,result.stdout);
-  assert.equal(result.stderr.split('warning: worktree-cwd-unreadable pid='+pid+' ').length-1,1,result.stderr);
+  const pids=[...result.stdout.matchAll(/protected-pid=(\d+)/g)].map(m=>m[1]); assert.equal(pids.length,2,result.stdout);
+  const lines=result.stderr.split('\n').filter(line=>line.startsWith('warning: worktree-cwd-unreadable'));
+  assert.equal(lines.length,1,result.stderr);
+  for (const pid of pids) assert.ok(lines[0].includes('pid='+pid+' comm="python3'),lines[0]);
 });
-
-}
 
 for (const changed of [false, true]) {
   test(`plain worktree with tracked .fgos ${changed ? 'preserves modifications' : 'removes cleanly'}`, {skip:process.platform==='win32'||macosGap('git-wal')},()=>{

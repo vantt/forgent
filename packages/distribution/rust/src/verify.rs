@@ -776,6 +776,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                fgosd: None,
                 packs: Default::default(),
             },
             components: ComponentsInfo {
@@ -853,6 +854,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                fgosd: None,
                 packs: Default::default(),
             },
             components: ComponentsInfo {
@@ -1009,6 +1011,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                fgosd: None,
                 packs: Default::default(),
             },
             components: ComponentsInfo {
@@ -1213,6 +1216,7 @@ mod tests {
                 fgos: "bin/fgos".to_string(),
                 fgos_runner: None,
                 fgctl: None,
+                fgosd: None,
                 packs: Default::default(),
             },
             components: ComponentsInfo {

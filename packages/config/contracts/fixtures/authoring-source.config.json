@@ -1075,8 +1075,7 @@
     "level": "standard"
   },
   "cleanup": {
-    "ttlDays": 5,
-    "leafTtlDays": 0
+    "ttlDays": 5
   },
   "invariantChecks": {
     "commands": [

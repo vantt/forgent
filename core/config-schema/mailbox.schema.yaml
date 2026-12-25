@@ -5,7 +5,7 @@ description: "Limits of the agent mailbox, and whether a project opts in to its 
 type: object
 properties:
   maxBodyBytes:
-    description: "Size cap of a message body; a larger body is refused and the sender is told to send a path or link. In bytes. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+    description: "Size cap of a mail body; a larger body is refused and the sender is told to send a path or link. In bytes. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
     type: integer
     minimum: 0
     x-fgos-scope: both
@@ -17,7 +17,7 @@ properties:
     x-fgos-file: config
     properties:
       maxDepth:
-        description: "Chain depth cap, counted on the derived reply chain only. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+        description: "Chain depth cap, counted on the derived reply chain only. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
         type: integer
         minimum: 0
         maximum: 4294967295
@@ -62,7 +62,7 @@ properties:
     x-fgos-file: config
     properties:
       maxPerWindow:
-        description: "Messages between one ordered pair inside the loop window before the loop guard refuses. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+        description: "Mails between one ordered pair inside the loop window before the loop guard refuses. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
         type: integer
         minimum: 0
         maximum: 4294967295
@@ -75,20 +75,20 @@ properties:
         x-fgos-scope: both
         x-fgos-file: config
   queue:
-    description: "Pending-message limits per recipient."
+    description: "Pending-mail limits per recipient."
     type: object
     x-fgos-scope: both
     x-fgos-file: config
     properties:
       cap:
-        description: "Pending messages per recipient; the newest is refused when full. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+        description: "Pending mails per recipient; the newest is refused when full. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
         type: integer
         minimum: 0
         maximum: 4294967295
         x-fgos-scope: both
         x-fgos-file: config
       perSender:
-        description: "Pending messages one sender may hold in one recipient's queue. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+        description: "Pending mails one sender may hold in one recipient's queue. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
         type: integer
         minimum: 0
         maximum: 4294967295
@@ -108,31 +108,31 @@ properties:
         x-fgos-scope: both
         x-fgos-file: config
   record:
-    description: "Message age limits of the mailbox record."
+    description: "Mail age limits of the mailbox record."
     type: object
     x-fgos-scope: both
     x-fgos-file: config
     properties:
       ttlSec:
-        description: "A message still recorded after this age is refused with a notice. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+        description: "A mail still recorded after this age is refused with a notice. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
         type: integer
         minimum: 0
         x-fgos-scope: both
         x-fgos-file: config
       bodyRetentionSec:
-        description: "The body of an offered or refused message is dropped this long after its last state change. In seconds. The owner set it equal to mailbox.record.ttlSec, so a settled header is kept one day instead of seven."
+        description: "The body of an offered or refused mail is dropped this long after its last state change. In seconds. The owner set it equal to mailbox.record.ttlSec, so a settled header is kept one day instead of seven."
         type: integer
         minimum: 0
         x-fgos-scope: both
         x-fgos-file: config
   inFlightTtlSec:
-    description: "Time an unfinished claim hides a message; must exceed the adapters' measured latency. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+    description: "Time an unfinished claim hides a mail; must exceed the adapters' measured latency. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
     type: integer
     minimum: 0
     x-fgos-scope: both
     x-fgos-file: config
   maxOffers:
-    description: "Offers per message before it is refused with a notice. In offers. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
+    description: "Offers per mail before it is refused with a notice. In offers. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS."
     type: integer
     minimum: 0
     maximum: 4294967295
@@ -210,7 +210,7 @@ properties:
     x-fgos-file: config
     properties:
       replyBySec:
-        description: "How long a send that asks for an acknowledgement (--need-ack) waits for it when it names no --reply-by; the clock starts when the message is sent, and again when the recipient is first offered it. In seconds. Owner decision 2026-11-09: a mail that needs an answer needs it fast."
+        description: "How long a send that asks for an acknowledgement (--need-ack) waits for it when it names no --reply-by; the clock starts when the mail is sent, and again when the recipient is first offered it. In seconds. Owner decision 2026-11-09: a mail that needs an answer needs it fast."
         type: integer
         minimum: 0
         x-fgos-scope: both
@@ -317,7 +317,7 @@ properties:
         x-fgos-scope: both
         x-fgos-file: config
       bodyLifetimeSec:
-        description: "How long a body is kept in this machine's mail-body ref, counted from the sent time of the message that names it. This machine resets the ref to a new root holding only younger bodies, so an older body is gone from the remote and a receiver that has not taken it settles the message as expired. In seconds, at least 86700 (the longest age at which a receiver still takes a message: mailbox.remote.maxAgeSec plus mailbox.remote.clockSkewSec). Used only while mailbox.remote.bodyRef is on."
+        description: "How long a body is kept in this machine's mail-body ref, counted from the sent time of the mail that names it. This machine resets the ref to a new root holding only younger bodies, so an older body is gone from the remote and a receiver that has not taken it settles the mail as expired. In seconds, at least 86700 (the longest age at which a receiver still takes a message: mailbox.remote.maxAgeSec plus mailbox.remote.clockSkewSec). Used only while mailbox.remote.bodyRef is on."
         type: integer
         minimum: 86700
         maximum: 4294967295

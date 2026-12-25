@@ -74,3 +74,4 @@ old status: todo
 kind: bug
 deps: tsk-1xm
 refs: none
+Supervisor, 2026-12-25 on fg-server: two discovery rounds (case wf-run-1798160795138-9b6eea7a) ended blocked because a discovery worker may not run agy. The first half of the check is done: agy --help lists --model, --effort, --output-format (text, json, stream-json), --log-file and the subcommands models and usage; the help text names no option that reports the model that served a turn. Not run, because it spends account quota: one real headless turn with --output-format json and --log-file, to see whether the output or the log names the served model. A discovery worker cannot run that turn, so a repeat of the round cannot settle it.

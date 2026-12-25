@@ -66,8 +66,8 @@ only the trunk can answer: did the trunk move under the same paths.
 | Entity | Shape | Meaning |
 |---|---|---|
 | `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from the config key each shipped domain pack names in its manifest (`generatedFiles`; the coding pack names `verify.regenerate.files`), read from the trusted main checkout without starting the pack; a derived path both sides changed does not count as an overlap. No shipped pack or no verified release means no derived file, which only makes the overlap check stricter; an invalid pack manifest refuses the land with the pack's code. |
-| `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, worktree_removal, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
-| `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the worktrees removed or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
+| `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
+| `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the branch deleted or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
 | `LandRefusal` | `{ code, detail, cleanup_note, retryable, step, at, timed_out }` | Why a land did not commit. `step` is the land step it arose in (`sync`, `prepare`, `commit`, `push`, `publish`; none outside every step), `at` the sub-step of the Git call (`fetch`, `fast-forward main`, ...), `timed_out` the Git command that ran out of time with its prepare, spawn and run times (subcommand and flags, never a value), also appended to `detail`. |
 | `LandProgress` | `Fn(phase, attempt)` | Progress callback for the ticket. |
 | Land attempt | `fgos.land.attempt` | One record per attempt, with `slotHeldMs`. |
@@ -78,7 +78,8 @@ only the trunk can answer: did the trunk move under the same paths.
 refusals (dirty main checkout written by the branch's own diff) -> merge the branch onto the tip it read (any conflict
 refuses `land-conflict-aborted`) -> **overlap check** -> take the target's merge slot (rank 20) -> prepare (refuses
 `land-target-changed` when the tip moved; the attempt restarts from `sync`) -> consent (guarded change only) -> push ->
-publish -> release the slot -> remove the landed branch's clean worktree and delete the merged branch. A lost race loops
+publish -> release the slot -> delete the merged branch (kept, and named, while a worktree has it checked out; a land
+removes no worktree, [supervision/spec.md](../supervision/spec.md) "Cleanup at the end of a role"). A lost race loops
 to `sync` inside the 15-minute retry budget.
 
 **Overlap check.** `base = merge_base(target, branch)`; when `base` is not the target tip, `moved = changed_paths(base,
@@ -192,6 +193,8 @@ no scope, and the merge is decided on its diff alone. The plan is never named by
   does not bind the agent, which refreshes its own branch with plain git in its worktree before calling land.
 - Earlier decisions about the door (PS-2 merge slot, PS-6 paths land, the push outcomes, the landed worktree's removal)
   are recorded in the supervision spec's decision history, where the door lived until this split.
+- 2026-12-24 — A land removes no worktree (row `p-td4njdavyc`, owner 2026-12-24): a worktree may hold something nobody
+  copied, so it stays `cleanup.ttlDays` days and the keeper removes a delivered one.
 - 2026-12-18 — Merge consent reads the served plan's admitted footprint (plan
   `261218-1049-merge-consent-plan-footprint`, row `p-i3g5mef3w7`, owner answer q-jzlvzktpfh option A). The consent
   step reads the running plan's claim and its `plan.md` at the claim base, so a land inside what admission showed is

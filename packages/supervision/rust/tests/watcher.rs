@@ -3,9 +3,9 @@ use fgos_supervision::{
     portfolio::HeldClaim,
     queue::{event_id, QueueError, Raised, RaisedEvent},
     watcher::{
-        tick, ClaimWatch, CleanupFinding, Clock, DeadHeadSocket, Definitions, EventSink, Fetch,
-        Mode, Outcome, Portfolio, Ports, QuestionsView, Row, Settings, Span, Standing, State,
-        Telemetry, TickLock, TickState,
+        arrived, tick, ClaimWatch, CleanupFinding, Clock, DeadHeadSocket, Definitions, EventSink,
+        Fetch, Mode, Outcome, Portfolio, Ports, QuestionsView, Row, Settings, Span, Standing,
+        State, Telemetry, TickLock, TickState,
     },
 };
 use std::{any::Any, cell::RefCell, collections::BTreeMap};
@@ -48,6 +48,7 @@ struct World {
     me: RefCell<String>,
     held: RefCell<Vec<HeldClaim>>,
     standings: RefCell<BTreeMap<String, Standing>>,
+    presence_busy: std::cell::Cell<bool>,
 }
 
 impl ClaimWatch for World {
@@ -57,8 +58,8 @@ impl ClaimWatch for World {
     fn claims(&self) -> Result<Vec<HeldClaim>, String> {
         Ok(self.held.borrow().clone())
     }
-    fn standings(&self) -> Result<BTreeMap<String, Standing>, String> {
-        Ok(self.standings.borrow().clone())
+    fn standings(&self) -> Result<Option<BTreeMap<String, Standing>>, String> {
+        Ok((!self.presence_busy.get()).then(|| self.standings.borrow().clone()))
     }
 }
 impl Clock for World {
@@ -620,7 +621,7 @@ fn an_edge_between_an_idle_tick_and_the_next_full_tick_is_raised_with_no_lookbac
 fn an_idle_head_with_old_unread_mail_is_nudged_once_then_once_more_then_raised_and_a_busy_or_unknown_one_is_left(
 ) {
     use fgos_supervision::wake::Activity;
-    use fgos_supervision::watcher::{idle_nudge_step, IdleNudge, IdleNudgeStep};
+    use fgos_supervision::watcher::{arrived, idle_nudge_step, IdleNudge, IdleNudgeStep};
     const LIMIT: i64 = 900;
     // Mail that is not old enough, or no mail at all, is left; no mail forgets the history.
     assert_eq!(
@@ -890,8 +891,59 @@ fn a_stale_or_retired_holders_unpinned_claim_raises_one_claim_holder_stale_event
 }
 
 #[test]
+fn presence_behind_a_held_lock_leaves_claims_to_the_next_tick_without_an_error() {
+    let w = claim_scene(
+        None,
+        None,
+        Standing::Stale {
+            since: "2026-12-21T01:00:00Z".into(),
+        },
+    );
+    w.presence_busy.set(true);
+    let busy = run(&w, &settings());
+    assert_eq!((busy.errors, busy.raised), (0, 0));
+
+    w.presence_busy.set(false);
+    at(&w, 5000);
+    run(&w, &settings());
+    assert_eq!(kinds(&w), ["claim-holder-stale"]);
+}
+
+#[test]
+fn an_arrived_record_runs_the_definitions_without_a_fetch_and_leaves_the_tick_cadence_alone() {
+    let w = World::default();
+    let before = State {
+        last_tick: Some(1000),
+        last_full_tick: Some(1000),
+    };
+    *w.state.borrow_mut() = Some(before);
+    w.rows.borrow_mut().push(row("plan-ready", "plan:a", "t"));
+    at(&w, 1100);
+    let ports = Ports {
+        fetch: &w,
+        definitions: &w,
+        portfolio: &w,
+        questions: &w,
+        clock: &w,
+        state: &w,
+        telemetry: &w,
+        lock: &w,
+        queue: &w,
+        claims: &w,
+    };
+
+    let report = arrived(&ports, &settings(), &["fgos.plan.status".to_owned()]);
+
+    assert_eq!((report.raised, report.errors), (1, 0));
+    assert_eq!(*w.runs.borrow(), [(vec![DEF.to_owned()], Some(700))]);
+    assert_eq!((*w.fetches.borrow(), *w.refreshes.borrow()), (0, 0));
+    assert_eq!(w.state.borrow().map(|s| s.last_full_tick), Some(Some(1000)));
+}
+
+#[test]
 fn a_fresh_holder_and_a_claim_of_this_machine_raise_nothing() {
-    let fresh = claim_scene(None, None, Standing::Fresh);
+    // A full machine keeps its own claims.
+    let fresh = claim_scene(None, None, Standing::Fresh { takes_lead: false });
     run(&fresh, &settings());
     assert!(kinds(&fresh).is_empty());
 
@@ -930,20 +982,28 @@ fn a_holder_that_never_published_a_presence_is_never_taken_over_and_the_owner_he
 }
 
 #[test]
-fn a_claim_hinted_to_a_fresh_other_machine_is_left_to_it_and_flagged_when_that_machine_is_not_fresh(
-) {
+fn a_claim_hinted_to_another_machine_is_left_to_it_only_while_that_machine_takes_a_lead() {
     let gone = || Standing::Stale {
         since: "2026-12-21T01:00:00Z".into(),
     };
     let left = claim_scene(None, Some("m3"), gone());
     left.standings
         .borrow_mut()
-        .insert("m3".into(), Standing::Fresh);
+        .insert("m3".into(), Standing::Fresh { takes_lead: true });
     run(&left, &settings());
     assert!(
         kinds(&left).is_empty(),
-        "m3 is fresh and takes it on its own tick"
+        "m3 takes a lead and takes it on its own tick"
     );
+
+    // Fresh but with no number above 0: the hint is passed over.
+    let full_pref = claim_scene(None, Some("m3"), gone());
+    full_pref
+        .standings
+        .borrow_mut()
+        .insert("m3".into(), Standing::Fresh { takes_lead: false });
+    run(&full_pref, &settings());
+    assert_eq!(kinds(&full_pref), ["claim-holder-stale"]);
 
     let stale_pref = claim_scene(None, Some("m3"), gone());
     stale_pref

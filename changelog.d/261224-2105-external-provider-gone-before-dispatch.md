@@ -1,0 +1,1 @@
+- Fixed: an external provider that is gone before it receives its request is now reported as "before dispatch" also when the send itself fails; the matching test no longer depends on when the provider exits.

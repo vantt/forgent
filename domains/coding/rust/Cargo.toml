@@ -28,6 +28,8 @@ fgos-holder-lock = { path = "../../../packages/holder-lock/rust" }
 fgos-host-runtime = { path = "../../../packages/host-runtime/rust" }
 fgos-identity = { path = "../../../packages/identity/rust" }
 fgos-process = { path = "../../../packages/process/rust" }
+# The capacity inbox a test run is handed to and the count of held seats; no supervisor code.
+fgos-run-supervisor = { path = "../../../packages/run-supervisor/rust", default-features = false }
 fgos-semantic-search = { path = "../../../packages/semantic-search/rust", features = ["index"] }
 fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
