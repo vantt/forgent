@@ -1,4 +1,4 @@
-# Phase 4: spec, changelog, closing gate
+# Phase 5: spec, changelog, closing gate
 
 Capability: `code:implement`.
 
@@ -9,11 +9,11 @@ Capability: `code:implement`.
 `docs/platform/agent-mailbox/spec.md`, `changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md`, `plans/261225-1225-mailbox-delivery-latency-and-loss/reports`
 
 ## Steps
-1. Spec: section 5.1.1, a send never takes a process's binding from the session in use; section 9, the two new signals; section 17, one history
+1. Spec: section 5.1.1, a send to a session its process has left is refused; section 9, the new signals; section 17, one history
    line with the cause of the sync regression. Use `fgos doc locate` before adding text.
 2. One changelog fragment with two `- Fixed:` bullets and one `- Changed:` bullet.
 3. On the plan branch run the pre-land steps of `domains/coding/AGENTS.md`, then the closing gate.
-4. Closing report in `reports/`: the evidence per criterion, and criterion 6 as one follow-up owned by the supervisor, due 24 h after the
+4. Closing report in `reports/`: the evidence per criterion, and criterion 9 as one follow-up owned by the supervisor, due 24 h after the
    release that carries this plan is activated on both machines.
 
 ## Verify

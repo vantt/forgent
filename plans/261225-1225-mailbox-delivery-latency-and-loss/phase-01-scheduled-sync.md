@@ -15,11 +15,13 @@ Capability: `code:implement`.
    the built binary in the scene's main checkout, and see that the event is not pushed.
 2. No arguments: the project is the working directory, the remote is the one `project_mailbox` returns. The two-flag form stays as it is.
 3. Anything else: one stderr line naming the expected forms, status 0.
-4. Change the bad-flag half of the existing quiet-exit test to expect that line. Outside a repository it stays silent.
-5. In the scheduler spec's section 5, say the job runs in the project root and takes its remote from config.
+4. The no-argument form holds the scheduler job lock with one try (`job_lock`, as `run_measure` in `supervision.rs`); busy ends quietly. Test it.
+5. The unit test in `mailbox_sync.rs` expects empty arguments to be refused: change that case only.
+6. Change the bad-flag half of the existing quiet-exit test to expect that line. Outside a repository it stays silent.
+7. In the scheduler spec's section 5, say the job runs in the project root and takes its remote from config.
 
 ## Verify
-`cargo test -p fgos --test all mailbox_sync_child` and `fgos coding test run --base mailbox-delivery-latency-and-loss/plan`. Pass: green, and the
+`cargo test -p fgos --test all mailbox_sync_child`, `cargo test -p fgos --bin fgos mailbox_sync` and `fgos coding test run --base mailbox-delivery-latency-and-loss/plan`. Pass: green, and the
 new test was seen red before step 2.
 
 ## Rollback
