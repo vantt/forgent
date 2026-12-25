@@ -11,20 +11,15 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25): đã đo, chưa chốt gì. Số đo cho thấy việc ghi sự kiện vào Event Store không phải chỗ chậm đã thấy; chỗ chậm là các
-lệnh **giữ khoá trong lúc chờ git**, các lượt chạy nền đọc lại quá nhiều, và việc đưa chữ lên main. Hướng shaper đề xuất: không dựng thêm
-một lớp mới, mà làm cho Event Store thật sự là lớp nhanh đó.
-
-Cố vấn độc lập đã trả lời Q2: chưa nên làm sổ giành việc. Owner nói rõ không hề yêu cầu làm sổ, nên sổ ra khỏi
-phạm vi và câu hỏi `q-kkog6ptzre` đã rút. Shaper thiết kế tiếp với Event Store là lớp nhanh. Còn mở: Q3, xin duyệt cùng thiết kế.
+Vòng 3 (2026-12-25): owner nói lại mục tiêu (§2). Phạm vi thu về: mọi lệnh đọc, ghi qua Event Store phải nhanh **với người gọi**, dữ liệu an toàn.
+Sổ giành việc ra khỏi phạm vi; gom lượt gọi origin để ở `p-kmxllnn47a`. Đang làm: tách xem người gọi chờ gì ở từng lệnh đọc và ghi.
+Còn mở: mức "nhanh" bằng số, và nghĩa của "không mất" (Q3); cả hai xin duyệt cùng thiết kế.
 
 ## 2. Mục tiêu & đề bài
 
-Owner (2026-12-22, `ds-wp7ibx6xtx` vòng 9): git vẫn là sự thật, nhưng dùng nó làm đường chính thì nghẽn thấy rõ vì khoá và vì lag. Cần một
-lớp phía trước để đọc và ghi nhanh nhất có thể, dữ liệu xuống git chậm hơn ở phía sau, không mất và không xung đột. Vòng 16: owner muốn cố
-vấn đánh giá ba tầng (origin, sổ theo project, bus) có nhanh thật không, vì lượt chạm origin phải gom nhóm và ít nhất có thể. Thảo luận này
-phải trả lời bốn điều: thời gian đi đâu cho từng loại ghi; loại dữ liệu nào được ghi trước rồi xuống git sau, loại nào phải có trọng tài
-trước; "không mất" nghĩa là gì; và chọn cơ chế, dùng lại Event Store ở chỗ hợp.
+Owner (2026-12-25, vòng 3): "mọi thứ qua event store phải nhanh (đối với người gọi) và dữ liệu an toàn, không mất." Nối tiếp lời ngày 2026-12-22
+(`ds-wp7ibx6xtx` vòng 9): git vẫn là sự thật, nhưng làm đường chính thì nghẽn vì khoá và lag; cần đọc ghi nhanh ở phía trước, xuống git chậm
+hơn ở phía sau, không mất, không xung đột. "Với người gọi" nghĩa là đo từ lúc gọi lệnh tới lúc có trả lời, không phải chỉ phần ghi bên trong kho.
 
 ## 3. Vấn đề rõ / chưa rõ
 
@@ -124,6 +119,8 @@ lần đổi.
 - 2026-12-25 (vòng 2) — Owner: "direction mới có khác với củ không?", rồi "build book là build gì, anh đâu có yêu cầu build sổ?". Đúng: owner chỉ
   hỏi có thể có bộ giành nhanh hơn git không (`ds-wp7ibx6xtx` vòng 10); "sổ" là cách shaper đề xuất để trả lời, chưa chốt. Shaper rút câu hỏi,
   đưa sổ ra khỏi phạm vi.
+- 2026-12-25 (vòng 3) — Owner thấy câu trả lời lẫn sang thảo luận khác, hỏi mục tiêu gốc. Shaper nhận: sổ là của `ds-wp7ibx6xtx`, và đã bỏ sót phần
+  đọc. Owner: "đúng mọi thứ qua event store phải nhanh (đổi với người gọi) và dữ liệu an toàn, không mất." → viết lại §1, §2.
 
 ## 6. Thiết kế đã chốt {#design}
 
