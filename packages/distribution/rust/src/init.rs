@@ -2563,7 +2563,7 @@ mod tests {
 
     fn fresh_temp_root(name: &str) -> PathBuf {
         let dir_name = format!("fgos_test_preflight_{}_{}", name, std::process::id());
-        let root = std::env::temp_dir().join(dir_name);
+        let root = fgos_process::test_support::temp_dir().join(dir_name);
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root
@@ -2926,7 +2926,7 @@ mod tests {
     fn pin_override_needs_a_reason_and_a_local_source_before_touching_anything() {
         // A start directory that does not exist: each refusal comes before the
         // workspace, the pin or the network is read.
-        let nowhere = std::env::temp_dir().join(format!(
+        let nowhere = fgos_process::test_support::temp_dir().join(format!(
             "fgos_test_pin_override_nowhere_{}",
             std::process::id()
         ));

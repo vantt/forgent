@@ -748,8 +748,8 @@ mod tests {
 
     #[test]
     fn test_verify_release_files_success_and_mismatch() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("fgos_test_verify_{}", std::process::id()));
+        let temp_dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_verify_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_dir);
         std::fs::create_dir_all(temp_dir.join("bin")).unwrap();
 
@@ -827,8 +827,8 @@ mod tests {
 
     #[test]
     fn test_verify_release_files_rejects_forbidden_paths_and_symlinks() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("fgos_test_verify_paths_{}", std::process::id()));
+        let temp_dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_verify_paths_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_dir);
         std::fs::create_dir_all(temp_dir.join("bin")).unwrap();
 
@@ -944,8 +944,8 @@ mod tests {
         // 7. Rejects path resolving outside release root via directory symlink
         #[cfg(unix)]
         {
-            let outside_dir =
-                std::env::temp_dir().join(format!("fgos_test_outside_dir_{}", std::process::id()));
+            let outside_dir = fgos_process::test_support::temp_dir()
+                .join(format!("fgos_test_outside_dir_{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&outside_dir);
             std::fs::create_dir_all(&outside_dir).unwrap();
             let outside_target_file = outside_dir.join("file.txt");
@@ -985,8 +985,8 @@ mod tests {
 
     #[test]
     fn test_verify_legacy_node_success_and_failures() {
-        let temp_dir =
-            std::env::temp_dir().join(format!("fgos_test_verify_legacy_{}", std::process::id()));
+        let temp_dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_verify_legacy_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&temp_dir);
         std::fs::create_dir_all(temp_dir.join("libexec/legacy-node/bin")).unwrap();
 
@@ -1252,7 +1252,7 @@ mod tests {
 
     /// A staged release whose one payload entry is content: two rows under the payload root, one beside it.
     fn content_release(name: &str) -> (PathBuf, ReleaseManifest) {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos_content_payload_{}_{}",
             name,
             std::process::id()

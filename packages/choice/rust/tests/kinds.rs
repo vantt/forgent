@@ -28,7 +28,8 @@ fn fixture_payload(root: &Path, registry_extra: &str) {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-choice-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-choice-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

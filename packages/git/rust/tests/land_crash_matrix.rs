@@ -93,6 +93,7 @@ fn child(
 ) -> (PathBuf, LandRequest, Vec<String>, std::process::ExitStatus) {
     use std::process::Stdio;
     let mut c = Command::new(std::env::current_exe().unwrap())
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             &child_name("crash_child"),
@@ -782,6 +783,7 @@ fn native_trace_controller() {
     let mut boundary = String::new();
     std::io::stdin().read_to_string(&mut boundary).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
+    command.envs([("TMPDIR", fgos_process::test_support::temp_dir())]);
     command
         .args([
             "--exact",
@@ -1052,6 +1054,7 @@ fn native_read_tree_syscall_crashes() {
     ] {
         use std::process::Stdio;
         let mut child = Command::new(std::env::current_exe().unwrap())
+            .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
             .args([
                 "--exact",
                 &child_name("native_trace_controller"),

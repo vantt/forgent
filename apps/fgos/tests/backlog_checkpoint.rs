@@ -113,7 +113,8 @@ fn run_reparented_in_child(test_name: &str, body: impl FnOnce()) {
         body();
         return;
     }
-    let dir = std::env::temp_dir().join(format!("fgos-swp-reparent-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-swp-reparent-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let out = dir.join("stdout");
@@ -266,8 +267,8 @@ mod load {
     }
 
     fn scratch(label: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-checkpoint-{label}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("plans/backlog")).unwrap();
         fs::create_dir_all(dir.join("domains/coding")).unwrap();
@@ -2230,8 +2231,8 @@ mod verb {
 
     impl RepoScene {
         pub(super) fn new(label: &str) -> Self {
-            let root =
-                std::env::temp_dir().join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
+            let root = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-ckpt-int-{label}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("home")).unwrap();
             fs::create_dir_all(root.join("state")).unwrap();

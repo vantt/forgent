@@ -189,7 +189,8 @@ mod tests {
 
     #[test]
     fn test_work_source_parses_events() {
-        let dir = std::env::temp_dir().join(format!("fgos_test_work_src_{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_work_src_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let fgos_dir = dir.join(".fgos");
         fs::create_dir_all(&fgos_dir).unwrap();
@@ -223,8 +224,8 @@ mod tests {
     #[test]
     fn the_retired_view_channels_answer_empty_even_with_a_cache_on_disk() {
         use fgos_observe::contract::WorkObservationSource;
-        let dir =
-            std::env::temp_dir().join(format!("fgos_test_work_retired_{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos_test_work_retired_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join(".fgos").join("cache")).unwrap();
         fs::write(

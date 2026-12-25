@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 static DIRS: AtomicUsize = AtomicUsize::new(0);
 
 fn temp(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-coding-run-{label}-{}-{}",
         std::process::id(),
         DIRS.fetch_add(1, Ordering::SeqCst)

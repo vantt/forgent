@@ -983,7 +983,9 @@ concurrent mints expose exactly one complete identity. The state root is
 canonicalized so symlinked ancestors are supported; the machine-id leaf remains
 protected by the atomic installer. Git's `git-publication-refspecs` doctor fix (`apps/fgos/src/wiring/doctor/git.rs`) owns the fetch
 mappings, through Git's journaled `ensure_fetch_mapping`, and never writes push
-mappings. Doctor additionally refuses fetch wildcards that
+mappings. The fix records a missing or incomplete approval again and never approves a remote URL that differs from
+the recorded one; a person decides that, because the fix runs unattended and an approval there would send event
+history to whatever address the Git config names. Doctor additionally refuses fetch wildcards that
 could include local/branch event namespaces. Lock-directory setup refuses symlink
 ancestors and ensures mode 0700.
 

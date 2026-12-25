@@ -83,7 +83,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
-        let temp = std::env::temp_dir().join(format!(
+        let temp = fgos_process::test_support::temp_dir().join(format!(
             "fgos-land-tx-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1224,6 +1224,8 @@ fn a_land_by_another_writer_settles_the_pending_chain_of_a_killed_writer_and_lan
     f.topic("left", &[("b", "left\n")]);
     f.topic("next", &[("c", "next\n")]);
     let child = Command::new(std::env::current_exe().unwrap())
+        // A killed child removes nothing: what it makes lands in this process's temp dir and leaves with it.
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             "killed_writer_child_begins_a_land_and_waits",
@@ -1329,6 +1331,8 @@ struct SlotHolder(std::process::Child);
 impl SlotHolder {
     fn start(f: &Fixture) -> Self {
         let child = Command::new(std::env::current_exe().unwrap())
+            // A killed child removes nothing: what it makes lands in this process's temp dir and leaves with it.
+            .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
             .args([
                 "--exact",
                 "slot_holder_child_holds_the_merge_slot_and_waits",
@@ -1912,7 +1916,7 @@ fn install_git_shim() -> &'static Path {
             .map(|d| Path::new(d).join("git"))
             .find(|c| c.is_file())
             .expect("git on PATH");
-        let dir = std::env::temp_dir().join(format!("fgos-land-tx-shim-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir().join(format!("fgos-land-tx-shim-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let script = r#"#!/bin/sh
 cmd=''; dir=''

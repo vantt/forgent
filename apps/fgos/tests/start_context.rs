@@ -26,8 +26,8 @@ fn repo_root() -> PathBuf {
 /// A project with the agent context engine's vector rule set compiled in place and one domain whose registry
 /// declares the role `producer`.
 fn project(name: &str) -> PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("fgos-start-context-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-start-context-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(root.join(".fgos/instructions/effective")).unwrap();
     fs::copy(
@@ -395,8 +395,8 @@ fn fixture_units() -> Vec<Unit<'static>> {
 /// A project at `base/proj` (or, when `nested`, a linked-worktree-like checkout at `base/main/wt`) with the units
 /// held and three personas, one unreadable. HOME and PATH are the fixture's, so nothing of this machine is read.
 fn outside_project(name: &str, nested: bool) -> (PathBuf, PathBuf) {
-    let base =
-        std::env::temp_dir().join(format!("fgos-start-outside-{name}-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-start-outside-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let root = if nested {
         base.join("main/wt")

@@ -22,8 +22,8 @@ struct Roots {
 
 impl Roots {
     fn new(name: &str) -> Self {
-        let base =
-            std::env::temp_dir().join(format!("fgos-capacity-{name}-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-capacity-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let main = base.join("main");
         let inbox = inbox_dir(&main);

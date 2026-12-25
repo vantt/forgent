@@ -21,8 +21,8 @@ use super::{harness, Attempt, Options};
 /// calling test file, because the aggregate `all` binary runs every file in one process.
 #[track_caller]
 pub fn socket_dir(name: &str) -> PathBuf {
-    let dir = PathBuf::from(format!(
-        "/tmp/fgos-gt-{}-{name}-{}",
+    let dir = fgos_process::test_support::short_temp_dir().join(format!(
+        "gt-{}-{name}-{}",
         super::owner_tag(),
         std::process::id()
     ));

@@ -690,8 +690,8 @@ mod tests {
     #[test]
     fn exchanging_a_file_with_a_directory_leaves_no_instant_without_the_path() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        let dir =
-            std::env::temp_dir().join(format!("durable-file-exchange-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("durable-file-exchange-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (file, folder) = (dir.join("a"), dir.join("b"));
         std::fs::write(&file, b"x").unwrap();
@@ -727,7 +727,8 @@ mod tests {
     // One byte past the cap is a named too-large error, apart from an unreadable path.
     #[test]
     fn capped_read_returns_bytes_up_to_the_cap_and_names_too_large_apart_from_io() {
-        let dir = std::env::temp_dir().join(format!("durable-file-cap-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("durable-file-cap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("f");
         std::fs::write(&file, b"abcd").unwrap();

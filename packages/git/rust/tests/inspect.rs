@@ -15,8 +15,8 @@ fn git(root: &Path, args: &[&str]) -> String {
 fn inspect_real_repositories_byte_paths_pages_and_optional_locks() {
     use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
     for backend in ["files", "reftable"] {
-        let root =
-            std::env::temp_dir().join(format!("fgos-p02-inspect-{}-{backend}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-p02-inspect-{}-{backend}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir(&root).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -284,7 +284,8 @@ fn trunk_fixture(
     RepoHandle,
 ) {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-trunk-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-trunk-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -372,7 +373,8 @@ fn without_a_remote_head_the_main_checkout_attached_branch_is_named_attached_hea
 #[test]
 fn shallow_ancestry_never_turns_missing_history_into_no() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-p02-shallow-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-p02-shallow-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -418,7 +420,8 @@ fn every_non_separator_filename_byte_round_trips_and_snapshots_never_follow_pare
         ffi::{CString, OsStr},
         os::unix::{ffi::OsStrExt, fs::PermissionsExt},
     };
-    let root = std::env::temp_dir().join(format!("fgos-p02-bytes-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-p02-bytes-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -481,7 +484,8 @@ fn every_non_separator_filename_byte_round_trips_and_snapshots_never_follow_pare
 #[test]
 fn inspect_merge_facts_for_land_consumers() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-p07-merge-facts-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-p07-merge-facts-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -688,7 +692,8 @@ fn inspect_merge_facts_for_land_consumers() {
 #[test]
 fn inspect_checkout_diffs_counts_index_listing_and_an_absent_state_root() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-p07-checkout-facts-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-p07-checkout-facts-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -939,7 +944,8 @@ fn inspect_checkout_diffs_counts_index_listing_and_an_absent_state_root() {
 #[test]
 fn status_lists_ignored_paths_collapsed_only_when_asked() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-inspect-ignored-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-inspect-ignored-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1037,7 +1043,8 @@ fn tree_of(root: &Path) -> Vec<std::path::PathBuf> {
 #[test]
 fn main_checkout_root_finds_the_main_checkout_from_a_linked_worktree_and_a_subdirectory_without_spawning_or_writing(
 ) {
-    let root = std::env::temp_dir().join(format!("fgos-main-checkout-root-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-main-checkout-root-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     git(&root, &["init", "-q", "--initial-branch=trunk", "main"]);
@@ -1096,7 +1103,8 @@ fn main_checkout_root_finds_the_main_checkout_from_a_linked_worktree_and_a_subdi
 
 #[test]
 fn main_checkout_root_follows_relative_worktree_links_and_refuses_a_submodule_as_unsupported() {
-    let root = std::env::temp_dir().join(format!("fgos-main-checkout-rel-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-main-checkout-rel-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).unwrap();
     let commit = [
@@ -1179,8 +1187,8 @@ fn main_checkout_root_follows_relative_worktree_links_and_refuses_a_submodule_as
 #[test]
 fn ignored_paths_names_only_untracked_paths_the_ignore_rules_exclude() {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("fgos-inspect-check-ignore-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-inspect-check-ignore-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1236,7 +1244,8 @@ fn ignored_paths_names_only_untracked_paths_the_ignore_rules_exclude() {
 
 #[test]
 fn listing_one_namespace_returns_exactly_its_refs_and_pages_the_same_way() {
-    let root = std::env::temp_dir().join(format!("fgos-list-refs-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-list-refs-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     {
@@ -1318,7 +1327,8 @@ fn listing_one_namespace_returns_exactly_its_refs_and_pages_the_same_way() {
 #[test]
 fn a_driver_for_a_detached_child_never_creates_a_gone_state_root() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-detached-root-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-detached-root-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1344,8 +1354,8 @@ fn a_driver_for_a_detached_child_never_creates_a_gone_state_root() {
 #[test]
 fn all_tracked_paths_returns_the_same_list_as_every_page_of_tracked_paths_joined() {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("fgos-inspect-all-tracked-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-inspect-all-tracked-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1383,8 +1393,8 @@ fn all_tracked_paths_returns_the_same_list_as_every_page_of_tracked_paths_joined
 #[test]
 fn skip_worktree_paths_lists_only_tracked_paths_whose_index_entry_is_skip_worktree() {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("fgos-inspect-skip-worktree-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-inspect-skip-worktree-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
@@ -1417,7 +1427,8 @@ fn skip_worktree_paths_lists_only_tracked_paths_whose_index_entry_is_skip_worktr
 
 #[test]
 fn a_patch_id_survives_a_clean_rebase_and_changes_with_the_content() {
-    let root = std::env::temp_dir().join(format!("fgos-inspect-patch-id-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-inspect-patch-id-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     {

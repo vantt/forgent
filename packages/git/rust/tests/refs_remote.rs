@@ -38,7 +38,7 @@ fn git(path: &Path, args: &[&str]) -> String {
 impl Fixture {
     fn new(backend: &str) -> Self {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-refs-remote-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -427,6 +427,7 @@ fn worktree_add_queued_on_admin_cannot_attach_after_delete() {
         fn checkpoint(&self, step: &'static str) -> std::io::Result<()> {
             if step == "before-target-cas" {
                 let child = Command::new(std::env::current_exe()?)
+                    .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
                     .args([
                         "--exact",
                         &child_name("queued_worktree_add_child"),

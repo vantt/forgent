@@ -737,7 +737,8 @@ mod tests {
     )]
     #[test]
     fn without_a_tracking_ref_only_a_tip_origin_holds_counts_as_nothing_to_push() {
-        let root = std::env::temp_dir().join(format!("fgos-push-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-push-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (main, state) = (root.join("main"), root.join("state"));
         std::fs::create_dir_all(&main).unwrap();
@@ -777,7 +778,8 @@ mod tests {
     )]
     #[test]
     fn save_commits_only_the_requested_changed_paths_on_the_worktree_branch_and_never_moves_main() {
-        let root = std::env::temp_dir().join(format!("fgos-save-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let work = root.join("work");
@@ -849,7 +851,8 @@ mod tests {
     #[test]
     fn save_commits_a_new_discussion_file_each_round_so_the_discussion_branch_is_clean_and_lands_as_is(
     ) {
-        let root = std::env::temp_dir().join(format!("fgos-save-disc-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-save-disc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let work = root.join("work");

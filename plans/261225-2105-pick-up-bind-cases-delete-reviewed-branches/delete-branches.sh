@@ -20,6 +20,12 @@ if [ "$(git rev-parse --absolute-git-dir)" != "$root/.git" ]; then
   exit 2
 fi
 
+# Elsewhere every branch would look gone.
+if [ "$(uname -n)" != fg-server2 ] || ! git rev-parse --verify --quiet refs/heads/main >/dev/null; then
+  echo "these branches are on fg-server2 only; nothing was checked" >&2
+  exit 2
+fi
+
 # The one branch whose test cases must be on main before it goes.
 holds_cases='execution-read-door/parity-runner'
 results='plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/bind-case-results.tsv'
@@ -28,6 +34,11 @@ log=/dev/null
 if [ "$mode" = delete ]; then
   mkdir -p .fgos/runtime/tmp || exit 2
   log=.fgos/runtime/tmp/delete-reviewed-branches.log
+  # Kept from the first run, so a second run does not lose the list from before any delete.
+  before=.fgos/runtime/tmp/reviewed-branches-before.txt
+  if [ ! -s "$before" ]; then
+    git for-each-ref --format='%(refname) %(objectname)' refs/heads >"$before" || exit 2
+  fi
   echo "run $(date '+%Y-%m-%dT%H:%M:%S%z')" >>"$log" || exit 2
 fi
 say() { printf '%s\n' "$1" | tee -a "$log"; }
@@ -97,6 +108,7 @@ work-data-model/p03b 2123353c1e4de8f8bcb3e2ee76db4d4db6a636f6
 BRANCHES
 
 if [ "$mode" = delete ]; then
+  git for-each-ref --format='%(refname) %(objectname)' refs/heads >.fgos/runtime/tmp/reviewed-branches-after.txt
   say "$deleted deleted, $gone already gone, $skipped skipped"
   echo "log: $root/$log"
 else

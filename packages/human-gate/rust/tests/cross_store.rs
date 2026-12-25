@@ -50,8 +50,8 @@ static STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// The Git driver's state root, private to this test process and pinned once (tests run on parallel threads).
 fn pin_state_root() -> &'static Path {
     STATE.get_or_init(|| {
-        let state =
-            std::env::temp_dir().join(format!("fgos-human-gate-state-{}", std::process::id()));
+        let state = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-human-gate-state-{}", std::process::id()));
         std::fs::create_dir_all(&state).unwrap();
         std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::env::set_var("FGOS_STATE_ROOT", &state);
@@ -66,7 +66,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-human-gate-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)

@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn resolve_fgos_resolves_tier_0_when_present_and_executable() {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-resolve-test-t0-{}-{}",
             std::process::id(),
             line!()
@@ -237,8 +237,8 @@ mod tests {
     }
 
     fn temp_root(tag: &str) -> PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("fgos-command-test-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-command-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         root
     }

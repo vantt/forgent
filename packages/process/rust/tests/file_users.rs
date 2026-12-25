@@ -5,7 +5,8 @@ use std::fs::{self, OpenOptions};
 
 #[test]
 fn file_users_matches_inode_and_reports_identity_without_kernel_lock() {
-    let dir = std::env::temp_dir().join(format!("fgos-file-users-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-file-users-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let path = dir.join("artifact");
     let file = OpenOptions::new()

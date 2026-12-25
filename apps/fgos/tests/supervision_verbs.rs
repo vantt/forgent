@@ -142,7 +142,7 @@ impl Scene {
 
     fn build(tag: &str, config: &str, remote: Option<PathBuf>) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-supervision-verbs-{tag}-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed),
@@ -749,18 +749,28 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
             "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
         ),
     );
+    let started = std::time::Instant::now();
     let on = Scene::new("defaults-on", WATCHER_CONFIG);
+    // The ask refuses a deadline that has passed by the time it reads it, and how long an ask takes to get there
+    // follows the machine's load. Building a scene runs many more processes than one ask, so the time it just
+    // took bounds that; on an idle machine the deadline stays a few seconds ahead.
+    let ahead = started.elapsed().as_secs().max(5);
     let now = || {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs()
     };
-    // A deadline a few seconds ahead: the ask takes it, and the tick runs once it has passed.
-    let due_at = now() + 5;
-    let deadline = fgos_identity::text::iso_utc(due_at, 0);
-    let quiet = ask_with_deadline(&off, &deadline);
-    let due = ask_with_deadline(&on, &deadline);
+    // Each question's deadline is counted from its own ask, and the tick runs once the later one has passed.
+    let ask_due = |scene: &Scene| {
+        let at = now() + ahead;
+        (
+            ask_with_deadline(scene, &fgos_identity::text::iso_utc(at, 0)),
+            at,
+        )
+    };
+    let (quiet, _) = ask_due(&off);
+    let (due, due_at) = ask_due(&on);
     while now() <= due_at {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
@@ -2237,10 +2247,20 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     fs::write(project.join("src.txt"), "topic\n").unwrap();
     git(&project, &["commit", "-qam", "topic"]);
     git(&project, &["checkout", "-q", "main"]);
-    let landed = scene.data(&["land", "topic", "--json"]);
+    // The note is the landing commit's body, byte for byte: also for a branch the trunk could fast-forward to,
+    // and nothing in it is read by a shell or dropped as a comment.
+    let note = "- why: `$(x)`\n\n# doubt: none";
+    let landed = scene.data(&["land", "topic", "--note", note, "--json"]);
     let remote_tip = git(
         &scene.root.join("remote.git"),
         &["rev-parse", "refs/heads/main"],
+    );
+    assert_eq!(
+        git(
+            &project,
+            &["log", "-1", "--first-parent", "--format=%B", "main"]
+        ),
+        format!("land topic\n\n{note}")
     );
     assert_eq!(landed["mainSha"], remote_tip, "{landed}");
     assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
@@ -2274,7 +2294,11 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     fs::write(project.join("src.txt"), "topic\n").unwrap();
     git(&project, &["commit", "-qam", "topic"]);
     git(&project, &["checkout", "-q", "main"]);
-    let kept = squashed.data(&["land", "topic", "--squash", "--json"]);
+    let kept = squashed.data(&["land", "topic", "--squash", "--note", note, "--json"]);
+    assert_eq!(
+        git(&project, &["log", "-1", "--format=%B", "main"]),
+        format!("land topic\n\n{note}")
+    );
     assert!(kept.get("branchDeleted").is_none(), "{kept}");
     assert!(
         kept["branchKept"]
@@ -3825,7 +3849,7 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     // With an event naming the session the gate opens; the session has no CLI version to judge, so nothing is typed.
     let typed = scene.run(&args);
     assert!(!typed.status.success(), "{}", text(&typed));
-    assert!(text(&typed).contains("[unknown]"), "{}", text(&typed));
+    assert!(text(&typed).contains("[unknown-pane]"), "{}", text(&typed));
     assert!(
         !text(&typed).contains("target-not-stuck"),
         "{}",
@@ -4065,13 +4089,13 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     assert_eq!(history[role]["tries"], 1, "{history}");
     assert_eq!(
         history[role]["result"],
-        serde_json::json!({"status":"refused","reason":"unknown"}),
+        serde_json::json!({"status":"refused","reason":"unknown-pane"}),
         "{history}"
     );
     let log = String::from_utf8(first.stderr).unwrap();
     assert!(
         log.lines().any(|line| line.contains(role)
-            && line.contains("unknown")
+            && line.contains("unknown-pane")
             && line.contains("refused")
             && line.contains("at=")),
         "{log}"
@@ -4091,7 +4115,10 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     keep(&scene);
     history = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(history[role]["tries"], 2, "{history}");
-    assert_eq!(history[role]["result"]["reason"], "unknown", "{history}");
+    assert_eq!(
+        history[role]["result"]["reason"], "unknown-pane",
+        "{history}"
+    );
     history[role]["last"] = serde_json::json!(now - 61);
     fs::write(&path, history.to_string()).unwrap();
     keep(&scene);
@@ -4100,12 +4127,12 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     assert_eq!(raised[role]["result"], history[role]["result"], "{raised}");
     let queue = scene.data(&["supervisor", "queue", "--json"]);
     assert!(
-        queue["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["ref"].as_str().is_some_and(|s| s.contains(role))
-                && e["reason"].as_str().is_some_and(|s| s.contains("unknown"))),
+        queue["events"].as_array().unwrap().iter().any(|e| e["ref"]
+            .as_str()
+            .is_some_and(|s| s.contains(role))
+            && e["reason"]
+                .as_str()
+                .is_some_and(|s| s.contains("unknown-pane"))),
         "{queue}"
     );
     let limits = fgos_mailbox::limits::load(None).unwrap().limits;
@@ -4257,6 +4284,107 @@ fn a_head_whose_wakes_were_refused_is_nudged_again_once_per_limit_after_the_rais
     assert_eq!(events(), 1, "no second event");
     let _ = foreground.kill();
     let _ = foreground.wait();
+}
+
+// Every other typed wake reaches a slot fgOS allocated; none has a pane Identity names only by pane id.
+#[test]
+fn mail_wakes_and_session_type_reach_a_hand_opened_pane_only_while_the_cli_runs_in_it() {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("hand-opened-wake", &config);
+    let (herdr, _record, now) = old_idle_mail(&scene);
+    // This process is the head, its parent the shell of the pane a person opened.
+    let me = fgos_process::facts::self_identity().unwrap();
+    let pid = std::process::id();
+    let line = fgos_mailbox::nudge::NUDGE_LINE;
+    let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
+    fs::write(
+        herdr.dir.join("screen.txt"),
+        format!("> {line}\n{earlier}❯\n──────\n"),
+    )
+    .unwrap();
+    let claude = scene.root.join("claude-config");
+    fs::create_dir_all(claude.join("sessions")).unwrap();
+    fs::write(
+        claude.join(format!("sessions/{pid}.json")),
+        serde_json::json!({"pid": pid, "sessionId": "old-mail", "version": "99.0.1"}).to_string(),
+    )
+    .unwrap();
+    scene.vars.borrow_mut().push((
+        "CLAUDE_CONFIG_DIR".into(),
+        claude.to_string_lossy().into_owned(),
+    ));
+    fs::write(
+        scene.root.join("state/typed-wake-versions.json"),
+        r#"{"claude":["99.0.1"]}"#,
+    )
+    .unwrap();
+    edit_head_identity(&scene, |record| {
+        record["ids"]["cliSession"]["pid"] = serde_json::json!(pid);
+        record["ids"]["cliSession"]["startTime"] = serde_json::json!(me.start_time);
+    });
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    let wake = |shell: u32| {
+        fs::write(herdr.dir.join("shell.pid"), shell.to_string()).unwrap();
+        fs::write(herdr.dir.join("foreground.pid"), pid.to_string()).unwrap();
+        if path.exists() {
+            set_idle_nudge_last(&path, role, now - 61);
+        }
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let type_held = || {
+        scene.run(&[
+            "session",
+            "type",
+            role,
+            "--text",
+            "continue",
+            "--no-enter",
+            "--json",
+        ])
+    };
+    let sent = scene.root.join("herdr/sent.jsonl");
+
+    // A pane whose shell is not an ancestor of the head takes nothing.
+    let mut elsewhere = std::process::Command::new("sh")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let log = wake(elsewhere.id());
+    assert!(log.contains("unknown-pane"), "{log}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "coordination-help",
+        "--ref",
+        "old-mail",
+        "--reason",
+        "stuck",
+        "--json",
+    ]);
+    let refused = type_held();
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("pane-not-owned"),
+        "{}",
+        text(&refused)
+    );
+    assert!(!sent.exists(), "nothing typed into an unproven pane");
+
+    let log = wake(std::os::unix::process::parent_id());
+    assert!(log.contains(r#"result={"status":"typed"}"#), "{log}");
+    assert!(fs::read_to_string(&sent).unwrap().contains(line));
+    let held = type_held();
+    assert!(held.status.success(), "{}", text(&held));
+    let _ = elsewhere.kill();
+    let _ = elsewhere.wait();
 }
 
 // Every other history test keeps the same mail pending; none has newer mail than the kept nudge.

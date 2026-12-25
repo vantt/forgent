@@ -875,7 +875,8 @@ mod tests {
     /// A fresh Identity state root with a machine id, under the target's
     /// temporary space.
     fn state_root(tag: &str) -> TmpDir {
-        let root = std::env::temp_dir().join(format!("mbx-ident-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("mbx-ident-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let root = TmpDir(root);
@@ -934,7 +935,8 @@ mod tests {
     #[cfg(target_os = "linux")]
     impl Omp {
         fn start(tag: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!("mbx-omp-{tag}-{}", std::process::id()));
+            let dir = fgos_process::test_support::temp_dir()
+                .join(format!("mbx-omp-{tag}-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let bin = dir.join("omp");
             std::os::unix::fs::symlink("/bin/sh", &bin).unwrap();
@@ -1077,7 +1079,8 @@ mod tests {
         reply: serde_json::Value,
     ) -> (PathBuf, std::thread::JoinHandle<serde_json::Value>) {
         use fgos_run_supervisor::go_channel::{read_frame, write_frame};
-        let dir = std::env::temp_dir().join(format!("mbx-bind-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("mbx-bind-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("req.sock");
@@ -1374,8 +1377,10 @@ mod tests {
     #[test]
     fn a_rotation_pending_answer_ends_a_claim_through_the_door_at_once_without_a_retry() {
         use fgos_run_supervisor::go_channel::{read_frame, write_frame};
-        let dir =
-            TmpDir(std::env::temp_dir().join(format!("mbx-claim-rot-{}", std::process::id())));
+        let dir = TmpDir(
+            fgos_process::test_support::temp_dir()
+                .join(format!("mbx-claim-rot-{}", std::process::id())),
+        );
         std::fs::create_dir_all(&dir).unwrap();
         let socket = dir.join("s.sock");
         let _ = std::fs::remove_file(&socket);

@@ -176,8 +176,8 @@ mod tests {
         "id: alpha/flow\ntitle: Flow\nsteps:\n  - id: draft\n    title: Draft\n  - id: polish\n    title: Polish\n";
 
     fn project(name: &str) -> std::path::PathBuf {
-        let root =
-            std::env::temp_dir().join(format!("fgos-live-values-{}-{name}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-live-values-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("domains/alpha/workflows")).unwrap();
         std::fs::create_dir_all(root.join("domains/alpha/agents")).unwrap();

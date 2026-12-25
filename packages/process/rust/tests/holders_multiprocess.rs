@@ -54,7 +54,7 @@ fn child_entry() {
 }
 
 fn temp_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-process-{tag}-{}-{}",
         std::process::id(),
         nanos()
