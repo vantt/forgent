@@ -374,9 +374,9 @@ fn an_unsafe_pane_types_nothing_at_any_version_and_is_refused_by_name() {
             "Is this a project you created or one you trust",
             "dialog-open",
         ),
-        (PaneState::Live, "idle", "unrecognised", "unknown"),
+        (PaneState::Live, "idle", "unrecognised", "unknown-composer"),
         (PaneState::Gone, "idle", "❯", "no-pane"),
-        (PaneState::Unknown, "idle", "❯", "unknown"),
+        (PaneState::Unknown, "idle", "❯", "unknown-pane"),
     ] {
         for changed in [false, true] {
             let mut frames = vec![];

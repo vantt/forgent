@@ -3771,7 +3771,7 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     // With an event naming the session the gate opens; the session has no CLI version to judge, so nothing is typed.
     let typed = scene.run(&args);
     assert!(!typed.status.success(), "{}", text(&typed));
-    assert!(text(&typed).contains("[unknown]"), "{}", text(&typed));
+    assert!(text(&typed).contains("[unknown-pane]"), "{}", text(&typed));
     assert!(
         !text(&typed).contains("target-not-stuck"),
         "{}",
@@ -4011,13 +4011,13 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     assert_eq!(history[role]["tries"], 1, "{history}");
     assert_eq!(
         history[role]["result"],
-        serde_json::json!({"status":"refused","reason":"unknown"}),
+        serde_json::json!({"status":"refused","reason":"unknown-pane"}),
         "{history}"
     );
     let log = String::from_utf8(first.stderr).unwrap();
     assert!(
         log.lines().any(|line| line.contains(role)
-            && line.contains("unknown")
+            && line.contains("unknown-pane")
             && line.contains("refused")
             && line.contains("at=")),
         "{log}"
@@ -4037,7 +4037,10 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     keep(&scene);
     history = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(history[role]["tries"], 2, "{history}");
-    assert_eq!(history[role]["result"]["reason"], "unknown", "{history}");
+    assert_eq!(
+        history[role]["result"]["reason"], "unknown-pane",
+        "{history}"
+    );
     history[role]["last"] = serde_json::json!(now - 61);
     fs::write(&path, history.to_string()).unwrap();
     keep(&scene);
@@ -4046,12 +4049,12 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     assert_eq!(raised[role]["result"], history[role]["result"], "{raised}");
     let queue = scene.data(&["supervisor", "queue", "--json"]);
     assert!(
-        queue["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["ref"].as_str().is_some_and(|s| s.contains(role))
-                && e["reason"].as_str().is_some_and(|s| s.contains("unknown"))),
+        queue["events"].as_array().unwrap().iter().any(|e| e["ref"]
+            .as_str()
+            .is_some_and(|s| s.contains(role))
+            && e["reason"]
+                .as_str()
+                .is_some_and(|s| s.contains("unknown-pane"))),
         "{queue}"
     );
     let limits = fgos_mailbox::limits::load(None).unwrap().limits;
