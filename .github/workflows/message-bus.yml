@@ -1,0 +1,53 @@
+name: message-bus
+
+# The link between machines runs on three systems, and the Linux dev box cannot
+# build or run it for Windows or macOS. No job here is allowed to fail: a system
+# that cannot build `ring` has to show.
+
+on:
+  push:
+    paths:
+      - 'packages/message-bus/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/message-bus.yml'
+  workflow_dispatch:
+
+# Only the newest head of a ref runs; a tag run is never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  link:
+    name: link (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show
+          cargo --version
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - uses: ./.github/actions/pkm-build-env
+        with:
+          pkm-read-token: ${{ secrets.PKM_READ_TOKEN }}
+
+      - name: Link tests
+        run: cargo test --locked -p fgos-message-bus-link -- --nocapture

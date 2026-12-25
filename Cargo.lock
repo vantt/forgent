@@ -1006,6 +1006,7 @@ name = "fgos-message-bus-link"
 version = "0.2.0"
 dependencies = [
  "quinn",
+ "ring",
  "rustls",
  "serde_json",
  "thiserror",

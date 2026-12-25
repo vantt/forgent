@@ -10,5 +10,10 @@ rust-version.workspace = true
 quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net"] }
-serde_json = { workspace = true }
 thiserror = { workspace = true }
+# Makes the link key; the same `ring` the provider signs with.
+ring = "=0.17.14"
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net"] }
