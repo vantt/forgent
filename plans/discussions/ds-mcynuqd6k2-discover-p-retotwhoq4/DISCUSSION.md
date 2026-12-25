@@ -32,7 +32,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): đã đối chiếu luật cũ với code và tài liệu đang sống. Đề xuất bỏ luật cấm, giữ nghĩa ở nơi đang có. Câu hỏi còn mở: Q1, bước duyệt của owner.
+Vòng 1 (2026-12-25, shaper): đã đối chiếu luật cũ với code và tài liệu đang sống. Đề xuất bỏ luật cấm, giữ nghĩa ở nơi đang có. Owner chưa trả lời câu hỏi duyệt Q1 (q-tthegl2ddr) trước hạn 2026-12-25 08:53 UTC, nên mặc định được áp dụng: thảo luận vẫn mở. Đây không phải là duyệt; chưa có quyết định nào được chốt. Owner vẫn trả lời được câu này; nếu chọn `Approve` thì D1 và D2 có hiệu lực và thảo luận chuyển sang bước lập kế hoạch.
 
 ## 2. Mục tiêu & đề bài
 
@@ -54,7 +54,7 @@ Bản đồ kiến trúc cũ (v0.2, 2026-07-16) dành riêng năm từ, mỗi t�
 
 ## 4. Quyết định đã chốt
 
-Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì có hiệu lực:
+Chưa có. Đề xuất chờ owner duyệt ở Q1 (q-tthegl2ddr); khi được duyệt thì có hiệu lực:
 
 | ID | Đề xuất | Vì sao |
 |---|---|---|
@@ -64,6 +64,7 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì c�
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper đối chiếu luật với code và tài liệu, đề xuất bỏ luật, hỏi owner duyệt (Q1).
+- 2026-12-25 08:53 UTC: q-tthegl2ddr (Q1) hết hạn, owner chưa trả lời; mặc định áp dụng: "The discussion stays open." Đề xuất và thiết kế không đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
