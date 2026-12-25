@@ -67,7 +67,10 @@ chỗ khác ghi thẳng tên và phải đổi cùng lúc:
 
 - Bản ghi trên fg-server2. Trên fg-server, `pkm` (4 mục) và `_demo-ps` (3 mục) có cùng thư mục và không bản ghi nào chứa đường dẫn
   thư mục đó.
-- `.gitignore` của các project khác có bỏ qua thư mục mới hay không.
+
+**Đã kiểm tra, `.gitignore` với thư mục mới `.fgos/cases/`** (`git check-ignore`, fg-server, 2026-12-25): `pkm` và `_demo-ps` đã bỏ
+qua sẵn; `forgent` chưa, phải thêm dòng mới cùng lúc đổi thư mục; `skillstation` không bỏ qua cả tên cũ lẫn tên mới và chưa có case
+nào, nên việc đổi tên không làm nó khác đi. Không project nào trong bốn project này có case được git theo dõi.
 
 **Ràng buộc cho planner về lúc chuyển thư mục:** ngày 2026-12-25 trên fg-server có 12 case mà sự kiện cuối trong sổ không phải là
 kết thúc (11 `binding`, 1 `unit.started`), sự kiện mới nhất cách khoảng 8 giờ; chưa kiểm tra case nào còn tiến trình sống. Việc chuyển phải xử lý được case chưa đóng, và một tiến trình của
@@ -84,6 +87,8 @@ Chưa có D-ID nào của discussion này. Quyết định đã có từ trướ
 - 2026-12-25, shaper (phiên tiếp theo): q-h6gb62hxua vẫn mở. Trong lúc chờ đã kiểm tra các điểm không phụ thuộc phạm vi: hàng khoá
   `runner` không còn ai lấy; thêm hai nơi đọc tiền tố `unit-run-` và ba nơi ghi thẳng tên thư mục, trong đó có danh sách che của
   worker `blind`. Không điểm nào làm đổi các lựa chọn hay khuyến nghị đã gửi owner.
+- 2026-12-25, shaper (phiên thứ ba): q-h6gb62hxua vẫn mở. Đã kiểm tra `.gitignore` của bốn project trên fg-server: chỉ `forgent` cần
+  thêm dòng cho thư mục mới. Không làm đổi các lựa chọn hay khuyến nghị đã gửi owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
