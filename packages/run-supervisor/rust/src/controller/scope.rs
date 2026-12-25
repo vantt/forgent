@@ -830,8 +830,8 @@ mod tests {
 
     /// A run dir under the temp directory holding one `supervisor-binding.json`.
     fn scratch_run_dir(name: &str, binding: Value) -> ScratchDir {
-        let dir =
-            std::env::temp_dir().join(format!("rs-scope-end-dead-{name}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("rs-scope-end-dead-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -1346,7 +1346,8 @@ mod tests {
             eprintln!("skipped: no reachable systemd user manager");
             return;
         };
-        let dir = std::env::temp_dir().join(format!("fgos-oomprobe-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-oomprobe-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let sock = dir.join("srv.sock");
         let unit = format!("fgos-oomprobe-{}", std::process::id());

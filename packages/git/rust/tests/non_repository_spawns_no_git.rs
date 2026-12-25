@@ -18,7 +18,8 @@ impl Drop for RemoveOnDrop {
 
 #[test]
 fn a_path_outside_any_repository_answers_without_spawning_git() {
-    let root = std::env::temp_dir().join(format!("fgos-no-git-spawn-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-no-git-spawn-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let _cleanup = RemoveOnDrop(root.clone());
     fs::create_dir(&root).unwrap();
@@ -42,6 +43,7 @@ fn a_path_outside_any_repository_answers_without_spawning_git() {
         path.push(old);
     }
     let output = Command::new(std::env::current_exe().unwrap())
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args(["--exact", CHILD_TEST, "--nocapture", "--test-threads=1"])
         .env("PATH", path)
         .env(CHILD_ROOT, &root)

@@ -73,7 +73,7 @@ impl WorkObservationSource for UnavailableWork {
 
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-unit-summary-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

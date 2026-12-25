@@ -703,7 +703,8 @@ fn panic_message<F: FnOnce() + std::panic::UnwindSafe>(f: F) -> String {
 
 #[test]
 fn synthetic_coverage_provider_and_path_existence_checks_fail_with_the_named_file_or_row() {
-    let tmp = std::env::temp_dir().join(format!("ca-contracts-{}", std::process::id()));
+    let tmp =
+        fgos_process::test_support::temp_dir().join(format!("ca-contracts-{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let orphan_rel = "packages/orphan-pkg/contracts/unindexed.v1.json";
     fs::create_dir_all(tmp.join("packages/orphan-pkg/contracts")).unwrap();
@@ -1097,7 +1098,8 @@ fn write_model_file(dir: &Path, name: &str, text: &str) {
 
 #[test]
 fn the_loader_refuses_a_component_row_missing_a_required_field() {
-    let dir = std::env::temp_dir().join(format!("fgos-ca-checks-missing-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-ca-checks-missing-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     write_model_file(
         &dir,

@@ -876,7 +876,8 @@ mod tests {
     fn a_flagged_send_signs_ack_within_sec_under_its_versions_domain_and_an_unflagged_send_is_unchanged(
     ) {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!("fgos-remote-send-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-remote-send-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();

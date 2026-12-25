@@ -12,6 +12,10 @@ autotests = false
 # The revision of a file is the sha256 of the bytes read from the descriptor that was opened.
 sha2.workspace = true
 
+[dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 # Safe wrappers for openat2 / openat / mkdirat, so the no-follow open needs no `unsafe` here or in

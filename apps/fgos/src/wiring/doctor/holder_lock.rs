@@ -355,7 +355,7 @@ mod tests {
     use super::*;
 
     fn unique(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-doctor-holder-lock-{name}-{}-{:?}",
             std::process::id(),
             std::thread::current().id()

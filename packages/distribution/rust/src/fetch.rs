@@ -810,7 +810,7 @@ mod tests {
 
     #[test]
     fn a_file_over_its_cap_is_refused_and_one_at_the_cap_is_kept() {
-        let dir = std::env::temp_dir()
+        let dir = fgos_process::test_support::temp_dir()
             .join("fgos-work")
             .join(format!("fetch-cap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

@@ -12,8 +12,8 @@ use std::process::{Command, Output, Stdio};
 const AGENT_MESSAGE: &str = "Asked OPC to handle question 2";
 
 fn project(tag: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-owner-reaction-{tag}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-owner-reaction-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join(".fgos")).unwrap();
     let transcript = [

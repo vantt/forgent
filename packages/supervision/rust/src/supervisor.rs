@@ -32,7 +32,7 @@ pub struct PlanRow {
     /// A `running` plan with no `host` whose named lead is not live here: held, never restarted.
     pub host_unnamed: bool,
     /// A `running` plan whose remaining phases are all `parked`: each phase with its reason and
-    /// lifter (empty strings when the phase file carries no park line). Never restarted.
+    /// lifter (empty strings when the record holds no park). Never restarted.
     pub parked: Option<Vec<ParkedPhase>>,
     /// The parked phases of a running plan that still has other work, so no park is invisible.
     pub parked_some: Vec<ParkedPhase>,

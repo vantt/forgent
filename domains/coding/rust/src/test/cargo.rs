@@ -554,7 +554,8 @@ mod tests {
 
     #[test]
     fn a_project_without_a_workspace_reaches_no_crate_and_never_reads_the_graph() {
-        let dir = std::env::temp_dir().join(format!("fgos-coding-no-ws-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-no-ws-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let reach = rust_reach(&paths(&["Cargo.toml"]), &dir, &|_| {
             panic!("the graph was read without a workspace")

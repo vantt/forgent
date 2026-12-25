@@ -20,7 +20,7 @@ struct Scene {
 
 impl Scene {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-delete-guard-hook-{name}-{}",
             std::process::id()
         ));

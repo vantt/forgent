@@ -104,7 +104,7 @@ impl Scene {
 }
 
 fn scene(name: &str) -> Scene {
-    let world = std::env::temp_dir().join(format!(
+    let world = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_mailbox_sync_child_{name}_{}",
         std::process::id()
     ));
@@ -287,7 +287,7 @@ fn a_scheduled_sync_does_no_work_while_another_still_runs() {
 
 #[test]
 fn the_sync_child_ends_with_status_zero_silent_outside_a_repository_and_says_why_on_a_bad_flag() {
-    let world: PathBuf = std::env::temp_dir().join(format!(
+    let world: PathBuf = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_mailbox_sync_child_none_{}",
         std::process::id()
     ));

@@ -967,6 +967,7 @@
       "branch",
       "paths",
       "message",
+      "note",
       "footprint",
       "target",
       "squash",
@@ -1408,6 +1409,7 @@
       "plan",
       "phase",
       "sync",
+      "abort-sync",
       "unit",
       "pattern",
       "params",
@@ -1907,7 +1909,6 @@
         "worktree",
         "writes",
         "activity",
-        "capability",
         "timeout",
         "reason"
       ],

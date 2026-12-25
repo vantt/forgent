@@ -230,7 +230,8 @@ mod tests {
         tag: &str,
         reply: impl FnOnce(Value) -> Option<Value> + Send + 'static,
     ) -> (std::path::PathBuf, std::thread::JoinHandle<Value>) {
-        let dir = std::env::temp_dir().join(format!("hc-{}-{tag}", std::process::id()));
+        let dir =
+            fgos_process::test_support::temp_dir().join(format!("hc-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.sock");
         let _ = std::fs::remove_file(&path);
@@ -311,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_gone_socket_a_mismatched_reply_and_a_closed_connection_are_named() {
-        let gone = std::env::temp_dir().join("hc-none/s.sock");
+        let gone = fgos_process::test_support::temp_dir().join("hc-none/s.sock");
         assert_eq!(
             request_head(&gone, "v", &json!({}), "a", Duration::from_secs(1))
                 .unwrap_err()
@@ -340,7 +341,7 @@ mod tests {
 
     #[test]
     fn an_oversize_request_is_refused_before_any_connection_is_made() {
-        let gone = std::env::temp_dir().join("hc-none/s.sock");
+        let gone = fgos_process::test_support::temp_dir().join("hc-none/s.sock");
         let big = json!({ "m": "x".repeat(crate::go_channel::MAX_FRAME_BYTES) });
         assert_eq!(
             request_head(&gone, "v", &big, "a", Duration::from_secs(5))
@@ -361,7 +362,8 @@ mod tests {
         n: usize,
         pending: usize,
     ) -> (std::path::PathBuf, std::thread::JoinHandle<usize>) {
-        let dir = std::env::temp_dir().join(format!("hc-{}-{tag}", std::process::id()));
+        let dir =
+            fgos_process::test_support::temp_dir().join(format!("hc-{}-{tag}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.sock");
         let _ = std::fs::remove_file(&path);

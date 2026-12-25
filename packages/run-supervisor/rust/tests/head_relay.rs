@@ -148,8 +148,8 @@ fn merged(base: &Value, over: Option<&Value>) -> Value {
 #[test]
 fn every_vector_of_the_relay_refusals_is_refused_by_its_code_or_runs_the_argv_it_names() {
     let contract = contract();
-    let scratch =
-        std::env::temp_dir().join(format!("fgos-head-relay-vectors-{}", std::process::id()));
+    let scratch = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-relay-vectors-{}", std::process::id()));
     let mut failures = Vec::new();
     for (k, vector) in contract["vectors"].as_array().unwrap().iter().enumerate() {
         let fixture = merged(&contract["fixture"], vector.get("fixture"));
@@ -288,7 +288,8 @@ fn every_refusal_code_the_vectors_name_is_produced_by_at_least_one_vector_and_no
 
 #[test]
 fn a_waiting_request_result_returns_when_its_ticket_settles() {
-    let root = std::env::temp_dir().join(format!("fgos-head-relay-wait-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-relay-wait-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (file, ticket) = head_ticket::create(
         &root,
@@ -338,7 +339,8 @@ fn a_waiting_request_result_returns_when_its_ticket_settles() {
 
 #[test]
 fn a_runner_admits_only_a_running_ticket_of_a_head_folder_whose_argv_the_head_may_ask_for() {
-    let root = std::env::temp_dir().join(format!("fgos-head-ticket-admit-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-head-ticket-admit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = std::fs::canonicalize(&root).unwrap();

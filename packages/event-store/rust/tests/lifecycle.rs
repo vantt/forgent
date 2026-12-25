@@ -20,7 +20,7 @@ struct World {
 impl World {
     fn new() -> Self {
         let repo = Repo::new();
-        let state = std::env::temp_dir().join(format!(
+        let state = fgos_process::test_support::temp_dir().join(format!(
             "es-lifecycle-state-{}",
             repo.root
                 .display()
@@ -263,7 +263,8 @@ fn the_publish_decision_follows_the_last_attempt_the_remote_and_the_interval() {
 #[test]
 fn a_store_that_cannot_be_opened_is_a_code_and_never_a_publish() {
     let w = World::new();
-    let outside = std::env::temp_dir().join(format!("es-lifecycle-none-{}", std::process::id()));
+    let outside = fgos_process::test_support::temp_dir()
+        .join(format!("es-lifecycle-none-{}", std::process::id()));
     fs::create_dir_all(&outside).unwrap();
     let outcome = maintain(&Request {
         cwd: &outside,
