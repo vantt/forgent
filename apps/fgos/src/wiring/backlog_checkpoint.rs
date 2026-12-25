@@ -984,12 +984,12 @@ fn land_and_settle(
             ..LandCommand::default()
         };
         match land_paths_held(&command, ports, held) {
+            // Every rendered byte is already on the trunk: nothing to commit, and the settle still runs.
+            Ok(landed) if landed.nothing_to_land => answer.paths.clear(),
             Ok(landed) => {
                 answer.landed = true;
                 answer.main_sha = Some(landed.main_sha);
             }
-            // Every rendered byte is already on the trunk: nothing to commit, and the settle still runs.
-            Err(why) if why.code == "land-paths-empty" => answer.paths.clear(),
             Err(why) => return Err(door.restore_into(from_land(why))),
         }
     }

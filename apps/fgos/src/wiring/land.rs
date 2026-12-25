@@ -351,13 +351,17 @@ pub(crate) fn run_land(
         reached.refusal = Some(why);
         answer
     })?;
-    // The owner's other machines hear that main moved; git carries it to them either way.
-    super::message_bus::send::notify(&main, "main-moved");
+    // The owner's other machines hear that main moved; git carries it to them either way. A land with nothing to
+    // land delivered nothing, so it sends no notice.
+    if !landed.nothing_to_land {
+        super::message_bus::send::notify(&main, "main-moved");
+    }
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = Instant::now();
     let mut answer = json!({
         "mainSha": landed.main_sha,
         "landedPaths": landed.landed_paths,
+        "landed": !landed.nothing_to_land,
         "retries": landed.retries,
         "outsideSteps": steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
@@ -636,6 +640,7 @@ fn record_land_attempt(
     elapsed: std::time::Duration,
 ) {
     let outcome = match result {
+        Ok(data) if data["landed"] == json!(false) => "nothing-to-land".to_owned(),
         Ok(data) if data.get("checkoutWarning").is_some() => "landed-checkout-warning".to_owned(),
         Ok(_) => "landed".to_owned(),
         Err(refusal) => refusal::code_of(refusal),
@@ -754,7 +759,12 @@ pub fn answer(
                 reached.refusal.as_ref(),
             );
             let data = result?;
-            let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
+            let main_sha = data["mainSha"].as_str().unwrap_or("");
+            let mut text = if data["landed"] == json!(false) {
+                format!("nothing to land: main {main_sha} already holds the named paths")
+            } else {
+                format!("landed {main_sha}")
+            };
             let warnings = data["checkoutWarning"].as_str().into_iter().chain(
                 data["warnings"]
                     .as_array()
