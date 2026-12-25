@@ -45,15 +45,34 @@ ghi trên dòng chỉ nói về chữ "runner", nên phải viết lại theo ph
 
 Các con số là số file chứa từ khoá, tính cả test, và có file trùng giữa các nhóm.
 
-**Chỗ mã phụ thuộc hình dạng mã** (tìm thấy trong mã không phải test): nơi sinh mã case `apps/fgos/src/wiring/workflow_start.rs:447`,
-nơi sinh mã unit `packages/execution/engine/src/unit_run/start.rs:512`, và nơi rút gọn mã unit
-`packages/run-supervisor/rust/src/controller/sweep.rs:88`, phải hiểu cả hai tiền tố.
+| Tham chiếu `unit-run:` trong đầu vào của bước workflow | đề xuất: không đổi, cùng lý do với tên trường | là cú pháp của contract, không phải mã; đọc ở `packages/workflow/rust/src/definition/validate.rs:120`, `packages/execution/rust/src/unit/mod.rs:328` và vài nơi khác |
+| Hàng khoá `runner` | rõ: không còn mã nào lấy khoá này; để planner xoá hàng hay để yên | chỉ còn hàng khai báo `packages/holder-lock/contracts/lock-registry.v1.json` và test; người lấy khoá cũ là `src/runner/loop.mjs`, đã xoá |
+
+**Chỗ mã phụ thuộc hình dạng mã** (tìm trong mã không phải test):
+
+- Nơi sinh mã: case `apps/fgos/src/wiring/workflow_start.rs:447`, unit `packages/execution/engine/src/unit_run/start.rs:512`.
+- Nơi đọc tiền tố `unit-run-`, phải hiểu cả mã cũ và mã mới: `packages/run-supervisor/rust/src/controller/sweep.rs:88` (rút gọn mã),
+  `packages/run-result/rust/src/unit_summary.rs:194` (lọc thư mục unit; sót chỗ này thì unit mới biến mất khỏi bảng tổng hợp mà
+  không báo lỗi), `packages/supervision/rust/src/keeper.rs:426` (phân biệt lượt chạy với phiên; sót thì keeper coi mã unit mới là
+  một phiên).
+
+**Chỗ mã nêu thư mục `workflow-runs`:** đường dẫn được dựng ở một nơi, `packages/execution/rust/src/case_paths/mod.rs:38`, nhưng ba
+chỗ khác ghi thẳng tên và phải đổi cùng lúc:
+
+- `packages/execution/engine/src/confinement/policy/roots.rs:22` cùng contract `confinement-policy`: danh sách thư mục bị che với
+  worker chạy `hostRead: blind`. Sót chỗ này thì worker đó đọc được hồ sơ của các case khác.
+- `packages/questions/rust/src/refcheck.rs:158`: kiểm tra tham chiếu `case:` khi hỏi owner.
+- `.gitignore:28`: thư mục không được git theo dõi, nên việc chuyển diễn ra ở từng checkout trên từng máy, không đi theo commit.
 
 **Chưa kiểm tra:**
 
-- Bản ghi trên fg-server2 và ở các project khác (trên fg-server có `pkm` và `_demo-ps` mang cùng thư mục).
-- Việc chuyển thư mục khi có case đang chạy, và khi hai máy chạy hai bản phát hành khác nhau.
-- Hàng khoá `runner` có còn ai dùng: tìm `runner.lock` trong Rust chỉ thấy test.
+- Bản ghi trên fg-server2. Trên fg-server, `pkm` (4 mục) và `_demo-ps` (3 mục) có cùng thư mục và không bản ghi nào chứa đường dẫn
+  thư mục đó.
+- `.gitignore` của các project khác có bỏ qua thư mục mới hay không.
+
+**Ràng buộc cho planner về lúc chuyển thư mục:** ngày 2026-12-25 trên fg-server có 12 case mà sự kiện cuối trong sổ không phải là
+kết thúc (11 `binding`, 1 `unit.started`), sự kiện mới nhất cách khoảng 8 giờ; chưa kiểm tra case nào còn tiến trình sống. Việc chuyển phải xử lý được case chưa đóng, và một tiến trình của
+bản phát hành cũ còn chạy sẽ ghi tiếp vào đường dẫn cũ.
 
 ## 4. Quyết định đã chốt
 
@@ -63,6 +82,9 @@ Chưa có D-ID nào của discussion này. Quyết định đã có từ trướ
 
 - 2026-12-25, shaper: hỏi owner phạm vi (q-h6gb62hxua). Khuyến nghị: đổi case, unit, attempt; giữ `runner`. Lựa chọn khác: đổi cả
   `runner` trong cấu hình và tài liệu; hoặc không đổi gì trong máy và đóng việc. Không có trả lời thì discussion để mở.
+- 2026-12-25, shaper (phiên tiếp theo): q-h6gb62hxua vẫn mở. Trong lúc chờ đã kiểm tra các điểm không phụ thuộc phạm vi: hàng khoá
+  `runner` không còn ai lấy; thêm hai nơi đọc tiền tố `unit-run-` và ba nơi ghi thẳng tên thư mục, trong đó có danh sách che của
+  worker `blind`. Không điểm nào làm đổi các lựa chọn hay khuyến nghị đã gửi owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
