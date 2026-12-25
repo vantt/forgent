@@ -529,7 +529,7 @@
         {
           "at": "plan-validated",
           "should": "implement-item for each child with disjoint writes",
-          "reason": "the reviewed pattern catches regressions before integration",
+          "reason": "the reviewed pattern is the phase's one review; the slice's rigor seats it, one reviewer, and a red-team beside it from high",
           "mayInstead": [
             "fix-verify-red",
             "scoped-subtask",
@@ -1135,9 +1135,10 @@
             "shape-plan",
             "validate-plan"
           ],
-          "reason": "a validated plan is the frame the children run under",
+          "reason": "a validated plan is the frame the children run under; where two designs stand and no evidence decides between them, a panel compares them first (resolve-question run with --pattern panel)",
           "mayInstead": [
-            "scout-blast-radius"
+            "scout-blast-radius",
+            "resolve-question"
           ]
         }
       ],
@@ -1536,7 +1537,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "7c12bf26e3231a9d6f5a22522d8a320a543c7ca526cf9b5e989266b668964f4f"
+      "sha256": "92a56a7f6b1255922e86ca349a33163f70060272f61af40e5e9b9cd89ebd006a"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1552,7 +1553,7 @@
     },
     "plan": {
       "path": "domains/coding/workflows/plan.yaml",
-      "sha256": "0f336128f6a79d01d592a3db7b0f23d465b972ba1d659d4a9ae477e1cab9c2d7"
+      "sha256": "48ac5f471ad52aa62ce250a6501e6a1bdb5d901379720aecbcf836cc99184185"
     },
     "retro": {
       "path": "domains/coding/workflows/retro.yaml",

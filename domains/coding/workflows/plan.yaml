@@ -51,8 +51,8 @@ activities:
 decisions:
   - at: decisions-locked
     should: [shape-plan, validate-plan]
-    reason: a validated plan is the frame the children run under
-    mayInstead: [scout-blast-radius]
+    reason: a validated plan is the frame the children run under; where two designs stand and no evidence decides between them, a panel compares them first (resolve-question run with --pattern panel)
+    mayInstead: [scout-blast-radius, resolve-question]
 must:
   - { id: validate-report-shape, guard: verify-receipt, subject: plan-validated, reason: a validate verdict without the reality gate and a feasibility row for every medium+ risk is not a receipt (RUL-WF-43) }
 closure: [plan-validated]

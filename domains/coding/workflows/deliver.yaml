@@ -79,7 +79,7 @@ decisions:
     mayInstead: [scout-blast-radius]
   - at: plan-validated
     should: implement-item for each child with disjoint writes
-    reason: the reviewed pattern catches regressions before integration
+    reason: "the reviewed pattern is the phase's one review; the slice's rigor seats it, one reviewer, and a red-team beside it from high"
     mayInstead: [fix-verify-red, scoped-subtask, review-item]
 must:
   - { id: no-writes-outside-unit, guard: write-scope-isolation, reason: a writing activity touches only the paths its Unit declared }

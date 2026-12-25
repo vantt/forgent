@@ -18104,7 +18104,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -18212,7 +18212,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -19929,7 +19929,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -20039,7 +20039,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -20453,7 +20453,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team",
+        "red-team": "rigor:high",
         "tester": "param:unit"
        }
       }
@@ -20601,7 +20601,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        },
        {
@@ -20972,7 +20972,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -21090,7 +21090,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -24675,7 +24675,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -24800,7 +24800,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -25169,7 +25169,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -25293,7 +25293,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -25664,7 +25664,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -25792,7 +25792,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -26375,7 +26375,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team",
+         "rigor:high",
          "pattern-invariant:code-change",
          "param:unit"
         ]
@@ -26906,7 +26906,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team",
+         "rigor:high",
          "pattern-invariant:code-change",
          "param:pattern-invariant"
         ]
@@ -27918,7 +27918,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -28049,7 +28049,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -28666,7 +28666,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -28802,7 +28802,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -30224,7 +30224,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -30334,7 +30334,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -31048,7 +31048,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -31160,7 +31160,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -31533,7 +31533,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -31645,7 +31645,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -32565,7 +32565,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -32677,7 +32677,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -33052,7 +33052,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -33164,7 +33164,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -33537,7 +33537,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -33649,7 +33649,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -39383,7 +39383,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -39493,7 +39493,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -42185,7 +42185,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -42297,7 +42297,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -42667,7 +42667,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -42777,7 +42777,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -44159,7 +44159,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team",
+         "rigor:high",
          "pattern-invariant:code-change",
          "param:pattern-invariant"
         ]
@@ -44698,7 +44698,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team",
+         "rigor:high",
          "pattern-invariant:code-change",
          "param:pattern-invariant"
         ]
@@ -45587,7 +45587,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -45697,7 +45697,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -51135,7 +51135,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -51269,7 +51269,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -51646,7 +51646,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -51786,7 +51786,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -52148,7 +52148,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -52258,7 +52258,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -52620,7 +52620,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -52730,7 +52730,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -53104,7 +53104,7 @@
        },
        "checkers": {
         "reviewer": "rigor:high",
-        "red-team": "code:default-red-team"
+        "red-team": "rigor:high"
        }
       }
      }
@@ -53232,7 +53232,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:high",
-         "code:default-red-team"
+         "rigor:high"
         ]
        }
       ]
@@ -53617,7 +53617,7 @@
        "params": {},
        "checkers": {
         "reviewer": "rigor:critical",
-        "red-team": "code:default-red-team",
+        "red-team": "rigor:critical",
         "tester": "rigor:critical"
        }
       }
@@ -53739,7 +53739,7 @@
         "seat": "red-team",
         "contributions": [
          "rigor:critical",
-         "code:default-red-team"
+         "rigor:critical"
         ]
        },
        {
