@@ -5,7 +5,7 @@
 # skips the check).
 
 id: coding/deliver
-title: Deliver a ready coding plan as an approved, integrated change
+title: Deliver a ready coding plan as a merged, integrated change
 
 input: { artifact: plan, status: ready, stage: execute }
 output:
@@ -56,13 +56,12 @@ steps:
         skills: [fgos-researching]
 
 kind: guide
-purpose: Take one validated coding plan to an approved, integrated change, with proof at each step that matters.
+purpose: Take one validated coding plan to a merged, integrated change, with proof at each step that matters.
 milestones:
   - { id: request-received, subject: the ready plan and its request, evidence: intake record, acceptedBy: runner }
   - { id: plan-validated, subject: plan.md, evidence: "check-plan verdict: the plan is still needed and still true against the code", acceptedBy: reviewer }
   - { id: child-verified, subject: the tested paths of a child, evidence: verify receipt, acceptedBy: harness }
   - { id: integrated, subject: the integrated tree, evidence: verify receipt on that tree, acceptedBy: harness }
-  - { id: approved, subject: the digest of the integrated tree, evidence: consent bound to that tree, acceptedBy: owner }
   - { id: merged, subject: the merged commit, evidence: approve door with mergedSha, acceptedBy: approve door }
 activities:
   - { id: check-plan, operation: executing/check-plan, entry: [request-received], produces: [plan-validated], effects: none, proof: plan-check, unit: { pattern: solo } }
@@ -82,16 +81,13 @@ decisions:
     should: implement-item for each child with disjoint writes
     reason: the reviewed pattern catches regressions before integration
     mayInstead: [fix-verify-red, scoped-subtask, review-item]
-  - at: approved
-    listedRoutesOnly: true
 must:
   - { id: no-writes-outside-unit, guard: write-scope-isolation, reason: a writing activity touches only the paths its Unit declared }
   - { id: child-receipt, guard: verify-receipt, subject: child-verified, reason: a worker's own claim of passing tests is not a receipt }
   - { id: integration-receipt, guard: verify-receipt, subject: integrated, reason: tests on a child's tree prove nothing about the integrated tree }
   - { id: review-cites-diff-and-verify, guard: verify-receipt, subject: child-verified, reason: a review verdict that cites no candidate diff and verify result is not a receipt (RUL-WF-43) }
-  - { id: consent-before-merge, guard: human-consent, subject: approved, reason: approving tree A is not approving tree B }
   - { id: merge-at-approve-door, guard: 'platform:approve-door', subject: merged, reason: the merge happens at the approve door with merge consent and post-merge verify }
 unenforced:
   - { id: tasteful-architecture, becomes: the receipt verdict of review-item, note: design quality is judged by a reviewer verdict and not by a mechanical check }
 frameDefaults: { dispatches: set-at-approval, mutatingDispatches: set-at-approval, seatLaunchesPerDispatch: set-at-approval, fallbackPerSeat: 2, deviationsBeforeAsk: 2, rigorFloor: set-at-approval }
-closure: [approved]
+closure: [merged]

@@ -134,8 +134,8 @@ Run the plan's own full verification in the worktree yourself as well when it is
 than the gate's command (use a long `--timeout` or run it directly; a short limit reads
 as a failure). Then report: branch and commits, evidence you ran, plan vs built, parked
 questions, frame used vs approved. Do not edit plan status, do not write consent, do not
-merge. Leave the case open until the owner decides; `fgos workflow close <caseId>`
-follows their decision.
+merge. Leave the case open until the branch is merged; `fgos workflow close <caseId>`
+follows the merge.
 
 ## 10. Notebook
 
