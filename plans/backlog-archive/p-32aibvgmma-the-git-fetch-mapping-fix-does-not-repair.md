@@ -1,7 +1,8 @@
 ---
 id: p-32aibvgmma
 title: The Git fetch-mapping fix does not repair missing or stale provenance, so two Event Store refusals cannot point at `fgos doctor --fix` (Git and Event Store, priority medium; owner approved 2026-11-15, routed to OPC)
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: git
 goal: p-youvpexrrb
