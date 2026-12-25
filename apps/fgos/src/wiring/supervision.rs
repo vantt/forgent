@@ -2980,20 +2980,22 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Ke
 
 /// The ticket step of a full tick: a `running` head ticket whose recorded runner is judged `Dead` is closed `failed`
 /// with code `runner-gone`, so its head can look idle again. A runner that is alive, unrecorded or unjudged (another
-/// host, no start time) leaves its ticket as it is. A ticket that cannot be written raises one keeper event.
+/// host, no start time) leaves its ticket as it is. It settles through the one door (`settle_dead_runner`), which
+/// first stops what a release or gate ticket left running: no later reader looks at a settled ticket again. A ticket
+/// that cannot be written, or a process that cannot be stopped, raises one keeper event.
 fn tend_tickets(root: &Path, raise: &dyn keeper::Raise) {
     use fgos_process::facts::{judge_here, Record, Verdict};
-    close_dead_runner_tickets(root, &iso_of(now_secs()), raise, &|runner| {
+    close_dead_runner_tickets(root, raise, &|runner| {
         runner.is_object() && judge_here(&Record::from_json(runner)) == Verdict::Dead
     });
 }
 
 fn close_dead_runner_tickets(
     root: &Path,
-    ended_at: &str,
     raise: &dyn keeper::Raise,
     runner_is_dead: &dyn Fn(&Value) -> bool,
 ) {
+    use fgos_run_supervisor::head_request::{settle_dead_runner, Settled};
     use fgos_run_supervisor::head_ticket;
     let Ok(heads) = std::fs::read_dir(root.join(".fgos/runtime/head-tickets")) else {
         return;
@@ -3010,17 +3012,13 @@ fn close_dead_runner_tickets(
             if ticket["state"] != "running" || !runner_is_dead(&ticket["runner"]) {
                 continue;
             }
-            let closed = head_ticket::close_runner_gone(&ticket, ended_at);
-            if let Err(e) = head_ticket::write(&path, &closed, false) {
-                let subject = format!("head:{}", head.file_name().to_string_lossy());
-                raise_tending_failure_with_detail(
-                    raise,
-                    "ticket-close",
-                    &subject,
-                    "ticket-write-failed",
-                    Some(&e.to_string()),
-                );
-            }
+            let (code, detail) = match settle_dead_runner(&path, &ticket) {
+                Ok(Settled::Changed | Settled::Stored(None)) => continue,
+                Ok(Settled::Stored(Some(left))) => ("ticket-process-left", left),
+                Err(e) => ("ticket-write-failed", e.to_string()),
+            };
+            let subject = format!("head:{}", head.file_name().to_string_lossy());
+            raise_tending_failure_with_detail(raise, "ticket-close", &subject, code, Some(&detail));
         }
     }
 }
@@ -10300,13 +10298,74 @@ mod tests {
         write("alive.json", json!({"pid": 2, "mark": "alive"}));
         write("unrecorded.json", Value::Null);
         write("unjudged.json", json!({"pid": 4, "mark": "unjudged"}));
+        // A ticketed pack verb whose supervisor died with its step still running: no later reader looks at a settled
+        // ticket, so the keeper is the one to stop the step and remove its TMPDIR.
+        #[cfg(target_os = "linux")]
+        let (step, tmp) = {
+            use fgos_process::{facts, ProcId};
+            use std::io::BufRead;
+            use std::os::unix::process::CommandExt;
+            let mut command = std::process::Command::new("sh");
+            command
+                .args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!; exec sleep 300"])
+                .stdout(std::process::Stdio::piped());
+            // SAFETY: setsid is async-signal-safe.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::setsid();
+                    Ok(())
+                });
+            }
+            let mut leader = command.spawn().unwrap();
+            let mut line = String::new();
+            std::io::BufReader::new(leader.stdout.take().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let step = ProcId(line.trim().parse().unwrap());
+            let mut runner = facts::identity_of(ProcId(leader.id()))
+                .unwrap()
+                .to_record()
+                .to_json();
+            runner["mark"] = json!("dead");
+            leader.kill().unwrap();
+            leader.wait().unwrap();
+            // SAFETY: getuid has no failure mode.
+            let tmp = PathBuf::from(format!("/var/tmp/fgos-v-{}", unsafe { libc::getuid() }))
+                .join(format!("k{}", std::process::id()));
+            std::fs::create_dir_all(&tmp).unwrap();
+            std::fs::write(
+                tickets.join("gate.json"),
+                json!({"id": "gate", "verb": "demo verify", "state": "running", "runner": runner,
+                       "gate": true, "tmpDir": tmp})
+                .to_string(),
+            )
+            .unwrap();
+            (step, tmp)
+        };
         let judge = |runner: &Value| runner["mark"] == "dead";
-        close_dead_runner_tickets(&root, "2026-12-20T00:00:00Z", &Sink, &judge);
+        close_dead_runner_tickets(&root, &Sink, &judge);
         let dead = state_of("dead.json");
         assert_eq!(
             (dead["state"].as_str(), dead["code"].as_str()),
             (Some("failed"), Some("runner-gone"))
         );
+        assert_eq!(
+            dead["message"],
+            "the runner of this ticket is gone; it never settled the ticket"
+        );
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(state_of("gate.json")["code"], "runner-gone");
+            assert!(!tmp.exists(), "the step's TMPDIR stayed");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while fgos_process::facts::relation_of(step).is_some_and(|r| !r.is_gone()) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the orphaned step still runs"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         for stays in ["alive.json", "unrecorded.json", "unjudged.json"] {
             assert_eq!(state_of(stays)["state"], "running", "{stays}");
         }

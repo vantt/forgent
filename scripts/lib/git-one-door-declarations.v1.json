@@ -51,6 +51,13 @@
       "retireWhen": "p-7aqs6rhb2k"
     },
     {
+      "path": "packages/run-supervisor/rust/src/head_request.rs",
+      "siteId": "run_answering_step:380b9ef5b9ccf8ce9fdf5cce17ec91777e8ed70fb577784382aa1d0107fbab50",
+      "class": "configured-binary",
+      "reason": "the host binary named by the project's activation record (the one run_verb resolves, through request_host), run as the one step of a ticketed pack verb through recipe_command: in the named worktree, with the check environment and the shared build directory, not as a route child of the project root",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/run-supervisor/rust/src/controller/launch.rs",
       "siteId": "spawn_supervisor:52fb060d959cd6976b9b1e1dfc540f2344054ffc5cb23901936bca9028155887",
       "class": "configured-binary",
