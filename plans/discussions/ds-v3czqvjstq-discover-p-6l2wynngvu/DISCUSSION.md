@@ -81,7 +81,8 @@ discussion: open
     holds its branch. A cycle of waits is raised once, naming the items, and never waits silently.
 - **Draft criterion (round 9, not approved).** AC19: `fgos supervisor plans` stops being a list of its own; it answers the board filtered to
   the execute phase, with the reasons it gives today. The keeper's step records stay as the engine's input, and the board reads
-  "waits for" from them.
+  "waits for" from them. The board is built on
+  those records (`collect_records`) and on what `PlansView` reads today; no second collector of the same facts is written.
 - **Open points.** The owner confirms AC19 (`U4`); it blocks the approval, not the rest of the design. The planner measures whether the
   pre-land verification (`fgos coding verify`), which has no seat today, also belongs to the heavy steps of AC17.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
@@ -140,6 +141,13 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | `fgos supervisor plans` (`supervisor.rs`, `PlansView`) | kế hoạch nào được bắt đầu trên máy này, vì sao chưa | supervisor | cùng bản chất, chỉ là lát "thực thi"; nên thành góc nhìn của bảng mới (U4) |
 | `fgos supervisor records` (`sources.rs`, `keeper.rs`) | bước này cần ai vào làm, và keeper vừa quyết gì: chạy, đánh thức, giữ, báo | keeper, trong máy | khác bản chất: đầu vào của bộ máy, có cả thứ không phải việc (secretary, lệnh định kỳ); giữ, bảng mới đọc từ đó |
 | `plans/261017-1313-fgos-platform-program-board` | giữa tháng 10: luồng nào ai làm, file nào dễ va, quyết định nào treo, luật chung | người và lead, ghi tay | không phải danh sách việc; ngoài phạm vi kế hoạch này |
+
+Bảng giao việc dùng lại cả hai bảng của máy, không viết bộ gom dữ liệu mới (đề xuất, owner hỏi ở vòng 9):
+
+- Từ bản ghi bước của keeper (`collect_records`): mỗi dòng một bước của một việc, đủ mọi bước, có sẵn ô `waitingOn` và lý do giữ. Đây là phần
+  nền. Thiếu: máy, thứ tự, việc đang chạy chờ việc nào (F14). Phải lọc bỏ dòng không phải việc.
+- Từ danh sách kế hoạch (`PlansView`): máy, kế hoạch đang chạy ở máy khác, lý do chưa được bắt đầu.
+- Phần mới: ghép hai nguồn theo thứ tự chung, chỗ trống từng máy, và ghi việc đang chạy chờ việc nào.
 
 Bảng chương trình: `plan.md` sửa lần cuối 2026-12-17; `log.md` vẫn được supervisor ghi, dòng mới nhất 2026-12-25 13:50. Phần lớn nội dung nay đã
 có chỗ riêng: danh bạ máy ở Identity, trạng thái ở hồ sơ kế hoạch, quyết định treo ở kho câu hỏi, file dễ va ở cảnh báo chồng footprint của
@@ -220,6 +228,9 @@ chọn `Approve`.
 - 2026-12-25 Vòng 9. Owner: "nói lại, hiện giờ có bao nhiêu bảng ghi việc?" Shaper trả lời bốn, và đề xuất vội là gộp ba bảng vào bảng mới.
   Owner: "cần phải coi lại bản chất của bảng 2,3, khác gì bảng mới. 4 là bảng gì, cái này hơi đặc biệt?" Shaper đọc code: bảng 2 cùng bản chất,
   bảng 3 là đầu vào của keeper nên giữ, bảng 4 không phải danh sách việc. Rút đề xuất gộp bảng 3 và 4, rút `q-crkif4nngi`.
+
+- 2026-12-25 Vòng 9. Owner hỏi tiếp: work-item có nằm trong bốn bảng không (có, là bảng 1, giữ nguyên); "bảng mới" có phải cái đang thảo luận
+  không (phải, tên là bảng giao việc); "có đang cân nhắc bảng mới dùng lại 2 hoặc 3 không?" Shaper: có, dùng lại cả hai, bảng 3 làm nền.
 
 ## 6. Thiết kế đã chốt {#design}
 
