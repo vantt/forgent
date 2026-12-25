@@ -63,7 +63,8 @@
             "passed": {"type": "boolean"},
             "durationMs": {"type": "integer", "minimum": 0},
             "how": {"type": "string", "minLength": 1},
-            "outputDigest": {"type": "string", "minLength": 1}
+            "outputDigest": {"type": "string", "minLength": 1},
+            "tail": { "type": "string", "description": "The last lines of the verify command's stdout, then of its stderr, at most 4096 bytes each. Absent in summaries written before it was recorded." }
           }
         }
       ]

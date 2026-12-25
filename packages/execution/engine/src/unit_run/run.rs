@@ -3135,6 +3135,7 @@ fn verify_unit<H: UnitRunHost + Sync>(shared: &Shared<'_, '_, H>, host: &H) -> R
         "durationMs": verified.duration_ms,
         "how": verified.how,
         "outputDigest": verified.output_digest,
+        "tail": verified.tail,
         "testedDigest": tested_digest,
     }));
     Ok(answer_of_verify(

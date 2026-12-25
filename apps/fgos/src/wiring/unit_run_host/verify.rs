@@ -77,41 +77,34 @@ fn borrowed(command: &str, cwd: &Path, timeout: Duration, custody: &Handle) -> R
                 passed: false,
                 status: None,
                 timed_out: false,
-                output: error.to_string(),
+                stdout: String::new(),
+                stderr: error.to_string(),
             }
         }
     };
     match run_borrowed_io(custody, &spec, &io, &helper) {
-        Ok(done) => {
-            let output = format!(
-                "{}{}",
-                String::from_utf8_lossy(&done.stdout),
-                String::from_utf8_lossy(&done.stderr)
-            );
-            Ran {
-                passed: done.outcome.exit == Some(0),
-                status: done.outcome.exit,
-                timed_out: false,
-                output,
-            }
-        }
+        Ok(done) => Ran {
+            passed: done.outcome.exit == Some(0),
+            status: done.outcome.exit,
+            timed_out: false,
+            stdout: String::from_utf8_lossy(&done.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&done.stderr).into_owned(),
+        },
         // What the command wrote before the deadline ended it is kept, as Node's `runCommand` keeps it.
         Err(BorrowError::Deadline { stdout, stderr, .. }) => Ran {
             passed: false,
             status: None,
             timed_out: true,
-            output: format!(
-                "{}{}",
-                String::from_utf8_lossy(&stdout),
-                String::from_utf8_lossy(&stderr)
-            ),
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
         },
         // A custody that cannot be proven alone again after the run is an authority failure: it proved nothing.
         Err(other) => Ran {
             passed: false,
             status: None,
             timed_out: false,
-            output: other.to_string(),
+            stdout: String::new(),
+            stderr: other.to_string(),
         },
     }
 }
