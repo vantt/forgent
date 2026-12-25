@@ -3724,21 +3724,28 @@ struct RepoLock {
 
 impl watcher::TickLock for RepoLock {
     fn try_take(&self) -> Result<Option<Box<dyn std::any::Any>>, String> {
-        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
-        let dir = self.root.join(".fgos").join("locks");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        match acquire(
-            &Resource::new(self.name, dir.join(format!("{}.lock", self.name))),
-            Mode::Ex,
-            Wait::Try,
-            0,
-        ) {
-            Acquire::Acquired(handle) => Ok(Some(Box::new(handle))),
-            Acquire::Held { .. } | Acquire::Timeout { .. } => Ok(None),
-            Acquire::Unavailable { reason, detail } => {
-                Err(format!("{}: {detail}", reason.as_str()))
-            }
-        }
+        take_repo_lock(&self.root, self.name, fgos_holder_lock::Wait::Try)
+    }
+}
+
+/// Takes the repo lock `name` of `root`; `None` when another holds it past `wait`.
+pub(super) fn take_repo_lock(
+    root: &Path,
+    name: &'static str,
+    wait: fgos_holder_lock::Wait,
+) -> Result<Option<Box<dyn std::any::Any>>, String> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource};
+    let dir = root.join(".fgos").join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    match acquire(
+        &Resource::new(name, dir.join(format!("{name}.lock"))),
+        Mode::Ex,
+        wait,
+        0,
+    ) {
+        Acquire::Acquired(handle) => Ok(Some(Box::new(handle))),
+        Acquire::Held { .. } | Acquire::Timeout { .. } => Ok(None),
+        Acquire::Unavailable { reason, detail } => Err(format!("{}: {detail}", reason.as_str())),
     }
 }
 
@@ -6202,10 +6209,12 @@ impl keep::Claims for HostClaimWatch {
     }
 }
 
-fn run_tick(
+/// The watcher tick under `lock`: the verb's own, or the one a notice waits for.
+pub(super) fn run_tick(
     root: &Path,
     payload_root: PayloadRoot,
     arrived: &[String],
+    lock: &dyn watcher::TickLock,
 ) -> Result<watcher::TickReport, CategorisedRefusal> {
     // The sealed history of one tip is immutable, so each is walked once however many steps read the store.
     let _walks = fgos_event_store::walk::WalkMemo::begin();
@@ -6230,10 +6239,6 @@ fn run_tick(
         root: root.to_path_buf(),
         payload_root,
     };
-    let lock = RepoLock {
-        root: root.to_path_buf(),
-        name: "watcher",
-    };
     let ports = watcher::Ports {
         fetch: &fetch,
         definitions: &definitions,
@@ -6242,7 +6247,7 @@ fn run_tick(
         clock: &Clock,
         state: &state,
         telemetry: &telemetry,
-        lock: &lock,
+        lock,
         queue: &queue,
         claims: &HostClaimWatch {
             root: root.to_path_buf(),
@@ -8684,7 +8689,11 @@ pub fn answer(
     };
     match &request.verb {
         Verb::Tick { arrived } => {
-            let report = run_tick(root, payload_root, arrived)?;
+            let lock = RepoLock {
+                root: root.to_path_buf(),
+                name: "watcher",
+            };
+            let report = run_tick(root, payload_root, arrived, &lock)?;
             let mut text = format!(
                 "watcher tick: {} ({})",
                 report.outcome.as_str(),
@@ -8710,8 +8719,10 @@ pub fn answer(
                 &fgos_holder_lock::state_root().0,
                 0,
                 &|| free_leads(root),
-            )
-            .map_err(|r| refused(r.reason, r.detail))?;
+            );
+            // Every run, due or not, whatever the publish above answered.
+            super::message_bus::send::on_heartbeat(root);
+            let published = published.map_err(|r| refused(r.reason, r.detail))?;
             Ok(done(
                 json!({ "published": published }),
                 format!(
