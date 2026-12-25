@@ -59,20 +59,25 @@ pub fn at(hour: u8) -> String {
     format!("2026-01-01T{hour:02}:00:00.000Z")
 }
 
-fn manifest(digest_of: &str, created: Option<&str>) -> (serde_json::Value, String) {
+/// The manifest of a release whose `fgosd` has the digest `daemon`, or that ships none.
+fn manifest(daemon: Option<&str>, created: Option<&str>) -> (serde_json::Value, String) {
     let mut manifest = serde_json::json!({
         "schemaVersion": 1,
         "target": { "os": "linux", "arch": "x64" },
-        "entries": { "fgos": "bin/fgos", "fgosd": "bin/fgosd" },
+        "entries": { "fgos": "bin/fgos" },
         "components": {
             "legacyNode": { "root": "libexec/legacy-node", "entry": "bin/fgos.mjs", "digest": "sha256:0" }
         },
         "requires": {},
-        "files": [{
+        "files": []
+    });
+    if let Some(digest_of) = daemon {
+        manifest["entries"]["fgosd"] = "bin/fgosd".into();
+        manifest["files"] = serde_json::json!([{
             "path": "bin/fgosd", "kind": "file", "digest": digest_of,
             "mode": "755", "class": "immutable-entry"
-        }]
-    });
+        }]);
+    }
     if let Some(created) = created {
         manifest["createdAt"] = created.into();
     }
@@ -88,7 +93,7 @@ pub fn release(under: &Path, bytes: &[u8], created: Option<&str>) -> Release {
     let dir = under.join(format!("{}-{time}", &digest_of[7..19]));
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::write(dir.join("bin/fgosd"), bytes).unwrap();
-    let (manifest, artifact_digest) = manifest(&digest_of, created);
+    let (manifest, artifact_digest) = manifest(Some(&digest_of), created);
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
     Release {
         dir,
@@ -106,7 +111,17 @@ fn install(to: &Path, bytes: &[u8]) {
 
 /// Makes `project` name a ready release under `releases` that ships `fgosd` and whose host is the stand-in.
 pub fn activate(releases: &Path, project: &Path, daemon: &[u8]) {
-    let digest = "c".repeat(64);
+    activate_release(releases, project, "c", Some(daemon));
+}
+
+/// As [`activate`], for a release from before the daemon: it ships none.
+#[allow(dead_code)] // the install cases alone use it
+pub fn activate_older(releases: &Path, project: &Path) {
+    activate_release(releases, project, "b", None);
+}
+
+fn activate_release(releases: &Path, project: &Path, hex: &str, daemon: Option<&[u8]>) {
+    let digest = hex.repeat(64);
     let name = if cfg!(windows) {
         format!("sha256-{digest}")
     } else {
@@ -118,7 +133,7 @@ pub fn activate(releases: &Path, project: &Path, daemon: &[u8]) {
     if !host.exists() {
         install(&host, &built().1);
     }
-    let (manifest, _) = manifest(&sha256(daemon), None);
+    let (manifest, _) = manifest(daemon.map(sha256).as_deref(), None);
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
     std::fs::create_dir_all(project.join(".fgos/installation")).unwrap();
     let activation =

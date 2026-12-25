@@ -24,6 +24,8 @@ use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts::identity_of;
 use fgos_process::test_support::{retry_on_busy, Scratch};
 use fgos_process::ProcId;
+#[cfg(unix)]
+use support::activate_older;
 use support::{activate, at, build, release, sha256, EXE};
 
 const PATIENCE: Duration = Duration::from_secs(40);
@@ -709,6 +711,77 @@ fn a_failing_pulse_leaves_the_old_timer() {
         Ok(Move::Waiting(_))
     ));
     assert!(all_exist(&units));
+}
+
+/// When each pulse of `project` started, in milliseconds since the Unix epoch.
+#[cfg(unix)]
+fn pulses(project: &Path) -> Vec<u128> {
+    std::fs::read_to_string(project.join("pulses"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split(' ').next()?.parse().ok())
+        .collect()
+}
+
+/// The old timer is gone only while the daemon's pulse is younger than the 120 s a project may go without one.
+#[cfg(unix)]
+fn assert_taken_over(world: &World, project: &Path, units: &[PathBuf]) {
+    assert_eq!(world.with(|env| env.await_move(project)), Ok(Move::Settled));
+    assert!(units.iter().all(|file| !file.exists()));
+    let last = *pulses(project).last().expect("fgosd has pulsed it");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    assert!(now - last < 120_000, "{} ms without a pulse", now - last);
+}
+
+#[cfg(unix)]
+#[test]
+fn two_projects_move_one_after_the_other_and_the_older_release_keeps_its_timer() {
+    let _turn = turn();
+    let world = World::new("move-two");
+    let (one, two) = (world.project("one"), world.project("two"));
+    let releases = world.home.join("state").join("releases");
+    activate_older(&releases, &one);
+    activate_older(&releases, &two);
+    let (units_one, units_two) = (old_timer(&world, &one), old_timer(&world, &two));
+    let release = world.release(&build("a"), Some(&at(1)));
+
+    world.activate(&one);
+    assert_eq!(
+        world.with(|env| env.ensure(&one, &release)),
+        Ok(Outcome::Installed)
+    );
+    assert_taken_over(&world, &one, &units_one);
+    // The project on the older release is named, not listed, and keeps its own clock.
+    assert_eq!(
+        world.with(|env| env.own_timers()),
+        [(two.clone(), "its active release ships no fgosd")]
+    );
+    assert_eq!(world.machine.read_entries().0.len(), 1);
+    assert!(all_exist(&units_two));
+    assert_eq!(pulses(&two), Vec::<u128>::new());
+
+    world.activate(&two);
+    assert_eq!(
+        world.with(|env| env.ensure(&two, &release)),
+        Ok(Outcome::Unchanged)
+    );
+    assert_taken_over(&world, &two, &units_two);
+    assert_eq!(world.with(|env| env.own_timers()), []);
+    let units = world.home.join("cfg/systemd/user");
+    let entries: Vec<_> = std::fs::read_dir(&units)
+        .unwrap()
+        .map(|file| file.unwrap().file_name())
+        .collect();
+    assert_eq!(entries, ["fgosd.service"], "one OS entry for the machine");
+
+    let removal = world.with(|env| env.uninstall()).unwrap();
+    assert_eq!(removal.projects.len(), 2);
+    assert_removed(&world);
+    assert_eq!(std::fs::read_dir(&units).unwrap().count(), 0);
+    assert_eq!(world.machine.kept_entries().len(), 2);
 }
 
 #[test]
