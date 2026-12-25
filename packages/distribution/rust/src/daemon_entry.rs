@@ -668,8 +668,6 @@ impl EntryEnv<'_> {
         let run = |program: &str, args: &[String]| (self.call)(program, args).map(drop);
         let env = timer::TimerEnv {
             host: self.host.clone(),
-            jobs_enabled: &|_| Ok(false),
-            host_bin: &|_| None,
             run: &run,
         };
         let fix = timer::remove_managed_timer(Schedule::SchedulerPulse, project, &env);
@@ -963,16 +961,7 @@ mod tests {
                 .service_vars(&installer)
                 .into_iter()
                 .collect();
-            let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-            let host_bin = |_: &Path| Some(PathBuf::from("/r/bin/fgos"));
-            let old = timer::TimerEnv {
-                host: installer,
-                jobs_enabled: &|_| Ok(true),
-                host_bin: &host_bin,
-                run: &run,
-            };
-            let fix = timer::fix_managed_timer(Schedule::SchedulerPulse, &project, &old).unwrap();
-            assert!(fix.fixed, "{}", fix.message);
+            crate::timer::old_unit::write(&installer, &project, &of_unit);
             // A caller with nothing of its own: a doctor run from a bare shell.
             w.with(w.host(platform), |env| {
                 assert_eq!(env.write_project(&project), Ok(Done::Changed));

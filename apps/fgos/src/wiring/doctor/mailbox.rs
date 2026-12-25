@@ -1,7 +1,7 @@
 //! The mailbox doctor rows and the stranded timer units beside them. `mailbox-hook` is a pointer row:
 //! it reads the project's opt-in through the packaging layer's one reader and, when the project opted in, the
 //! same record verdict `fgos mailbox status` answers (`mailbox_verbs::status_for_root`), in process. The
-//! stranded row and fix call `fgos_distribution::timer`, which owns the unit bytes and the scheduler calls.
+//! stranded row and fix call `fgos_distribution::timer`, which reads and removes the units.
 
 use super::{judged, project_root_refusal, Rows};
 use crate::wiring::mailbox_verbs;
@@ -26,7 +26,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
         .map(|id| {
             timed(|| match *id {
                 "mailbox-hook" => mailbox_hook(root),
-                "stranded-timer-units" => match crate::wiring::scheduler::timer_env() {
+                "stranded-timer-units" => match TimerEnv::system() {
                     Some(env) => stranded_row(&env),
                     None => judged(
                         false,
@@ -43,7 +43,7 @@ fn judge(root: &Path, ids: &[&str]) -> Vec<RowOutcome> {
 fn fix(_root: &Path, ids: &[&str]) -> Vec<FixResult> {
     ids.iter()
         .map(|id| match *id {
-            "stranded-timer-units" => match crate::wiring::scheduler::timer_env() {
+            "stranded-timer-units" => match TimerEnv::system() {
                 Some(env) => stranded_fix(id, &env),
                 None => FixResult::done(
                     id,
@@ -59,7 +59,7 @@ fn fix(_root: &Path, ids: &[&str]) -> Vec<FixResult> {
 // The stranded-unit row and fix ---------------------------------------------------------------------------------
 
 /// Owned timer units whose project directory or binary is gone: the row warns naming them, the fix removes
-/// them through the same sweep every timer fix runs.
+/// them through the same sweep every timer removal runs.
 fn stranded_row(env: &TimerEnv) -> RowOutcome {
     let stranded = stranded_units(env);
     if stranded.is_empty() {
@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn an_owned_timer_unit_whose_project_directory_is_gone_is_reported_as_a_warning_and_removed_by_the_fix(
     ) {
-        use fgos_distribution::timer::{fix_with, Found, Host, Schedule};
+        use fgos_distribution::timer::{unit_stem, Host, Schedule};
         use std::path::PathBuf;
         let home =
             std::env::temp_dir().join(format!("fgos-doctor-stranded-{}", std::process::id()));
@@ -398,17 +398,21 @@ mod tests {
             state_root: home.join(".local").join("state").join("fgos"),
         };
         let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-        let bin = |_: &Path| Some(PathBuf::from("/opt/fgos/bin/fgos"));
-        let jobs_enabled = |_: &Path| Ok(false);
-        let env = TimerEnv {
-            host,
-            jobs_enabled: &jobs_enabled,
-            host_bin: &bin,
-            run: &run,
-        };
+        let env = TimerEnv { host, run: &run };
+        // The unit an older release wrote for a project that is gone since.
         let gone = PathBuf::from("/fgos-test-no-such-project/doctor");
-        let found = Some(Found { interval_sec: 60 });
-        assert!(fix_with(Schedule::SchedulerPulse, &gone, found, &env).fixed);
+        let units = home.join("cfg").join("systemd").join("user");
+        std::fs::create_dir_all(&units).unwrap();
+        let schedule = Schedule::SchedulerPulse;
+        std::fs::write(
+            units.join(format!("{}.service", unit_stem(&gone, schedule))),
+            format!(
+                "# {}\n[Service]\nExecStart=\"/opt/fgos/bin/fgos\" scheduler pulse --dir \"{}\"\n",
+                schedule.marker(),
+                gone.display()
+            ),
+        )
+        .unwrap();
 
         let RowOutcome::Judged(row) = stranded_row(&env) else {
             panic!("the stranded row is judged in process");

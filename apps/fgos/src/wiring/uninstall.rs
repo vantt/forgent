@@ -952,7 +952,7 @@ fn run(
     let home = fgos_config::machine::home_dir(|key| std::env::var(key).ok());
     super::broad_root::refuse_broad_root("uninstall", &request.root, home.as_deref())?;
     let (state_root, _) = fgos_holder_lock::state_root::state_root();
-    let timers = crate::wiring::scheduler::timer_env();
+    let timers = TimerEnv::system();
     let stamp: String =
         fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now())
             .chars()
@@ -1160,8 +1160,6 @@ mod tests {
         /// One run against this world with timers that touch only the world's own HOME.
         fn run(&self, apply: bool) -> Reversal {
             let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-            let jobs_enabled = |_: &Path| Ok(false);
-            let host_bin = |_: &Path| None;
             let env = TimerEnv {
                 host: Host {
                     platform: "linux".into(),
@@ -1173,8 +1171,6 @@ mod tests {
                     scratch_roots: Vec::new(),
                     herdr_env: Vec::new(),
                 },
-                jobs_enabled: &jobs_enabled,
-                host_bin: &host_bin,
                 run: &run,
             };
             uninstall_project(&self.project, apply, &self.machine(Some(&env)))
