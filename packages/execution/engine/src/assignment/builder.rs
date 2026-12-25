@@ -724,8 +724,17 @@ fn pinned_persona_for(unit_record: &Value, seat_id: &str, persona: &Value) -> Op
     if let Some(hit) = hit {
         return hit.get("personaPin").cloned();
     }
-    let pin = unit_record.get("personaPin").filter(|p| truthy(Some(p)))?;
-    (pin.get("name") == Some(persona)).then(|| pin.clone())
+    let activity = unit_record
+        .get("activityPersona")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|slots| slots.values().filter_map(|slot| slot.get("pin")));
+    unit_record
+        .get("personaPin")
+        .into_iter()
+        .chain(activity)
+        .find(|pin| truthy(Some(pin)) && pin.get("name") == Some(persona))
+        .cloned()
 }
 
 /// The inputs of one attempt of a seat, as `buildUnitRunAssignment`'s second argument.

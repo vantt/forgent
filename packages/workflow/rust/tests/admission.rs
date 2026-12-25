@@ -824,3 +824,37 @@ fn a_plan_check_reaches_its_milestone_only_on_two_cited_answers_and_an_edit_of_t
     std::fs::write(&plan, "# p, edited\n").unwrap();
     assert_eq!(refused_code(build("b2")), "entry-milestone-stale");
 }
+
+#[test]
+fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pinned_guide() {
+    let project = tempfile::tempdir().unwrap();
+    write_case_with(
+        project.path(),
+        "wf-p",
+        "guide",
+        json!({
+            "kind": "guide",
+            "milestones": [{ "id": "request-received" }],
+            "activities": [
+                { "id": "build", "entry": ["request-received"], "produces": [], "effects": "writes", "unit": { "pattern": "reviewed", "persona": "maker" } },
+                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic" } },
+                { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
+            ],
+            "decisions": [], "must": [], "closure": []
+        }),
+    );
+    let read = |activity: &str| {
+        fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-p", activity).unwrap()
+    };
+    assert_eq!(
+        read("build"),
+        Some(
+            json!({ "pattern": "reviewed", "params": {}, "persona": "maker", "checkerPersona": "critic" })
+        )
+    );
+    assert_eq!(
+        read("review"),
+        Some(json!({ "persona": "critic", "checkerPersona": "critic" }))
+    );
+    assert_eq!(read("look"), Some(json!({ "checkerPersona": "critic" })));
+}

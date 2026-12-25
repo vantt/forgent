@@ -184,6 +184,65 @@ struct Draft {
 }
 
 /// Checks every source under `root` and builds each unit's new form, or names every bad file. Nothing is written.
+const OPERATION_KEYS: [&str; 8] = [
+    "id", "primary", "taskSpec", "role", "reason", "dispatch", "skills", "policy",
+];
+const ACTIVITY_KEYS: [&str; 7] = [
+    "id",
+    "entry",
+    "produces",
+    "effects",
+    "proof",
+    "operation",
+    "unit",
+];
+const ACTIVITY_UNIT_KEYS: [&str; 9] = [
+    "pattern",
+    "params",
+    "persona",
+    "capability",
+    "kind",
+    "step",
+    "units",
+    "seats",
+    "roleTasks",
+];
+
+/// The keys of an operation, an activity or an activity's `unit` that nothing reads: a misspelt key would
+/// silently declare nothing. Judged at compile only, so a compiled file already in force still loads.
+fn unread_keys(raw: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut check = |value: &Value, keys: &[&str], at: String| {
+        for key in value.as_object().into_iter().flat_map(|m| m.keys()) {
+            if !keys.contains(&key.as_str()) {
+                out.push(format!(
+                    "{at} has a key nothing reads: \"{key}\" (allowed: {})",
+                    keys.join(", ")
+                ));
+            }
+        }
+    };
+    for step in rows(raw, "steps") {
+        for operation in rows(step, "operations") {
+            let at = format!(
+                "operation \"{}/{}\"",
+                text(step, "id"),
+                text(operation, "id")
+            );
+            check(operation, &OPERATION_KEYS, at);
+        }
+    }
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    for activity in rows(head, "activities") {
+        let id = text(activity, "id");
+        check(activity, &ACTIVITY_KEYS, format!("activity \"{id}\""));
+        if let Some(unit) = activity.get("unit") {
+            check(unit, &ACTIVITY_UNIT_KEYS, format!("activity \"{id}\" unit"));
+        }
+    }
+    out
+}
+
 fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>> {
     let mut problems = Vec::new();
     let mut drafts = Vec::new();
@@ -250,6 +309,11 @@ fn drafts(root: &Path, payload: Option<&Path>) -> Result<Vec<Draft>, Vec<String>
                     continue;
                 }
             };
+            let unread = unread_keys(&raw);
+            if !unread.is_empty() {
+                problems.extend(unread.into_iter().map(|why| format!("{rel}: {why}")));
+                continue;
+            }
             if let Some((other, _)) = ids.get(&id) {
                 problems.push(format!(
                     "{rel}: workflow \"{id}\" is defined twice, here and in {other}; keep one"

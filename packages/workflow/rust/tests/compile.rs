@@ -325,3 +325,48 @@ fn the_sample_fixture_is_compiled_from_its_sources() {
     .unwrap();
     assert_eq!(done.stale, Vec::<String>::new());
 }
+
+#[test]
+fn a_key_nothing_reads_fails_the_compile_but_not_the_load_of_the_form_in_force() {
+    let root = Root::new();
+    let good = "title: t\nsteps:\n  - id: s\n";
+    root.write(ONE, good);
+    compile_fixture(root.path()).unwrap();
+    for (bad, at) in [
+        (
+            guide(
+                "reviewer",
+                "    effects: none\n    proof: gate-verdict\n    persona: p\n",
+                ROW,
+            ),
+            "activity \"act\" has a key nothing reads: \"persona\"",
+        ),
+        (
+            guide(
+                "reviewer",
+                "    effects: none\n    proof: gate-verdict\n    unit: { personna: p }\n",
+                ROW,
+            ),
+            "activity \"act\" unit has a key nothing reads: \"personna\"",
+        ),
+        (
+            guide(
+                "reviewer\n        skill: x",
+                "    effects: none\n    proof: gate-verdict\n",
+                ROW,
+            ),
+            "operation \"s/op\" has a key nothing reads: \"skill\"",
+        ),
+    ] {
+        root.write(ONE, &bad);
+        let refused = against_itself(&root, None, true).unwrap_err();
+        assert!(refused.contains(at), "{refused}");
+    }
+
+    // A compiled file that already holds such a key still loads.
+    let mut compiled = root.compiled();
+    compiled["workflows"]["one"]["steps"][0]["operations"] =
+        json!([{ "id": "op", "leftover": true }]);
+    root.write(FILE, &compiled.to_string());
+    load_workflow("demo/one", None, root.path()).unwrap();
+}

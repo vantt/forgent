@@ -716,10 +716,21 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         let domain =
             routed_domain(&route_tables(&main_root, &ports.payload_root)?, &[]).map_err(refused)?;
         let table = ports.slice_table(&domain).map_err(refused)?;
+        // Who would run this: the guide the domain routes a ready plan to. A domain that routes none keeps the
+        // caller's --verify required.
+        let role_run = routed_guide(
+            &route_tables(&main_root, &ports.payload_root)?,
+            &domain,
+            "*",
+        )
+        .ok()
+        .and_then(|id| load_workflow(&id, Some(&main_root), &ports.payload_root).ok())
+        .is_some_and(|entry| entry.workflow["runner"]["kind"] == "role");
         propose_from_request(
             request,
             &writes,
             ask.verify.as_deref(),
+            role_run,
             ask.worktree.as_deref(),
             &table,
             &ports,
@@ -764,6 +775,7 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
                 ))
             })?;
         guide["id"] = Value::String(id.to_string());
+        guide["runner"] = entry.workflow["runner"].clone();
         let shipped = shipped_catalog();
         let catalog = PatternCatalog {
             runner_config: &runner,

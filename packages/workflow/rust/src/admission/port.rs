@@ -175,28 +175,44 @@ pub fn activity_unit_of(
         return Ok(None);
     }
     let read = read_case_projection(main_root, case_id, true)?;
-    let found = items(read.projection["guide"].get("activities"))
+    let activities = items(read.projection["guide"].get("activities"));
+    let Some(found) = activities
         .iter()
-        .find(|a| a.get("id").and_then(Value::as_str) == Some(activity));
-    let Some(unit) = found.and_then(|a| a.get("unit")).filter(|u| u.is_object()) else {
-        return Ok(None);
-    };
-    if unit.get("step").is_some() && unit.get("units").is_some() {
-        return Ok(None);
-    }
-    let Some(pattern) = unit
-        .get("pattern")
-        .and_then(Value::as_str)
-        .filter(|p| !js::trim(p).is_empty())
+        .find(|a| a.get("id").and_then(Value::as_str) == Some(activity))
     else {
         return Ok(None);
     };
-    let params = unit
-        .get("params")
-        .filter(|p| !p.is_null())
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    Ok(Some(json!({ "pattern": pattern, "params": params })))
+    let unit = found.get("unit").filter(|u| u.is_object());
+    if unit.is_some_and(|u| u.get("step").is_some() && u.get("units").is_some()) {
+        return Ok(None);
+    }
+    let text_of_unit = |unit: Option<&Value>, key: &str| {
+        unit.and_then(|u| u.get(key))
+            .and_then(Value::as_str)
+            .filter(|t| !js::trim(t).is_empty())
+            .map(str::to_string)
+    };
+    let mut out = Map::new();
+    if let Some(pattern) = text_of_unit(unit, "pattern") {
+        let params = unit
+            .and_then(|u| u.get("params"))
+            .filter(|p| !p.is_null())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        out.insert("pattern".into(), json!(pattern));
+        out.insert("params".into(), params);
+    }
+    if let Some(persona) = text_of_unit(unit, "persona") {
+        out.insert("persona".into(), json!(persona));
+    }
+    // A checker seat of any activity's run takes the stance of the guide's review activity.
+    let review = activities
+        .iter()
+        .find(|a| a.get("proof").and_then(Value::as_str) == Some(REVIEW_VERDICT));
+    if let Some(persona) = text_of_unit(review.and_then(|a| a.get("unit")), "persona") {
+        out.insert("checkerPersona".into(), json!(persona));
+    }
+    Ok((!out.is_empty()).then_some(Value::Object(out)))
 }
 
 /// Receipts of a Unit run's evaluations: a passing verify, and every verdict.

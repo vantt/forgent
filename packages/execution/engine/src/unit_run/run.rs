@@ -30,7 +30,7 @@ use fgos_execution::outcome::{
     NOT_STARTED_OUTCOME,
 };
 use fgos_execution::run_result::attribution::PRE_EXISTING_DIRT_UNRECORDED;
-use fgos_execution::seat_resolver::{SeatLedger, VERIFY_SEAT};
+use fgos_execution::seat_resolver::{SeatLedger, CHECKER_SEATS, VERIFY_SEAT};
 use fgos_git::{CommitBaseline, CommitRequest};
 use fgos_holder_lock::Handle;
 use fgos_run_supervisor::controller::cwd_lock::record_custody_handoff;
@@ -1557,7 +1557,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if unverified {
             rest.insert(
                 "verify".into(),
-                json!({ "ran": false, "reason": "no verify command: set unit.verify, pass --verify, or declare capabilities.<capability>.verify" }),
+                json!({ "ran": false, "reason": "no verify command: set unit.verify, pass --verify, or declare capabilities.<capability>.unitVerify or .verify" }),
             );
         }
         self.finish_unit(
@@ -1715,6 +1715,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         } else {
             call.unit.clone()
         };
+        let unit = with_activity_persona(unit, &call.seat, &self.record);
         let options = self.options.get("session");
         let session_text = |k: &str| {
             options
@@ -2847,6 +2848,29 @@ struct DispatchInput<'c> {
     committed: Value,
     custody: Option<&'c Handle>,
     write_scope: Vec<Value>,
+}
+
+/// The unit a seat is bound from, carrying the persona its activity declared for the seat's side: the producer's
+/// own, or the review activity's for a checker. Read from the record, so a resume binds the same. A seat with a
+/// locked persona keeps it.
+fn with_activity_persona(mut unit: Value, seat: &Value, record: &Value) -> Value {
+    let slot = match text(seat.get("role")) {
+        Some("producer") => "producer",
+        Some(role) if CHECKER_SEATS.iter().any(|(name, _, _)| *name == role) => "checker",
+        _ => return unit,
+    };
+    if seat.get("lockedPersona").is_some_and(truthy) {
+        return unit;
+    }
+    if let Some(name) = record
+        .pointer(&format!("/activityPersona/{slot}/name"))
+        .filter(|n| truthy(n))
+    {
+        if let Some(unit) = unit.as_object_mut() {
+            unit.insert("persona".into(), name.clone());
+        }
+    }
+    unit
 }
 
 fn seat_resolution(error: impl std::fmt::Display) -> RunUnitError {

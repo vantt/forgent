@@ -933,3 +933,36 @@ fn the_pure_core_touches_no_file_process_or_clock() {
     }
     assert!(checked >= 20, "checked {checked} files");
 }
+
+#[test]
+fn a_unit_with_no_verify_of_its_own_is_checked_by_unit_verify_before_verify() {
+    let cfg = serde_json::json!({ "capabilities": {
+        "both": { "unitVerify": "narrow", "verify": "wide" },
+        "wide-only": { "verify": "wide" },
+        "narrow-only": { "unitVerify": "narrow" },
+        "blank": { "unitVerify": "", "verify": "wide" },
+    } });
+    for (unit, expected) in [
+        (serde_json::json!({ "capability": "both" }), Some("narrow")),
+        (
+            serde_json::json!({ "capability": "both", "verify": "own" }),
+            Some("own"),
+        ),
+        (
+            serde_json::json!({ "capability": "wide-only" }),
+            Some("wide"),
+        ),
+        (
+            serde_json::json!({ "capability": "narrow-only" }),
+            Some("narrow"),
+        ),
+        (serde_json::json!({ "capability": "blank" }), Some("wide")),
+        (serde_json::json!({ "capability": "absent" }), None),
+    ] {
+        assert_eq!(
+            loops::verify_command_of(&unit, &cfg).as_deref(),
+            expected,
+            "{unit}"
+        );
+    }
+}

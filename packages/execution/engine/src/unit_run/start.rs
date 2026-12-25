@@ -421,7 +421,8 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         "selectors": {
             "callerObject": pattern.filter(|p| p.is_object()),
             "callerString": pattern.and_then(Value::as_str).filter(|p| !p.is_empty()),
-            "activityUnit": options.get("activityUnit"),
+            // An activity that declares only a persona says nothing about the collaboration.
+            "activityUnit": options.get("activityUnit").filter(|a| a.get("pattern").is_some()),
         },
         "request": opt(options, "request"),
         "inCase": base.case_ref.is_some(),
@@ -579,6 +580,25 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         }
         None => None,
     };
+    let mut activity_persona = Map::new();
+    for (slot, key) in [("producer", "persona"), ("checker", "checkerPersona")] {
+        let Some(name) = options
+            .get("activityUnit")
+            .and_then(|a| a.get(key))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        // The unit's own persona is more specific than what its activity declares for the producer.
+        if slot == "producer" && unit.get("persona").is_some_and(truthy) {
+            continue;
+        }
+        let mut entry = json!({ "name": name });
+        if let Some(pin) = host.persona_pin(name, &base.main_root, opt(options, "personaScope"))? {
+            entry["pin"] = pin;
+        }
+        activity_persona.insert(slot.into(), entry);
+    }
     let blind = unit.get("blind") == Some(&json!(true));
     let anonymize = unit.get("anonymizeInputs").is_some_and(truthy);
     let mut inputs_ask = json!({ "accept": accepted_reports });
@@ -693,6 +713,9 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
     record.insert("writeScope".into(), write_scope);
     if let Some(p) = persona_pin {
         record.insert("personaPin".into(), p);
+    }
+    if !activity_persona.is_empty() {
+        record.insert("activityPersona".into(), Value::Object(activity_persona));
     }
     if let Some(b) = branch_base {
         record.insert("branchBase".into(), b);

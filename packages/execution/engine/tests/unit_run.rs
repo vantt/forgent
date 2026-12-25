@@ -1678,6 +1678,8 @@ mod run_loop {
 
     type Agent = dyn Fn(&SeatDispatch<'_>) -> Value + Send + Sync;
 
+    use fgos_execution_engine::assignment::builder::{build_unit_run_assignment, SeatAttempt};
+
     type Binder = dyn Fn(&Value, &Value) -> Value + Send + Sync;
 
     /// The machine around the run: a repository, a port, an effective loop and the agent each seat stands for.
@@ -1802,7 +1804,10 @@ mod run_loop {
             }
         }
         fn read_unit_source(&self, options: &Value) -> Result<Value, RunUnitError> {
-            Ok(options["unitData"].clone())
+            Ok(match options["unitPath"].as_str() {
+                Some(path) => serde_json::from_slice(&fs::read(path).unwrap()).unwrap(),
+                None => options["unitData"].clone(),
+            })
         }
         fn check_unit_file(&self, _: &Value) -> Result<(), RunUnitError> {
             Ok(())
@@ -1840,11 +1845,13 @@ mod run_loop {
         }
         fn persona_pin(
             &self,
-            _: &str,
+            name: &str,
             _: &Path,
             _: Option<&Value>,
         ) -> Result<Option<Value>, RunUnitError> {
-            Ok(None)
+            Ok(name
+                .starts_with("pinned-")
+                .then(|| json!({ "name": name, "text": "stance" })))
         }
         fn resolve_inputs(&self, _: &Value, _: &Path, _: &Value) -> Result<Value, RunUnitError> {
             Ok(json!({ "refs": [], "inputMap": [] }))
@@ -2511,6 +2518,125 @@ mod run_loop {
                 seat_launch_ceiling: Some(4),
             },
             ..Port::free()
+        }
+    }
+
+    /// Each bind's seat role with the persona of the unit it was bound from.
+    type SeenPersonas = std::sync::Arc<Mutex<Vec<(String, Value)>>>;
+
+    fn record_personas(seen: &SeenPersonas) -> Option<Box<Binder>> {
+        let seen = seen.clone();
+        Some(Box::new(move |ask: &Value, _: &Value| {
+            let seat = ask["seat"].as_str().unwrap().to_string();
+            seen.lock()
+                .unwrap()
+                .push((seat.clone(), ask["unit"]["persona"].clone()));
+            json!({ "executor": format!("exec-{seat}"), "invocation": "cli", "transport": "process" })
+        }))
+    }
+
+    #[test]
+    fn an_activity_persona_seats_the_producer_and_the_review_persona_the_checker_also_after_a_resume(
+    ) {
+        let repo = Repo::new();
+        let seen = SeenPersonas::default();
+        let died = std::sync::atomic::AtomicBool::new(false);
+        let mut host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    return passed(&[]);
+                }
+                if !died.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    panic!("the controller dies here");
+                }
+                producer_writes_only_b(seat)
+            }),
+        );
+        host.bind_fn = record_personas(&seen);
+        let mut options = case_options(&host);
+        options["activityUnit"] = json!({ "persona": "maker", "checkerPersona": "pinned-critic" });
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_unit(&options, &host).map_err(Box::new)
+        }));
+        assert!(first.is_err(), "{first:?}");
+        let id = fs::read_dir(repo.main.join(".fgos/assignments"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|name| {
+                repo.main
+                    .join(".fgos/assignments")
+                    .join(name)
+                    .join("unit.json")
+                    .exists()
+            })
+            .unwrap();
+        // The resume names no activity: what it seats comes from the record.
+        options.as_object_mut().unwrap().remove("activityUnit");
+        options["resumeUnitRunId"] = json!(id);
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|(seat, _)| seat == "reviewer"), "{seen:?}");
+        for (seat, persona) in &seen {
+            let expected = if seat == "producer" {
+                "maker"
+            } else {
+                "pinned-critic"
+            };
+            assert_eq!(persona, expected, "{seat}: {seen:?}");
+        }
+        let record = record_of(&repo, &resumed);
+        assert!(record["unit"].get("persona").is_none(), "{record:#}");
+
+        // The pinned text of the checker's persona reaches its assignment.
+        let assignment = build_unit_run_assignment(
+            &record,
+            &id,
+            &record["unit"],
+            &SeatAttempt {
+                seat: &json!({ "seat": "reviewer", "role": "reviewer" }),
+                round: &json!(1),
+                read_only: true,
+                bound: &json!({ "persona": "pinned-critic" }),
+                assignment_id: "a",
+                objective: "o",
+                context_refs: &json!([]),
+                writes: &json!([]),
+            },
+        );
+        assert_eq!(assignment["policy"]["personaPin"]["text"], "stance");
+    }
+
+    #[test]
+    fn a_unit_file_that_names_its_persona_keeps_it_over_the_activity_s_for_the_producer() {
+        let repo = Repo::new();
+        let seen = SeenPersonas::default();
+        let mut host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(producer_writes_only_b),
+        );
+        host.bind_fn = record_personas(&seen);
+        let mut unit = writing_unit();
+        unit["persona"] = json!("own");
+        let path = repo.temp.join("unit.json");
+        fs::write(&path, unit.to_string()).unwrap();
+        let mut options = case_options(&host);
+        options.as_object_mut().unwrap().remove("unitData");
+        options["unitPath"] = json!(path);
+        options["activityUnit"] = json!({ "persona": "maker", "checkerPersona": "critic" });
+        run_unit(&options, &host).unwrap();
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.len() > 1, "{seen:?}");
+        for (seat, persona) in &seen {
+            let expected = if seat == "producer" { "own" } else { "critic" };
+            assert_eq!(persona, expected, "{seat}: {seen:?}");
         }
     }
 

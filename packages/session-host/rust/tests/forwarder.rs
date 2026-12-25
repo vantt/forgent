@@ -281,6 +281,7 @@ fn a_config_patch_touching_a_grant_confinement_or_release_key_is_refused() {
         "runner",
         "runner.capabilities",
         "runner.capabilities.code.confinement.mode",
+        "runner.capabilities.code.unitVerify",
         "runner.capabilities.code",
         "runner.executors.claude.invocation",
         "runner.confinementPolicies.mine",
