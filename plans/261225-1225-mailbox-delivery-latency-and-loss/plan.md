@@ -163,16 +163,16 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row asks for Observe evidence per delivery means. Observe has none, so only the mailbox is measured, from its own record; SendMessage and pane typing stay unmeasured | pending |
-| The row asks that the causes are proven. The cause of the 11.8 h wait may stay unproven and be closed as named debt (criterion 7) | pending |
-| Mail to the role of a session its process has left is refused at once, where today it answers `recorded` | pending |
+| The row asks for Observe evidence per delivery means. Observe has none, so only the mailbox is measured, from its own record; SendMessage and pane typing stay unmeasured | q-rsd7j6kqfa |
+| The row asks that the causes are proven. The cause of the 11.8 h wait may stay unproven and be closed as named debt (criterion 7) | q-rsd7j6kqfa |
+| Mail to the role of a session its process has left is refused at once, where today it answers `recorded` | q-rsd7j6kqfa |
 
 ### Split
 One land: small independent fixes that need no compatibility step between them, undone by one revert.
 
 ## Owner questions
 
-The approval question is asked next; its id goes here once answered.
+- `q-rsd7j6kqfa` (approve-end-state): answered `Approve` by the owner on 2026-12-25.
 
 ## Reality check
 
