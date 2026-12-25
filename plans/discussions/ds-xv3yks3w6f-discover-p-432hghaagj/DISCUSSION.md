@@ -34,7 +34,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): đã tái hiện lỗi bằng `ak` thật trong project tạm và tìm ra nguyên nhân nằm ở cách viết dòng hook của chính repo này. Ba điểm discovery để mở đều có đề xuất kèm căn cứ. Còn chờ: Q1, owner duyệt.
+Vòng 1 (2026-12-25, shaper): đã tái hiện lỗi bằng `ak` thật trong project tạm và tìm ra nguyên nhân nằm ở cách viết dòng hook của chính repo này. Ba điểm discovery để mở đều có đề xuất kèm căn cứ. Còn chờ: Q1 (`q-icksmikuny`), owner duyệt, và đưa nhánh lên main (máy đang từ chối vì đĩa trống dưới 20 GB).
 
 ## 2. Mục tiêu & đề bài
 
@@ -59,7 +59,7 @@ Các phép đo chạy trong project và HOME tạm, bằng lệnh `ak kit instal
 
 ## 4. Quyết định đã chốt
 
-Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì có hiệu lực:
+Chưa có. Đề xuất chờ owner duyệt ở Q1 (`q-icksmikuny`); khi được duyệt thì có hiệu lực:
 
 | ID | Đề xuất | Vì sao |
 |---|---|---|
