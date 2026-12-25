@@ -212,6 +212,24 @@
       "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); serialises installing, replacing and removing the fgosd binary and its OS entry; no process domain is ever declared on it"
     },
     {
+      "name": "message-bus",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/message-bus.lock",
+      "owner": "message-bus",
+      "note": "new lock, no v1 predecessor; <lockRoot> is <state root>/locks; held by the fgos-message-bus process for its whole life, so a second one exits; no process domain is ever declared on it"
+    },
+    {
+      "name": "message-bus-open",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/message-bus-open.lock",
+      "owner": "message-bus",
+      "note": "new lock, no v1 predecessor; <lockRoot> is <state root>/locks; held by fgos-message-bus only while it accepts items; a sender probes it and writes nothing while it is free (packages/message-bus/rust/service/src/outbox.rs)"
+    },
+    {
       "name": "identity-pins",
       "kind": "mutex",
       "scope": "machine",

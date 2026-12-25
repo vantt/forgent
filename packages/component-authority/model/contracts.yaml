@@ -2016,3 +2016,14 @@
   path: packages/fgosd/contracts/machine-files.v1.json
   evidence: []
   status: live
+- id: message-bus/channels.v1
+  canonical: message-bus/channels.v1
+  aliases:
+    - message-bus-channels
+  meaning: The channel table, the item file, the answer, the hello, the frame limits and the refusal words of message-bus.
+  provider: message-bus
+  consumers:
+    - host-surface
+  path: packages/message-bus/contracts/channels.v1.json
+  evidence: []
+  status: live
