@@ -10,13 +10,13 @@ case: wf-run-1798152423225-f1bdf134
 
 # Discovery: Split the runner loop src/runner/loop.mjs from runner
 
-discussion: open
+discussion: paused
 
 ## 1. Trạng thái hiện tại
 
-**Vòng 1 (2026-12-25).** Việc này muốn tách `src/runner/loop.mjs`, vòng lặp Node tự chọn việc rồi chạy, thành component
-riêng. File đó đã bị xoá ngày 2026-12-15 nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở
-Q1. Còn mở: Q1 (`q-uf5hvrcwzr`).
+**Vòng 2 (2026-12-25): owner chọn A, đóng việc, không xây gì.** File `src/runner/loop.mjs` mà việc này muốn tách đã bị xoá
+ngày 2026-12-15, nên không còn đối tượng. Việc p-br2raf7juf đóng là không làm (`wontfix`); thảo luận này và bản trùng
+`ds-sfsxekp7uc` dừng. Không còn điểm nào mở. Nếu sau này vòng chạy unit mới cần tách thì mở việc mới theo vấn đề cụ thể.
 
 ### Bằng chứng của vòng 1 (đọc trên worktree này và `origin/main`, 2026-12-25)
 
@@ -68,11 +68,12 @@ Quyết định số phận của việc p-br2raf7juf sau khi `loop.mjs` bị xo
 | "Done when" làm được như đã viết không? | Rõ: không, vì file cần tách đã bị xoá |
 | Món nợ trong bản đồ kiến trúc còn không? | Rõ: không, dòng ngoại lệ đã được xoá cùng file |
 | Có ai cần tách vòng chạy unit mới không? | Không tìm thấy (xem §1) |
-| Đóng việc hay viết lại? | Chờ owner: Q1 (`q-uf5hvrcwzr`), khuyến nghị đóng |
+| Đóng việc hay viết lại? | Rõ: đóng, owner chọn A ở Q1 (`q-uf5hvrcwzr`) |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+- 2026-12-25, owner, Q1 (`q-uf5hvrcwzr`), lựa chọn A: đóng p-br2raf7juf là không làm, không xây gì. Áp dụng cho cả thảo luận
+  trùng `ds-sfsxekp7uc`. Không đổi mã, không đổi bản đồ kiến trúc.
 
 ## 5. Q&A log
 
@@ -80,14 +81,15 @@ Chưa có.
   thì thảo luận và việc để mở. Chưa có trả lời.
 - 2026-12-25, thư từ một agent khác (`a84d0970e152cecd`) báo thảo luận trùng `ds-sfsxekp7uc`. Đã đọc làm bằng chứng; không
   phải câu trả lời của owner, không đổi Q1.
+- 2026-12-25, owner trả lời Q1 trực tiếp trong phiên này: "A" (đóng việc).
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có; chờ Q1.
+Không có: việc đóng, không xây gì.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; chờ Q1.
+Không có: việc đóng, không xây gì.
 
 ## Hand-off
 
@@ -108,8 +110,6 @@ Chưa có; chờ Q1.
 > 
 > found by the plan audit of 2026-12-11
 
-**Open point**
-
-> Whether to close the row as obsolete (recommended: the loop was removed, not split, so it should not be recorded as delivered) or to re-target it at a different loop. The item names no other target. The model already lists 'unit run execution loop' under the execution component, but nothing shows the item meant that loop.
+**Kết quả:** đóng, không làm, theo lựa chọn A của owner ở Q1. Không có gì để lập kế hoạch; không còn điểm mở.
 
 Source: p-br2raf7juf
