@@ -100,7 +100,11 @@ the project's active release: one item per line on standard input, one answer pe
 `message-bus` makes a key of its own, and identity signs it with the machine key. A peer is usable only when that
 signature holds, the owner has `confirmed` the machine's pin, and the address belongs to a peer of the same Tailscale
 user. A key that is not usable is refused at the handshake. The receiver takes the source machine from the key, never
-from the item. A machine with no confirmed other machine opens no network port.
+from the item. A machine with no confirmed other machine opens no network port. A handshake from a host that no
+usable peer's address names gets no answer and takes no handshake slot.
+
+The private half of the bus's key is `~/.fgos/private/message-bus/key`, inside the directory every confined dispatch
+sees as empty (`agent-confinement`), so a confined head cannot speak to a peer as this machine.
 
 ## 9. Limits
 

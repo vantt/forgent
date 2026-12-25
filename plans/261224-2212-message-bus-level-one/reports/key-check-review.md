@@ -55,3 +55,16 @@ No High finding. I found no way for an unknown, unconfirmed or withdrawn key, a 
 - **Claiming another machine:** `from` comes from the key; a `Frame::Answer` counts only for a call sent to that machine; `mail` needs the signer to equal `from`; a record copied from another project or naming another machine is not kept. A peer can put an `answer` body in a `mail` item (`mail.rs`, `receive`), but it completes only receipts of mail sent to itself, which it can do anyway.
 - **Old record published again:** the newest signed `at` under the pinned key wins (`covers`).
 - **Resources after the handshake:** streams, frames, inbox, per-peer queue, delivery slots and item rate are bounded. F1 is the gap found.
+
+## Dispositions (2026-12-25)
+
+| Finding | Disposition | Owning proof |
+|---|---|---|
+| F1 | Fixed: `receive` handles at most 128 frames a turn (`FRAMES_PER_TURN`), so `refresh` always gets to run. | `fgos-message-bus-program`, `one_turn_takes_a_bounded_number_of_frames_and_leaves_the_rest` |
+| F2 | Fixed: `mail` compares `payload.from.machine` with the item's source before the signature check, and `mailbox_ingest::verify` refuses a `sig.machineId` that is not that machine before verifying. The second half is needed too: the peer's own id in `from` with a made-up id in `sig` would still have pinned it, over git as well as over the link. | `a_link_mail_naming_a_machine_that_did_not_send_it_pins_no_machine` (`apps/fgos/tests/mailbox_routes.rs`) |
+| F3 | Fixed: the link ignores a handshake from a host that no peer's address names, before taking a slot. Only the host is compared, not the port; a set with a peer of no address still takes callers from anywhere; the key check is unchanged. | `a_caller_from_a_host_no_listed_machine_has_gets_no_answer_whatever_its_key` (link `trust.rs`); relay and one-way dial stay covered by `recovery.rs` and `program.rs` |
+| F4 | Accepted, no change. It costs time only and never changes the kept record. It needs push access to the Event Store, which already allows worse. A cap on records tried per read would let forged records with a later `at` hide the genuine newer one for good, and a memory of refused records would be new kept state for no gain in safety. | none (no change) |
+| F5 | Readable before: the key was in the state root, which the sandbox binds read-only. Fixed: it is now `~/.fgos/private/message-bus/key`, inside `{home}/.fgos/private` of `MACHINE_PRIVATE_ROOTS`, so no new mask or entry. As for every file there, a head launched before `~/.fgos/private` first existed is not masked. | `the_key_of_the_bus_is_kept_in_the_private_directory_that_confinement_hides` (the mask itself is proven by the engine's machine-private tests) |
+
+Still open, outside these findings: the machine key `<state root>/identity/machine-key` is in no hidden root, so a confined head of the same user can read it. Masking it needs a check of which confined verbs sign with it.
+
