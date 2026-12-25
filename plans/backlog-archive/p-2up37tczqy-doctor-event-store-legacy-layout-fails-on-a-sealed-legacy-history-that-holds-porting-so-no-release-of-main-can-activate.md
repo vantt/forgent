@@ -1,7 +1,8 @@
 ---
 id: p-2up37tczqy
 title: Doctor event-store-legacy-layout fails on a sealed legacy history that holds porting/, so no release of main can activate
-status: proposed
+status: done
+statusC: done
 area: event-store
 workType: bug
 created: 2026-12-25
