@@ -66,18 +66,19 @@ discussion: open
     today: 721,587 bytes over a 262,144 limit).
   - AC15 `[core]` An item added through the item door by any caller appears on the board, and is taken by a machine with room,
     with no step that names a machine.
-- **Open points.** None that block a part.
+- **Open points.** The owner did not approve this design yet and asked for a change; which one is open (`q-yjzg4rq3jy`). It blocks
+  every part.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
   it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 4 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt. Owner chọn A cho U2: có bảng giao việc chung, gán máy lúc máy có chỗ. Owner
-thêm: sau này việc có thể được đẩy từ ngoài qua gateway, nên bộ chia việc phải là một phần nằm trên. Hand-off, §4, §6 và §7 đã viết
-lại quanh bộ chia đó. Cửa nhận việc từ ngoài của gateway là việc riêng, làm sau.
+Vòng 5 (2026-12-25). Owner chưa duyệt: với câu duyệt `q-aszzd3fd62`, owner chọn "Sửa thêm rồi hỏi lại", và câu trả lời lưu lại không kèm
+điểm cần sửa. Thiết kế ở §6 giữ nguyên như vòng 4, chưa sửa gì vì chưa biết sửa điểm nào.
 
-U1 (làm ở máy X mà X đầy thì chờ X) owner chưa trả lời riêng; nó nằm trong câu duyệt.
+Đang chờ owner: `q-yjzg4rq3jy`, "anh muốn sửa điểm nào?". Có câu trả lời thì sửa §4, §6, hand-off rồi hỏi duyệt lại. U1 (làm ở máy X
+mà X đầy thì chờ X) vẫn chưa được trả lời.
 
 ## 2. Mục tiêu & đề bài
 
@@ -99,7 +100,8 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
-| Q1 | Duyệt thiết kế | D4: owner chọn A; duyệt cả thiết kế chờ U1 | `q-6qi3j7gcgn`, sẽ được thay |
+| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29 | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`) |
+| Q3 | Owner muốn sửa điểm nào của thiết kế | chờ owner; chặn cả thiết kế | `q-yjzg4rq3jy` |
 
 | U2 | Ai gán việc cho máy: bảng chung và máy tự lấy lúc có chỗ, hay một bộ chia gán trước | rõ: owner chọn A (cách 2), thêm bộ chia nằm trên để gateway dùng sau | bảng dưới; D8, D9 |
 | F10 | Gateway hôm nay không có cửa nhận việc mới | đọc code | `apps/fgos-gateway/src/gateway.rs:801-824`: đọc backlog, trả lời câu hỏi, mở phiên |
@@ -160,6 +162,8 @@ chọn `Approve`.
 - 2026-12-25 Vòng 4. Owner: "A. như vậy, có thể sẽ có use case đẩy việc từ ngoài qua gateway vì vậy nên có bộ chia việc nằm ở trên, sau
   này gateway có thể nhận việc và đối tượng chia việc sẽ phân máy có đủ tài nguyên lúc đó." Shaper tìm ra F10, F11, F12, mint D8, D9,
   viết lại §6 và thêm AC13 đến AC15.
+- 2026-12-25 14:29 Vòng 5. Owner trả lời `q-aszzd3fd62` (duyệt thiết kế, qua secretary): "Sửa thêm rồi hỏi lại", không kèm điểm cần sửa.
+  Shaper tìm trong câu trả lời, hộp thư và main, không thấy lời owner. Không có quyết định mới, không đoán thay owner; hỏi `q-yjzg4rq3jy`.
 
 ## 6. Thiết kế đã chốt {#design}
 
