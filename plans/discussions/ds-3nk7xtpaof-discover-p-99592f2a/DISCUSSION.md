@@ -45,7 +45,7 @@ Cổng chống lặp cũ (`src/runner/anti-loop.mjs`) chặn một việc đã �
 | Cổng cũ còn không | Rõ: không | `src/` không còn; commit cuối chạm file là `c59e306753` (2026-12-16, xoá lõi Work của Node) |
 | Giới hạn lặp đang chạy có đoán theo vai người không | Rõ: không | `keeper::rounds` và `at_round_cap` (`packages/supervision/rust/src/keeper.rs`, `apps/fgos/src/wiring/supervision.rs`) đếm số lần keeper tự khởi động một bước của một việc; chạm trần thì báo `round-cap`. Tìm trong mã Rust của workflow, work-item, session-host, execution, questions và host: không chỗ nào suy ra can thiệp từ vai người |
 | Giới hạn mới có tự đếm lại khi người can thiệp không | Rõ: không thấy; đây là hành vi khác, việc này không đòi | Như trên |
-| RUL29 vẫn viết như luật hiện hành | Rõ: tài liệu lỗi thời, ngoài phạm vi thảo luận; chưa mở được việc riêng: `fgos backlog add` trả `verb-timeout` hai lần, không thấy bản ghi nào; mở lại ở vòng sau | `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md:56`, `docs/platform/runner/spec.md:93`, `:158-159`. Cần: gỡ hoặc đánh dấu đã bỏ mọi luật chỉ mô tả bộ chạy Work đã xoá |
+| RUL29 vẫn viết như luật hiện hành | Rõ: tài liệu lỗi thời, ngoài phạm vi thảo luận; đã có việc riêng p-2uy33tnyo7 | `docs/platform/runner/subcomponents/h-6979005beaf7/spec.md:56`, `docs/platform/runner/spec.md:93`, `:158-159`. Cần: gỡ hoặc đánh dấu đã bỏ mọi luật chỉ mô tả bộ chạy Work đã xoá |
 | Thảo luận trùng ds-eydma2xjff (máy fg-server2, cùng việc) | Rõ: q-2quuz5b5iu phủ cả hai; đã báo giám sát (sự kiện 49bb7959a40a4257) | Nguyên nhân đã có việc p-cqzv55d2w6 |
 | Q1: đóng việc hay giữ một mục tiêu mới | Mở, q-2quuz5b5iu | Chỉ chủ quyết được |
 
