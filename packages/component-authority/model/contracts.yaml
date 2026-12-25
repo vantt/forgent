@@ -2013,7 +2013,19 @@
   provider: fgosd
   consumers:
     - packaging-distribution
+    - message-bus
   path: packages/fgosd/contracts/machine-files.v1.json
+  evidence: []
+  status: live
+- id: fgosd/parts.v1
+  canonical: fgosd/parts.v1
+  aliases:
+    - fgosd-parts
+  meaning: "The long-lived parts of fgOS that the machine daemon keeps alive: program file, arguments, when it runs, how it says it is ready, how it is stopped, and its owner."
+  provider: fgosd
+  consumers:
+    - message-bus
+  path: packages/fgosd/contracts/parts.v1.json
   evidence: []
   status: live
 - id: message-bus/channels.v1

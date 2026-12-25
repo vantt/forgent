@@ -100,8 +100,8 @@ pub fn run(args: Args) -> u8 {
     let _inside = runtime.enter();
 
     let (events, incoming) = channel();
-    let network = tailscale::status();
-    watch_network(events.clone());
+    let network = tailscale::status(&machine);
+    watch_network(events.clone(), machine.clone());
     watch_parent(events.clone());
     let mut process = Process {
         args,
@@ -139,10 +139,13 @@ fn lock(locks: &std::path::Path, name: &str) -> Result<Handle, u8> {
     }
 }
 
-fn watch_network(events: Sender<Event>) {
+fn watch_network(events: Sender<Event>, machine: Machine) {
     thread::spawn(move || loop {
         thread::sleep(TAILSCALE_EVERY);
-        if events.send(Event::Network(tailscale::status())).is_err() {
+        if events
+            .send(Event::Network(tailscale::status(&machine)))
+            .is_err()
+        {
             break;
         }
     });

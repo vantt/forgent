@@ -229,6 +229,13 @@ impl Drop for Account {
             let _ = guard.kill();
             let _ = guard.wait();
         }
+        for part in status
+            .parts
+            .values()
+            .filter_map(|part| part.process.as_ref())
+        {
+            kill(part.pid);
+        }
         if let Some(worker) = status.worker {
             kill(worker.pid);
         }
