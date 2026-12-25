@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "fgosd: one always-alive daemon per user account pulses every project, on Linux, macOS and Windows"
-status: draft
+status: done
 blockedBy: []
 footprint:
   - packages/distribution/rust/src/daemon_control.rs
@@ -85,8 +85,6 @@ source:
 keepOpen:
   - p-kseqejvrjg
 created: 2026-12-24
-lead: lead
-host: fg-server2-jdp2bv
 ---
 
 # fgosd: one always-alive daemon per user account

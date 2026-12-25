@@ -1,7 +1,8 @@
 ---
 id: p-feeimsknln
 title: "fgosd: what the long-lived process of a machine is, and what it controls"
-status: proposed
+status: done
+statusC: done
 area: fgos-gateway
 workType: task
 source:
