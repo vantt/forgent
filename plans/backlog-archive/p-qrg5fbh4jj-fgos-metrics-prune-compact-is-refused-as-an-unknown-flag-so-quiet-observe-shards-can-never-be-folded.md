@@ -1,7 +1,8 @@
 ---
 id: p-qrg5fbh4jj
 title: fgos metrics prune --compact is refused as an unknown flag, so quiet observe shards can never be folded
-status: proposed
+status: done
+statusC: done
 area: observe
 workType: bug
 created: 2026-12-25

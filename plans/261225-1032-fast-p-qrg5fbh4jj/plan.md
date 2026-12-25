@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "The host accepts the shard compaction flag"
 lane: fast
-status: draft
+status: done
 blockedBy: []
 source:
   - p-qrg5fbh4jj
@@ -25,4 +25,4 @@ created: 2026-12-25
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | Declare the flag | - | packages/host-runtime/contracts, test/cli | 1 | draft |
+| 1 | Declare the flag | - | packages/host-runtime/contracts, test/cli | 1 | done |
