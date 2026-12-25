@@ -1,0 +1,42 @@
+name	result	evidence
+bind: an executor that declares its family under another spelling binds with the cell of the family and names the family once	added	golden_bind.rs
+bind: a hard independence is not met by another spelling of the same family	added	golden_bind.rs
+bind: an override persona comes before the unit persona	added	golden_bind.rs
+bind: a unit persona equal to the locked one binds	added	golden_bind.rs
+bind: an effort the executor does not declare is refused naming what it renders	proven	packages/execution/contracts/bind.v1.json::bind: an override effort the invocation cannot render is refused with the levels it renders
+bind: a cell effort no launch of the CLI can render refuses the seat	added	golden_bind.rs
+bind: a cell with an effort binds with that effort as the promise of the cell	proven	packages/execution/contracts/bind.v1.json::bind: a runner-wide maxTier caps a capability tier
+bind: an object cell with only a model binds like a string cell	added	golden_bind.rs
+bind: a capability that pins an invocation with no confinement backend is refused, never swapped for another invocation	added	golden_bind.rs
+bind: a unit with an empty prefer binds as one with none	added	golden_bind.rs
+bind: an override run timeout comes before the unit run timeout	added	golden_bind.rs
+bind: an override run timeout above the ceiling is refused	added	golden_bind.rs
+bind: a family with no cell at the tier is skipped and recorded	proven	packages/seat-binding/contracts/seat-binding.golden.v1.json::a family with no cell is skipped and the next family serves the seat
+bind: the model of the executor is no fallthrough for a family with no cell at the tier	added	golden_bind.rs
+bind: a seat whose every candidate was tried has nothing left and is refused	added	golden_bind.rs
+bind: a cell entry served by a pool with no account gives its family no candidate	added	golden_bind.rs
+bind: a cell entry whose pool has no account is skipped for the next entry served by the family pool	added	golden_bind.rs
+bind: inside herdr an override invocation pin is not moved to herdr	added	golden_bind.rs
+bind: inside herdr a bare executor in the unit prefer takes its herdr invocation	added	golden_bind.rs
+bind: inside herdr a unit prefer that names a cli invocation keeps it	added	golden_bind.rs
+bind: an executor with only a herdr invocation is refused outside herdr	added	golden_bind.rs
+bind: an executor with only a herdr invocation binds inside herdr	added	golden_bind.rs
+bind: with no invocation named the cli invocation that can carry the posture is recorded, not an unconfined one declared first	added	golden_bind.rs
+bind: a machine with only claude installed binds claude	added	golden_bind.rs
+bind: a machine with only agy installed binds gemini through agy	added	golden_bind.rs
+bind: a blind seat is never bound in process and is refused by name when nothing else is left	added	golden_bind.rs
+bind: a blind seat skips an in process candidate for an out of process one	proven	packages/seat-binding/contracts/seat-binding.golden.v1.json::a blind seat is not bound to an in-process candidate
+bind: without blind the in process candidate listed first binds	added	golden_bind.rs
+bind: a blind seat with nothing configured outside a headless session is refused	added	golden_bind.rs
+bind: a producer seat asked for skills no executor declares is refused naming them	added	golden_bind.rs
+bind: a soft independence with no seat bound yet records that spread was asked	added	golden_bind.rs
+bind: a soft independence leaves the one family no listed seat uses	added	golden_bind.rs
+bind: a family the same provider reaches through another executor counts as used for a soft independence	added	golden_bind.rs
+bind: an unreadable account inventory is no accounts	retired	9702daec00 removed it on purpose with the provider account lists it tested
+bind: an account that holds no login store for the CLI the launch reads is never named	added	golden_bind.rs
+bind: when every account of a pool is out and none can be lifted the seat is refused by name	added	golden_bind.rs
+bind: the account another assignment holds does not bind this one	added	golden_bind.rs
+explain: an invalid account inventory is a problem of the pool	retired	9702daec00 removed it on purpose with the provider account lists it tested
+explain: an invocation that declares no login store names none	added	golden_bind.rs
+explain: a disabled account is listed with what keeps it from running	added	golden_bind.rs
+preflight: a pin written with a family alias is judged on the pool set the bind ranks, where the alias is keyed to its family	added	golden_bind.rs
