@@ -544,8 +544,10 @@ fn status_of(fgos_dir: &Path, json: bool) -> MailboxAnswer {
                         "waiting": summary.waiting,
                         "refused": summary.refused,
                         "recent": summary.recent_json(),
+                        "receiptLatencyMs": summary.receipt_latency_json(),
                     });
                     text.push_str(&format!("\n{}", summary.text()));
+                    text.push_str(&format!("\n{}", summary.receipt_latency_line()));
                     for line in summary.recent_lines(secs) {
                         text.push_str(&format!("\n{line}"));
                     }

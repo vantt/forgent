@@ -13,7 +13,8 @@ use crate::nudge::Nudge;
 use crate::record::{Record, Reported, Wait};
 use fgos_mailbox_core::{
     delivery_report, nudge_sentence, record_error_text, refusal_text, Limits, NudgeReport,
-    RemoteSend, RemoteWake, SendOutcome, SendRequest, Timestamp, VersionClause, WriterKey,
+    RefusalReason, RemoteSend, RemoteWake, SendOutcome, SendRequest, Timestamp, VersionClause,
+    WriterKey,
 };
 use fgos_mailbox_core::{inbox_text, Cli, Liveness, MailId, ShortName};
 use std::collections::BTreeMap;
@@ -559,6 +560,24 @@ fn rank(sorted: &[u64], percent: usize) -> u64 {
     sorted[index]
 }
 
+/// The routes of `byRoute`, in the order the text lists them.
+const ROUTES: [&str; 4] = ["inbound", "woken", "wakeDropped", "notWoken"];
+
+/// Delays in milliseconds as the shape `status` reports them: the count, the
+/// nearest-rank p50 and p95 and the largest; only the count when there is none.
+pub fn delay_shape(mut delays_ms: Vec<u64>) -> serde_json::Value {
+    delays_ms.sort_unstable();
+    let Some(&max) = delays_ms.last() else {
+        return serde_json::json!({ "n": 0 });
+    };
+    serde_json::json!({
+        "n": delays_ms.len(),
+        "p50": rank(&delays_ms, 50),
+        "p95": rank(&delays_ms, 95),
+        "max": max,
+    })
+}
+
 /// The spec §9 signals one snapshot gives: 1 recorded to offered, 2
 /// refusals per reason, 3 offers per mail, 5 queue depth and oldest
 /// age, 9 heads with mail pending and no drain since it arrived, 10
@@ -566,26 +585,11 @@ fn rank(sorted: &[u64], percent: usize) -> u64 {
 fn signals(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_json::Value {
     use fgos_mailbox_core::MailState;
     let age = |at: Timestamp| now.as_millis().saturating_sub(at.as_millis());
-    let mut latency: Vec<u64> = state
-        .mails()
-        .filter_map(|h| match h.state {
-            MailState::Offered { at } => {
-                Some(at.as_millis().saturating_sub(h.recorded_at.as_millis()))
-            }
-            _ => None,
-        })
-        .collect();
-    latency.sort_unstable();
-    let latency = if latency.is_empty() {
-        serde_json::json!({ "n": 0 })
-    } else {
-        serde_json::json!({
-            "n": latency.len(),
-            "p50": rank(&latency, 50),
-            "p95": rank(&latency, 95),
-            "max": latency[latency.len() - 1],
-        })
+    let offer_delay = |h: &fgos_mailbox_core::Header| match h.state {
+        MailState::Offered { at } => Some(at.as_millis().saturating_sub(h.recorded_at.as_millis())),
+        _ => None,
     };
+    let latency = delay_shape(state.mails().filter_map(offer_delay).collect());
     let refusals: serde_json::Map<String, serde_json::Value> = state
         .counters()
         .totals()
@@ -618,8 +622,53 @@ fn signals(state: &fgos_mailbox_core::MailboxState, now: Timestamp) -> serde_jso
         .mails()
         .filter(|h| matches!(h.state, MailState::Offered { .. }))
         .collect();
+    // A mail is in exactly one route: where it came from first, then what its wake came to.
+    let route_of = |h: &fgos_mailbox_core::Header| {
+        if h.origin.is_some() {
+            "inbound"
+        } else if h.effective_wake {
+            "woken"
+        } else if h.wake {
+            "wakeDropped"
+        } else {
+            "notWoken"
+        }
+    };
+    let expired = |h: &&fgos_mailbox_core::Header| {
+        matches!(
+            h.state,
+            MailState::Refused {
+                reason: RefusalReason::RecordTtl,
+                ..
+            }
+        )
+    };
+    let by_route: serde_json::Map<String, serde_json::Value> = ROUTES
+        .iter()
+        .map(|&route| {
+            let mails = || state.mails().filter(|h| route_of(h) == route);
+            let mut shape = delay_shape(mails().filter_map(offer_delay).collect());
+            shape["waiting"] = mails().filter(pending).count().into();
+            shape["expired"] = mails().filter(expired).count().into();
+            (route.to_string(), shape)
+        })
+        .collect();
+    // Waiting mail no binding takes at its generation: role mail waits for the role's next
+    // holder, the rest has nobody to receive it.
+    let (awaiting_role_holder, unreachable): (Vec<_>, Vec<_>) = state
+        .mails()
+        .filter(pending)
+        .filter(|h| {
+            !state
+                .bindings()
+                .any(|b| b.key == h.to && b.generation == h.to_generation)
+        })
+        .partition(|h| h.to_role.is_some());
     serde_json::json!({
         "offerLatencyMs": latency,
+        "byRoute": by_route,
+        "unreachable": unreachable.len(),
+        "awaitingRoleHolder": awaiting_role_holder.len(),
         "refusals": refusals,
         "offers": {
             "max": state.mails().map(|h| h.offers).max().unwrap_or(0),
@@ -728,6 +777,21 @@ fn status_text(json: &serde_json::Value) -> String {
             outcome["reason"].as_str().unwrap_or("none")
         ),
     ];
+    for route in ROUTES {
+        let r = &s["byRoute"][route];
+        lines.push(format!(
+            "route {route} (ms): n={} p50={} p95={} max={} waiting={} expired={}",
+            r["n"], r["p50"], r["p95"], r["max"], r["waiting"], r["expired"]
+        ));
+    }
+    lines.push(format!(
+        "waiting mail nobody can receive: {}",
+        s["unreachable"]
+    ));
+    lines.push(format!(
+        "role mail waiting for a holder: {}",
+        s["awaitingRoleHolder"]
+    ));
     if let Some(count) = json["hookLockBusy"]["count"].as_u64() {
         lines.push(format!(
             "hook drains skipped on a busy lock: {count} (mail stays pending until the next call)"

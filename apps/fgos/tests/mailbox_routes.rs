@@ -2616,6 +2616,11 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
         (&"hello from alpha".into(), &"none".into()),
         "the send is listed with its body and no answer: {waiting}"
     );
+    assert_eq!(
+        waiting["receiptLatencyMs"],
+        serde_json::json!({ "n": 0 }),
+        "no receipt yet: {waiting}"
+    );
     sync(&beta);
     sync(&alpha);
     let folded = status();
@@ -2631,6 +2636,25 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
     assert_eq!(
         folded["recent"][0]["answer"]["state"], "offered",
         "the listed send carries beta's signed answer: {folded}"
+    );
+    // The delay is from the send's signed time to beta's signed answer, in whole seconds.
+    let sent_at = fgos_identity::text::iso_utc_secs(
+        sent_events(&alpha_root, &alpha.main())[0]["sentAt"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let delay = (folded["recent"][0]["answer"]["at"].as_u64().unwrap() - sent_at) * 1000;
+    assert_eq!(
+        folded["receiptLatencyMs"],
+        serde_json::json!({ "n": 1, "p50": delay, "p95": delay, "max": delay }),
+        "{folded}"
+    );
+    let text = alpha.run(&alpha.main(), Some("sender-a"), &["mailbox", "status"], b"");
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains("send to receipt (ms): n=1") && text.contains("includes clock skew"),
+        "{text}"
     );
 
     let over = send(&"x".repeat(2049));
