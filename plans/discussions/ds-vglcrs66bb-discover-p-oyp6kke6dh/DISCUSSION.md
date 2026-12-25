@@ -58,10 +58,10 @@ trường `runner` của phiếu yêu cầu, `runnerNote`; đổi giá trị cà
 ## 1. Trạng thái hiện tại
 
 Owner chọn B trong chat ngày 2026-12-25: đổi tên case, unit, attempt, và đổi cả `runner` trong cấu hình và tài liệu thành `execution`.
-Thiết kế đã viết xong ở §6 và đang chờ owner duyệt lần cuối. Chưa có mã nào thay đổi.
+Thiết kế đã viết xong ở §6 và đang chờ owner duyệt lần cuối: **q-q5mhxirpit** (#Q2). Chưa có mã nào thay đổi.
 
-Lựa chọn B chưa vào được kho câu hỏi: cửa `questions answer` từ chối ghi thay owner. Câu hỏi duyệt lần cuối thay cho q-h6gb62hxua, nên
-owner chỉ cần trả lời một câu.
+Lựa chọn B không ghi được vào kho câu hỏi vì cửa `questions answer` từ chối (lỗi đã biết, p-xlsrv65xxn). q-q5mhxirpit thay cho
+q-h6gb62hxua (đã huỷ), nên owner chỉ cần trả lời một câu.
 
 ## 2. Mục tiêu & đề bài
 
@@ -176,6 +176,7 @@ Có hiệu lực khi owner duyệt. Nền: D-ADR0073 (owner, 2026-10-24).
 - 2026-12-25, shaper: khảo sát phạm vi B và viết §6. Hai điều trước đây nói chưa đúng, nay sửa: (1) "runner" không chỉ còn nói về phần
   chạy agent, còn ba trường khác (D7); (2) số file mã phải đổi cho cấu hình là khoảng 96 trong `apps`, `packages`, `core`, `domains`,
   không phải 115.
+- 2026-12-25, shaper: xin duyệt thiết kế bằng q-q5mhxirpit, thay q-h6gb62hxua.
 
 ## 6. Thiết kế đã chốt {#design}
 
