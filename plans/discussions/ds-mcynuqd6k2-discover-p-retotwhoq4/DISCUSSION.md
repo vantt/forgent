@@ -24,7 +24,7 @@ discussion: open
 
 1. [core] Mục "Lịch sử quyết định" của `docs/platform/component-authority/spec.md` có một quyết định mới: bỏ luật 9.2 của bản đồ kiến trúc cũ, lý do, và nói rõ nó chỉ thay phần đó của D-ADR0010 (bản đồ kiến trúc v0.2 là bản chuẩn).
 2. [core] `docs/platform/architecture-map.md` §2 không còn chỉ liệt kê trống năm từ: mỗi từ dẫn tới nơi giữ nghĩa theo bảng ở §6, và nói rõ đây không phải từ cấm.
-3. [core] `docs/decisions/index.md` được sinh lại và có quyết định mới; mọi liên kết mới dẫn đúng chỗ.
+3. [core] `docs/decisions/index.md` có hàng cho quyết định mới và `fgos decision-index --check` không báo lệch; mọi liên kết mới dẫn đúng chỗ.
 
 **Điểm còn mở, không chặn.** Câu chữ cuối cùng do planner chọn. Không có điểm nào chặn.
 
@@ -86,8 +86,8 @@ Phương án đã xét và không chọn:
 ### Bỏ luật năm từ dành riêng {#task-retire-reserved-words}
 
 - Mục tiêu: ba tiêu chí ở Hand-off. Quyết định: D1, D2. Item: p-retotwhoq4.
-- Nơi chạm: `docs/platform/component-authority/spec.md`, `docs/platform/architecture-map.md`, và `docs/decisions/index.md` (sinh lại). Ước lượng dưới 40 dòng, không có code.
-- Lệnh kiểm tra nháp: `fgos coding authority render --check` và kiểm liên kết của các file đã sửa.
+- Nơi chạm: `docs/platform/component-authority/spec.md`, `docs/platform/architecture-map.md`, và `docs/decisions/index.md` (thêm hàng rồi chạy `fgos decision-index`). Ước lượng dưới 40 dòng, không có code.
+- Lệnh kiểm tra nháp: `fgos decision-index --check`, `fgos coding authority render --check` và kiểm liên kết của các file đã sửa.
 
 ## Kết quả của vòng discovery (trích, là dữ liệu)
 
