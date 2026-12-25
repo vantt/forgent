@@ -15,6 +15,10 @@ footprint:
   - apps/fgos/tests/supervision_verbs.rs
   - packages/mailbox/rust/store/src/verbs.rs
   - packages/mailbox/rust/store/tests/verbs.rs
+  - packages/mailbox/rust/store/src/nudge.rs
+  - packages/mailbox/rust/store/tests/nudge.rs
+  - packages/session-host/rust/tests/typed_wake.rs
+  - test/live/mailbox-heads.live.mjs
   - docs/platform/agent-mailbox/spec.md
   - docs/platform/scheduler/spec.md
   - docs/platform/supervision/spec.md
@@ -97,9 +101,15 @@ its result.
 9. [core][live-proof: supervisor] On the activated release, 24 h of numbers from both machines are reported to the owner beside
    the table above, with the cross-machine receipts and the nudge results.
 
+10. [core] The line that wakes a session reads exactly `[fgOS mail] New mail from agent. Read it with: fgos mailbox inbox --claim`
+    on every wake channel, and the old text is gone from code, tests and the spec (`packages/mailbox/rust/store/tests/nudge.rs`). Added on
+    the owner's order of 2026-12-25, after the approval.
+
 ## Non-goals
 
 - Changing the wake quota, the default of `--wake`, the record TTL or the idle limit.
+- Saying "from user" in the wake line. The sender of a mail is not authenticated (mailbox spec, section 5.1), so any process could
+  claim it, and the line reaches the model as user input. It needs a sender the machine can prove; the owner was told.
 - Nudging holders of a `lead:` role: typing into a session the owner uses by hand is a change of its own.
 - Sends by short name, session id or pane, and CLIs with no readable session file: they behave as today.
 - Offering an old session's mail to a new session of the same process (settled in the mailbox spec, section 5.1).
@@ -144,7 +154,8 @@ its result.
 | 2 | [Refuse a recipient no longer running](phase-02-refuse-session-not-running.md) | - | apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/tests/mailbox_routes.rs | 1 | draft |
 | 3 | [Status shows delay and loss per route](phase-03-status-per-route.md) | 2 | packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/verbs.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/tests/mailbox_routes.rs | 2 | draft |
 | 4 | [Idle nudges leave their result](phase-04-idle-nudge-result.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 1 | draft |
-| 5 | [Spec, changelog, closing gate](phase-05-integration.md) | 1, 2, 3, 4 | docs/platform/agent-mailbox/spec.md, changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md, plans/261225-1225-mailbox-delivery-latency-and-loss/reports | 3 | draft |
+| 6 | [Shorter wake line](phase-06-wake-line.md) | - | packages/mailbox/rust/store/src/nudge.rs, packages/mailbox/rust/store/tests/nudge.rs, packages/session-host/rust/tests/typed_wake.rs, test/live/mailbox-heads.live.mjs | 1 | draft |
+| 5 | [Spec, changelog, closing gate](phase-05-integration.md) | 1, 2, 3, 4, 6 | docs/platform/agent-mailbox/spec.md, changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md, plans/261225-1225-mailbox-delivery-latency-and-loss/reports | 3 | draft |
 
 Estimate: about 200 lines of source, 350 of tests, one to two days.
 
@@ -176,7 +187,7 @@ One land: small independent fixes that need no compatibility step between them, 
 
 ## Reality check
 
-Reader: a fresh agent started for this check, which did not write the plan and was given only the plan and the procedure. It read the first draft and one revision; the changes made on its second reading were not read again.
+Reader: a fresh agent started for this check, which did not write the plan and was given only the plan and the procedure. It read the first draft and one revision; the changes made on its second reading, and phase 6, were not read again.
 Worst case: while the process holding `lead:SUPERVISOR` runs another session, every mail to that role is refused; of the 8 such mails in the record at least 3 would have been, at most 6, and none was delivered in time today.
 Not checked: when Claude rewrites its session file on a switch; which session ran at each past send; fg-server (its numbers, whether its sync has the same defect, why no receipt came back); whether another machine holds `lead:SUPERVISOR`; test runs.
 

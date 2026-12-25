@@ -9,7 +9,7 @@ Capability: `code:implement`.
 `docs/platform/agent-mailbox/spec.md`, `changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md`, `plans/261225-1225-mailbox-delivery-latency-and-loss/reports`
 
 ## Steps
-1. Spec: section 5.1.1, a send to a session its process has left is refused; section 9, the new signals; section 17, one history
+1. Spec: section 5.1.1, a send to a session its process has left is refused; section 9, the new signals; section 15.8, the new wake line in both places; section 17, one history
    line with the cause of the sync regression. Use `fgos doc locate` before adding text.
 2. One changelog fragment with two `- Fixed:` bullets and one `- Changed:` bullet.
 3. On the plan branch run the pre-land steps of `domains/coding/AGENTS.md`, then the closing gate.
