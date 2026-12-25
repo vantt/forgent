@@ -764,7 +764,12 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             // The session an alias names, asked before anything is registered or routed: one its process has
             // left is refused here, so registering it cannot take the address from the session now running.
             let holder = is_alias(to).then(|| alias_holder(to)).flatten();
-            let listed = holder.as_ref().and_then(|answer| answer.as_ref().ok());
+            // A name with `@` is a handle: a session the lookup found by another of its identifiers (a tab
+            // label) is never delivered to under that name, so it is neither judged nor registered here.
+            let listed = holder
+                .as_ref()
+                .and_then(|answer| answer.as_ref().ok())
+                .filter(|listed| !to.contains('@') || listed.handle == *to);
             let left = listed.is_some_and(|holder| {
                 holder_left(
                     &fgos_dir,

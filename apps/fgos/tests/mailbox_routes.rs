@@ -4293,6 +4293,73 @@ fn a_role_send_to_a_left_session_does_not_go_to_a_holder_of_the_role_on_another_
     assert_eq!(sent_events(&alpha_root, &alpha.main()).len(), events);
 }
 
+/// A herdr whose one tab, `t9`, carries `label`.
+fn herdr_with_tab(scene: &Scene, label: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = scene.home().join("herdr");
+    let tabs = serde_json::json!({ "result": { "tabs": [{ "tab_id": "t9", "label": label }] } });
+    fs::write(&bin, format!("#!/bin/sh\necho '{tabs}'\n")).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    bin
+}
+
+/// A name with `@` is a handle: a local tab labelled with it neither judges nor registers that tab's session, whose own
+/// handle differs, so a send to a session on another machine still goes there.
+#[test]
+fn a_local_tab_labelled_with_a_remote_handle_neither_refuses_nor_registers_for_a_send_to_it() {
+    let Cross {
+        alpha,
+        alpha_root,
+        beta,
+        beta_root,
+        ..
+    } = two_machines();
+    // A session only beta has: the two machines' hook heads share a key, so they derive one handle.
+    const REMOTE: &str = "00000000-0000-4000-8000-0000000000bb";
+    let _head = CodexHead::start(&beta, REMOTE);
+    sync_child(&beta);
+    sync_child(&alpha);
+    let remote = identity_of(&beta_root, "CODEX_THREAD_ID", REMOTE).handle;
+    register_session_of_this_process(&alpha_root, LEFT, &[]);
+    let local = identity_of(&alpha_root, "CLAUDE_CODE_SESSION_ID", LEFT);
+    let ids = fgos_identity::directory::Ids {
+        terminal: Some(fgos_identity::directory::TerminalIds {
+            driver: "herdr".into(),
+            key: None,
+            pane_id: "p9".into(),
+            tab_id: Some("t9".into()),
+            workspace_id: None,
+        }),
+        ..Default::default()
+    };
+    fgos_identity::directory::refresh_ids(&alpha_root, &local.id, &local.handle, &ids).unwrap();
+    let herdr = herdr_with_tab(&alpha, &remote);
+    let send = || {
+        let out = alpha.run_env(
+            &alpha.main(),
+            Some("sender-a"),
+            &["mailbox", "send", "--to", &remote, "hi"],
+            b"",
+            &[("FGOS_HERDR_BIN", &herdr)],
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("path: remote-recorded"),
+            "{out:?}"
+        );
+        await_detached_syncs(&alpha);
+    };
+
+    // The tab's session is one this process has left: the session file names the hook's session.
+    send();
+
+    // With no session file nothing says it was left; it is still not the handle's holder.
+    let file = format!(".claude/sessions/{}.json", std::process::id());
+    fs::remove_file(alpha.home().join(file)).unwrap();
+    send();
+    let after = bindings(&alpha);
+    assert!(after.get(LEFT).is_none(), "{after}");
+}
+
 /// The file alone never refuses: between `/clear` and the next hook the record still binds the process to the old
 /// session, a caged head shows no readable file, and a file written for an earlier process of the pid says nothing.
 #[test]
