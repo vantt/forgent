@@ -120,6 +120,7 @@ The refusal words are those of the contract.
 
 ## Lịch sử quyết định
 
-Decisions D1 to D10 of `ds-tavwapf4xk` settle the direct link, the single component with its two crates, the receivers,
-the key and the first three channels. A third package joins the two crates into the program, because a feature switch
+The settled discussion `ds-tavwapf4xk` (2026-12-24) decided the direct link with no machine in the middle, one
+component with a link crate that does not know the services, one receiving component per kind of goods, a key of the
+bus's own signed by the machine key, and mail, notices and machine status as the first channels. A third package joins the two crates into the program, because a feature switch
 would put the network code into `fgos` in every workspace build.
