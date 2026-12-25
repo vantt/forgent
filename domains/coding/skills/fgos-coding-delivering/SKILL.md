@@ -14,7 +14,7 @@ Before you start, load `fgos-leading` and `fgos-coding-leading`: how to lead thi
 
 The coding side of leading a plan. The general coordination (claim, tickets, cases and dispatch, parking, widening,
 refusals of your runs, close) is `fgos-workflow`, "Leading a plan"; the order and milestones are the plan's workflow.
-This skill is the judgment of delivering code. The commands of verification are the domain doctrine's
+This skill is the judgment of delivering code and the git mechanics the workflow does not state. The commands of verification are the domain doctrine's
 (`domains/coding/AGENTS.md`, pre-land verification), never named here.
 
 ## Never
@@ -30,10 +30,10 @@ This skill is the judgment of delivering code. The commands of verification are 
 - Run a phase in the plan-branch worktree.
 - SIGKILL a test run; stage paths you did not name.
 
-## The plan check comes first
+## Plan check blocked, fast plans
 
-The case's first activity reads whether the plan is still needed and still true (task-spec `check-plan`). A `blocked`
-claim means nothing is built from this plan: set it back with `fgos backlog set plan:<dir> --status draft` and raise
+A `blocked` claim of `check-plan` means nothing is built from this plan: set it back with
+`fgos backlog set plan:<dir> --status draft` and raise
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "plan check blocked: <what no longer holds>"`.
 A `lane: fast` plan has no plan check and none of the waves below: its workflow is `coding/fix-fast`
 (`references/fast-lane.md`).
@@ -62,10 +62,11 @@ plan reads run again.
    worktree by it). Reuse one worktree for every unit of the same phase.
 2. **Run** each phase as a unit inside its case (`fgos-workflow`, "Running work inside a case"), with the phase file as
    the brief. Node tests the phase names run outside the unit's sandbox when the unit could not run them.
-3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD`
-   in the phase worktree), with the phase file as the spec. Fix blocking findings through another unit in the phase
-   worktree, or yourself on the plan branch once the phase is back, when the fix is within your bound (run its tests,
-   commit it with `fgos session save`, and send that diff to a reviewer on another model).
+3. **Read** each result. The phase has one review, the unit's own `reviewed` pattern: add no second reviewer. A phase
+   whose slice is `high` or `critical` rigor seats a `red-team` reader beside it, so dispatch at the slice's rigor,
+   never below. Fix blocking findings through another unit in the phase worktree, or yourself on the plan branch once
+   the phase is back, when the fix is within your bound (run its tests, commit it with `fgos session save`, and send
+   that diff to a reviewer on another model).
 4. **Bring the phase back** once it passed its review: "Bringing branches together", one phase at a time. Then remove
    its worktree (`fgos worktree remove <path> --delivered-to <plan slug>/plan`).
 5. **Verify the combined tree** after a wave: the integration verification of `../_shared/plan-contract.md` section 4 on
