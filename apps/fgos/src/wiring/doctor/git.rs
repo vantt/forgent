@@ -10,7 +10,8 @@ use crate::wiring::git_incidents::describe_operation_error as describe;
 use crate::wiring::git_incidents::writer_is_dead;
 use fgos_config::event_store::EventStoreConfig;
 use fgos_distribution::doctor::{timed, FixResult, RowOutcome, RowResult, Status};
-use fgos_event_store::{identity::StoreIdentity, layout::Layout, resolve};
+use fgos_event_store::errors::{Error as StoreError, ErrorCode};
+use fgos_event_store::{identity::StoreIdentity, layout::Layout, refspec, resolve};
 use fgos_git::common_dir_identity::{self, IdentityError};
 use fgos_git::incidents::{pending_writers, writer_proven_dead, FactError, JournalFacts};
 use fgos_git::repository_facts::{inspect_repository, Inspection, RepositoryFacts};
@@ -306,7 +307,14 @@ fn approved_urls(common: &Path, remote: &str) -> Result<Vec<String>, String> {
         .collect())
 }
 
-const REMOTE_CHANGED: &str = "event-store-remote-changed: the fetch mapping provenance records another remote URL than the remote has now";
+/// The store's own line for a moved remote, `<code>: <text>`; the row and the fix both print it.
+fn remote_changed() -> String {
+    StoreError::new(
+        ErrorCode::EventStoreRemoteChanged,
+        refspec::REMOTE_URL_CHANGED,
+    )
+    .to_string()
+}
 
 /// What is wrong with the Event Store's Git mappings: an unsafe publication refspec, a missing mapping provenance,
 /// a remote that moved since setup. Facts that cannot be read are the Event Store rows' own failure.
@@ -358,10 +366,12 @@ fn event_store_mapping_problems(run: &Run) -> Vec<String> {
         .and_then(|context| mapping_record(context, &context.remote))
     {
         Ok(MappingRecord::Current) => Vec::new(),
-        Ok(MappingRecord::Incomplete) => vec![
-            "event-store-refspec-missing: the mirror fetch mappings are not recorded for this remote: the recorded mappings are missing or differ from the wanted set".into(),
-        ],
-        Ok(MappingRecord::RemoteChanged) => vec![REMOTE_CHANGED.into()],
+        Ok(MappingRecord::Incomplete) => vec![StoreError::new(
+            ErrorCode::EventStoreRefspecMissing,
+            refspec::MAPPINGS_UNRECORDED,
+        )
+        .to_string()],
+        Ok(MappingRecord::RemoteChanged) => vec![remote_changed()],
         Err(message) => vec![message],
     }
 }
@@ -387,9 +397,7 @@ fn repository_config(run: &Run, context: &Context, facts: &RepositoryFacts) -> R
                 keys.join(", ")
             )
         }),
-        when(missing_mapping, || {
-            "the required fetch mapping is missing; run fgos doctor --fix (git-publication-refspecs)".to_owned()
-        }),
+        when(missing_mapping, || refspec::MAPPING_MISSING.to_owned()),
         when(obsolete, || {
             "obsolete exact legacy mapping breaks plain fetch when the remote has no refs/fgos/legacy; run fgos doctor --fix (git-publication-refspecs)".to_owned()
         }),
@@ -1165,8 +1173,9 @@ fn install_fetch_mapping(run: &Run) -> Result<(bool, String), String> {
     let mut said = Vec::new();
     if !left.is_empty() {
         said.push(format!(
-            "warning: left the fetch mappings of {} as they are; {REMOTE_CHANGED}",
-            left.join(", ")
+            "warning: left the fetch mappings of {} as they are; {}",
+            left.join(", "),
+            remote_changed()
         ));
     }
     if record_only {
@@ -1367,6 +1376,28 @@ mod tests {
 
     fn message(row: &RowResult) -> String {
         row.message.clone().unwrap_or_default()
+    }
+
+    /// The store's own line for a refusal, `<code>: <text>`, which the row and the fix print.
+    #[cfg(target_os = "linux")]
+    fn refusal(code: fgos_event_store::errors::ErrorCode, text: &str) -> String {
+        fgos_event_store::errors::Error::new(code, text).to_string()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn unrecorded_line() -> String {
+        refusal(
+            fgos_event_store::errors::ErrorCode::EventStoreRefspecMissing,
+            fgos_event_store::refspec::MAPPINGS_UNRECORDED,
+        )
+    }
+
+    #[cfg(target_os = "linux")]
+    fn moved_line() -> String {
+        refusal(
+            fgos_event_store::errors::ErrorCode::EventStoreRemoteChanged,
+            fgos_event_store::refspec::REMOTE_URL_CHANGED,
+        )
     }
 
     fn fixed(f: &Fixture, id: &str) -> FixResult {
@@ -1591,6 +1622,8 @@ mod tests {
         f.with_remote();
         assert!(message(&row_of(&f, "git-repository-config"))
             .contains("the required fetch mapping is missing"));
+        assert!(message(&row_of(&f, "git-repository-config"))
+            .contains(fgos_event_store::refspec::MAPPING_MISSING));
         // A clone set up before the mail-body mirror existed carries only the event and legacy mappings.
         f.git(&[
             "config",
@@ -1648,6 +1681,7 @@ mod tests {
         assert!(
             message(&row_of(&f, "git-repository-config")).contains("event-store-remote-changed")
         );
+        assert!(message(&row_of(&f, "git-repository-config")).contains(&moved_line()));
     }
 
     /// The config's bytes and the count of copies the fix kept beside it.
@@ -1676,6 +1710,11 @@ mod tests {
         assert!(!row.passed);
         assert!(
             message(&row).contains("event-store-refspec-missing"),
+            "{}",
+            message(&row)
+        );
+        assert!(
+            message(&row).contains(&unrecorded_line()),
             "{}",
             message(&row)
         );
@@ -1764,6 +1803,11 @@ mod tests {
             "{}",
             message(&row)
         );
+        assert!(
+            message(&row).contains(&unrecorded_line()),
+            "{}",
+            message(&row)
+        );
         let before = config_state(&f);
         let outcome = fixed(&f, "git-publication-refspecs");
         assert_eq!(
@@ -1787,9 +1831,11 @@ mod tests {
         assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
         let said = outcome.message.unwrap();
         assert!(said.contains("event-store-remote-changed"), "{said}");
+        assert!(said.contains(&moved_line()), "{said}");
         assert_eq!(config_state(&f), before);
         let text = message(&row_of(&f, "git-repository-config"));
         assert!(text.contains("event-store-remote-changed"), "{text}");
+        assert!(text.contains(&moved_line()), "{text}");
     }
 
     #[cfg(target_os = "linux")]
@@ -1826,10 +1872,12 @@ mod tests {
             assert_eq!(outcome.changed, Some(false), "{:?}", outcome.message);
             let said = outcome.message.unwrap();
             assert!(said.contains("event-store-remote-changed"), "{said}");
+            assert!(said.contains(&moved_line()), "{said}");
             assert_eq!(config_state(&f), before);
             let row = row_of(&f, "git-repository-config");
             assert!(!row.passed);
             let text = message(&row);
+            assert!(text.contains(&moved_line()), "{text}");
             assert!(
                 text.contains("event-store-remote-changed")
                     && !text.contains("event-store-refspec-missing"),
@@ -2051,6 +2099,7 @@ mod tests {
                 && said.contains("event-store-remote-changed"),
             "{said}"
         );
+        assert!(said.contains(&moved_line()), "{said}");
         assert_eq!(
             f.git(&["config", "--get-all", "remote.origin.fetch"]),
             origin_fetch
