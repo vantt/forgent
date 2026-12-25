@@ -58,10 +58,8 @@ trường `runner` của phiếu yêu cầu, `runnerNote`; đổi giá trị cà
 ## 1. Trạng thái hiện tại
 
 Owner chọn B trong chat ngày 2026-12-25: đổi tên case, unit, attempt, và đổi cả `runner` trong cấu hình và tài liệu thành `execution`.
-Thiết kế đã viết xong ở §6 và đang chờ owner duyệt lần cuối: **q-q5mhxirpit** (#Q2). Chưa có mã nào thay đổi.
-
-Lựa chọn B không ghi được vào kho câu hỏi vì cửa `questions answer` từ chối (lỗi đã biết, p-xlsrv65xxn). q-q5mhxirpit thay cho
-q-h6gb62hxua (đã huỷ), nên owner chỉ cần trả lời một câu.
+Owner đã duyệt thiết kế ở §6 (q-q5mhxirpit, #Q2: `Approve`, 2026-12-25). Chưa có mã nào thay đổi. Bước tiếp theo là lập kế hoạch từ
+phần Hand-off.
 
 ## 2. Mục tiêu & đề bài
 
@@ -75,7 +73,7 @@ việc chuyển mọi máy và mọi project sang tên mới mà không lặng l
 
 | Điểm | Trạng thái | Căn cứ |
 |---|---|---|
-| Phạm vi | owner chọn B trong chat ngày 2026-12-25: đổi cả `runner` trong cấu hình và tài liệu; chờ duyệt lần cuối | §5 |
+| Phạm vi | owner chọn B trong chat ngày 2026-12-25: đổi cả `runner` trong cấu hình và tài liệu; owner duyệt thiết kế cùng ngày | §5 |
 | Ba nghĩa cũ của "runner" | rõ: đã hết, cả ba là mã Node đã xoá | `docs/platform/workflow/spec.md:102`; `git ls-files src bin` rỗng |
 | Các nghĩa khác của "runner" còn sống | rõ, **sửa kết luận trước**: ngoài cấu hình và tài liệu, chữ này còn là trường `runner:` của file workflow (ai lái workflow: `role` hoặc `case`), trường `runner` của phiếu yêu cầu (tiến trình đang chạy phiếu) và trường `runnerNote` của kết quả. Đề xuất: giữ (D7) | 8 file `domains/coding/workflows/*.yaml`; `packages/workflow/rust/src/definition/validate.rs:867`; `packages/run-supervisor/rust/src/head_request.rs:3019`; `docs/platform/runner/spec.md:74` |
 | Tên trường trong bản ghi (`unitRunId`, `workflowRunId`) | đề xuất: không đổi | D-ADR0073 chỉ nêu mã, thư mục và "attempt"; trường nằm trong contract có phiên bản: khoảng 138 file có `unitRunId`/`unit_run_id`, 28 file có `workflowRunId`/`workflow_run_id` |
@@ -146,7 +144,7 @@ bản phát hành cũ còn chạy sẽ ghi tiếp vào đường dẫn cũ.
 
 ## 4. Quyết định đã chốt
 
-Có hiệu lực khi owner duyệt. Nền: D-ADR0073 (owner, 2026-10-24).
+Có hiệu lực từ khi owner duyệt ngày 2026-12-25 (q-q5mhxirpit). Nền: D-ADR0073 (owner, 2026-10-24).
 
 | ID | Quyết định | Vì sao |
 |---|---|---|
@@ -177,6 +175,9 @@ Có hiệu lực khi owner duyệt. Nền: D-ADR0073 (owner, 2026-10-24).
   chạy agent, còn ba trường khác (D7); (2) số file mã phải đổi cho cấu hình là khoảng 96 trong `apps`, `packages`, `core`, `domains`,
   không phải 115.
 - 2026-12-25, shaper: xin duyệt thiết kế bằng q-q5mhxirpit, thay q-h6gb62hxua.
+- 2026-12-25, owner trả lời q-q5mhxirpit: `Approve` (ghi qua secretary). Phạm vi được phép: lập kế hoạch và làm đúng thiết kế ở §6, gồm
+  đổi tên các khoá cấu hình được bảo vệ, chuyển cấu hình của máy và project khi nâng cấp, và thay điều kiện hoàn thành của
+  p-oyp6kke6dh. Không được: đổi giá trị cài đặt, nới quyền hay sandbox của agent, đổi tên lệnh, sửa lịch sử.
 
 ## 6. Thiết kế đã chốt {#design}
 
