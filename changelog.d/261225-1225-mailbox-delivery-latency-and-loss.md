@@ -1,0 +1,5 @@
+- Fixed: mail between machines syncs on schedule again (every `eventStore.sync.intervalSec`, 300 s by default); the scheduled job had been doing nothing.
+- Fixed: an idle session with old unread mail is nudged again when an earlier nudge was refused or failed, new mail is not charged for old nudges, and each nudge's result is kept and logged.
+- Changed: a send by role or handle to a session its process has left is refused at once (`recipient-session-not-running`) instead of waiting.
+- Changed: the line that wakes a session now reads `[fgOS] You have mail, read it with: fgos mailbox inbox --claim`.
+- Added: `fgos mailbox status` shows delay and loss per route.

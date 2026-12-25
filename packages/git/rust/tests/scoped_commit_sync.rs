@@ -36,7 +36,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let temp = std::env::temp_dir().join(format!(
+        let temp = fgos_process::test_support::temp_dir().join(format!(
             "fgos-p05-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)

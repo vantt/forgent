@@ -83,7 +83,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::PermissionsExt;
-        let temp = std::env::temp_dir().join(format!(
+        let temp = fgos_process::test_support::temp_dir().join(format!(
             "fgos-land-tx-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1110,6 +1110,8 @@ fn a_land_by_another_writer_settles_the_pending_chain_of_a_killed_writer_and_lan
     f.topic("left", &[("b", "left\n")]);
     f.topic("next", &[("c", "next\n")]);
     let child = Command::new(std::env::current_exe().unwrap())
+        // A killed child removes nothing: what it makes lands in this process's temp dir and leaves with it.
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args([
             "--exact",
             "killed_writer_child_begins_a_land_and_waits",
@@ -1215,6 +1217,8 @@ struct SlotHolder(std::process::Child);
 impl SlotHolder {
     fn start(f: &Fixture) -> Self {
         let child = Command::new(std::env::current_exe().unwrap())
+            // A killed child removes nothing: what it makes lands in this process's temp dir and leaves with it.
+            .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
             .args([
                 "--exact",
                 "slot_holder_child_holds_the_merge_slot_and_waits",
@@ -1533,6 +1537,106 @@ fn an_empty_paths_set_is_refused() {
     let f = Fixture::new();
     let refusal = f.land(&paths(&[])).unwrap_err();
     assert_eq!(refusal.code, "land-paths-empty");
+
+    // Nothing to commit and a name no tracked file matches: a typo is never answered as delivered.
+    fs::write(f.main.join(".git/info/exclude"), "ignored.log\n").unwrap();
+    fs::write(f.main.join("ignored.log"), "noise\n").unwrap();
+    for named in ["missing.txt", "*.nothing", "ignored.log"] {
+        let refusal = f.land(&paths(&["a", named])).unwrap_err();
+        assert_eq!(refusal.code, "land-paths-empty", "{named}: {refusal}");
+        assert!(
+            refusal.detail.ends_with(&format!("matches: {named}")),
+            "only the unmatched entry is named: {refusal}"
+        );
+    }
+}
+
+/// A paths land that waits for the merge slot not at all, so a held slot answers at once.
+fn land_paths_now(
+    f: &Fixture,
+    names: &[&str],
+) -> Result<LandOutcome, fgos_land::land::LandRefusal> {
+    run_land(&f.env, "now", &f.ids, &paths(names), 0)
+}
+
+// Why no existing test proves it: the only other test of a paths land with nothing to commit names no existing file.
+#[test]
+fn a_paths_land_of_files_the_trunk_already_holds_answers_nothing_to_land_without_the_merge_slot() {
+    let f = Fixture::new();
+    fs::create_dir_all(f.main.join(".fgos/notes")).unwrap();
+    for store in [".fgos/config.yaml", ".fgos/notes/kept.md"] {
+        fs::write(f.main.join(store), "base\n").unwrap();
+        git(&f.main, &["add", "-f", store]);
+    }
+    git(&f.main, &["commit", "-qm", "store"]);
+    git(&f.main, &["push", "-q", "origin", "trunk"]);
+    let tracking = "refs/remotes/origin/trunk";
+    let assert_no_op = |out: LandOutcome| {
+        assert!(out.nothing_to_land, "{out:?}");
+        assert_eq!(out.main_sha, f.local_tip());
+        assert!(out.landed_paths.is_empty());
+        assert!(
+            out.outside_steps.is_empty() && out.tail_steps.is_empty(),
+            "{out:?}"
+        );
+    };
+
+    let holder = SlotHolder::start(&f);
+    let tip = f.local_tip();
+    assert_no_op(land_paths_now(&f, &["a", "b"]).unwrap());
+    // Origin moved since the last fetch: the look fetches nothing and answers from what it holds.
+    f.move_remote("moved.txt", "from elsewhere\n");
+    assert_no_op(land_paths_now(&f, &["a"]).unwrap());
+    assert_eq!(f.local_tip(), tip);
+    assert_eq!(git(&f.main, &["rev-parse", tracking]), tip);
+    assert!(git_ok(&f.main, &["diff", "--quiet", "HEAD"]));
+
+    // Right after a paths land the tracking ref still lags behind what it pushed.
+    drop(holder);
+    fs::remove_file(f.temp.join("slot-held")).unwrap();
+    fs::write(f.main.join("a"), "landed\n").unwrap();
+    f.land(&paths(&["a"])).unwrap();
+    assert_ne!(git(&f.main, &["rev-parse", tracking]), f.local_tip());
+    let _holder = SlotHolder::start(&f);
+    let pushed = f.remote_tip();
+    assert_no_op(land_paths_now(&f, &["a"]).unwrap());
+    assert_eq!(f.remote_tip(), pushed);
+
+    // An edit is never answered early, and neither is any entry under `.fgos/`.
+    let assert_needs_slot = |name: &str| {
+        let refusal = land_paths_now(&f, &[name]).unwrap_err();
+        assert_eq!(refusal.code, "merge-slot-busy", "{name}: {refusal}");
+    };
+    fs::write(f.main.join("b"), "edited\n").unwrap();
+    assert_needs_slot("b");
+    fs::write(f.main.join(".fgos/config.yaml"), "edited\n").unwrap();
+    assert_needs_slot(".fgos/config.yaml");
+    assert_needs_slot("./.fgos/config.yaml");
+    fs::write(f.main.join(".fgos/notes/new.md"), "new\n").unwrap();
+    assert_needs_slot(".fgos/notes");
+}
+
+// Why no existing test proves it: a paths land that has to catch up first is only proven with a file to commit.
+#[test]
+fn a_paths_land_that_finds_nothing_after_its_catch_up_answers_nothing_to_land() {
+    let f = Fixture::new();
+    f.move_remote("moved.txt", "from elsewhere\n");
+    git(
+        &f.main,
+        &["fetch", "-q", "origin", "trunk:refs/remotes/origin/trunk"],
+    );
+
+    let holder = SlotHolder::start(&f);
+    let refusal = land_paths_now(&f, &["a"]).unwrap_err();
+    assert_eq!(refusal.code, "merge-slot-busy", "{refusal}");
+    drop(holder);
+
+    let out = f.land(&paths(&["a"])).unwrap();
+    assert!(out.nothing_to_land, "{out:?}");
+    assert!(out.landed_paths.is_empty());
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert!(f.main.join("moved.txt").exists());
 }
 
 #[test]
@@ -1698,7 +1802,7 @@ fn install_git_shim() -> &'static Path {
             .map(|d| Path::new(d).join("git"))
             .find(|c| c.is_file())
             .expect("git on PATH");
-        let dir = std::env::temp_dir().join(format!("fgos-land-tx-shim-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir().join(format!("fgos-land-tx-shim-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let script = r#"#!/bin/sh
 cmd=''; dir=''

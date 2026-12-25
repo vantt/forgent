@@ -1948,7 +1948,8 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
 #[test]
 fn write_cachedir_tag_completes_a_partial_marker_and_leaves_anything_else_alone() {
     use std::os::unix::fs::symlink;
-    let root = std::env::temp_dir().join(format!("fgos-cachedir-tag-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-cachedir-tag-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let dir_named = |name: &str| {
         let dir = root.join(name);

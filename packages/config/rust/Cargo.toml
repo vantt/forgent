@@ -32,6 +32,8 @@ default = []
 host-provider = ["dep:fgos-git", "fgos-identity/provider"]
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 # The feature set a product build has (apps/fgos, work-state and distribution turn these on and Cargo
 # unifies them), so the acceptance tests exercise the validator crate as the product runs it.
 serde_json = { workspace = true, features = ["preserve_order", "arbitrary_precision"] }

@@ -5,7 +5,8 @@ use fgos_choice_clef::{missing_report, Clef, Settings, ACCOUNT_SECRET, TOKEN_SEC
 #[test]
 fn both_values_found_gives_an_adapter_and_either_missing_gives_none_with_a_report_that_names_no_value(
 ) {
-    let home = std::env::temp_dir().join(format!("fgos-clef-home-{}", std::process::id()));
+    let home = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-clef-home-{}", std::process::id()));
     let project = home.join("project");
     std::fs::create_dir_all(&project).unwrap();
     std::env::set_var("HOME", &home);

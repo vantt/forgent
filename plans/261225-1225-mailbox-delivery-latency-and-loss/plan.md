@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Mailbox: the scheduled cross-machine sync runs again, a send to a session no longer running is refused at once, and status shows delay and loss per route"
-status: running
+status: done
 blockedBy: []
 footprint:
   - plans/261225-1225-mailbox-delivery-latency-and-loss/**
@@ -23,9 +23,6 @@ footprint:
   - docs/platform/scheduler/spec.md
   - docs/platform/supervision/spec.md
   - changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md
-lead: head:lead-forgent-261225-1225-mailbo-76ba1
-host: fg-server2-jdp2bv
-base: f88be46b0f81fa0f3646873b330ac6f5d2841bc5
 source:
   - p-whvn2fgyep
 created: 2026-12-25
@@ -152,12 +149,12 @@ its result.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [The scheduled sync runs](phase-01-scheduled-sync.md) | - | apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/tests/mailbox_sync_child.rs, docs/platform/scheduler/spec.md | 1 | running |
-| 2 | [Refuse a recipient no longer running](phase-02-refuse-session-not-running.md) | - | apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/tests/mailbox_routes.rs | 1 | running |
-| 3 | [Status shows delay and loss per route](phase-03-status-per-route.md) | 2 | packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/verbs.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/tests/mailbox_routes.rs | 2 | draft |
-| 4 | [Idle nudges leave their result](phase-04-idle-nudge-result.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 1 | running |
-| 6 | [Shorter wake line](phase-06-wake-line.md) | - | packages/mailbox/rust/store/src/nudge.rs, packages/mailbox/rust/store/tests/nudge.rs, packages/session-host/rust/tests/typed_wake.rs, test/live/mailbox-heads.live.mjs | 1 | running |
-| 5 | [Spec, changelog, closing gate](phase-05-integration.md) | 1, 2, 3, 4, 6 | docs/platform/agent-mailbox/spec.md, changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md, plans/261225-1225-mailbox-delivery-latency-and-loss/reports | 3 | draft |
+| 1 | [The scheduled sync runs](phase-01-scheduled-sync.md) | - | apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/tests/mailbox_sync_child.rs, docs/platform/scheduler/spec.md | 1 | done |
+| 2 | [Refuse a recipient no longer running](phase-02-refuse-session-not-running.md) | - | apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/tests/mailbox_routes.rs | 1 | done |
+| 3 | [Status shows delay and loss per route](phase-03-status-per-route.md) | 2 | packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/verbs.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/tests/mailbox_routes.rs | 2 | done |
+| 4 | [Idle nudges leave their result](phase-04-idle-nudge-result.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 1 | done |
+| 6 | [Shorter wake line](phase-06-wake-line.md) | - | packages/mailbox/rust/store/src/nudge.rs, packages/mailbox/rust/store/tests/nudge.rs, packages/session-host/rust/tests/typed_wake.rs, test/live/mailbox-heads.live.mjs | 1 | done |
+| 5 | [Spec, changelog, closing gate](phase-05-integration.md) | 1, 2, 3, 4, 6 | docs/platform/agent-mailbox/spec.md, changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md, plans/261225-1225-mailbox-delivery-latency-and-loss/reports | 3 | done |
 
 Estimate: about 200 lines of source, 350 of tests, one to two days.
 

@@ -231,8 +231,8 @@ fn test_release_manifest_legacy_node_invariant_enforcement() {
 
 #[test]
 fn test_release_manifest_read_boundary_rejects_unsupported_v1_semantics() {
-    let temp_dir =
-        std::env::temp_dir().join(format!("fgos_schema_read_boundary_{}", std::process::id()));
+    let temp_dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos_schema_read_boundary_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&temp_dir);
     std::fs::create_dir_all(&temp_dir).unwrap();
     let manifest_path = temp_dir.join("manifest.json");

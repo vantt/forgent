@@ -12,6 +12,7 @@ pub mod git;
 pub mod holder_lock;
 pub mod identity;
 pub mod mailbox;
+pub mod message_bus;
 pub mod observe;
 pub mod packaging;
 pub mod run_supervisor;
@@ -254,6 +255,7 @@ const GROUPS: &[&Rows] = &[
     &holder_lock::GROUP,
     &identity::GROUP,
     &mailbox::GROUP,
+    &message_bus::GROUP,
     &observe::GROUP,
     &packaging::GROUP,
     &run_supervisor::GROUP,
@@ -522,7 +524,8 @@ mod tests {
 
     /// A project directory holding a hand-written Claude settings file, and a snapshot of every file under it.
     fn hook_project(tag: &str, settings: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-doctor-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".claude")).unwrap();
         std::fs::write(root.join(".claude").join("settings.json"), settings).unwrap();
@@ -620,7 +623,7 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 124);
+        assert_eq!(registry.rows.len(), 125);
         assert_eq!(registry.fixes.len(), 34);
     }
 
@@ -728,7 +731,7 @@ pub(crate) mod testkit {
 
     impl Fixture {
         pub fn new(name: &str) -> Self {
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-doctor-{name}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()

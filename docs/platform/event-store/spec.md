@@ -612,7 +612,7 @@ Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-r
 
 Migration selects its attempt id inside `import_legacy` under event-seal and returns it with the pin as execution metadata; the tracked fence keeps only `legacyRefOid`, `sealDigest` and `fromCommit`. The quiesce gate excludes another running `fgos events migrate` process; the seal is released before ScopedCommit, and Git's known-id refusal remains the final arbiter. A settled committed attempt whose HEAD was subsequently reset by hand retains its id and fails closed into Git recovery; it is not silently retried. This checkout predates Git 05's `Outcome::CommitRejected` variant, so attempt selection decodes the existing serialized outcome tag until integration permits a direct enum match.
 
-Routine consumers use the fixed root `.fgos/`. A porting log is no longer a legacy root (2026-12-25): the legacy import carries only the Work files, and a `porting/` entry in a legacy tree is refused as an unsafe entry.
+Routine consumers use the fixed root `.fgos/`. A porting log is no longer a legacy root (2026-12-25): the legacy import carries only the Work files and no read returns porting events. A legacy commit sealed while porting was live still holds `porting/<dir>/events.jsonl`; the seal is immutable, so its verification accepts those files and still recomputes the seal over them. Any other top directory is refused as an unsafe entry.
 
 Config defaults merged by `fgos setup` (retired in 12f8a187a) (added only when missing, global then project):
 
@@ -983,7 +983,9 @@ concurrent mints expose exactly one complete identity. The state root is
 canonicalized so symlinked ancestors are supported; the machine-id leaf remains
 protected by the atomic installer. Git's `git-publication-refspecs` doctor fix (`apps/fgos/src/wiring/doctor/git.rs`) owns the fetch
 mappings, through Git's journaled `ensure_fetch_mapping`, and never writes push
-mappings. Doctor additionally refuses fetch wildcards that
+mappings. The fix records a missing or incomplete approval again and never approves a remote URL that differs from
+the recorded one; a person decides that, because the fix runs unattended and an approval there would send event
+history to whatever address the Git config names. Doctor additionally refuses fetch wildcards that
 could include local/branch event namespaces. Lock-directory setup refuses symlink
 ancestors and ensures mode 0700.
 

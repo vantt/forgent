@@ -570,8 +570,8 @@ mod row_tests {
 
     /// A fresh directory with `files` (relative path, text) written under it.
     fn tree(name: &str, files: &[(&str, &str)]) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-agent-row-{name}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-agent-row-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for (rel, text) in files {
             let file = dir.join(rel);

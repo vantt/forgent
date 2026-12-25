@@ -142,7 +142,7 @@ mod tests {
     }
 
     fn build_archive_with_extra_entry(extra_path: &str, entry_type: EntryType) -> PathBuf {
-        let temp_dir = std::env::temp_dir().join(format!(
+        let temp_dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos_test_extract_{}_{}",
             std::process::id(),
             // Any character a Windows path segment cannot hold (`:`, `\`, ...) becomes `_`.

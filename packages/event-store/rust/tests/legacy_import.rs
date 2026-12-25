@@ -45,6 +45,26 @@ fn a_clone_without_the_import_data_tree_object_still_verifies_the_published_lega
     verify_legacy_tree(&f.driver, &f.repo, &oid).unwrap();
 }
 
+/// The seal is immutable history: porting events are retired, but a commit sealed while they were
+/// live must still verify, and only the known top directories are accepted.
+#[test]
+fn a_sealed_legacy_tree_that_holds_porting_events_verifies_and_an_unknown_directory_is_refused() {
+    for (path, accepted) in [
+        ("porting/docs/state/events.jsonl", true),
+        ("other/docs/state/events.jsonl", false),
+    ] {
+        let f = Fixture::new();
+        let mut h = f.handle();
+        let files = [("events.jsonl", EVENTS.to_vec()), (path, EVENTS.to_vec())];
+        let (oid, _, _) = fenced_legacy(&f, &mut h, &files);
+        assert_eq!(
+            verify_legacy_tree(&f.driver, &f.repo, &oid).is_ok(),
+            accepted,
+            "{path}"
+        );
+    }
+}
+
 /// After the cutover a write is admitted only while every legacy mirror still
 /// names the pinned import: a mirror that moved away from the pin refuses with
 /// refspec-missing, the same answer as a pin that was never fetched.

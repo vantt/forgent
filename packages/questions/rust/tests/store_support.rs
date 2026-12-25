@@ -76,7 +76,7 @@ static STATE: Once = Once::new();
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
 fn scratch(label: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "fgos-questions-{label}-{}-{}",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::SeqCst)

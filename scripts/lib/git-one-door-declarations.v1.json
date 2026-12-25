@@ -2,6 +2,20 @@
   "schema": "git-one-door-declarations.v1",
   "declarations": [
     {
+      "path": "packages/fgosd/rust/src/keeper.rs",
+      "siteId": "start:6b2c37ee4d4cb13f290338af5cf20dd3cc22f22e53c65a538ddbca34118b6d35",
+      "class": "configured-binary",
+      "reason": "a part of fgOS compiled into fgosd's part list, started from the file beside fgosd; the list names no git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
+      "path": "packages/message-bus/rust/program/src/tailscale.rs",
+      "siteId": "status:5bbbb553e1108bd2bf9b894a7dae7e3cf24633eaddb511fd2a2617c3a0c5b42c",
+      "class": "configured-binary",
+      "reason": "the tailscale program, by name or as the file of that name on a project entry's PATH, asked for its status; it is never git",
+      "retireWhen": "p-7aqs6rhb2k"
+    },
+    {
       "path": "packages/distribution/rust/src/daemon_install.rs",
       "siteId": "runs:11c906f5dca00ce4ff954836b32c2b0ae39d284cadb1691a2a88cd6a679dab07",
       "class": "configured-binary",

@@ -83,7 +83,7 @@ event on the supervision queue, so the owner machine stays where host-aware clai
 `packages/scheduler/contracts/job-table.v1.json`. A row is `{name, argv, intervalSec | intervalKey, switchKey?,
 leavesProcessesRunning?}`. Built-in rows are `scheduler.builtinJobs` in `core/config-standard/scheduler.yaml`
 (presence, measure, mailbox-sync, account-probe, detect, keep, cleanup-digest), each naming the existing switch and
-interval keys its job reads; `measure` (fgos `presence measure`, every 60 s) has no switch. A project adds rows under `scheduler.jobs` in `.fgos/config.yaml`; a name that clashes with a
+interval keys its job reads; `measure` (fgos `presence measure`, every 60 s) has no switch. `mailbox-sync` (fgos `hook mailbox-sync`, no arguments) runs in the project root and takes its remote from config (`eventStore.remote`). A project adds rows under `scheduler.jobs` in `.fgos/config.yaml`; a name that clashes with a
 built-in row is refused by name. No project row is shipped. A switch key that is unset counts as off; an interval
 key that reads 0 turns the job off.
 

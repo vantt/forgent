@@ -302,8 +302,8 @@ mod tests {
     /// A clone of a bare remote, on `x-plan/plan` that the remote already holds, with the activation fence every
     /// WAL-writing Git door requires.
     fn plan_clone(name: &str) -> Fixture {
-        let root =
-            std::env::temp_dir().join(format!("fgos-planpush-{name}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-planpush-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (bare, work, state) = (root.join("bare.git"), root.join("work"), root.join("state"));
         std::fs::create_dir_all(&work).unwrap();

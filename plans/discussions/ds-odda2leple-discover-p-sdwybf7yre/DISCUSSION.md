@@ -1,7 +1,7 @@
 ---
 id: ds-odda2leple
 title: "Discovery: Failure ladder and caps (supervisor, priority medium; source: supervisor-review §7 T4)"
-status: open
+status: settled
 source:
   - p-sdwybf7yre
 created: 2026-12-24

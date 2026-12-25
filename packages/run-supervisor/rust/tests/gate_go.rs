@@ -7,7 +7,7 @@ use crate::support::*;
 use fgos_run_supervisor::go_channel::read_frame;
 
 fn quick_agent(attempt_name: &str) -> (Options, std::path::PathBuf) {
-    let marker = std::env::temp_dir().join(format!(
+    let marker = fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-go-marker-{attempt_name}-{}",
         std::process::id()
     ));
@@ -128,7 +128,7 @@ fn a_missing_brief_file_is_not_reported_as_a_missing_program() {
     };
     let (mut options, agent_marker) = quick_agent("brief");
     options.stdin_brief = Some(
-        std::env::temp_dir()
+        fgos_process::test_support::temp_dir()
             .join("fgos-gate-no-such-brief")
             .to_string_lossy()
             .into_owned(),
