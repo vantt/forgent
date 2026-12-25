@@ -84,8 +84,7 @@ when that needs `--reason` and what the result's pin records are set once in
   a verify command also verifies nothing. When driving from an installed release
   older than this branch, still pass `--pattern reviewed` by hand with a verify
   command, because an older solo run does not verify.
-- Writes are exactly the files the slice may change after the expansion `propose`
-  showed; a path the worker needs outside them comes back as `needsWrites`,
+- Writes are exactly the files the slice may change, as the slice list declares them; a path the worker needs outside them comes back as `needsWrites`,
   and you decide whether to widen this slice or add another.
 - Several independent read-only checks may go as one bounded wave nested in the
   case: `fgos workflow start --units <file> --case <caseId>` (charged to the frame

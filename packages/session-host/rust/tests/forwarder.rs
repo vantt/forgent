@@ -690,14 +690,14 @@ fn a_policy_verb_is_not_run_as_an_argv() {
 fn a_failure_document_listing_refusals_answers_with_the_first_code_and_every_entry() {
     let doc = json!({"ok": false, "data": {"refusals": [
         {"code": "write-overlap", "slice": "a", "detail": "shares a file"},
-        {"code": "test-scan-too-wide", "slice": "b", "detail": "too many terms"},
+        {"code": "write-scope-empty", "slice": "b", "detail": "names no file"},
         {"code": "no-slice", "detail": "bare"}
     ]}});
     assert_eq!(
         read_answer(false, &doc.to_string(), "", Some(1)).unwrap_err(),
         (
             "write-overlap".to_string(),
-            "write-overlap (a): shares a file; test-scan-too-wide (b): too many terms; no-slice: bare".to_string()
+            "write-overlap (a): shares a file; write-scope-empty (b): names no file; no-slice: bare".to_string()
         )
     );
 }

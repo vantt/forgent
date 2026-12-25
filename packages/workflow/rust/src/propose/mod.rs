@@ -683,7 +683,6 @@ fn commands_for(
             args(&["--input", &inputs.join(",")])
         };
         let writes = strings(slice.get("writes"));
-        let final_writes = strings(slice.get("finalWrites"));
         let read_only = writes.is_empty();
         let (kind, rigor, pattern) = (text("kind"), text("rigor"), text("pattern"));
         if read_only {
@@ -742,7 +741,7 @@ fn commands_for(
             }
             flags.extend(args(&[
                 "--writes",
-                &final_writes.join(","),
+                &writes.join(","),
                 "--worktree",
                 &worktree,
             ]));
@@ -760,7 +759,7 @@ fn commands_for(
         let subject = if read_only {
             format!("the findings of read-only slice \"{id}\"")
         } else {
-            format!("the change of slice \"{id}\" ({})", final_writes.join(", "))
+            format!("the change of slice \"{id}\" ({})", writes.join(", "))
         };
         let them = if read_only { "them" } else { "it" };
         let mut review = |rid: String, capability: &str, pattern: &str, why: String| {
@@ -814,7 +813,7 @@ fn commands_for(
         .iter()
         .filter(|s| !strings(s.get("writes")).is_empty())
     {
-        for path in strings(slice.get("finalWrites")) {
+        for path in strings(slice.get("writes")) {
             if !tested.contains(&path) {
                 tested.push(path);
             }
@@ -848,29 +847,6 @@ fn question(
         .map(|(label, cost)| json!({ "label": label, "cost": cost }))
         .collect();
     json!({ "id": id, "what": what, "cause": cause, "options": options, "recommendation": recommendation, "scope": scope })
-}
-
-/// The slice and the test count of each expansion that is a wide scan.
-fn wide_scans(expansions: &Value) -> impl Iterator<Item = (&str, i64)> {
-    expansions
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|e| e["wide"] == Value::Bool(true))
-        .map(|e| {
-            (
-                str_of(e, "slice").unwrap_or_default(),
-                e["count"].as_i64().unwrap_or_default(),
-            )
-        })
-}
-
-/// What the owner is told about the tests of a wide scan.
-fn wide_note(count: i64) -> String {
-    format!(
-        "{count} file test gọi tới: quá {} file nên em không ghi chúng vào phạm vi; các test đó được chạy, không được sửa",
-        validate::TEST_ADD_MAX
-    )
 }
 
 fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
@@ -1004,22 +980,6 @@ fn questions_for(proposal: &Map<String, Value>) -> Vec<Value> {
         if !raised.is_empty() {
             notes.push(format!("Mảnh được nâng rigor: {}.", raised.join("; ")));
         }
-        let added: Vec<String> = proposal["expansions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|e| strings(e.get("add")))
-            .collect();
-        if !added.is_empty() {
-            notes.push(format!(
-                "Em thêm {} file test vào phạm vi ghi vì chúng gọi tới code các mảnh đổi: {}.",
-                added.len(),
-                added.join(", ")
-            ));
-        }
-        for (slice, count) in wide_scans(&proposal["expansions"]) {
-            notes.push(format!("Mảnh {slice} đổi code mà {}.", wide_note(count)));
-        }
         if let Some(from) = proposal["inherit"].get("fromCase").and_then(Value::as_str) {
             notes.push(format!("Case này nối tiếp {from} (cùng kế hoạch, cùng commit gốc): bỏ lượt khoá quyết định và validate, vì case đó đã làm."));
         }
@@ -1134,7 +1094,7 @@ pub fn render_proposal_text(proposal: &Value) -> String {
 fn empty_proposal() -> Map<String, Value> {
     let Value::Object(map) = json!({
         "ok": false, "kind": "case", "plan": null, "guide": null, "request": null, "frame": null, "breakdown": null,
-        "inherit": null, "slices": [], "order": [], "ownerFirst": [], "parked": [], "expansions": [], "refusals": [],
+        "inherit": null, "slices": [], "order": [], "ownerFirst": [], "parked": [], "refusals": [],
         "questions": [], "commands": [], "worktree": null, "branch": null, "summary": "",
     }) else {
         unreachable!()
@@ -1708,10 +1668,6 @@ pub fn propose_from_slices(
         proposal.insert("slices".into(), Value::Array(slices));
         return Ok(finish(proposal));
     }
-    for slice in &mut classified {
-        let writes = slice["writes"].clone();
-        slice.insert("finalWrites".into(), writes);
-    }
     let id = |s: &Map<String, Value>| {
         s.get("id")
             .and_then(Value::as_str)
@@ -1873,20 +1829,6 @@ pub fn propose_from_slices(
         &mut proposal,
         verdict["refusals"].as_array().cloned().unwrap_or_default(),
     );
-    proposal.insert("expansions".into(), verdict["expansions"].clone());
-    for slice in &mut classified {
-        let sid = id(slice);
-        if let Some(grown) = verdict["expansions"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|e| str_of(e, "slice") == Some(sid.as_str()))
-        {
-            let mut writes = strings(slice.get("writes"));
-            writes.extend(strings(grown.get("add")));
-            slice.insert("finalWrites".into(), json!(writes));
-        }
-    }
     let gate = fgos_execution::seat_resolver::capability_verify_of(
         catalog.runner_config,
         Some("code:implement"),
@@ -2026,7 +1968,6 @@ pub fn propose_from_request(
         &mut proposal,
         verdict["refusals"].as_array().cloned().unwrap_or_default(),
     );
-    proposal.insert("expansions".into(), verdict["expansions"].clone());
     if refusal_count(&proposal) > 0 {
         return Ok(finish(proposal));
     }
@@ -2076,14 +2017,6 @@ pub fn propose_from_request(
             "a single run that writes needs a narrow pass/fail --verify command",
         );
     }
-    let added: Vec<String> = verdict["expansions"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|e| strings(e.get("add")))
-        .collect();
-    let mut final_writes = writes.to_vec();
-    final_writes.extend(added.iter().cloned());
     let slug = slug_of(request, "case");
     let worktree = worktree.map_or_else(|| format!("../{slug}-worktree"), str::to_string);
     let branch = format!("case/{slug}");
@@ -2092,7 +2025,7 @@ pub fn propose_from_request(
     proposal.insert("worktree".into(), json!(worktree));
     proposal.insert("branch".into(), json!(branch));
     let mut slice = json!({
-        "id": "request", "objective": request, "writes": writes, "finalWrites": final_writes, "kind": kind,
+        "id": "request", "objective": request, "writes": writes, "kind": kind,
         "ruleId": judged["ruleId"], "capability": judged["capability"], "pattern": judged["pattern"], "rigor": rigor, "dispatch": true,
     });
     let mut run_argv = args(&[
@@ -2105,7 +2038,7 @@ pub fn propose_from_request(
         "--pattern",
         &pattern,
         "--writes",
-        &final_writes.join(","),
+        &writes.join(","),
         "--worktree",
         &worktree,
     ]);
@@ -2145,18 +2078,10 @@ pub fn propose_from_request(
         "summary".into(),
         json!("Việc nhỏ: một lượt `fgos run` là đủ."),
     );
-    let mut added_note = if added.is_empty() {
-        String::new()
-    } else {
-        format!("em thêm {} file test gọi tới code đổi; ", added.len())
-    };
-    for (_, count) in wide_scans(&verdict["expansions"]) {
-        added_note.push_str(&format!("code đổi mà {}; ", wide_note(count)));
-    }
     let q = question(
         "size",
         format!("Yêu cầu nêu {} đường ({kind}, rigor {rigor}), nhỏ đủ để chạy bằng một lượt `fgos run` mà không cần mở case.", writes.len()),
-        format!("Bảng loại mảnh cho phép một lượt chạy đơn tới {max_paths} đường và rigor tới {max_rigor}; {added_note}lượt chạy được kiểm bằng {checked_by}."),
+        format!("Bảng loại mảnh cho phép một lượt chạy đơn tới {max_paths} đường và rigor tới {max_rigor}; lượt chạy được kiểm bằng {checked_by}."),
         &[
             ("Chạy một lượt đơn như dưới đây", format!("1 lượt ghi với {pattern}, rigor {rigor}; không có khung case nên không có lượt dự phòng")),
             ("Mở case đầy đủ", "khung có lượt dự phòng và gate, nhưng tốn thêm lượt đọc".into()),

@@ -9,7 +9,7 @@ use std::path::Path;
 use fgos_workflow::inherit::{find_inherit, inherit_candidates};
 use fgos_workflow::propose::classify::{classify_slice, slice_table_for, SliceTable};
 use fgos_workflow::propose::frame::{propose_frame, PatternCatalog};
-use fgos_workflow::propose::validate::{validate_proposal, CrateRef, FsRepo, RepoReads, Stat};
+use fgos_workflow::propose::validate::{validate_proposal, FsRepo, RepoReads, Stat};
 use fgos_workflow::propose::{
     plan_case_slug, propose_from_request, propose_from_slices, read_pass_rigor,
     render_proposal_text, routed_domain, routed_guide, PlanContract, ProposePorts, Refused,
@@ -60,20 +60,6 @@ impl RepoReads for Recorded<'_> {
     }
     fn list_files(&self, scope: &str) -> Vec<String> {
         serde_json::from_value(self.answer("listFiles", scope).clone()).unwrap()
-    }
-    fn find_tests(&self, terms: &[String]) -> Vec<String> {
-        serde_json::from_value(
-            self.answer("findTests", &serde_json::to_string(terms).unwrap())
-                .clone(),
-        )
-        .unwrap()
-    }
-    fn crate_of(&self, file: &str) -> Option<CrateRef> {
-        let found = self.answer("crateOf", file);
-        found.as_object().map(|c| CrateRef {
-            dir: c["dir"].as_str().unwrap().into(),
-            name: c["name"].as_str().unwrap().into(),
-        })
     }
 }
 
@@ -567,27 +553,6 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
         .list_files(".")
         .iter()
         .any(|f| f.starts_with("node_modules/")));
-    assert!(!repo
-        .find_tests(&["a/hub.mjs".into(), "src/a/hub.mjs".into()])
-        .iter()
-        .any(|f| f.starts_with(".claude/worktrees/")));
-    assert_eq!(
-        repo.find_tests(&["src/a/hub.mjs".into()]),
-        ["src/a/hub.test.mjs", "test/deep/uses.test.mjs"]
-    );
-    assert_eq!(
-        repo.find_tests(&["app/client.ts".into()]),
-        ["app/client.test.ts"]
-    );
-    assert_eq!(
-        repo.crate_of("crates/core/src/lib.rs"),
-        Some(CrateRef {
-            dir: "crates/core".into(),
-            name: "fgos-core".into()
-        })
-    );
-    assert_eq!(repo.crate_of("outside/note.md"), None);
-
     let served = |_: &str| false;
     let mut escaped = writing("e", &["src/escape/new.md"]);
     escaped["capability"] = json!("docs:write");
@@ -595,63 +560,34 @@ fn on_disk_links_are_not_followed_tests_are_found_next_to_the_code_and_by_relati
         codes(&validate_proposal(&[escaped], None, &repo, &served).unwrap()),
         ["write-path-forbidden"]
     );
-    let colocated =
-        validate_proposal(&[writing("c", &["src/a/hub.mjs"])], None, &repo, &served).unwrap();
-    assert_eq!(
-        colocated["expansions"][0]["add"],
-        json!(["src/a/hub.test.mjs", "test/deep/uses.test.mjs"])
-    );
-    let typed =
-        validate_proposal(&[writing("t", &["app/client.ts"])], None, &repo, &served).unwrap();
-    assert_eq!(typed["expansions"][0]["add"], json!(["app/client.test.ts"]));
 }
 
+/// A slice writes what it declared: the tests that exercise its code are run by the domain's verify, never added.
 #[test]
-fn a_scan_of_more_than_thirty_tests_is_a_count_and_its_trees_and_joins_no_write_scope() {
+fn a_slice_keeps_its_declared_writes_beside_tests_that_exercise_them() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    put(root, "src/wide/hub.mjs", "");
-    for n in 0..30 {
-        put(
-            root,
-            &format!("src/wide/hub-{n:02}.test.mjs"),
-            "import './hub.mjs';\n",
-        );
-    }
-    let served = |_: &str| false;
-    let narrow = validate_proposal(
-        &[writing("w", &["src/wide/hub.mjs"])],
-        None,
-        &FsRepo::new(root),
-        &served,
+    put(root, "src/a/hub.mjs", "");
+    put(root, "src/a/hub.test.mjs", "import './hub.mjs';\n");
+    let table = SliceTable::parse(
+        &std::fs::read_to_string(repo_root().join("domains/coding/slice-kinds.yaml")).unwrap(),
+        "slice-kinds.yaml",
     )
     .unwrap();
-    assert_eq!(narrow["expansions"][0]["add"].as_array().unwrap().len(), 30);
-    assert!(narrow["expansions"][0].get("wide").is_none(), "{narrow}");
-
-    put(
-        root,
-        "crates/x/tests/deep/hub.test.mjs",
-        "import '../../../../src/wide/hub.mjs';\n",
-    );
-    put(root, "crates/x/Cargo.toml", "[package]\nname = \"x\"\n");
-    // The second slice writes a new test beside the first one's: a wide scan adds nothing, so only declared writes
-    // can meet.
-    let slices = [
-        writing("w", &["src/wide/hub.mjs"]),
-        writing("o", &["src/wide/new.test.mjs"]),
-    ];
-    let wide = validate_proposal(&slices, None, &FsRepo::new(root), &served).unwrap();
-    assert!(wide["refusals"].as_array().unwrap().is_empty(), "{wide}");
-    assert_eq!(
-        wide["expansions"],
-        json!([{
-            "slice": "w",
-            "wide": true,
-            "count": 31,
-            "trees": [{ "path": "crates/x", "count": 1 }, { "path": "src/wide", "count": 30 }],
-            "terms": ["src/wide/hub.mjs"],
-        }])
+    let proposal = propose_from_request(
+        "change the hub",
+        &["src/a/hub.mjs".to_string()],
+        Some("true"),
+        None,
+        None,
+        &table,
+        &OnDisk(FsRepo::new(root)),
+    )
+    .unwrap();
+    assert_eq!(proposal["slices"][0]["writes"], json!(["src/a/hub.mjs"]));
+    assert!(
+        !proposal["commands"].to_string().contains("hub.test.mjs"),
+        "{proposal}"
     );
 }
 
@@ -679,44 +615,6 @@ impl ProposePorts for OnDisk {
     }
 }
 
-/// The single-run size question is built apart from the frame question, so it needs its own statement of a wide scan.
-#[test]
-fn a_single_run_request_with_a_wide_scan_states_the_count_and_writes_only_what_was_declared() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    put(root, "src/wide/hub.mjs", "");
-    for n in 0..31 {
-        put(
-            root,
-            &format!("src/wide/hub-{n:02}.test.mjs"),
-            "import './hub.mjs';\n",
-        );
-    }
-    let table = SliceTable::parse(
-        &std::fs::read_to_string(repo_root().join("domains/coding/slice-kinds.yaml")).unwrap(),
-        "slice-kinds.yaml",
-    )
-    .unwrap();
-    let proposal = propose_from_request(
-        "change the hub",
-        &["src/wide/hub.mjs".to_string()],
-        Some("true"),
-        None,
-        None,
-        &table,
-        &OnDisk(FsRepo::new(root)),
-    )
-    .unwrap();
-    assert_eq!(proposal["kind"], "single-run", "{proposal}");
-    let shown = proposal["questions"].to_string();
-    assert!(shown.contains("31 file test"), "{shown}");
-    assert!(shown.contains("được chạy, không được sửa"), "{shown}");
-    assert_eq!(
-        proposal["slices"][0]["finalWrites"],
-        json!(["src/wide/hub.mjs"])
-    );
-}
-
 #[test]
 fn over_this_repository_the_coding_table_classifies_validates_and_sizes_the_same_slices() {
     let root = repo_root();
@@ -732,15 +630,6 @@ fn over_this_repository_the_coding_table_classifies_validates_and_sizes_the_same
     assert!(repo
         .list_files("packages/workflow/rust/src/propose/*.rs")
         .contains(&"packages/workflow/rust/src/propose/validate.rs".to_string()));
-    assert!(repo
-        .find_tests(&["fgos_workflow".into()])
-        .contains(&"packages/workflow/rust/tests/propose.rs".to_string()));
-    assert_eq!(
-        repo.crate_of("packages/git/rust/src/lib.rs")
-            .map(|c| c.name),
-        Some("fgos-git".to_string())
-    );
-
     let table = slice_table_for(&root, "coding").unwrap();
     let list = |scope: &str| repo.list_files(scope);
     let mut mine = classify_slice(
@@ -766,17 +655,6 @@ fn over_this_repository_the_coding_table_classifies_validates_and_sizes_the_same
     })
     .unwrap();
     assert_eq!(verdict["refusals"], json!([]));
-    let frame_tests = verdict["expansions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|e| e["slice"] == "frame")
-        .unwrap();
-    assert!(frame_tests["add"]
-        .as_array()
-        .unwrap()
-        .contains(&json!("packages/workflow/rust/tests/propose.rs")));
-
     let mut lost =
         classify_slice(&["src/no-such-dir/x.mjs".into()], None, Some(&list), &table).unwrap();
     lost["id"] = json!("lost");
