@@ -141,6 +141,7 @@ test('init lists each failing check with its fix, exits 2 (precondition) and mar
   withProject(({ home, state, proj }) => {
     const PATH = withHostPackagingRows(home, proj);
     // A project that ships fgOS's own pre-commit guard with core.hooksPath unwired fails a release row no fix repairs.
+    // The row must be a release row, or init does not stop; a test in apps/fgos/src/wiring/doctor/mod.rs checks that.
     fs.mkdirSync(path.join(proj, '.githooks'));
     fs.writeFileSync(path.join(proj, '.githooks', 'pre-commit'), '#!/bin/sh\n# str65-worktree-isolation-enforcement\nexit 0\n', { mode: 0o755 });
     const env = { ...machineEnv(home), PATH };

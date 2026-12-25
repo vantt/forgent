@@ -625,6 +625,27 @@ mod tests {
     }
 
     #[test]
+    fn the_row_an_init_is_proven_to_stop_on_is_a_release_row() {
+        let registry = registry().unwrap();
+        let row = registry
+            .rows
+            .iter()
+            .find(|r| r.id == "main-checkout-hook-wired")
+            .expect(
+                "test/rust-host/closing-block.test.mjs fails the row main-checkout-hook-wired to prove \
+                 that init stops; if it is renamed or removed, move that case and this test to another \
+                 release row",
+            );
+        assert_eq!(
+            row.scope,
+            fgos_distribution::doctor::Scope::Release,
+            "test/rust-host/closing-block.test.mjs fails the row {} to prove that init stops; if its scope \
+             changes, move that case and this test to another release row",
+            row.id
+        );
+    }
+
+    #[test]
     fn a_hook_fix_that_also_repairs_the_shell_pin_still_repairs_its_own_hook_row() {
         let registry = registry().unwrap();
         for id in ["dispatch-decide-hook-wired", "pi-hook-wired"] {
