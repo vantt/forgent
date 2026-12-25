@@ -44,20 +44,27 @@ discussion: open
   - AC7 `[core]` The Placement section of `docs/platform/supervision/spec.md` states the one rule for all phases.
   - AC8 `[core][live-proof: supervisor]` In the 24 hours after both machines run the release, no row gets two discovery
     discussions (before: 26 of 146 rows, §3 F1).
-- **Open points.** None that block a part.
+  - Proposed in round 2, not approved yet (§6, "Khi owner muốn một việc làm ở máy nào"):
+    - AC9 `[core]` The pin and hint flags take a machine's short name or id. A name no known machine has is refused, listing
+      the known machines; nothing is written.
+    - AC10 `[core]` A pin set once on the row governs every later phase, its discussion and plan included. A phase already
+      running on another machine ends there, and the answer to the pin says so.
+    - AC11 `[core]` The answer to setting a pin, and `backlog show`, say in words which machine takes the next phase, whether it
+      has room, is full or is silent, how many items are ahead there, and how to undo.
+    - AC12 `[core]` An item waiting for a pinned machine that is silent raises one owner notice with the unpin command, also
+      when nothing claimed it yet. A full machine raises none.
+- **Open points.** U1 (§3): what "do it on machine X" means when X is full. The approval must cover AC9 to AC12.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
   it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt. Phần lớn đã được owner chốt ở các thảo luận trước: máy rảnh tự kéo
-việc, origin làm trọng tài, ghim là cứng, gợi ý là mềm, không có cấu hình chọn máy. Còn thiếu là áp đúng luật đó cho các
-bước trước khi có kế hoạch (tìm hiểu, bàn thiết kế). Hôm nay hai bước này không giữ chỗ trên origin, nên hai máy làm trùng.
-Điều mới duy nhất owner cần cân: có giữ một việc ở nguyên một máy qua các bước hay không (D4; đề xuất: không).
+Vòng 2 (2026-12-25). Owner chọn A cho D4: không gắn việc với máy của bước trước. Owner hỏi thêm cơ chế chạy ra sao và cách làm
+việc khi muốn một việc nằm ở một máy, yêu cầu thật thân thiện vì máy luôn kẹt. Shaper đề xuất phần đó ở §6 và AC9 đến AC12.
+Phần này mở rộng nghiệm thu, nên thảo luận chưa chốt.
 
-Chưa được duyệt: `q-6qi3j7gcgn` (Q1, duyệt thiết kế, hỏi 2026-12-25 03:05; gồm cả lựa chọn cho D4) hết hạn lúc 11:05 cùng ngày
-mà owner chưa trả lời. Mặc định đã áp dụng: thảo luận vẫn mở. Mặc định không phải là duyệt; owner vẫn trả lời được câu này.
+Câu hỏi `q-6qi3j7gcgn` (Q1) đã quá hạn và chỉ mô tả thiết kế vòng 1. Khi U1 rõ, shaper hỏi duyệt lại bằng một câu thay thế nó.
 
 ## 2. Mục tiêu & đề bài
 
@@ -74,9 +81,12 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F3 | Thứ tự kéo của bước chuẩn bị không đọc ghim hay gợi ý | đọc code | `packages/supervision/rust/src/pull_order.rs:206` (`preparation`); chỉ `admission_hold` (`portfolio.rs:525`) và lượt giành lại claim (`watcher.rs:210`) đọc |
 | F4 | Cửa claim đã nhận địa chỉ là id của việc | đọc origin | các ref `refs/fgos/claims/discussion/p-...` do planner của việc không qua thảo luận tạo |
 | F5 | Kết quả giữa các bước đi qua main, không nằm ở máy | đọc spec, git | thảo luận và kế hoạch đều land trước khi bước sau bắt đầu. Ngoại lệ: các vòng shaper chưa land nằm trên nhánh cục bộ (origin có 0 nhánh `discussion/*`) |
-| F6 | Gợi ý máy hiện chưa có tác dụng thật | đọc ref presence lúc 02:51 và 02:57 | cả hai máy chưa công bố `freeLeads`, nên gợi ý bị bỏ qua. Code đã có (plan `261222-1321`, done); cần bản phát hành mang nó |
+| F6 | Gợi ý máy (mềm) không có tác dụng khi các máy đều đầy | đọc ref presence 2026-12-25 13:36-13:43 | cả hai máy công bố `freeLeads: 0`; gợi ý chỉ được tôn trọng khi số đó lớn hơn 0 (`docs/platform/supervision/spec.md`, Published number and hints) |
 | F7 | Giá của một lần giữ chỗ | một phần đã đo | một lượt đọc origin khoảng 0,9 giây (`ds-dewrrfsb7k` vòng 18); trọn một lần claim chưa đo, ước 2-3 lượt |
-| Q1 | Duyệt thiết kế; có ưu tiên máy của bước trước hay không (D4) | chưa duyệt; hết hạn, giữ mở theo mặc định; vẫn chờ owner | `q-6qi3j7gcgn` |
+| F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
+| F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
+| U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
+| Q1 | Duyệt thiết kế | D4: owner chọn A; duyệt cả thiết kế chờ U1 | `q-6qi3j7gcgn`, sẽ được thay |
 
 ## 4. Quyết định đã chốt
 
@@ -98,6 +108,9 @@ chọn `Approve`.
 - 2026-12-25 Vòng 1. Shaper đọc code, spec, các thảo luận trước và đo F1. Chưa có câu trả lời nào của owner trong thảo luận này.
 - 2026-12-25 11:07. `q-6qi3j7gcgn` (Q1) quá hạn, owner chưa trả lời; kho câu hỏi áp mặc định "The discussion stays open.".
   Không có quyết định mới: D1 đến D7 giữ nguyên trạng thái chờ duyệt, thiết kế không đổi.
+- 2026-12-25 Vòng 2. Owner: "A. nhưng mà cơ chế thì như thế nào. và ux (cách làm việc) nên diễn ra theo cách nào nếu người dùng có ý
+  định muốn việc nào đó sẽ làm ở máy nào đó. hãy làm cho ux thật thân thiện, vì tài nguyên máy luôn kẹt." Shaper đo F6, tìm ra F8,
+  F9 và đề xuất phần UX ở §6; hỏi lại U1.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -128,13 +141,25 @@ flowchart TD
 - **Không tới được origin.** Không giữ được chỗ thì không bắt đầu bước mới, và lần thử đó không tính vào số vòng của việc.
 - **Chủ của từng phần.** Claim, ghim, gợi ý: `work-item`. Thứ tự, lọc, lượt quét: `supervision`. Không cần component mới.
 
+### Khi owner muốn một việc làm ở máy nào (đề xuất vòng 2)
+
+- **Nói một câu, một lần.** Owner nói với Miu "việc X làm ở fg-server2", hoặc chạy `fgos backlog set <việc> --host fg-server2`. Nhận tên ngắn.
+  Ghim đặt trên việc và theo nó qua mọi bước còn lại.
+- **Hai mức.** "Làm ở X" là ghim: chờ X. "Ưu tiên X" là gợi ý: X còn chỗ thì X làm, không thì máy nào trống trước làm.
+- **Trả lời ngay cái giá.** Máy đang có chỗ, đầy hay im; còn bao nhiêu việc đứng trước ở đó; lệnh bỏ ghim.
+- **Không giữ chỗ trống.** Ghim không chiếm chỗ và không chen hàng. Máy khác bỏ qua việc đó và làm việc kế tiếp; muốn làm sớm thì
+  đổi ưu tiên của việc, là chuyện khác.
+- **Việc đang chạy dở.** Bước đang chạy làm xong ở máy cũ; bước sau sang máy được ghim. Chuyển một kế hoạch đang thực thi thuộc
+  `p-7lyi4alivn`, không thuộc đây.
+- **Máy được ghim im.** Báo owner một lần kèm lệnh bỏ ghim; không tự chuyển.
+
 Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. Hôm nay nó vẫn chạy và có thể trùng.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC8. One plan; the planner decides the phases.
+- **Goal.** AC1 to AC12 (AC9 to AC12 wait for approval). One plan; the planner decides the phases.
 - **Design.** §6; D1 to D7.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
