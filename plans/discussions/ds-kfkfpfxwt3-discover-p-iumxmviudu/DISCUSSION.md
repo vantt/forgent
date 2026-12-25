@@ -54,6 +54,7 @@ Model thành phần là bản ghi ai sở hữu cái gì. Hàng `platform-founda
 | 9 | Quét lại trên main 432e69e156: hàng `platform-foundations` không đổi, `src/` không còn file nào, 11 quyết định vẫn dùng scope này. | rõ | `packages/component-authority/model/components.yaml:618`; `docs/decisions/index.md:18-28` |
 | 10 | Ngoài `convention` còn hai bên có ghi đường dẫn tài liệu luật để siết thay đổi: `supervision` (chặn fast lane) và domain coding (xếp vào loại `contract`, rigor high). Đây là bên dùng rõ hơn cho contract ở dòng 5; planner chọn. | rõ | `packages/supervision/contracts/plan-vocabulary.v1.json:17`; `domains/coding/slice-kinds.yaml:39` |
 | 11 | Trong các hàm slug xem lại, một cặp trùng thuật toán: `slugify` ở host và `slug` ở `identity`, chỉ khác giá trị khi rỗng. Các hàm slug còn lại làm việc khác nhau. Không đủ lý do cho nhà chung; nếu gom thì host gọi hàm của `identity`, ngoài phạm vi việc này. | rõ | `apps/fgos/src/wiring/portfolio.rs:484`; `packages/identity/rust/src/text.rs:41` |
+| 12 | Nếu chuyển luật đi thì chưa có thành phần nào nhận trọn. Gần nhất là `project-direction` (cùng tầng kernel, T0, chỉ có tài liệu), nhưng nó giữ tầm nhìn, sứ mệnh, chủ đề chiến lược của từng project; nhận luật thì phải mở rộng nghĩa của nó. `component-authority` tự ghi không được giữ L1-L10. `agent-context-engine` giữ cơ chế luật cho agent, không giữ nội dung kiến trúc. `documentation` giữ kho tài liệu và còn `designed`. | rõ (đọc model, chưa thử chuyển) | `packages/component-authority/model/components.yaml`; `docs/platform/component-authority/spec.md:55` |
 
 ## 4. Quyết định đã chốt
 
@@ -71,6 +72,7 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1 (q-m7rej36ikg); khi được 
 - 2026-12-25, vòng 1: shaper thử hai hướng và hỏi owner duyệt hướng giữ hàng (Q1).
 - 2026-12-25 07:53 UTC: q-m7rej36ikg hết hạn, chưa có câu trả lời của owner; mặc định áp dụng: "The discussion stays open."
 - 2026-12-25: owner yêu cầu quét lại code; kết quả ở §3 dòng 9-11, đề xuất không đổi.
+- 2026-12-25: owner hỏi nếu chuyển các luật đi thì có thành phần nào phù hợp chưa. Kết quả dò: chưa có chủ nhận trọn (§3 dòng 12). Đây là câu hỏi, chưa phải câu trả lời cho Q1.
 
 ## 6. Thiết kế đã chốt {#design}
 
