@@ -1,5 +1,10 @@
 # Phase 3: Integrate and close
 
+Run budget: the writing runs approved earlier are used up. On 2026-12-25 the owner approved one more case of at most 5
+dispatches, 3 of them writing (q-g37sbnq2g7, option A): one to merge main, two in reserve for a fix or another merge if
+main moves again. If all three are used and main still moves, stop and ask again. The brief of the first run is
+`slices-phase-03-merge-again.json`.
+
 Capability: code:test. Criterion: 7, on the combined tree.
 
 ## Inputs
