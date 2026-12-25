@@ -64,12 +64,21 @@ chạy tay 3 lần.
 
 | Lệnh | Người gọi chờ | Bằng chứng |
 |---|---|---|
-| Đọc một việc | Dựng lại toàn bộ trạng thái từ sự kiện đầu tiên ở mỗi lệnh, dù chỉ cần một việc | `Door::view` gọi `read_since(0)`, `apps/fgos/src/wiring/backlog_door.rs` |
+| Đọc một việc | Có bản lưu sẵn **sự kiện** (không đi lại git từ đầu), nhưng mỗi lệnh vẫn nạp hết sự kiện và dựng lại **trạng thái** từ đầu. Sửa câu vòng 3 "dựng lại toàn bộ" cho đúng | `StoreLog::checkpoint` trong `identity_log.rs`; `Door::view` gọi `read_since(0)`; spec Event Store mục 15: view cũ `state.json` đã bỏ cùng kho Node, nay không nơi nào giữ view |
 | Xem việc sẵn sàng | Như trên, cộng đọc các file kế hoạch, thảo luận và dữ kiện luồng để xếp thứ tự | `lens_inputs` trong `backlog_host.rs` |
 | Đổi trạng thái có kèm trả quyền giữ việc | Chờ khoá `event-seal` và các lượt mạng tới origin, rồi mới có trả lời | F3, F3a, F3b |
 
 Đề xuất đích đo với người gọi, chờ duyệt cùng thiết kế: đọc hoặc ghi một việc p95 dưới 0,3 giây; danh sách việc sẵn sàng p95 dưới 1 giây. Riêng **giành** quyền
 giữ việc phải chờ origin trả lời, nên không nằm trong đích này.
+
+### Hai máy cùng ghi (vòng 4, đọc spec và code)
+
+- Mỗi máy ghi vào sổ riêng của mình rồi gộp khi đồng bộ, nên không chờ nhau và không đè file nhau. Đồng bộ đặt 60 giây một lần; 25 commit gần nhất của mỗi
+  máy cách nhau trung vị 66 và 70 giây, lâu nhất 644 và 991 giây.
+- **Lỗ hổng:** hai máy cùng sửa một việc từ cùng một phiên bản thì khi gộp chỉ một bên có hiệu lực, kể cả khi sửa hai trường khác nhau. Bên thua đã được
+  trả lời "xong". Sự kiện vẫn còn trong lịch sử nhưng tác dụng bị bỏ (`apply_converging`, `packages/work-item/rust/src/model/view.rs`). Tìm trong code chưa
+  thấy chỗ nào báo lại. Spec mục 12 đòi ghi thành xung đột. Chưa đếm đã xảy ra bao nhiêu lần.
+- Đề xuất: khác trường thì giữ cả hai; cùng trường thì một bên thắng, bên thua thành xung đột có báo. Tính vào "không mất".
 
 ### Loại dữ liệu nào ghi trước được (đề xuất)
 
@@ -132,6 +141,8 @@ lần đổi.
   đưa sổ ra khỏi phạm vi.
 - 2026-12-25 (vòng 3) — Owner thấy câu trả lời lẫn sang thảo luận khác, hỏi mục tiêu gốc. Shaper nhận: sổ là của `ds-wp7ibx6xtx`, và đã bỏ sót phần
   đọc. Owner: "đúng mọi thứ qua event store phải nhanh (đổi với người gọi) và dữ liệu an toàn, không mất." → viết lại §1, §2.
+- 2026-12-26 (vòng 4) — Owner: "(1) anh tưởng đã có read view lâu rồi á. event store hoạt động trên 2 máy vậy việc ghi của nó có ảnh hưởng gì không".
+  Shaper kiểm code, sửa câu về phần đọc, ghi lỗ hổng khi hai máy cùng sửa một việc (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
