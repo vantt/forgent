@@ -95,7 +95,8 @@ When parking a phase on another party (an owner answer, another plan or an outsi
 in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,
 also park that phase with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id |
 plan dir | persona>"` and put the same line directly under the phase file's H1, landed once with `fgos land --paths`.
-`fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
+A lifter made only of question ids, plan directories and row ids (joined by `,` or `and`) is watched: the keeper
+mails you when all of it is over. Any other text is not. `fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
 `ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`: you do, while you are live; with no live lead and
 the lifter an answered or defaulted owner question or a `done` plan, the supervisor does. `parked` is a phase status
 only, never a plan status.
