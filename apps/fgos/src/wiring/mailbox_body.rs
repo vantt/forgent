@@ -748,7 +748,8 @@ mod tests {
 
     #[test]
     fn a_body_is_read_from_the_senders_mirror_and_a_missing_ref_or_blob_is_expired() {
-        let dir = std::env::temp_dir().join(format!("fgos-body-mirror-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-mirror-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         git(&dir, &["init", "-q"], None);
@@ -819,7 +820,8 @@ mod tests {
         use std::collections::BTreeMap;
         use std::os::unix::fs::PermissionsExt;
 
-        let t = std::env::temp_dir().join(format!("fgos-body-rotate-{}", std::process::id()));
+        let t = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-rotate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         std::fs::create_dir_all(&t).unwrap();
         std::fs::set_permissions(&t, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -950,7 +952,8 @@ mod tests {
         use std::os::unix::fs::DirBuilderExt;
         use std::time::Duration;
 
-        let t = std::env::temp_dir().join(format!("fgos-body-seal-{}", std::process::id()));
+        let t = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-body-seal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&t);
         std::fs::DirBuilder::new().mode(0o700).create(&t).unwrap();
         let seal = t.join("seal.lock");

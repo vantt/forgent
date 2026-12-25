@@ -17,7 +17,7 @@ impl Scratch {
             .unwrap()
             .as_nanos();
         let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-targets-{}-{nanos}-{serial}",
             std::process::id()
         ));
@@ -694,7 +694,8 @@ mod running_processes {
 // Why no existing test proves it: the other cases list cargo targets beside the worktrees, never inside one.
 #[test]
 fn a_finished_roles_build_output_goes_at_once_and_an_idle_worktrees_only_after_the_idle_age() {
-    let root = std::env::temp_dir().join(format!("fgos-worktree-builds-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-worktree-builds-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let worktree = root.join("project-worktrees/lane");
     let tagged = |dir: &std::path::Path| {

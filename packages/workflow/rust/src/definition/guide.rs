@@ -436,6 +436,10 @@ fn normalize_activities(
         if let Some(unit) = entry.get("unit") {
             row.insert("unit".into(), unit.clone());
         }
+        if let Some(verify) = entry.get("verify") {
+            let verify = text(Some(verify), &format!("{label}.verify"))?;
+            row.insert("verify".into(), Value::String(verify));
+        }
         activities.push(Value::Object(row));
     }
     unique_ids(&activities, "activities")?;

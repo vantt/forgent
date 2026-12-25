@@ -26,6 +26,10 @@ name = "lifecycle"
 path = "tests/lifecycle.rs"
 
 [[test]]
+name = "parts"
+path = "tests/parts.rs"
+
+[[test]]
 name = "pulse"
 path = "tests/pulse.rs"
 

@@ -161,6 +161,24 @@ pub fn confined_write_refusal(
     None
 }
 
+/// The id of the workflow a case was started with; `None` for an unknown case or one that records none.
+pub fn workflow_id_of(main_root: &Path, case_id: &str) -> Result<Option<String>, PortError> {
+    if main_root.as_os_str().is_empty() || !case_paths::is_case_id(case_id) {
+        return Ok(None);
+    }
+    if !run_dir_of(main_root, case_id).is_some_and(|d| d.exists()) {
+        return Ok(None);
+    }
+    let read = read_case_projection(main_root, case_id, true)?;
+    Ok(read
+        .events
+        .iter()
+        .find(|e| e.get("type").and_then(Value::as_str) == Some("workflow.start"))
+        .and_then(|e| e.pointer("/payload/workflowId"))
+        .and_then(Value::as_str)
+        .map(str::to_string))
+}
+
 /// What a case's pinned workflow says about an activity's Unit pattern and params, read without `advance`; `None`
 /// when the case or the activity has no Unit pattern.
 pub fn activity_unit_of(

@@ -51,8 +51,8 @@ struct Fixture {
 
 fn fixture(name: &str) -> Fixture {
     use std::os::unix::fs::PermissionsExt;
-    let root =
-        std::env::temp_dir().join(format!("fgos-walk-changes-{name}-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-walk-changes-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir(&root).unwrap();
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();

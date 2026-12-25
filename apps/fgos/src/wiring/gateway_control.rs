@@ -957,7 +957,7 @@ mod tests {
 
     fn scratch() -> Scratch {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-gateway-control-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::SeqCst)

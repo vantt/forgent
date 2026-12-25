@@ -967,6 +967,7 @@
       "branch",
       "paths",
       "message",
+      "note",
       "footprint",
       "target",
       "squash",
@@ -1168,6 +1169,7 @@
         "json",
         "help",
         "apply",
+        "compact",
         "settled"
       ],
       "query": [
@@ -1407,6 +1409,7 @@
       "plan",
       "phase",
       "sync",
+      "abort-sync",
       "unit",
       "pattern",
       "params",
@@ -1906,7 +1909,6 @@
         "worktree",
         "writes",
         "activity",
-        "capability",
         "timeout",
         "reason"
       ],

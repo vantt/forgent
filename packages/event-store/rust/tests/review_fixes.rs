@@ -131,7 +131,8 @@ fn legacy_hashes_are_verified_without_reencoding() {
 }
 #[test]
 fn machine_setup_and_io_have_distinct_codes() {
-    let root = std::env::temp_dir().join(format!("es-missing-{}", std::process::id()));
+    let root =
+        fgos_process::test_support::temp_dir().join(format!("es-missing-{}", std::process::id()));
     assert_eq!(
         machine_id(None, &root).unwrap_err().code.as_str(),
         "event-store-machine-id"

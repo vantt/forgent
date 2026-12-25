@@ -19,6 +19,8 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 fgos-choice = { path = ".", features = ["testing"] }
 
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it).

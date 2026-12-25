@@ -1,0 +1,27 @@
+{
+  "request": "Deliver plans/261224-1020-paths-land-clean-no-op (row p-v7p5np5gsa): fgos land --paths answers a clean no-op when the named files already are what main holds. This case carries phase 1, the only phase.",
+  "slices": [
+    {
+      "id": "answer-the-no-op",
+      "objective": "Phase 1: follow phase-01-answer-the-no-op-in-the-land-door.md steps 1 to 8 and the Design of plan.md. Acceptance criteria 1 to 6. Two things changed after the plan was written: packages/git/contracts/mutation-census.v1.json is no longer a tracked file (the scan runs when it is checked), so do not recreate it; and LandOutcome and LandPorts lost their worktree removal fields, because a land no longer removes a worktree. Prove that the test of criterion 1 fails with merge-slot-busy when the look is taken out, then put the look back. Do not land and do not edit files under plans/.",
+      "writes": [
+        "packages/land/rust/src/land.rs",
+        "packages/land/rust/tests/land.rs",
+        "apps/fgos/src/wiring/land.rs",
+        "apps/fgos/src/wiring/land/refusal.rs",
+        "apps/fgos/src/wiring/backlog_checkpoint.rs",
+        "apps/fgos/src/wiring/item_discovery.rs",
+        "apps/fgos/tests/backlog_checkpoint.rs",
+        "apps/fgos/tests/supervision_verbs.rs",
+        "packages/host-runtime/contracts/command-manifest.json",
+        "docs/platform/land/spec.md",
+        "changelog.d/261224-1020-paths-land-clean-no-op.md"
+      ],
+      "verify": "cargo test -p fgos-land",
+      "inputs": [
+        "plans/261224-1020-paths-land-clean-no-op/plan.md",
+        "plans/261224-1020-paths-land-clean-no-op/phase-01-answer-the-no-op-in-the-land-door.md"
+      ]
+    }
+  ]
+}

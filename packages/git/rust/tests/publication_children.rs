@@ -12,7 +12,8 @@ static LOGGING_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// `with_git_program`.
 fn logging_git_log() -> &'static Path {
     LOGGING_GIT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("fgos-publication-git-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-publication-git-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
         let real = Command::new("sh")
@@ -65,7 +66,7 @@ struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
         logging_git_log();
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-publication-children-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

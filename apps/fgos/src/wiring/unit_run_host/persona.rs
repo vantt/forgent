@@ -382,7 +382,7 @@ mod section_tests {
     }
 
     fn section(files: &[(&str, &str)], persona: &str, pinned: Option<&str>) -> String {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-persona-{}-{}",
             std::process::id(),
             N.fetch_add(1, Ordering::SeqCst)

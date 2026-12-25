@@ -1,7 +1,7 @@
 ---
 id: ds-sfsxekp7uc
 title: "Discovery: Split the runner loop src/runner/loop.mjs from runner"
-status: open
+status: paused
 source:
   - p-br2raf7juf
 created: 2026-12-24

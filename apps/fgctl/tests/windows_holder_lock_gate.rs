@@ -10,7 +10,8 @@ use fgos_holder_lock::HelperExe;
 
 #[test]
 fn the_gate_passes_with_the_fgctl_binary_as_helper() {
-    let root: PathBuf = std::env::temp_dir().join(format!("fgctl-gate-{}", std::process::id()));
+    let root: PathBuf =
+        fgos_process::test_support::temp_dir().join(format!("fgctl-gate-{}", std::process::id()));
     let outcome = holder_lock_gate(
         &root.join("ws"),
         &root.join("locks"),

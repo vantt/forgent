@@ -85,7 +85,7 @@ struct Scene {
 impl Scene {
     fn new() -> Self {
         let root = fs::canonicalize({
-            let root = std::env::temp_dir()
+            let root = fgos_process::test_support::temp_dir()
                 .join(format!("fgos-session-write-publish-{}", std::process::id()));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("home")).unwrap();

@@ -966,3 +966,15 @@ fn a_unit_with_no_verify_of_its_own_is_checked_by_unit_verify_before_verify() {
         );
     }
 }
+
+#[test]
+fn an_agent_checkers_claim_summary_is_the_finding_the_next_producer_reads() {
+    let result = json!({"seat": "reviewer", "outcome": "findings",
+        "runResult": {"agentClaim": {"summary": "src/a.rs:4 drops the error"}}});
+    assert_eq!(
+        loops::extract_findings(&result),
+        vec![json!(
+            "Seat reviewer reported findings: src/a.rs:4 drops the error"
+        )]
+    );
+}

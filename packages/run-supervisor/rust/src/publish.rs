@@ -58,7 +58,7 @@ mod install_mapping_tests {
     }
     #[test]
     fn errors_before_install_propagate_and_errors_after_install_keep_the_outcome() {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-run-supervisor-mapping-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

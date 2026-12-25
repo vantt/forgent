@@ -856,7 +856,8 @@ mod tests {
     }
 
     fn fgos(tag: &str) -> (FgosDir, PathBuf) {
-        let root = std::env::temp_dir().join(format!("srh-{}-{tag}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("srh-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let fgos_dir = FgosDir {
             path: root.join(".fgos"),

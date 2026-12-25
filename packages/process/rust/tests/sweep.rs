@@ -17,7 +17,8 @@ fn a_directory_sweep_stops_what_runs_inside_and_spares_what_runs_outside() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let root = std::env::temp_dir().join(format!("fgos-sweep-{}-{nanos}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-sweep-{}-{nanos}", std::process::id()));
     let inside = root.join("inside");
     let outside = root.join("outside");
     std::fs::create_dir_all(&inside).unwrap();
