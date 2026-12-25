@@ -12,6 +12,8 @@ description: >-
 
 # fgos-coding-planning
 
+Before you start, load `fgos-leading` and `fgos-coding-leading`: how to lead this work.
+
 Turns the decisions of a settled discussion, or a bound backlog row, into `plans/<dir>/plan.md` and its phase files,
 which a stranger could pick up cold. Shaping the plan and proving it are two steps: a fresh reader who did not write
 it does the proof (`fgos-coding-validating`).
