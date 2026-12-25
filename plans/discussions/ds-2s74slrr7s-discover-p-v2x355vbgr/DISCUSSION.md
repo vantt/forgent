@@ -14,6 +14,8 @@ case: wf-run-1798118414180-c046de1f
 
 Vòng 2 (2026-12-25): chủ chọn A cho Q1 (q-wgymeao6bl): đóng việc p-v2x355vbgr, không xây gì. Thảo luận dừng ở đây (tạm dừng, không chuyển sang lập kế hoạch). Quyết định áp dụng cho cả ds-gffnigchus, thảo luận mở trùng cho cùng việc.
 
+Bước đóng: câu trả lời đã được ghi và ack; việc p-v2x355vbgr đã `wontfix`; ds-gffnigchus đã `paused`. Sau khi nhánh này land: đặt `discussion:ds-2s74slrr7s` là `paused`, rồi `fgos session finish`.
+
 Mở lại khi nào: có ca lệch mới kèm đầu ra của cả hai bên (câu trả lời của `decide`, và `launch.command` cùng persona của phiên agent). Khi đó mở việc mới, không dùng lại việc này.
 
 ## 2. Mục tiêu & đề bài
