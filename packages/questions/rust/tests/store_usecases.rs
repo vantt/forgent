@@ -750,7 +750,7 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
     other.persona = Some("planner".into());
     assert_eq!(answer(other, &own).unwrap_err().code, "answer-not-owner");
     // Checked on another branch (a discussion of the same topic that is not its own) refuses too.
-    let elsewhere = OnBranch("discussion/ds-bbbbbbbbbb-other");
+    let elsewhere = OnBranch("discussion/ds-cccccccccc-d");
     let who = Fixed(Ok(shaper.clone()));
     assert_eq!(
         wired_on(&log, &who, &checkout, &elsewhere)
