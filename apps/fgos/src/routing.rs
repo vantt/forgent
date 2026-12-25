@@ -675,6 +675,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "branch",
             "paths",
             "message",
+            "note",
             "footprint",
             "target",
             "squash",
@@ -957,6 +958,9 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 }
                 if let Some(message) = call.value("message")? {
                     args.insert("message".to_owned(), json!(message));
+                }
+                if let Some(note) = call.value("note")? {
+                    args.insert("note".to_owned(), json!(note));
                 }
                 return Ok(Value::Object(args));
             }
@@ -2211,6 +2215,10 @@ mod confined_tests {
                 verb: "land",
                 args: json!({"branch": "feature"})
             }
+        );
+        assert_eq!(
+            built(&["land", "feature", "--note", "- why: a\nrejected: b"]).args,
+            json!({"branch": "feature", "note": "- why: a\nrejected: b"})
         );
         let refused = confined(&["land", "feature", "--test", "a.test"])
             .unwrap()

@@ -73,7 +73,7 @@ pub enum LandVerb {
 // ---------------------------------------------------------------------------------------------
 // Reading a call
 
-/// `fgos land [<branch>|--branch b] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]` or
+/// `fgos land [<branch>|--branch b [--note n]] [--paths a,b --message m] [--footprint ..] [--target t] [--squash]` or
 /// `fgos land --catch-up`, read with the shared parser. A flag the verb does not take was
 /// refused before this runs; the retired `--test` reaches here and is refused with its hint.
 pub fn project_request(
@@ -125,8 +125,20 @@ fn land_command(call: &Call) -> Result<LandCommand, CategorisedRefusal> {
     if paths.is_some() && message.is_none() {
         return Err(validation("land --paths needs --message"));
     }
+    // The note is the body of the landing commit, byte for byte; only a branch land has one to add.
+    let note = call.value("note").map_err(validation)?;
+    if paths.is_some() && note.is_some() {
+        return Err(validation(
+            "land --note goes with a branch land; a paths land says it in --message",
+        ));
+    }
+    let mut message =
+        message.unwrap_or_else(|| format!("land {}", branch.as_deref().unwrap_or("")));
+    if let Some(note) = note.filter(|note| !note.is_empty()) {
+        message = format!("{message}\n\n{note}");
+    }
     Ok(LandCommand {
-        message: message.unwrap_or_else(|| format!("land {}", branch.as_deref().unwrap_or(""))),
+        message,
         branch,
         paths,
         footprint: (!footprint.is_empty()).then_some(footprint),
@@ -879,6 +891,10 @@ mod tests {
                 && retired.message.contains("verify the change before landing"),
             "{}",
             retired.message
+        );
+        assert!(
+            call(&["land", "--paths", "a.md", "--message", "m", "--note", "n"]).is_err(),
+            "a paths land takes no note"
         );
         assert!(
             call(&["land", "--paths", "a.md"]).is_err(),
