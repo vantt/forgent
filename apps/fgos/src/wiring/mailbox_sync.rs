@@ -1,7 +1,9 @@
 //! `fgos hook mailbox-sync --dir <project> --remote <name>`: the detached child the mailbox
 //! hook and the mailbox verbs start (through `fgos_process::mapped::spawn_detached`)
 //! when mail may cross machines and the last sync is older than
-//! `eventStore.sync.intervalSec`. It runs one opportunistic Event Store sync of
+//! `eventStore.sync.intervalSec`. The scheduler's `mailbox-sync` job starts it with no
+//! arguments in the project root, and it then takes the remote from config and holds the
+//! job's lock. It runs one opportunistic Event Store sync of
 //! the clone. First it publishes the mailbox heads of this machine into the
 //! shared directory (Identity's signed `session-published` events, which is
 //! what makes a head addressable from another machine; signing runs
@@ -18,6 +20,7 @@ use super::mailbox_ingest::{self, Hold};
 use super::mailbox_remote;
 use fgos_event_store::clone as event_store_clone;
 use fgos_event_store::sync::{sync, sync_status, SyncRequest};
+use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Wait as LockWait};
 use fgos_identity::current::machine_info;
 use fgos_identity::directory;
 use fgos_identity::shared::{self, LogDoor};
@@ -38,25 +41,70 @@ pub fn main(args: &[OsString]) -> ! {
     std::process::exit(0)
 }
 
-/// The two flags, in this order: `--dir <project> --remote <name>`; the hook
-/// reads both from its config snapshot, so the child reads no config for them.
-fn parse(args: &[OsString]) -> Option<(PathBuf, String)> {
+/// Who started the child, as its arguments say.
+#[derive(Debug, PartialEq, Eq)]
+enum Call {
+    /// No arguments: the scheduler's job, started in the project root. The job row is shared by
+    /// every project, so it can name neither a directory nor a remote.
+    Scheduled,
+    /// `--dir <project> --remote <name>`, in this order: the hook and the verbs read both from
+    /// their config snapshot.
+    Named { dir: PathBuf, remote: String },
+}
+
+/// `None` for arguments of neither form.
+fn parse(args: &[OsString]) -> Option<Call> {
     match args {
+        [] => Some(Call::Scheduled),
         [dir_flag, dir, remote_flag, remote]
             if dir_flag == "--dir"
                 && remote_flag == "--remote"
                 && !dir.is_empty()
                 && !remote.is_empty() =>
         {
-            Some((PathBuf::from(dir), remote.to_str()?.to_owned()))
+            Some(Call::Named {
+                dir: PathBuf::from(dir),
+                remote: remote.to_str()?.to_owned(),
+            })
         }
         _ => None,
     }
 }
 
+/// The lock of the scheduler's `mailbox-sync` job, taken with one try: the pulse only asks whether
+/// it is held. `None` when another run still holds it, or when it cannot be taken (said on stderr).
+fn take_job_lock(dir: &Path) -> Option<Handle> {
+    let job = super::scheduler::job_lock(dir, "mailbox-sync");
+    if let Some(parent) = job.path.parent() {
+        if let Err(why) = std::fs::create_dir_all(parent) {
+            eprintln!("mailbox-sync: job lock: {why}");
+            return None;
+        }
+    }
+    match acquire(&job, Mode::Ex, LockWait::Try, 0) {
+        Acquire::Acquired(handle) => Some(handle),
+        Acquire::Held { .. } | Acquire::Timeout { .. } => None,
+        Acquire::Unavailable { reason, detail } => {
+            eprintln!("mailbox-sync: job lock: {}: {detail}", reason.as_str());
+            None
+        }
+    }
+}
+
 fn run(args: &[OsString]) {
-    let Some((dir, remote)) = parse(args) else {
+    let Some(call) = parse(args) else {
+        eprintln!("mailbox-sync: expected no arguments, or `--dir <project> --remote <name>`");
         return;
+    };
+    let (dir, named_remote) = match call {
+        Call::Named { dir, remote } => (dir, Some(remote)),
+        Call::Scheduled => match std::env::current_dir() {
+            Ok(dir) => (dir, None),
+            Err(why) => {
+                eprintln!("mailbox-sync: working directory: {why}");
+                return;
+            }
+        },
     };
     let fgos_dir = dir.join(".fgos");
     let (loaded, cross) = match project_mailbox(&fgos_dir) {
@@ -67,6 +115,15 @@ fn run(args: &[OsString]) {
             return;
         }
     };
+    // Held until the sync ends. A child the hook or a send started is not the job.
+    let _job = match named_remote {
+        Some(_) => None,
+        None => match take_job_lock(&dir) {
+            Some(handle) => Some(handle),
+            None => return,
+        },
+    };
+    let remote = named_remote.unwrap_or_else(|| cross.remote.clone());
     stamp(&fgos_dir, &remote);
     if let Err(why) = publish_heads(&dir, &fgos_dir, &loaded.limits) {
         eprintln!("mailbox-sync: {why}");
@@ -344,7 +401,7 @@ fn publish(dir: &Path, remote: &str) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse;
+    use super::{parse, Call};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -353,11 +410,14 @@ mod tests {
         let args = |list: &[&str]| list.iter().map(OsString::from).collect::<Vec<_>>();
         assert_eq!(
             parse(&args(&["--dir", "/project", "--remote", "origin"])),
-            Some((PathBuf::from("/project"), "origin".to_owned()))
+            Some(Call::Named {
+                dir: PathBuf::from("/project"),
+                remote: "origin".to_owned()
+            })
         );
+        assert_eq!(parse(&args(&[])), Some(Call::Scheduled));
         for bad in [
-            &[][..],
-            &["--dir"],
+            &["--dir"][..],
             &["--dir", "/project"],
             &["--dir", "", "--remote", "origin"],
             &["--dir", "/project", "--remote", ""],
