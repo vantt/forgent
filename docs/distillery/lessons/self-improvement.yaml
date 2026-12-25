@@ -67,10 +67,10 @@ lessons:
       evidence mới sau implement = **regression**, sau reject = **reconsideration** — đều
       cần acceptance mới; outcome observation ghi confirmed/ineffective/reverted theo lịch;
       legacy backfill conservative, hàng mơ hồ báo người chọn chứ không tự rewrite.
-    notable: >-
-      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving
-      nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per
-      item".
+    notable: |-
+      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per item".
+
+      Update @ec0bf319dd83: UNVERIFIABLE / LIKELY WRONG PIN. The mechanism strings it cites (--accept KEY, --outcome-after-traces, proposal_key SHA-256) have zero hits at both e70602a and ec0bf319dd83 outside mirrors; skills/bee-hive/templates/lib/backlog.mjs has only readBacklogCounts, rankBacklog, findDuplicateBacklogIds, featureBacklogRank and badge renderers. The live surface is `bee feedback rank` driven by bee-evolving (rank = pain x frequency x corroboration, SKILL.md#L47-L69). Re-check against decision 0008 or demote.
     where:
       - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
       - beehive@e70602a:docs/09-harness-course-adoption.md

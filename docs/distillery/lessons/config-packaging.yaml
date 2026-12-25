@@ -1477,6 +1477,49 @@ lessons:
       - tool_timeout_sec
     decision: {state: candidate}
 
+  - key: >-
+      migration-contract-is-the-store-format-conformance-corpus-before-any-port-concurrency-layer-last
+    domains:
+      - config-packaging
+      - testing-evals
+    layer: history
+    what: >-
+      Decision 0025 sets the strategy for porting bee's runtime from Node to Rust: the store
+      format is the migration contract and never changes in the same step as an
+      implementation (both languages read and write the same files); phase 0 makes the 18
+      module-importing suites language-neutral (inputs and outputs as data) before any port,
+      because 35 of 56 suites already drive the CLI across a process boundary; port whole
+      processes by call frequency times simplicity (hooks first, concurrency layer last,
+      because its cost is I/O not CPU); one rule has one implementation (port, prove,
+      delete); fail toward the old implementation; build distribution before the second
+      binary; every phase reversible by deleting a binary. It states honest expectations (a
+      Rust hook saves ~20 ms process start, nothing on I/O-bound work) and stop conditions
+      (under ~15 ms real-session win: stop after hooks).
+    notable: >-
+      fgOS has already made the move (the legacy-node boundary says Rust is the only door),
+      so this is mostly corroboration; the parts that transfer are the measured expectation
+      and stop conditions written before the work, 'neutralize the tests, do not port them'
+      as phase 0, and deferring the concurrency layer because it is the least safe code to
+      rewrite and gains least. The doctrine and prose product are 'never ported'. The three
+      lock bugs in the same week are the evidence for the last point.
+    where:
+      - beehive@ec0bf319dd83:docs/decisions/0025-rust-migration-strategy.md#L22-L42
+      - beehive@ec0bf319dd83:docs/decisions/0025-rust-migration-strategy.md#L55-L58
+    contrast: already-covered
+    host: core/instructions/legacy-node-cli-boundary.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        Host completed the migration; recorded as corroboration with a measured
+        stop-condition design. Not ranked.
+    decision: {state: candidate}
+
   - key: multi-channel-install
     domains:
       - config-packaging

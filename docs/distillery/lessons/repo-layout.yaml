@@ -587,7 +587,8 @@ lessons:
         concrete present failure in the host was established (fact a unproven), so no fact
         counts. No concrete present failure in the host was established (fact a unproven),
         so no fact counts. No concrete present failure in the host was established (fact a
-        unproven), so no fact counts.
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
     keywords:
       - end of life
       - legacy directory rejected

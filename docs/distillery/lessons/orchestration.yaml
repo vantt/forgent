@@ -807,6 +807,51 @@ lessons:
       - cannot-verify verdict
     decision: {state: candidate}
 
+  - key: idle-agent-is-not-finished-durable-state-test-and-report-once
+    domains:
+      - orchestration
+      - harness
+    layer: craft
+    what: >-
+      The dispatch loop counts an occupied runtime slot by a four-part test on the worker's
+      own durable state (phase is compounding-complete, zero open or claimed cells for its
+      feature, clean git tree, branch exactly wt/<slug>), read from that worktree's own
+      store. Pane-level agent_status is used for one thing only, spotting an anomaly (dead
+      session on unfinished work). Anomalies are announced once by reading the chat pane's
+      own recent scrollback for the same pane id and reason, with no state file; a blind
+      retry is named as how a cold loop turns one mistake into 1,440 a day.
+    notable: >-
+      Status reported by the runtime (idle, working) says nothing about whether an item is
+      done: an idle agent mid-item is normal, and treating idle as finished frees a slot for
+      a second spawn. Counting from work state (and deriving the worktree path from the
+      label rather than a pane field that can disagree with the real foreground cwd) gives a
+      verdict that survives a cold, memoryless iteration.
+      Report-once-by-reading-your-own-output keeps a stateless supervisor from repeating
+      itself without adding a registry. For fgOS this matches the supervisor's stateless
+      wake and gives it a concrete done test for a head that no lead watches.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-herding/SKILL.md#L134-L160
+      - beehive@ec0bf319dd83:skills/bee-herding/SKILL.md#L211-L229
+    contrast: extends
+    host: core/skills/fgos-supervisor/SKILL.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a supervisor that reads an idle pane as finished over-dispatches or stops live
+        work; b: the supervisor skill reads session state but states no work-state done test
+        for unwatched heads; e: the failure is silent until the cap is blown (observed as
+        ghost panes filling the four slots). One source; fleet-dispatch-and-merge-loop
+        covers the loop, not this test.
+    final_score: 9
+    decision: {state: candidate}
+
   - key: sdd-helpers-bind-to-cwd-repo-never-the-plan-path
     domains:
       - orchestration

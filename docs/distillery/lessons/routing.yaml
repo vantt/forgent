@@ -20,6 +20,8 @@ lessons:
       Update @aa8f54301c6d: Could not confirm at head: grep for 'First skill' in skills/bee-hive/SKILL.md returns nothing (the table may be worded differently); path checks for bee-hive/SKILL.md, references/routing-and-contracts.md and hooks/bee-chain-nudge.mjs exist. Mechanism not re-read; flag low-confidence.
 
       Update @485fd4062be1: Its repository-harness where entries (orchestration contract, interface.rs) are gone; the beehive evidence is untouched. Evidence from this source should no longer count.
+
+      Update @ec0bf319dd83: CHANGED in placement: the 'Request type -> First skill' table is no longer in skills/bee-hive/SKILL.md; it lives in skills/bee-hive/references/routing-and-contracts.md#L24-L40, and SKILL.md now opens with 'Triage first' (lane decided from the request alone before a second skill loads, docs/tiny/small skip bee-planning). Router prose cut 35,815 -> 29,115 bytes (805bf2b). Lesson still true; update the where and mention triage-first-early-exit.
     where:
       - beehive@e70602a:skills/bee-hive/SKILL.md
       - beehive@e70602a:skills/bee-hive/references/routing-and-contracts.md

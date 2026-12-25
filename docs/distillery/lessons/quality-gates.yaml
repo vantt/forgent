@@ -57,6 +57,147 @@ lessons:
       - scoped grep guard
     decision: {state: candidate}
 
+  - key: pointer-integrity-gate-with-negative-controls-ships-before-the-prose-cut
+    domains:
+      - quality-gates
+      - skills
+    layer: validation
+    what: >-
+      test_skill_pointers.mjs checks that every backticked references/*.md pointer in
+      skills/**/*.md resolves to a real file and, where it names a section, that the target
+      carries the heading. `--selftest` ships two negative controls (missing file, missing
+      section) that must be DETECTED. It landed before the router was slimmed, and on its
+      first run found three real broken pointers, fixed rather than tuned away.
+    notable: >-
+      Moving prose into a reference is exactly the migration whose instruction layer rots
+      silently, since guards protect content and nothing tests prose, so the reachability
+      net is shipped first (decision D5) and then validated the five new pointers the cut
+      created (96 to 101 checked, 0 broken). 'A gate never observed failing is not known to
+      work' is the discipline; the repo had already shipped three scans whose scope was too
+      narrow to catch what they existed for. The existing one-line-cite-plus-local-delta
+      lesson records the Rust descendant of this gate; this lesson is the ordering and the
+      self-proving shape.
+    where:
+      - beehive@ec0bf319dd83:scripts/test_skill_pointers.mjs#L40-L52
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L74-L80
+      - beehive@6d35da4dad16
+    contrast: extends
+    host: core/skills/instruction-audit/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a skill points at a reference that was renamed or never existed, so the agent
+        works without the rule it needed; b: the host's instruction-audit is periodic and
+        prose-led with no per-pointer gate named; d: a verify-chain suite with a selftest;
+        e: three broken pointers found on first run, invisible to every earlier audit.
+        Converges with closure-gate-proves-itself-by-mutation (beads-rust) on proving a gate
+        by injected failure.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: regen-obligation-derived-from-a-units-own-files-and-refused
+    domains:
+      - quality-gates
+      - planning
+    layer: enforcement
+    what: >-
+      `cells add/update` now refuses a cell whose `files` touch a path a repo-wide guard
+      hashes (release manifest, onboarding ledger) unless the cell's own verify carries that
+      guard's `--check` (and, for the manifest, its files list the manifest path). The guard
+      roots are parsed out of the guard scripts at every write, never hard-coded; a guard
+      script that is present but yields no root throws (blind) instead of passing; the
+      deliberate skip is a named recorded act (`regen_obligation_ack`).
+    notable: >-
+      The earlier lint asked a question the author could dodge ('your verify mentions the
+      manifest but your files omit it?'), so a cell that never mentioned it walked past; the
+      new rule derives the obligation from what the cell touches, so silence no longer
+      satisfies it. The scope of this trap was mis-stated three times by copying the
+      previous summary instead of re-reading the script (real answer: twelve manifest roots,
+      not six), which is the argument for deriving roots from the guard itself. For fgOS: a
+      plan's footprint trace could derive 'which standing gates does this footprint owe'
+      from the gates' own definitions instead of the plan author reciting them.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/cells.mjs#L115-L160
+      - beehive@e4ae32996b68
+    contrast: new
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+        - e
+      impact: 5
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a unit lands that moves a hashed path without the regen, turning the shared
+        baseline red for every concurrent head (concurrent heads collide); b: no host rule
+        derives owed gates from a footprint; c: five recorded recurrences of the same trap;
+        d: a refusal at write time; e: it passed two shape reviews unnoticed. One source,
+        backed by its own recurrence history.
+    final_score: 10
+    decision: {state: candidate}
+
+  - key: instruction-gate-is-line-local-and-measured-red-first-on-a-pristine-checkout
+    domains:
+      - quality-gates
+      - docs-style
+    layer: validation
+    what: >-
+      okf_instructions_fence.mjs fails the verify chain when any LINE under skills/**/*.md,
+      hooks/** or AGENTS.md names the retired state layer without carrying the new branch on
+      that same line, with three structural exemptions (branched line, legacy anchor
+      citation resolving via a stub, historical record), never a filename allowlist. It was
+      authored to run RED first against a pristine archive of the pre-fix HEAD, where it
+      named 24 misroutes in 10 files, nine found by no human audit.
+    notable: >-
+      Three hand audits found 7, then 2, then 6 gaps while the verify chain stayed green,
+      because nothing tests prose. The cheaper file-level rule (the file must mention the
+      new layer somewhere) was written first, measured, and thrown away: it scored green on
+      four of the six misroutes a human had already found, since an agent reads a bullet or
+      a hook message in isolation and a branch three paragraphs up does not travel with it.
+      So the unit of the rule is the unit of reading. The gate asks only the question a
+      machine can answer without lying (does this line know the new layer exists) and leaves
+      correctness to review. A gate written after the fixes proves only that the fixes were
+      made. For fgOS: the instruction-audit skill is a periodic prose audit; this shows how
+      to make one finding class a machine check.
+    where:
+      - beehive@ec0bf319dd83:scripts/okf_instructions_fence.mjs#L20-L48
+      - beehive@ec0bf319dd83:scripts/okf_instructions_fence.mjs#L112-L124
+      - beehive@6b69e53aa841
+    contrast: extends
+    host: core/skills/instruction-audit/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+        - e
+      impact: 5
+      evidence: 2
+      effort: 2
+      why: >-
+        a: after a migration an agent obeys an instruction line that names the retired layer
+        and is stopped by another guard; b: the host audit names no line-level check; c:
+        three consecutive human audits each missed some (7, 2, 6); d: a verify-chain script;
+        e: passes green while wrong, proven by the file-level rule scoring green on 4 of 6.
+        One source, with its own measured rejection of the weaker design.
+    final_score: 10
+    decision: {state: candidate}
+
   - key: reliability-gate-suite
     domains:
       - quality-gates
@@ -2505,7 +2646,10 @@ lessons:
       Nếu config ghi `commands.verify`, chạy 1 lần đầu phiên trước khi nhận việc; baseline
       đỏ → surface + thành fix-first cell. "Never build on red." Session finish cũng phải
       end green hoặc end red có cell + report.
-    notable: chống xây trên nền gãy — lỗ hổng phổ biến nhất của agent session.
+    notable: |-
+      chống xây trên nền gãy — lỗ hổng phổ biến nhất của agent session.
+
+      Update @ec0bf319dd83: MECHANISM GONE. The session-baseline full run is retired (ci-owned-verify D1, commits 20c3c27, 78d7cea v1.12.0): AGENTS.md at ec0bf319dd83 no longer carries a baseline rule; 'never build on red' survives as a cheap CI-status read (latest base-branch run plus any open verify-red issue) before the first claim. Suggest superseded-by:ci-owned-verify-gate and pin beehive@ec0bf319dd83:docs/history/ci-owned-verify/CONTEXT.md#L12-L18. Note fgOS keeps a local branch-point baseline compare (release check noNewRed), so for the host the contrast is 'contradicts' on the local run, 'agrees' on never-build-on-red.
     where:
       - beehive@e70602a:AGENTS.md
     legacy_where: '`AGENTS.md` startup 6 + session finish'
@@ -2520,6 +2664,7 @@ lessons:
       why: >-
         Host closing gate already proves no new red against the branch point, a stronger
         form of a session-start baseline.
+    status: superseded-by:ci-owned-verify-gate
     decision: {state: candidate}
     legacy: true
 
@@ -2659,7 +2804,8 @@ lessons:
         choice. No concrete present failure in the host was established (fact a unproven),
         so no fact counts. No concrete present failure in the host was established (fact a
         unproven), so no fact counts. No concrete present failure in the host was
-        established (fact a unproven), so no fact counts.
+        established (fact a unproven), so no fact counts. No concrete present failure in the
+        host was established (fact a unproven), so no fact counts.
     keywords:
       - dependency direction
       - fixtures

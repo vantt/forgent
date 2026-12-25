@@ -624,6 +624,40 @@ lessons:
       - project:forgent
     decision: {state: candidate}
 
+  - key: done-flip-enumerates-every-acceptance-clause-with-cited-evidence
+    domains:
+      - planning
+      - quality-gates
+    layer: wording
+    what: >-
+      Scribing's row-to-done flip now enumerates every clause of the row's Condition of
+      Satisfaction with cited evidence; any unevidenced clause keeps the row in-flight with
+      a Delivered:/Remaining: annotation (split allowed when the delivered subset ships
+      alone); a silent full flip on partial delivery is never allowed, and the compounding
+      fallback is identical and never looser. The first flip executed under the rule (P57)
+      is recorded in the decision-memory spec close.
+    notable: >-
+      Same shape as the host's [core]/[debt-ok] acceptance marks and named-debt remainder,
+      reached independently; the sharper wording is 'silent full flip on partial delivery is
+      never allowed' and the requirement that every clause cites evidence.
+    where:
+      - beehive@e750945e10ea
+      - beehive@ec0bf319dd83:docs/specs/decision-memory.md#L1-L12
+    contrast: already-covered
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        Host already marks criteria core or debt-ok and records remainders as named debt;
+        recorded to show convergence, not ranked.
+    decision: {state: candidate}
+
   - key: epic-story-hierarchy
     domains:
       - planning
