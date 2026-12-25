@@ -3754,6 +3754,256 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     let _ = foreground.wait();
 }
 
+/// Old, unwoken mail for a live planner whose placed pane is idle. Identity deliberately has no
+/// routable terminal key (only a stale pane id), so the typed wake refuses with `unknown`.
+fn old_idle_mail(scene: &Scene) -> (IdleHerdr, fgos_mailbox::record::Record, i64) {
+    use fgos_mailbox::record::{Reported, Wait};
+    use fgos_mailbox_core::{Cli, Recipient, RegisterRequest, SendRequest, Timestamp, WriterKey};
+    let herdr = idle_herdr(scene, "idle-mail-slot");
+    scene.vars.borrow_mut().extend(herdr.env.iter().cloned());
+    register_session_at(
+        scene,
+        "head:planner-old-mail",
+        "old-mail",
+        None,
+        true,
+        None,
+        Some(("planner", "old-mail")),
+    );
+    let placement = scene
+        .project()
+        .join(".fgos/runtime/session-rotation/planner-old-mail");
+    fs::create_dir_all(&placement).unwrap();
+    fs::write(
+        placement.join("placement.json"),
+        serde_json::json!({
+            "placement": {"host": "terminal", "key": "idle-mail-slot"},
+            "runDir": scene.project(),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs() as i64;
+    let old = Timestamp::from_millis((now - 120) as u64 * 1000);
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let record = fgos_mailbox::record::Record::open(scene.project().join(".fgos")).unwrap();
+    let name = record
+        .hold(Wait::Try, old, &limits, |state, ids| {
+            Reported::changing(
+                state
+                    .register(
+                        RegisterRequest {
+                            key: WriterKey::new("old-mail").unwrap(),
+                            cli: Cli::new("claude").unwrap(),
+                            project: "demo".into(),
+                            own_suffix: None,
+                            head: fgos_mailbox::head::head_text(
+                                &fgos_identity::current::os_record(std::process::id()).unwrap(),
+                            ),
+                        },
+                        None,
+                        old,
+                        &limits,
+                        ids,
+                    )
+                    .unwrap(),
+            )
+        })
+        .unwrap()
+        .value
+        .value;
+    let name = match name {
+        fgos_mailbox_core::Registered::Created { name, .. }
+        | fgos_mailbox_core::Registered::Refreshed { name, .. }
+        | fgos_mailbox_core::Registered::Replaced { name, .. } => name,
+    };
+    record
+        .send(
+            SendRequest {
+                from: WriterKey::new("sender").unwrap(),
+                to: Recipient::Name(name.as_str().into()),
+                body: "old mail without a wake",
+                wake: false,
+                reply_to: None,
+                need_ack: None,
+                from_role: None,
+                dead_keys: Default::default(),
+                stop_drains: Default::default(),
+                nudge_clis: Default::default(),
+            },
+            Wait::Try,
+            old,
+            &limits,
+        )
+        .unwrap();
+    (herdr, record, now)
+}
+
+fn idle_nudge_history(scene: &Scene) -> PathBuf {
+    scene
+        .project()
+        .join(".fgos/runtime/keeper/idle-nudges.json")
+}
+
+// The existing nudge event test starts after escalation and never runs the old-mail tending path.
+#[test]
+fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_history_after_mail_is_read()
+{
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("idle-mail-result", &config);
+    let (_herdr, record, now) = old_idle_mail(&scene);
+    let first = scene.run(&["keeper", "run", "--json"]);
+    assert!(first.status.success(), "{}", text(&first));
+    let path = idle_nudge_history(&scene);
+    let mut history: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let role = "head:planner-old-mail";
+    assert_eq!(history[role]["tries"], 1, "{history}");
+    assert_eq!(
+        history[role]["result"],
+        serde_json::json!({"status":"refused","reason":"unknown"}),
+        "{history}"
+    );
+    let log = String::from_utf8(first.stderr).unwrap();
+    assert!(
+        log.lines().any(|line| line.contains(role)
+            && line.contains("unknown")
+            && line.contains("refused")
+            && line.contains("at=")),
+        "{log}"
+    );
+    // The old reader extracts only tries and last, ignoring the additive result field.
+    let legacy = |entry: &Value| fgos_supervision::watcher::IdleNudge {
+        tries: entry["tries"].as_u64().unwrap() as u32,
+        last: entry["last"].as_i64().unwrap(),
+    };
+    assert_eq!(legacy(&history[role]).tries, 1);
+    // A tick before the next attempt rewrites no result away.
+    keep(&scene);
+    let unchanged: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(unchanged[role], history[role]);
+    history[role]["last"] = serde_json::json!(now - 61);
+    fs::write(&path, history.to_string()).unwrap();
+    keep(&scene);
+    history = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(history[role]["tries"], 2, "{history}");
+    assert_eq!(history[role]["result"]["reason"], "unknown", "{history}");
+    history[role]["last"] = serde_json::json!(now - 61);
+    fs::write(&path, history.to_string()).unwrap();
+    keep(&scene);
+    let raised: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(raised[role]["tries"], 3, "{raised}");
+    assert_eq!(raised[role]["result"], history[role]["result"], "{raised}");
+    let queue = scene.data(&["supervisor", "queue", "--json"]);
+    assert!(
+        queue["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["ref"].as_str().is_some_and(|s| s.contains(role))
+                && e["reason"].as_str().is_some_and(|s| s.contains("unknown"))),
+        "{queue}"
+    );
+    let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+    let key = fgos_mailbox_core::WriterKey::new("old-mail").unwrap();
+    let stamp = fgos_mailbox_core::Timestamp::from_millis(now as u64 * 1000);
+    let mut mail = Vec::new();
+    fgos_mailbox::verbs::inbox_claim(
+        &record,
+        &key,
+        fgos_mailbox::record::Wait::Try,
+        &|| stamp,
+        &limits,
+        &|_, _, _| None,
+        &mut mail,
+    )
+    .unwrap();
+    assert!(String::from_utf8(mail)
+        .unwrap()
+        .contains("old mail without a wake"));
+    keep(&scene);
+    let cleared: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert!(cleared.get(role).is_none(), "{cleared}");
+}
+
+// No other test replays old unread mail through the keeper's identity, lock and activity skips.
+// These are conservative skips, not evidence that one caused the historical planner's missed wake.
+#[test]
+fn old_mail_survives_a_missing_holder_a_busy_record_and_unknown_activity_and_is_retried_next_run() {
+    use fgos_mailbox::record::{Paths, Wait};
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    for case in ["missing-holder", "record-busy", "activity-unknown"] {
+        let scene = Scene::new(case, &config);
+        let (herdr, record, now) = old_idle_mail(&scene);
+        let identity = fgos_identity::directory::directory(&scene.root.join("state"));
+        let mut removed = Vec::new();
+        if case == "missing-holder" {
+            for entry in fs::read_dir(&identity).unwrap().flatten() {
+                if entry.path().extension().is_some_and(|e| e == "json") {
+                    removed.push((entry.path(), fs::read(entry.path()).unwrap()));
+                    fs::remove_file(entry.path()).unwrap();
+                }
+            }
+            assert!(!removed.is_empty(), "the registered holder was removed");
+        }
+        if case == "activity-unknown" {
+            fs::write(herdr.dir.join("agent-status"), "unknown").unwrap();
+        }
+        let mut lock = fgos_holder_lock::LockScope::seeded(vec![]).unwrap();
+        if case == "record-busy" {
+            lock.acquire(
+                Paths::lock_name(),
+                &record.paths().lock_params().unwrap(),
+                Wait::Try,
+            )
+            .unwrap();
+        }
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{case}: {}", text(&out));
+        assert!(
+            !idle_nudge_history(&scene).exists(),
+            "{case}: no try consumed"
+        );
+        assert!(
+            !String::from_utf8_lossy(&out.stderr).contains("idle-nudge at="),
+            "{case}: no wake attempted"
+        );
+        drop(lock);
+        let limits = fgos_mailbox::limits::load(None).unwrap().limits;
+        let key = fgos_mailbox_core::WriterKey::new("old-mail").unwrap();
+        let stamp = fgos_mailbox_core::Timestamp::from_millis(now as u64 * 1000);
+        assert_eq!(
+            fgos_mailbox::verbs::pending_age_secs(&record, &key, Wait::Try, stamp, &limits)
+                .unwrap(),
+            Some(120),
+            "{case}: mail remains pending"
+        );
+        for (path, bytes) in removed {
+            fs::write(path, bytes).unwrap();
+        }
+        fs::write(herdr.dir.join("agent-status"), "idle").unwrap();
+        keep(&scene);
+        let retried: Value =
+            serde_json::from_slice(&fs::read(idle_nudge_history(&scene)).unwrap()).unwrap();
+        assert_eq!(
+            retried["head:planner-old-mail"]["tries"], 1,
+            "{case}: {retried}"
+        );
+        assert_eq!(
+            retried["head:planner-old-mail"]["result"]["status"], "refused",
+            "{case}: {retried}"
+        );
+    }
+}
+
 #[test]
 fn an_open_idle_nudge_event_names_its_head_for_session_type_and_no_other_head() {
     if fgos_identity::confined_by_os() == Some(true) {
