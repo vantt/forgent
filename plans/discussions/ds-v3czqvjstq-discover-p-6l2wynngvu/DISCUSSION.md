@@ -56,7 +56,8 @@ việc, origin làm trọng tài, ghim là cứng, gợi ý là mềm, không c�
 bước trước khi có kế hoạch (tìm hiểu, bàn thiết kế). Hôm nay hai bước này không giữ chỗ trên origin, nên hai máy làm trùng.
 Điều mới duy nhất owner cần cân: có giữ một việc ở nguyên một máy qua các bước hay không (D4; đề xuất: không).
 
-Câu hỏi đang chờ owner: `q-6qi3j7gcgn` (Q1, duyệt thiết kế, hỏi 2026-12-25 03:05; gồm cả lựa chọn cho D4).
+Chưa được duyệt: `q-6qi3j7gcgn` (Q1, duyệt thiết kế, hỏi 2026-12-25 03:05; gồm cả lựa chọn cho D4) hết hạn lúc 11:05 cùng ngày
+mà owner chưa trả lời. Mặc định đã áp dụng: thảo luận vẫn mở. Mặc định không phải là duyệt; owner vẫn trả lời được câu này.
 
 ## 2. Mục tiêu & đề bài
 
@@ -75,7 +76,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F5 | Kết quả giữa các bước đi qua main, không nằm ở máy | đọc spec, git | thảo luận và kế hoạch đều land trước khi bước sau bắt đầu. Ngoại lệ: các vòng shaper chưa land nằm trên nhánh cục bộ (origin có 0 nhánh `discussion/*`) |
 | F6 | Gợi ý máy hiện chưa có tác dụng thật | đọc ref presence lúc 02:51 và 02:57 | cả hai máy chưa công bố `freeLeads`, nên gợi ý bị bỏ qua. Code đã có (plan `261222-1321`, done); cần bản phát hành mang nó |
 | F7 | Giá của một lần giữ chỗ | một phần đã đo | một lượt đọc origin khoảng 0,9 giây (`ds-dewrrfsb7k` vòng 18); trọn một lần claim chưa đo, ước 2-3 lượt |
-| Q1 | Duyệt thiết kế; có ưu tiên máy của bước trước hay không (D4) | chờ owner | `q-6qi3j7gcgn` |
+| Q1 | Duyệt thiết kế; có ưu tiên máy của bước trước hay không (D4) | chưa duyệt; hết hạn, giữ mở theo mặc định; vẫn chờ owner | `q-6qi3j7gcgn` |
 
 ## 4. Quyết định đã chốt
 
@@ -95,6 +96,8 @@ chọn `Approve`.
 ## 5. Q&A log
 
 - 2026-12-25 Vòng 1. Shaper đọc code, spec, các thảo luận trước và đo F1. Chưa có câu trả lời nào của owner trong thảo luận này.
+- 2026-12-25 11:07. `q-6qi3j7gcgn` (Q1) quá hạn, owner chưa trả lời; kho câu hỏi áp mặc định "The discussion stays open.".
+  Không có quyết định mới: D1 đến D7 giữ nguyên trạng thái chờ duyệt, thiết kế không đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
