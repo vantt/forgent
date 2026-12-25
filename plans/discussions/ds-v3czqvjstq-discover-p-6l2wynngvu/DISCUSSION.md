@@ -66,19 +66,25 @@ discussion: open
     today: 721,587 bytes over a 262,144 limit).
   - AC15 `[core]` An item added through the item door by any caller appears on the board, and is taken by a machine with room,
     with no step that names a machine.
-- **Open points.** The owner did not approve this design yet and asked for a change; which one is open (`q-yjzg4rq3jy`). It blocks
-  every part.
+- **Draft criteria (round 6, not approved; they depend on Q4 (`q-idti6u6x6m`)).**
+  - AC16 The board shows, for every waiting item, what it waits for (an item, an owner question or a time) and for what result.
+    Edges set in advance come from the item record; a wait met while running is recorded by the head that waits.
+  - AC17 When no lead slot is free, a running item that waits gives up its slot and its seat. The freed slot goes to the first item in
+    the order, where an item others wait for already ranks early. With free slots nothing is given up.
+  - AC18 When the wait ends, the item takes the next free slot before any new item, on the machine that holds its branch. A cycle
+    of waits is raised once, naming the items, and never waits silently.
+- **Open points.** Q4 (`q-idti6u6x6m`) (may working items be made to yield, or only waiting ones) blocks AC16 to AC18 and the approval.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
   it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 5 (2026-12-25). Owner chưa duyệt: với câu duyệt `q-aszzd3fd62`, owner chọn "Sửa thêm rồi hỏi lại", và câu trả lời lưu lại không kèm
-điểm cần sửa. Thiết kế ở §6 giữ nguyên như vòng 4, chưa sửa gì vì chưa biết sửa điểm nào.
+Vòng 6 (2026-12-25). Owner thêm một yêu cầu: bảng có đồ thị "việc nào chờ việc nào, chờ xong cái gì", để khi cạn tài nguyên thì việc tự
+nhường. Bản nháp ở §6 "Tự nhường khi cạn chỗ"; AC16 đến AC18 là nháp. Owner cũng hỏi hình dạng của bảng; trả lời ở §6 "Hình dạng của bảng".
 
-Đang chờ owner: `q-yjzg4rq3jy`, "anh muốn sửa điểm nào?". Có câu trả lời thì sửa §4, §6, hand-off rồi hỏi duyệt lại. U1 (làm ở máy X
-mà X đầy thì chờ X) vẫn chưa được trả lời.
+Đang chờ owner: Q4 (`q-idti6u6x6m`), chỉ việc đang chờ mới nhường, hay cả việc đang làm dở. U1 (làm ở máy X mà X đầy thì chờ X) vẫn chưa được
+trả lời riêng; nó nằm trong câu duyệt sau cùng.
 
 ## 2. Mục tiêu & đề bài
 
@@ -101,12 +107,18 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
 | Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29 | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`) |
-| Q3 | Owner muốn sửa điểm nào của thiết kế | chờ owner; chặn cả thiết kế | `q-yjzg4rq3jy` |
+| Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
+| Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | chờ owner; đề xuất: chỉ việc đang chờ | `q-idti6u6x6m` |
 
 | U2 | Ai gán việc cho máy: bảng chung và máy tự lấy lúc có chỗ, hay một bộ chia gán trước | rõ: owner chọn A (cách 2), thêm bộ chia nằm trên để gateway dùng sau | bảng dưới; D8, D9 |
 | F10 | Gateway hôm nay không có cửa nhận việc mới | đọc code | `apps/fgos-gateway/src/gateway.rs:801-824`: đọc backlog, trả lời câu hỏi, mở phiên |
 | F11 | Số chỗ công bố hôm nay chỉ tính lead | đọc spec | `freeLeads`; gợi ý cho tìm hiểu, shaper, planner cần biết chỗ của đúng loại đó (AC4) |
 | F12 | Việc từ ngoài đã có luật: đi qua một cửa, thành sự kiện trước, nội dung không được tin | đọc việc | `p-jctgbaw444`, `ds-yb4uz2p6hz` |
+| F13 | Đồ thị phụ thuộc đã có, nhưng thưa | đo 2026-12-25 bằng `fgos backlog query health` | 650 việc mở, 533 việc (82%) không nối với việc nào. Thứ tự kéo đã đưa việc mở đường lên trước (`owner_lens`, flow-blocker), và cửa ghi đã từ chối vòng lặp |
+| F14 | Không nơi nào ghi một việc đang chạy chờ cái gì | đọc spec | `docs/platform/supervision/spec.md` 1.2: "no production source yet projects a live head's wait". Hình của bản ghi (`waitingOn`) đã có trong `scheduling-record.v1.json` |
+| F15 | Kế hoạch đang chờ vẫn giữ suất lead | đọc code, test `a_running_plan_waiting_on_an_owner_question_still_holds_its_slot` | `maxLeads` là 4 theo mặc định. Lead ngủ đã trả ghế của máy (spec 1.3), nhưng kế hoạch vẫn tính vào `maxLeads` |
+| F16 | Luật "việc chờ không giữ suất" từng có rồi bị bỏ | đọc git | owner chọn 2026-11-24 (`q-eoxlvo7i4r`); bỏ 2026-12-02 (`e003b9f21b`, `2220cd616e`), commit không ghi lý do. Bản "yield" sau đó bị loại vì "a lead's yield frees no lane"; ghế máy đo được (F15) làm lý do đó không còn đúng trọn vẹn |
+| F17 | Hết suất là chuyện thường | đo 2026-12-25 bằng `fgos supervisor records` | 177 bản ghi bị giữ `at-cap`. Chưa đo được bao nhiêu suất đang bị việc chờ chiếm, vì F14 |
 
 ### Bảng giao việc chung (vòng 3) {#shared-board}
 
@@ -165,6 +177,13 @@ chọn `Approve`.
 - 2026-12-25 14:29 Vòng 5. Owner trả lời `q-aszzd3fd62` (duyệt thiết kế, qua secretary): "Sửa thêm rồi hỏi lại", không kèm điểm cần sửa.
   Shaper tìm trong câu trả lời, hộp thư và main, không thấy lời owner. Không có quyết định mới, không đoán thay owner; hỏi `q-yjzg4rq3jy`.
 
+- 2026-12-25 Vòng 6. Owner, trong chat: "bảng giao việc chung nên có graph phụ thuộc, tức là item nào đang chờ item nào cho xong việc gì.
+  mục đích là hễ mà cạn nguồn lực thì tự nhường." Đây là câu trả lời cho `q-yjzg4rq3jy`; cửa trả lời từ chối shaper ghi thay
+  (`answer-not-owner`), nên lời owner ghi ở đây. Shaper tìm ra F13 đến F17, viết nháp luật nhường, hỏi Q4. Secretary cho biết owner cũng nói
+  muốn thảo luận sâu hơn với shaper.
+- 2026-12-25 Vòng 6. Owner hỏi: "hình dạng bảng chia việc này ra sao? nó không phải backlog đâu nhỉ, hay ghi luôn vào backlog?" Trả lời: không
+  phải backlog, không ghi vào backlog; là cách nhìn tính ra lúc đọc từ ba nguồn (§6 "Hình dạng của bảng"). Không đổi AC14.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và trả lời mỗi máy nên lấy việc
@@ -202,6 +221,30 @@ flowchart TD
   land; các vòng chưa land trên máy chết không theo sang (F5), còn câu trả lời của owner nằm trong kho câu hỏi nên không mất.
 - **Không tới được origin.** Không giữ được chỗ thì không bắt đầu bước mới, và lần thử đó không tính vào số vòng của việc.
 - **Chủ của từng phần.** Việc, claim, ghim, gợi ý: `work-item`. Bộ chia, bảng, lượt quét: `supervision`. Không cần component mới.
+
+### Hình dạng của bảng
+
+Không phải backlog, không có file hay kho riêng. Backlog trả lời "có những việc gì, việc nào quan trọng hơn"; bảng trả lời "lúc này ai làm gì,
+ở đâu, đang chờ gì".
+
+| Cột | Nguồn |
+|---|---|
+| Thứ tự, việc, ghim hay gợi ý máy, việc phải xong trước | hồ sơ của việc (`work-item`), kho mà `plans/backlog.md` được in ra từ đó |
+| Bước, máy đang giữ, đang chờ gì | claim trên origin; bản ghi chờ của phiên đang chạy |
+| Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
+
+Điều lâu dài (ghim, phụ thuộc biết trước) ghi vào hồ sơ việc. Điều đổi từng phút (đang chạy, đang chờ, còn chỗ) không ghi vào backlog và không
+tạo commit trên main.
+
+### Tự nhường khi cạn chỗ (nháp vòng 6, chờ Q4)
+
+- **Đồ thị.** Hai loại cạnh: biết trước (`dependsOn`, `waitsFor`, đã có) và gặp lúc đang chạy (chưa ghi ở đâu, F14). Mỗi cạnh nói chờ ai và chờ
+  xong cái gì: một việc đã lên main, một câu trả lời của owner, hay một thời điểm.
+- **Khi nào nhường.** Chỉ khi máy hết chỗ. Việc đang chờ trả suất và ghế; phiên được cho ngủ, nhánh và worktree giữ nguyên.
+- **Nhường cho ai.** Việc đứng đầu thứ tự chung. Việc được nhiều việc khác chờ đã đứng gần đầu, nên không cần luật xếp hạng mới.
+- **Quay lại.** Chờ xong thì lấy chỗ trống kế tiếp, trước mọi việc mới, trên đúng máy đang giữ nhánh của nó.
+- **Vòng lặp.** A chờ B, B chờ A: báo một lần, nêu tên các việc.
+- **Giá.** Nhường trả lại suất, ghế và bộ nhớ, không trả lại ổ đĩa. Mỗi lần quay lại có thể phải nạp lại ngữ cảnh.
 
 ### Khi owner muốn một việc làm ở máy nào
 
