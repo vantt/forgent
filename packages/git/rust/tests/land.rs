@@ -289,8 +289,10 @@ fn prepare_refuses_a_dirty_path_only_the_candidate_writes_and_leaves_nothing_beh
         .unwrap()
         .contains("dirty path b "));
     let left = fs::read_dir(f.main.join(".fgos/runtime/git-candidates"))
-        .map(|d| d.count())
-        .unwrap_or(0);
+        .unwrap()
+        .collect::<std::io::Result<Vec<_>>>()
+        .unwrap()
+        .len();
     assert_eq!(left, 0, "no candidate directory is left");
     assert_eq!(git(&f.main, &["worktree", "list"]).lines().count(), 1);
     assert_eq!(
