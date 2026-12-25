@@ -305,6 +305,77 @@ fn unread_keys(raw: &Value) -> Vec<String> {
     out
 }
 
+/// The strings of a list.
+fn names(value: &Value) -> impl Iterator<Item = &str> {
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
+/// What a guide declares that nothing can ever use, and a closure it can never reach. A file without activities
+/// has neither.
+fn dead_declarations(raw: &Value) -> Vec<String> {
+    let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
+    let activities = rows(head, "activities");
+    if activities.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for step in rows(raw, "steps") {
+        for operation in rows(step, "operations") {
+            let name = format!("{}/{}", text(step, "id"), text(operation, "id"));
+            if !activities.iter().any(|a| text(a, "operation") == name) {
+                out.push(format!(
+                    "operation \"{name}\" is named by no activity, so its task-spec and skills are never used"
+                ));
+            }
+        }
+    }
+    for activity in activities {
+        let (id, unit) = (text(activity, "id"), &activity["unit"]);
+        if !rows(unit, "seats").is_empty() && proof(activity) != Some("review-verdict") {
+            out.push(format!(
+                "activity \"{id}\" declares seats, which are read only on the review activity (proof: review-verdict)"
+            ));
+        }
+        if unit.get("persona").is_some() && text(unit, "kind") == "integrate" {
+            out.push(format!(
+                "activity \"{id}\" declares a persona, and an integrate activity runs no worker"
+            ));
+        }
+    }
+    // The first milestone is what the case is started with; every other one needs a producer that can be entered.
+    let milestones = rows(head, "milestones");
+    let mut reached: BTreeSet<&str> = milestones.iter().take(1).map(|m| text(m, "id")).collect();
+    reached.extend(
+        milestones
+            .iter()
+            .filter(|m| m.get("settledBy").is_some())
+            .map(|m| text(m, "id")),
+    );
+    loop {
+        let before = reached.len();
+        for activity in activities {
+            if names(&activity["entry"]).all(|m| reached.contains(m)) {
+                reached.extend(names(&activity["produces"]));
+            }
+        }
+        if reached.len() == before {
+            break;
+        }
+    }
+    for milestone in names(&head["closure"]) {
+        if !reached.contains(milestone) {
+            out.push(format!(
+                "closure milestone \"{milestone}\" is unreachable: no activity that can be entered produces it"
+            ));
+        }
+    }
+    out
+}
+
 fn drafts(
     root: &Path,
     payload: Option<&Path>,
@@ -375,7 +446,8 @@ fn drafts(
                     continue;
                 }
             };
-            let unread = unread_keys(&raw);
+            let mut unread = unread_keys(&raw);
+            unread.extend(dead_declarations(&raw));
             if !unread.is_empty() {
                 problems.extend(unread.into_iter().map(|why| format!("{rel}: {why}")));
                 continue;

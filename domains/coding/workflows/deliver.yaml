@@ -69,6 +69,7 @@ activities:
   - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict, unit: { capability: review, persona: code-reviewer, seats: [{ seat: red-team, persona: red-team }] } }
   - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { persona: debugger } }
   - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate }, verify: fgos coding verify }
+  - { id: land, operation: none, entry: [integrated], produces: [merged], effects: writes }
   - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
   - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
   - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes, proof: none, unit: { persona: fullstack-developer } }

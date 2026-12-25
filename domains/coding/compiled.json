@@ -478,6 +478,17 @@
           "verify": "fgos coding verify"
         },
         {
+          "id": "land",
+          "operation": "none",
+          "entry": [
+            "integrated"
+          ],
+          "produces": [
+            "merged"
+          ],
+          "effects": "writes"
+        },
+        {
           "id": "scout-blast-radius",
           "operation": "executing/scout-blast-radius",
           "entry": [
@@ -1537,7 +1548,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "92a56a7f6b1255922e86ca349a33163f70060272f61af40e5e9b9cd89ebd006a"
+      "sha256": "0b9a7c4f2966d944071e15409841799eeab55f517bdcbb32fc333bd82425674b"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",

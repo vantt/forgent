@@ -406,3 +406,38 @@ fn a_task_spec_skill_or_persona_that_does_not_resolve_fails_the_compile_by_name(
     );
     against_itself(&root, None, false).unwrap();
 }
+
+#[test]
+fn a_declaration_nothing_can_use_and_an_unreachable_closure_fail_the_compile_by_name() {
+    let root = Root::new();
+    let base = |activity: &str, tail: &str| {
+        format!(
+            "milestones:\n  - id: in\n  - id: done\nsteps:\n  - id: s\n    operations:\n      - id: op\n\
+             activities:\n  - {{ id: act, entry: [in], produces: [done], effects: none, proof: gate-verdict, {activity} }}\n{tail}"
+        )
+    };
+    for (text, at) in [
+        (
+            base("operation: none", ""),
+            "operation \"s/op\" is named by no activity",
+        ),
+        (
+            base("operation: s/op, unit: { seats: [{ seat: red-team, persona: p }] }", ""),
+            "activity \"act\" declares seats",
+        ),
+        (
+            base("operation: s/op, unit: { kind: integrate, persona: p }", ""),
+            "declares a persona, and an integrate activity",
+        ),
+        (
+            base("operation: s/op", "closure: [done, in]\n").replace("produces: [done]", "produces: []"),
+            "closure milestone \"done\" is unreachable",
+        ),
+    ] {
+        root.write(ONE, &text);
+        let refused = against_itself(&root, None, false).unwrap_err();
+        assert!(refused.contains(at), "{refused}");
+    }
+    root.write(ONE, &base("operation: s/op", "closure: [done]\n"));
+    against_itself(&root, None, false).unwrap();
+}

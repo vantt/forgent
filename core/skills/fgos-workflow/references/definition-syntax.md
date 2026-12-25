@@ -55,7 +55,10 @@ takes the review activity's. In a guide's case run the skills are the operation'
 executor as before): a step's `skill` is the procedure of who conducts the step and no worker is told it. A
 playbook's units are told their step's `skill`. A `taskSpec` the file does not write is the operation's id and is
 named only when such a file ships. `fgos workflow compile` (and `--check`) refuses a written `taskSpec`, `skill`,
-operation `skills` entry or `persona` that does not resolve.
+operation `skills` entry or `persona` that does not resolve. In a guide with activities it also refuses what
+nothing can use (an operation no activity names, `seats` off the review activity, a persona on an integrate activity)
+and a `closure` milestone nothing can reach: every milestone but the first needs an activity that produces it, itself
+enterable, or a `settledBy` step.
 
 ## Guide
 
