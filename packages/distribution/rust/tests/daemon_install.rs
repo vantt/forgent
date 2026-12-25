@@ -748,7 +748,8 @@ fn assert_taken_over(world: &World, project: &Path, units: &[PathBuf]) {
     assert!(now - last < 120_000, "{} ms without a pulse", now - last);
 }
 
-#[cfg(unix)]
+// The old timer set up here is systemd units, which only Linux reads.
+#[cfg(target_os = "linux")]
 #[test]
 fn two_projects_move_one_after_the_other_and_the_older_release_keeps_its_timer() {
     let _turn = turn();
