@@ -1,9 +1,11 @@
 ---
 id: p-t3cmgy2yx4
 title: The description of mailbox.remote.bodyLifetimeSec says mail, not message
-status: proposed
+status: wontfix
+statusC: dropped
 area: agent-mailbox
 workType: task
+mergedInto: p-2krmzynapu
 created: 2026-12-25
 createdBy: planner:fgos-53ax@fg-server2
 ---
