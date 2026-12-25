@@ -353,13 +353,66 @@ pub fn register_confined_head(
 /// with the start time the bind saw.
 fn confined_head_of(state_root: &Path, key: &WriterKey) -> Option<(Listed, Record)> {
     let listed = resolve(state_root, key.as_str(), &judge_here, None, &NoTerminal).ok()?;
-    let cli = listed.ids.as_ref()?.cli_session.as_ref()?;
+    let (cli, head) = bound_agent(&listed)?;
     if cli.id != key.as_str() {
         return None;
     }
+    Some((listed, head))
+}
+
+/// The CLI session Identity's record `listed` holds, and the agent process it
+/// was bound to as a process record, when that process still runs with the
+/// start time the bind saw.
+fn bound_agent(listed: &Listed) -> Option<(&CliSessionIds, Record)> {
+    let cli = listed.ids.as_ref()?.cli_session.as_ref()?;
     let tuple = fgos_process::facts::identity_of(fgos_process::ProcId(cli.pid?))
         .filter(|tuple| Some(&tuple.start_time) == cli.start_time.as_ref())?;
-    Some((listed, tuple.to_record()))
+    Some((cli, tuple.to_record()))
+}
+
+/// The session Identity says holds the alias `to`; `None` when it names no one
+/// session.
+pub fn alias_holder(to: &str) -> Option<Listed> {
+    resolve(&state_root()?, to, &judge_here, None, &NoTerminal).ok()
+}
+
+/// Whether the process of the Claude session `holder` has gone over to another
+/// session. Both must say so, of that other session: the CLI's session file,
+/// written for this very process start, and the mailbox record, which binds this
+/// process to it. Either alone proves nothing: between a `/clear` and the next
+/// hook the record still names the old session, and a session file may be
+/// unreadable or left by an earlier process of the pid.
+pub fn holder_left(
+    fgos_dir: &Path,
+    holder: &Listed,
+    claude_sessions: Option<&Path>,
+    limits: &fgos_mailbox_core::Limits,
+) -> bool {
+    if holder.cli != "claude" {
+        return false;
+    }
+    let Some((cli, head)) = bound_agent(holder) else {
+        return false;
+    };
+    let running = claude_sessions
+        .zip(cli.pid)
+        .and_then(|(sessions, pid)| read_claude_session(sessions, pid))
+        .filter(|session| session.proc_start == head.start_time)
+        .and_then(|session| session.session_id)
+        .filter(|id| *id != cli.id)
+        .and_then(|id| WriterKey::new(id).ok());
+    let Some(running) = running else {
+        return false;
+    };
+    fgos_mailbox::record::Record::read_existing(fgos_dir, limits)
+        .ok()
+        .flatten()
+        .is_some_and(|record| {
+            record
+                .state
+                .binding(&running)
+                .is_some_and(|binding| fgos_mailbox::head::judge_stored(binding, &head).same_head)
+        })
 }
 
 /// Claims the calling head's mail through its supervisor's request socket: the
