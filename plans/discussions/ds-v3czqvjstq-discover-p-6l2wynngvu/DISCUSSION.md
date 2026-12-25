@@ -79,18 +79,21 @@ discussion: open
     started is never cut, and with room left nothing is given up.
   - AC18 `[core]` When the wait ends, the item takes the next free room before any item that has not started, on the machine that
     holds its branch. A cycle of waits is raised once, naming the items, and never waits silently.
-- **Open points.** None that block a part. The planner measures whether the pre-land verification (`fgos coding verify`), which has no
-  seat today, also belongs to the heavy steps of AC17.
+- **Draft criterion (round 9, not approved).** AC19: `fgos supervisor plans` stops being a list of its own; it answers the board filtered to
+  the execute phase, with the reasons it gives today. The keeper's step records stay as the engine's input, and the board reads
+  "waits for" from them.
+- **Open points.** The owner confirms AC19 (`U4`); it blocks the approval, not the rest of the design. The planner measures whether the
+  pre-land verification (`fgos coding verify`), which has no seat today, also belongs to the heavy steps of AC17.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
   it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 8 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt (Q5). Owner xác nhận đồ thị chờ chỉ gồm việc đang chạy, thêm ví dụ hai việc cùng land
-nặng thì một việc nhường, và nhắc danh sách việc vốn đã có đồ thị riêng. Đã chốt thành D11, D12; AC16 đến AC18 là bắt buộc.
+Vòng 9 (2026-12-25). Owner hỏi hiện có bao nhiêu bảng ghi việc, và bảng mới khác gì các bảng cũ. Kết quả ở §3 "Các bảng đang có". Câu duyệt
+`q-crkif4nngi` đã rút vì thiết kế sắp thêm một tiêu chí (AC19). D1 đến D12 và AC1 đến AC18 không đổi.
 
-U1 (làm ở máy X mà X đầy thì chờ X) owner chưa trả lời riêng; nó nằm trong câu duyệt.
+Đang chờ owner: U4, danh sách kế hoạch của supervisor thành một góc nhìn của bảng chung. U1 (làm ở máy X mà X đầy thì chờ X) nằm trong câu duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -116,6 +119,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
+| U4 | `fgos supervisor plans` thành góc nhìn của bảng chung | chờ owner; đề xuất: có | bảng dưới; AC19 nháp |
 | F18 | Bước nặng nào đã có hàng đợi | đọc spec, config | cổng kiểm tra cuối (`fgos release check`) chạy một cái một lúc trên mỗi máy, có dấu ghi ai đang chờ (`release.gate.ceiling: 1`; `docs/platform/run-supervisor/spec.md` 5.4). Land có merge slot. Kiểm tra trước land (`fgos coding verify`) chưa có chỗ xếp hàng |
 
 | U2 | Ai gán việc cho máy: bảng chung và máy tự lấy lúc có chỗ, hay một bộ chia gán trước | rõ: owner chọn A (cách 2), thêm bộ chia nằm trên để gateway dùng sau | bảng dưới; D8, D9 |
@@ -127,6 +131,19 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F15 | Kế hoạch đang chờ vẫn giữ suất lead | đọc code, test `a_running_plan_waiting_on_an_owner_question_still_holds_its_slot` | `maxLeads` là 4 theo mặc định. Lead ngủ đã trả ghế của máy (spec 1.3), nhưng kế hoạch vẫn tính vào `maxLeads` |
 | F16 | Luật "việc chờ không giữ suất" từng có rồi bị bỏ | đọc git | owner chọn 2026-11-24 (`q-eoxlvo7i4r`); bỏ 2026-12-02 (`e003b9f21b`, `2220cd616e`), commit không ghi lý do. Bản "yield" sau đó bị loại vì "a lead's yield frees no lane"; ghế máy đo được (F15) làm lý do đó không còn đúng trọn vẹn |
 | F17 | Hết suất là chuyện thường | đo 2026-12-25 bằng `fgos supervisor records` | 177 bản ghi bị giữ `at-cap`. Chưa đo được bao nhiêu suất đang bị việc chờ chiếm, vì F14 |
+
+### Các bảng đang có (vòng 9) {#existing-lists}
+
+| Bảng | Trả lời câu gì | Ai dùng | Với bảng mới |
+|---|---|---|---|
+| Backlog (kho hồ sơ việc) | có những việc gì, việc nào quan trọng hơn | mọi người | giữ; là nguồn |
+| `fgos supervisor plans` (`supervisor.rs`, `PlansView`) | kế hoạch nào được bắt đầu trên máy này, vì sao chưa | supervisor | cùng bản chất, chỉ là lát "thực thi"; nên thành góc nhìn của bảng mới (U4) |
+| `fgos supervisor records` (`sources.rs`, `keeper.rs`) | bước này cần ai vào làm, và keeper vừa quyết gì: chạy, đánh thức, giữ, báo | keeper, trong máy | khác bản chất: đầu vào của bộ máy, có cả thứ không phải việc (secretary, lệnh định kỳ); giữ, bảng mới đọc từ đó |
+| `plans/261017-1313-fgos-platform-program-board` | giữa tháng 10: luồng nào ai làm, file nào dễ va, quyết định nào treo, luật chung | người và lead, ghi tay | không phải danh sách việc; ngoài phạm vi kế hoạch này |
+
+Bảng chương trình: `plan.md` sửa lần cuối 2026-12-17; `log.md` vẫn được supervisor ghi, dòng mới nhất 2026-12-25 13:50. Phần lớn nội dung nay đã
+có chỗ riêng: danh bạ máy ở Identity, trạng thái ở hồ sơ kế hoạch, quyết định treo ở kho câu hỏi, file dễ va ở cảnh báo chồng footprint của
+`supervisor plans`. Đây là suy luận từ việc đọc; chưa đối chiếu từng dòng. `AGENTS.md` còn dẫn tới nó.
 
 ### Bảng giao việc chung (vòng 3) {#shared-board}
 
@@ -199,6 +216,10 @@ chọn `Approve`.
 
 - 2026-12-25 Vòng 8. Owner: "đúng rồi ví dụ land nặng mà cả 2 đứa cùng làm có thể chậm hẳn thì có thể nhường. còn bảng danh sách việc
   (work-item) bản chất đã có graph." Shaper tìm ra F18, chốt D11, D12, thêm bước nặng vào AC17.
+
+- 2026-12-25 Vòng 9. Owner: "nói lại, hiện giờ có bao nhiêu bảng ghi việc?" Shaper trả lời bốn, và đề xuất vội là gộp ba bảng vào bảng mới.
+  Owner: "cần phải coi lại bản chất của bảng 2,3, khác gì bảng mới. 4 là bảng gì, cái này hơi đặc biệt?" Shaper đọc code: bảng 2 cùng bản chất,
+  bảng 3 là đầu vào của keeper nên giữ, bảng 4 không phải danh sách việc. Rút đề xuất gộp bảng 3 và 4, rút `q-crkif4nngi`.
 
 ## 6. Thiết kế đã chốt {#design}
 
