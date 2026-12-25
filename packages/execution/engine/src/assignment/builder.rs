@@ -5,6 +5,7 @@
 //! Two seams stay outside it, named by ports: the execution contract validator (`ContractPort`) and the operation
 //! prompt template / persona renderers (`PromptPort`). A caller that has no template or persona hands the null port.
 
+use fgos_execution::seat_resolver::CHECKER_SEATS;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -38,6 +39,20 @@ pub trait PromptPort {
         assignment: &Value,
         options: &PromptOptions,
     ) -> Result<String, Refusal>;
+    /// The path a worker reads a named instruction file at. A host that knows where the files are shipped answers an
+    /// existing file or refuses; without one the task-spec is named relative to the checkout.
+    fn instruction_path(
+        &self,
+        kind: InstructionKind,
+        domain: &str,
+        name: &str,
+        cwd: Option<&Path>,
+    ) -> Result<String, Refusal> {
+        Ok(match kind {
+            InstructionKind::TaskSpec => resolve_task_spec_path(domain, name, cwd),
+            InstructionKind::Skill => format!("domains/{domain}/skills/{name}/SKILL.md"),
+        })
+    }
     /// The delimited persona block lines for a persona reference.
     fn persona_section(
         &self,
@@ -45,6 +60,23 @@ pub trait PromptPort {
         pinned_text: Option<&str>,
         project_root: &Path,
     ) -> Vec<String>;
+}
+
+/// The instruction files a workflow names for a worker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstructionKind {
+    TaskSpec,
+    Skill,
+}
+
+impl InstructionKind {
+    /// The word the prompt line and a refusal use.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TaskSpec => "Task-spec",
+            Self::Skill => "Skill",
+        }
+    }
 }
 
 /// A prompt port for a caller whose assignments carry no template and no persona.
@@ -509,23 +541,29 @@ pub fn render_assignment_prompt(
         .or_else(|| options.cwd.clone())
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
-    let task_spec = present(assignment.get("taskSpec"))
-        .filter(|t| truthy(Some(t)))
-        .and_then(Value::as_str);
-    let task_spec_rel = match task_spec {
-        Some(spec) => {
-            let domain = text(assignment, "domain")
-                .map(str::trim)
-                .filter(|d| !d.is_empty())
-                .ok_or_else(|| {
-                    Refusal::new(
-                        "renderAssignmentPrompt requires a non-empty \"domain\" on an assignment that names a taskSpec",
-                    )
-                })?;
-            Some(resolve_task_spec_path(domain, spec, options.cwd.as_deref()).replace('\\', "/"))
-        }
-        None => None,
+    let path_of = |kind: InstructionKind, name: &str| -> Result<String, Refusal> {
+        let domain = text(assignment, "domain")
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .ok_or_else(|| {
+                Refusal::new(format!(
+                    "renderAssignmentPrompt requires a non-empty \"domain\" on an assignment that names a {}",
+                    kind.label()
+                ))
+            })?;
+        let path = seams.instruction_path(kind, domain, name, options.cwd.as_deref())?;
+        Ok(path.replace('\\', "/"))
     };
+    let task_spec_rel = present(assignment.get("taskSpec"))
+        .filter(|t| truthy(Some(t)))
+        .and_then(Value::as_str)
+        .map(|name| path_of(InstructionKind::TaskSpec, name))
+        .transpose()?;
+    let skill_rels = strings(assignment.get("guidanceSkills"))
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|name| path_of(InstructionKind::Skill, name))
+        .collect::<Result<Vec<_>, _>>()?;
     let persona_ref = options
         .persona
         .as_ref()
@@ -572,6 +610,9 @@ pub fn render_assignment_prompt(
         lines.push(format!("Role: {}", js_str(assignment.get("role"))));
         if let Some(rel) = task_spec_rel {
             lines.push(format!("Task-spec: {rel}"));
+        }
+        for rel in &skill_rels {
+            lines.push(format!("Skill: {rel}"));
         }
         lines.push(format!(
             "Objective: {}",
@@ -724,8 +765,17 @@ fn pinned_persona_for(unit_record: &Value, seat_id: &str, persona: &Value) -> Op
     if let Some(hit) = hit {
         return hit.get("personaPin").cloned();
     }
-    let pin = unit_record.get("personaPin").filter(|p| truthy(Some(p)))?;
-    (pin.get("name") == Some(persona)).then(|| pin.clone())
+    let activity = unit_record
+        .get("activityPersona")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(|slots| slots.values().filter_map(|slot| slot.get("pin")));
+    unit_record
+        .get("personaPin")
+        .into_iter()
+        .chain(activity)
+        .find(|pin| truthy(Some(pin)) && pin.get("name") == Some(persona))
+        .cloned()
 }
 
 /// The inputs of one attempt of a seat, as `buildUnitRunAssignment`'s second argument.
@@ -791,6 +841,17 @@ pub fn build_unit_run_assignment(
             "syncConflicts".into(),
             Value::Array(strings(sync.and_then(|s| s.get("conflicts")))),
         );
+    }
+    let slot = match seat.get("role").and_then(Value::as_str) {
+        Some("producer") => Some("producer"),
+        Some(role) if CHECKER_SEATS.iter().any(|(name, _, _)| *name == role) => Some("checker"),
+        _ => None,
+    };
+    if let Some(named) = slot
+        .and_then(|slot| unit_record.pointer(&format!("/instructions/{slot}")))
+        .and_then(Value::as_object)
+    {
+        a.extend(named.clone());
     }
     let mut policy = Map::new();
     policy.insert("tier".into(), get(bound, "tier"));

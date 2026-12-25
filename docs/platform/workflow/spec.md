@@ -789,6 +789,14 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 
 ## 17. Lịch sử quyết định
 
+### Unit check là config của dự án, persona là của activity (plan `261225-0948-coding-deliver-uses-the-design`, 2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Unit check:** một unit không có `verify` riêng chạy `capabilities.<capability>.unitVerify`, không có thì `verify`. Cổng cuối vẫn chỉ chạy `verify` (RUL-WF-32, RUL-WF-35). Head không patch được `unitVerify`. Lý do: workflow ship cho mọi dự án, nên lệnh kiểm không nằm trong workflow; và lệnh do lead viết sẽ chạy ngoài cage của lead.
+- **`workflow propose`:** với guide do một head role chạy (`runner.kind: role`), không đòi `verify` của mảnh và không in `--verify`.
+- **Persona:** `unit.persona` của activity gắn vào ghế producer (unit tự khai persona thì giữ); ghế checker lấy persona của activity review của guide (`proof: review-verdict`), không lấy của producer. Ghi vào `unit.json` (`activityPersona`) để `--resume` giữ nguyên.
+- **Khoá không ai đọc:** `workflow compile` (và `--check`) từ chối khoá lạ trong operation, activity và `unit` của activity; nạp file đã biên dịch không chặt hơn.
+
 ### Engine đọc bản biên dịch (owner 2026-12-23, chat)
 
 - **Trạng thái:** Settled.

@@ -15,7 +15,7 @@ use fgos_execution_engine::accounts::credential_probe::{probe_credential, DEFAUL
 use fgos_execution_engine::accounts::{AccountLock, ProbeRequest};
 use fgos_execution_engine::accounts::{Accounts, SystemHost};
 use fgos_execution_engine::assignment::builder::{
-    render_assignment_prompt, PromptOptions, PromptPort,
+    render_assignment_prompt, InstructionKind, PromptOptions, PromptPort,
 };
 use fgos_execution_engine::assignment::Refusal;
 use fgos_execution_engine::assignment_runner::attempt::{Attempt, GiveBack, MachineGiveBack};
@@ -458,6 +458,22 @@ impl PromptPort for HostPrompt<'_> {
                     .to_string()
             })
             .map_err(|e| Refusal::new(e.message))
+    }
+    fn instruction_path(
+        &self,
+        kind: InstructionKind,
+        domain: &str,
+        name: &str,
+        _: Option<&Path>,
+    ) -> Result<String, Refusal> {
+        crate::wiring::instructions::instruction_file(self.payload_root, kind, domain, name)
+            .map(|p| p.to_string_lossy().into_owned())
+            .ok_or_else(|| {
+                Refusal::new(format!(
+                    "{} \"{name}\" of domain \"{domain}\" is not in the running release",
+                    kind.label()
+                ))
+            })
     }
     fn persona_section(
         &self,
