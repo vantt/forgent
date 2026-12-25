@@ -401,10 +401,6 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
             )))
         }
     }
-    fn oid(&self, repo: &RepoHandle, bytes: &[u8]) -> Result<Oid> {
-        Oid::parse(text(bytes)?.trim_end_matches('\n'), repo.object_format())
-            .map_err(|_| failure("git-protocol-invalid-oid"))
-    }
     fn check_oid(&self, repo: &RepoHandle, oid: &Oid) -> Result<()> {
         Oid::parse(oid.as_str(), repo.object_format())
             .map_err(|_| failure("object-format-mismatch"))?;
@@ -422,13 +418,7 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
     /// Make the object's loose file and its directory entries durable, unless
     /// this process already did for the same loose file.
     fn sync_object(&self, repo: &RepoHandle, oid: &Oid) -> Result<()> {
-        let synced =
-            crate::objects::sync_loose_objects(repo.common_dir(), std::slice::from_ref(oid), false)
-                .map_err(|e| failure(format!("directory-fsync: {e}")))?;
-        for _ in &synced {
-            self.point("publication-directory-fsync")?;
-        }
-        self.point("object-durable")
+        sync_written(repo, oid, |step| self.point(step))
     }
     /// One existence probe first (`show-ref --exists` reads the ref itself,
     /// so a dangling symbolic ref exists): a missing ref costs one Git child
@@ -492,14 +482,13 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
         }
     }
     fn object_write(&self, repo: &RepoHandle, kind: &str, bytes: &[u8]) -> Result<Oid> {
-        let out = self.call(
+        write_durable_object(
             repo,
-            &durable_args(&["hash-object", "-w", "--stdin", "-t", kind]),
+            kind,
             bytes,
-        )?;
-        let oid = self.oid(repo, &out)?;
-        self.sync_object(repo, &oid)?;
-        Ok(oid)
+            |args, input| self.call(repo, args, input),
+            |step| self.point(step),
+        )
     }
     fn ref_tip(&self, repo: &RepoHandle, reference: &str) -> Result<ExpectedTip> {
         Self::tip_of(self.read_ref(
@@ -1046,6 +1035,38 @@ impl<'a, F: FileSystem> PublicationPort<'a, F> {
     }
 }
 
+/// Writes `bytes` as a Git object whose content is on disk before its id is
+/// answered. `git` runs one command under the caller's custody and answers its
+/// output; `point` is reached at each durable step.
+pub(crate) fn write_durable_object(
+    repo: &RepoHandle,
+    kind: &str,
+    bytes: &[u8],
+    git: impl FnOnce(&[&str], &[u8]) -> Result<Vec<u8>>,
+    point: impl Fn(&'static str) -> Result<()>,
+) -> Result<Oid> {
+    let out = git(
+        &durable_args(&["hash-object", "-w", "--stdin", "-t", kind]),
+        bytes,
+    )?;
+    let oid = Oid::parse(text(&out)?.trim_end_matches('\n'), repo.object_format())
+        .map_err(|_| failure("git-protocol-invalid-oid"))?;
+    sync_written(repo, &oid, point)?;
+    Ok(oid)
+}
+fn sync_written(
+    repo: &RepoHandle,
+    oid: &Oid,
+    point: impl Fn(&'static str) -> Result<()>,
+) -> Result<()> {
+    let synced =
+        crate::objects::sync_loose_objects(repo.common_dir(), std::slice::from_ref(oid), false)
+            .map_err(|e| failure(format!("directory-fsync: {e}")))?;
+    for _ in &synced {
+        point("publication-directory-fsync")?;
+    }
+    point("object-durable")
+}
 struct BoundReader<'a, 'b, F> {
     port: &'a PublicationPort<'b, F>,
     repo: &'a RepoHandle,
