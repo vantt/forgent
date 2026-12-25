@@ -1,9 +1,16 @@
 ---
 topic: fgos-capture-gaps-vs-bee
 date: 2026-07-29
-based_on: [beehive@1.18.3]
+based_on: [beehive@05a131f]
 entries: [beehive:context-md-source-of-truth, beehive:unattended-triage-front-door, beehive:single-writer-context-md-render, beehive:phased-chain-with-four-gates, beehive:structured-decision-recall-surface]
 ---
+
+
+> **Re-read 2026-12-25 against beehive@05a131f and origin/main aa8f543 (corrections).**
+> - The field claims still hold: `logDecision` throws on a blank rationale and defaults `alternatives=null`, `scope='repo'`, `source='user'`; `supersedeDecision` appends a `type:'supersede'` event. At head they sit at `skills/bee-hive/templates/lib/decisions.mjs` L54-L72 and L81-L99 (the `decisions.mjs:302/:407` citations below are the 1.18.3 file).
+> - The figures "701 entries / 64 with alternatives / 15 distinct `source` values" come from fgOS's own `.bee/decisions.jsonl`, not from beehive's. Beehive's own file at head has 52 entries, 7 with non-null alternatives and 8 distinct `source` values. They are fgOS-side evidence, not "beehive dogfooded at scale".
+> - `bee-qualifying` (unattended triage front door) and `bee-context-locking` (single-writer CONTEXT.md render) exist in neither tree (15 skills, 0 hits). At head, Gate 1 is `bee-exploring` writing CONTEXT.md itself (`skills/bee-exploring/SKILL.md#L15`). The "always locks or parks on the unattended path" conclusion for gaps 2 and 3 therefore rests on 1.18.3 only, which is not in the clone.
+> - The "phase chain with closed phase enum" claim was not re-verified; treat it as 1.18.3-only.
 
 # Deep-dive: fgOS's 4 capture gaps vs beehive's state design
 

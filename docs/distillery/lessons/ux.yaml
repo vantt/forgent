@@ -3,6 +3,49 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: ask-only-when-the-answer-changes-the-build
+    domains:
+      - ux
+      - planning
+    layer: wording
+    what: >-
+      Brainstorming now asks a question only if the answer would change what gets built and
+      nothing already answers it; otherwise it states its call as a proposal. It first reads
+      the project and the given context, echoes the request back in about 200 words, pairs
+      the first question with a proposed design so the human can approve in the first reply,
+      and lets a change that fits in one message (the actual edits) be approved without a
+      design doc or plan. Measured in blind-graded conversations: filler questions 41 to 23,
+      the 'why' elicited in 33 of 33 versus 19 of 33, 'why' asked in 6 of 35 opening replies
+      versus 15 of 35 in v7.1.0.
+    notable: >-
+      Quantified evidence that fewer, better-placed questions are achievable by instruction
+      text alone, with options plus a recommendation when a choice can be named (bare 'which
+      one?' in 8 of 8 runs became options in 8 of 8). Lines up with fgOS owner-communication
+      and the 'asked what the system could decide' failure; the difference is the measured
+      conversations and the small-change shortcut.
+    where:
+      - superpowers@522986dabe61:skills/brainstorming/SKILL.md#L17-L60
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L9
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L144
+    contrast: extends
+    host: core/instructions/owner-communication.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (owner attention). a: owner asked what could be decided; b: host standard
+        lacks a first-reply design shortcut and the measured filler-question baseline; e:
+        measured counts. Evidence 2: one source, measured. Relevance 2 since the primary
+        home is ux.
+    final_score: 12
+    decision: {state: candidate}
+
   - key: gate-bypass-banner
     domains:
       - ux
@@ -113,11 +156,10 @@ lessons:
       What a session is doing (`↳ …`) is read from what its agent already records — session
       title plus the in-progress item of its own todo/plan — without the agent reporting it.
       Transcripts are read incrementally (only the appended bytes), with per-CLI parsers.
-    notable: >-
-      Sources: Claude Code `ai-title` and `~/.claude/tasks/<session>/`, Codex `update_plan`
-      and `session_index.jsonl`, Cursor `todo_write`, Gemini `write_todos`, opencode
-      title/todos via plugin. Tests show the line appearing when a todo is in progress and
-      disappearing when it completes.
+    notable: |-
+      Sources: Claude Code `ai-title` and `~/.claude/tasks/<session>/`, Codex `update_plan` and `session_index.jsonl`, Cursor `todo_write`, Gemini `write_todos`, opencode title/todos via plugin. Tests show the line appearing when a todo is in progress and disappearing when it completes.
+
+      Update @ba138a77de03: EXTENDED: src/codex.rs now reads Codex rollouts for turn start and end, so busy and idle come from the transcript, not only the in-progress title; see new lesson busy-state-from-the-agents-own-transcript.
     where:
       - reason-network@19b1fbf:src/doing.rs
       - reason-network@19b1fbf:src/hook.rs

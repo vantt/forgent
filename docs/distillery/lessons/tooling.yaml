@@ -174,10 +174,10 @@ lessons:
       ID = SHA256 → base36, cắt 3–8 ký tự **thích ứng**: vượt ngưỡng 25% xác suất va chạm →
       tự tăng độ dài; hierarchical nesting 3 cấp (`bd-a1b2.c3.d4`); collision math có tài
       liệu riêng; namespace prefix per-contributor.
-    notable: >-
-      giải đúng bài multi-agent tạo ID song song không cần điều phối trung tâm (beehive dùng
-      tên tay, harness dùng ID người đặt); adaptive-length là chi tiết trưởng thành hiếm
-      thấy.
+    notable: |-
+      giải đúng bài multi-agent tạo ID song song không cần điều phối trung tâm (beehive dùng tên tay, harness dùng ID người đặt); adaptive-length là chi tiết trưởng thành hiếm thấy.
+
+      Update @d021f43ba033: Còn đúng ở mức file: engdocs/COLLISION_MATH.md và docs/core-concepts/adaptive-ids.md tồn tại ở HEAD. Mới quanh id: `bd rename-prefix --mint-only` và id retention tombstone (`--retain-ids`, lỗi 410 idempotency_expired khi tái dùng id đã xoá) — chưa tạo lesson riêng.
     where:
       - beads@303e263:engdocs/COLLISION_MATH.md
     legacy_where: beads@303e263:internal/idgen
@@ -259,10 +259,10 @@ lessons:
       rules require comparing it against the latest released git tag before bumping, so it
       only increases once per release even if the wire format changes multiple times on
       `master`.
-    notable: >-
-      `src/protocol/wire.rs`: "`pub const PROTOCOL_VERSION: u32 = 16;` ... Bumped when wire
-      format changes incompatibly." AGENTS.md operationalizes this: "Bump it only if the
-      current source protocol is not already greater than the latest released protocol."
+    notable: |-
+      `src/protocol/wire.rs`: "`pub const PROTOCOL_VERSION: u32 = 16;` ... Bumped when wire format changes incompatibly." AGENTS.md operationalizes this: "Bump it only if the current source protocol is not already greater than the latest released protocol."
+
+      Update @fc0f99a5c54e: Changed rule. AGENTS.md now says to compare PROTOCOL_VERSION against protocols published in both stable and preview releases, not the latest released tag. PROTOCOL_VERSION is 22 at HEAD (the lesson quotes 16). A separate endpoint-generation contract now governs client-to-server TUI compatibility (new lesson frozen-endpoint-generation-contract).
     where:
       - herdr@a0678a3:src/protocol/wire.rs
       - herdr@a0678a3:AGENTS.md
@@ -303,12 +303,10 @@ lessons:
       `--perf/--deep/--server/--migration` vẫn server-gated), quy tắc: check nào chạm DB thì
       gated tới khi storage-driver interface phủ được; unsupported variant in payload JSON
       có cấu trúc trên stderr (Go quan sát/báo, agent quyết/hành động).
-    notable: >-
-      "capability = behavioral promise" áp vào STORAGE — cùng triết lý adapter-spec của fgOS
-      và tool-registry của harness, tại một tầng khác nữa. Hội tụ chéo 3 nguồn về
-      optional-capability-with-degradation. Đợt 777d24b là minh chứng đắt: cùng ranh giới
-      capability đó giờ quyết định feature (doctor) khả dụng hay không theo backend — mở
-      từng-cái-một, human-vetted, không nhấc gate cả cụm.
+    notable: |-
+      "capability = behavioral promise" áp vào STORAGE — cùng triết lý adapter-spec của fgOS và tool-registry của harness, tại một tầng khác nữa. Hội tụ chéo 3 nguồn về optional-capability-with-degradation. Đợt 777d24b là minh chứng đắt: cùng ranh giới capability đó giờ quyết định feature (doctor) khả dụng hay không theo backend — mở từng-cái-một, human-vetted, không nhấc gate cả cụm.
+
+      Update @d021f43ba033: PROPOSAL-pluggable-storage-backends.md nay ghi 'Historical — superseded on 2026-07-16': adapter PostgreSQL/MySQL trực tiếp đã bị rollback trước khi vào release có tag (độ phức tạp dialect/credential/schema-lifecycle/CI); giữ storage interface, shared issue core, SQLite adapter, differential conformance; hỗ trợ là embedded Dolt, Dolt server, SQLite. docs/architecture/storage-backends.md mà notice trỏ tới KHÔNG tồn tại ở HEAD. Phần 'interface có capability' vẫn đúng; giảm nhẹ bài học 'nhiều backend'.
     where:
       - beads@777d24b:PROPOSAL-pluggable-storage-backends.md
       - beads@777d24b:cmd/bd/doctor.go
@@ -441,12 +439,10 @@ lessons:
       reservations, decisions, state, backlog, capture, reviews, feedback); `--help --json`
       returns the full command surface as a Claude-Code tool-schema-shaped manifest (`{name,
       invoke, description, parameters, examples, deprecated}`) for on-demand discovery.
-    notable: >-
-      One CLI is the only surface for all command groups, and its --help --json returns the
-      whole command surface as a tool-schema-shaped manifest (name, invoke, description,
-      parameters, examples, deprecated) for on-demand discovery. It accepts a monolithic
-      dispatcher to make verbs machine-discoverable; for forgent it points at a --help
-      --json manifest so agents stop guessing verbs.
+    notable: |-
+      One CLI is the only surface for all command groups, and its --help --json returns the whole command surface as a tool-schema-shaped manifest (name, invoke, description, parameters, examples, deprecated) for on-demand discovery. It accepts a monolithic dispatcher to make verbs machine-discoverable; for forgent it points at a --help --json manifest so agents stop guessing verbs.
+
+      Update @aa8f54301c6d: At head bee.mjs covers 4 groups, not 9; lesson text ('9 command groups', legacy_where 1.3.9) is true only on the 1.x line. Manifest shape ({name, invoke, description, parameters, examples, deprecated}) confirmed at head (bee.mjs#L1-L30). Stdout-vs-stderr rule for the drift hint is new (see advisory-signal-never-reshapes-data-channel).
     where: []
     legacy_where: beehive@1.3.9:AGENTS.md
     contrast: extends
@@ -483,10 +479,10 @@ lessons:
       Path helpers **đa ngôn ngữ** giữ đồng bộ: `.fgOS/runtime/lib/paths.py` (Python),
       `internal/storage/paths/paths.go` (Go), `src/lib/storage-paths.ts` (TS) — "never
       hardcode studio/... paths". `brand-resolver.py` là resolver có error-code (0/1/2/3).
-    notable: >-
-      doctor tách module theo invariant (dễ thêm check, mỗi check độc lập) — tiến hóa mô
-      hình doctor-preflight của harness; path helper đa-ngôn-ngữ chống drift path giữa
-      adapter viết bằng ngôn ngữ khác nhau.
+    notable: |-
+      doctor tách module theo invariant (dễ thêm check, mỗi check độc lập) — tiến hóa mô hình doctor-preflight của harness; path helper đa-ngôn-ngữ chống drift path giữa adapter viết bằng ngôn ngữ khác nhau.
+
+      Update @b8ab3db2ea9a: Changed at head. doctor.py no longer hand-maintains a section list: it reads a self-registering check registry (doctor_registry.py, commit 932ad564), and about twenty doctor_*.py modules register themselves. lib/paths.py is now a thin wrapper over path_resolver.py and workspace_paths.py (a1a5d759, 05e9316d); Go consumers moved onto a hand-mirrored workspace_paths. The cited paths still exist; the pinned 588d800 text describes the old shape.
     where:
       - marketing-cockpit@588d800:.fgOS/runtime/scripts/doctor.py
       - marketing-cockpit@588d800:.fgOS/runtime/lib/paths.py
@@ -512,6 +508,47 @@ lessons:
       - modular doctor
       - path helpers
       - polyglot
+    decision: {state: candidate}
+
+  - key: tool-exposure-tiers-and-caller-split
+    domains:
+      - tooling
+      - skills
+    layer: content
+    what: >-
+      MCP and other tools carry an exposure tier: `direct` (declared to the model),
+      `codemode` (callable only from scripts), `deferred` (loaded by `tool_search` for the
+      next call) or `hidden`; per-tool patterns override the server tier. A tool also
+      declares `callers` (model, other tools, or both) and a conversation's `modelTools`
+      narrows what the model is offered without removing it from scripts. A call to a tool
+      the turn does not have gets an error that says where the tool is (`directCallError`,
+      `missingToolError`) instead of 'not found'.
+    notable: >-
+      Large tool sets are kept out of the always-loaded prompt by default and found on
+      demand, the same shape as progressive disclosure of skills. An eval in the repo
+      compares the codemode `api()` loadout with `tool_search` on a task needing more than
+      each tool's first sentence, so the default is measured, not assumed.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/mcp.md#L218-L233
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/mcp.md#L255-L255
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L440-L456
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L30-L30
+      - pi@cd9c7cd4bcb9:packages/evals/README.md#L45-L47
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a large catalog of tools or skills loaded up front blows the always-loaded
+        context (failure 'instructions too large'); b: needs checking against fgOS's skill
+        listing, plausible gap in a measured loadout comparison. Two uses in one source plus
+        an eval.
+    final_score: 4
     decision: {state: candidate}
 
   - key: three-tier-eval-harness
@@ -567,12 +604,10 @@ lessons:
       `RETIRED_HELPERS` (idempotent, khớp tên chính xác); `bee.mjs <group> <verb>` là CLI
       DUY NHẤT được ship, import thẳng lib (in-process, không spawnSync), output
       byte-identical với đường shim cũ.
-    notable: >-
-      CLI surface tự mô tả cho agent discover (`--help --json`). Đợt shim-retire hoàn tất
-      hội tụ về một dispatcher: retire an toàn = xóa template + gỡ-khỏi-host idempotent +
-      giữ byte-parity, không phá host đang dùng shim cũ. Từ 94b4a31: thêm nhóm `config
-      get/set/unset` (dot-notation nested, validate-on-write, từ chối nếu làm
-      models/cli-tier invalid) + verbs `cells reopen`/`unclaim` cho rework.
+    notable: |-
+      CLI surface tự mô tả cho agent discover (`--help --json`). Đợt shim-retire hoàn tất hội tụ về một dispatcher: retire an toàn = xóa template + gỡ-khỏi-host idempotent + giữ byte-parity, không phá host đang dùng shim cũ. Từ 94b4a31: thêm nhóm `config get/set/unset` (dot-notation nested, validate-on-write, từ chối nếu làm models/cli-tier invalid) + verbs `cells reopen`/`unclaim` cho rework.
+
+      Update @aa8f54301c6d: Provenance + scope: the first appearance of bee.mjs, command-registry.mjs, validate-args.mjs and the CLI-shape check on origin/main is aa8f543 (PR #1, cells 3be583d, 2377fa7, 0da2910; v0.1.22 line), covering only 4 groups (status/cells/reservations/decisions) with the 4 legacy bee_*.mjs still shipped. Its pinned facts (shim-retire 55cf3a4, `config get/set`, `cells reopen`) are NOT at head; they live on the 1.x line the cursor sits on. Lesson still valid at its pin 94b4a31; consider adding `beehive@aa8f54301c6d:skills/bee-hive/templates/lib/command-registry.mjs#L1-L36` as the earliest convergence evidence.
     where:
       - beehive@94b4a31:.bee/bin/bee.mjs
       - beehive@94b4a31:.bee/bin/lib/command-registry.mjs
@@ -647,21 +682,79 @@ lessons:
       - output mode auto-detect
     decision: {state: candidate}
 
-  - key: epoch-fence-migration-guard
+  - key: hook-parser-derives-from-schema-with-agreement-test
     domains:
       - tooling
-    layer: enforcement
+      - hooks
+    layer: validation
     what: >-
-      Guard chống ghi trong lúc migration lớn: file lock (fs2) + journal checksummed SHA-256
-      với state machine `fenced → switched_pending_validation → complete/compensated`; mọi
-      lệnh mutate phải acquire guard trước khi chạy; journal incomplete → fail-closed.
+      The guard hook parses a Bash string that looks like a `bee ...` call using the command
+      registry's own JSON-Schema (a `boolean` property takes no value; everything else
+      consumes the next token even if it starts with `--`) instead of a hardcoded flag list.
+      An earlier hand-written parser disagreed with the dispatcher's `parseFlags` and
+      falsely denied a well-formed call; a test now asserts both parsers accept the same
+      call.
     notable: >-
-      cơ chế "đóng băng có kiểm soát" cho cutover — read vẫn chạy, write bị chặn theo giai
-      đoạn.
+      When a second component must re-parse a grammar the real CLI already parses (a guard,
+      a permission check, a lint), derive its rules from the same declared schema and add an
+      explicit cross-agreement test the day the second parser is written. One gap stays open
+      in bee itself: the dispatcher still hardcodes `FLAG_ALONE_BOOLEANS` while the hook
+      derives booleans from the schema, so `cells.verify --passed` still diverges (filed
+      P2). Matches fgOS's one-door rule: one grammar, one parser.
     where:
-      - repository-harness@9cc306d:crates/harness-cli/src/epoch_fence.rs
+      - beehive@aa8f54301c6d:hooks/bee-write-guard.mjs#L184-L210
+      - beehive@aa8f54301c6d:skills/bee-hive/templates/bee.mjs#L534-L572
+      - >-
+        beehive@aa8f54301c6d:skills/bee-hive/templates/tests/test_bee_write_guard_hook.mjs#L172-L181
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L23-L23
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L34-L34
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L42-L42
     contrast: extends
-    host: docs/platform/holder-lock
+    host: packages/session-host/contracts/head-permissions.v1.json (fgos can-i argv checks)
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: any fgOS check that re-parses an argv/command string apart from the verb's own
+        parser (can-i, shell-command trap checks) can falsely allow or deny; d:
+        cross-agreement test is a mechanical check; e: bee's review found a real false-deny
+        the suite missed. Effort 2: needs the schema to be the parsing contract in both
+        places. Extends unified-dispatcher-command-registry.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: single-operation-registry-drives-api-and-cli
+    domains:
+      - tooling
+      - integration-contract
+    layer: craft
+    what: >-
+      One `define_operations!` macro declares every wire method once, generating the Method
+      enum and a per-operation record (name, changes_ui, client_shell); the CLI subcommands
+      are projected from the same contract through binding files, and a test proves the
+      catalog covers every method in the schema and that name, serde tag and metadata agree.
+    notable: >-
+      Commit 241b99cd ('share cli and api command contracts') collapsed duplicated CLI
+      parsing and API schema code (src/cli/pane.rs shrank by about 2800 lines in favour of
+      bindings plus a shared projection). Per-operation facts such as 'changes the UI' live
+      next to the name rather than in a parallel list, and the completeness test fails when
+      a method is added without its metadata. Trade-off: a macro is harder to read than
+      plain code. For fgOS it is a worked instance of one door and one source of truth for a
+      verb surface, strengthening the existing self-describing-protocol-schema lesson.
+    where:
+      - herdr@fc0f99a5c54e:src/api/schema/operations.rs#L1-L43
+      - herdr@fc0f99a5c54e:src/api/schema/operations.rs#L108-L135
+      - herdr@fc0f99a5c54e:src/cli/projection.rs#L44-L60
+    contrast: extends
+    host: >-
+      packages/work-item/contracts/backlog-door.v1.json;
+      core/instructions/design-principles.md (principles 1 and 7)
     score:
       relevance: 2
       facts:
@@ -670,12 +763,16 @@ lessons:
         - d
       impact: 3
       evidence: 1
-      effort: 3
+      effort: 2
       why: >-
-        a: writes during a cutover damage state with no reverse path; b: host lock has
-        holder fencing but no checksummed migration journal fail-closed; d: guard before
-        mutate; one source.
-    final_score: 2
+        a: a verb added in one place and not in the schema, help or permission table drifts
+        (two mechanisms doing one job); b: host contracts are JSON files whose link to the
+        CLI code was not checked here; d: a completeness test. One source.
+    final_score: 3
+    keywords:
+      - define_operations
+      - projection
+      - bindings
     decision: {state: candidate}
 
   - key: toon-token-efficient-format
@@ -711,6 +808,81 @@ lessons:
       - key folding
       - agent ergonomics
       - format fallback
+    decision: {state: candidate}
+
+  - key: commit-message-from-stdin
+    domains:
+      - tooling
+      - orchestration
+    layer: craft
+    what: >-
+      Commit messages are passed on stdin (git commit -F - -- <named paths> with a quoted
+      heredoc delimiter, PowerShell here-string variant) instead of a file written outside
+      the repo, so two parallel sessions cannot commit each other's message. Paths are
+      always named so a bare commit never sweeps other index entries.
+    notable: >-
+      A small concrete fix for concurrent sessions sharing one scratch location: removing
+      the shared file removes the collision. The quoted delimiter keeps $ and backticks
+      literal under any shell. Matches fgOS's shared-checkout concurrency concern, though
+      fgOS commits go through its own doors.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/ce-commit/SKILL.md#L46-L60
+      - compound-engineering-plugin@74c39403b0cf
+    contrast: new
+    host: core/instructions/agent-shell-commands.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - e
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        Adjacent: fgOS lands through its own doors, so exposure is narrow. a: parallel
+        sessions collide on a shared message file; e: fixed by a commit with a regression
+        test. One source.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: codemode-script-as-tool-orchestration
+    domains:
+      - tooling
+      - orchestration
+    layer: content
+    what: >-
+      The `codemode` tool takes raw JavaScript that runs as an async function body in a
+      QuickJS sandbox with no Node API, file system, network or timers; it reaches the world
+      only through `tools.<name>()` and `models`. Only the script's output reaches the
+      model, so calls run in parallel and large results are filtered first. Limits are
+      explicit: output cap with the full text spilled to a temp file, hard timeout, 256 MB,
+      two workers per process with a queue, and scripts cannot start scripts. In pi-durable
+      the script survives a restart without rerunning finished calls.
+    notable: >-
+      Moves multi-step tool choreography out of the model loop into one auditable program.
+      The cost is a second language surface to document (a leaner description cut prompt
+      tokens by about 40% and recovery hints were added to errors). Calls made from a script
+      keep the codemode call id as `parentToolCallId`, so permission gates still see them.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/codemode.md#L3-L16
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/codemode.md#L248-L254
+      - pi@cd9c7cd4bcb9:packages/durable/README.md#L462-L464
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/mcp.md#L279-L283
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L995-L995
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 3
+      why: >-
+        a: many tool results flood the model context and each step costs a round trip; b:
+        fgOS has no program-over-tools door. Relevance 1: adjacent (agent tooling, not the
+        platform layer fgOS builds); also_fits an agent app built on fgOS.
+    final_score: 1.33
     decision: {state: candidate}
 
   - key: deterministic-frontmatter-roundtrip
@@ -1087,11 +1259,10 @@ lessons:
       cập nhật sau mỗi create/update/show/close; không có marker → lỗi tường minh; sau khi
       đóng thì cập nhật lại marker (lần sau thao tác trên issue vừa-đóng, không phải marker
       mồ côi).
-    notable: >-
-      state phiên-cục-bộ không cần flag — "cái tôi vừa động vào" là ngữ cảnh ngầm đủ để bỏ
-      id lặp lại. Test chốt marker cập nhật cả trên đường close thường (không riêng
-      `--claim-next`), vá bug cũ chỉ update trên claim-next. Cùng họ ergonomics-cho-agent
-      với `agent-first-cli-contract` nhưng ở tầng session-affordance.
+    notable: |-
+      state phiên-cục-bộ không cần flag — "cái tôi vừa động vào" là ngữ cảnh ngầm đủ để bỏ id lặp lại. Test chốt marker cập nhật cả trên đường close thường (không riêng `--claim-next`), vá bug cũ chỉ update trên claim-next. Cùng họ ergonomics-cho-agent với `agent-first-cli-contract` nhưng ở tầng session-affordance.
+
+      Update @d021f43ba033: ĐÃ ĐỔI (commit 23b2a7e78, #4839, v1.2.1): fallback 'bd update/close không ID thì dùng issue chạm gần nhất' nay CHỈ cho phiên tương tác (stdin là TTY); script/CI/BD_NON_INTERACTIVE bị từ chối ngay ở cobra Args validation, trước PersistentPreRun. Lý do là sự cố thật: `bd create --silent` thất bại làm biến ID rỗng và `bd update $ID` ghi đè assignee/status của một bead đã CLOSED. Override `BD_LAST_TOUCHED_FALLBACK=1/0`. Lesson nên viết lại: không còn là tiện ích mà là bài học 'mục tiêu ngầm định là bẫy khi tự động hoá' (beads@d021f43ba033:cmd/bd/close.go#L73-L81, cmd/bd/last_touched.go#L18-L30). Tăng giá trị: có incident thật làm bằng chứng.
     where:
       - beads@777d24b:cmd/bd/close.go
       - beads@777d24b:cmd/bd/last_touched.go
@@ -1126,11 +1297,10 @@ lessons:
       `--set-metadata key=value` giờ LƯU MỌI value dạng JSON string, bỏ suy diễn kiểu —
       trước đây `toJSONValue()` suy `"1"` thành JSON integer, phá round-trip cho consumer
       chờ `map[string]string`; ai cần kiểu JSON tường minh dùng `--metadata-json` (đã có).
-    notable: >-
-      **thay đổi hợp đồng flag** (breaking) — chọn round-trip fidelity + dự đoán được thay
-      cho tiện lợi suy-diễn-kiểu; phá script hiếm nào dựa vào numeric inference. Bài học hợp
-      đồng: suy-diễn-kiểu ngầm ở biên CLI là bẫy round-trip, tách "string mặc định" khỏi
-      "kiểu tường minh qua flag riêng".
+    notable: |-
+      **thay đổi hợp đồng flag** (breaking) — chọn round-trip fidelity + dự đoán được thay cho tiện lợi suy-diễn-kiểu; phá script hiếm nào dựa vào numeric inference. Bài học hợp đồng: suy-diễn-kiểu ngầm ở biên CLI là bẫy round-trip, tách "string mặc định" khỏi "kiểu tường minh qua flag riêng".
+
+      Update @d021f43ba033: Chưa xác minh lại nội dung ở HEAD (chỉ xác nhận cmd/bd/update.go và cmd/bd/metadata_edits_test.go còn tồn tại).
     where:
       - beads@777d24b:cmd/bd/update.go
       - beads@777d24b:cmd/bd/metadata_edits_test.go
@@ -1304,6 +1474,38 @@ lessons:
       - doctor
       - readiness
       - preflight
+    decision: {state: candidate}
+
+  - key: epoch-fence-migration-guard
+    domains:
+      - tooling
+    layer: enforcement
+    what: >-
+      Guard chống ghi trong lúc migration lớn: file lock (fs2) + journal checksummed SHA-256
+      với state machine `fenced → switched_pending_validation → complete/compensated`; mọi
+      lệnh mutate phải acquire guard trước khi chạy; journal incomplete → fail-closed.
+    notable: |-
+      cơ chế "đóng băng có kiểm soát" cho cutover — read vẫn chạy, write bị chặn theo giai đoạn.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/epoch_fence.rs
+    contrast: extends
+    host: docs/platform/holder-lock
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 3
+      why: >-
+        a: writes during a cutover damage state with no reverse path; b: host lock has
+        holder fencing but no checksummed migration journal fail-closed; d: guard before
+        mutate; one source.
+    status: removed
     decision: {state: candidate}
 
   - key: offline-self-contained-viewer
@@ -1500,9 +1702,10 @@ lessons:
       Registry 2 chiều: capability manifest (harness cung cấp) + inbound tools project đăng
       ký (kind: cli/binary/mcp/skill/http; capability kebab-case; responsibility); `tool
       check` probe presence; agent query trước bước cần tool.
-    notable: >-
-      "Absent tool capability is a clean skip, never a failure" — degradation contract tường
-      minh.
+    notable: |-
+      "Absent tool capability is a clean skip, never a failure" — degradation contract tường minh.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
     where:
       - repository-harness@14e6f10:docs/TOOL_REGISTRY.md
     legacy_where: '`docs/TOOL_REGISTRY.md`, `scripts/schema/003/005-*.sql`'
@@ -1517,6 +1720,7 @@ lessons:
       why: >-
         host dispatch decide capability gate and registry already treat absent tool as clean
         skip; recorded convergence.
+    status: removed
     decision:
       state: candidate
       reason: >-
