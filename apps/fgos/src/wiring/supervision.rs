@@ -1015,7 +1015,6 @@ impl HostPortfolio {
                         &plan.footprint,
                         &pending_store(&self.root).read(dir)?,
                     );
-                    self.attach_parked_at(&driver, &repo, &tip, &mut plan);
                     plans.push(plan);
                 }
                 Err(why) => refused.push(json!({
@@ -1052,37 +1051,6 @@ impl HostPortfolio {
         if !holds {
             plan.prefer_host = None;
         }
-    }
-
-    /// Reads each `parked` phase's file at the same trunk tip and records why and by whom it is lifted.
-    /// An unreadable phase file leaves that phase's park line empty; it never hides the plan.
-    fn attach_parked_at(&self, driver: &GitDriver, repo: &RepoHandle, tip: &Oid, plan: &mut Plan) {
-        let wanted: Vec<String> = plan
-            .phases
-            .iter()
-            .filter(|p| p.status == "parked")
-            .filter_map(|p| p.file.as_ref())
-            .map(|f| format!("plans/{}/{f}", plan.dir))
-            .collect();
-        if wanted.is_empty() {
-            return;
-        }
-        let paths: Vec<Vec<u8>> = wanted.iter().map(|p| p.clone().into_bytes()).collect();
-        let Ok(reads) = driver.read_paths_at(repo, tip, &paths, 256 * 1024) else {
-            return;
-        };
-        let mut texts: std::collections::HashMap<String, String> = std::collections::HashMap::new();
-        for (path, read) in wanted.into_iter().zip(reads) {
-            if let PathValue::Blob(bytes) = read.value {
-                if let Ok(text) = String::from_utf8(bytes) {
-                    texts.insert(path, text);
-                }
-            }
-        }
-        let dir = plan.dir.clone();
-        portfolio::attach_parked(plan, &|file| {
-            texts.get(&format!("plans/{dir}/{file}")).cloned()
-        });
     }
 
     fn done(plans: &[Plan]) -> Vec<String> {
@@ -10802,9 +10770,46 @@ mod tests {
         assert_eq!(worktree_removal_refusal_code(&io_error), "unexpected");
     }
 
-    // The host reader owns reading each parked phase file at the trunk tip; the verb's JSON depends on it.
+    fn record_phase_parked(
+        root: &std::path::Path,
+        dir: &str,
+        phase: &str,
+        reason: &str,
+        lifts: &str,
+    ) {
+        use fgos_work_item::model::event::{ArtifactStatusSet, Envelope, Event, Writer};
+        use fgos_work_item::ItemLog;
+        let log =
+            crate::wiring::backlog_host::StoreItemLog::open(root, "fixture").expect("a record");
+        log.append(&Event::ArtifactStatusSet(ArtifactStatusSet {
+            artifact: format!("plan:{dir}#phase-{phase}"),
+            status: "parked".to_owned(),
+            reason: Some(reason.to_owned()),
+            lifts: Some(lifts.to_owned()),
+            envelope: Envelope {
+                writer: Writer {
+                    kind: Some("session".to_owned()),
+                    session_id: None,
+                    handle: "head:lead-project-parked".to_owned(),
+                    roles: Vec::new(),
+                    persona: Some("lead".to_owned()),
+                    pane: None,
+                    machine: "m1".to_owned(),
+                    author: None,
+                    commit: None,
+                },
+                base_version: String::new(),
+                idempotency_key: format!("park-{dir}-{phase}"),
+                at: "2026-12-12T00:00:00Z".to_owned(),
+                claim_epoch: None,
+            },
+        }))
+        .expect("the phase's park recorded");
+    }
+
+    // A park is a fact of the record only: the phase file says nothing, and the verb's JSON still depends on it.
     #[test]
-    fn the_host_plan_reader_attaches_the_park_reason_and_lifter_of_a_parked_phase_from_the_trunk_tip(
+    fn the_host_plan_reader_reports_a_parked_phases_reason_and_lifter_from_the_record_with_no_line_in_its_file(
     ) {
         let root = scratch_root("parked-reader");
         let git = |args: &[&str]| {
@@ -10842,21 +10847,20 @@ mod tests {
             "---\ntitle: t\nstatus: running\npriority: P2\ncreated: 2026-11-01\nlead: head:lead-project-parked\nhost: m1\nfootprint:\n  - x/\n---\n\n| ID | Title | DependsOn | Footprint | Wave | Status |\n|---|---|---|---|---|---|\n| 1 | [a](phase-01.md) | - | `x/` | 1 | parked |\n",
         )
         .unwrap();
-        std::fs::write(
-            dir.join("phase-01.md"),
-            "# Phase 1\n\nParked: waits on the owner;lifts: q-abc123\n\nbody\n",
-        )
-        .unwrap();
         git(&["add", "-A"]);
         git(&["commit", "-q", "-m", "plan"]);
         // A plan's status, lead and host come from the work-item record, not from its file, so the record holds the
         // plan the file describes: `running`, claimed by the lead whose parked phase it reports.
         record_plan_running(&root, "p-parked", "head:lead-project-parked", "m1");
+        record_phase_parked(&root, "p-parked", "1", "waits on the owner", "q-abc123");
         let (plans, refusals) = HostPortfolio { root: root.clone() }
             .read_with_refusals()
             .unwrap();
         assert!(refusals.is_empty(), "{refusals:?}");
-        let parked = plans[0].phases[0].parked.as_ref().expect("park line read");
+        let parked = plans[0].phases[0]
+            .parked
+            .as_ref()
+            .expect("park read from the record");
         assert_eq!(parked.reason, "waits on the owner");
         assert_eq!(parked.lifts, "q-abc123");
         let _ = std::fs::remove_dir_all(&root);

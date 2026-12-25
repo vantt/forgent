@@ -93,7 +93,8 @@ When parking a phase on another party (an owner answer, another plan or an outsi
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "parked <phase> on <party>: <what>"`
 in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,
 also park that phase with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id |
-plan dir | row id>"` and put the same line directly under the phase file's H1, landed once with `fgos land --paths`.
+plan dir | row id>"`. The record holds the reason and the lifter: write nothing about the park in the phase file and
+land nothing for it.
 `lifts` takes only question ids, plan directories and row ids (joined by `,` or `and`), and the keeper mails you when
 all of it is over; a persona or a sentence is refused. A fault only another party can clear is named by its backlog row
 (ask for one in the `coordination-help` above); a wait with no such row or plan asks the owner (`fgos questions ask`)

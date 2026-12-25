@@ -531,11 +531,6 @@ fn read_portfolio(cwd: &Path) -> Result<PortfolioRead, Refused> {
                     .map_err(|e| refuse("pending-widen-unreadable", escape_text(&e)))?;
                 plan.footprint =
                     fgos_supervision::portfolio::effective_footprint(&plan.footprint, &pending);
-                fgos_supervision::portfolio::attach_parked(&mut plan, &|file| {
-                    let (bytes, _) =
-                        read_beneath(&root.join(&name), Path::new(file), &label).ok()?;
-                    String::from_utf8(bytes).ok()
-                });
                 read.plans.push(plan);
             }
             Err(Refused(message)) if message.contains("input-missing") => {}

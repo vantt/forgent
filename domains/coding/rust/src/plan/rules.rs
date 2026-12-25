@@ -6,11 +6,11 @@
 use super::fast_lane::{broken_rules, path_kind};
 use super::port::{ModelIds, PlanPort, Verdict};
 use super::read::{
-    acceptance_lines, authority_map_lines, cells, column, count_steps, find_ci,
-    first_line_after_h1, has_entries, has_section, has_word_ci, id_list, is_parked_line,
-    model_row_tokens, phase_rows, phase_table, plain, read_frontmatter, reality_check,
-    split_frontmatter, starts_with_none, table_and_prose, top_level_item, unattended_run,
-    vocabulary, word_ends, word_starts, Intent, PhaseTable, PLAN_SECTIONS,
+    acceptance_lines, authority_map_lines, cells, column, count_steps, find_ci, has_entries,
+    has_section, has_word_ci, id_list, model_row_tokens, phase_rows, phase_table, plain,
+    read_frontmatter, reality_check, split_frontmatter, starts_with_none, table_and_prose,
+    top_level_item, unattended_run, vocabulary, word_ends, word_starts, Intent, PhaseTable,
+    PLAN_SECTIONS,
 };
 use crate::authority::check::PlanRow;
 use crate::authority::QuestionState;
@@ -676,11 +676,6 @@ impl<'a> Checker<'a> {
                     phase.status,
                     vocabulary.phase_statuses.join(", ")
                 )));
-            } else if phase.status == "parked" {
-                let text = phase.file.as_ref().and_then(|f| read_if_file(&dir.join(f)));
-                if !text.is_some_and(|t| is_parked_line(&first_line_after_h1(&t))) {
-                    errors.push(shape(format!("phase {id}: a parked phase's file carries `Parked: <reason>; lifts: <q-id | plan dir | row id>` directly under its H1")));
-                }
             }
         }
         for (phase, row) in phases.iter().zip(&rows) {

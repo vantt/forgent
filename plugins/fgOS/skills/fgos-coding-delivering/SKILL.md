@@ -56,7 +56,8 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
    the brief. Node tests the phase names run outside the unit's sandbox when the unit could not run them.
 3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD` of
    a parallel phase's branch, the phase's commit on the plan branch for a sequential one), with the phase file as the
-   spec. Fix blocking findings through another unit in the phase worktree.
+   spec. Fix blocking findings through another unit in the phase worktree. A `lane: fast` plan reviews as
+   `references/fast-lane.md` says, not by this step.
 4. **Merge** a parallel phase that passed the phase verification of the domain doctrine and its review into the plan
    branch (a unit in the plan-branch worktree), remove its worktree at once
    (`fgos worktree remove <path> --delivered-to <plan slug>/plan`), and push the plan branch

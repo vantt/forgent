@@ -7,8 +7,10 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
 1. Widen once: `fgos supervisor widen <dir> --phase 1 --path <p> [--path <p> ...] --criterion 1`, naming every path the
    change needs, and read its ticket. A wrong widen still waiting is taken back with
    `fgos supervisor widen <dir> --phase 1 --path <p> --withdraw`.
-2. One unit in one phase worktree, inside its case, one `code-reviewer` review, at most one fix unit for blocking
-   findings. The case frame is approved at admission: propose the slice and open ONE case with
+2. One unit in one phase worktree, inside its case, run as `implement-item` with the `reviewed` pattern. Its review seat
+   is the one review: call a `code-reviewer` subagent only when the final diff has a part no reviewed unit judged (a
+   seat that gave no verdict, a fix unit or edit outside a reviewed unit), and only on that part. At most one fix unit
+   for blocking findings. The case frame is approved at admission: propose the slice and open ONE case with
    `--frame dispatches=12,mutatingDispatches=3` plus the proposal's `seatLaunchesPerDispatch` and `rigorFloor`, the
    numbers the phase file states. Never ask the owner for the frame or for the plan's approval. `workflow start` refuses
    `frame-over-fast-lane` above that frame or without both counts: open the case with the frame the phase file states,
