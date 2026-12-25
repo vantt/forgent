@@ -80,6 +80,24 @@ giữ việc phải chờ origin trả lời, nên không nằm trong đích nà
   thấy chỗ nào báo lại. Spec mục 12 đòi ghi thành xung đột. Chưa đếm đã xảy ra bao nhiêu lần.
 - Đề xuất: khác trường thì giữ cả hai; cùng trường thì một bên thắng, bên thua thành xung đột có báo. Tính vào "không mất".
 
+### Tốc độ kiểu SQLite, nhiều máy, vẫn ghi vào git (vòng 6, đề xuất)
+
+Đo trên fg-server2, ext4, tải khoảng 10, dữ liệu giả 5.000 việc (file thử đã xoá):
+
+| Bước | Trung vị | p95 |
+|---|---|---|
+| Ghi một sự kiện và fsync | 7,6 ms | 7,8 ms |
+| SQLite: mở và đọc một việc | 0,28 ms | 0,47 ms |
+| SQLite: 1.000 việc đang mở theo thứ tự | 3,2 ms | 5,7 ms |
+| SQLite: cập nhật view, gồm đóng kết nối | 22,8 ms | 23,5 ms |
+| `backlog query ready` thật, 3 lần, cùng lúc | 3,5 giây | - |
+
+- Sự thật vẫn là sổ sự kiện; SQLite chỉ là view dựng lại được. Hợp luật L3 và spec mục 15 (người dùng kho được chọn SQLite). Không phải kho thứ hai
+  (spec mục 2). `rusqlite` đã có trong repo, ở `packages/execution/engine`.
+- Ghi: fsync sổ, cập nhật view, trả lời; đóng gói vào git và đẩy origin chạy sau. Máy khác nhận qua git, nhanh hơn khi có bus.
+- Không làm nhanh như tại chỗ được: thấy ngay thay đổi của máy khác, và giành quyền giữ việc.
+- Còn phải chọn: SQLite hay một file view; mỗi luồng một view hay chung.
+
 ### Loại dữ liệu nào ghi trước được (đề xuất)
 
 | Loại | Ví dụ | Ghi tại chỗ rồi xuống git sau? | Vì sao |
@@ -155,6 +173,8 @@ lần đổi.
 - 2026-12-26 (vòng 4) — Owner: "(1) anh tưởng đã có read view lâu rồi á. event store hoạt động trên 2 máy vậy việc ghi của nó có ảnh hưởng gì không".
   Shaper kiểm code, sửa câu về phần đọc, ghi lỗ hổng khi hai máy cùng sửa một việc (§3).
 - 2026-12-26 (vòng 5) — Owner hỏi bốn việc về tốc độ có bị ảnh hưởng không. Shaper đối chiếu, ghi bảng ở §3.
+- 2026-12-26 (vòng 6) — Owner: "làm sao mà chúng ta có dạng tốc độ như sqlite/cross machine và ghi vào git được không?" Shaper đo và đề xuất SQLite làm
+  view trên sổ sự kiện (§3).
 
 ## 6. Thiết kế đã chốt {#design}
 
