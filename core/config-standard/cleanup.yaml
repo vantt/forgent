@@ -2,7 +2,7 @@
 # see: fgos config standard
 # @fgos:doc When delivered work items have their worktree and branch reclaimed, and how large the shared land build target may grow.
 cleanup:
-  # @fgos:doc Days a worktree stays after its last activity before the keeper removes it, when it is delivered and clean; also the days an undelivered worktree or unmerged branch may stay idle before the daily cleanup digest (fgos keeper digest) reports it, and the idle age after which worktree targets --reap frees an unused head's cargo directory and the build output inside a worktree; 0 removes and reports nothing.
+  # @fgos:doc Days a worktree stays after its last activity before the keeper removes it, when it is delivered and clean; also the days an undelivered worktree or unmerged branch may stay idle before the daily cleanup digest (fgos keeper digest) reports it, and the idle age after which worktree targets --reap frees an unused head's cargo directory and the build output inside a worktree; 0 removes and reports nothing. Default: 7.
   ttlDays: 7
   # @fgos:doc Size budget in GiB of the shared land build target (.fgos/runtime/land/cargo-target); after a delivered worktree removal and after each land, when the target is over it and no process uses it, the oldest build outputs are removed until it fits; 0 sets no budget. The default holds about one full build. Minimum: 0. Default: 60.
   landTargetBudgetGb: 60
