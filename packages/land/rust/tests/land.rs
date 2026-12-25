@@ -372,9 +372,14 @@ fn a_push_that_cannot_reach_the_remote_is_not_settled_and_names_the_recovery_ver
 }
 
 #[test]
-fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_verb() {
+fn a_publish_that_fails_after_the_push_answers_delivered_and_names_the_recovery_verb() {
     let f = Fixture::new();
     f.topic("topic", &[("a", "incoming\n")]);
+    let worktree = f.temp.join("topic-wt");
+    git(
+        &f.main,
+        &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
+    );
     // A file the land writes in the main checkout is edited right after the push reached the remote:
     // publish refuses the dirty overlap with the remote already holding the candidate.
     lose_push_answer(&f, "after");
@@ -382,13 +387,51 @@ fn a_publish_that_fails_after_the_push_is_not_settled_and_names_the_recovery_ver
         &f,
         &format!("echo local > {}\n", f.main.join("a").display()),
     );
-    let refusal = f.land(&branch("topic")).unwrap_err();
-    assert!(refusal.detail.contains("fgos git recover"), "{refusal:?}");
-    assert!(
-        !refusal.retryable,
-        "a refusal after the push is recovery, not busy"
-    );
+    let before = f.local_tip();
+    let out = f.land(&branch("topic")).unwrap();
+
+    let candidate = f.remote_tip();
+    assert_ne!(candidate, before);
+    assert_eq!(out.main_sha, candidate);
+    assert_eq!(out.landed_paths, vec!["a".to_string()]);
+    assert_eq!(f.local_tip(), before);
+    let warning = out.checkout_warning.expect("the failed publish is named");
+    for part in [
+        "main-checkout-dirty-overlap",
+        "fgos git recover",
+        "fgos land --catch-up",
+        "the keeper",
+        "the next land",
+    ] {
+        assert!(warning.contains(part), "{part}: {warning}");
+    }
     assert!(!pins(&f).is_empty(), "the operation stays for recovery");
+    let kept = out.branch_kept.expect("why the branch stays");
+    assert!(kept.contains("not known to hold"), "{kept}");
+    assert_eq!(out.branch_deleted, None);
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+    assert!(worktree.join("a").exists());
+
+    git(&f.main, &["checkout", "-q", "--", "a"]);
+    // The open operation is the one whose pins are left: `refs/fgos/git-operations/<id>/...`.
+    let id = git(
+        &f.main,
+        &[
+            "for-each-ref",
+            "--count=1",
+            "--format=%(refname)",
+            "refs/fgos/git-operations",
+        ],
+    );
+    let id = id.split('/').nth(3).unwrap();
+    f.env
+        .driver
+        .recover_land_within(&f.env.repo, vec![], "fixture", id, 30_000)
+        .unwrap();
+    f.catch_up().unwrap();
+    assert_eq!(f.local_tip(), candidate);
+    assert_eq!(f.remote_tip(), candidate, "nothing was pushed again");
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
 }
 
 #[test]
@@ -1771,6 +1814,17 @@ if [ "$cmd" = merge-tree ] && [ -z "$dir" ]; then dir=$(dirname "$(pwd)"); fi
 if [ "$cmd" = merge-base ] && [ -f "$(dirname "$(pwd)")/stall-merge-base" ]; then exec sleep 60; fi
 # A stalled diff once a candidate is pinned: the land's read of what the candidate changes.
 if [ "$cmd" = diff ] && [ -f "$(dirname "$(pwd)")/stall-candidate-diff" ] && [ -n "$(find .git/refs/fgos -name candidate 2>/dev/null)" ]; then exec sleep 60; fi
+# One failed read of the local trunk after a publish, armed by the `fail-trunk-read` file: the publish's checkout
+# update marks the point, its own closing read of the trunk passes and the read after it fails.
+f="$(dirname "$(pwd)")/fail-trunk-read"
+case "$*" in
+  *"read-tree -m -u "*) [ -f "$f" ] && : > "$f.published" ;;
+  *for-each-ref*" -- refs/heads/trunk")
+    if [ -f "$f.published" ]; then
+      if [ -f "$f.passed" ]; then rm -f "$f" "$f.published" "$f.passed"; exit 128; fi
+      : > "$f.passed"
+    fi ;;
+esac
 if [ "$cmd" = merge-tree ] && [ -f "$dir/before-merge-tree" ]; then sh "$dir/before-merge-tree" >/dev/null 2>&1; fi
 mode=$(cat "$dir/fault-mode" 2>/dev/null)
 if [ "$cmd" = push ] && [ -f "$dir/before-push" ]; then sh "$dir/before-push" >/dev/null 2>&1; fi
@@ -1824,6 +1878,33 @@ fn descendant_script(f: &Fixture, fetch: bool) -> String {
         ));
     }
     s
+}
+
+/// Owns the failed read of the local target after a successful publish: the land is delivered and settled, and
+/// the branch and its worktree stay. The failed-publish test never reaches that read.
+#[test]
+fn a_trunk_read_that_fails_after_the_publish_keeps_the_branch_and_its_worktree() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    let worktree = f.temp.join("topic-wt");
+    git(
+        &f.main,
+        &["worktree", "add", "-q", worktree.to_str().unwrap(), "topic"],
+    );
+    fs::write(f.temp.join("fail-trunk-read"), "").unwrap();
+    let out = f.land(&branch("topic")).unwrap();
+
+    assert!(!f.temp.join("fail-trunk-read").exists(), "the read failed");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), out.main_sha, "the publish succeeded");
+    let warning = out.checkout_warning.expect("the failed read is named");
+    assert!(warning.contains("could not be read"), "{warning}");
+    let kept = out.branch_kept.expect("why the branch stays");
+    assert!(kept.contains("not known to hold"), "{kept}");
+    assert_eq!(out.branch_deleted, None);
+    assert!(git_ok(&f.main, &["rev-parse", "--verify", "topic"]));
+    assert!(worktree.join("a").exists());
+    assert_eq!(pins(&f), "", "the published operation is settled");
 }
 
 /// Owns the delivered decision for a remote tip that descends from the candidate: another push
