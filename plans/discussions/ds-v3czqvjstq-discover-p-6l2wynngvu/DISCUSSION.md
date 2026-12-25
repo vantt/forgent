@@ -93,10 +93,10 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 9 (2026-12-25). Owner hỏi hiện có bao nhiêu bảng ghi việc, và bảng mới khác gì các bảng cũ. Kết quả ở §3 "Các bảng đang có". Câu duyệt
-`q-crkif4nngi` đã rút vì thiết kế sắp thêm một tiêu chí (AC19). D1 đến D12 và AC1 đến AC18 không đổi.
+Vòng 10 (2026-12-25). Đang tranh luận U5: work-item độc lập, hệ điều phối có bảng riêng ghi việc nó đang nắm (ý owner). Shaper đồng ý hướng này
+và rút cách ghi `waitsFor` trên work-item của vòng 9; các chỗ trong AC16 và §6 nói `waitsFor` sẽ viết lại khi U5 rõ. Chưa hỏi duyệt lại.
 
-Đang chờ owner: U4, danh sách kế hoạch của supervisor thành một góc nhìn của bảng chung. U1 (làm ở máy X mà X đầy thì chờ X) nằm trong câu duyệt.
+Đang chờ owner: U5 (claim ở lại work-item, hay chuyển sang bảng điều phối) và U4. U1 nằm trong câu duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -124,6 +124,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
 | F19 | Work-item đã trả lời được "đang vận hành việc nào, ở máy nào" | chạy `fgos backlog show plan:...` 2026-12-25 | trả `status: running`, `claim.holder`, `claim.host` |
 | F20 | Work-item đã có loại cạnh cho "đang chờ" | đọc `fgos backlog --help`, `checks.rs` | `--waits-for`: "An item it waits for without owning it"; cửa ghi từ chối vòng lặp; ghi vào kho sự kiện, không tạo commit trên main. Không file việc nào in ra cạnh này, chưa thấy nó được dùng. Thiếu: chờ xong cái gì (`--evidence` có ô một dòng), gỡ cạnh khi chờ xong, và một câu hỏi "việc đang chạy nào chờ việc nào" |
+| U5 | Hệ điều phối có bảng riêng, work-item độc lập | owner muốn; shaper đồng ý; còn claim nằm ở đâu | [phần dưới](#orchestrator-table) |
 | U4 | `fgos supervisor plans` thành góc nhìn của bảng chung | chờ owner; đề xuất: có | bảng dưới; AC19 nháp |
 | F18 | Bước nặng nào đã có hàng đợi | đọc spec, config | cổng kiểm tra cuối (`fgos release check`) chạy một cái một lúc trên mỗi máy, có dấu ghi ai đang chờ (`release.gate.ceiling: 1`; `docs/platform/run-supervisor/spec.md` 5.4). Land có merge slot. Kiểm tra trước land (`fgos coding verify`) chưa có chỗ xếp hàng |
 
@@ -136,6 +137,25 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F15 | Kế hoạch đang chờ vẫn giữ suất lead | đọc code, test `a_running_plan_waiting_on_an_owner_question_still_holds_its_slot` | `maxLeads` là 4 theo mặc định. Lead ngủ đã trả ghế của máy (spec 1.3), nhưng kế hoạch vẫn tính vào `maxLeads` |
 | F16 | Luật "việc chờ không giữ suất" từng có rồi bị bỏ | đọc git | owner chọn 2026-11-24 (`q-eoxlvo7i4r`); bỏ 2026-12-02 (`e003b9f21b`, `2220cd616e`), commit không ghi lý do. Bản "yield" sau đó bị loại vì "a lead's yield frees no lane"; ghế máy đo được (F15) làm lý do đó không còn đúng trọn vẹn |
 | F17 | Hết suất là chuyện thường | đo 2026-12-25 bằng `fgos supervisor records` | 177 bản ghi bị giữ `at-cap`. Chưa đo được bao nhiêu suất đang bị việc chờ chiếm, vì F14 |
+
+### Work-item độc lập, điều phối có bảng riêng (vòng 10, U5) {#orchestrator-table}
+
+Sự thật đã kiểm: `fgos-supervision` phụ thuộc `fgos-work-item`, chiều ngược lại không có (hai `Cargo.toml`). Điều phối đã có luồng sự kiện riêng
+trong kho sự kiện (`packages/supervision/contracts/event-streams.v1.json`: `supervision.keeper-start`, `keeper-hold`...). Kho sự kiện đồng bộ giữa
+các máy. Claim ref thuộc `work-item` theo `ds-czb3fvckeo` V18, D1.
+
+Phép thử để chia: bỏ hệ điều phối đi, sự thật này còn nghĩa không? Còn thì ở work-item; không thì ở bảng điều phối.
+
+| Sự thật | Nơi ghi |
+|---|---|
+| việc gì, trạng thái, thứ tự, `dependsOn`, ghim máy (ý owner) | work-item |
+| đang chờ việc nào và chờ xong cái gì, đã nhường, đang ở bước nặng nào, keeper đã thử mấy lượt | bảng điều phối |
+| ai giữ quyền làm (claim) | đang tranh luận: A để ở work-item, bảng điều phối đọc; B chuyển sang điều phối |
+
+Rủi ro chính là hai nơi cùng nói "đang chạy" rồi lệch nhau. Chặn bằng: bảng điều phối không chép trạng thái hay claim, chỉ dẫn mã việc và `epoch` của
+claim; claim mất hoặc đổi `epoch` thì dòng đó hết hiệu lực.
+
+Đề xuất: A. B thuần hơn nhưng làm lại cơ chế sở hữu vừa chốt ở `ds-czb3fvckeo`, và người dùng work-item không có điều phối vẫn cần biết ai đang giữ.
 
 ### Các bảng đang có (vòng 9) {#existing-lists}
 
@@ -250,6 +270,9 @@ chọn `Approve`.
 - 2026-12-25 Vòng 9. Owner: "ở đây có bảng giao việc (có phải work-items?), bộ chia việc (chưa làm), vậy chia xong thì làm sao biết đang vận
   hành việc nào và việc nào đang chặn việc nào (query work-items)?" Shaper kiểm (F19, F20): đúng, hỏi work-item. Sửa thiết kế: chờ kết quả ghi
   bằng cạnh `waitsFor` có sẵn, thay cho ý trước là không ghi vào hồ sơ việc.
+
+- 2026-12-25 Vòng 10. Owner: "anh thấy về thiết kế. work-item nên độc lập, hệ orchestrator nên có bảng việc đang nắm riêng. debate thêm." Shaper
+  đồng ý hướng, đưa phép thử để chia và hai cách với claim (§3 U5).
 
 ## 6. Thiết kế đã chốt {#design}
 
