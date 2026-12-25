@@ -1367,14 +1367,15 @@ impl Lander<'_> {
     }
 
     /// The checks that refuse a branch attempt before it builds a candidate: a dirty main-checkout path the branch
-    /// writes (the rule the prepare applies, read-only here) and the machine's capacity hold.
+    /// writes and does not already hold at the branch's content (the rule the prepare applies, read-only here) and
+    /// the machine's capacity hold.
     fn refuse_early(&self, base: &Oid, source: &Oid, dest: &str) -> Result<(), LandRefusal> {
         let p = self.ports;
         if self.main_checks_out(dest)? {
             let paths = self.changed_paths(base, source)?;
             if let Some(path) = p
                 .git
-                .main_checkout_overlap(p.repo, &paths, None, None)
+                .main_checkout_overlap(p.repo, &paths, None, None, source.as_str())
                 .map_err(from_git)?
             {
                 return Err(refuse(
@@ -2172,7 +2173,7 @@ impl Lander<'_> {
         let tip = self.resolve(&dest).ok()??;
         let dirty = p
             .git
-            .main_checkout_overlap(p.repo, &[], Some(&scope), None)
+            .main_checkout_overlap(p.repo, &[], Some(&scope), None, tip.as_str())
             .ok()?;
         if dirty.is_some() || !self.unmatched_entries(paths).ok()?.is_empty() {
             return None;

@@ -912,6 +912,23 @@ fn an_unrelated_dirty_main_checkout_file_does_not_block_a_branch_land_with_a_foo
     );
 }
 
+// The early refusal's test holds other bytes; no test lands a branch over a file that already holds its content.
+#[test]
+fn a_branch_land_goes_through_over_a_main_checkout_file_already_at_its_content() {
+    let f = Fixture::new();
+    f.topic("topic", &[("a", "incoming\n")]);
+    fs::write(f.main.join("a"), "incoming\n").unwrap();
+    let before = f.remote_tip();
+    let out = f.land(&branch("topic")).unwrap();
+
+    assert_ne!(f.remote_tip(), before, "the land was pushed");
+    assert_eq!(out.main_sha, f.remote_tip());
+    assert_eq!(f.local_tip(), f.remote_tip());
+    assert_eq!(out.checkout_warning, None);
+    assert_eq!(fs::read_to_string(f.main.join("a")).unwrap(), "incoming\n");
+    assert_eq!(git(&f.main, &["status", "--porcelain", "--", "a"]), "");
+}
+
 #[test]
 fn a_git_refusal_passes_through_with_its_own_code() {
     let f = Fixture::new();

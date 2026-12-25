@@ -75,10 +75,10 @@ only the trunk can answer: did the trunk move under the same paths.
 ## 3. Flow
 
 **Branch land.** `sync` the target -> resolve the branch -> caller footprint check (caller globs only) -> early
-refusals (dirty main checkout written by the branch's own diff) -> merge the branch onto the tip it read (any conflict
+refusals (a dirty main-checkout path written by the branch's own diff that does not already hold the branch's content) -> merge the branch onto the tip it read (any conflict
 refuses `land-conflict-aborted`) -> **overlap check** -> take the target's merge slot (rank 20) -> prepare (refuses
 `land-target-changed` when the tip moved; the attempt restarts from `sync`; refuses `main-checkout-dirty-overlap`,
-before the push, when a dirty main-checkout path is one the built candidate writes) -> consent (guarded change only) -> push ->
+before the push, when a dirty main-checkout path is one the built candidate writes and does not already hold its content) -> consent (guarded change only) -> push ->
 publish -> release the slot -> delete the merged branch (kept, and named, while a worktree has it checked out; a land
 removes no worktree, [supervision/spec.md](../supervision/spec.md) "Cleanup at the end of a role"). A lost race loops
 to `sync` inside the 15-minute retry budget.
@@ -147,7 +147,7 @@ in its own worktree, re-verifies as its domain doctrine says and lands again (fo
 | `land-conflict-aborted` | The branch does not merge cleanly onto the tip. For a `derived` path the detail names the repair: take the target's copy, regenerate, commit. |
 | `claim-lost` | The branch serves a running plan whose claim ref on origin now names another machine, or a higher epoch than this machine recorded: the claim was taken over (work-state spec, "Claim ref"). Nothing is merged; the branch, its commits and its worktree are untouched and a coordination event names the new holder. Not retryable here: the new holder decides what to do with the branch. |
 | `land-outside-footprint` | The branch changed a path outside the caller's footprint globs. |
-| `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or by the built candidate, or named by a paths land. |
+| `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or by the built candidate and does not already hold the incoming content, or is named by a paths land. A file that already holds it is left as it is (the rule: [git/spec.md](../git/spec.md) section 9 step 4). |
 | `land-paths-empty` | A paths land named no path, or has nothing to commit and a named entry matches no tracked file (a mistyped path, an ignored file, a repeated land of a deletion already on main); the detail names each such entry. Named files that are tracked and unchanged are not refused (section 3, "Nothing to land"). |
 | `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
 | `land-retries-exhausted` | The target kept moving for the whole retry budget. |
@@ -190,6 +190,10 @@ branch that serves no running plan, a claim without a base, or a file that canno
 no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
 
 ## 6. Lịch sử quyết định
+
+- 2026-12-26 — A dirty main-checkout file that already holds the incoming content no longer refuses a branch land or a
+  catch-up (no new D-ADR, no locked law changes); the file is never written. A paths land still counts every dirty
+  named path. Detail: [git/spec.md](../git/spec.md) section 20.
 
 - 2026-12-25 — The prepare judges the dirty main-checkout rule on the built candidate (no new D-ADR, no locked law
   changes). A dirty path only the trunk changed since the branch's base no longer refuses the land, and a path only the

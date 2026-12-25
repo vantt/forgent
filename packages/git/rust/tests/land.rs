@@ -1894,38 +1894,31 @@ fn main_checkout_overlap_names_the_dirty_path_without_the_slot() {
     let dest = fgos_git::RefName::parse(&f.request.destination).unwrap();
     let slot = f.driver.acquire_merge_slot(&f.repo, &dest, 0).unwrap();
 
-    assert_eq!(
+    let overlap = |path: &str| {
         f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
-        None,
-        "clean checkout has no overlap"
-    );
+            .main_checkout_overlap(&f.repo, &[path.into()], None, None, &f.request.source)
+            .unwrap()
+    };
+    assert_eq!(overlap("a"), None, "clean checkout has no overlap");
 
     fs::create_dir_all(f.main.join(".fgos/runtime")).unwrap();
     fs::write(f.main.join(".fgos/runtime/tmp.txt"), "store\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &[".fgos/runtime/tmp.txt".into()], None, None)
-            .unwrap(),
+        overlap(".fgos/runtime/tmp.txt"),
         None,
         "untracked .fgos/ store bytes are ignored"
     );
 
     fs::write(f.main.join("b"), "unrelated dirty\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
+        overlap("a"),
         None,
         "dirty path outside land paths does not overlap"
     );
 
     fs::write(f.main.join("a"), "overlapping dirty\n").unwrap();
     assert_eq!(
-        f.driver
-            .main_checkout_overlap(&f.repo, &["a".into()], None, None)
-            .unwrap(),
+        overlap("a"),
         Some("a".into()),
         "dirty path inside land paths is named while slot is held"
     );
