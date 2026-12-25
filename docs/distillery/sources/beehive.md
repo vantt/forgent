@@ -934,7 +934,7 @@ Plugin suite "validate-first agentic development" cho Claude Code + Codex. Chưn
 
 ### spec-reading-map
 - **What:** `docs/reading-map.md#documentation-reading-map` = index 1 dòng/vị trí "cái gì sống ở đâu", kèm mục "chưa specced" và "elsewhere" — bản đồ điều hướng cho agent lạ.
-- **Where:** `docs/reading-map.md#documentation-reading-map`
+- **Where:** `docs/reading-map.md`
 - **Notable:** trả lời Fresh Session Test câu "how is it organized".
 - **Seen:** e70602a
 
