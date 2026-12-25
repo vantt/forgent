@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land or sync of any number of files fits its journal record, and a pushed land never answers as failed"
-status: running
+status: ready
 lead: head:lead-forgent-261224-0813-large-34505
 host: fg-server-sqs7es
 base: 34ee295a98b981708bd60aebc4aca2714804653d
@@ -17,7 +17,6 @@ footprint:
   - packages/git/rust/tests/land_crash_matrix.rs
   - packages/git/rust/tests/scoped_commit_sync.rs
   - packages/git/contracts/wal-record.v1.schema.json
-  - packages/git/contracts/mutation-census.v1.json
   - docs/platform/git/spec.md
   - packages/land/rust/src/land.rs
   - packages/land/rust/tests/land.rs
@@ -156,7 +155,7 @@ impact-analysis: full (GitNexus present), but the evidence here is a text search
 |---|---|---|---|---|---|
 | 1 | [Bounded land and sync records](phase-01-bounded-records.md) | - | packages/git/rust/src/land.rs, packages/git/rust/src/sync.rs, packages/git/rust/src/scoped_commit.rs, packages/git/rust/src/wal.rs, packages/git/rust/src/publication.rs, packages/git/rust/src/refs.rs, packages/git/rust/tests/land.rs, packages/git/rust/tests/land_crash_matrix.rs, packages/git/rust/tests/scoped_commit_sync.rs, packages/git/contracts/wal-record.v1.schema.json, docs/platform/git/spec.md, `packages/git/rust/src/driver.rs` | 1 | done |
 | 2 | [A pushed land answers delivered](phase-02-pushed-land-answers-delivered.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, docs/platform/land/spec.md, apps/fgos/src/wiring/land.rs, domains/coding/skills/fgos-coding-delivering/references/land-refusals.md | 1 | done |
-| 3 | [Integrate and close](phase-03-integrate.md) | 1, 2 | packages/git/contracts/mutation-census.v1.json, .agents/skills/fgos-coding-delivering/references/land-refusals.md, plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md, changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md | 2 | parked |
+| 3 | [Integrate and close](phase-03-integrate.md) | 1, 2 | docs/platform/git/spec.md, .agents/skills/fgos-coding-delivering/references/land-refusals.md, plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md, changelog.d/261224-0813-large-land-and-sync-fit-the-journal.md | 2 | ready |
 
 ## Unattended run
 
@@ -216,6 +215,6 @@ macOS.
 
 - Plans `261224-0717-git-journal-drains-finished-transfers`, `261224-0746-git-status-one-journal-scan` and
   `261224-0811-git-ledger-archived-by-age` also change `wal.rs`, and `261224-0738-land-refuses-second-plan-branch` changes the land crate. They touch other functions.
-  Whichever lands second rebases; the census is regenerated, never merged by hand.
+  Whichever lands second rebases.
 - Rollback: `git revert` of the land. First run `fgos git recover` and finish or abort any open large sync, because the
   reverted code cannot read the new land and sync records.

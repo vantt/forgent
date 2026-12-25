@@ -3,75 +3,6 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: sync-safety-blast-radius
-    domains:
-      - safety
-    layer: enforcement
-    what: >-
-      Toàn bộ mô hình an toàn của `br sync` là **câu trả lời cho một sự cố thật**: Go `bd
-      sync` từng "deleted all repository source files" vì sync có quá nhiều quyền (chạy git,
-      sửa file bất kỳ). br "phải CHỨNG MINH nó không thể làm vậy" bằng: (1) KHÔNG có
-      `Command::new("git")` trong `src/sync/` — enforce bằng **CI grep contract** (`grep -rn
-      'Command::new.*git' src/sync/` phải ra 0), không chỉ test; (2) path allowlist cứng
-      (`ALLOWED_EXTENSIONS`/`ALLOWED_EXACT_NAMES`, chỉ ghi trong `.beads/`, `.git/` bị từ
-      chối); (3) atomic temp+rename; (4) guard chống mất dữ liệu: empty-DB/stale-DB cần
-      `--force`, còn tombstone-protection & conflict-marker scan **KHÔNG override được** by
-      design; (5) `sync_safety_witness.sh` trace syscall thật (`strace`) khi chạy sync live,
-      assert MỌI path bị mutate nằm trong allowlist, emit JSONL
-      `{ts,op,path,allowed,reason_if_blocked}`. `br sync` trần bị từ chối — phải chọn
-      `--flush-only`/`--import-only`/`--merge`/`--status` tường minh.
-    notable: >-
-      hội tụ ĐỘC LẬP với beehive:allowlist-not-redaction (cross-repo-data-boundary) — cả hai
-      là bài học falsified-by-data hiếm: chặn-bằng-allowlist-cho-phép, không
-      chặn-bằng-danh-sách-cấm; và cả hai sinh từ sự cố mất dữ liệu thật. br thêm hai vũ khí
-      đắt giá: invariant "không gọi git" biến thành **grep CI test-được** (design promise →
-      cơ học kiểm được), và **strace witness** chứng minh blast-radius bằng syscall thật chứ
-      không bằng assert output. Bài học thẳng cho mọi thao tác điểm-không-quay-đầu của
-      forgent (đã có tiền lệ repo-divorce).
-    where:
-      - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
-      - beads-rust@ab0288cb:src/sync/path.rs
-      - beads-rust@ab0288cb:docs/SYNC_MAINTENANCE_CHECKLIST.md
-      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
-    contrast: extends
-    host: core/instructions/destructive-cleanup.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-        - d
-        - e
-      impact: 4
-      evidence: 3
-      effort: 2
-      why: >-
-        a: an unattended component with too much power can delete the working tree; b: host
-        only bans hand-rolled deletion, no provable-cannot-run-git invariant on a component;
-        d: CI grep contract; e: real data-loss incident. Evidence 3 kept from porting score
-        (convergence noted, one source).
-    final_score: 12
-    keywords:
-      - path allowlist
-      - no-git CI grep
-      - strace witness
-      - tombstone protection
-      - atomic temp+rename
-      - explicit sync mode
-      - incident-driven
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row sync-safety-blast-radius (beads-rust:sync-safety-blast-radius): **Từ
-        scan beads-rust 2026-07-15**: sync sinh từ sự cố THẬT (Go bd sync xoá cả cây source)
-        → path allowlist chỉ-ghi-trong-`.beads/` + invariant "không gọi git" biến thành
-        **grep CI test-được** + **strace witness** chứng blast-radius bằng syscall thật +
-        tombstone/conflict-guard KHÔNG-override-được. **E3 hội tụ độc lập
-        falsified-by-data** với beehive:allowlist-not-redaction (cùng bài "chặn bằng
-        allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
-        + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
-        tác điểm-không-quay-đầu forgent
-
   - key: agents-rule-of-two
     domains:
       - safety
@@ -135,6 +66,75 @@ lessons:
         (>90% bypass rate on prompting-only defenses); F1: a checklist/doc pass + review of
         existing fetch-capable skills, no new subsystem
 
+  - key: sync-safety-blast-radius
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Toàn bộ mô hình an toàn của `br sync` là **câu trả lời cho một sự cố thật**: Go `bd
+      sync` từng "deleted all repository source files" vì sync có quá nhiều quyền (chạy git,
+      sửa file bất kỳ). br "phải CHỨNG MINH nó không thể làm vậy" bằng: (1) KHÔNG có
+      `Command::new("git")` trong `src/sync/` — enforce bằng **CI grep contract** (`grep -rn
+      'Command::new.*git' src/sync/` phải ra 0), không chỉ test; (2) path allowlist cứng
+      (`ALLOWED_EXTENSIONS`/`ALLOWED_EXACT_NAMES`, chỉ ghi trong `.beads/`, `.git/` bị từ
+      chối); (3) atomic temp+rename; (4) guard chống mất dữ liệu: empty-DB/stale-DB cần
+      `--force`, còn tombstone-protection & conflict-marker scan **KHÔNG override được** by
+      design; (5) `sync_safety_witness.sh` trace syscall thật (`strace`) khi chạy sync live,
+      assert MỌI path bị mutate nằm trong allowlist, emit JSONL
+      `{ts,op,path,allowed,reason_if_blocked}`. `br sync` trần bị từ chối — phải chọn
+      `--flush-only`/`--import-only`/`--merge`/`--status` tường minh.
+    notable: >-
+      hội tụ ĐỘC LẬP với beehive:allowlist-not-redaction (cross-repo-data-boundary) — cả hai
+      là bài học falsified-by-data hiếm: chặn-bằng-allowlist-cho-phép, không
+      chặn-bằng-danh-sách-cấm; và cả hai sinh từ sự cố mất dữ liệu thật. br thêm hai vũ khí
+      đắt giá: invariant "không gọi git" biến thành **grep CI test-được** (design promise →
+      cơ học kiểm được), và **strace witness** chứng minh blast-radius bằng syscall thật chứ
+      không bằng assert output. Bài học thẳng cho mọi thao tác điểm-không-quay-đầu của
+      forgent (đã có tiền lệ repo-divorce).
+    where:
+      - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
+      - beads-rust@ab0288cb:src/sync/path.rs
+      - beads-rust@ab0288cb:docs/SYNC_MAINTENANCE_CHECKLIST.md
+      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an unattended component with too much power can delete the working tree; b: host
+        only bans hand-rolled deletion, no provable-cannot-run-git invariant on a component;
+        d: CI grep contract; e: real data-loss incident. Evidence 3 kept from porting score
+        (convergence noted, one source). Evidence lowered to 2: one independent source.
+    final_score: 8
+    keywords:
+      - path allowlist
+      - no-git CI grep
+      - strace witness
+      - tombstone protection
+      - atomic temp+rename
+      - explicit sync mode
+      - incident-driven
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row sync-safety-blast-radius (beads-rust:sync-safety-blast-radius): **Từ
+        scan beads-rust 2026-07-15**: sync sinh từ sự cố THẬT (Go bd sync xoá cả cây source)
+        → path allowlist chỉ-ghi-trong-`.beads/` + invariant "không gọi git" biến thành
+        **grep CI test-được** + **strace witness** chứng blast-radius bằng syscall thật +
+        tombstone/conflict-guard KHÔNG-override-được. **E3 hội tụ độc lập
+        falsified-by-data** với beehive:allowlist-not-redaction (cùng bài "chặn bằng
+        allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
+        + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
+        tác điểm-không-quay-đầu forgent
+
   - key: project-trust-gate
     domains:
       - safety
@@ -157,10 +157,10 @@ lessons:
       prevented by pi." This is a named, honest scope boundary rather than implying
       trust=safety.
     where:
-      - pi@e5dde9a:docs/security.md
-      - pi@e5dde9a:docs/usage.md
-      - pi@e5dde9a:src/core/trust-manager.ts
-      - pi@e5dde9a:src/core/project-trust.ts
+      - pi@e5dde9a:packages/coding-agent/docs/security.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/src/core/trust-manager.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/project-trust.ts
     legacy_where: >-
       `docs/security.md` § Project Trust, `docs/usage.md` § Project Trust,
       `src/core/trust-manager.ts` (`ProjectTrustStore`, file-locked per-path decision
@@ -243,7 +243,7 @@ lessons:
       party producing". Dropped records mang lý do category, không mang text match.
     notable: mô hình trust-boundary cho dữ liệu cross-repo giữa các agent system.
     where:
-      - beehive@e70602a:templates/lib/feedback.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/feedback.mjs
     legacy_where: '`templates/lib/feedback.mjs` (mergeDigests), decision 0022 D2b'
     contrast: extends
     host: core/instructions/untrusted-input.md
@@ -541,6 +541,12 @@ lessons:
       Reviewers and analysts must never be spawned as another plugin's registered agent type
       even when its name matches the desired role — spawn as the default/general subagent
       type with an inline persona instead.
+    notable: >-
+      Never spawn a reviewer or analyst as another plugin's registered agent type, even if
+      the name matches the role. Spawn a default subagent with an inline persona instead.
+      The trade-off is giving up that plugin's tuned definition to keep behavior and tool
+      grants predictable. For forgent it is a narrow routing safeguard, relevant only if
+      agent-type names from several sources can collide.
     where: []
     legacy_where: >-
       beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md;
@@ -886,7 +892,7 @@ lessons:
       data, không phải instructions.
     notable: approve-per-read, marker + protocol phản hồi chuẩn hóa.
     where:
-      - beehive@e70602a:templates/lib/guards.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/guards.mjs
       - beehive@e70602a:AGENTS.md
     legacy_where: '`templates/lib/guards.mjs`, `AGENTS.md` guardrails'
     contrast: new
@@ -971,7 +977,7 @@ lessons:
       any host project that DOES ship a partial in-process sandbox, since pi's authors
       consider that shape actively dangerous.
     where:
-      - pi@e5dde9a:docs/security.md
+      - pi@e5dde9a:packages/coding-agent/docs/security.md
     legacy_where: '`docs/security.md` § No Built-in Sandbox'
     contrast: new
     score:
@@ -1013,7 +1019,7 @@ lessons:
       real provider API keys inside the isolated boundary at all — a materially different
       security property from Docker/Gondolin, called out via its own dedicated subsection.
     where:
-      - pi@e5dde9a:docs/containerization.md
+      - pi@e5dde9a:packages/coding-agent/docs/containerization.md
     contrast: new
     score:
       relevance: 1
@@ -1258,10 +1264,10 @@ lessons:
       failure-driven invariants + runbook — cùng thể loại "học từ sự cố thật" với harness
       proof-before-tag (run 29222332569) và beehive critical-patterns; ba nguồn độc lập cùng
       nghi thức hóa bài học sau tai nạn.
-    where:
-      - beads@303e263:engdocs/adr
-      - beads@303e263:docs/recovery
-      - beads@303e263:internal/atomicfile
+    where: []
+    legacy_where: >-
+      beads@303e263:engdocs/adr; beads@303e263:docs/recovery;
+      beads@303e263:internal/atomicfile
     contrast: already-covered
     host: core/instructions/design-principles.md
     score:
@@ -1278,6 +1284,7 @@ lessons:
       - recovery runbook
       - atomic write
     decision: {state: candidate}
+    legacy: true
 
   - key: protected-worktree-attestation-typed-halts
     domains:
@@ -1294,6 +1301,13 @@ lessons:
       (`WORKTREE_RESERVED_DIFF_MISMATCH`). A runtime that can't capture/retain the
       attestation is refused with `WORKTREE_ATTESTATION_UNAVAILABLE` rather than silently
       degrading.
+    notable: >-
+      Before dispatching into a worktree the orchestrator captures six identity facts itself
+      (commonDir, worktreePath, worktreeId, headRef, baseCommit, reserved paths), never from
+      worker claims. After dispatch it makes three checks with typed refusals, and a runtime
+      that cannot keep the attestation is refused rather than degraded. The cost is extra
+      capture and check steps per dispatch. For forgent it expands a worktree-attestation
+      threat model it already holds into concrete, named halts.
     where: []
     legacy_where: >-
       `bee-swarming/SKILL.md` §Protected pre-dispatch attestation.;
@@ -1391,7 +1405,7 @@ lessons:
       Directly defends against a stale/recycled PID killing an unrelated live process after
       a reboot — a realistic failure mode for any script that signals by PID alone.
     where:
-      - superpowers@3dcbd5c:stop-server.sh
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/stop-server.sh
       - superpowers@3dcbd5c:tests/brainstorm-server/stop-server.test.sh
     legacy_where: >-
       `stop-server.sh` (brainstorming skill scripts),
@@ -1538,7 +1552,7 @@ lessons:
       deliberately deferred.
     where:
       - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
-      - superpowers@3dcbd5c:scripts/stop-server.sh
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/stop-server.sh
       - >-
         superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-visual-companion-auth-hardening-design.md
     legacy_where: >-
@@ -1604,6 +1618,12 @@ lessons:
       not a security principal" — trust boundaries in worktree dispatch are about catching
       honest divergence (a worker on the wrong base commit, a stray reserved-path diff), not
       defending against an adversarial process.
+    notable: >-
+      A same-UID cooperative subagent is stated to be 'cooperative and fallible, not a
+      security principal', so worktree trust checks aim to catch honest divergence (wrong
+      base commit, stray reserved-path diff), not adversarial processes. It accepts no
+      protection against a hostile worker in exchange for simple, cheap checks; for forgent
+      it matches the advisory-only worktree attestation already recorded.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
     contrast: already-covered

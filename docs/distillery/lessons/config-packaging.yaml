@@ -78,11 +78,11 @@ lessons:
     where:
       - herdr@a0678a3:AGENTS.md
       - herdr@a0678a3:src/integration/version.rs
-      - herdr@a0678a3:src/integration/assets
       - herdr@a0678a3:src/integration/assets/claude/herdr-agent-state.sh
     legacy_where: >-
       `AGENTS.md` (Code Conventions), `src/integration/version.rs`,
-      `src/integration/assets/` (e.g. `src/integration/assets/claude/herdr-agent-state.sh`)
+      `src/integration/assets/` (e.g. `src/integration/assets/claude/herdr-agent-state.sh`);
+      herdr@a0678a3:src/integration/assets
     contrast: new
     score:
       relevance: 2
@@ -159,7 +159,7 @@ lessons:
     where:
       - repository-harness@9cc306d:.github/workflows/harness-cli-release.yml
       - repository-harness@9cc306d:scripts/verify-harness-cli-release-identity.sh
-      - repository-harness@9cc306d:promote-harness-cli-release-tag.sh
+      - repository-harness@9cc306d:scripts/promote-harness-cli-release-tag.sh
     legacy_where: >-
       decision 0010, `.github/workflows/harness-cli-release.yml`,
       `scripts/verify-harness-cli-release-identity.sh`, `promote-harness-cli-release-tag.sh`
@@ -241,9 +241,9 @@ lessons:
       public-API surface of this same internal provenance system — the docs describe the
       OUTPUT shape but not that a whole collision-detection subsystem produces it.
     where:
-      - pi@e5dde9a:src/core/source-info.ts
-      - pi@e5dde9a:src/core/diagnostics.ts
-      - pi@e5dde9a:src/core/resource-loader.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/source-info.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/diagnostics.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/resource-loader.ts
     legacy_where: >-
       `src/core/source-info.ts` (`createSourceInfo`, `SourceInfo`),
       `src/core/diagnostics.ts` (`ResourceCollision`, `ResourceDiagnostic`),
@@ -637,7 +637,7 @@ lessons:
       Peer-dependency discipline is explicit and named: if a package imports pi's own bundled core packages (`pi-ai`, `pi-agent-core`, `pi-coding-agent`, `pi-tui`, `typebox`) it must list them as `peerDependencies` with `"*"` and NOT bundle them, but any OTHER pi package it depends on must be fully bundled (`dependencies` + `bundledDependencies`) since pi loads packages with separate module roots that never share modules across installs.
       Where (implementation): `src/core/package-manager.ts` (`DefaultPackageManager`, 2682 lines — resolve/install/update for npm/git/local sources); undocumented implementation detail — it falls back to reading `/proc/self/environ` on Linux when `process.env` is unexpectedly empty (a known Node/Electron/sandboxed-launcher edge case), so package installs still see the user's real environment variables in that situation.
     where:
-      - pi@e5dde9a:docs/packages.md
+      - pi@e5dde9a:packages/coding-agent/docs/packages.md
     legacy_where: '`docs/packages.md` § Creating a Pi Package, § Package Filtering'
     contrast: new
     score:
@@ -769,6 +769,11 @@ lessons:
     what: >-
       The old `gate_bypass: true` boolean config value is read as the new `normal` level for
       backward compatibility, rather than requiring every existing config to be migrated.
+    notable: >-
+      An old boolean config value (gate_bypass: true) is read as the new 'normal' level so
+      existing configs keep working without migration. It trades a permanent compatibility
+      branch for zero migration effort; forgent's rule (L10) is to move every caller and
+      delete the old path in the same change, so this is the pattern to avoid, not adopt.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-bypass-gate/SKILL.md
     contrast: new
@@ -940,7 +945,7 @@ lessons:
       git:host/user/repo@new-ref` action. This is a deliberate no-surprise-upgrades stance
       for git packages.
     where:
-      - pi@e5dde9a:docs/packages.md
+      - pi@e5dde9a:packages/coding-agent/docs/packages.md
     legacy_where: '`docs/packages.md` § Install and Manage, § Package Sources'
     contrast: new
     score:
@@ -1246,6 +1251,11 @@ lessons:
       script for Windows beta (`install.ps1`); binaries are also published directly
       per-platform (`herdr-linux-x86_64`, `herdr-linux-aarch64`, `herdr-macos-x86_64`,
       `herdr-macos-aarch64`).
+    notable: >-
+      The tool is installed through a curl script, Homebrew, mise or a PowerShell script,
+      and per-platform binaries are also published directly. Many channels widen reach at
+      the cost of maintaining each channel; forgent installs through fgctl only, so this
+      teaches nothing for its goal.
     where:
       - herdr@a0678a3:README.md
       - herdr@a0678a3:AGENTS.md
@@ -1692,8 +1702,14 @@ lessons:
       `{"enabled":true,"reserveTokens":8192}`. Resource-path arrays
       (extensions/skills/prompts/themes) resolve relative to whichever settings FILE they
       appear in (global paths relative to `~/.pi/agent`, project paths relative to `.pi`).
+    notable: >-
+      Global and project settings files merge per key with the project winning and nested
+      objects merged rather than replaced; resource path arrays resolve relative to the file
+      they appear in. The trade-off is that effective config is the merge and must be
+      inspected to understand. For forgent it agrees with the stated project-over-global
+      policy in the config spec.
     where:
-      - pi@e5dde9a:docs/settings.md
+      - pi@e5dde9a:packages/coding-agent/docs/settings.md
     legacy_where: '`docs/settings.md` § Project Overrides, § Resources'
     contrast: already-covered
     host: docs/platform/config/spec.md

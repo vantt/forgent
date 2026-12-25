@@ -3,43 +3,6 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: file-reservation-system
-    domains:
-      - tooling
-    layer: enforcement
-    what: >-
-      Before write-heavy work in a swarm, an agent reserves a path (`reservations reserve
-      --agent <name> --cell <id> --path <path>`); a conflicting reservation returns
-      `[BLOCKED]` with the conflict rather than allowing a write to proceed. Write-heavy
-      shell commands are prefixed `BEE_AGENT_NAME=<name>` so ownership stays checkable.
-    where: []
-    legacy_where: >-
-      beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md;
-      beehive@1.3.9:.claude/skills/bee-executing/SKILL.md
-    contrast: extends
-    host: docs/platform/write-scope
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-        - e
-      impact: 4
-      evidence: 3
-      effort: 2
-      why: >-
-        a: swarm workers collide on shared files; b: write-scope exists but no path
-        reservation returning BLOCKED with owner; d: reserve before write is checkable; e:
-        collisions silent until merge; convergent.
-    final_score: 18
-    keywords:
-      - reservations
-      - BLOCKED on conflict
-      - BEE_AGENT_NAME
-    decision: {state: candidate}
-    legacy: true
-
   - key: shell-lint-spy-binary-testing
     domains:
       - tooling
@@ -78,56 +41,50 @@ lessons:
       - git-diff-scoped file selection
     decision: {state: candidate}
 
-  - key: capability-gated-storage-interface
+  - key: file-reservation-system
     domains:
       - tooling
-    layer: content
+    layer: enforcement
     what: >-
-      Storage interface ~107 method lõi + 5 sub-interface TÙY CHỌN (VersionControl /
-      HistoryViewer / RemoteStore / SyncStore / FederationStore) — backend khai capability,
-      feature degrade sạch khi thiếu; proposal pluggable backends (Dolt/SQLite/...) chuẩn
-      hóa ranh giới. Từ 777d24b: cùng ranh giới capability giờ điều phối **`bd doctor` chạy
-      embedded được tới đâu** — mở embedded từng-subcommand-một (chỉ
-      `--check=artifacts|conventions|pollution` bật, bare doctor + `--check=validate` +
-      `--perf/--deep/--server/--migration` vẫn server-gated), quy tắc: check nào chạm DB thì
-      gated tới khi storage-driver interface phủ được; unsupported variant in payload JSON
-      có cấu trúc trên stderr (Go quan sát/báo, agent quyết/hành động).
+      Before write-heavy work in a swarm, an agent reserves a path (`reservations reserve
+      --agent <name> --cell <id> --path <path>`); a conflicting reservation returns
+      `[BLOCKED]` with the conflict rather than allowing a write to proceed. Write-heavy
+      shell commands are prefixed `BEE_AGENT_NAME=<name>` so ownership stays checkable.
     notable: >-
-      "capability = behavioral promise" áp vào STORAGE — cùng triết lý adapter-spec của fgOS
-      và tool-registry của harness, tại một tầng khác nữa. Hội tụ chéo 3 nguồn về
-      optional-capability-with-degradation. Đợt 777d24b là minh chứng đắt: cùng ranh giới
-      capability đó giờ quyết định feature (doctor) khả dụng hay không theo backend — mở
-      từng-cái-một, human-vetted, không nhấc gate cả cụm.
-    where:
-      - beads@777d24b:PROPOSAL-pluggable-storage-backends.md
-      - beads@777d24b:engdocs/design
-      - beads@777d24b:cmd/bd/doctor.go
-      - beads@777d24b:cmd/bd/doctor_embedded_test.go
-      - beads@777d24b:cmd/bd/doctor_conventions.go
+      Before write-heavy work an agent reserves a path under its own name, and a conflicting
+      reservation returns [BLOCKED] with the conflict instead of letting the write proceed;
+      write commands carry the agent name so ownership stays checkable. It accepts
+      reservation bookkeeping and stale-lock risk to surface collisions before merge; for
+      forgent's multi-worker plans this is a pre-write complement to write-scope that names
+      the owner.
+    where: []
+    legacy_where: >-
+      beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md;
+      beehive@1.3.9:.claude/skills/bee-executing/SKILL.md
     contrast: extends
-    host: core/instructions/impact-analysis-capability-gate.md
+    host: docs/platform/write-scope
     score:
-      relevance: 2
+      relevance: 3
       facts:
         - a
         - b
         - d
-      impact: 3
-      evidence: 3
+        - e
+      impact: 4
+      evidence: 2
       effort: 2
       why: >-
-        a: feature fails hard when optional backend missing instead of degrading; b: host
-        gate covers tools not storage capability interfaces; d: capability probes; converges
-        across three sources.
-    final_score: 9
+        a: swarm workers collide on shared files; b: write-scope exists but no path
+        reservation returning BLOCKED with owner; d: reserve before write is checkable; e:
+        collisions silent until merge; convergent. Evidence lowered to 2: one independent
+        source.
+    final_score: 12
     keywords:
-      - storage interface
-      - capability
-      - pluggable backend
-      - doctor embedded
-      - per-subcommand policy
-      - storage boundary
+      - reservations
+      - BLOCKED on conflict
+      - BEE_AGENT_NAME
     decision: {state: candidate}
+    legacy: true
 
   - key: self-describing-protocol-schema
     domains:
@@ -223,7 +180,7 @@ lessons:
       thấy.
     where:
       - beads@303e263:engdocs/COLLISION_MATH.md
-      - beads@303e263:internal/idgen
+    legacy_where: beads@303e263:internal/idgen
     contrast: extends
     host: core/instructions/id-minting.md
     score:
@@ -250,6 +207,7 @@ lessons:
         SHA256→base36 3–8 ký tự adaptive theo ngưỡng collision 25% + namespace
         per-contributor; E2: beads production + COLLISION_MATH có toán; R1: một component
         nhưng chặn cả lớp bug trùng ID
+    legacy: true
 
   - key: bundled-skill-scripts
     domains:
@@ -331,6 +289,58 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: capability-gated-storage-interface
+    domains:
+      - tooling
+    layer: content
+    what: >-
+      Storage interface ~107 method lõi + 5 sub-interface TÙY CHỌN (VersionControl /
+      HistoryViewer / RemoteStore / SyncStore / FederationStore) — backend khai capability,
+      feature degrade sạch khi thiếu; proposal pluggable backends (Dolt/SQLite/...) chuẩn
+      hóa ranh giới. Từ 777d24b: cùng ranh giới capability giờ điều phối **`bd doctor` chạy
+      embedded được tới đâu** — mở embedded từng-subcommand-một (chỉ
+      `--check=artifacts|conventions|pollution` bật, bare doctor + `--check=validate` +
+      `--perf/--deep/--server/--migration` vẫn server-gated), quy tắc: check nào chạm DB thì
+      gated tới khi storage-driver interface phủ được; unsupported variant in payload JSON
+      có cấu trúc trên stderr (Go quan sát/báo, agent quyết/hành động).
+    notable: >-
+      "capability = behavioral promise" áp vào STORAGE — cùng triết lý adapter-spec của fgOS
+      và tool-registry của harness, tại một tầng khác nữa. Hội tụ chéo 3 nguồn về
+      optional-capability-with-degradation. Đợt 777d24b là minh chứng đắt: cùng ranh giới
+      capability đó giờ quyết định feature (doctor) khả dụng hay không theo backend — mở
+      từng-cái-một, human-vetted, không nhấc gate cả cụm.
+    where:
+      - beads@777d24b:PROPOSAL-pluggable-storage-backends.md
+      - beads@777d24b:cmd/bd/doctor.go
+      - beads@777d24b:cmd/bd/doctor_embedded_test.go
+      - beads@777d24b:cmd/bd/doctor_conventions.go
+    legacy_where: beads@777d24b:engdocs/design
+    contrast: extends
+    host: core/instructions/impact-analysis-capability-gate.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: feature fails hard when optional backend missing instead of degrading; b: host
+        gate covers tools not storage capability interfaces; d: capability probes; converges
+        across three sources. Evidence lowered to 2: one independent source.
+    final_score: 6
+    keywords:
+      - storage interface
+      - capability
+      - pluggable backend
+      - doctor embedded
+      - per-subcommand policy
+      - storage boundary
+    decision: {state: candidate}
+    legacy: true
+
   - key: scribing-target-query
     domains:
       - tooling
@@ -342,6 +352,12 @@ lessons:
       of 2 typed refusals (`fork_denied` naming the existing owner, `subject_required` when
       a new-concept intent has no subject). "A `path: null` answer is a refusal, and a
       refusal is never a licence to pick your own path."
+    notable: >-
+      One query is the single authority for where a documentation write goes and returns
+      either a path or one of two typed refusals (fork_denied naming the existing owner,
+      subject_required); a null path is a refusal, never a licence to choose one's own. It
+      trades writer freedom for no drift between writers; for forgent it suggests typed
+      refusals for the doc locate door.
     where: []
     legacy_where: >-
       `bee-scribing/SKILL.md` §2 (`.bee/bin/lib/knowledge.mjs`).;
@@ -380,6 +396,13 @@ lessons:
       default behavior. Substitution is strictly per-token, never join-then-re-split, never
       `eval`, so free-form content (the prompt) can't spill or be reinterpreted as shell
       syntax. A worked (unwired, illustrative-only) Codex adapter example is included.
+    notable: >-
+      Agent and control commands are configured as argv-token arrays with placeholders
+      ({MODEL}, {PROMPT}, ...), substituted strictly per token, never joined and re-split,
+      never eval'd, with absent keys keeping default behavior. The trade-off is a fixed
+      placeholder vocabulary. For forgent it is a safe way to make agent CLI drivers
+      pluggable that fits the untrusted-input rule of passing text as discrete argv
+      elements.
     where: []
     legacy_where: >-
       `bee-herding/SKILL.md` §Herding runtime adapter (D4).;
@@ -418,6 +441,12 @@ lessons:
       reservations, decisions, state, backlog, capture, reviews, feedback); `--help --json`
       returns the full command surface as a Claude-Code tool-schema-shaped manifest (`{name,
       invoke, description, parameters, examples, deprecated}`) for on-demand discovery.
+    notable: >-
+      One CLI is the only surface for all command groups, and its --help --json returns the
+      whole command surface as a tool-schema-shaped manifest (name, invoke, description,
+      parameters, examples, deprecated) for on-demand discovery. It accepts a monolithic
+      dispatcher to make verbs machine-discoverable; for forgent it points at a --help
+      --json manifest so agents stop guessing verbs.
     where: []
     legacy_where: beehive@1.3.9:AGENTS.md
     contrast: extends
@@ -847,7 +876,7 @@ lessons:
       for logging/access-control without reimplementing its UI — a deliberate decoupling of
       "what runs" from "how it's shown."
     where:
-      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
     legacy_where: '`docs/extensions.md` § Overriding Built-in Tools'
     contrast: new
     score:
@@ -886,7 +915,7 @@ lessons:
       explicitly warns against writing "Use this tool when..." because the model can't tell
       which tool "this" refers to once bullets from multiple tools are concatenated.
     where:
-      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
     legacy_where: '`docs/extensions.md` § Custom Tools, § Tool Definition, § Argument preparation'
     contrast: new
     score:
@@ -919,8 +948,13 @@ lessons:
       command handlers, event handlers) — newly registered tools are immediately callable by
       the LLM in the same session, no `/reload` needed. `pi.setActiveTools(names)` toggles
       which registered tools (built-in or dynamic) are currently enabled.
+    notable: >-
+      Tools can be registered after startup from command or event handlers and are
+      immediately callable in the same session, while an active-tools call toggles which are
+      enabled. The trade-off is a tool surface that changes mid-session and is harder to
+      audit. It is a pi extension API detail with no named failure for forgent.
     where:
-      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
     legacy_where: '`docs/extensions.md` § pi.registerTool'
     contrast: new
     score:
@@ -1198,7 +1232,7 @@ lessons:
     notable: enforcement sống trong helpers vendored → runtime nào cũng bị ràng buộc như nhau.
     where:
       - beehive@e70602a:docs/07-contracts.md
-      - beehive@e70602a:skills/bee-hive/templates
+    legacy_where: beehive@e70602a:skills/bee-hive/templates
     contrast: extends
     host: core/instructions/design-principles.md
     score:
@@ -1212,6 +1246,7 @@ lessons:
         named.
     final_score: 0
     decision: {state: candidate}
+    legacy: true
 
   - key: doctor-preflight
     domains:
@@ -1382,8 +1417,8 @@ lessons:
       (interface/application/domain/infrastructure — domain 1.3k LOC không phụ thuộc ngoài);
       rusqlite bundled; migrations SQL versioned (001–008).
     notable: '"parse-first boundary rule" — dữ liệu lạ parse tại boundary trước khi vào inner code.'
-    where:
-      - repository-harness@14e6f10:crates/harness-cli/src
+    where: []
+    legacy_where: repository-harness@14e6f10:crates/harness-cli/src
     contrast: already-covered
     host: core/instructions/design-principles.md
     score:
@@ -1396,6 +1431,7 @@ lessons:
         host design principles already mandate layering and parse-at-boundary; recorded
         convergence.
     decision: {state: candidate}
+    legacy: true
 
   - key: shell-completions
     domains:
@@ -1404,6 +1440,11 @@ lessons:
     what: >-
       `herdr completion <shell>` (alias `completions`) generates completion scripts for
       zsh/bash/fish/PowerShell/elvish via `clap_complete`.
+    notable: >-
+      The CLI generates shell completion scripts for zsh, bash, fish, PowerShell and elvish
+      from its own command definition using clap_complete. The trade-off is a dependency and
+      a generated artifact to keep in step with the commands. For forgent it is only a
+      convenience for its Rust CLI and does not touch agent running.
     where:
       - herdr@a0678a3:src/cli/completion.rs
       - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
@@ -1440,6 +1481,7 @@ lessons:
     where:
       - repository-harness@14e6f10:crates/harness-symphony/src/web.rs
     contrast: already-covered
+    host: apps/fgos-gateway
     score:
       relevance: 0
       facts: []

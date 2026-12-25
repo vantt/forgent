@@ -12,6 +12,12 @@ lessons:
       level-specific banner (`GATE BYPASS: NORMAL` / `FULL AUTOPILOT` / `TOTAL AUTOPILOT —
       ZERO STOPS`) so the current automation posture stays visible even though nothing is
       stopping to ask.
+    notable: >-
+      While gate-bypass is active, the status tool and session preamble print a loud banner
+      naming the level (NORMAL, FULL AUTOPILOT, TOTAL AUTOPILOT), so the automation posture
+      stays visible even though nothing stops to ask. The cost is added noise on every
+      status call. For forgent's unattended runs it is a cheap way to keep the owner aware
+      of how far a run may go without asking.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-bypass-gate/SKILL.md; beehive@1.3.9:AGENTS.md
     contrast: new
@@ -372,8 +378,9 @@ lessons:
       result before calling the task done.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/preview/SKILL.md
-      - claudekit-engineer@ed8a1fa7:claude/skills/tech-graph
-    legacy_where: '`claude/skills/preview/SKILL.md`, `claude/skills/tech-graph/` (origin)'
+    legacy_where: >-
+      `claude/skills/preview/SKILL.md`, `claude/skills/tech-graph/` (origin);
+      claudekit-engineer@ed8a1fa7:claude/skills/tech-graph
     contrast: new
     score:
       relevance: 1
@@ -430,6 +437,11 @@ lessons:
       When a user shows unfamiliarity with a concept during exploring's Socratic-locking
       questions, the agent explains the concept before asking the question, rather than
       asking cold and letting the user guess at unstated context.
+    notable: >-
+      When a user shows unfamiliarity during Socratic-locking questions, the agent explains
+      the concept first and then asks, instead of asking cold. This costs extra words per
+      round but avoids answers guessed from unstated context. For forgent it only refines
+      the wording of an owner-facing question and leaves the platform's goal untouched.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-exploring/SKILL.md
     contrast: new
@@ -638,7 +650,7 @@ lessons:
       — a backward-compat detail that avoids breaking every existing user's custom
       keybindings.json when the naming scheme changed.
     where:
-      - pi@e5dde9a:docs/keybindings.md
+      - pi@e5dde9a:packages/coding-agent/docs/keybindings.md
     legacy_where: '`docs/keybindings.md` § All Actions, § TUI Fullscreen Viewport'
     contrast: new
     score:
@@ -795,7 +807,7 @@ lessons:
     notable: giao thức máy giữa orchestrator-worker thay vì đọc hiểu văn xuôi.
     where:
       - beehive@e70602a:skills/bee-executing/SKILL.md
-      - beehive@e70602a:references/swarming-reference.md
+      - beehive@e70602a:skills/bee-swarming/references/swarming-reference.md
     contrast: already-covered
     host: docs/reference/coding-worker-contract-shape.md
     score:
@@ -856,9 +868,13 @@ lessons:
       JSON schema for editor autocompletion. On first run pi detects terminal background and
       defaults to built-in `dark`/`light`. Editing the CURRENTLY ACTIVE custom theme file
       hot-reloads it immediately for visual iteration.
+    notable: >-
+      Themes are JSON with named vars and 51 required color tokens, validated by a published
+      schema, with hot reload of the active theme. The trade-off is a large required token
+      set. It is pi's terminal theming and lies outside forgent's goal.
     where:
-      - pi@e5dde9a:docs/themes.md
-      - pi@e5dde9a:src/modes/interactive/theme/theme.ts
+      - pi@e5dde9a:packages/coding-agent/docs/themes.md
+      - pi@e5dde9a:packages/coding-agent/src/modes/interactive/theme/theme.ts
     legacy_where: >-
       `docs/themes.md`, `src/modes/interactive/theme/theme.ts` (1335 lines —
       `detectTerminalBackgroundTheme`/`detectTerminalThemeForAuto` do the actual env-based
@@ -904,7 +920,7 @@ lessons:
       all — it exists specifically because CJK IME candidate windows anchor to the OS-level
       cursor position, not anything the TUI itself draws.
     where:
-      - pi@e5dde9a:docs/tui.md
+      - pi@e5dde9a:packages/coding-agent/docs/tui.md
     legacy_where: '`docs/tui.md` § Component Interface, § Focusable Interface, § Overlays'
     contrast: new
     score:

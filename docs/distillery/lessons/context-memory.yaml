@@ -159,8 +159,14 @@ lessons:
       (deleted, moved, or a different machine), and produces a dedicated error class plus a
       formatted prompt/error message instead of silently failing deeper in the resume path
       or resolving to the wrong cwd.
+    notable: >-
+      When a session is resumed, forked or imported, a dedicated check detects that its
+      stored working directory no longer exists and raises a typed error with a formatted
+      message instead of failing deeper or resolving the wrong cwd. It accepts one more
+      validation step on resume to fail early and clearly; for forgent it is a cheap guard
+      for session-host resume across moved or removed worktrees.
     where:
-      - pi@e5dde9a:src/core/session-cwd.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/session-cwd.ts
     legacy_where: >-
       `src/core/session-cwd.ts` (`assertSessionCwdExists`, `MissingSessionCwdError`,
       `formatMissingSessionCwdPrompt`)
@@ -196,6 +202,12 @@ lessons:
       `docs/history/<feature>/CONTEXT.md` is the single source of truth for locked product
       decisions (`D1, D2, …`), logged only through `bee.mjs decisions`, never by
       hand-editing the underlying `decisions.jsonl`.
+    notable: >-
+      Treats one CONTEXT.md per feature as the single record of locked decisions (D1, D2,
+      ...) and writes it only through a verb, never by hand-editing the underlying
+      decisions.jsonl. The trade-off is that every edit must go through the tool, which
+      blocks quick manual fixes. For forgent it suggests a verb-only write door for
+      per-feature decisions, in the way the work-item door already guards backlog facts.
     where: []
     legacy_where: >-
       beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-exploring/SKILL.md;
@@ -551,6 +563,12 @@ lessons:
       `docs/history/learnings/critical-patterns.md` is mandatory reading before any planning
       or execution — a short, curated, continuously-appended digest of hard-won patterns,
       distinct from the full dated learnings log.
+    notable: >-
+      Keep a short, curated, continuously appended digest of hard-won patterns that agents
+      must read before planning or executing, distinct from the full dated learnings log.
+      The trade-off is curation effort and the risk of the digest going stale or growing
+      long. For forgent it would complement friction rank by giving planners one mandatory
+      read, but it must stay one source.
     where: []
     legacy_where: beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
     contrast: extends
@@ -791,7 +809,7 @@ lessons:
     where:
       - beads@303e263:README.md
       - beads@303e263:AGENTS.md
-      - beads@303e263:docs/core-concepts
+    legacy_where: beads@303e263:docs/core-concepts
     contrast: extends
     host: docs/platform/agent-context-engine/spec.md
     score:
@@ -811,6 +829,7 @@ lessons:
       - bd prime
       - context profile
     decision: {state: candidate}
+    legacy: true
 
   - key: intervention-log
     domains:
@@ -852,6 +871,12 @@ lessons:
       with tag-matched precedent search in `docs/history/learnings/`: "precedent beats
       research" — a matched prior learning is injected as "we've solved X before: <file>"
       ahead of any fresh discovery work.
+    notable: >-
+      Decision recall goes through structured filters (tag, scope, multi-term text ranked by
+      OR, archive flag) plus a per-area index, with bare grep only a fallback, and a matched
+      prior learning is injected ahead of fresh discovery ('precedent beats research'). It
+      costs maintaining tags and an index to avoid re-deciding settled matters; for forgent,
+      which has only a generated index, a filter verb would cut repeated owner questions.
     where: []
     legacy_where: >-
       `bee-planning/SKILL.md` §2 (standard/high-risk bootstrap, step 4-5).;
@@ -887,6 +912,12 @@ lessons:
       `.bee/HANDOFF.json` projection when none exists — the two handoff kinds
       (`pause`/`planned-next`) and their adoption rules from v1.3.9 are otherwise unchanged.
       A missing/unknown kind still reads as `pause` (fail-safe).
+    notable: >-
+      Handoff reads resolve through the live workflow's own mailbox first and fall back to
+      the legacy HANDOFF file only when none exists, with an unknown handoff kind reading as
+      the fail-safe pause. The trade-off is two read paths during transition. For forgent it
+      shows workflow-scoped handoff resolution that the agent-mailbox spec could adopt,
+      avoiding stale global handoff state.
     where: []
     legacy_where: '`AGENTS.md` §Startup step 5.; beehive@1.18.3:AGENTS.md'
     contrast: extends
@@ -1006,8 +1037,8 @@ lessons:
     notable: >-
       "quên" = nén bằng LLM rẻ + giữ bản gốc phục hồi được — thực dụng hơn TTL thuần của
       fgOS (nội dung được chưng, không vứt); cost-tiering áp vào chính memory maintenance.
-    where:
-      - beads@303e263:internal/compact
+    where: []
+    legacy_where: beads@303e263:internal/compact
     contrast: new
     host: forgetting của higher-layer memory forgent
     score:
@@ -1032,6 +1063,7 @@ lessons:
         rẻ + archive snapshot trước destructive update (phục hồi được) — thay thế/bổ sung
         TTL-vứt của fgOS; E2: beads production + cost-tiering hội tụ với memory-decay của
         fgOS; đi cặp typed-memory-consolidation
+    legacy: true
 
   - key: four-bucket-context-strategy
     domains:
@@ -1047,8 +1079,10 @@ lessons:
       compress/isolate" to intuition — makes the tradeoff auditable.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/context-engineering/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/context-fundamentals.md
-      - claudekit-engineer@ed8a1fa7:references/context-compression.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/context-engineering/references/context-fundamentals.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/context-engineering/references/context-compression.md
     contrast: new
     score:
       relevance: 1
@@ -1163,7 +1197,7 @@ lessons:
       tool result, because a tool result must stay attached to its originating tool call.
       This is the kind of invariant that silently corrupts context if violated.
     where:
-      - pi@e5dde9a:docs/compaction.md
+      - pi@e5dde9a:packages/coding-agent/docs/compaction.md
     legacy_where: '`docs/compaction.md` § How It Works, § Split Turns, § Cut Point Rules'
     contrast: new
     score:
@@ -1337,8 +1371,8 @@ lessons:
       worth knowing the local baseline is never treated as complete, only as a fallback
       floor.
     where:
-      - pi@e5dde9a:src/core/remote-catalog-provider.ts
-      - pi@e5dde9a:src/modes/interactive/model-catalog-refresh.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/remote-catalog-provider.ts
+      - pi@e5dde9a:packages/coding-agent/src/modes/interactive/model-catalog-refresh.ts
     legacy_where: >-
       `src/core/remote-catalog-provider.ts` (`withRemoteCatalog`,
       `REMOTE_CATALOG_REFRESH_INTERVAL_MS`),
@@ -1414,8 +1448,14 @@ lessons:
       fallback `context_length_exceeded` is called out as the safest choice), scoped
       carefully to that provider so unrelated errors (e.g. rate limits) are never
       mis-triggered into a wasted compaction.
+    notable: >-
+      On a context-window overflow the client drops the failed assistant message, compacts
+      and retries once, but only when the provider error is recognized by pattern;
+      non-standard providers must normalize their error text. The trade-off is that recovery
+      depends on string matching and a single retry. For forgent it is a model-client
+      detail; fgOS routes agents and does not own their client loops.
     where:
-      - pi@e5dde9a:docs/custom-provider.md
+      - pi@e5dde9a:packages/coding-agent/docs/custom-provider.md
     legacy_where: '`docs/custom-provider.md` § Context Overflow Errors'
     contrast: new
     score:
@@ -1446,8 +1486,14 @@ lessons:
       messages being summarized AND from the previous compaction/branch-summary's own
       `details` payload, so `readFiles`/`modifiedFiles` accumulate across an arbitrary chain
       of compactions/nested branch summaries instead of resetting each time.
+    notable: >-
+      Each compaction or branch summary extracts file read/write operations from both the
+      summarized messages and the previous summary's own details payload, so the
+      read/modified file lists accumulate across any chain of summaries. The cost is
+      carrying a growing structured payload through every summary; for forgent it is a
+      context-memory detail of one agent CLI, not a failure fgOS has.
     where:
-      - pi@e5dde9a:docs/compaction.md
+      - pi@e5dde9a:packages/coding-agent/docs/compaction.md
     legacy_where: '`docs/compaction.md` § Cumulative File Tracking'
     contrast: new
     score:
@@ -1485,7 +1531,7 @@ lessons:
       request cost more (cache expired vs model switched) rather than just reporting that it
       did.
     where:
-      - pi@e5dde9a:src/core/cache-stats.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/cache-stats.ts
     legacy_where: >-
       `src/core/cache-stats.ts` (`computeCacheWaste`, `collectCacheMisses`,
       `detectCacheMiss`, `CACHE_TTL_MS`)
@@ -1509,45 +1555,6 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: dolt-as-versioned-truth
-    domains:
-      - context-memory
-    layer: content
-    what: >-
-      **Pivot lớn**: Dolt SQL (`.beads/dolt/`, gitignored) là single canonical source; JSONL
-      chỉ còn interchange/export (`issues.jsonl`). Concurrency chuyển từ branch-per-worker
-      sang **all-on-main + transaction discipline** (engdocs/design); 3-phase commit
-      (mutation → PostWriteCommit → PostWritePush); sync qua `bd dolt push/pull` (Dolt
-      native chứ không git).
-    notable: >-
-      hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git +
-      db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ
-      git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge
-      cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI
-      JSONL-truth khi multi-agent write trở thành tải chính.
-    where:
-      - beads@303e263:engdocs/design
-      - beads@303e263:PROPOSAL-pluggable-storage-backends.md
-      - beads@303e263:docs/core-concepts
-    contrast: contradicts
-    host: docs/platform/platform-foundations.md
-    score:
-      relevance: 1
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 3
-      why: >-
-        peripheral: beads moved truth from JSONL to Dolt SQL, opposite to host L3; a change
-        of a tracker store, not an agent-run failure.
-    final_score: 0
-    keywords:
-      - Dolt
-      - all-on-main
-      - 3-phase commit
-      - JSONL export-only
-    decision: {state: candidate}
-
   - key: branch-summarization-separate-mechanism
     domains:
       - context-memory
@@ -1559,8 +1566,14 @@ lessons:
       new position — preserving context from an abandoned branch without replaying it. Same
       structured summary format and cumulative file-tracking mechanism as compaction, but a
       genuinely separate trigger and entry type (`BranchSummaryEntry` vs `CompactionEntry`).
+    notable: >-
+      Summarizing an abandoned branch is a separate trigger from compaction: on navigation
+      it finds the deepest common ancestor of the old and new leaf and summarizes only the
+      path between them, reusing the compaction format. It accepts a second entry type and
+      an opt-in summarization cost to keep abandoned-branch context without replaying it;
+      for forgent this is a session-UX feature, peripheral to supervising agents.
     where:
-      - pi@e5dde9a:docs/compaction.md
+      - pi@e5dde9a:packages/coding-agent/docs/compaction.md
     legacy_where: '`docs/compaction.md` § Branch Summarization, § Cumulative File Tracking'
     contrast: new
     score:
@@ -1579,6 +1592,45 @@ lessons:
       - BranchSummaryEntry
     also_fits:
       - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: dolt-as-versioned-truth
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      **Pivot lớn**: Dolt SQL (`.beads/dolt/`, gitignored) là single canonical source; JSONL
+      chỉ còn interchange/export (`issues.jsonl`). Concurrency chuyển từ branch-per-worker
+      sang **all-on-main + transaction discipline** (engdocs/design); 3-phase commit
+      (mutation → PostWriteCommit → PostWritePush); sync qua `bd dolt push/pull` (Dolt
+      native chứ không git).
+    notable: >-
+      hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git +
+      db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ
+      git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge
+      cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI
+      JSONL-truth khi multi-agent write trở thành tải chính.
+    where:
+      - beads@303e263:PROPOSAL-pluggable-storage-backends.md
+    legacy_where: beads@303e263:engdocs/design; beads@303e263:docs/core-concepts
+    contrast: contradicts
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: beads moved truth from JSONL to Dolt SQL, opposite to host L3; a change
+        of a tracker store, not an agent-run failure.
+    final_score: 0
+    keywords:
+      - Dolt
+      - all-on-main
+      - 3-phase commit
+      - JSONL export-only
     decision: {state: candidate}
     legacy: true
 
@@ -1601,7 +1653,7 @@ lessons:
       to continue forward — two different selection semantics depending on entry role,
       spelled out explicitly.
     where:
-      - pi@e5dde9a:docs/sessions.md
+      - pi@e5dde9a:packages/coding-agent/docs/sessions.md
     legacy_where: |-
       `docs/sessions.md` § Branching with /tree, § /tree, /fork, and /clone
       `docs/sessions.md` § Selection Behavior
@@ -1645,7 +1697,7 @@ lessons:
       written before it existed — the doc is explicit that this is a compat shim, not the
       preferred shape going forward.
     where:
-      - pi@e5dde9a:docs/session-format.md
+      - pi@e5dde9a:packages/coding-agent/docs/session-format.md
     legacy_where: '`docs/session-format.md` (full entry-type catalog, SessionManager API reference)'
     contrast: new
     score:
@@ -1721,12 +1773,11 @@ lessons:
       (deep-dive 11/07 §6): changeset chỉ ghi khi env `HARNESS_RUN_ID` set, append JSONL
       **trong cùng SQLite transaction** (rollback chung), payload là full-record chứ không
       phải column diff. Cùng pattern với Beads (steveyegge) — hai bên hội tụ độc lập.
-    where:
-      - repository-harness@9cc306d:crates/harness-cli
-      - repository-harness@9cc306d:.harness/changesets
+    where: []
     legacy_where: >-
       `crates/harness-cli` (changeset apply/status, snapshot), `.harness/changesets/`,
-      migration 013
+      migration 013; repository-harness@9cc306d:crates/harness-cli;
+      repository-harness@9cc306d:.harness/changesets
     contrast: already-covered
     host: docs/platform/platform-foundations.md
     score:
@@ -1773,8 +1824,8 @@ lessons:
       edge có ngữ nghĩa — đối chiếu capture-queue của beehive (text stub) và
       friction-backlog của harness (row); beads cho nó topology.
     where:
-      - beads@303e263:docs/core-concepts
       - beads@303e263:AGENT_INSTRUCTIONS.md
+    legacy_where: beads@303e263:docs/core-concepts
     contrast: already-covered
     host: apps/fgos/src/wiring/discovered_work.rs
     score:
@@ -1796,6 +1847,7 @@ lessons:
         ra B" là edge có ngữ nghĩa thay vì ghi chú tự do; E2: beads production + cùng họ
         beehive capture-queue/harness friction-backlog (ba cách cùng một nhu cầu); F1: một
         dep-type + convention
+    legacy: true
 
   - key: disk-as-source-of-truth
     domains:
@@ -1847,9 +1899,10 @@ lessons:
       decision record có Status/Confidence/Source/Alternatives — audit trail thiết kế đầy
       đủ.
     where:
-      - beehive@e70602a:templates/lib/decisions.mjs
-      - beehive@e70602a:docs/decisions
-    legacy_where: '`templates/lib/decisions.mjs`, `docs/decisions/` format'
+      - beehive@e70602a:skills/bee-hive/templates/lib/decisions.mjs
+    legacy_where: >-
+      `templates/lib/decisions.mjs`, `docs/decisions/` format;
+      beehive@e70602a:docs/decisions
     contrast: already-covered
     host: docs/platform/event-store/spec.md
     score:
@@ -1905,8 +1958,8 @@ lessons:
       attribution headers are treated as an aggregator-specific courtesy/analytics signal,
       not a universal client-identification stamp.
     where:
-      - pi@e5dde9a:src/core/provider-attribution.ts
-      - pi@e5dde9a:src/core/telemetry.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/provider-attribution.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/telemetry.ts
     legacy_where: >-
       `src/core/provider-attribution.ts` (`mergeProviderAttributionHeaders`),
       `src/core/telemetry.ts` (`isInstallTelemetryEnabled`)
@@ -1942,7 +1995,7 @@ lessons:
       the kind of defensive detail that only appears after hitting a real large-output-write
       failure in production.
     where:
-      - pi@e5dde9a:src/core/output-guard.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/output-guard.ts
     legacy_where: >-
       `src/core/output-guard.ts` (`takeOverStdout`, `writeRawStdout`,
       `waitForRawStdoutBackpressure`, `flushRawStdout`)

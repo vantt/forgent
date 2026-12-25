@@ -122,6 +122,12 @@ lessons:
       Certain phrases ("chốt", "final", "ok ship it") are treated as settlement triggers
       that mandate same-turn spec capture — the agent is expected to detect settlement
       itself, unprompted, rather than waiting to be told to document something.
+    notable: >-
+      Certain phrases ('chốt', 'final', 'ok ship it') are settlement triggers that require
+      same-turn spec capture, so the agent detects settlement itself rather than waiting to
+      be told to document. It risks false triggers and extra writes in exchange for no
+      settled decision going unrecorded; for forgent it supports the owner-attention goal
+      because a settled decision not written down gets re-asked.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md; beehive@1.3.9:AGENTS.md
     contrast: new
@@ -208,13 +214,13 @@ lessons:
     where:
       - herdr@a0678a3:docs/next/README.md
       - herdr@a0678a3:docs/next/CHANGELOG.md
-      - herdr@a0678a3:docs/next/website/src/content/docs
-      - herdr@a0678a3:website/src/content/docs
       - herdr@a0678a3:scripts/docs_translation_parity.py
     legacy_where: >-
       `docs/next/README.md`, `docs/next/CHANGELOG.md`, `docs/next/website/src/content/docs/`
       (mirrors `website/src/content/docs/`), `justfile` (`release-docs-check` recipe),
-      `scripts/docs_translation_parity.py`
+      `scripts/docs_translation_parity.py`;
+      herdr@a0678a3:docs/next/website/src/content/docs;
+      herdr@a0678a3:website/src/content/docs
     contrast: new
     score:
       relevance: 1
@@ -269,7 +275,7 @@ lessons:
       01/08/09 chính là thể loại "reference learning" forgent đang xây — có trước, đáng học
       format.
     where:
-      - beehive@e70602a:01-distillation.md
+      - beehive@e70602a:docs/01-distillation.md
     legacy_where: '`docs/00..11-*.md`, đặc biệt `01-distillation.md`, `08/09-*-adoption.md`'
     contrast: new
     score:
@@ -295,6 +301,12 @@ lessons:
       interview questions: "bootstrap is inventory, harvest is meaning." A bundle repo has
       no bootstrap-equivalent — its indexes are pure functions regenerated via `bee.mjs
       knowledge index`, never skeletoned.
+    notable: >-
+      Separate a mechanical inventory pass (writes only what code and tree prove, marks
+      every meaning as an Open Gap, asks no questions) from a meaning-bearing harvest, and
+      regenerate indexes as pure functions instead of skeletoning them. It accepts that a
+      bootstrap output is shallow by design. For forgent it is a doc-capture nuance, not a
+      harness/orchestration mechanism.
     where: []
     legacy_where: '`bee-scribing/SKILL.md` §Modes (bootstrap).; beehive@1.18.3:bee-scribing/SKILL.md'
     contrast: new
@@ -546,6 +558,12 @@ lessons:
       the rebuild bar with two worked contrast examples: "The React hook debounces and
       PATCHes /api/jobs" (fails — names tech) vs "edits are saved automatically shortly
       after typing stops" (passes).
+    notable: >-
+      Defines the unit of documentation by observable behavior, not technology, and tests
+      wording with a pass/fail pair (a hook that debounces and PATCHes fails; 'edits are
+      saved shortly after typing stops' passes). The cost is that a spec cannot name
+      implementation, so readers lose quick technical pointers. For forgent it is a small
+      wording check for area specs, not a mechanism the platform lacks.
     where: []
     legacy_where: >-
       `bee-scribing/SKILL.md` (Role and area definition, §Tech-agnostic rule).;
@@ -882,6 +900,11 @@ lessons:
     what: >-
       Each functional area gets exactly one spec file that is updated in place forever —
       never `-v2`, `-new`, or date-suffixed variants.
+    notable: >-
+      Each functional area gets exactly one spec file updated in place forever, never a -v2,
+      -new or date-suffixed variant. It trades history-in-filenames for a single
+      authoritative document; forgent's documentation write door already enforces one unit
+      per claim grown in place, so this only confirms it.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md
     contrast: already-covered
@@ -1068,8 +1091,8 @@ lessons:
       `docs/reading-map.md#documentation-reading-map` = index 1 dòng/vị trí "cái gì sống ở
       đâu", kèm mục "chưa specced" và "elsewhere" — bản đồ điều hướng cho agent lạ.
     notable: trả lời Fresh Session Test câu "how is it organized".
-    where:
-      - beehive@e70602a:docs/reading-map.md
+    where: []
+    legacy_where: beehive@e70602a:docs/reading-map.md
     contrast: already-covered
     host: docs/reading-map.md
     score:
@@ -1080,6 +1103,7 @@ lessons:
       effort: 1
       why: A one-line-per-location map for a stranger agent is host docs/reading-map.md.
     decision: {state: candidate}
+    legacy: true
 
   - key: templates-first
     domains:
@@ -1090,8 +1114,8 @@ lessons:
       (Context/Decision/Reasoning/Alternatives/Implications), spec-intake,
       validation-report, high-risk-story 4 file.
     notable: mọi artifact loại đều có khuôn — agent điền form thay vì sáng tác cấu trúc.
-    where:
-      - repository-harness@14e6f10:docs/platform/documentation/history/templates
+    where: []
+    legacy_where: repository-harness@14e6f10:docs/platform/documentation/history/templates
     contrast: already-covered
     host: docs/platform/documentation/spec.md
     score:
@@ -1102,3 +1126,4 @@ lessons:
       effort: 1
       why: Host documentation area owns templates and a write door; confirms the choice.
     decision: {state: candidate}
+    legacy: true

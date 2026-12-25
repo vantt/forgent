@@ -714,7 +714,7 @@ lessons:
       SUB-SKILL` pointer.
     where:
       - superpowers@3dcbd5c:skills/writing-plans/SKILL.md
-      - superpowers@3dcbd5c:plan-document-reviewer-prompt.md
+      - superpowers@3dcbd5c:skills/writing-plans/plan-document-reviewer-prompt.md
     contrast: extends
     host: core/skills/_shared/plan-contract.md
     score:
@@ -747,6 +747,13 @@ lessons:
     notable: skill được đối xử như code có test; rationalization table là tài sản.
     where:
       - beehive@e70602a:skills/bee-writing-skills/SKILL.md
+      - superpowers@3dcbd5c:skills/writing-skills/SKILL.md
+      - superpowers@3dcbd5c:skills/writing-skills/testing-skills-with-subagents.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/CREATION-LOG.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-academic.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-1.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-2.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-3.md
     contrast: new
     host: quy trình viết skill + pressure-test harness
     score:
@@ -760,7 +767,8 @@ lessons:
       effort: 2
       why: >-
         a: skills written without a baseline failure; b: no rule; d: gate on recorded
-        rationalizations. Pre-set 2/2 kept; duplicate of skill-authoring-iron-law.
+        rationalizations. Pre-set 2/2 kept; duplicate of skill-authoring-iron-law. Converges
+        with superpowers' skill-authoring TDD (merged).
     final_score: 9
     decision:
       state: candidate
@@ -778,6 +786,13 @@ lessons:
       objects — "generic evaluators reject that shape." `missing_effect` values observed
       across all 18 skills: `unavailable` (hard-blocks), `degraded` (softens), `blocked`
       (bee-evolving only — stronger than degraded).
+    notable: >-
+      Requires skill frontmatter metadata.dependencies to be a mapping keyed by dependency
+      id (with kind, command, missing_effect, reason), never an array, because generic
+      evaluators reject the array shape. It also grades missing_effect as unavailable,
+      degraded or blocked. The trade-off is a stricter schema that authors must follow. For
+      forgent it is a candidate rule for a skill dependency schema checked mechanically,
+      which is a small, contained gain.
     where: []
     legacy_where: >-
       `bee-writing-skills/SKILL.md` (SKILL.md checklist).;
@@ -793,8 +808,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: wrong frontmatter shape makes evaluators reject a dependency silently; b: no
-        skill dependency schema with missing_effect; d: schema check.
+        peripheral: a narrow frontmatter-shape rule for dependency metadata; the failure is
+        silent evaluator rejection of one schema detail, not the skill system's purpose.
     final_score: 6
     keywords:
       - dependency metadata
@@ -819,11 +834,11 @@ lessons:
       skill it routes into, rather than centralized in one growing always-on file.
     where:
       - claudekit-engineer@ed8a1fa7:.claude/rules/quality-gates.md
-      - claudekit-engineer@ed8a1fa7:claude/skills/find-skills
       - claudekit-engineer@ed8a1fa7:claude/skills/cook/references/workflow-routing.md
     legacy_where: >-
       `.claude/rules/quality-gates.md` (§ skill routing coverage),
-      `claude/skills/find-skills/`, `claude/skills/cook/references/workflow-routing.md`
+      `claude/skills/find-skills/`, `claude/skills/cook/references/workflow-routing.md`;
+      claudekit-engineer@ed8a1fa7:claude/skills/find-skills
     contrast: extends
     host: core/skills/fgos-routing/SKILL.md
     score:
@@ -880,40 +895,39 @@ lessons:
         regression each — E1→E2 for this convention if re-scored
       local: trigger-only-descriptions
 
-  - key: skill-description-trap
+  - key: multi-host-skill-mirrors-with-parity-check
     domains:
       - skills
-    layer: wording
+    layer: enforcement
     what: >-
-      GREEN-phase checklist requires each skill's frontmatter `description` to be one short
-      purpose clause plus "Use when...", explicitly never a workflow summary — a description
-      that summarizes the whole workflow lets the calling model believe it already knows the
-      content and skip reading the skill body.
+      Một `SKILL.md` chuẩn + ba bản mirror nén cho Codex, Gemini CLI, OpenCode; checklist mô
+      phỏng kiểm tính tương đương giao thức giữa các bản, kiểm cấu trúc persona, checkpoint,
+      trường verdict, hành vi installer.
     notable: >-
-      Comes with an explicit ❌/✅ example pair, treating prompt-engineering failure modes (a
-      model skipping context it thinks it already has) as a testable, documented
-      anti-pattern rather than folklore.
-    where: []
-    legacy_where: beehive@1.3.9:.claude/skills/bee-writing-skills/SKILL.md
+      Quy ước "đổi giao thức → mirror hoặc ghi lý do miễn" được máy kiểm; `install.sh
+      --dry-run` cho mỗi host.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.codex.md
+      - council-of-high-intelligence@fd9f4e5:SKILL.gemini.md
+      - council-of-high-intelligence@fd9f4e5:SKILL.opencode.md
+      - council-of-high-intelligence@fd9f4e5:scripts/council-simulation-checklist.sh
+      - council-of-high-intelligence@fd9f4e5:install.sh
     contrast: new
+    host: packages/agent-start-context/goldens/agent-file
     score:
       relevance: 3
       facts:
         - a
         - b
-      impact: 2
+        - d
+      impact: 3
       evidence: 1
-      effort: 1
+      effort: 2
       why: >-
-        a: a workflow-summarizing description lets the model skip the body; b: no authoring
-        rule; same rule as trigger-only-descriptions.
-    final_score: 6
-    keywords:
-      - description trap
-      - frontmatter
-      - skill body skip
+        a: mirrored skill copies drift apart (two mechanisms, one job); b: fgOS has
+        agent-file projection but no parity checklist; d: lands as a parity check.
+    final_score: 4.5
     decision: {state: candidate}
-    legacy: true
 
   - key: finishing-a-development-branch-skill
     domains:
@@ -991,79 +1005,6 @@ lessons:
       - severity taxonomy
     decision: {state: candidate}
 
-  - key: skill-authoring-iron-law
-    domains:
-      - skills
-    layer: validation
-    what: >-
-      "NO SKILL WITHOUT A FAILING TEST FIRST" — bee's own skills are written and edited
-      under a literal RED → GREEN → REFACTOR discipline: 3-5 pressure scenarios (each
-      combining ≥3 pressures) run WITHOUT the skill first, rationalizations are quoted
-      verbatim, then the skill is written to close exactly those gaps, then all scenarios
-      are re-run.
-    notable: >-
-      A "meta-testing technique" asks the agent "how could this skill have been written
-      differently to make option A the only acceptable answer?" — using the model's own
-      reasoning to find the weakest phrasing before it ships.
-    where: []
-    legacy_where: beehive@1.3.9:.claude/skills/bee-writing-skills/SKILL.md
-    contrast: new
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 1
-      effort: 2
-      why: >-
-        a: skills written without observed failure bloat or miss real gaps; b: no
-        failing-scenario-first rule for fgOS skill authoring; d: gate on a recorded
-        baseline.
-    final_score: 4.5
-    keywords:
-      - Iron Law
-      - pressure scenario
-      - RED GREEN REFACTOR
-      - meta-testing
-    decision: {state: candidate}
-    legacy: true
-
-  - key: multi-host-skill-mirrors-with-parity-check
-    domains:
-      - skills
-    layer: enforcement
-    what: >-
-      Một `SKILL.md` chuẩn + ba bản mirror nén cho Codex, Gemini CLI, OpenCode; checklist mô
-      phỏng kiểm tính tương đương giao thức giữa các bản, kiểm cấu trúc persona, checkpoint,
-      trường verdict, hành vi installer.
-    notable: >-
-      Quy ước "đổi giao thức → mirror hoặc ghi lý do miễn" được máy kiểm; `install.sh
-      --dry-run` cho mỗi host.
-    where:
-      - council-of-high-intelligence@fd9f4e5:SKILL.codex.md
-      - council-of-high-intelligence@fd9f4e5:SKILL.gemini.md
-      - council-of-high-intelligence@fd9f4e5:SKILL.opencode.md
-      - council-of-high-intelligence@fd9f4e5:scripts/council-simulation-checklist.sh
-      - council-of-high-intelligence@fd9f4e5:install.sh
-    contrast: new
-    host: packages/agent-start-context/goldens/agent-file
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 1
-      effort: 2
-      why: >-
-        a: mirrored skill copies drift apart (two mechanisms one job); b: fgOS has
-        agent-file projection but no parity checklist; d: parity check.
-    final_score: 3
-    decision: {state: candidate}
-
   - key: skill-metadata-deletion-tracking
     domains:
       - skills
@@ -1091,39 +1032,39 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        a: stale skill files left on user machines after rename/delete; b: no deletions
-        manifest checked both ways; d: CI.
+        peripheral: tied to the source's installer that removes stale files on user
+        machines; the host ships through fgctl manifests, so the gap is narrow.
     final_score: 3
     keywords:
       - metadatajson deletions[]
       - clean upgrade
     decision: {state: candidate}
 
-  - key: tdd-for-skill-authoring
+  - key: audit-onboarding-counterexample-pass
     domains:
       - skills
     layer: validation
     what: >-
-      Skill-authoring itself is framed as TDD applied to documentation: write
-      pressure-scenario tests, watch an agent fail without the skill (RED), write the skill
-      (GREEN), close loopholes found by re-testing (REFACTOR) — literal mapping table:
-      "pressure scenario with subagent" = "test case", "SKILL.md" = "production code".
+      Skill audit độc lập (read-only) cho onboard-repository, 3 mode (patch-admissibility /
+      corrected-reissue / full-audit). Mỗi hunk qua "Patch Verification Worksheet"
+      (destination/structural-comparison/atomic-clauses/source-chain/conditions-preserved —
+      mọi ô bắt buộc) rồi "Counterexample Pass" chủ động tìm phản chứng theo 8 loại lỗi cụ
+      thể (điều kiện bị phát biểu vô điều kiện, thiếu teardown bị coi còn sống,
+      sentinel-check bị thổi thành đảm bảo toàn cục, CI command bị đôn thành local
+      guidance...). Ô worksheet thiếu hoặc counterexample chưa chạy → tự động NO_APPLY.
     notable: >-
-      `systematic-debugging`'s own pressure-test fixtures are preserved in-repo as a worked
-      example (production-outage $15k/min pressure; 4-hour sunk-cost pressure;
-      senior-engineer authority pressure). `testing-skills-with-subagents.md` adds a
-      "Meta-Testing" step: when an agent picks wrong, ask it directly "How could that skill
-      have been written differently" and route the fix by whether the answer is
-      skill-was-clear / should-have-said-X / didn't-see-it.
+      fail-closed by design — không tin lời khai producer, không tự tính điểm hộ; "reviewer
+      confidence" tường minh bị cấm dùng để lấp ô thiếu.
     where:
-      - superpowers@3dcbd5c:skills/writing-skills/SKILL.md
-      - superpowers@3dcbd5c:skills/writing-skills/testing-skills-with-subagents.md
-      - superpowers@3dcbd5c:skills/systematic-debugging/CREATION-LOG.md
-      - superpowers@3dcbd5c:skills/systematic-debugging/test-academic.md
-      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-1.md
-      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-2.md
-      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-3.md
+      - repository-harness@0a79bbe:.agents/skills/audit-onboarding-proposal/SKILL.md
+      - >-
+        repository-harness@0a79bbe:.agents/skills/audit-onboarding-proposal/scripts/validate_evidence_capsule.py
+    legacy_where: >-
+      `.agents/skills/audit-onboarding-proposal/SKILL.md`,
+      `scripts/validate_evidence_capsule.py` (apply patch trong memory, tự tính before/after
+      SHA-256 từ git blob thật)
     contrast: extends
+    host: domains/coding/skills/fgos-coding-validating/SKILL.md
     score:
       relevance: 3
       facts:
@@ -1133,15 +1074,12 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        a: skills written untested miss real failure; b: not a rule here; same mechanism as
-        skill-authoring-iron-law, seven where entries from one source.
+        a: a patch can state a condition unconditionally and pass review; b:
+        fgos-coding-validating has a reality check but no worksheet of named counterexample
+        classes. Serves skill validation, a core domain.
     final_score: 3
-    keywords:
-      - RED/GREEN/REFACTOR for skills
-      - pressure scenario
-      - Meta-Testing
-      - CREATION-LOG
     decision: {state: candidate}
+    legacy: true
 
   - key: skill-eval-driven-authoring
     domains:
@@ -1159,12 +1097,11 @@ lessons:
       self-diffs (`--diff` mode only re-evals changed skills).
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/skill-creator/SKILL.md
-      - claudekit-engineer@ed8a1fa7:scripts/run_loop.py
-      - claudekit-engineer@ed8a1fa7:scripts/eval
-      - claudekit-engineer@ed8a1fa7:run.ts
+      - claudekit-engineer@ed8a1fa7:claude/skills/skill-creator/scripts/run_loop.py
+      - claudekit-engineer@ed8a1fa7:scripts/eval/run.ts
     legacy_where: >-
       `claude/skills/skill-creator/SKILL.md`, `scripts/run_loop.py`, `scripts/eval/`
-      (tier-1/2/3, `run.ts`)
+      (tier-1/2/3, `run.ts`); claudekit-engineer@ed8a1fa7:scripts/eval
     contrast: new
     host: >-
       a new tier-1-style static validator for `.claude/skills/*/SKILL.md`-equivalent files
@@ -1232,54 +1169,14 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        a: no calling-direction law lets skills call each other in loops; b: fgOS has strict
-        layering for code but not skill tiers; skill.schema section requirements.
+        peripheral: tier counts and nine-section schema are marketing-cockpit specific; no
+        skill-loop failure is shown in the host.
     final_score: 2
     keywords:
       - L1/L2/L3
       - skill hierarchy
       - rationalization
     decision: {state: candidate}
-
-  - key: audit-onboarding-counterexample-pass
-    domains:
-      - skills
-    layer: validation
-    what: >-
-      Skill audit độc lập (read-only) cho onboard-repository, 3 mode (patch-admissibility /
-      corrected-reissue / full-audit). Mỗi hunk qua "Patch Verification Worksheet"
-      (destination/structural-comparison/atomic-clauses/source-chain/conditions-preserved —
-      mọi ô bắt buộc) rồi "Counterexample Pass" chủ động tìm phản chứng theo 8 loại lỗi cụ
-      thể (điều kiện bị phát biểu vô điều kiện, thiếu teardown bị coi còn sống,
-      sentinel-check bị thổi thành đảm bảo toàn cục, CI command bị đôn thành local
-      guidance...). Ô worksheet thiếu hoặc counterexample chưa chạy → tự động NO_APPLY.
-    notable: >-
-      fail-closed by design — không tin lời khai producer, không tự tính điểm hộ; "reviewer
-      confidence" tường minh bị cấm dùng để lấp ô thiếu.
-    where:
-      - repository-harness@0a79bbe:.agents/skills/audit-onboarding-proposal/SKILL.md
-      - repository-harness@0a79bbe:scripts/validate_evidence_capsule.py
-    legacy_where: >-
-      `.agents/skills/audit-onboarding-proposal/SKILL.md`,
-      `scripts/validate_evidence_capsule.py` (apply patch trong memory, tự tính before/after
-      SHA-256 từ git blob thật)
-    contrast: extends
-    host: domains/coding/skills/fgos-coding-validating/SKILL.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 1
-      effort: 2
-      why: >-
-        a: a patch can state a condition unconditionally and pass review; b:
-        fgos-coding-validating has a reality check but no worksheet of named counterexample
-        classes.
-    final_score: 2
-    decision: {state: candidate}
-    legacy: true
 
   - key: persuasion-principles-in-skill-prose
     domains:
@@ -1310,8 +1207,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: weak wording lets agents skip discipline rules; only a craft guide, no gap shown
-        or check.
+        peripheral: a wording craft guide for skill authors with no enforcement and no gap
+        shown in the host.
     final_score: 2
     keywords:
       - persuasion
@@ -1346,8 +1243,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: reflexive agreement skips verification of review feedback; modest wording rule
-        with no enforcement.
+        peripheral: a modest wording rule on review replies with no enforcement; no failure
+        of the harness depends on it.
     final_score: 2
     keywords:
       - performative agreement ban
@@ -1436,9 +1333,14 @@ lessons:
       Every loaded skill auto-registers as `/skill:name`; trailing args after the command
       are appended to skill content as `User: <args>`. Toggle with `enableSkillCommands`
       (default true).
+    notable: >-
+      Every loaded skill auto-registers as a /skill:name command whose trailing args are
+      appended to the skill content as 'User: <args>', toggled by a setting. It trades a
+      larger command namespace for easy explicit skill invocation; it is one agent CLI's
+      interactive feature and peripheral to forgent's failures.
     where:
-      - pi@e5dde9a:docs/skills.md
-      - pi@e5dde9a:docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/skills.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
     legacy_where: '`docs/skills.md` § Skill Commands, `docs/usage.md` § Slash Commands'
     contrast: new
     score:
@@ -1468,7 +1370,7 @@ lessons:
       multiple agent harnesses (pi loads `~/.claude/skills`, `~/.codex/skills` directly via
       settings) — strict standard compliance would break that cross-tool reuse case.
     where:
-      - pi@e5dde9a:docs/skills.md
+      - pi@e5dde9a:packages/coding-agent/docs/skills.md
     legacy_where: '`docs/skills.md` (top note + § Validation, § Name Rules)'
     contrast: new
     score:
@@ -1508,9 +1410,11 @@ lessons:
       điển của patch tự tay viết.
     where:
       - repository-harness@0a79bbe:.agents/skills/onboard-repository/SKILL.md
-      - repository-harness@0a79bbe:scripts/emit_evidence_bundle.py
-      - repository-harness@0a79bbe:scripts/render_patch.py
-      - repository-harness@0a79bbe:references/evidence-capsule-v2.md
+      - >-
+        repository-harness@0a79bbe:.agents/skills/onboard-repository/scripts/emit_evidence_bundle.py
+      - repository-harness@0a79bbe:.agents/skills/onboard-repository/scripts/render_patch.py
+      - >-
+        repository-harness@0a79bbe:.agents/skills/onboard-repository/references/evidence-capsule-v2.md
     legacy_where: >-
       `.agents/skills/onboard-repository/SKILL.md`, `scripts/emit_evidence_bundle.py`,
       `scripts/render_patch.py`, `references/evidence-capsule-v2.md`, decision 0026
@@ -1633,8 +1537,9 @@ lessons:
       sát 1 lần bị thăng cấp thành rule phổ quát.
     where:
       - repository-harness@0a79bbe:.agents/skills/engineering-wisdom/SKILL.md
-      - repository-harness@0a79bbe:references/heuristics.md
-      - repository-harness@0a79bbe:references/sources.md
+      - >-
+        repository-harness@0a79bbe:.agents/skills/engineering-wisdom/references/heuristics.md
+      - repository-harness@0a79bbe:.agents/skills/engineering-wisdom/references/sources.md
     legacy_where: >-
       `.agents/skills/engineering-wisdom/SKILL.md`, `references/heuristics.md` (8 mục, mỗi
       heuristic có helps-when/can-hurt/example/verification), `references/sources.md`
@@ -1724,8 +1629,8 @@ lessons:
     notable: |-
       skill = cả một hệ công cụ executable, không chỉ văn bản hướng dẫn; ban-list theo model là ý tưởng độc đáo.
       Status (v1): removed @9cc306d (b4c3c89 — "optional tools must be externally installable and cleanly absent")
-    where:
-      - repository-harness@14e6f10:.agents/skills/impeccable
+    where: []
+    legacy_where: repository-harness@14e6f10:.agents/skills/impeccable
     contrast: new
     score:
       relevance: 0
@@ -1738,6 +1643,7 @@ lessons:
       - upstream
     status: removed
     decision: {state: candidate}
+    legacy: true
 
   - key: intake-griller-interview
     domains:
@@ -1766,6 +1672,80 @@ lessons:
     status: removed
     decision: {state: candidate}
 
+  - key: skill-authoring-iron-law
+    domains:
+      - skills
+    layer: validation
+    what: >-
+      "NO SKILL WITHOUT A FAILING TEST FIRST" — bee's own skills are written and edited
+      under a literal RED → GREEN → REFACTOR discipline: 3-5 pressure scenarios (each
+      combining ≥3 pressures) run WITHOUT the skill first, rationalizations are quoted
+      verbatim, then the skill is written to close exactly those gaps, then all scenarios
+      are re-run.
+    notable: >-
+      A "meta-testing technique" asks the agent "how could this skill have been written
+      differently to make option A the only acceptable answer?" — using the model's own
+      reasoning to find the weakest phrasing before it ships.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-writing-skills/SKILL.md
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: skills written without observed failure bloat or miss real gaps; b: no
+        failing-scenario-first rule for fgOS skill authoring; d: gate on a recorded
+        baseline.
+    keywords:
+      - Iron Law
+      - pressure scenario
+      - RED GREEN REFACTOR
+      - meta-testing
+    status: superseded-by:tdd-for-skills-iron-law
+    decision: {state: candidate}
+    legacy: true
+
+  - key: skill-description-trap
+    domains:
+      - skills
+    layer: wording
+    what: >-
+      GREEN-phase checklist requires each skill's frontmatter `description` to be one short
+      purpose clause plus "Use when...", explicitly never a workflow summary — a description
+      that summarizes the whole workflow lets the calling model believe it already knows the
+      content and skip reading the skill body.
+    notable: >-
+      Comes with an explicit ❌/✅ example pair, treating prompt-engineering failure modes (a
+      model skipping context it thinks it already has) as a testable, documented
+      anti-pattern rather than folklore.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-writing-skills/SKILL.md
+    contrast: new
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a workflow-summarizing description lets the model skip the body; b: no authoring
+        rule; same rule as trigger-only-descriptions.
+    keywords:
+      - description trap
+      - frontmatter
+      - skill body skip
+    status: superseded-by:trigger-only-descriptions
+    decision: {state: candidate}
+    legacy: true
+
   - key: skill-locations-and-discovery
     domains:
       - skills
@@ -1783,7 +1763,7 @@ lessons:
       unmodified via settings.json (`"skills": ["~/.claude/skills", "~/.codex/skills"]`),
       rather than requiring format conversion.
     where:
-      - pi@e5dde9a:docs/skills.md
+      - pi@e5dde9a:packages/coding-agent/docs/skills.md
     legacy_where: '`docs/skills.md` § Locations'
     contrast: already-covered
     host: packages/agent-start-context
@@ -1859,10 +1839,10 @@ lessons:
       which creates a stray file/dir.
     where:
       - superpowers@3dcbd5c:skills/systematic-debugging/SKILL.md
-      - superpowers@3dcbd5c:root-cause-tracing.md
-      - superpowers@3dcbd5c:defense-in-depth.md
-      - superpowers@3dcbd5c:condition-based-waiting.md
-      - superpowers@3dcbd5c:find-polluter.sh
+      - superpowers@3dcbd5c:skills/systematic-debugging/root-cause-tracing.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/defense-in-depth.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/condition-based-waiting.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/find-polluter.sh
     legacy_where: >-
       `skills/systematic-debugging/SKILL.md`, `root-cause-tracing.md`, `defense-in-depth.md`
       (4 validation layers: entry/business-logic/environment-guard/debug-instrumentation),
@@ -1887,6 +1867,50 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: tdd-for-skill-authoring
+    domains:
+      - skills
+    layer: validation
+    what: >-
+      Skill-authoring itself is framed as TDD applied to documentation: write
+      pressure-scenario tests, watch an agent fail without the skill (RED), write the skill
+      (GREEN), close loopholes found by re-testing (REFACTOR) — literal mapping table:
+      "pressure scenario with subagent" = "test case", "SKILL.md" = "production code".
+    notable: >-
+      `systematic-debugging`'s own pressure-test fixtures are preserved in-repo as a worked
+      example (production-outage $15k/min pressure; 4-hour sunk-cost pressure;
+      senior-engineer authority pressure). `testing-skills-with-subagents.md` adds a
+      "Meta-Testing" step: when an agent picks wrong, ask it directly "How could that skill
+      have been written differently" and route the fix by whether the answer is
+      skill-was-clear / should-have-said-X / didn't-see-it.
+    where:
+      - superpowers@3dcbd5c:skills/writing-skills/SKILL.md
+      - superpowers@3dcbd5c:skills/writing-skills/testing-skills-with-subagents.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/CREATION-LOG.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-academic.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-1.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-2.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/test-pressure-3.md
+    contrast: extends
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: skills written untested miss real failure; b: not a rule here; same mechanism as
+        skill-authoring-iron-law, seven where entries from one source.
+    keywords:
+      - RED/GREEN/REFACTOR for skills
+      - pressure scenario
+      - Meta-Testing
+      - CREATION-LOG
+    status: superseded-by:tdd-for-skills-iron-law
+    decision: {state: candidate}
+
   - key: test-driven-development-skill
     domains:
       - skills
@@ -1902,7 +1926,7 @@ lessons:
       (mentally mutate the production code, confirm ≥1 test fails per mutation).
     where:
       - superpowers@3dcbd5c:skills/test-driven-development/SKILL.md
-      - superpowers@3dcbd5c:writing-good-tests.md
+      - superpowers@3dcbd5c:skills/test-driven-development/writing-good-tests.md
     contrast: already-covered
     host: AGENTS.md
     score:
