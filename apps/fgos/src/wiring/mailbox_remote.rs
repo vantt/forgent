@@ -212,7 +212,8 @@ pub struct SentSummary {
     pub refused: std::collections::BTreeMap<String, usize>,
     /// The most recent sends, oldest first, one per mail.
     pub recent: Vec<SentRow>,
-    /// The delay from send to receipt of every send that has a signed answer, listed or not.
+    /// The delay from send to receipt of each send this summary covers that has a signed answer,
+    /// listed or not.
     pub receipt_delays_ms: Vec<u64>,
 }
 
