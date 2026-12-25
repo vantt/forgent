@@ -312,9 +312,7 @@ pub fn project_request(
             root,
         }),
         Some("gate") => {
-            let case_id = case_id(
-                "fgos workflow gate <id> --worktree <path> --writes <paths>",
-            )?;
+            let case_id = case_id("fgos workflow gate <id> --worktree <path> --writes <paths>")?;
             let worktree = required("worktree", "workflow gate requires --worktree <path>")?;
             let worktree = std::path::absolute(&worktree)
                 .map_err(|e| validation(format!("--worktree {worktree}: {e}")))?;

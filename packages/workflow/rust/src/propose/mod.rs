@@ -1300,7 +1300,8 @@ fn check_manifest(
                 &id,
             );
         }
-        if needs_verify && writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify")) {
+        if needs_verify && writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify"))
+        {
             refuse("slice-verify-missing", "a writing slice needs a narrow pass/fail \"verify\" command: a reviewed run without one verifies nothing".into(), &id);
         }
         if obj.contains_key("dependsOn")
@@ -1505,7 +1506,8 @@ pub fn propose_from_slices(
             }
         }
     }
-    let (manifest_refusals, checked) = check_manifest(ask.manifest, repo, slices_need_verify(guide));
+    let (manifest_refusals, checked) =
+        check_manifest(ask.manifest, repo, slices_need_verify(guide));
     refusals.extend(manifest_refusals);
     let mut roles: Vec<Option<String>> = Vec::new();
     for (role, activities) in activity_roles_of(guide) {

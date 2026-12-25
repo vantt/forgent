@@ -335,9 +335,7 @@ pub fn validate_proposal(
         .filter(|s| s.get("askOwnerFirst") == Some(&Value::Bool(true)))
         .map(id_of)
         .collect();
-    Ok(
-        json!({ "ok": refusals.is_empty(), "refusals": refusals, "ownerFirst": owner_first }),
-    )
+    Ok(json!({ "ok": refusals.is_empty(), "refusals": refusals, "ownerFirst": owner_first }))
 }
 
 /// The real reads over a checkout at `root`.
@@ -386,7 +384,6 @@ impl FsRepo {
             }
         }
     }
-
 }
 
 impl RepoReads for FsRepo {
