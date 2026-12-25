@@ -15,7 +15,8 @@ Vòng 1 (2026-12-25): đã đo, chưa chốt gì. Số đo cho thấy việc ghi
 lệnh **giữ khoá trong lúc chờ git**, các lượt chạy nền đọc lại quá nhiều, và việc đưa chữ lên main. Hướng shaper đề xuất: không dựng thêm
 một lớp mới, mà làm cho Event Store thật sự là lớp nhanh đó.
 
-Cố vấn độc lập đã trả lời Q2: chưa nên làm sổ giành việc. Đang chờ owner: Q1 kèm Q3 (`q-kkog6ptzre`).
+Cố vấn độc lập đã trả lời Q2: chưa nên làm sổ giành việc. Owner nói rõ không hề yêu cầu làm sổ, nên sổ ra khỏi
+phạm vi và câu hỏi `q-kkog6ptzre` đã rút. Shaper thiết kế tiếp với Event Store là lớp nhanh. Còn mở: Q3, xin duyệt cùng thiết kế.
 
 ## 2. Mục tiêu & đề bài
 
@@ -78,9 +79,9 @@ chạy tay 3 lần.
 
 | # | Câu | Trạng thái |
 |---|---|---|
-| Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | chờ owner, `q-kkog6ptzre` |
+| Q1 | Hướng: hoàn thiện Event Store làm lớp nhanh (đề xuất), hay dựng thêm sổ giành việc giữa các máy ngay bây giờ? | đã rút (`q-kkog6ptzre`): sổ là đề xuất của shaper, không phải yêu cầu của owner. Làm việc theo hướng Event Store, chưa chốt |
 | Q2 | Ba tầng có nhanh thật không? | cố vấn: không đáng làm lúc này, xem "Ý kiến cố vấn" |
-| Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận cùng Q1 |
+| Q3 | "Không mất": đề xuất giữ như nay. Trả lời khi đã ghi chắc xuống đĩa của máy này; sống qua tiến trình chết và máy tắt đột ngột; **không** sống qua hỏng ổ đĩa trước lần đẩy kế tiếp lên origin. Bắt chờ máy thứ hai giữ bản sao thì mỗi lần ghi thêm ít nhất một lượt mạng | giả định, chờ owner xác nhận khi duyệt thiết kế |
 
 ### Ý kiến cố vấn về ba tầng (vòng 1)
 
@@ -120,6 +121,9 @@ lần đổi.
 - 2026-12-25 (vòng 1) — Phiên mở từ row `p-visehu5hoy`. Supervisor báo qua thư: owner hỏi về tốc độ của Event Store; dặn đo trước khi chọn cơ
   chế và đọc các row, thảo luận liên quan. Shaper đo và ghi §3; nhờ cố vấn độc lập đánh giá ba tầng.
 - 2026-12-25 (vòng 1, tiếp) — Cố vấn: chưa làm sổ (§3). Shaper kiểm lại trong code điểm chính (F3a), sửa F3, hỏi owner Q1 (`q-kkog6ptzre`).
+- 2026-12-25 (vòng 2) — Owner: "direction mới có khác với củ không?", rồi "build book là build gì, anh đâu có yêu cầu build sổ?". Đúng: owner chỉ
+  hỏi có thể có bộ giành nhanh hơn git không (`ds-wp7ibx6xtx` vòng 10); "sổ" là cách shaper đề xuất để trả lời, chưa chốt. Shaper rút câu hỏi,
+  đưa sổ ra khỏi phạm vi.
 
 ## 6. Thiết kế đã chốt {#design}
 
