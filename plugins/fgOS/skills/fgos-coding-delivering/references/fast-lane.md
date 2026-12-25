@@ -19,7 +19,7 @@ phase, footprint the plan directory only. Read the row (`fgos backlog show <id>`
    `domains/coding/task-specs/check-plan.md`) and rerun
    once; it is a shape refusal, never a finding about the plan.
 3. The closing gate is the domain doctrine's pre-land verification without its closing gate step, then
-   `fgos land <branch>`; a fast plan runs no `fgos release check`. After the land set the plan `done`
+   `fgos land <branch> --note <text>` (the note, as the skill's "The land note" says); a fast plan runs no `fgos release check`. After the land set the plan `done`
    (`fgos backlog set plan:<dir> --status done`); the next checkpoint closes the row, so a `keepOpen` the plan needs
    must be on main before that `done`.
 

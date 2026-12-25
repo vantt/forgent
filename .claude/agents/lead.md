@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Leads one plan's execution. Runs the plan's units, reads their results, creates worktrees and lands the plan's footprint. Writes only its plan directory. Never starts or stops a session.
+description: Leads one plan's execution. Runs the plan's units, reads their results, creates worktrees and lands the plan's footprint. Writes its plan directory and, within its small-fix bound, one file. Never starts or stops a session.
 tools: Read, Bash
 skills:
   - fgos-workflow
@@ -23,6 +23,7 @@ skills:
 - The order of the plan's units within the plan
 - Running a unit, creating its worktree and landing paths inside the plan's footprint
 - Recording progress in its plan directory
+- Fixing a small thing itself instead of briefing a worker: at most 20 changed lines in one file inside the plan's footprint. The fix passes the same tests as a worker's and a review by a model other than the lead's; the lead never reviews its own fix. A lead whose sandbox writes only the plan directory sends the fix to a worker
 
 **Must escalate:**
 - Any change outside the plan's footprint or its plan directory

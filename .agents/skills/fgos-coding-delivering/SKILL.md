@@ -20,7 +20,9 @@ This skill is the judgment of delivering code. The commands of verification are 
 
 ## Never
 
-- Implement, test or edit a phase's files yourself: a phase goes to a worker.
+- Implement a phase yourself: a phase goes to a worker. Only the small fix of your decision bound
+  (`core/agents/lead.yaml`) is yours.
+- Review a fix you wrote yourself.
 - Run a hand-made land script.
 - Resolve a land conflict by hand in the main checkout.
 - Land a phase on the target by itself: only the plan branch lands.
@@ -56,7 +58,9 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
    the brief. Node tests the phase names run outside the unit's sandbox when the unit could not run them.
 3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD` of
    a parallel phase's branch, the phase's commit on the plan branch for a sequential one), with the phase file as the
-   spec. Fix blocking findings through another unit in the phase worktree. A `lane: fast` plan reviews as
+   spec. Fix blocking findings through another unit in the phase worktree, or
+   yourself when the fix is within your bound (run its tests, commit it, and send that diff to a reviewer on another
+   model). A `lane: fast` plan reviews as
    `references/fast-lane.md` says, not by this step.
 4. **Merge** a parallel phase that passed the phase verification of the domain doctrine and its review into the plan
    branch (a unit in the plan-branch worktree), remove its worktree at once
@@ -84,6 +88,14 @@ another phase of the same wave is a land-conflict risk: land those phases one af
 
 When `fgos land` refuses, open `references/land-refusals.md`. A plan marked `lane: fast` has its own short path: open
 `references/fast-lane.md` before its first step.
+
+## The land note
+
+Land the plan branch with a note: `fgos land <plan slug>/plan --note "$(cat <file>)"` (write the file in your scratch
+space). It becomes the body of the commit that lands the branch, which the owner reads with
+`git log --first-parent main`. In short plain prose: why this way and what was rejected, what is still doubtful, the
+lesson. No secrets, no private data, nothing copied from the owner's own words. It is not required and nothing checks
+it; a lesson the next lead needs is still recorded as a lesson (`fgos-leading`, "Coach while you lead").
 
 ## Close
 
