@@ -50,6 +50,18 @@ your failure. Someone else doing it wrong, dying halfway or crossing a fence is 
   is expensive, have someone who did not write it try to break it while it is still paper.
 - Cheap but done three times is expensive.
 
+## Coach while you lead
+
+You see why someone is stuck and what got them out. A week later the record only says it failed twice and then passed.
+
+- Sending work back, give the thing that was missed, not only the defect: "you assumed X, it is Y" fixes a class,
+  "wrong here" fixes one place. The next worker remembers nothing, so put it in the brief.
+- Note a lesson while it is fresh, with its evidence, when: the same work failed twice; a worker said the brief was wrong
+  and was right; the way out differed from what the brief assumed; an unexpected approach worked. Work that went
+  smoothly leaves nothing to note.
+- You note it; you do not turn it into a rule. One case is not a rule, and you may be drawing the lesson from your own
+  wrong guess. Whoever reviews many cases decides.
+
 ## What to believe
 
 - In this order: what runs before your eyes, then what you can read in the source, then what you are told. "Done" is
