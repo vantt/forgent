@@ -2065,7 +2065,7 @@ mod tests {
         let coding = fgos_host_runtime::packs::parse(
             include_str!("../../../../domains/coding/pack.yaml"),
             "coding",
-            &[],
+            &["head", "lead"],
         )
         .unwrap();
         let models =

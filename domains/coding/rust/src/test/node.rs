@@ -379,6 +379,7 @@ impl Toolchain for NodeToolchain {
             cwd: request.root.to_path_buf(),
             scrub: true,
             stderr_copy: request.stderr_copy,
+            stdout_to_stderr: false,
         }
     }
 }

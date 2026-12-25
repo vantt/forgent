@@ -75,6 +75,8 @@ pub struct ChildSpec {
     pub scrub: bool,
     /// When set, the child's stderr still reaches the caller's stderr and is also copied to this file.
     pub stderr_copy: Option<PathBuf>,
+    /// Send the child's stdout to the caller's stderr, so the caller's stdout holds only its own answer.
+    pub stdout_to_stderr: bool,
 }
 
 /// A hold on a seat of the `full-suite` queue; dropping it releases the seat.
@@ -397,6 +399,9 @@ pub fn spawn_child(spec: &ChildSpec) -> i32 {
     }
     if spec.scrub {
         fgos_host_runtime::child_env::scrub_host_set(&mut command);
+    }
+    if spec.stdout_to_stderr {
+        command.stdout(std::io::stderr());
     }
     #[cfg(unix)]
     {

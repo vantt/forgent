@@ -14,16 +14,25 @@ discussion: open
 
 ## Hand-off
 
-- **Outcome.** In every phase a machine takes work by the same rule: it walks the one pull order, skips what is pinned to or
-  held by another machine and what a hint leaves to a machine that has room, and claims the first remaining item on origin
-  before any worker or session starts. Two machines never discover, shape, plan or execute the same item at once.
+- **Outcome.** One shared board shows every open item in one order, with its phase and its machine. One allocator reads that
+  board and answers which item a machine takes next, in every phase, at the moment the machine has room. The machine claims
+  the item on origin before any worker or session starts, so two machines never do the same phase of the same item. The
+  owner names a machine for an item once, in plain words.
 - **Constraints.**
-  - Reuse the claim door, the claim ref, the pin, the hint and the published lead number. No second lock, no new component,
-    no config key that places work by machine, no machine that hands out work.
-  - Origin decides who holds an item. A hint never refuses at a door; a pin does.
-  - One pull order for all machines; the machine only filters it.
+  - The allocator is a module of `supervision`: a pure decision over facts (order, pins, hints, claims, room), with no copy of
+    its rule anywhere else. The keeper is its first caller; the gateway can be the next without changing it.
+  - `fgosd` only pulses; it decides nothing. No machine is elected to hand out work. Origin decides who holds an item.
+  - Reuse the item door, the claim door, the claim ref, the pin, the hint and the published room. The board is a view computed
+    from them, never a second store. No config key places work by machine.
+  - The heavy steps reuse the queues they have (the gate seat pool and its waiting markers, the land's merge slot); no second queue.
+    The order inside the gate's queue stays with `p-2luzfkxkgd` and `p-mqlopr4wm2`.
+  - AC17 changes a rule that has tests today: a waiting plan holds its `maxLeads` slot (§3 F15, F16). The plan moves that rule and
+    its proofs in the same change.
+  - Work from outside enters through the item door and waits on the board like any other item. Nothing sends work straight to
+    a machine.
 - **Non-goals.** Remembering which machine did the earlier phase (D4); per-machine or per-goal placement settings; "which
-  machine can run which project"; the bus and fgosd; the `host-change-refused` guard (`p-fexngskgm4`, settled in
+  machine can run which project"; the gateway route that takes work from outside, its
+  permission and signature (its own row, after the gateway is back); telling a machine at once through the bridge; the bus and fgosd; the `host-change-refused` guard (`p-fexngskgm4`, settled in
   `ds-cgsty5ewtl`); what a released running plan does next (`p-7lyi4alivn`, open in `ds-gskfuevzsq`); joining the rows
   that already have two discussions.
 - **Acceptance criteria.**
@@ -35,7 +44,8 @@ discussion: open
     a session or worktree is made. The claim is given up when the discussion is settled or paused, so any machine's
     planner can then take it.
   - AC4 `[core]` The preparation pull (discovery, shaper, planner) skips an item pinned to another machine, and an item whose
-    hint names another machine that is fresh and publishes room; a hint to a silent or full machine is ignored. The
+    hint names another machine that is fresh and publishes room for that
+    phase; a hint to a silent or full machine is ignored. The
     skipped item takes no discovery slot, and the next item in the order is tried in the same run.
   - AC5 `[core]` A stale machine's unpinned discovery or shaper claim is taken over by a live machine; a pinned one is raised,
     not taken. A finished or failed discovery leaves no claim behind.
@@ -44,17 +54,43 @@ discussion: open
   - AC7 `[core]` The Placement section of `docs/platform/supervision/spec.md` states the one rule for all phases.
   - AC8 `[core][live-proof: supervisor]` In the 24 hours after both machines run the release, no row gets two discovery
     discussions (before: 26 of 146 rows, §3 F1).
-- **Open points.** None that block a part.
+  - AC9 `[core]` The pin and hint flags take a machine's short name or id. A name no known machine has is refused, listing
+      the known machines; nothing is written.
+  - AC10 `[core]` A pin set once on the row governs every later phase, its discussion and plan included. A phase already
+      running on another machine ends there, and the answer to the pin says so.
+  - AC11 `[core]` The answer to setting a pin, and `backlog show`, say in words which machine takes the next phase, whether it
+      has room, is full or is silent, how many items are ahead there, and how to undo.
+  - AC12 `[core]` An item waiting for a pinned machine that is silent raises one owner notice with the unpin command, also
+      when nothing claimed it yet. A full machine raises none, and the item keeps waiting for it.
+  - AC13 `[core]` Plan admission and the preparation pull get their machine answer from the one allocator; the filters each had
+    of its own are deleted. The same facts give the same answer to every caller.
+  - AC14 `[core]` One read verb prints the board: every open item in order with its phase, its machine (running at, pinned to,
+    hinted to, or first with room) and why it waits, plus each machine's room and the age of that number. `--json` follows a
+    contract the gateway can serve as it is, with a limit so an answer fits one relayed reply (`backlog query order` does not
+    today: 721,587 bytes over a 262,144 limit).
+  - AC15 `[core]` An item added through the item door by any caller appears on the board, and is taken by a machine with room,
+    with no step that names a machine.
+  - AC16 `[core]` The board shows the wait graph of the running items: which running item waits for which running item, and why (a
+    result, or its turn at a heavy step). An item that has not started is never in it; the item list keeps its own graph
+    (`dependsOn`), which this plan neither copies nor changes.
+  - AC17 `[core]` When the machine is out of room, a running item that waits gives its room to the running item it waits for. Two
+    running items that reach the closing gate or a land on one machine run it one after the other: the later one waits,
+    shows in the graph and gives up its room. A running item that waits for nothing is never stopped, a heavy step already
+    started is never cut, and with room left nothing is given up.
+  - AC18 `[core]` When the wait ends, the item takes the next free room before any item that has not started, on the machine that
+    holds its branch. A cycle of waits is raised once, naming the items, and never waits silently.
+- **Open points.** None that block a part. The planner measures whether the pre-land verification (`fgos coding verify`), which has no
+  seat today, also belongs to the heavy steps of AC17.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
   it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt. Phần lớn đã được owner chốt ở các thảo luận trước: máy rảnh tự kéo
-việc, origin làm trọng tài, ghim là cứng, gợi ý là mềm, không có cấu hình chọn máy. Còn thiếu là áp đúng luật đó cho các
-bước trước khi có kế hoạch (tìm hiểu, bàn thiết kế). Hôm nay hai bước này không giữ chỗ trên origin, nên hai máy làm trùng.
-Điều mới duy nhất owner cần cân: có giữ một việc ở nguyên một máy qua các bước hay không (D4; đề xuất: không).
+Vòng 8 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt (Q5). Owner xác nhận đồ thị chờ chỉ gồm việc đang chạy, thêm ví dụ hai việc cùng land
+nặng thì một việc nhường, và nhắc danh sách việc vốn đã có đồ thị riêng. Đã chốt thành D11, D12; AC16 đến AC18 là bắt buộc.
+
+U1 (làm ở máy X mà X đầy thì chờ X) owner chưa trả lời riêng; nó nằm trong câu duyệt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -71,12 +107,51 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F3 | Thứ tự kéo của bước chuẩn bị không đọc ghim hay gợi ý | đọc code | `packages/supervision/rust/src/pull_order.rs:206` (`preparation`); chỉ `admission_hold` (`portfolio.rs:525`) và lượt giành lại claim (`watcher.rs:210`) đọc |
 | F4 | Cửa claim đã nhận địa chỉ là id của việc | đọc origin | các ref `refs/fgos/claims/discussion/p-...` do planner của việc không qua thảo luận tạo |
 | F5 | Kết quả giữa các bước đi qua main, không nằm ở máy | đọc spec, git | thảo luận và kế hoạch đều land trước khi bước sau bắt đầu. Ngoại lệ: các vòng shaper chưa land nằm trên nhánh cục bộ (origin có 0 nhánh `discussion/*`) |
-| F6 | Gợi ý máy hiện chưa có tác dụng thật | đọc ref presence lúc 02:51 và 02:57 | cả hai máy chưa công bố `freeLeads`, nên gợi ý bị bỏ qua. Code đã có (plan `261222-1321`, done); cần bản phát hành mang nó |
+| F6 | Gợi ý máy (mềm) không có tác dụng khi các máy đều đầy | đọc ref presence 2026-12-25 13:36-13:43 | cả hai máy công bố `freeLeads: 0`; gợi ý chỉ được tôn trọng khi số đó lớn hơn 0 (`docs/platform/supervision/spec.md`, Published number and hints) |
 | F7 | Giá của một lần giữ chỗ | một phần đã đo | một lượt đọc origin khoảng 0,9 giây (`ds-dewrrfsb7k` vòng 18); trọn một lần claim chưa đo, ước 2-3 lượt |
+| F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
+| F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
+| U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
+| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29 | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`) |
+| Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
+| Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
+| U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
+| F18 | Bước nặng nào đã có hàng đợi | đọc spec, config | cổng kiểm tra cuối (`fgos release check`) chạy một cái một lúc trên mỗi máy, có dấu ghi ai đang chờ (`release.gate.ceiling: 1`; `docs/platform/run-supervisor/spec.md` 5.4). Land có merge slot. Kiểm tra trước land (`fgos coding verify`) chưa có chỗ xếp hàng |
+
+| U2 | Ai gán việc cho máy: bảng chung và máy tự lấy lúc có chỗ, hay một bộ chia gán trước | rõ: owner chọn A (cách 2), thêm bộ chia nằm trên để gateway dùng sau | bảng dưới; D8, D9 |
+| F10 | Gateway hôm nay không có cửa nhận việc mới | đọc code | `apps/fgos-gateway/src/gateway.rs:801-824`: đọc backlog, trả lời câu hỏi, mở phiên |
+| F11 | Số chỗ công bố hôm nay chỉ tính lead | đọc spec | `freeLeads`; gợi ý cho tìm hiểu, shaper, planner cần biết chỗ của đúng loại đó (AC4) |
+| F12 | Việc từ ngoài đã có luật: đi qua một cửa, thành sự kiện trước, nội dung không được tin | đọc việc | `p-jctgbaw444`, `ds-yb4uz2p6hz` |
+| F13 | Phụ thuộc giữa các việc chưa chạy đã có chỗ riêng, không thuộc đồ thị này | đo 2026-12-25 bằng `fgos backlog query health` | `dependsOn` trong hồ sơ việc; thứ tự kéo đã dùng nó (`owner_lens`). 533 trên 650 việc mở không nối với việc nào |
+| F14 | Không nơi nào ghi một việc đang chạy chờ cái gì | đọc spec | `docs/platform/supervision/spec.md` 1.2: "no production source yet projects a live head's wait". Hình của bản ghi (`waitingOn`) đã có trong `scheduling-record.v1.json` |
+| F15 | Kế hoạch đang chờ vẫn giữ suất lead | đọc code, test `a_running_plan_waiting_on_an_owner_question_still_holds_its_slot` | `maxLeads` là 4 theo mặc định. Lead ngủ đã trả ghế của máy (spec 1.3), nhưng kế hoạch vẫn tính vào `maxLeads` |
+| F16 | Luật "việc chờ không giữ suất" từng có rồi bị bỏ | đọc git | owner chọn 2026-11-24 (`q-eoxlvo7i4r`); bỏ 2026-12-02 (`e003b9f21b`, `2220cd616e`), commit không ghi lý do. Bản "yield" sau đó bị loại vì "a lead's yield frees no lane"; ghế máy đo được (F15) làm lý do đó không còn đúng trọn vẹn |
+| F17 | Hết suất là chuyện thường | đo 2026-12-25 bằng `fgos supervisor records` | 177 bản ghi bị giữ `at-cap`. Chưa đo được bao nhiêu suất đang bị việc chờ chiếm, vì F14 |
+
+### Bảng giao việc chung (vòng 3) {#shared-board}
+
+Sự thật đã kiểm (đọc tài liệu và code, 2026-12-25):
+
+- `fgosd` đã có code trên main. Quyết định đã chốt: nó chỉ gõ nhịp, "does no business work: it detects, decides and measures nothing"
+  (`docs/platform/fgosd/spec.md` §2). Việc quyết ai làm gì tiếp là của keeper trong từng project (`docs/platform/supervision/spec.md`).
+- Owner đã chọn "máy rảnh tự kéo, không máy nào đứng ra chia" (`ds-wp7ibx6xtx` D5, 2026-12-22) và "no online coordinator" (2026-10-17,
+  `docs/platform/event-store/spec.md` §12). Một bộ chia trung tâm là thay hai quyết định này.
+- Sổ giành việc nhanh có một máy giữ sổ đã được bàn, chưa chốt, thuộc `p-visehu5hoy`. Số đo ở `ds-dewrrfsb7k`: chỗ nghẽn là đưa thay đổi
+  lên main, không phải giành quyền.
+- Chưa có một chỗ nào cho thấy cả thứ tự việc, máy của từng việc và chỗ trống của từng máy.
+
+| Cách | Ai quyết | Được | Mất |
+|---|---|---|---|
+| 1. Như vòng 2, không có bảng | từng máy, lúc có chỗ | ít việc nhất | owner không nhìn thấy việc nào sẽ ở đâu |
+| 2. Bảng chung, gán lúc có chỗ | mọi máy tính cùng một luật trên cùng dữ liệu; claim trên origin phân xử | một chỗ để nhìn và đổi máy; máy chết không ảnh hưởng máy khác | cột dự kiến có thể cũ vài phút |
+| 3. Một bộ chia gán trước cho từng máy | một máy được bầu | nhìn cả cụm khi quyết | phải bầu máy chia, thay khi nó chết; việc nằm trong phần của máy đầy trong khi máy khác vừa trống |
+
+Lý do nghiêng về 2: khi các máy luôn đầy, không biết trước máy nào trống trước, nên gán sớm dễ gán sai. Đây là suy luận, chưa đo ở đây.
+Xem lại nếu hai máy tranh nhau thường xuyên, hoặc cụm lên nhiều máy.
 
 ## 4. Quyết định đã chốt
 
-D1, D2, D3 và D5 áp quyết định owner đã chốt ở nơi khác. D4, D6, D7 là đề xuất của shaper ở vòng 1; cả bảng có hiệu lực khi owner
+D1, D2, D3 và D5 áp quyết định owner đã chốt ở nơi khác. D4 owner chọn ở vòng 2, D8 ở vòng 4. D11, D12 ở vòng 6 đến 8. D6, D7, D10 là đề xuất của shaper; cả bảng có hiệu lực khi owner
 chọn `Approve`.
 
 | D-ID | Quyết định | Ngày | Nguồn |
@@ -89,28 +164,69 @@ chọn `Approve`.
 | D6 | Một thứ tự kéo cho mọi máy; máy chỉ lọc (ghim, gợi ý, đang có máy khác giữ), rồi thử việc kế tiếp ngay trong lượt đó | 2026-12-25 | F3; cách admission đang làm |
 | D7 | Kế hoạch này gộp `p-cqzv55d2w6` và `p-pfp2bf5vtp` vì cùng một nguyên nhân. `p-fexngskgm4` và `p-7lyi4alivn` đứng riêng: chúng nói về kế hoạch đang chạy và đã có thảo luận của mình | 2026-12-25 | F2 |
 
+| D8 | Có một bảng giao việc chung và một bộ chia việc. Bộ chia trả lời "máy này nên lấy việc nào", gán lúc máy có chỗ. Bổ sung D2 và D6: vẫn không bầu máy nào đứng ra chia | 2026-12-25 | owner chọn A, vòng 4 |
+| D9 | Bộ chia là một phần riêng trong `supervision`, nằm trên keeper và gateway; `fgosd` chỉ gõ nhịp. Việc từ ngoài vào bảng qua cửa work-item, không đẩy thẳng tới máy. Không cần component mới | 2026-12-25 | owner, vòng 4; vị trí là đề xuất của shaper |
+| D10 | "Làm ở máy X" là ghim: X đầy thì chờ X. "Ưu tiên máy X" là gợi ý: X không còn chỗ thì máy khác làm. Nói một lần, theo việc tới hết | 2026-12-25 | đề xuất của shaper, chờ duyệt (U1) |
+| D11 | Đồ thị chờ trên bảng chỉ gồm việc đang chạy: ai chờ ai, vì sao. Việc chưa chạy đi qua triage; đồ thị phụ thuộc của danh sách việc giữ nguyên, không chép lại | 2026-12-25 | owner, vòng 6, 7, 8 |
+| D12 | Máy cạn chỗ thì việc đang chờ nhường chỗ cho việc nó chờ, kể cả khi hai việc cùng tới một bước nặng (land, cổng kiểm tra cuối). Việc không chờ ai không bị dừng | 2026-12-25 | owner, vòng 6, 7, 8 |
+
 ## 5. Q&A log
 
 - 2026-12-25 Vòng 1. Shaper đọc code, spec, các thảo luận trước và đo F1. Chưa có câu trả lời nào của owner trong thảo luận này.
+- 2026-12-25 11:07. `q-6qi3j7gcgn` (Q1) quá hạn, owner chưa trả lời; kho câu hỏi áp mặc định "The discussion stays open.".
+  Không có quyết định mới: D1 đến D7 giữ nguyên trạng thái chờ duyệt, thiết kế không đổi.
+- 2026-12-25 Vòng 2. Owner: "A. nhưng mà cơ chế thì như thế nào. và ux (cách làm việc) nên diễn ra theo cách nào nếu người dùng có ý
+  định muốn việc nào đó sẽ làm ở máy nào đó. hãy làm cho ux thật thân thiện, vì tài nguyên máy luôn kẹt." Shaper đo F6, tìm ra F8,
+  F9 và đề xuất phần UX ở §6; hỏi lại U1.
+- 2026-12-25 Vòng 3. Owner: "khoan nha, thật ra giờ đã có fgosd, watcher, keeper và nhiều thông tin về tài nguyên và chia việc trên các
+  máy, liệu bộ chia việc có nên tập trung ở khu vực gần của fgosd, khi này mỗi máy chỉ pull việc của mình từ bảng giao việc chung."
+  Mở lại D2. Shaper kiểm `fgosd`, keeper và các quyết định cũ, so ba cách, đề xuất cách 2 (U2).
+- 2026-12-25 Vòng 4. Owner: "A. như vậy, có thể sẽ có use case đẩy việc từ ngoài qua gateway vì vậy nên có bộ chia việc nằm ở trên, sau
+  này gateway có thể nhận việc và đối tượng chia việc sẽ phân máy có đủ tài nguyên lúc đó." Shaper tìm ra F10, F11, F12, mint D8, D9,
+  viết lại §6 và thêm AC13 đến AC15.
+- 2026-12-25 14:29 Vòng 5. Owner trả lời `q-aszzd3fd62` (duyệt thiết kế, qua secretary): "Sửa thêm rồi hỏi lại", không kèm điểm cần sửa.
+  Shaper tìm trong câu trả lời, hộp thư và main, không thấy lời owner. Không có quyết định mới, không đoán thay owner; hỏi `q-yjzg4rq3jy`.
+
+- 2026-12-25 Vòng 6. Owner, trong chat: "bảng giao việc chung nên có graph phụ thuộc, tức là item nào đang chờ item nào cho xong việc gì.
+  mục đích là hễ mà cạn nguồn lực thì tự nhường." Đây là câu trả lời cho `q-yjzg4rq3jy`; cửa trả lời từ chối shaper ghi thay
+  (`answer-not-owner`), nên lời owner ghi ở đây. Shaper tìm ra F13 đến F17, viết nháp luật nhường, hỏi Q4. Secretary cho biết owner cũng nói
+  muốn thảo luận sâu hơn với shaper.
+- 2026-12-25 Vòng 6. Owner hỏi: "hình dạng bảng chia việc này ra sao? nó không phải backlog đâu nhỉ, hay ghi luôn vào backlog?" Trả lời: không
+  phải backlog, không ghi vào backlog; là cách nhìn tính ra lúc đọc từ ba nguồn (§6 "Hình dạng của bảng"). Không đổi AC14.
+
+- 2026-12-25 Vòng 7. Owner: "chưa hiểu em nói . thật ra là đồ thị này chỉ danh cho các việc đang chạy thôi nha, chứ không phải là việc chuẩn
+  bị chạy, việc chuẩn bị thì phải qua triage." Shaper bỏ việc chưa chạy khỏi đồ thị, viết lại AC16 đến AC18, rút Q4.
+
+- 2026-12-25 Vòng 8. Owner: "đúng rồi ví dụ land nặng mà cả 2 đứa cùng làm có thể chậm hẳn thì có thể nhường. còn bảng danh sách việc
+  (work-item) bản chất đã có graph." Shaper tìm ra F18, chốt D11, D12, thêm bước nặng vào AC17.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Một việc đi qua bốn bước: tìm hiểu, bàn thiết kế, lập kế hoạch, thực thi (gồm cả đóng). Ở mỗi bước, mỗi máy tự làm như sau.
+Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và trả lời mỗi máy nên lấy việc
+nào. Một việc đi qua bốn bước: tìm hiểu, bàn thiết kế, lập kế hoạch, thực thi (gồm cả đóng); bước nào cũng theo cùng đường này.
 
 ```mermaid
 flowchart TD
-  A[Máy còn chỗ] --> B[Lấy việc kế tiếp trong thứ tự chung]
-  B --> C{Ghim cho máy khác?}
-  C -- có --> B
-  C -- không --> D{Gợi ý máy khác, máy đó còn sống và còn chỗ?}
-  D -- có --> B
-  D -- không --> E{Giữ chỗ trên origin}
-  E -- máy khác đang giữ --> B
-  E -- được --> F{Origin đã có kết quả của bước này?}
-  F -- có --> G[Nhả chỗ] --> B
-  F -- không --> H[Chạy bước] --> I[Land kết quả, nhả chỗ]
+  U[Owner, Miu] --> D[Cửa work-item]
+  G[Gateway, làm sau] -.-> D
+  D --> B[Bảng giao việc chung: thứ tự, bước, máy]
+  R[Chỗ trống từng máy] --> A
+  B --> A{{Bộ chia việc: máy này lấy việc nào?}}
+  A --> K1[Keeper fg-server]
+  A --> K2[Keeper fg-server2]
+  K1 --> O[(Origin: giữ chỗ, ai trước được trước)]
+  K2 --> O
+  O --> S[Chạy bước, đưa kết quả lên main, nhả chỗ] --> B
 ```
 
+- **Bộ chia việc.** Một luật, không giữ dữ liệu riêng. Mỗi máy chạy cùng luật trên cùng dữ liệu nên không cần bầu máy chia, và một máy chết
+  không làm máy khác dừng. Luật: đi theo thứ tự chung; bỏ việc ghim cho máy khác, việc máy khác đang giữ, việc gợi ý cho máy khác còn chỗ;
+  việc đầu tiên còn lại là của máy đang hỏi, nếu máy đó đủ tài nguyên cho đúng loại bước ấy.
+- **Bảng.** Là một cách nhìn, tính ra từ việc, claim, ghim và chỗ trống; không phải kho thứ hai. Dữ liệu của máy khác có thể cũ vài phút;
+  máy lấy việc luôn tự kiểm lại tài nguyên của mình và giữ chỗ trên origin trước khi chạy.
+- **`fgosd`.** Gõ nhịp cho keeper chạy. Không quyết định gì.
+- **Gateway sau này.** Nhận việc, ghi vào cửa work-item, trả mã việc ngay; đọc bảng để nói việc đang ở đâu. Hết chỗ thì việc xếp hàng, không
+  bị từ chối. Muốn máy nhận ngay thay vì chờ nhịp kế tiếp thì cầu nối máy báo cho máy đó; đó là phần tăng tốc, không đổi luật.
 - **Khoá giữ chỗ.** Bước tìm hiểu giữ theo id của việc, vì chưa có thảo luận. Bàn thiết kế và lập kế hoạch giữ theo thảo luận,
   thực thi giữ theo kế hoạch. Đó là các địa chỉ cửa claim đã nhận hôm nay.
 - **Kiểm lại sau khi giữ được.** Hai lần land cách nhau tới 16 phút (F1), nên chỉ giữ chỗ là chưa đủ: máy thứ hai có thể
@@ -120,7 +236,48 @@ flowchart TD
 - **Máy chết.** Lượt quét có sẵn giành lại claim không ghim. Bước tìm hiểu chạy lại từ đầu. Shaper mới bắt đầu từ bản đã
   land; các vòng chưa land trên máy chết không theo sang (F5), còn câu trả lời của owner nằm trong kho câu hỏi nên không mất.
 - **Không tới được origin.** Không giữ được chỗ thì không bắt đầu bước mới, và lần thử đó không tính vào số vòng của việc.
-- **Chủ của từng phần.** Claim, ghim, gợi ý: `work-item`. Thứ tự, lọc, lượt quét: `supervision`. Không cần component mới.
+- **Chủ của từng phần.** Việc, claim, ghim, gợi ý: `work-item`. Bộ chia, bảng, lượt quét: `supervision`. Không cần component mới.
+
+### Hình dạng của bảng
+
+Không phải backlog, không có file hay kho riêng. Backlog trả lời "có những việc gì, việc nào quan trọng hơn"; bảng trả lời "lúc này ai làm gì,
+ở đâu, đang chờ gì".
+
+| Cột | Nguồn |
+|---|---|
+| Thứ tự, việc, ghim hay gợi ý máy | hồ sơ của việc (`work-item`), kho mà `plans/backlog.md` được in ra từ đó |
+| Bước, máy đang giữ, việc đang chạy chờ việc nào | claim trên origin; bản ghi chờ của phiên đang chạy |
+| Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
+
+Điều lâu dài (ghim, gợi ý máy) ghi vào hồ sơ việc. Điều đổi từng phút (đang chạy, đang chờ, còn chỗ) không ghi vào backlog và không
+tạo commit trên main.
+
+### Tự nhường khi cạn chỗ {#yield}
+
+- **Đồ thị chỉ gồm việc đang chạy.** Mỗi cạnh nói A chờ B và vì sao: chờ một kết quả của B, hoặc chờ tới lượt ở một bước nặng B đang làm. Loại
+  đầu do phiên đang chờ tự ghi (hôm nay chưa ghi ở đâu, F14); loại sau đọc từ hàng đợi có sẵn (F18). Cạnh mất đi khi chờ xong hoặc khi một
+  trong hai việc kết thúc.
+- **Bước nặng.** Hai việc cùng land hay cùng chạy cổng kiểm tra cuối trên một máy thì cả hai cùng chậm. Việc tới sau chờ và nhường; việc đã bắt
+  đầu bước nặng thì làm cho xong.
+- **Việc chuẩn bị chạy không nằm trong đồ thị.** Nó qua triage rồi vào thứ tự kéo như hôm nay; danh sách việc đã có đồ
+  thị phụ thuộc của riêng nó. Nếu A cần một việc chưa chạy thì việc đó cũng
+  phải qua triage; bảng chỉ ghi A đang chờ.
+- **Khi nào nhường.** Chỉ khi máy hết chỗ: A đang chờ B thì A trả chỗ cho B. Việc không chờ ai thì không bị dừng.
+- **Quay lại.** B xong thì A lấy chỗ trống kế tiếp, trước mọi việc chưa chạy, trên đúng máy đang giữ nhánh của nó.
+- **Vòng lặp.** A chờ B, B chờ A: báo một lần, nêu tên các việc.
+- **Giá.** Nhường trả lại chỗ chạy và bộ nhớ, không trả lại ổ đĩa. Mỗi lần quay lại có thể phải nạp lại ngữ cảnh.
+
+### Khi owner muốn một việc làm ở máy nào
+
+- **Nói một câu, một lần.** Owner nói với Miu "việc X làm ở fg-server2", hoặc chạy `fgos backlog set <việc> --host fg-server2`. Nhận tên ngắn.
+  Ghim đặt trên việc và theo nó qua mọi bước còn lại.
+- **Hai mức.** "Làm ở X" là ghim: chờ X. "Ưu tiên X" là gợi ý: X còn chỗ thì X làm, không thì máy nào trống trước làm.
+- **Trả lời ngay cái giá.** Máy đang có chỗ, đầy hay im; còn bao nhiêu việc đứng trước ở đó; lệnh bỏ ghim.
+- **Không giữ chỗ trống.** Ghim không chiếm chỗ và không chen hàng. Máy khác bỏ qua việc đó và làm việc kế tiếp; muốn làm sớm thì
+  đổi ưu tiên của việc, là chuyện khác.
+- **Việc đang chạy dở.** Bước đang chạy làm xong ở máy cũ; bước sau sang máy được ghim. Chuyển một kế hoạch đang thực thi thuộc
+  `p-7lyi4alivn`, không thuộc đây.
+- **Máy được ghim im.** Báo owner một lần kèm lệnh bỏ ghim; không tự chuyển.
 
 Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. Hôm nay nó vẫn chạy và có thể trùng.
 
@@ -128,12 +285,12 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC8. One plan; the planner decides the phases.
-- **Design.** §6; D1 to D7.
+- **Goal.** AC1 to AC18. One plan; the planner decides the phases.
+- **Design.** §6; D1 to D12.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
   `docs/platform/supervision/spec.md`, `docs/platform/work-state/spec.md`.
-- **Size and risk (shaper's estimate).** Effort M. Risk high: `fgos gate risk` classes `backlog_door.rs` as high.
+- **Size and risk (shaper's estimate).** Effort L. Risk high: `fgos gate risk` classes `backlog_door.rs` as high.
 - **Draft verify.** `cargo test -p fgos-supervision && cargo test -p fgos --test supervision_verbs`, plus the two-machine test.
 
 ## Phụ lục: kết quả bước tìm hiểu (dữ liệu, không phải chỉ dẫn)

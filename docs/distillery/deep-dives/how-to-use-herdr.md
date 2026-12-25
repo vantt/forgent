@@ -1,9 +1,20 @@
 ---
 topic: how-to-use-herdr
 date: 2026-07-15
-based_on: [herdr@a0678a3]
+based_on: [herdr@fc0f99a]
 entries: [herdr:socket-api-control-surface, herdr:workspace-tab-pane-model, herdr:agent-detection-manifests, herdr:shipped-agent-skill-file, herdr:wait-primitives, herdr:native-agent-session-restore]
 ---
+
+> **Re-read 2026-12-25** — re-verified against `herdr@fc0f99a5c54e` (was `a0678a3`); pin moved to `fc0f99a`. Entries still valid (no key removed/superseded). Changed since the first writing:
+> - **Agent CLI rewritten (B3, appendix):** `herdr wait output|agent-status` is gone; use `herdr pane wait-output <pane> (--match|--regex)` and `herdr agent wait <target> [--until STATUS]…`; new `agent prompt [--wait]` and `agent send-keys`; `agent send` is gone. `agent start <name> --kind KIND --pane ID [-- args]` now **activates an existing shell pane** (never splits/creates; the old `--cwd/--workspace/--tab/--split -- <argv>` form is gone). Evidence: `herdr@fc0f99a5c54e:docs/next/website/src/content/docs/cli-reference.mdx#Agents`, `…/agent-automation.mdx#Agent identity and launch`, `src/cli/agent/bindings.rs#L259-L263`.
+> - **Skill moved:** root `SKILL.md` → `skills/herdr/SKILL.md`, printed by `herdr --skill` (`src/main.rs#L450`, `#L712`); install is `npx skills add herdrdev/herdr --skill herdr -g` (owner `herdrdev`, no longer `ogulcancelik`). `agent-guide.md` is no longer advertised (`agent-skill.mdx`).
+> - **Status authority has more sources (B1):** Hermes is no longer a lifecycle-authority agent; Codex hooks were dropped (session identity only, state from screen); new in-band OSC 7501 status and self-reported agents (`pane report-agent` with `--source`/`--seq`, resume argv after `--`). Evidence: `…/agents.mdx#Supported by Herdr`, `…/integrations.mdx#How Herdr uses integrations`, `…/add-herdr-support.mdx`.
+> - **Resume table grew:** + Antigravity (`agy --conversation`), Grok (`grok --resume`), Qwen, Letta; Hermes now needs integration v5 (`integrations.mdx#L64`). Integration list adds `qwen`, `letta`, `grok`, `antigravity-cli`.
+> - **Windows is GA, not beta:** stable binaries (`herdr-windows-x86_64.zip`), `herdr --remote`/saved machines support Windows (`install.mdx`, `windows-beta.mdx`, `persistence-remote.mdx`). Repo owner is now `herdrdev` (nix/mise paths).
+> - **New surfaces:** saved SSH machines (`herdr machine …`, global `--machine <label-or-id>` prefix to route CLI/API to a remote server — `cli-reference.mdx#Saved SSH machines`); `herdr plugin update`; plugin `[[startup]]` hooks; `[server] headless_cols/rows`; array `keys.prefix`; `session-snapshots/` recovery; server ignores `SIGHUP`. Update keeps endpoint-generation-1 servers running (no forced restart) — see lesson `frozen-endpoint-generation-contract`.
+> - **Gone/undocumented:** `--no-session` escape hatch (no longer in docs; only a test references it), pane graphics socket methods (`pane.graphics.*`), `agent.send`; preview channel is now tag-driven (not scheduled from master).
+> - **Still true (re-read):** one status authority per pane; strict `blocked` with idle fallback (`src/detect/manifest.rs#L14`); priority-wins/first-seen detection (`manifest.rs#L431-L465`); `wait.rs` waits on `AgentStatus` Working/Blocked (`src/api/wait.rs#L212-L247`); `PLUGIN_HOOK_EVENT_KINDS` still contains `workspace.created` (`src/api/schema/events.rs#L286`) so B5 holds; no project-local config file or top-level `herdr layout` CLI (only `pane layout`; `layout.export/apply` stay socket-only).
+> - **Not re-verified:** the `herdr-plugin-examples` cookbook claims in B5 (a separate repo, not part of this pin, left as written); `src/api/schema/*.rs` per-struct detail and the vendored-terminal-library question (a local hook blocks that path). Counts in the appendix tables were updated from the docs, not by enumerating every CLI binding.
 
 # How to use herdr (deeply)
 
@@ -17,10 +28,10 @@ entries: [herdr:socket-api-control-surface, herdr:workspace-tab-pane-model, herd
 curl -fsSL https://herdr.dev/install.sh | sh          # Linux/macOS
 brew install herdr                                     # Homebrew
 mise use -g herdr                                      # mise
-powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"   # Windows beta (preview channel only)
-nix run github:ogulcancelik/herdr/v0.x.y               # Nix (also: nix build, nix profile install)
+powershell -ExecutionPolicy Bypass -c "irm https://herdr.dev/install.ps1 | iex"   # Windows (GA; stable channel by default)
+nix run github:herdrdev/herdr/v0.x.y                   # Nix (also: nix build, nix profile install)
 ```
-Manual binaries: `herdr-linux-x86_64`, `herdr-linux-aarch64`, `herdr-macos-x86_64`, `herdr-macos-aarch64` (Windows: `herdr-windows-x86_64.exe`, preview-only) from GitHub releases.
+Manual binaries: `herdr-linux-x86_64`, `herdr-linux-aarch64`, `herdr-macos-x86_64`, `herdr-macos-aarch64` (Windows: `herdr-windows-x86_64.zip` — keep the extracted directory together, it carries the ConPTY runtime) from GitHub releases. *(Re-read: was `.exe`, preview-only.)*
 
 First run:
 ```bash
@@ -32,7 +43,7 @@ No socket management needed. If no workspace exists yet, herdr creates one autom
 | Path | Purpose |
 | --- | --- |
 | `~/.config/herdr/config.toml` (Linux/macOS) · `%APPDATA%\herdr\config.toml` (Windows) | optional config |
-| `~/.config/herdr/session.json` | snapshot-restore state (workspaces/tabs/panes/cwd/layout/focus) |
+| `~/.config/herdr/session.json` | snapshot-restore state (workspaces/tabs/panes/cwd/layout/focus); unreadable copies are preserved in `session-backups/`, up to 48 layout copies in `session-snapshots/` (new) |
 | `~/.config/herdr/session-history.json` | opt-in pane screen-history replay (`[experimental] pane_history = true`) |
 | `~/.config/herdr/plugins.json` | installed/linked plugin registry |
 | `~/.config/herdr/herdr.sock` | default session's Unix socket (Windows: named pipe) |
@@ -40,7 +51,7 @@ No socket management needed. If no workspace exists yet, herdr creates one autom
 | `~/.config/herdr/agent-detection/<agent>.toml` | local override for a bundled/remote detection manifest |
 | `~/.config/herdr/herdr.log`, `herdr-client.log`, `herdr-server.log` | rotating logs (`HERDR_LOG=herdr=debug` for more detail) |
 
-Update: `herdr update` (installer-managed installs only — Homebrew/mise/Nix update through their own tools). Channels: `herdr channel show`, `herdr channel set preview`, `herdr channel set stable`. Windows beta defaults to preview and cannot switch to stable yet.
+Update: `herdr update` (installer-managed installs only — Homebrew/mise/Nix update through their own tools). Channels: `herdr channel show`, `herdr channel set preview`, `herdr channel set stable`. Direct installs (Windows included) now default to stable; existing Windows preview installs stay on preview until `herdr channel set stable`. Preview is built from `preview-*` tags, and stable promotes a published preview (lesson `preview-promotion-release-diff-gate`), not master on a schedule.
 
 ---
 
@@ -53,7 +64,7 @@ workspace (w1)         — project-level container, rolls up agent state for the
        └─ pane (w1:p1)  — a real terminal (BSP split tree: right/down)
             └─ agent    — optional identity+status Herdr assigns to what's running in the pane
 ```
-A **pane** is just a terminal. An **agent** is a semantic layer herdr can attach to a pane's foreground process (via detection, an integration hook, or manual `pane report-agent`). `herdr agent ...` commands only work on panes with agent identity; `herdr pane ...` commands work on any pane. Closed IDs are dead forever; a pane moved cross-workspace gets a *new* public pane id.
+A **pane** is just a terminal. An **agent** is a semantic layer herdr can attach to a pane's foreground process (via detection, an integration hook, or manual `pane report-agent`). `herdr agent ...` commands only work on panes with agent identity; `herdr pane ...` commands work on any pane. Closed IDs are dead forever; a pane moved cross-workspace gets a *new* public pane id (continue with `.result.move_result.pane.pane_id`).
 
 **Agent status states** — five, and only five:
 | State | Meaning |
@@ -66,7 +77,7 @@ A **pane** is just a terminal. An **agent** is a semantic layer herdr can attach
 
 `idle`/`done` are the *same* underlying finished state — the only difference is whether the tab/workspace was in the foreground when it finished. Focusing the pane/tab (or regaining outer-terminal focus) flips an existing `done` to `idle`; it never flips `idle` back to `done` retroactively — a *new* completion while unseen is what produces `done`. Rollups propagate `blocked`/`working` upward: pane → tab → workspace, so the sidebar shows which project needs attention without polling every pane by hand.
 
-**Client/server**: herdr always runs a background server (owns panes/process state) plus one or more attached clients (render the UI). Detach with `ctrl+b q` — server and every agent keep running; `herdr` again reattaches. `herdr server stop` actually ends the session and kills its pane processes. `herdr --no-session` is a single-process escape hatch (debugging/compatibility only).
+**Client/server**: herdr always runs a background server (owns panes/process state) plus one or more attached clients (render the UI). Detach with `ctrl+b q` — server and every agent keep running; `herdr` again reattaches. `herdr server stop` actually ends the session and kills its pane processes. ~~`herdr --no-session` single-process escape hatch~~ — no longer documented at `fc0f99a` (only a schema test still passes the flag); do not rely on it.
 
 ---
 
@@ -156,7 +167,7 @@ Two distinct remote paths — pick by what you need:
 
 | Path | What happens | Use when |
 | --- | --- | --- |
-| `ssh you@server` then `herdr` | herdr runs *entirely* remote (server + client) — tmux-style | already in an SSH shell, phone SSH client, simplest setup, or Windows (native `--remote` isn't in the beta) |
+| `ssh you@server` then `herdr` | herdr runs *entirely* remote (server + client) — tmux-style | already in an SSH shell, phone SSH client, simplest setup |
 | `herdr --remote workbox` | local herdr is a **thin client**: SSHes in, starts/attaches remote server, streams UI back | want local desktop features bridged (image clipboard paste), local muscle-memory keybindings |
 
 ```bash
@@ -166,16 +177,18 @@ herdr --remote workbox --remote-keybindings server   # use remote config's keys 
 herdr --remote workbox --session agents       # attach a named session on the remote host
 herdr --remote workbox --handoff              # opt into experimental live handoff instead of restart/stop
 ```
-`--remote` supports Linux/macOS x86_64/aarch64 remotes; it checks remote PATH/Homebrew/mise/Nix locations for a matching `herdr`, prompts to install to `~/.local/bin/herdr` interactively (fails non-interactively instead of modifying the host). `HERDR_REMOTE_BINARY=path` forces a local/custom binary for install. Passphrase keys in non-interactive contexts: `ssh-add` first. `[remote] manage_ssh_config = false` disables herdr's private temp SSH config + control-socket connection reuse in favor of plain `ssh`.
+`--remote` now supports Linux/macOS/Windows local clients and Linux/macOS (x86_64/aarch64) or Windows x86_64 hosts (Windows ARM64 best-effort); it checks remote PATH/Homebrew/mise/Nix locations for a matching `herdr`, prompts to install to `~/.local/bin/herdr` interactively (fails non-interactively instead of modifying the host). `HERDR_REMOTE_BINARY=path` forces a local/custom binary for install. Passphrase keys in non-interactive contexts: `ssh-add` first. `[remote] manage_ssh_config = false` disables herdr's private temp SSH config + control-socket connection reuse in favor of plain `ssh`.
 
-**Detach/reattach** (works locally and over either remote path): `ctrl+b q` detaches; run `herdr` again to reattach — server and every agent process keep running the whole time. `herdr server stop` (or `herdr session stop <name>`) actually ends the session and kills pane processes.
+**Saved SSH machines** *(new since first writing)* — keep Local plus several remotes in one window: `herdr machine list|add <ssh-host> [--label T]|rename|enable|disable|remove|status|reconnect`. Route any CLI/API command to a saved machine with the global prefix `herdr --machine <label-or-id> agent list` (IDs and agent names are per server; `--current` cannot refer to your local pane; not combinable with `--session`/`--remote`). The bridge never installs/starts/restarts a server (`cli-reference.mdx#Saved SSH machines`, `connecting-machines.mdx`).
+
+**Detach/reattach** (works locally and over either remote path): `ctrl+b q` detaches; run `herdr` again to reattach — server and every agent process keep running the whole time. `herdr server stop` (or `herdr session stop <name>`) actually ends the session and kills pane processes; the server now ignores `SIGHUP` (use `SIGTERM`/`server stop`).
 
 **Session survival across restart** — the state-path table that matters:
 | Case | Processes keep running | Layout returns | Recent screen returns | Agent conversation resumes |
 | --- | --- | --- | --- | --- |
 | Detach/reattach | Yes | Yes | Yes (live terminal) | Yes (process never stopped) |
 | Server restart | No | Yes (`session.json`) | Only with pane screen history | Only with native agent session restore |
-| Update, no `--handoff` | compatible servers may keep running | Yes after restart | only with pane history | only with native resume |
+| Update, no `--handoff` | endpoint-generation-1 servers keep running; client updates immediately, new server-side actions wait for a server restart | Yes after restart | only with pane history | only with native resume |
 | Update `--handoff` | best-effort | Yes | Yes if handoff succeeds | Yes if handoff succeeds |
 
 **Named sessions** — fully separate runtime namespaces (own panes/tabs/workspaces/sockets/state, shared config file):
@@ -271,16 +284,17 @@ Enter/Tab/Backspace double-firing → outdated outer terminal (fix: kitty ≥0.3
 
 ### B1. How herdr understands agent types
 
-Two independent sources feed pane state, and **each pane has exactly one status authority at a time**:
+Several sources can feed pane state (screen manifest, lifecycle hook/plugin, self-report, and the in-band OSC 7501 program status added since the first writing — it takes over the pane while active and resets process detection), and **each pane still has exactly one status authority at a time**:
 
-1. **Screen-manifest detection** (`src/detect/`) — a TOML rule engine reads the pane's *live bottom-of-buffer* text (never scrolled viewport, never scrollback) on a period and matches AND/OR gates of `contains`/`regex`/`line_regex`/OSC title/progress evidence against per-agent manifests (19 bundled `.toml` files) to classify `idle`/`working`/`blocked`. Manifests hot-reload from `herdr.dev/agent-detection/index.toml` without a restart; precedence is **local override (`~/.config/herdr/agent-detection/<agent>.toml`) > newer of {cached remote, bundled binary manifest}**.
+1. **Screen-manifest detection** (`src/detect/`) — a TOML rule engine reads the pane's *live bottom-of-buffer* text (never scrolled viewport, never scrollback) on a period and matches AND/OR gates of `contains`/`regex`/`line_regex`/OSC title/progress evidence against per-agent manifests (22 bundled `.toml` files at `fc0f99a`, was 19) to classify `idle`/`working`/`blocked`. Manifests hot-reload from `herdr.dev/agent-detection/index.toml` without a restart; precedence is **local override (`~/.config/herdr/agent-detection/<agent>.toml`) > newer of {cached remote, bundled binary manifest}**.
 2. **Lifecycle hook/plugin authority** — an installed official integration reports state directly over the socket. When one is installed *and actively reporting* for a pane, it becomes authoritative for `idle`/`working`/`blocked` and screen-manifest fallback is **disabled** for that pane (avoids two competing truths).
 
 | Authority type | Agents | Effect |
 | --- | --- | --- |
-| Lifecycle authority (state + session) | Pi, OMP, Kimi Code CLI, OpenCode, Kilo Code CLI, Hermes Agent, MastraCode | hook/plugin reports author `idle`/`working`/`blocked` directly |
-| Session identity only | Claude Code, Codex, GitHub Copilot CLI, Devin CLI, Droid, Qoder CLI, Cursor Agent CLI | state stays on screen-manifest detection (hooks don't cover every lifecycle transition — permission cancels, interrupts) |
-| Detection only, no integration | Amp, Grok CLI, Antigravity CLI, Kiro CLI, Maki (also: Gemini CLI, Cline — less thoroughly tested) | screen manifest only |
+| Lifecycle authority (state + session) | Pi, OMP, Kimi Code CLI, OpenCode, Kilo Code CLI, MastraCode | hook/plugin reports author `idle`/`working`/`blocked` directly (Hermes moved out of this row at `fc0f99a`) |
+| Session identity only | Claude Code, Codex (turn hooks dropped, `287da807`), GitHub Copilot CLI, Devin CLI, Droid, Qoder CLI, Cursor Agent CLI, Hermes, Qwen Code, Letta Code, Grok CLI, Antigravity CLI | state stays on screen-manifest detection (hooks don't cover every lifecycle transition — permission cancels, interrupts) |
+| Detection only, no integration | Amp, Kiro CLI, Maki (also: Gemini CLI, Cline — less thoroughly tested) | screen manifest only |
+| Self-reporting (agent supports herdr) | Command Code, Crush, Kiro CLI, Muse Code, Prime Agent, or any agent calling `pane report-agent` / OSC 7501 | the agent's own reports decide state; see `add-herdr-support.mdx` |
 
 **`blocked` is deliberately strict**: only fires on a known visible approval/question/permission screen match; unmatched known-agent screens fall back to `idle` (`default_known_agent_idle_fallback` in explain output) rather than guessing blocked.
 
@@ -298,7 +312,7 @@ herdr server reload-agent-manifests                              # reload after 
 
 **Integrations** — install per agent to get hook/plugin reporting instead of detection-only:
 ```bash
-herdr integration install {pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|cursor|mastracode}
+herdr integration install {pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|qwen|letta|cursor|mastracode|antigravity-cli|grok}
 herdr integration uninstall <same-list>
 herdr integration status [--outdated-only]
 ```
@@ -318,19 +332,23 @@ herdr integration status [--outdated-only]
 | Qoder CLI | 2 | `qodercli --resume <id>` |
 | OpenCode | 5 | `opencode --session <id>` |
 | Kilo Code CLI | 1 | `kilo --session <id>` |
-| Hermes Agent | 2 | `hermes --resume <id>` |
+| Hermes Agent | 5 | `hermes --resume <id>` |
 | MastraCode | 1 | `mastracode --thread <id>` |
+| Antigravity CLI | 1 | `agy --conversation <id>` |
+| Grok CLI | 2 | `grok --resume <id>` |
+| Qwen Code | 1 | `qwen --resume <id>` |
+| Letta Code | 1 | `letta --conversation <id>` (or `default --agent <agent-id>`) |
 
-Toggle: `[session] resume_agents_on_restore = false`. `herdr integration status` shows installed versions; reinstall to upgrade.
+An agent that reports its *own* resume command (args after `--` in `pane report-agent`; plain command name on `PATH`, no apostrophes) is also restored. Toggle: `[session] resume_agents_on_restore = false`. `herdr integration status` shows installed versions; reinstall to upgrade.
 
 **Custom/manual reporting** (for agents with no integration, or your own hooks):
 ```bash
-herdr pane report-agent <pane_id> --source ID --agent LABEL --state idle|working|blocked|unknown [--message TEXT] [--seq N] [--agent-session-id ID] [--agent-session-path PATH]
-herdr pane report-agent-session <pane_id> --source ID --agent LABEL [--seq N] [--agent-session-id ID] [--agent-session-path PATH] [--session-start-source SOURCE]
+herdr pane report-agent <pane_id> --source ID --agent LABEL --state idle|working|blocked|unknown [--message TEXT] [--seq N] [--agent-session-id ID] [--agent-session-path PATH] [-- RESUME_COMMAND...]
+herdr pane report-agent-session <pane_id> --source ID --agent LABEL [--seq N] [--agent-session-id ID] [--agent-session-path PATH] [--session-start-source SOURCE] [-- RESUME_COMMAND...]
 herdr pane release-agent <pane_id> --source ID --agent LABEL [--seq N]
 herdr pane report-metadata <pane_id> --source ID [--agent LABEL] [--applies-to-source ID] [--title TEXT|--clear-title] [--display-agent TEXT|--clear-display-agent] [--state-label STATUS=TEXT] [--clear-state-labels] [--token NAME=VALUE] [--clear-token NAME] [--seq N] [--ttl-ms N]
 ```
-`report-agent` sets *semantic* state (drives waits/notifications/rollups). `report-metadata` is *display-only* (title, display name, per-state labels, `$name` tokens) and never overrides lifecycle authority — use it for cosmetic hooks that sit next to an existing integration.
+`--seq` must strictly increase per source; a report not higher than the last accepted one is ignored (the `herdr:` source prefix is reserved). `report-agent` sets *semantic* state (drives waits/notifications/rollups). `report-metadata` is *display-only* (title, display name, per-state labels, `$name` tokens) and never overrides lifecycle authority — use it for cosmetic hooks that sit next to an existing integration.
 
 ### B2. The socket API
 
@@ -348,18 +366,18 @@ Resolution order for which socket: (1) explicit CLI `--session <name>`, (2) `HER
 | Notification | `notification.show` |
 | Client | `client.window_title.set`, `client.window_title.clear` |
 | Session | `session.snapshot` |
-| Workspace | `workspace.create`, `.list`, `.get`, `.focus`, `.rename`, `.move`, `.report_metadata`, `.close` |
+| Workspace | `workspace.create`, `.list`, `.get`, `.focus`, `.rename`, `.move`, `.move_block`, `.report_metadata`, `.close` |
 | Worktree | `worktree.list`, `.create`, `.open`, `.remove` |
 | Tab | `tab.create`, `.list`, `.get`, `.focus`, `.rename`, `.move`, `.close` |
-| Pane | `pane.split`, `.swap`, `.move`, `.zoom`, `.layout`, `.process_info`, `.neighbor`, `.edges`, `.focus_direction`, `.resize`, `.list`, `.current`, `.get`, `.rename`, `.send_text`, `.send_keys`, `.send_input`, `.read`, `.graphics.info/.set/.clear/.stream`, `.report_agent`, `.report_agent_session`, `.report_metadata`, `.clear_agent_authority`, `.release_agent`, `.close`, `.wait_for_output` |
+| Pane | `pane.split`, `.swap`, `.move`, `.zoom`, `.layout`, `.process_info`, `.neighbor`, `.edges`, `.focus_direction`, `.resize`, `.list`, `.current`, `.get`, `.rename`, `.send_text`, `.send_keys`, `.send_input`, `.read`, `.report_agent`, `.report_agent_session`, `.report_metadata`, `.clear_agent_authority`, `.release_agent`, `.close`, `.wait_for_output` |
 | Popup | `popup.close` |
 | Layout | `layout.export`, `.apply`, `.set_split_ratio` |
-| Agent | `agent.list`, `.get`, `.read`, `.explain`, `.send`, `.rename`, `.focus`, `.start` |
+| Agent | `agent.list`, `.get`, `.read`, `.explain`, `.send_keys`, `.prompt`, `.wait`, `.rename`, `.focus`, `.start`, `.view.set`, `.view.clear` |
 | Events | `events.subscribe`, `.wait` |
 | Integrations | `integration.install`, `.uninstall` |
 | Plugins | `plugin.link`, `.list`, `.unlink`, `.enable`, `.disable`, `.action.list`, `.action.invoke`, `.log.list`, `.pane.open`, `.pane.focus`, `.pane.close` |
 
-`herdr api schema` (short summary) / `herdr api schema --json` (full JSON Schema of requests/responses/errors/events, generated via `schemars` from Rust wire types — self-describing, not hand-maintained) / `herdr api schema --output PATH`.
+`agent.wait` is server-owned and event-driven and pins the resolved pane occupant (a replacement agent cannot satisfy it); `agent.prompt` takes an optional `wait {until, timeout_ms}` so submit+wait is one request. `herdr api schema` (short summary) / `herdr api schema --json` (full JSON Schema of requests/responses/errors/events, generated via `schemars` from Rust wire types — self-describing, not hand-maintained) / `herdr api schema --output PATH`.
 
 **Bootstrap pattern** for stateful clients:
 ```bash
@@ -371,7 +389,7 @@ herdr api snapshot     # CLI wrapper for session.snapshot — one-time bootstrap
   {"type":"pane.agent_status_changed","pane_id":"w1:p1","agent_status":"blocked"}
 ]}}
 ```
-Event families: workspace (`workspace.created/.updated/.metadata_updated/.renamed/.moved/.closed/.focused`), tab (`.created/.closed/.focused/.renamed/.moved`), pane (`.created/.updated/.closed/.focused/.moved/.exited/.agent_detected/.output_matched/.agent_status_changed/.scroll_changed`), layout (`.updated`), worktree (`.created/.opened/.removed`).
+Event families: workspace (`workspace.created/.updated/.metadata_updated/.renamed/.moved/.closed/.focused`), tab (`.created/.closed/.focused/.renamed/.moved`), pane (`.created/.updated/.closed/.focused/.moved/.exited/.agent_detected/.output_matched/.agent_status_changed/.scroll_changed`), layout (`.updated`), worktree (`.created/.opened/.removed`); workspace also gained `.reordered` at `fc0f99a`.
 
 ### B3. Driving herdr from an agent via CLI
 
@@ -383,53 +401,46 @@ Injected context (per managed pane): `HERDR_SOCKET_PATH`, `HERDR_ENV=1`, `HERDR_
 
 Install the shipped agent-facing contract into any coding agent that supports reusable skills:
 ```bash
-npx skills add ogulcancelik/herdr --skill herdr -g   # -g installs globally; omit for project-only
+npx skills add herdrdev/herdr --skill herdr -g   # -g installs globally; omit for project-only
+herdr --skill                                      # print the release-matched copy bundled in the binary
 ```
-(Source of truth / manual fallback: `SKILL.md` at repo root.) A **different** doc, `herdr.dev/agent-guide.md`, is for an agent *teaching a human* to set up herdr — not the same job as `SKILL.md`, which teaches an agent to *operate* herdr.
+(Source of truth / manual fallback: `skills/herdr/SKILL.md`; the old root `SKILL.md` is gone — if you installed it from the root, rerun the add command once instead of `skills update`.) The skill now tells the agent to learn syntax from the installed binary (`herdr --help`, then run a command group without a subcommand, e.g. `herdr agent`). `herdr.dev/agent-guide.md` is no longer advertised from CLI help/docs.
 
 **Split a sibling pane without stealing focus, run something, read it back**:
 ```bash
 herdr pane split --current --direction right --no-focus   # read result.pane.pane_id from the JSON response — never guess it
 herdr pane rename <returned-pane-id> "reviewer"
 herdr pane run <returned-pane-id> "just test"              # submits text + Enter atomically (prefer over send-text + send-keys Enter)
-herdr wait output <returned-pane-id> --match "test result" --timeout 120000
+herdr pane wait-output <returned-pane-id> --match "test result" --timeout 120000
 herdr pane read <returned-pane-id> --source recent-unwrapped --lines 120
 ```
 Read `--source` options: `visible` (current viewport, UI feedback loops), `recent` (scrollback, soft-wrapped), `recent-unwrapped` (scrollback, unwrapped — best for logs/transcripts), `detection` (bottom-buffer snapshot, agent-detection debugging). `--format ansi` when color/styling is evidence, else `text`.
 
 **Start and coordinate an actual agent** (interactive TUI, not a one-shot prompt-as-argv):
 ```bash
-herdr pane split --current --direction right --no-focus
-herdr pane rename <returned-pane-id> "reviewer"
-herdr pane run <returned-pane-id> "codex"                              # or claude, pi, opencode, omp, ... — its normal launch, no non-interactive flags
-herdr pane get <returned-pane-id>                                       # inspect agent_status
-herdr wait agent-status <returned-pane-id> --status idle --timeout 30000
-herdr pane run <returned-pane-id> "Review the current diff and report only actionable findings."
-herdr wait agent-status <returned-pane-id> --status working --timeout 30000
-herdr wait agent-status <returned-pane-id> --status done --timeout 120000   # 'done' if it may be in a background tab
-herdr pane read <returned-pane-id> --source recent-unwrapped --lines 120
+herdr pane split --current --direction right --cwd "$PWD" --no-focus   # layout is created separately; read .result.pane.pane_id
+herdr agent start reviewer --kind codex --pane <returned-pane-id> [-- <native agent args>]
+herdr agent prompt reviewer "Review the current diff and report only actionable findings." --wait --timeout 120000
+herdr agent read reviewer --source recent-unwrapped --lines 120
 ```
-Or as a dedicated agent target (shows up in `agent list`, addressable/waitable by name):
+*(Re-read: the first-writing recipe — `pane run "codex"` then `wait agent-status` — and the `agent start <name> [--cwd/--workspace/--tab/--split] -- <argv>` form no longer exist.)*
+
+`agent start` argument breakdown: `<name>` is your own label, must match `[a-z][a-z0-9_-]{0,31}` and be unique among live agents (cleared when the agent exits/is released); `--kind` picks a supported agent and its canonical executable (`pi claude codex gemini cursor devin agy cline omp mastracode opencode copilot kimi kiro droid amp grok hermes kilo qodercli qwen letta maki muse`); `--pane ID` must be an **available shell pane** (interactive shell in the foreground, nothing else running); everything after `--` goes unchanged to the executable. It returns only once the agent owns the same terminal and is ready for input; if detection says `blocked` during startup it returns `agent_not_ready` (the name stays usable for `agent read`/`agent send-keys`). A manually launched agent is auto-detected and addressed by pane ID (`herdr agent rename <pane> reviewer` to name it).
+
+`agent prompt` submits text plus encoded Enter in one ordered write honoring bracketed paste, even while the agent is `working`; if the agent is already `blocked` it returns `agent_blocked` without typing (use `agent send-keys <target> esc|enter|…` deliberately). `--wait` needs observed `working`/`blocked` activity within 5 s, else `agent_prompt_stalled` — which does **not** prove nothing was sent: read the agent before retrying. `--until STATUS` is only for state-specific waits (e.g. `agent wait reviewer --until blocked`).
+
+`herdr pane ...` vs `herdr agent ...`: use `pane` for ordinary terminals/servers/tests/shells (`pane split` + `pane run` for `cargo test`, not `agent start`); use `agent` when Herdr must validate agent identity or lifecycle. Agent targets accept a unique live name or the hosting pane ID — not terminal IDs or bare kind labels.
+
+**`pane wait-output` vs `agent wait`** — the two first-class wait primitives (the old top-level `herdr wait …` group no longer exists):
 ```bash
-herdr agent start reviewer -- claude                              # minimal form: current workspace/tab, all flags optional
-herdr agent start reviewer --cwd ~/project --split right -- pi
-herdr agent start docs --workspace w1 --tab w1:t1 -- claude
-herdr agent wait reviewer --status idle --timeout 30000
+herdr pane wait-output <pane_id> (--match <text> | --regex <pattern>) [--source visible|recent|recent-unwrapped] [--lines N] [--timeout MS] [--raw]
+herdr agent wait <target> [--until idle|working|blocked|done|unknown]… [--timeout MS]
 ```
-`agent start` argument breakdown: `<name>` is your own reference label for later commands (`agent wait <name>`, `agent send <name>`, `agent read <name>`) — not a system-generated ID, so pick something memorable per role (e.g. `reviewer`, `docs`); `--` is the mandatory separator, everything after it is the literal launch command (`claude`, `codex`, `pi`, `opencode`, `omp`, ...) run with no non-interactive flags; `--cwd PATH` sets the new pane's working directory; `--workspace ID`/`--tab ID` place it into an *existing* workspace/tab (IDs come from `workspace.list`/`tab.list` — never hand-construct them); `--split right|down` picks the split direction when a new pane is created; `--focus`/`--no-focus` controls whether the new pane steals focus or starts in the background.
+`wait-output` checks the snapshot immediately (existing output matches; default source `recent`, latest 80 rendered rows), then polls; `agent wait` is event-driven and pinned to the current occupant. With no `--timeout` both wait indefinitely; a timeout/server error prints JSON to stderr and exits `1` (invalid syntax: `2`). `idle` and `done` both mean ready for input (CLI/API: `done` = finished, not yet marked seen; `focus` marks seen, reads do not). Use `pane wait-output` for generic command/server completion, `agent wait` for coding-agent lifecycle. Antigravity and Grok count as idle at their prompt even with background tasks running. **Always inspect before waiting** — read current output/state first, then wait for the *next* transition, since a wait can't retroactively see something that already happened.
 
-`herdr pane ...` vs `herdr agent ...`: use `pane` for ordinary terminals/servers/tests/shells (`pane split` + `pane run` for `cargo test`, not `agent start`); use `agent` only when the terminal is intentionally an agent target you'll coordinate with by name.
+**Coordinating multiple agents** (wait-on-each-other): have agent A finish (`agent prompt A … --wait` or `agent wait A --until idle`), then read A's transcript and feed it into agent B with `agent prompt B` — the same wait/read primitives compose across as many panes as you split.
 
-**`wait output` vs `wait agent-status`** — the two first-class wait primitives:
-```bash
-herdr wait output <pane_id> --match <text> [--source visible|recent|recent-unwrapped] [--lines N] [--timeout MS] [--regex] [--raw]
-herdr wait agent-status <pane_id> --status idle|working|blocked|done|unknown [--timeout MS]
-```
-Both match immediately if already true, else block for the next transition; a timeout exits status `1`. Use `wait output` for generic command/server completion, `wait agent-status` for coding-agent lifecycle. **Always inspect before waiting** — read current output/state first, then wait for the *next* transition, since a wait can't retroactively see something that already happened.
-
-**Coordinating multiple agents** (wait-on-each-other): have agent A finish, `wait agent-status <A> --status idle`, then read A's transcript and feed it into agent B's `pane run` — the same wait/read primitives compose across as many panes as you split.
-
-**Safety rules** (from `SKILL.md`): use `--no-focus` for background work; use `--current` or an explicit ID, never rely on another client's focused pane; parse every ID from JSON, never from sidebar order; don't close panes/tabs/workspaces/sessions you didn't create unless asked; never run `herdr server stop` from an active session unless explicitly intended; never kill the main herdr process — use a named test session for anything that needs an isolated server.
+**Safety rules** (from `skills/herdr/SKILL.md`): use `--no-focus` for background work; use `--current` or an explicit ID, never rely on another client's focused pane; parse every ID from JSON, never from sidebar order; don't close panes/tabs/workspaces/sessions you didn't create unless asked; never run `herdr server stop` from an active session unless explicitly intended; never kill the main herdr process — use a named test session for anything that needs an isolated server. Also: default to a sibling pane in the current tab/cwd unless the user asks otherwise; and without `--machine`, commands from your pane always hit your own inherited session, never a machine selected in the TUI.
 
 ### B4. Extending
 
@@ -443,6 +454,9 @@ platforms = ["linux", "macos", "windows"]
 
 [[build]]
 command = ["bun", "install"]                 # GitHub installs only; plugin.link does not run builds
+
+[[startup]]                                    # new: runs at server startup
+command = ["node", "restore.js"]
 
 [[actions]]
 id = "bootstrap"
@@ -467,6 +481,7 @@ action = "bootstrap"
 ```bash
 herdr plugin install <owner>/<repo>[/subdir...] [--ref REF] [--yes]     # GitHub shorthand only; clones with git, shows trust preview interactively
 herdr plugin uninstall <plugin_id|owner/repo[/subdir...]>
+herdr plugin update [<plugin_id|owner/repo>...] [--yes]   # new: refresh GitHub installs
 herdr plugin link <path> [--disabled]           # local authoring/dev — no build step, no trust preview
 herdr plugin unlink <plugin_id>                 # unregisters only, leaves files
 herdr plugin list [--plugin ID] [--json]
@@ -503,11 +518,11 @@ So it demonstrates the *scripted pane-bootstrap technique* (a useful Lua/CLI-cal
 
 ## Part C — Limits, gotchas, and requirements
 
-**Platform support**: stable releases = Linux + macOS (x86_64/aarch64). Native Windows is **preview-only beta** (ConPTY-based, not the Unix PTY model) — features may graduate to stable, stay preview, or be cut based on real-use feedback.
+**Platform support**: stable releases = Linux + macOS (x86_64/aarch64) + **Windows x86_64 (generally available at `fc0f99a`; ARM64 runs the x64 build under emulation, best-effort)**. Windows is ConPTY-based, not the Unix PTY model, and keeps documented limitations (`windows-beta.mdx`, now titled "Windows support"). *(Re-read: the first writing called it preview-only beta; the two Windows paragraphs below are kept as history and were **not** re-checked line by line — read the live `windows-beta.mdx` before relying on a specific Windows limit. Known to have changed: `herdr --remote` and saved machines now support Windows; direct terminal attach is still Linux/macOS only.)*
 
-**Windows beta — not supported at all**: direct terminal attach, `herdr --remote` from the Windows binary, live server handoff, Unix fd handoff, Unix foreground process groups, remote clipboard image bridge, prefix input-source switching, signed-binary/SmartScreen avoidance. Windows workaround for remote: SSH into the server and run `herdr` there (same as any Unix remote-via-SSH path).
+**Windows (first-writing list, partly superseded — see above)**: direct terminal attach, live server handoff, Unix fd handoff, Unix foreground process groups, remote clipboard image bridge, prefix input-source switching, signed-binary/SmartScreen avoidance.
 
-**Windows beta — partial/unverified**: live cwd after shell `cd` (process field doesn't reliably track later `cd`s — use integrations/shell OSC7 for live cwd), clipboard image paste to agents (unverified), Kitty graphics rendering (unverified — leave `kitty_graphics = false`), host cursor rendering (`host_cursor = "auto"` draws herdr's own cursor on native Windows/WSL by default; set `native` to opt back into the terminal's blinking cursor).
+**Windows — partial/unverified (first-writing list)**: live cwd after shell `cd` (process field doesn't reliably track later `cd`s — use integrations/shell OSC7 for live cwd), clipboard image paste to agents (unverified), Kitty graphics rendering (unverified — leave `kitty_graphics = false`), host cursor rendering (`host_cursor = "auto"` draws herdr's own cursor on native Windows/WSL by default; set `native` to opt back into the terminal's blinking cursor).
 
 **What does/doesn't survive restart** (recap from A3's table): only detach/reattach preserves *running processes*; a full server restart always loses processes — layout returns from `session.json`, recent screen only returns with opt-in `pane_history`, and agent conversations only resume via native session restore (current-enough integration + not disabled).
 
@@ -524,7 +539,9 @@ So it demonstrates the *scripted pane-bootstrap technique* (a useful Lua/CLI-cal
 
 ### CLI subcommands (grouped by area, from `src/cli/*.rs` + `src/cli.rs`)
 
-**Top-level**: `herdr [--no-session] [--session NAME] [--remote TARGET [--remote-keybindings local|server]] [--handoff] [--default-config] [-V|--version] [-h|--help]`
+**Top-level**: `herdr [--session NAME] [--machine LABEL|ID] [--remote TARGET [--remote-keybindings local|server]] [--handoff] [--default-config] [--skill] [-V|--version] [-h|--help]` (`--no-session` no longer documented)
+
+**machine** (new) — `list` · `add <ssh-host> [--label T] [--remote-session N]` · `rename <id> --label T` · `enable|disable|remove <id>` · `status [<label-or-id>] [--json]` · `reconnect <label-or-id>`
 
 **Launch/update/status**:
 ```
@@ -554,17 +571,17 @@ herdr status client [--json]
 
 **pane** — `list [--workspace ID]` · `current [--pane ID|--current]` · `get <id>` · `layout [...]` · `process-info [...]` · `neighbor --direction D [...]` · `edges [...]` · `focus --direction D [...]` · `resize --direction D [--amount F] [...]` · `zoom [<id>|...] [--toggle|--on|--off]` · `rename <id> <label>|--clear` · `read <id> [--source S] [--lines N] [--format text|ansi] [--ansi]` · `split [<id>|...] --direction right|down [--ratio F] [--cwd PATH] [--env K=V] [--focus|--no-focus]` · `swap --direction D [...] | --source-pane ID --target-pane ID` · `move <id> --tab ID --split D [--target-pane ID] [--ratio F] [...] | --new-tab [...] | --new-workspace [...]` · `close <id>` · `send-text <id> <text>` · `send-keys <id> <key...>` · `run <id> <command>` · `report-agent <id> --source ID --agent L --state S [...]` · `report-agent-session <id> --source ID --agent L [...]` · `release-agent <id> --source ID --agent L [--seq N]` · `report-metadata <id> --source ID [...]`
 
-**agent** — `list` · `get <target>` · `read <target> [--source S] [--lines N] [--format text|ansi] [--ansi]` · `send <target> <text>` · `rename <target> <name>|--clear` · `focus <target>` · `wait <target> --status idle|working|blocked|unknown [--timeout MS]` · `attach <target> [--takeover]` · `start <name> [--cwd PATH] [--workspace ID] [--tab ID] [--split D] [--env K=V] [--focus|--no-focus] -- <argv...>` · `explain <target>|--file PATH --agent LABEL [--json|--verbose]`
+**agent** — `list` · `get <target>` · `read <target> [--source S] [--lines N] [--format text|ansi] [--ansi]` · `send-keys <target> <key>…` · `prompt <target> <text> [--wait] [--until STATUS]… [--timeout MS]` · `rename <target> <name>|--clear` · `focus <target>` · `wait <target> [--until STATUS]… [--timeout MS]` · `attach <target> [--takeover]` · `start <name> --kind KIND --pane ID [--timeout MS] [-- <agent-args...>]` · `explain <target>|--file PATH --agent LABEL [--json|--verbose]`
 
-**wait** — `output <pane_id> [--match TEXT] [--source S] [--lines N] [--timeout MS] [--regex] [--raw]` · `agent-status <pane_id> --status idle|working|blocked|done|unknown [--timeout MS]`
+**wait-output** — now `pane wait-output <pane_id> (--match TEXT | --regex PATTERN) [--source S] [--lines N] [--timeout MS] [--raw]`; the top-level `wait output|agent-status` group was removed (agent waits are `agent wait`, above). Also new on `pane`: `input --right-click herdr|pane`; `workspace close [--group]`; `worktree … [--trust-repository]`.
 
 **terminal** — `attach <terminal_id> [--takeover]` · `session observe <target> [--cols N] [--rows N]` · `session control <target> [--takeover] [--cols N] [--rows N]` · `title set <title>` · `title clear`
 
 **notification** — `show <title> [--body TEXT] [--position top-left|top-right|bottom-left|bottom-right] [--sound none|done|request]`
 
-**integration** — `install <pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|cursor|mastracode>` · `uninstall <same>` · `status [--outdated-only]`
+**integration** — `install <pi|omp|claude|codex|copilot|devin|droid|kimi|opencode|kilo|hermes|qodercli|qwen|letta|cursor|mastracode|antigravity-cli|grok>` · `uninstall <same>` · `status [--outdated-only]`
 
-**plugin** — `install <owner>/<repo>[/subdir...] [--ref REF] [--yes]` · `uninstall <plugin_id|owner/repo[/subdir...]>` · `link <path> [--disabled]` · `unlink <plugin_id>` · `enable <plugin_id>` · `disable <plugin_id>` · `list [--plugin ID] [--json]` · `config-dir <plugin_id>` · `action list [--plugin ID]` · `action invoke <action_id> [--plugin ID]` · `log list [--plugin ID] [--limit N]` · `pane open --plugin ID --entrypoint ID [--placement P] [--width S] [--height S] [--workspace ID] [--target-pane ID] [--direction D] [--cwd PATH] [--env K=V] [--focus|--no-focus]` · `pane focus <pane_id>` · `pane close <pane_id>`
+**plugin** — `install <owner>/<repo>[/subdir...] [--ref REF] [--yes]` · `update [ids…] [--yes]` · `uninstall <plugin_id|owner/repo[/subdir...]>` · `link <path> [--disabled]` · `unlink <plugin_id>` · `enable <plugin_id>` · `disable <plugin_id>` · `list [--plugin ID] [--json]` · `config-dir <plugin_id>` · `action list [--plugin ID]` · `action invoke <action_id> [--plugin ID]` · `log list [--plugin ID] [--limit N]` · `pane open --plugin ID --entrypoint ID [--placement P] [--width S] [--height S] [--workspace ID] [--target-pane ID] [--direction D] [--cwd PATH] [--env K=V] [--focus|--no-focus]` · `pane focus <pane_id>` · `pane close <pane_id>`
 
 ### Socket API methods (by area, from `docs/next/website/src/content/docs/socket-api.mdx` + `src/api/schema/*.rs`)
 
@@ -574,27 +591,29 @@ herdr status client [--json]
 | Notification | `notification.show` |
 | Client | `client.window_title.set`, `client.window_title.clear` |
 | Session | `session.snapshot` |
-| Workspace | `workspace.create`, `.list`, `.get`, `.focus`, `.rename`, `.move`, `.report_metadata`, `.close` |
+| Workspace | `workspace.create`, `.list`, `.get`, `.focus`, `.rename`, `.move`, `.move_block`, `.report_metadata`, `.close` |
 | Worktree | `worktree.list`, `.create`, `.open`, `.remove` |
 | Tab | `tab.create`, `.list`, `.get`, `.focus`, `.rename`, `.move`, `.close` |
-| Pane | `pane.split`, `.swap`, `.move`, `.zoom`, `.layout`, `.process_info`, `.neighbor`, `.edges`, `.focus_direction`, `.resize`, `.list`, `.current`, `.get`, `.rename`, `.send_text`, `.send_keys`, `.send_input`, `.read`, `.graphics.info`, `.graphics.set`, `.graphics.clear`, `.graphics.stream`, `.report_agent`, `.report_agent_session`, `.report_metadata`, `.clear_agent_authority`, `.release_agent`, `.close`, `.wait_for_output` |
+| Pane | (same as the B2 table; graphics methods removed) |
 | Popup | `popup.close` |
 | Layout | `layout.export`, `.apply`, `.set_split_ratio` |
-| Agent | `agent.list`, `.get`, `.read`, `.explain`, `.send`, `.rename`, `.focus`, `.start` |
+| Agent | `agent.list`, `.get`, `.read`, `.explain`, `.send_keys`, `.prompt`, `.wait`, `.rename`, `.focus`, `.start`, `.view.set`, `.view.clear` |
 | Events | `events.subscribe`, `.wait` |
 | Integrations | `integration.install`, `.uninstall` |
 | Plugins | `plugin.link`, `.list`, `.unlink`, `.enable`, `.disable`, `.action.list`, `.action.invoke`, `.log.list`, `.pane.open`, `.pane.focus`, `.pane.close` |
 
 Event names (subscribable via `events.subscribe`): `workspace.{created,updated,metadata_updated,renamed,moved,closed,focused}`, `tab.{created,closed,focused,renamed,moved}`, `pane.{created,updated,closed,focused,moved,exited,agent_detected,output_matched,agent_status_changed,scroll_changed}`, `layout.updated`, `worktree.{created,opened,removed}`.
 
-Environment variables (CLI + pane context): `HERDR_CONFIG_PATH`, `HERDR_SESSION`, `HERDR_SOCKET_PATH`, `HERDR_ENV`, `HERDR_PANE_ID`, `HERDR_TAB_ID`, `HERDR_WORKSPACE_ID`, `HERDR_LOG`, `HERDR_DISABLE_SOUND`, `HERDR_AGENT` (sandbox detection hint), `HERDR_BIN_PATH` (plugin CLI-as-API), `HERDR_REMOTE_BINARY` (custom remote-attach binary), `HERDR_ACTIVE_WORKSPACE_ID`/`HERDR_ACTIVE_TAB_ID`/`HERDR_ACTIVE_PANE_ID`/`HERDR_ACTIVE_PANE_CWD` (custom command keybindings), `HERDR_PLUGIN_ID`/`HERDR_PLUGIN_ROOT`/`HERDR_PLUGIN_CONFIG_DIR`/`HERDR_PLUGIN_STATE_DIR`/`HERDR_PLUGIN_CONTEXT_JSON`/`HERDR_PLUGIN_ACTION_ID`/`HERDR_PLUGIN_EVENT(_JSON)`/`HERDR_PLUGIN_ENTRYPOINT_ID`/`HERDR_PLUGIN_CLICKED_URL`/`HERDR_PLUGIN_LINK_HANDLER_ID` (plugin runtime).
+Environment variables (CLI + pane context; `HERDR_PROCESS_DETECTION=child-groups` is a new opt-in for restricted Linux runtimes): `HERDR_CONFIG_PATH`, `HERDR_SESSION`, `HERDR_SOCKET_PATH`, `HERDR_ENV`, `HERDR_PANE_ID`, `HERDR_TAB_ID`, `HERDR_WORKSPACE_ID`, `HERDR_LOG`, `HERDR_DISABLE_SOUND`, `HERDR_AGENT` (sandbox detection hint), `HERDR_BIN_PATH` (plugin CLI-as-API), `HERDR_REMOTE_BINARY` (custom remote-attach binary), `HERDR_ACTIVE_WORKSPACE_ID`/`HERDR_ACTIVE_TAB_ID`/`HERDR_ACTIVE_PANE_ID`/`HERDR_ACTIVE_PANE_CWD` (custom command keybindings), `HERDR_PLUGIN_ID`/`HERDR_PLUGIN_ROOT`/`HERDR_PLUGIN_CONFIG_DIR`/`HERDR_PLUGIN_STATE_DIR`/`HERDR_PLUGIN_CONTEXT_JSON`/`HERDR_PLUGIN_ACTION_ID`/`HERDR_PLUGIN_EVENT(_JSON)`/`HERDR_PLUGIN_ENTRYPOINT_ID`/`HERDR_PLUGIN_CLICKED_URL`/`HERDR_PLUGIN_LINK_HANDLER_ID` (plugin runtime).
 
 ---
 
 ## Coverage notes
 
-**Read in full**: `README.md`, `SKILL.md`, `AGENTS.md` (repo root); all 18 requested English `docs/next/website/src/content/docs/*.mdx` files (quick-start, concepts, cli-reference, keyboard, configuration, config-reference, persistence-remote, how-to-work, session-state, agents, integrations, agent-skill, socket-api, plugins, marketplace, install, troubleshooting, windows-beta, index). All `src/cli/*.rs` files (pane, agent, workspace, tab, worktree, server, plugin, integration, api, spec, status, notification, runtime, completion) plus the CLI top-level dispatcher (`src/cli.rs`, for `session`/`channel`/`config`/`update`, since there's no `src/cli/mod.rs`). `src/api/mod.rs`, `src/api/wait.rs`. Cross-checked the socket method-name list in `socket-api.mdx` directly against `Method::` enum usage in `src/api/mod.rs::request_changes_ui` and the CLI's `Method::*` construction — matched, no discrepancies found.
+**Read in full (first writing, at `a0678a3`)**: `README.md`, `SKILL.md`, `AGENTS.md` (repo root); all 18 requested English `docs/next/website/src/content/docs/*.mdx` files (quick-start, concepts, cli-reference, keyboard, configuration, config-reference, persistence-remote, how-to-work, session-state, agents, integrations, agent-skill, socket-api, plugins, marketplace, install, troubleshooting, windows-beta, index). All `src/cli/*.rs` files (pane, agent, workspace, tab, worktree, server, plugin, integration, api, spec, status, notification, runtime, completion) plus the CLI top-level dispatcher (`src/cli.rs`, for `session`/`channel`/`config`/`update`, since there's no `src/cli/mod.rs`). `src/api/mod.rs`, `src/api/wait.rs`. Cross-checked the socket method-name list in `socket-api.mdx` directly against `Method::` enum usage in `src/api/mod.rs::request_changes_ui` and the CLI's `Method::*` construction — matched, no discrepancies found.
 
 **Skimmed, not fully read**: `src/api/schema/*.rs` individual files (agents.rs, common.rs, events.rs, integrations.rs, panes.rs, plugins.rs, response.rs, server.rs, session.rs, tabs.rs, tests.rs, workspaces.rs, worktrees.rs) — relied on the mdx docs (which are doc-comment-derived) plus targeted greps rather than reading every struct definition; `src/detect/mod.rs` and `src/agent_resume.rs` doc-comment headers only, not the full detection/resume implementation; `docs/distillery/reports/distill-herdr-inventory-2026-07-15.md` and `docs/distillery/sources/herdr.md` (pre-existing inventory) for orientation only.
 
-**Gaps / unverified** (see Part C for detail): no CLI subcommand found for `layout.export`/`layout.apply`/`layout.set_split_ratio` — socket-only as far as the read code/docs show; exact built-in theme name list is doc-build-generated and wasn't in the raw mdx; did not fetch any herdr.dev page externally — everything above is sourced from the local `upstreams/herdr` clone at `a0678a3`.
+**Re-read at `fc0f99a`**: diffed the pinned docs and read in full `cli-reference.mdx`, `agent-automation.mdx`, `agents.mdx`, the integrations resume line, `skills/herdr/SKILL.md` (head), and spot-checked `src/cli.rs`, `src/api/schema/events.rs`, `src/api/wait.rs`, `src/detect/manifest.rs`, `src/main.rs`. Parts A and C and the appendix were corrected where the changed docs say so, not re-derived from code.
+
+**Gaps / unverified** (see Part C for detail): no CLI subcommand found for `layout.export`/`layout.apply`/`layout.set_split_ratio` — socket-only as far as the read code/docs show; exact built-in theme name list is doc-build-generated and wasn't in the raw mdx; did not fetch any herdr.dev page externally — everything above is sourced from the local `upstreams/herdr` clone at `a0678a3`, corrected against `fc0f99a5c54e` where marked.

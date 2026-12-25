@@ -1168,6 +1168,7 @@
         "json",
         "help",
         "apply",
+        "compact",
         "settled"
       ],
       "query": [

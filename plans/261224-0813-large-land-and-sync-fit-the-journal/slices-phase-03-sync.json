@@ -1,0 +1,24 @@
+{
+  "request": "Finish phase 3 of plans/261224-0813-large-land-and-sync-fit-the-journal (row p-jratddrj7p): bring the reviewed plan branch up to main, which deleted the mutation census file, so the closing gate can run and the branch can land.",
+  "slices": [
+    {
+      "id": "drop-census",
+      "objective": "Delete packages/git/contracts/mutation-census.v1.json on the plan branch, as main did in d4f6a66f74 (the census is now computed when it is checked). Change nothing else and do not regenerate it. No merge in this run: a deletion of a conflicted file cannot be committed by the runner. Do not land and do not edit files under plans/.",
+      "writes": ["packages/git/contracts/mutation-census.v1.json"],
+      "verify": "test ! -e packages/git/contracts/mutation-census.v1.json",
+      "inputs": ["plans/261224-0813-large-land-and-sync-fit-the-journal/phase-03-integrate.md"]
+    },
+    {
+      "id": "sync-main",
+      "objective": "The runner merges origin/main into the plan branch. Resolve docs/platform/git/spec.md keeping every rule and decision entry of both sides, keep the census file deleted, run verify.regenerate.run of .fgos/config.yaml, then run the verification of phase-03-integrate.md. Do not land and do not edit files under plans/.",
+      "writes": [
+        "docs/platform/git/spec.md",
+        ".agents/skills/fgos-coding-delivering/references/land-refusals.md",
+        "plugins/fgOS/skills/fgos-coding-delivering/references/land-refusals.md"
+      ],
+      "dependsOn": ["drop-census"],
+      "verify": "cargo test -p fgos-git -p fgos-land",
+      "inputs": ["plans/261224-0813-large-land-and-sync-fit-the-journal/plan.md", "plans/261224-0813-large-land-and-sync-fit-the-journal/phase-03-integrate.md"]
+    }
+  ]
+}

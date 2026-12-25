@@ -497,13 +497,17 @@
           "effect": "write"
         },
         "prune": {
-          "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched.",
+          "description": "Remove the records of kinds declared prunable that are older than their retention, or whose subject a settled finding names. Dry run by default: it reports what it would remove; --apply rewrites the shards under the observe lock. Records of every other kind are never touched. --compact instead folds quiet per-process shards into one shard per day and drops nothing but byte-identical lines.",
           "parameters": {
             "type": "object",
             "properties": {
               "apply": {
                 "type": "boolean",
                 "description": "Remove the eligible records; without it nothing changes."
+              },
+              "compact": {
+                "type": "boolean",
+                "description": "Fold shards unchanged for 24 hours into day shards; a dry run without --apply. Takes no --settled."
               },
               "settled": {
                 "type": "string",
@@ -514,6 +518,7 @@
           },
           "examples": [
             "fgos metrics prune",
+            "fgos metrics prune --compact",
             "fgos metrics prune --settled session:abc123 --apply"
           ],
           "effect": "write"
