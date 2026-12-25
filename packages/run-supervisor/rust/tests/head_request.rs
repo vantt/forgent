@@ -1821,6 +1821,51 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
 }
 
 #[test]
+fn a_free_gate_seat_goes_to_the_longest_waiting_live_check() {
+    let (served, worktree) = serve_lead("gate-order", &gate_recipe(1, "ran"));
+    let dir = served.dir.join("gate-state/locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let mut waiter = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let runner = fgos_process::facts::identity_of(fgos_process::ProcId(waiter.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    let now = fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    fs::write(
+        dir.join("earlier.waiting.json"),
+        json!({"role": "head:lead-y", "ticket": "earlier", "since": now,
+            "arrived": "2020-01-01T00:00:00.000Z", "runner": runner})
+        .to_string(),
+    )
+    .unwrap();
+    let ask = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy()}),
+        );
+        settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        )
+    };
+    // The seat is free, but an earlier check is in line for it.
+    let settled = ask("go1");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(!served.dir.join("ran").exists());
+    // Its process dies: the marker it left holds nothing, though it is still fresh.
+    let _ = waiter.kill();
+    let _ = waiter.wait();
+    let settled = ask("go2");
+    assert_eq!(settled["state"], "done", "{settled}");
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
 fn a_release_run_at_ceiling_one_with_the_seat_held_is_refused_gate_lane_busy_and_makes_no_checkout()
 {
     let body = release_host(&gate_recipe(1, "ran"), "free");
@@ -7097,22 +7142,9 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
 }
 
 #[test]
-fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behind() {
-    let (served, worktree) = serve_lead("gate-check-no-yield", &gate_recipe(1, "ran"));
+fn a_check_that_gives_up_waiting_leaves_no_marker_behind() {
+    let (served, worktree) = serve_lead("gate-check-marker", &gate_recipe(1, "ran"));
     let root = served.dir.join("gate-state");
-    write_waiting_marker(&root, "chk-other", &iso_at(0));
-    check_request(
-        &served.socket,
-        "cy1",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/cy1.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(served.dir.join("ran").exists());
 
     // A check that queues writes its own marker and removes it when it gives up.
     let mut holder = hold_gate_seat(&root, 0);
