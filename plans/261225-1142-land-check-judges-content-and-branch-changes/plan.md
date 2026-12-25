@@ -193,18 +193,18 @@ deletes it; the closing report says it is no longer needed.
 ### Beyond the rule
 | item | question |
 |---|---|
-| `p-gfclyktgb4` says the door restores the equal file. Instead the file is left untouched and only Git's index is updated. | pending |
-| `p-gfclyktgb4` covers any path with equal bytes. A symlink, a submodule, an ignored file and an already deleted file still refuse. | pending |
-| The Git spec says a staged rename refuses when either half is written by the land. Each half is now judged as its own path, so a rename onto an equal file goes through and the removal of the other half stays staged. | pending |
-| `p-6gir6iutxi` is added to the two rows the owner asked to plan together, because phase 1 meets its Done when. It names a file that the land's regeneration rewrites; the land has regenerated nothing since 2026-12-16, so only files the door writes are left to prove. | pending |
-| Run budget: at most 24 agent runs, 9 of them writing (8 runs per phase, and one reserve of 8 for a rework or a refresh against main). | pending |
+| `p-gfclyktgb4` says the door restores the equal file. Instead the file is left untouched and only Git's index is updated. | q-7w56xzejmi, answered Approve on 2026-12-25 |
+| `p-gfclyktgb4` covers any path with equal bytes. A symlink, a submodule, an ignored file and an already deleted file still refuse. | q-7w56xzejmi, answered Approve on 2026-12-25 |
+| The Git spec says a staged rename refuses when either half is written by the land. Each half is now judged as its own path, so a rename onto an equal file goes through and the removal of the other half stays staged. | q-7w56xzejmi, answered Approve on 2026-12-25 |
+| `p-6gir6iutxi` is added to the two rows the owner asked to plan together, because phase 1 meets its Done when. It names a file that the land's regeneration rewrites; the land has regenerated nothing since 2026-12-16, so only files the door writes are left to prove. | q-7w56xzejmi, answered Approve on 2026-12-25 |
+| Run budget: at most 24 agent runs, 9 of them writing (8 runs per phase, and one reserve of 8 for a rework or a refresh against main). | q-7w56xzejmi, answered Approve on 2026-12-25 |
 
 ### Split
 Two serial phases in the same file, one land: phase 1 is small and phase 2 relies on it, and one revert undoes both.
 
 ## Owner questions
 
-None asked yet.
+- `q-7w56xzejmi`: approve the plan with the five items under Beyond the rule. Answered Approve on 2026-12-25.
 
 ## Reality check
 
