@@ -10,8 +10,8 @@ Capability: `code:implement`.
 `packages/mailbox/rust/store/src/nudge.rs`, `packages/mailbox/rust/store/tests/nudge.rs`, `packages/session-host/rust/tests/typed_wake.rs`, `test/live/mailbox-heads.live.mjs`
 
 ## Steps
-1. Set the line to `[fgOS mail] New mail from agent. Read it with: fgos mailbox inbox --claim`. Correct its doc comment.
-2. Update the exact text in the two Rust tests, and the label in the live test to `[fgOS mail]`.
+1. Set the line to `[fgOS] You have mail, read it with: fgos mailbox inbox --claim`. Correct its doc comment.
+2. Update the exact text in the two Rust tests, and the label in the live test to `[fgOS] You have mail` (`[fgOS]` alone is too broad to identify it).
 3. Search for the old text with `git grep -F "mail from another agent, not from the user"`; only the spec (phase 5) and dated records may remain.
 4. Do not touch `frame.v1.txt`: the mail itself still says it is from another agent and carries no approval.
 
