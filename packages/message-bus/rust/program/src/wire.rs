@@ -1,6 +1,7 @@
 //! The open link, with a queue and a task for each peer so that a slow one delays no other.
 
 use crate::Event;
+use fgos_message_bus::decide::Carried;
 use fgos_message_bus_link::{Link, LinkError, LinkKey, Peer, Received};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, SocketAddr, UdpSocket};
@@ -17,8 +18,8 @@ const IN_FLIGHT: usize = 16;
 /// side can dial. The receiving program ignores an empty frame.
 const PROBE_IDLE: Duration = Duration::from_secs(2);
 
-/// Bytes for a peer, and the id of the item they carry.
-type Outgoing = (Vec<u8>, Option<String>);
+/// Bytes for a peer, and what they carry.
+type Outgoing = (Vec<u8>, Option<Carried>);
 
 pub(crate) struct Wire {
     link: Arc<Link>,
@@ -94,10 +95,10 @@ impl Wire {
         self.link.set_peers(peers);
     }
 
-    /// Queues bytes for `machine`. A full queue loses them; a call is sent again by the services.
-    pub fn send(&self, machine: &str, bytes: Vec<u8>, id: Option<String>) {
+    /// Queues bytes for `machine`. A full queue loses them; a call and its answer are sent again by the services.
+    pub fn send(&self, machine: &str, bytes: Vec<u8>, carried: Option<Carried>) {
         if let Some((queue, _)) = self.senders.get(machine) {
-            let _ = queue.try_send((bytes, id));
+            let _ = queue.try_send((bytes, carried));
         }
     }
 
@@ -122,7 +123,7 @@ async fn sender(
 ) {
     let slots = Arc::new(Semaphore::new(IN_FLIGHT));
     loop {
-        let (bytes, id) = match tokio::time::timeout(PROBE_IDLE, waiting.recv()).await {
+        let (bytes, carried) = match tokio::time::timeout(PROBE_IDLE, waiting.recv()).await {
             Ok(Some(outgoing)) => outgoing,
             Ok(None) => return,
             Err(_) => (Vec::new(), None),
@@ -134,7 +135,7 @@ async fn sender(
         tokio::spawn(async move {
             let _slot = slot;
             if link.send(&machine, &bytes).await.is_ok() {
-                let _ = events.send(Event::Confirmed(machine, id));
+                let _ = events.send(Event::Confirmed(machine, carried));
             }
         });
     }

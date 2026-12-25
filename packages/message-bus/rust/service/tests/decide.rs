@@ -1,6 +1,6 @@
 //! The service rules, with the clock passed in and the link stood in by the frames the bus asks to send.
 
-use fgos_message_bus::decide::{Action, Bus, End, Frame, Peer, Project, Run, PEER_QUEUE};
+use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Peer, Project, Run, PEER_QUEUE};
 use fgos_message_bus::item::{Answer, Item};
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -129,7 +129,7 @@ fn a_call_is_sent_again_every_two_seconds_until_confirmed_and_its_answer_returns
     assert_eq!(sent_items(&first), ["m"]);
     assert!(sent_items(&bus.tick(1_999)).is_empty());
     assert_eq!(sent_items(&bus.tick(2_000)), ["m"]);
-    bus.confirmed("b", "m");
+    bus.confirmed("b", &Carried::Item("m".to_owned()));
     assert!(sent_items(&bus.tick(10_000)).is_empty());
 
     let answer = Frame::Answer {
@@ -148,6 +148,28 @@ fn a_call_is_sent_again_every_two_seconds_until_confirmed_and_its_answer_returns
         runs(&bus.receive("b", answer, 11_001)).is_empty(),
         "an answer nobody waits for delivers nothing"
     );
+}
+
+#[test]
+fn an_answer_is_sent_again_until_the_peer_confirms_it() {
+    let mut bus = bus(&[("/one", "p")]);
+    let run = one_run(&arrive(&mut bus, "mail", "m", "p", 0));
+    assert_eq!(
+        told(&say(&mut bus, &run, "m", "received", 10)),
+        [pair("m", "received")]
+    );
+    assert!(told(&bus.tick(2_009)).is_empty());
+    assert_eq!(told(&bus.tick(2_010)), [pair("m", "received")]);
+    // The confirmation of an item of the same id is not one of the answer.
+    bus.confirmed("b", &Carried::Item("m".to_owned()));
+    assert_eq!(told(&bus.tick(4_010)), [pair("m", "received")]);
+    bus.confirmed("b", &Carried::Answer("m".to_owned()));
+    assert!(told(&bus.tick(6_010)).is_empty());
+
+    // With no confirmation at all it stops once the caller no longer waits.
+    let run = one_run(&arrive(&mut bus, "mail", "n", "p", 10_000));
+    say(&mut bus, &run, "n", "received", 10_000);
+    assert!(told(&bus.tick(70_000)).is_empty());
 }
 
 #[test]

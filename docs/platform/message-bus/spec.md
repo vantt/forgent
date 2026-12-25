@@ -73,6 +73,9 @@ The link names neither the services nor any fgOS receiver, and `fgos` links only
 | call | to one machine, with an answer; unreachable is said at once | 1 (mail's "received") |
 | bulk | large, resumed after a break, gives way to the others | 4, not built |
 
+A call and its answer are each sent again every 2 s until the other machine's bus confirms it has them: the call until
+its deadline, the answer for 60 s. Neither outlives a restart of the bus that holds it.
+
 Guaranteed delivery is not a service here: it is the Event Store and the mailbox over git.
 
 ## 6. Channels

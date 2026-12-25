@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 pub const MAIL_RUNS: usize = 4;
 /// Items one delivery process takes at most.
 pub const BATCH: usize = 20;
-/// How long after a send an unconfirmed call is sent again.
+/// How long after a send an unconfirmed call or answer is sent again.
 pub const RESEND_MS: u64 = 2_000;
 /// How long a directory is left alone after its delivery process failed.
 pub const COOLDOWN_MS: u64 = 30_000;
@@ -27,7 +27,8 @@ pub const LINK_REPORT_MS: u64 = 60_000;
 pub const NOTICE_FREE_STARTS: usize = 3;
 pub const NOTICE_WINDOW_MS: u64 = 30_000;
 pub const NOTICE_SPACING_MS: u64 = 5_000;
-/// How long past its deadline a confirmed call still takes its answer.
+/// How long past its deadline a confirmed call still takes its answer, and so how long an unconfirmed answer is
+/// sent again.
 const ANSWER_GRACE_MS: u64 = 60_000;
 
 /// One project of this machine.
@@ -53,6 +54,23 @@ pub struct Peer {
 pub enum Frame {
     Item { project: String, item: Item },
     Answer { project: String, answer: Answer },
+}
+
+/// What the peer's program confirmed it has: the item or the answer of this id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Carried {
+    Item(String),
+    Answer(String),
+}
+
+impl Frame {
+    /// What a confirmation of this frame is about.
+    pub fn carried(&self) -> Carried {
+        match self {
+            Frame::Item { item, .. } => Carried::Item(item.id.clone()),
+            Frame::Answer { answer, .. } => Carried::Answer(answer.id.clone()),
+        }
+    }
 }
 
 /// One delivery process to run: `items` of one channel for one project directory.
@@ -126,6 +144,14 @@ struct Sent {
     deadline_ms: u64,
 }
 
+/// An answer to a peer that the peer has not confirmed.
+#[derive(Debug)]
+struct Reply {
+    frame: Frame,
+    at_ms: u64,
+    until_ms: u64,
+}
+
 #[derive(Debug)]
 struct Running {
     channel: &'static Channel,
@@ -171,6 +197,8 @@ pub struct Bus {
     peers: BTreeMap<String, Peer>,
     up: BTreeSet<String>,
     sent: BTreeMap<(String, String), Sent>,
+    /// At most [`PEER_QUEUE`] of one peer; one over it is sent once.
+    replies: BTreeMap<(String, String), Reply>,
     /// Waiting `mail` and `status`.
     queue: VecDeque<Job>,
     notices: BTreeMap<PathBuf, Notice>,
@@ -198,6 +226,8 @@ impl Bus {
         self.buckets
             .retain(|machine, _| peers.contains_key(machine));
         self.sent
+            .retain(|(machine, _), _| peers.contains_key(machine));
+        self.replies
             .retain(|(machine, _), _| peers.contains_key(machine));
         self.queue.retain(|job| peers.contains_key(&job.machine));
         for notice in self.notices.values_mut() {
@@ -279,11 +309,41 @@ impl Bus {
         actions
     }
 
-    /// The peer's program has the item; no receiver has looked at it yet.
-    pub fn confirmed(&mut self, machine: &str, id: &str) {
-        if let Some(sent) = self.sent.get_mut(&(machine.to_owned(), id.to_owned())) {
-            sent.unconfirmed = None;
+    /// The peer's program has what was sent; no receiver has looked at it yet.
+    pub fn confirmed(&mut self, machine: &str, carried: &Carried) {
+        match carried {
+            Carried::Item(id) => {
+                if let Some(sent) = self.sent.get_mut(&(machine.to_owned(), id.clone())) {
+                    sent.unconfirmed = None;
+                }
+            }
+            Carried::Answer(id) => {
+                self.replies.remove(&(machine.to_owned(), id.clone()));
+            }
         }
+    }
+
+    /// Sends `answer` to the peer, and again until it confirms it: a link can be lost between the delivery and
+    /// its answer.
+    fn reply(
+        &mut self,
+        machine: String,
+        project: String,
+        answer: Answer,
+        now_ms: u64,
+        actions: &mut Vec<Action>,
+    ) {
+        let key = (machine.clone(), answer.id.clone());
+        let frame = Frame::Answer { project, answer };
+        if self.replies.keys().filter(|(to, _)| *to == machine).count() < PEER_QUEUE {
+            let reply = Reply {
+                frame: frame.clone(),
+                at_ms: now_ms + RESEND_MS,
+                until_ms: now_ms + ANSWER_GRACE_MS,
+            };
+            self.replies.insert(key, reply);
+        }
+        actions.push(Action::Send { machine, frame });
     }
 
     /// A frame the link received from the machine whose key it proved.
@@ -343,7 +403,7 @@ impl Bus {
             }
         } else if let Some(at) = running.jobs.iter().position(|job| job.item.id == answer.id) {
             let job = running.jobs.remove(at);
-            self.settle(job, answer, &mut actions);
+            self.settle(job, answer, now_ms, &mut actions);
             self.pump(now_ms, &mut actions);
         }
         actions
@@ -368,7 +428,7 @@ impl Bus {
         }
         for job in running.jobs {
             let answer = Answer::refusal(&job.item.id, Refusal::NotReady);
-            self.settle(job, answer, &mut actions);
+            self.settle(job, answer, now_ms, &mut actions);
         }
         self.pump(now_ms, &mut actions);
         actions
@@ -414,6 +474,19 @@ impl Bus {
             }
             true
         });
+        self.replies.retain(|(machine, _), reply| {
+            if now_ms >= reply.until_ms {
+                return false;
+            }
+            if now_ms >= reply.at_ms {
+                reply.at_ms = now_ms + RESEND_MS;
+                actions.push(Action::Send {
+                    machine: machine.clone(),
+                    frame: reply.frame.clone(),
+                });
+            }
+            true
+        });
         for (row, machine, project, origin, answer) in unreachable {
             self.give_back(row, &machine, project, origin, answer, now_ms);
         }
@@ -424,7 +497,7 @@ impl Bus {
         for mut job in expired {
             let answer = Answer::refusal(&job.item.id, Refusal::Expired);
             job.dirs.truncate(1);
-            self.settle(job, answer, &mut actions);
+            self.settle(job, answer, now_ms, &mut actions);
         }
         self.cooling.retain(|_, until| *until > now_ms);
         self.pump(now_ms, &mut actions);
@@ -459,19 +532,14 @@ impl Bus {
         let shared = self.peers[machine].projects.contains(&project);
         // A cast is never awaited, so only a call, or a channel this side does not know, is told why.
         let tell = row.is_none_or(|row| row.service == Service::Call);
-        let refuse = |refusal: Refusal, id: &str, actions: &mut Vec<Action>| {
+        let refuse = |bus: &mut Self, refusal: Refusal, id: &str, actions: &mut Vec<Action>| {
             if tell {
-                actions.push(Action::Send {
-                    machine: machine.to_owned(),
-                    frame: Frame::Answer {
-                        project: project.clone(),
-                        answer: Answer::refusal(id, refusal),
-                    },
-                });
+                let answer = Answer::refusal(id, refusal);
+                bus.reply(machine.to_owned(), project.clone(), answer, now_ms, actions);
             }
         };
         let Some(row) = row else {
-            refuse(Refusal::UnknownChannel, &item.id, actions);
+            refuse(self, Refusal::UnknownChannel, &item.id, actions);
             return;
         };
         let refusal = if !allowed {
@@ -484,7 +552,7 @@ impl Bus {
             None
         };
         if let Some(refusal) = refusal {
-            refuse(refusal, &item.id, actions);
+            refuse(self, refusal, &item.id, actions);
             return;
         }
         // The sender's clock is not this one: what is kept is how long the item had left to live.
@@ -531,7 +599,7 @@ impl Bus {
             .filter(|job| job.machine == machine && job.source == Source::Peer)
             .count();
         if held >= PEER_QUEUE {
-            refuse(Refusal::QueueFull, &item.id, actions);
+            refuse(self, Refusal::QueueFull, &item.id, actions);
             return;
         }
         self.queue.push_back(job(item, dirs));
@@ -602,7 +670,7 @@ impl Bus {
     }
 
     /// What one delivered item leads to: a peer's call gets its answer, or its next clone.
-    fn settle(&mut self, mut job: Job, answer: Answer, actions: &mut Vec<Action>) {
+    fn settle(&mut self, mut job: Job, answer: Answer, now_ms: u64, actions: &mut Vec<Action>) {
         let call = channel(&job.item.channel).is_some_and(|row| row.service == Service::Call);
         if job.source != Source::Peer || !call {
             return;
@@ -612,13 +680,7 @@ impl Bus {
             self.queue.push_back(job);
             return;
         }
-        actions.push(Action::Send {
-            machine: job.machine,
-            frame: Frame::Answer {
-                project: job.project,
-                answer,
-            },
-        });
+        self.reply(job.machine, job.project, answer, now_ms, actions);
     }
 
     /// Starts every delivery that has a free slot.
@@ -629,7 +691,7 @@ impl Bus {
         }) {
             if let Some(job) = self.queue.remove(at) {
                 let answer = Answer::refusal(&job.item.id, Refusal::NotReady);
-                self.settle(job, answer, actions);
+                self.settle(job, answer, now_ms, actions);
             }
         }
         for (name, slots) in [("mail", MAIL_RUNS), ("status", 1)] {

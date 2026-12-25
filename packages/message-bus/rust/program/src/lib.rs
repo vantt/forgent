@@ -13,7 +13,7 @@ mod world;
 use fgos_fgosd::files::Machine;
 use fgos_holder_lock::port::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_identity::bridge::Endpoint;
-use fgos_message_bus::decide::{Action, Bus, End, Frame, Project};
+use fgos_message_bus::decide::{Action, Bus, Carried, End, Frame, Project};
 use fgos_message_bus::deliver::Deliverer;
 use fgos_message_bus::item::{channels, Answer};
 use fgos_message_bus::outbox::Outbox;
@@ -58,8 +58,8 @@ pub struct Args {
 }
 
 pub(crate) enum Event {
-    /// A peer's program has the bytes: an item's id, or none for any other frame.
-    Confirmed(String, Option<String>),
+    /// A peer's program has the bytes: which item or answer, or none for an empty frame.
+    Confirmed(String, Option<Carried>),
     Answered(u64, Answer),
     Ended(u64, End),
     Network(Result<Net, String>),
@@ -220,9 +220,9 @@ impl Process {
 
     fn handle(&mut self, event: Event) {
         let actions = match event {
-            Event::Confirmed(machine, id) => {
-                if let Some(id) = id {
-                    self.bus.confirmed(&machine, &id);
+            Event::Confirmed(machine, carried) => {
+                if let Some(carried) = carried {
+                    self.bus.confirmed(&machine, &carried);
                 }
                 self.contact.insert(machine, now_ms());
                 Vec::new()
@@ -283,12 +283,8 @@ impl Process {
         for action in actions {
             match action {
                 Action::Send { machine, frame } => {
-                    let id = match &frame {
-                        Frame::Item { item, .. } => Some(item.id.clone()),
-                        Frame::Answer { .. } => None,
-                    };
                     if let (Some(wire), Ok(bytes)) = (&self.wire, serde_json::to_vec(&frame)) {
-                        wire.send(&machine, bytes, id);
+                        wire.send(&machine, bytes, Some(frame.carried()));
                     }
                 }
                 Action::Start(run) => {
