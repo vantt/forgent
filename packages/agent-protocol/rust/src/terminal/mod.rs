@@ -266,10 +266,6 @@ fn read_result(_dir: &Path, path: &Path) -> Option<(Vec<u8>, SystemTime)> {
 /// What differs between CLIs; everything else is shared.
 pub struct Profile {
     pub cli: &'static str,
-    pub pinned_version: &'static str,
-    /// Older versions whose recorded frames are kept and still read as the pinned version's are.
-    pub also_tested: &'static [&'static str],
-    pub version_marker: Option<&'static str>,
     pub exit: ExitCommand,
     /// Gap between typing the brief and pressing Enter. A CLI that reads a
     /// quick text-then-Enter as one paste turns the Enter into a newline.
@@ -287,6 +283,9 @@ pub struct Profile {
     pub setup_markers: &'static [&'static str],
     /// Inspects whether the CLI's input box is empty, not empty, or unknown.
     pub composer_state: fn(&str, &Inspection) -> ComposerState,
+    /// The text the input box holds, wrapped lines kept; `None` when the screen shows no input box
+    /// this profile can read whole.
+    pub composer_text: fn(&str) -> Option<String>,
 }
 
 /// A start banner and the key that closes it.
@@ -349,15 +348,6 @@ impl Terminal {
         self.profile.cli
     }
 
-    pub fn pinned_version(&self) -> &'static str {
-        self.profile.pinned_version
-    }
-
-    /// Whether frames of this CLI version are read: the pinned version and the kept older ones.
-    pub fn accepts_version(&self, version: &str) -> bool {
-        version == self.profile.pinned_version || self.profile.also_tested.contains(&version)
-    }
-
     /// The pause between typing a line and pressing Enter.
     pub fn enter_gap_ms(&self) -> u64 {
         self.profile.enter_gap_ms
@@ -368,12 +358,8 @@ impl Terminal {
     }
 
     /// Whether the CLI's input box is empty, so a typed wake never merges with a person's
-    /// half-typed text or an unsent draft. Busy panes, dialogs, setups, and screens whose
-    /// detected version differs from [`Terminal::pinned_version`] evaluate to [`ComposerState::Unknown`].
-    ///
-    /// # Contract
-    /// The predicate checks the version only when the banner is on screen; a caller must check
-    /// the CLI version itself (the session-level version) and treat a mismatch as Unknown.
+    /// half-typed text or an unsent draft. Busy panes, dialogs and setups evaluate to
+    /// [`ComposerState::Unknown`]. The CLI version plays no part: the screen is what is read.
     pub fn composer_state(&self, screen: &str, inspection: &Inspection) -> ComposerState {
         if self.classify_blocked(screen).is_some() || self.setup_line(screen).is_some() {
             return ComposerState::Unknown;
@@ -387,14 +373,20 @@ impl Terminal {
         if has_working_tail(&bottom_lines(screen, 6)) {
             return ComposerState::Unknown;
         }
-        if let Some(marker) = self.profile.version_marker {
-            if let Some(screen_ver) = extract_screen_version(marker, screen) {
-                if !self.accepts_version(&screen_ver) {
-                    return ComposerState::Unknown;
-                }
-            }
-        }
         (self.profile.composer_state)(screen, inspection)
+    }
+
+    /// Whether the input box holds `line` and nothing else, with no dialog or setup on screen.
+    /// Whitespace is ignored, so a line the TUI wraps still matches.
+    pub fn composer_holds_only(&self, screen: &str, inspection: &Inspection, line: &str) -> bool {
+        if inspection.visible_blocker
+            || inspection.state.as_deref() == Some("blocked")
+            || self.classify_blocked(screen).is_some()
+            || self.setup_line(screen).is_some()
+        {
+            return false;
+        }
+        (self.profile.composer_text)(screen).is_some_and(|held| squash(&held) == squash(line))
     }
 
     /// A dialog or error on screen that only a person can clear: a trust dialog or a dead login.

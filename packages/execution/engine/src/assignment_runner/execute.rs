@@ -1115,6 +1115,7 @@ fn run_admitted(
         request_socket: None,
         retain_failed_pane_ms: attempt.terminal.then(|| ports.retain_failed_pane_ms(root)),
         depth: depth as u64,
+        replaces: false,
     };
     let contract_for_hook = contract_input.clone();
     let process_cwd_hook = process_cwd.clone();

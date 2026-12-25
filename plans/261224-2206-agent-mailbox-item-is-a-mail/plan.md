@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "The agent mailbox calls its item a mail, not a message"
-status: draft
+status: done
 blockedBy: []
 base: 6f996ca29459657e38ef20380507b42d3c8208e5
 footprint:
@@ -55,7 +55,9 @@ whose goods may be lost; an agent's mail must never be lost. One word for both m
 Local branch `deliver-mail-rename`, commit `7bd5826c96` (2026-12-24 21:46, not pushed, one commit, 75 files), already does this rename
 for the same row, with its own draft plan `261224-2057-mailbox-item-is-a-mail`. Read, not run: it keeps every stored and signed
 name and moves the hostile-body tests to the new tag, but it also renamed some messages of other programs and 13 dated rows. This plan takes that commit and closes what the reality check found missing.
-Its owner is not known to the planner; the supervisor was asked (event `21d585951777a403`). If that branch lands first, this plan is
+Its owner is not known to the planner; the supervisor was asked (event `21d585951777a403`). On 2026-12-24 at 22:38 a live
+session was still working there: the commit was amended to `cc9cc77c58`, and uncommitted edits were closing the gaps listed below. So `ready` waits until
+that session lands or hands over, or two sessions would write the same files. If that branch lands first, this plan is
 withdrawn and the gaps of phase 1 become a small plan of their own.
 
 ## Facts checked on main at 6f996ca294
@@ -172,8 +174,8 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| The row lists three stored names that may keep the word; this plan keeps the seven of "Names that stay", and dated text of the spec | pending: the approval question |
-| One config description, `mailbox.remote.bodyRef`, keeps the word for now | pending: the approval question |
+| The row lists three stored names that may keep the word; this plan keeps the seven of "Names that stay", and dated text of the spec | q-7lx4oejffr |
+| One config description, `mailbox.remote.bodyRef`, keeps the word for now | q-7lx4oejffr |
 
 ### Split
 One land: the rename touches no outside state before it lands and reverts with one commit, so a staged release would only add a time
@@ -181,7 +183,7 @@ with two words. One phase does the work, because the finished commit is one piec
 
 ## Owner questions
 
-The approval question of this plan; its id is written here once it is answered.
+- `q-7lx4oejffr` (approve this plan, with the two exceptions of Beyond the rule): the owner chose `Approve` on 2026-12-24.
 
 ## Reality check
 

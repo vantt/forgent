@@ -28,6 +28,7 @@ use fgos_observe::time::ParsedWindow;
 use fgos_observe::{RecordSource, SourceError, Window};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 
 pub const DISCUSSION_STATUS_KIND: &str = "fgos.discussion.status";
 
@@ -70,6 +71,11 @@ pub trait DiscussionHistory {
     }
     /// The text of `path` at `commit`; `None` when the file is absent, not a blob, or not readable text.
     fn blob(&self, commit: &str, path: &str) -> Result<Option<String>, String>;
+    /// Reads the `(commit, path)` files a walk is about to ask for in one go, so `blob` answers them without a read
+    /// each. A history that cannot group its reads ignores it.
+    fn prefetch(&self, _reads: &[(&str, &str)]) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// Reads the discussion states of one history.
@@ -118,6 +124,16 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
             "plans/reports",
         ];
         let commits = self.history.commits(&prefixes)?;
+        let changed: Vec<(&str, &str)> = commits
+            .iter()
+            .flat_map(|c| {
+                c.changes
+                    .iter()
+                    .filter(|change| subject_of(&change.path).is_some())
+                    .map(|change| (c.sha.as_str(), change.path.as_str()))
+            })
+            .collect();
+        self.history.prefetch(&changed)?;
         let mut states: HashMap<String, (String, String)> = HashMap::new();
         let mut out = Vec::new();
         for commit in &commits {
@@ -156,6 +172,11 @@ impl<H: DiscussionHistory> DiscussionSource<H> {
         // A discussion the newest commit read no longer holds is not standing.
         if let Some(tip) = commits.last() {
             let mut gone = Vec::new();
+            let standing: Vec<(&str, &str)> = states
+                .values()
+                .map(|(_, path)| (tip.sha.as_str(), path.as_str()))
+                .collect();
+            self.history.prefetch(&standing)?;
             for (subject, (_, path)) in &states {
                 if self.history.blob(&tip.sha, path)?.is_none() {
                     gone.push(subject.clone());
@@ -339,6 +360,8 @@ fn rfc3339_utc(ms: i64) -> Option<String> {
 pub struct GitDiscussionHistory {
     driver: GitDriver,
     repo: RepoHandle,
+    /// The files already read, by `(commit, path)`; a commit's file never changes.
+    held: Mutex<HashMap<(String, String), Option<String>>>,
 }
 
 impl GitDiscussionHistory {
@@ -347,12 +370,20 @@ impl GitDiscussionHistory {
         let Some(state_root) = state_root else {
             return Ok(GitDriver::open_at(root)
                 .map_err(|e| e.cause)?
-                .map(|(driver, repo)| Self { driver, repo }));
+                .map(|(driver, repo)| Self {
+                    driver,
+                    repo,
+                    held: Mutex::default(),
+                }));
         };
         let driver = GitDriver::new(&state_root).map_err(|e| e.cause)?;
         Ok(
             match driver.resolve_repo(root, root).map_err(|e| e.cause)? {
-                ResolveRepo::Repository(repo) => Some(Self { driver, repo }),
+                ResolveRepo::Repository(repo) => Some(Self {
+                    driver,
+                    repo,
+                    held: Mutex::default(),
+                }),
                 ResolveRepo::NotARepository => None,
             },
         )
@@ -478,16 +509,47 @@ impl DiscussionHistory for GitDiscussionHistory {
             })
             .collect())
     }
+    fn prefetch(&self, reads: &[(&str, &str)]) -> Result<(), String> {
+        let asked = reads
+            .iter()
+            .map(|(commit, path)| {
+                let oid =
+                    Oid::parse(commit, self.repo.object_format()).map_err(|_| "invalid-oid")?;
+                Ok((oid, vec![path.as_bytes().to_vec()]))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let answers = self
+            .driver
+            .read_paths_at_many(&self.repo, &asked, FILE_BYTES)
+            .map_err(|e| e.cause)?;
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        for ((commit, path), answer) in reads.iter().zip(answers) {
+            held.insert(((*commit).to_owned(), (*path).to_owned()), text_of(answer));
+        }
+        Ok(())
+    }
+
     fn blob(&self, commit: &str, path: &str) -> Result<Option<String>, String> {
+        let key = (commit.to_owned(), path.to_owned());
+        let held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(text) = held.get(&key) {
+            return Ok(text.clone());
+        }
+        drop(held);
         let oid = Oid::parse(commit, self.repo.object_format()).map_err(|_| "invalid-oid")?;
         let reads: Vec<PathRead> = self
             .driver
             .read_paths_at(&self.repo, &oid, &[path.as_bytes().to_vec()], FILE_BYTES)
             .map_err(|e| e.cause)?;
-        Ok(match reads.into_iter().next().map(|r| r.value) {
-            Some(PathValue::Blob(bytes)) => String::from_utf8(bytes).ok(),
-            _ => None,
-        })
+        Ok(text_of(reads))
+    }
+}
+
+/// The text of the first answered path; `None` when it is absent, not a blob, or not readable text.
+fn text_of(reads: Vec<PathRead>) -> Option<String> {
+    match reads.into_iter().next().map(|r| r.value) {
+        Some(PathValue::Blob(bytes)) => String::from_utf8(bytes).ok(),
+        _ => None,
     }
 }
 

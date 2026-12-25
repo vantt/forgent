@@ -577,7 +577,7 @@ impl BoundInvocationSupervisor {
             kill_child(&mut child);
             let stderr_tail = format_stderr_tail(&stderr_captured);
             return Err(ProviderError::ProviderCrash(format!(
-                "failed to dispatch request to provider: {e}{stderr_tail}"
+                "provider process unreachable before dispatch: failed to send request: {e}{stderr_tail}"
             )));
         }
 

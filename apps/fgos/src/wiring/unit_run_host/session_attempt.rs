@@ -30,12 +30,13 @@ use fgos_execution_engine::confinement::request::Launch;
 use fgos_execution_engine::transport_round::session_attempt::{
     launch_session_attempt, mint_attempt_id, resume_args, seed_private_home, AttemptDriver, Bound,
     HeadGrant, Lease, SessionLaunch, SessionLaunchError, SessionPlacement, SessionSeat,
-    SessionSeed,
+    SessionSeed, POOL_FULL,
 };
 use fgos_run_supervisor::controller::error::DispatchError;
 use fgos_run_supervisor::controller::launch::{
     acquire_attempt_locks, AttemptHost, AttemptLockRequest, Binding,
 };
+use fgos_run_supervisor::lanes;
 use serde_json::{json, Map, Value};
 
 use super::execution::HostExecution;
@@ -61,6 +62,8 @@ pub struct SessionRequest {
     pub runtime_dir: Option<PathBuf>,
     /// A woken head's kept transcript: copied into the new private home, and the executor's `resumeArgs` appended.
     pub seed_session: Option<SessionSeed>,
+    /// A head that takes over from one about to end.
+    pub replaces: bool,
 }
 
 fn text(request: &Value, key: &str) -> Result<String, String> {
@@ -123,7 +126,8 @@ fn is_kept_session_dir(fgos_dir: &Path, from: &Path) -> bool {
 impl SessionRequest {
     /// The request as the `launch-session` op receives it; anything outside it is refused by name.
     pub fn from_json(request: &Value) -> Result<Self, String> {
-        const KNOWN: [&str; 14] = [
+        const KNOWN: [&str; 15] = [
+            "replaces",
             "seedSession",
             "binding",
             "runnerConfig",
@@ -236,6 +240,11 @@ impl SessionRequest {
             }
             Some(_) => return Err("opts must be an object".into()),
         };
+        let replaces = match optional(request, "replaces") {
+            None => false,
+            Some(Value::Bool(b)) => *b,
+            Some(_) => return Err("replaces must be a boolean".into()),
+        };
         let project_root = PathBuf::from(text(request, "projectRoot")?);
         // A seed's shape is refused here; whether the folder is a kept transcript and the id a CLI session id is
         // refused `seed-failed` by `launch_session`, the code a woken head falls back to a fresh start on.
@@ -271,6 +280,7 @@ impl SessionRequest {
             display,
             runtime_dir,
             seed_session,
+            replaces,
         })
     }
 
@@ -547,6 +557,36 @@ impl AttemptDriver for HostSessionDriver<'_> {
         Ok(())
     }
 
+    fn ask_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError> {
+        let Some(persona) = lanes::head_persona_of(&seat.session) else {
+            return Ok(());
+        };
+        let root = &self.request.project_root;
+        let settings = self.exec.launch_settings(root).map_err(refusal)?;
+        let Some(ceiling) = settings.lanes.ceiling else {
+            return Ok(());
+        };
+        let project = lanes::project_of(root);
+        lanes::ask_seat(
+            &fgos_holder_lock::lock_root(),
+            &fgos_holder_lock::state_root().0,
+            &lanes::SeatRequest {
+                project: &project,
+                kind: persona,
+                role: Some(&seat.role),
+                attempt_id: &seat.attempt_id,
+                ceiling,
+                replaces: seat.replaces,
+            },
+        )
+        .map_err(|e| match e {
+            lanes::SeatError::Refused { why, .. } => {
+                SessionLaunchError::new(POOL_FULL, format!("no seat for {}: {why}", seat.role))
+            }
+            lanes::SeatError::Unavailable(why) => SessionLaunchError::new("error", why),
+        })
+    }
+
     fn prepare_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError> {
         *self.seat_ports.seed.borrow_mut() = seat.seed.clone();
         let attempt = self.attempt.as_mut().ok_or_else(not_opened)?;
@@ -600,6 +640,7 @@ impl AttemptDriver for HostSessionDriver<'_> {
             request_socket: Some(request_socket.as_str()),
             retain_failed_pane_ms: Some(retain),
             depth: self.exec.dispatch_depth() as u64,
+            replaces: seat.replaces,
         };
         let clock = self.exec.clock();
         let seated = prepare_attempt_seat(
@@ -752,6 +793,7 @@ pub fn launch_session(
             display: request.display.clone(),
             attempt_id: &attempt_id,
             seed: request.seed_session.clone(),
+            replaces: request.replaces,
         },
     )
 }

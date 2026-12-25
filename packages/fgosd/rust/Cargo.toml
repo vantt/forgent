@@ -1,0 +1,38 @@
+[package]
+name = "fgos-fgosd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# The machine daemon. It knows nothing of installing releases or of OS entries (packages/distribution), and no
+# async runtime or network crate may enter: the daemon is budgeted at 10 MB of private memory and 5 MB of file.
+autotests = false
+
+[[bin]]
+name = "fgosd"
+path = "src/main.rs"
+
+# Stands in for a release's host and for the tools a job needs; the tests copy it under those names.
+[[bin]]
+name = "fixture-fgosd-stand-in"
+path = "tests/fixtures/stand_in.rs"
+
+[[test]]
+name = "lifecycle"
+path = "tests/lifecycle.rs"
+
+[[test]]
+name = "pulse"
+path = "tests/pulse.rs"
+
+[dependencies]
+fgos-durable-file = { path = "../../durable-file/rust" }
+fgos-holder-lock = { path = "../../holder-lock/rust" }
+fgos-host-runtime = { path = "../../host-runtime/rust" }
+fgos-process = { path = "../../process/rust" }
+serde_json = { workspace = true }
+# The digest of a binary: already built for durable-file.
+sha2 = { workspace = true }
+
+[dev-dependencies]
+fgos-process = { path = "../../process/rust", features = ["test-support"] }

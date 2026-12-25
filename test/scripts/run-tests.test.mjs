@@ -622,6 +622,10 @@ test('buildTestEnv points the claude CLI at a missing binary unless the caller n
   assert.equal(buildTestEnv({ PATH: '/usr/bin', FGOS_CLAUDE_COMMAND: '/fixture/claude' }).FGOS_CLAUDE_COMMAND, '/fixture/claude');
 });
 
+test('buildTestEnv turns off the agy self-updater, so a fixture that reaches agy leaves no detached process', () => {
+  assert.equal(buildTestEnv({ PATH: '/usr/bin' }).AGY_CLI_DISABLE_AUTO_UPDATE, 'true');
+});
+
 // --- per-run temp dir: every fixture the suite mkdtemps lands under one
 // directory that is removed when the run ends, so leaked fixtures can never
 // pile up in the OS temp dir across runs.

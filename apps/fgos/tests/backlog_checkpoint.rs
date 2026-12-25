@@ -222,6 +222,10 @@ mod load {
         }
     }
 
+    fn no_hold() -> Result<Box<dyn std::any::Any>, CheckpointRefusal> {
+        Ok(Box::new(()))
+    }
+
     fn fixture_caller() -> CheckpointCaller {
         CheckpointCaller {
             handle: "fixture".into(),
@@ -393,6 +397,7 @@ mod load {
             let origin = self.created.borrow().clone();
             let created = |path: &str| Ok(origin.get(path).cloned());
             let caller = fixture_caller();
+            let frozen = self.log.read_since(0).unwrap();
             let answer = self.with_door(|_, env| {
                 load_of(
                     env,
@@ -447,6 +452,8 @@ mod load {
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
+                    &frozen,
+                    &no_hold,
                 )
             })?;
             let mut tip = self.committed.borrow_mut();
@@ -577,6 +584,53 @@ mod load {
         scene.add_row();
         scene.land(&[]).unwrap();
         scene
+    }
+
+    #[test]
+    fn a_write_made_while_the_checkpoint_lands_is_not_replaced_by_the_imported_file_value() {
+        let scene = Scene::new("write-while-landing");
+        scene.add_row();
+        scene.land(&[]).unwrap();
+        let file = fs::read_to_string(scene.main.join(PATH)).unwrap();
+        fs::write(
+            scene.main.join(PATH),
+            file.replacen("\n---\n", "\nwaitingOn: the file\n---\n", 1),
+        )
+        .unwrap();
+        let other = || {
+            scene.with_door(|door, _| {
+                door.set(
+                    ID,
+                    &SetItem {
+                        waiting_on: Some("another session".into()),
+                        ..SetItem::default()
+                    },
+                    &WriteOpts::default(),
+                )
+                .unwrap();
+            });
+        };
+        let why = scene
+            .land_closing_between(&[PATH], &[], &other)
+            .unwrap_err();
+        assert!(
+            why.contains("changed while the checkpoint was landing"),
+            "{why}"
+        );
+        let waiting = || {
+            scene.with_door(|door, _| {
+                door.view().unwrap().items[ID]
+                    .waiting_on
+                    .clone()
+                    .unwrap_or_default()
+            })
+        };
+        assert_eq!(waiting(), "another session");
+        // No render was recorded, so the next checkpoint judges the landed file against the store: both sides moved.
+        // It names the file instead of taking either side; this row has no plan to file the question under.
+        let again = scene.land(&[PATH]).unwrap_err();
+        assert!(again.starts_with("land-question-ref-missing"), "{again}");
+        assert_eq!(waiting(), "another session");
     }
 
     #[test]
@@ -1680,6 +1734,8 @@ mod load {
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
+                    &scene.log.read_since(0).unwrap(),
+                    &no_hold,
                 )
             })
             .unwrap();
@@ -1790,6 +1846,8 @@ mod load {
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
+                    &scene.log.read_since(0).unwrap(),
+                    &no_hold,
                 )
             })
             .unwrap();
@@ -1839,6 +1897,8 @@ mod load {
                         rendered: &answer.rendered,
                         after_publish: &answer.after_publish,
                     },
+                    &scene.log.read_since(0).unwrap(),
+                    &no_hold,
                 )
             })
             .unwrap();
@@ -1935,6 +1995,8 @@ mod load {
                         rendered: &land_2.rendered,
                         after_publish: &land_2.after_publish,
                     },
+                    &scene.log.read_since(0).unwrap(),
+                    &no_hold,
                 )
             })
             .unwrap();
@@ -2100,6 +2162,8 @@ mod load {
                         }],
                         after_publish: &[],
                     },
+                    &scene.log.read_since(0).unwrap(),
+                    &no_hold,
                 )
             })
             .unwrap_err();
@@ -2414,7 +2478,6 @@ mod verb {
                 writer_is_dead: &dead,
                 wait_ms: 30_000,
                 slot_wait_ms: 30_000,
-                worktree_removal: None,
                 load_1m: None,
                 capacity: None,
                 consent: None,
@@ -3790,6 +3853,16 @@ mod verb {
                         .read_all()
                         .map_err(|why| refused("pending-widen-unreadable", why))
                 };
+                let frozen_a: std::cell::RefCell<Vec<(u64, Event)>> = Default::default();
+                let freeze_a = || {
+                    *frozen_a.borrow_mut() = log_a.read_since(0).unwrap();
+                    Ok(())
+                };
+                let hold_record_a = hold_a;
+                let hold_slot_a = || {
+                    super::backlog_host::hold_checkpoint(&scene.project)
+                        .map_err(|e| refused(&e.code, e.detail))
+                };
                 let load_a = |req: &super::backlog_checkpoint::CheckpointRequest<'_>| {
                     super::backlog_checkpoint::checkpoint_load(&env_a, req, None)
                 };
@@ -3830,7 +3903,13 @@ mod verb {
                         !b_done.load(Ordering::SeqCst),
                         "checkpoint B must wait on the merge slot while checkpoint A settles"
                     );
-                    let res = super::backlog_checkpoint::checkpoint_settle(&env_a, &pending_a, s);
+                    let res = super::backlog_checkpoint::checkpoint_settle(
+                        &env_a,
+                        &pending_a,
+                        s,
+                        &frozen_a.borrow(),
+                        &hold_record_a,
+                    );
                     *settle_finished_a.lock().unwrap() = Some(std::time::Instant::now());
                     res
                 };
@@ -3852,7 +3931,8 @@ mod verb {
                     };
                     let port_a = super::backlog_checkpoint::CheckpointPort {
                         caller: &caller_a,
-                        hold: &hold_a,
+                        hold: &hold_slot_a,
+                        freeze: &freeze_a,
                         pending: &pending_fn,
                         widens: &widens_fn,
                         done_plans: &done_a,
@@ -4740,9 +4820,11 @@ mod driver {
                 ));
                 record.settle_error.clone().map_or(Ok(()), Err)
             };
+            let freeze = || Ok(());
             let port = CheckpointPort {
                 caller: &caller,
                 hold: &hold,
+                freeze: &freeze,
                 pending: &pending,
                 widens: &widens,
                 done_plans: &done_plans,
@@ -5355,9 +5437,11 @@ mod driver {
                             Ok(plans.iter().map(|_| PlanClose::default()).collect())
                         };
                         let settle = |_: &Settlement<'_>| Ok(());
+                        let freeze = || Ok(());
                         let port = CheckpointPort {
                             caller: &caller,
                             hold: &hold,
+                            freeze: &freeze,
                             pending: &none,
                             widens: &no_widens,
                             done_plans: &done,

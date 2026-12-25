@@ -12,8 +12,9 @@ use crate::support::adopt_fixture::{
 };
 use crate::support::herdr::FakeHerdr;
 use crate::support::supervisor::internal_harness;
-use fgos_holder_lock::predecessor;
+use fgos_holder_lock::{acquire, predecessor, Acquire, Mode, Resource, Wait};
 use fgos_process::Domain;
+use fgos_run_supervisor::machine_capacity::{write_level, LevelRecord};
 use serde_json::json;
 
 const STEPS: [&str; 2] = ["settle-attempt", "finalize-home"];
@@ -411,6 +412,64 @@ fn adopt_a_best_effort_attempt_with_a_live_agent_outside_its_domain_ends_the_age
         "the agent was ended by identity"
     );
     assert_eq!(a.runs_of("settle-attempt"), 1);
+}
+
+/// The level bounds new takers only: an agent that is already running is seated above it.
+#[test]
+fn adopt_seats_a_live_agent_above_the_level() {
+    let root = std::env::temp_dir().join(format!("fgos-adopt-level-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    write_level(
+        &root,
+        &LevelRecord {
+            level: 1,
+            changed_at: now,
+            measured_at: now,
+            unreadable_since: None,
+        },
+    )
+    .unwrap();
+    let pool = root.join("locks").join("lane");
+    fs::create_dir_all(&pool).unwrap();
+    let _seat = match acquire(
+        &Resource::new("lane", pool.join("0.lock")),
+        Mode::Ex,
+        Wait::Try,
+        0,
+    ) {
+        Acquire::Acquired(handle) => handle,
+        other => panic!("{other:?}"),
+    };
+    let a = attempt("matrix-above-level", &STEPS);
+    let (mut agent, tuple) = live_process();
+    a.bind(&dead_tuple());
+    a.best_effort_agent(&tuple);
+    a.gate_exit("agent");
+    let mut envelope = a.json("envelope.json").expect("envelope.json");
+    envelope["lanes"] = json!({"ceiling": 4, "waitMs": 0, "project": "p1", "kind": "worker"});
+    envelope["digest"] = serde_json::Value::Null;
+    envelope["digest"] = json!(fgos_run_supervisor::envelope::digest(&envelope).unwrap());
+    fs::write(a.path("envelope.json"), envelope.to_string()).unwrap();
+
+    let child = Command::new(internal_harness())
+        .args(["internal", "adopt", "--protocol", "1", "--run-dir"])
+        .arg(&a.dir)
+        .env_clear()
+        .env("FGOS_STATE_ROOT", &root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (code, lines) = crate::support::adopt_fixture::adopt_finish(child);
+    assert_eq!(code, 0, "{lines:?}");
+    assert_eq!(lines[0]["lane"], "lane-pool-over", "{lines:?}");
+    let note = fs::read_to_string(pool.join("1.holder.json")).expect("a seat above the level");
+    assert!(note.contains("p1"), "{note}");
+    let _ = agent.wait();
 }
 
 /// The intent of a terminal attempt whose controller died after it named the pane it was about to allocate.

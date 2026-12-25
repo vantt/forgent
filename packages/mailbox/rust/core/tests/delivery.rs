@@ -2,13 +2,13 @@ use crate::common;
 
 use crate::common::{key, plain, t, Pair, A_NAME, B_NAME};
 use fgos_mailbox_core::{
-    AttemptToken, Checkpoint, Generation, MessageId, MessageState, Refusal, Timestamp,
+    AttemptToken, Checkpoint, Generation, MailId, MailState, Refusal, Timestamp,
 };
 
 const G1: Generation = Generation::FIRST;
 
 #[test]
-fn a_sent_message_is_recorded_for_the_recipients_current_generation() {
+fn a_sent_mail_is_recorded_for_the_recipients_current_generation() {
     let mut pair = Pair::new(t(100));
     let g2 = pair.take_over("b", "codex", t(100));
 
@@ -31,8 +31,8 @@ fn a_sent_message_is_recorded_for_the_recipients_current_generation() {
     );
     assert_eq!(outcome.to_head, "a-new-head");
     assert_eq!(outcome.depth, 0);
-    let header = pair.state.message(&outcome.id).unwrap();
-    assert_eq!(header.state, MessageState::Recorded);
+    let header = pair.state.mail(&outcome.id).unwrap();
+    assert_eq!(header.state, MailState::Recorded);
     assert_eq!(header.to, key("b"));
     assert_eq!(header.to_generation, g2);
     assert_eq!(header.from, key("a"));
@@ -43,7 +43,7 @@ fn a_sent_message_is_recorded_for_the_recipients_current_generation() {
 }
 
 #[test]
-fn claim_then_finish_with_the_same_token_and_generation_offers_the_message() {
+fn claim_then_finish_with_the_same_token_and_generation_offers_the_mail() {
     let mut pair = Pair::new(t(100));
     let id = pair.send("a", B_NAME, "hello", t(100));
 
@@ -55,8 +55,8 @@ fn claim_then_finish_with_the_same_token_and_generation_offers_the_message() {
     assert!(common::mail_from(item).has_head);
     assert_eq!(item.attempt, 1);
     assert!(matches!(
-        pair.state.message(&id).unwrap().state,
-        MessageState::InFlight { .. }
+        pair.state.mail(&id).unwrap().state,
+        MailState::InFlight { .. }
     ));
 
     let token = claim.token.unwrap();
@@ -66,8 +66,8 @@ fn claim_then_finish_with_the_same_token_and_generation_offers_the_message() {
     assert!(finished.ignored.is_empty());
     assert!(finished.changed, "the store must write an offer");
     assert_eq!(
-        pair.state.message(&id).unwrap().state,
-        MessageState::Offered { at: t(111) }
+        pair.state.mail(&id).unwrap().state,
+        MailState::Offered { at: t(111) }
     );
 }
 
@@ -163,8 +163,8 @@ fn role_mail_follows_the_identity_holder_and_is_offered_once() {
                 .collect::<Vec<_>>(),
             vec![id.clone()]
         );
-        assert_eq!(pair.state.message(&fixed).unwrap().to, key("b"));
-        assert_eq!(pair.state.message(&fixed).unwrap().to_generation, G1);
+        assert_eq!(pair.state.mail(&fixed).unwrap().to, key("b"));
+        assert_eq!(pair.state.mail(&fixed).unwrap().to_generation, G1);
         let finished = pair.state.finish(
             &key(successor_key),
             successor,
@@ -229,8 +229,8 @@ fn a_finish_after_the_deadline_sweep_and_a_second_claim_is_ignored() {
     let late = pair.state.finish(&key("b"), G1, &first, past_deadline);
     assert!(late.offered.is_empty());
     assert!(matches!(
-        pair.state.message(&id).unwrap().state,
-        MessageState::InFlight { .. }
+        pair.state.mail(&id).unwrap().state,
+        MailState::InFlight { .. }
     ));
 
     let live = pair.state.finish(&key("b"), G1, &second, past_deadline);
@@ -315,10 +315,7 @@ fn mail_for_generation_1_is_never_claimed_by_generation_2() {
 
     assert!(claim.items.is_empty());
     assert!(claim.token.is_none());
-    assert_eq!(
-        pair.state.message(&id).unwrap().state,
-        MessageState::Recorded
-    );
+    assert_eq!(pair.state.mail(&id).unwrap().state, MailState::Recorded);
 }
 
 #[test]
@@ -333,8 +330,8 @@ fn a_finish_from_generation_1_after_a_takeover_is_ignored() {
     assert!(finished.offered.is_empty());
     assert_eq!(finished.ignored, vec![id.clone()]);
     assert!(matches!(
-        pair.state.message(&id).unwrap().state,
-        MessageState::InFlight { .. }
+        pair.state.mail(&id).unwrap().state,
+        MailState::InFlight { .. }
     ));
 }
 
@@ -388,7 +385,7 @@ fn a_send_to_an_unknown_name_is_refused_and_adds_no_header() {
         "{refused:?}"
     );
     assert_eq!(refused.unwrap_err().code(), "unknown-name");
-    assert_eq!(pair.state.messages().count(), 0);
+    assert_eq!(pair.state.mails().count(), 0);
 }
 
 #[test]
@@ -451,8 +448,8 @@ fn a_token_cannot_finish_mail_addressed_to_another_head() {
     assert!(finished.offered.is_empty());
     assert!(finished.ignored.is_empty());
     assert!(matches!(
-        pair.state.message(&id).unwrap().state,
-        MessageState::InFlight { .. }
+        pair.state.mail(&id).unwrap().state,
+        MailState::InFlight { .. }
     ));
 }
 
@@ -510,7 +507,7 @@ fn worst_cases(pair: &Pair, key_text: &str, now: fgos_mailbox_core::Timestamp) -
         .items
         .iter()
         .map(|item| {
-            let header = pair.state.message(&item.id);
+            let header = pair.state.mail(&item.id);
             match header.and_then(|h| h.body_rendered_bytes) {
                 Some(rendered) => fgos_mailbox_core::bounded_len(item, rendered, &pair.limits),
                 None => fgos_mailbox_core::worst_case_len(
@@ -529,7 +526,7 @@ fn bound_for(budget: usize) -> u64 {
 }
 
 #[test]
-fn a_step_claim_takes_messages_in_order_only_while_their_worst_case_frames_fit_the_bound() {
+fn a_step_claim_takes_mails_in_order_only_while_their_worst_case_frames_fit_the_bound() {
     let mut pair = Pair::new(t(100));
     // Bodies longer than the body-missing line, so each frame's size follows
     // its body.
@@ -555,14 +552,14 @@ fn a_step_claim_takes_messages_in_order_only_while_their_worst_case_frames_fit_t
     assert_eq!(taken, vec![first]);
     assert_eq!(claim.too_large, 0);
     for id in [second, third] {
-        let header = pair.state.message(&id).unwrap();
-        assert_eq!(header.state, MessageState::Recorded);
+        let header = pair.state.mail(&id).unwrap();
+        assert_eq!(header.state, MailState::Recorded);
         assert_eq!(header.offers, 0);
     }
 }
 
 #[test]
-fn a_message_whose_worst_case_frame_alone_exceeds_the_bound_stays_recorded_and_is_counted_as_too_large(
+fn a_mail_whose_worst_case_frame_alone_exceeds_the_bound_stays_recorded_and_is_counted_as_too_large(
 ) {
     let mut pair = Pair::new(t(100));
     let big_body = "x".repeat(4000);
@@ -581,14 +578,14 @@ fn a_message_whose_worst_case_frame_alone_exceeds_the_bound_stays_recorded_and_i
         &mut pair.ids,
     );
 
-    // The oldest message is too large alone; the later, smaller one is still taken.
+    // The oldest mail is too large alone; the later, smaller one is still taken.
     assert_eq!(
         claim.items.iter().map(|i| i.id.clone()).collect::<Vec<_>>(),
         vec![small]
     );
     assert_eq!(claim.too_large, 1);
-    let header = pair.state.message(&big).unwrap();
-    assert_eq!(header.state, MessageState::Recorded);
+    let header = pair.state.mail(&big).unwrap();
+    assert_eq!(header.state, MailState::Recorded);
     assert_eq!(header.offers, 0);
 }
 
@@ -613,21 +610,18 @@ fn a_bounded_step_whose_every_item_is_too_large_takes_nothing_and_still_counts_t
         claim.changed,
         "a drain that found mail pending stamps last_drain_at"
     );
-    assert_eq!(
-        pair.state.message(&big).unwrap().state,
-        MessageState::Recorded
-    );
+    assert_eq!(pair.state.mail(&big).unwrap().state, MailState::Recorded);
 }
 
 #[test]
-fn a_bounded_step_after_a_stamped_one_still_takes_a_fitting_message_the_budget_left_beside_a_too_large_one(
+fn a_bounded_step_after_a_stamped_one_still_takes_a_fitting_mail_the_budget_left_beside_a_too_large_one(
 ) {
     let mut pair = Pair::new(t(100));
     pair.send("a", B_NAME, &"x".repeat(4000), t(100));
     let first = pair.send("a", B_NAME, "one", t(101));
     let second = pair.send("a", B_NAME, "two", t(102));
     let sizes = worst_cases(&pair, "b", t(110));
-    // Each small message fits alone, the two do not fit together, and the oldest never fits.
+    // Each small mail fits alone, the two do not fit together, and the oldest never fits.
     let budget = sizes[1].max(sizes[2]);
     assert!(sizes[0] > budget && sizes[1] + 2 + sizes[2] > budget);
     let bound = Checkpoint::BoundedStep(bound_for(budget));
@@ -852,7 +846,7 @@ fn a_send_with_wake_to_a_recipient_whose_cli_has_no_stop_drain_records_no_effect
             sent.wake_dropped,
             Some(fgos_mailbox_core::WakeDrop::NoChannel)
         );
-        let header = pair.state.message(&sent.id).unwrap();
+        let header = pair.state.mail(&sent.id).unwrap();
         assert!(header.wake, "the sender's permission is kept");
         assert!(!header.effective_wake);
     }
@@ -943,7 +937,7 @@ fn an_alias_refusal_is_counted_toward_the_budget_and_the_lifetime_cap_and_refuse
 
     assert_eq!(refused, Refusal::Alias(refusal));
     assert_eq!(refused.code(), "unknown-name");
-    assert!(pair.state.messages().next().is_none());
+    assert!(pair.state.mails().next().is_none());
     // The refused attempt spent the sender's one lifetime attempt.
     assert_eq!(
         pair.try_send(plain("a", B_NAME, "next"), t(101))
@@ -996,7 +990,7 @@ fn a_recipient_the_caller_resolved_is_matched_on_its_exact_key_only_never_as_a_n
 
     let sent = pair.try_send(req, t(101)).unwrap();
 
-    assert_eq!(pair.state.message(&sent.id).unwrap().to, key(B_NAME));
+    assert_eq!(pair.state.mail(&sent.id).unwrap().to, key(B_NAME));
     assert_ne!(
         sent.to.as_str(),
         B_NAME,
@@ -1012,13 +1006,13 @@ fn a_recipient_the_caller_resolved_is_matched_on_its_exact_key_only_never_as_a_n
 }
 
 /// A send of `a` to `b` that asks for an acknowledgement within 600 s.
-fn flagged(pair: &mut Pair, now: Timestamp) -> MessageId {
+fn flagged(pair: &mut Pair, now: Timestamp) -> MailId {
     let mut req = plain("a", B_NAME, "please read");
     req.need_ack = Some(600);
     pair.try_send(req, now).unwrap().id
 }
 
-fn acked(pair: &Pair, id: &MessageId) -> bool {
+fn acked(pair: &Pair, id: &MailId) -> bool {
     pair.state
         .ack_watches()
         .find(|w| &w.id == id)
@@ -1027,24 +1021,21 @@ fn acked(pair: &Pair, id: &MessageId) -> bool {
 }
 
 #[test]
-fn a_flagged_message_is_acknowledged_by_the_derived_reply_or_by_a_reply_that_names_it_and_a_hint_now_marks_its_message_answered(
+fn a_flagged_mail_is_acknowledged_by_the_derived_reply_or_by_a_reply_that_names_it_and_a_hint_now_marks_its_mail_answered(
 ) {
     let mut pair = Pair::new(t(0));
 
-    // Derived: the reply to the latest offered message acknowledges it.
+    // Derived: the reply to the latest offered mail acknowledges it.
     let first = flagged(&mut pair, t(1));
-    assert_eq!(
-        pair.state.message(&first).unwrap().ack_within_sec,
-        Some(600)
-    );
+    assert_eq!(pair.state.mail(&first).unwrap().ack_within_sec, Some(600));
     assert!(!acked(&pair, &first));
     pair.deliver("b", t(2));
     pair.try_send(plain("b", A_NAME, "read"), t(3)).unwrap();
     assert!(acked(&pair, &first));
-    assert!(pair.state.message(&first).unwrap().answered);
+    assert!(pair.state.mail(&first).unwrap().answered);
 
-    // Naming: a reply that names an older flagged message acknowledges that
-    // one, while the derived parent is the newer, unflagged message.
+    // Naming: a reply that names an older flagged mail acknowledges that
+    // one, while the derived parent is the newer, unflagged mail.
     let second = flagged(&mut pair, t(10));
     let newer = pair.send("a", B_NAME, "newer", t(11));
     pair.deliver("b", t(12));
@@ -1053,8 +1044,8 @@ fn a_flagged_message_is_acknowledged_by_the_derived_reply_or_by_a_reply_that_nam
     let sent = pair.try_send(reply, t(13)).unwrap();
     assert_eq!(sent.reply_to, Some(newer.clone()));
     assert!(acked(&pair, &second));
-    assert!(pair.state.message(&second).unwrap().answered);
-    assert!(pair.state.message(&newer).unwrap().answered);
+    assert!(pair.state.mail(&second).unwrap().answered);
+    assert!(pair.state.mail(&newer).unwrap().answered);
 
     // A hint on unflagged mail marks it answered too, and starts no watch.
     let plain_old = pair.send("a", B_NAME, "plain", t(20));
@@ -1064,7 +1055,7 @@ fn a_flagged_message_is_acknowledged_by_the_derived_reply_or_by_a_reply_that_nam
     let mut reply = plain("b", A_NAME, "re");
     reply.reply_to = Some(plain_old.clone());
     pair.try_send(reply, t(24)).unwrap();
-    assert!(pair.state.message(&plain_old).unwrap().answered);
+    assert!(pair.state.mail(&plain_old).unwrap().answered);
     assert_eq!(pair.state.ack_watches().count(), 2);
     assert!(!pair.state.mark_acked(&plain_old, None));
 }

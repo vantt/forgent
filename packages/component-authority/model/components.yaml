@@ -997,8 +997,8 @@
     - hòm thư agent
     - peer-agent-mailbox
     - inter-agent-messaging
-  meaning: Placing a message from one agent session into context of the right live head.
-  summary: "Routes and delivers inter-agent messages and wake notices to registered live agent heads."
+  meaning: Placing a mail from one agent session into context of the right live head.
+  summary: "Routes and delivers inter-agent mail and wake notices to registered live agent heads."
   hexagon: domain
   stack: T4-agent-runtime
   orchestration-ring: none
@@ -1008,7 +1008,7 @@
   exceptions:
     - path: packages/mailbox/rust/store/
       hexagon: infra
-      reason: persistence, adapters, hooks, and delivery recording for mailbox messages
+      reason: persistence, adapters, hooks, and delivery recording for mailbox mail
   owns:
     - agent mailbox delivery and head registration
   mustNotOwn:
@@ -1616,3 +1616,26 @@
     - adapter selection (bind)
   spec: docs/platform/choice/spec.md
   status: live
+- id: fgosd
+  canonical: fgosd
+  aliases:
+    - machine daemon
+    - daemon của máy
+  meaning: "The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started."
+  summary: One always-alive daemon per account that pulses every project; does no business work.
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/fgosd/
+  owns:
+    - the guard and worker of the machine daemon and their restart and hang rules
+    - "the pulse source of every project: which project is pulsed when, and its limits"
+    - "the machine files: project entries, wish, installed record and status"
+  mustNotOwn:
+    - what a pulse does (scheduler)
+    - OS entries and installing its own binary (packaging-distribution)
+    - lock semantics (holder-lock) and process primitives (process)
+  spec: docs/platform/fgosd/spec.md
+  status: live
+  reason: The crate packages/fgosd/rust holds the decisions and the machine files; the binary and its install follow in plan 261224-1547-fgosd-machine-daemon.

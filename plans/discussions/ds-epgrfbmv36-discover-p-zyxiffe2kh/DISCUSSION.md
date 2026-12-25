@@ -1,7 +1,7 @@
 ---
 id: ds-epgrfbmv36
 title: "Discovery: The login-copies fix strands copies of a renamed or disabled account (runner, priority low; source: lead:OPC, 2026-11-19, doctor credential-copies-retained)"
-status: open
+status: paused
 source:
   - p-zyxiffe2kh
 created: 2026-12-24
@@ -11,6 +11,12 @@ case: wf-run-1798115969947-84ece701
 # Discovery: The login-copies fix strands copies of a renamed or disabled account (runner, priority low; source: lead:OPC, 2026-11-19, doctor credential-copies-retained)
 
 ## 1. Trạng thái hiện tại
+
+Chủ đã quyết ngày 2026-12-24, trong chat: đóng việc p-zyxiffe2kh (`wontfix`), không xây gì. Tiền đề "bản sao kẹt vì đổi tên
+nhà cung cấp" không đúng với mã nguồn, và luật "fgOS không tự xoá bản sao đăng nhập có thể là bản duy nhất còn dùng được" giữ
+nguyên. Không còn gì để lập kế hoạch. Nếu gặp lại thì mở việc mới theo hướng chỉ sửa lời báo của doctor cho tài khoản bị tắt.
+
+Phần dưới đây là kết quả của bước discovery, giữ nguyên văn.
 
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
@@ -32,11 +38,40 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > apps/fgos/src/wiring/doctor/confinement.rs:873-886 - an account absent from the inventory is judged Stranded; 'disabled' is not consulted.
 > apps/fgos/src/wiring/doctor/confinement.rs:801-823 - the inventory passed to the copies row keeps only each account's store CLIs, not whether it is disabled.
 
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Điểm | Trạng thái | Căn cứ |
+|---|---|---|---|
+| 1 | Có cho `fgos doctor --fix` xoá bản sao của tài khoản vắng mặt hoặc bị tắt không? | Rõ: không | Chủ chọn A cho Q1 (`q-mfyuemk43y`), trong chat, 2026-12-24 |
+| 2 | `openai-codex` có phải tên cũ còn sót sau đổi tên không? | Rõ: không | `packages/execution/rust/src/accounts.rs:16-20` (`legacy_state_key`): nhóm `openai` dùng thư mục `openai-codex`, hôm nay và cả ở bản `b91c1436e` đang chạy lúc sự cố. Kiểm kê tài khoản dùng đúng khoá đó |
+| 3 | Vì sao hai bản sao nằm lại? | Suy luận | Tài khoản bị tắt từ 2026-11-17 (nhật ký chương trình, dòng 2026-11-19 22:23). Tài khoản bị tắt không được cấp cho lượt chạy nào (`packages/execution/engine/src/accounts/state.rs:793`), mà bản sao chỉ được áp dụng khi có lượt chạy |
+| 4 | Dòng kiểm tra lúc đó có thật sự đỏ không? | Chưa rõ | Nếu tài khoản còn khai kho `pi` thì mã lúc đó chỉ cảnh báo; nếu không khai thì báo lỗi. Hai bản sao đã xoá, không kiểm lại được |
+| 5 | Lời báo với tài khoản bị tắt | Rõ: sai | Doctor viết "a dispatch for that account applies them", nhưng tài khoản bị tắt không có lượt chạy. Bản kiểm kê đưa vào dòng này không mang cờ `disabled` (`apps/fgos/src/wiring/doctor/confinement.rs:801-823`) |
+| 6 | Có lặp lại không? | Chỉ thấy một lần | Một dòng nhật ký 2026-11-19. Trên máy của phiên này, doctor không báo bản sao nào kẹt hay chờ; dòng đó đang đỏ vì 5 thư mục tạm của các lần chạy thử, là chuyện khác. Máy còn lại chưa kiểm |
+
 ## 4. Quyết định đã chốt
 
-None recorded by discovery.
+| Quyết định | Nguồn |
+|---|---|
+| Đóng p-zyxiffe2kh với trạng thái `wontfix`, không xây gì. `fgos doctor --fix` không tự xoá bản sao đăng nhập của tài khoản vắng mặt hoặc bị tắt; RUL75 và RUL80 giữ nguyên. | Chủ chọn A cho Q1 (`q-mfyuemk43y`), trong chat, 2026-12-24 |
+
+## 5. Q&A log
+
+- 2026-12-24, vòng 1, shaper: đọc mã, luật RUL75 và RUL80 (bản sao chưa chứng minh được là thừa thì không bao giờ tự xoá), nhật ký sự cố;
+  gửi chủ câu Q1 (`q-mfyuemk43y`) với ba hướng: đóng việc; chỉ sửa lời báo cho tài khoản bị tắt; cho phép tự xoá như việc đã viết.
+- 2026-12-24, vòng 2: chủ hỏi việc này bàn gì, shaper giải thích lại; chủ trả lời trong chat: "đóng".
+
+## 6. Thiết kế đã chốt {#design}
+
+Không có thiết kế: việc đã đóng, không thay đổi mã.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+Không có: việc đã đóng.
 
 ## Hand-off
+
+Không bàn giao cho planner: chủ đã đóng việc (mục 4). Phần dưới giữ nguyên văn đề bài và câu hỏi của lượt discovery.
 
 **Outcome (the item as written)**
 

@@ -1,8 +1,12 @@
 # @fgos:v1
 # see: fgos config standard
-# @fgos:doc The size of this machine's worker seat pool.
+# @fgos:doc The size of this machine's seat pool and the disk pressure it follows.
 workerSlots:
-  # @fgos:doc Worker seats on this machine (a lead and a nested dispatch take none). Minimum: 1. Default: 4.
+  # @fgos:doc The start and lowest level of this machine's seat pool, and the worker limit when disk pressure is not measured. Minimum: 1. Default: 4.
   ceiling: 4
   # @fgos:doc How long a top-level worker seat waits for a free lane before it fails with lane-pool-full. In seconds. Minimum: 0. Default: 900.
   laneWaitSec: 900
+  # @fgos:doc Disk pressure (percent, 300 s mean) below which the level may rise. Minimum: 0. Maximum: 100. Default: 30.
+  diskPressureLow: 30
+  # @fgos:doc Disk pressure (percent, 300 s mean) from which the level falls. Minimum: 0. Maximum: 100. Default: 45.
+  diskPressureHigh: 45

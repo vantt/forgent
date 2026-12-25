@@ -15,6 +15,7 @@ use crate::{
     queue::{Queue, QueueError, Raised, RaisedEvent},
     supervisor::{fast_lead_load, lead_load, lead_slot_free},
 };
+use std::collections::BTreeSet;
 
 /// The event kinds that only mean "capacity changed": they matter only when a plan can start.
 pub const CAPACITY_KINDS: [&str; 1] = ["lane-freed"];
@@ -124,13 +125,58 @@ pub trait Portfolio {
 /// `(plans, unreadable directories, unreadable directories requiring judgement)`.
 pub type PortfolioSnapshot = (Vec<Plan>, Vec<String>, Vec<String>);
 
-/// Admission's config and machine lane snapshot, read only through their owning doors.
-#[derive(Debug, Clone, Copy)]
+/// Admission's config and machine seat snapshot, read only through their owning doors.
+#[derive(Debug, Clone)]
 pub struct Capacity {
     pub max_leads: usize,
     /// `supervisor.fastLaneLeads`: lead slots reserved for `lane: fast` plans, outside `max_leads`.
     pub fast_lane_leads: usize,
-    pub free_lanes: usize,
+    /// Head seats this project would get now; while the machine has no level, its free worker seats.
+    pub head_seats: usize,
+    /// Lead roles of running plans that are due but have no seat yet ([`crate::sources::due_unseated`]); empty while
+    /// the machine has no level.
+    pub due_leads: BTreeSet<String>,
+}
+
+/// What keeps a held lead or planner from starting, as far as room goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeatWait {
+    /// No seat or start budget.
+    Seat,
+    /// The machine is below a memory or disk floor.
+    Floor,
+}
+
+/// A lead or planner role held for room in this run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldHead {
+    pub role: String,
+    pub wait: SeatWait,
+}
+
+/// What one run learned about the heads waiting for room: the input of the host's head markers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SeatPass {
+    pub held: Vec<HeldHead>,
+    /// Roles whose start failed for a reason other than a full pool.
+    pub failed: Vec<String>,
+    /// Every ready plan was judged and the keeper pass ended without an error: a head not in `held` waits no more.
+    pub complete: bool,
+}
+
+/// The room a hold reason says is missing; `None` for a hold that is no matter of room.
+fn seat_wait(reason: &str) -> Option<SeatWait> {
+    if reason.starts_with("held-low-") {
+        return Some(SeatWait::Floor);
+    }
+    [
+        "held-no-lane",
+        keeper::RESOURCE_HELD,
+        keeper::START_CAP,
+        keeper::POOL_FULL,
+    ]
+    .contains(&reason)
+    .then_some(SeatWait::Seat)
 }
 
 /// Why an admission publication was refused: the door's code, and the backlog items it refused with the rule each
@@ -174,6 +220,8 @@ pub trait Admission {
     fn capacity_hold(&self) -> Option<String> {
         None
     }
+    /// Sets this project's waiting head markers to what `pass` learned.
+    fn mark_held(&self, _pass: &SeatPass) {}
 }
 
 /// Admits `plan` as `role` through the record: the plan must still be `ready` there (`admission-plan-stale`
@@ -307,9 +355,29 @@ impl Raise for Queue {
 /// failed raise, failed journal write or failed player effect refuses rather than guessing
 /// capacity or losing an alarm.
 pub fn run_keeper(ports: &keeper::Ports, now: i64) -> Result<Vec<Decision>, String> {
+    keeper_pass(ports, now, &mut SeatPass::default())
+}
+
+/// [`run_keeper`], adding to `seats` the heads it held for room and the head starts that failed.
+fn keeper_pass(
+    ports: &keeper::Ports,
+    now: i64,
+    seats: &mut SeatPass,
+) -> Result<Vec<Decision>, String> {
     let (records, caps) = ports.snapshot.read()?;
     let past = ports.history.read()?;
-    let decisions = keeper::decide(&records, &past, &caps);
+    let head_of = |d: &Decision| match caps.takes.get(&(d.item.clone(), d.step.clone())) {
+        Some(keeper::Seat::Head(role)) => Some(role.clone()),
+        _ => None,
+    };
+    let judged = keeper::judge(&records, &past, &caps);
+    // Every hold in force is read, the unchanged ones too.
+    for d in judged.iter().filter(|d| d.action == Action::Hold) {
+        if let (Some(role), Some(wait)) = (head_of(d), seat_wait(&d.reason)) {
+            seats.held.push(HeldHead { role, wait });
+        }
+    }
+    let decisions = keeper::changed(judged, &past);
     for d in &decisions {
         if matches!(d.action, Action::Raise { .. }) {
             ports.raise.raise(d, now)?;
@@ -327,7 +395,27 @@ pub fn run_keeper(ports: &keeper::Ports, now: i64) -> Result<Vec<Decision>, Stri
                     .and_then(|r| r.record.needs.as_ref())
                     .ok_or("keeper-needs-missing")?;
                 match d.action {
-                    Action::Start => ports.players.start(d, need)?,
+                    Action::Start => match ports.players.start(d, need) {
+                        Ok(()) => {}
+                        // A full pool is a wait, not a broken pass: the hold gives the round back, go on.
+                        Err(e) if is_pool_full(&e) => {
+                            ports.history.record(&Decision {
+                                action: Action::Hold,
+                                reason: keeper::POOL_FULL.to_owned(),
+                                ..d.clone()
+                            })?;
+                            if let Some(role) = head_of(d) {
+                                seats.held.push(HeldHead {
+                                    role,
+                                    wait: SeatWait::Seat,
+                                });
+                            }
+                        }
+                        Err(e) => {
+                            seats.failed.extend(head_of(d));
+                            return Err(e);
+                        }
+                    },
                     Action::Wake => match ports.players.wake(d, need) {
                         Ok(()) => {}
                         // A full share is the recipient's backlog, not a broken pass: record the hold, go on.
@@ -346,6 +434,13 @@ pub fn run_keeper(ports: &keeper::Ports, now: i64) -> Result<Vec<Decision>, Stri
         }
     }
     Ok(decisions)
+}
+
+/// Whether a start's refusal is the seat pool's: the code alone, or followed by `: <why>`.
+fn is_pool_full(refusal: &str) -> bool {
+    refusal
+        .strip_prefix(keeper::POOL_FULL)
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
 }
 
 /// The wake settings, from `watcher.*` config.
@@ -517,10 +612,33 @@ fn close_finished(ports: &Ports, trigger: Trigger, plans: &[Plan], done: &[Strin
     }
 }
 
-/// Start the supervisor if there is work for it and none is live.
-pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -> WakeOutcome {
+/// What the admission and keeper pass of one run left for the wake's own decision.
+struct Pass {
+    needs_judgement: bool,
+    held_full: bool,
+    keeper_error: Option<String>,
+}
+
+/// Admission and the keeper without the supervisor decision, for a run that woke nobody: it starts and replaces no
+/// supervisor, so a head waiting for a seat is started when one frees without an event. A refused publication is in
+/// the telemetry and is tried again on the next run.
+pub fn admit_waiting(context: &impl WakeContext, trigger: Trigger) {
+    let pass = admit_and_keep(context, trigger);
+    if let Some(code) = pass.keeper_error {
+        context.admission_ports().telemetry.emit(&WakeSpan {
+            name: "fgos.supervisor.wake",
+            subject: trigger.subject.to_owned(),
+            trigger: trigger.trigger.to_owned(),
+            outcome: "nothing-admissible",
+            error: code,
+        });
+    }
+}
+
+fn admit_and_keep(context: &impl WakeContext, trigger: Trigger) -> Pass {
     let ports = context.admission_ports();
     let mut held_full = false;
+    let mut seats = SeatPass::default();
     let needs_judgement = match ports.portfolio.read_all() {
         Ok((plans, unreadable, refused)) => {
             let done: Vec<String> = plans
@@ -538,6 +656,7 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
                 &unreadable,
                 &refused,
                 skippable,
+                &mut seats,
             );
             held_full = held;
             judgement
@@ -546,8 +665,10 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
     };
     let keeper_result = context
         .keeper_ports()
-        .map(|keeper| run_keeper(keeper, ports.clock.now()))
+        .map(|keeper| keeper_pass(keeper, ports.clock.now(), &mut seats))
         .transpose();
+    seats.complete &= matches!(keeper_result, Ok(Some(_)));
+    ports.admission.mark_held(&seats);
     let keeper_error = keeper_result.err();
     if let (Some(code), Some(keeper)) = (&keeper_error, context.keeper_ports()) {
         let failure = Decision {
@@ -570,6 +691,21 @@ pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -
             let _ = keeper.history.record(&failure);
         }
     }
+    Pass {
+        needs_judgement,
+        held_full,
+        keeper_error,
+    }
+}
+
+/// Start the supervisor if there is work for it and none is live.
+pub fn wake(context: &impl WakeContext, settings: &Settings, trigger: Trigger) -> WakeOutcome {
+    let ports = context.admission_ports();
+    let Pass {
+        needs_judgement,
+        held_full,
+        keeper_error,
+    } = admit_and_keep(context, trigger);
     let outcome = decide(ports, settings, needs_judgement || keeper_error.is_some());
     // One hold for the wake, never one per held plan: admission was skipped and nothing else was left to do.
     let span_outcome = if held_full && outcome == WakeOutcome::NothingAdmissible {
@@ -608,6 +744,7 @@ fn only_capacity_events(ports: &Ports) -> bool {
 /// Answers `(judgement, held_full)`. With `skippable` (the wake holds capacity events only) and every lead slot taken,
 /// the first ready plan's own facts end admission: no per-plan hold is written, the wake records one `held-max-leads`.
 /// The slot count comes from the record, so a plan closed in this wake's portfolio read has freed its slot.
+#[allow(clippy::too_many_arguments)]
 fn admit_ready(
     ports: &Ports,
     trigger: Trigger,
@@ -616,6 +753,7 @@ fn admit_ready(
     unreadable: &[String],
     refused: &[String],
     skippable: bool,
+    seats: &mut SeatPass,
 ) -> (bool, bool) {
     // Judgement comes from the refused ready plans only; every unreadable directory is still a verdict node.
     let mut judgement = !refused.is_empty();
@@ -654,7 +792,8 @@ fn admit_ready(
     // Jumps admitted, and jump plans held for room (first sight of a wait), reported once each through the queue.
     let mut reports: Vec<RaisedEvent> = Vec::new();
     let mut held_jumps: Vec<String> = Vec::new();
-    let mut reserved_lanes = 0;
+    let mut admitted = BTreeSet::new();
+    let mut complete = true;
     for i in 0..plans.len() {
         if plans[i].status != "ready" {
             continue;
@@ -680,13 +819,16 @@ fn admit_ready(
                     error: code,
                 });
                 judgement = true;
+                complete = false;
                 break;
             }
         };
         if skippable
-            && reserved_lanes == 0
-            && no_lead_slot_free(&plans, &project, &machine, &roles, capacity, ports)
+            && admitted.is_empty()
+            && no_lead_slot_free(&plans, &project, &machine, &roles, &capacity, ports)
         {
+            // Every ready plan waits for a lead slot, which is no matter of room.
+            seats.complete = true;
             return (judgement, true);
         }
         let mut outcome = "nothing-admissible";
@@ -706,7 +848,7 @@ fn admit_ready(
                         capacity,
                         machine: &machine,
                         roles: &roles,
-                        reserved_lanes,
+                        admitted: &admitted,
                     },
                 )
             });
@@ -726,6 +868,12 @@ fn admit_ready(
                 );
                 reports.push(jump_event(item, "waiting", &text, &work.now));
                 held_jumps.push(item.clone());
+            }
+            if let Some(wait) = seat_wait(&reason) {
+                seats.held.push(HeldHead {
+                    role: role.clone(),
+                    wait,
+                });
             }
             reason
         } else {
@@ -755,7 +903,7 @@ fn admit_ready(
                     // the lead of a running plan from the plans source (DB6 cut 1), after this admission.
                     plans[i].status = "running".to_owned();
                     plans[i].lead = Some(role.clone());
-                    reserved_lanes += 1;
+                    admitted.insert(role.clone());
                     outcome = "admitted";
                     if let Some((item, why)) = &jump {
                         let text = format!(
@@ -777,10 +925,12 @@ fn admit_ready(
             error: reason,
         });
         if publication_failed {
+            complete = false;
             break;
         }
     }
     judgement |= !report_pull(ports, &work, &targets, &incidents, reports, &held_jumps);
+    seats.complete = complete;
     (judgement, false)
 }
 
@@ -790,7 +940,7 @@ fn no_lead_slot_free(
     project: &ProjectInfo,
     machine: &str,
     roles: &[String],
-    capacity: Capacity,
+    capacity: &Capacity,
     ports: &Ports,
 ) -> bool {
     let load = lead_load(
@@ -884,17 +1034,17 @@ pub fn incident_items(queue: &dyn Drain, work: &Work) -> Vec<String> {
     items
 }
 
-/// The machine facts one admission decision reads, fresh before each plan, and the lanes this wake already reserved.
+/// The machine facts one admission decision reads, fresh before each plan, and the leads this wake already admitted.
 pub struct AdmissionFacts<'a> {
     pub capacity: Capacity,
     pub machine: &'a str,
     pub roles: &'a [String],
-    pub reserved_lanes: usize,
+    pub admitted: &'a BTreeSet<String>,
 }
 
 /// Why the ready plan `plans[i]` is held now, and whether that hold needs the supervisor's judgement; `None` when it
 /// may be published. The one decision admission and the fast-lane door (`fgos supervisor fast-lane`) share: the
-/// portfolio hold, the lead slot (`supervisor.fastLaneLeads` reserve before `supervisor.maxLeads`), a free lane,
+/// portfolio hold, the lead slot (`supervisor.fastLaneLeads` reserve before `supervisor.maxLeads`), a free seat,
 /// the machine's capacity floors, then a collision or an unavailable lead role.
 #[allow(clippy::too_many_arguments)]
 pub fn ready_plan_hold(
@@ -933,7 +1083,14 @@ pub fn ready_plan_hold(
     ) {
         return Some(("held-max-leads".to_owned(), false));
     }
-    if facts.capacity.free_lanes <= facts.reserved_lanes {
+    // Each lead that will sit down is counted once: due already, or admitted in this wake.
+    let claimed = facts
+        .capacity
+        .due_leads
+        .union(facts.admitted)
+        .filter(|claimed| **claimed != role)
+        .count();
+    if facts.capacity.head_seats <= claimed {
         return Some(("held-no-lane".to_owned(), false));
     }
     if let Some(hold) = admission.capacity_hold() {

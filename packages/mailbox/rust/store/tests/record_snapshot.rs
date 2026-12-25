@@ -236,7 +236,7 @@ fn each_core_answer_writes_exactly_when_it_changed_the_state() {
         .id;
     assert_eq!(
         rec::read_state(&record)
-            .message(&id)
+            .mail(&id)
             .unwrap()
             .to_role
             .as_deref(),
@@ -286,11 +286,11 @@ fn each_core_answer_writes_exactly_when_it_changed_the_state() {
         .unwrap();
     wrote(held.wrote, "a finish of a real claim", true);
     let persisted = rec::read_state(&record);
-    let header = persisted.message(&id).unwrap();
+    let header = persisted.mail(&id).unwrap();
     assert_eq!(header.to_generation, generation);
     assert!(matches!(
         header.state,
-        fgos_mailbox_core::MessageState::Offered { .. }
+        fgos_mailbox_core::MailState::Offered { .. }
     ));
 }
 
@@ -509,7 +509,7 @@ fn legacy_snapshots_still_read_as_fixed_addresses() {
                 .unwrap_or_else(|| h["state"].as_str().unwrap().to_string())
         })
         .collect();
-    assert_eq!(states.len(), 4, "a message in each state: {states:?}");
+    assert_eq!(states.len(), 4, "a mail in each state: {states:?}");
 
     let record = fgos.record();
     std::fs::write(fgos.paths().snapshot(), &fixture).unwrap();
@@ -527,7 +527,7 @@ fn legacy_snapshots_still_read_as_fixed_addresses() {
         serde_json::json!({ "baselined": false, "cursor": {}, "seen": {}, "refusals": [] });
     assert_eq!(serde_json::to_value(&state).unwrap(), upgraded);
     assert!(
-        state.messages().all(|header| header.to_role.is_none()),
+        state.mails().all(|header| header.to_role.is_none()),
         "legacy role intent is unknowable"
     );
     let mut version_two = upgraded.clone();
@@ -539,7 +539,7 @@ fn legacy_snapshots_still_read_as_fixed_addresses() {
     .unwrap();
     let migrated = rec::read_state(&record);
     assert_eq!(serde_json::to_value(&migrated).unwrap(), upgraded);
-    assert!(migrated.messages().all(|header| header.to_role.is_none()));
+    assert!(migrated.mails().all(|header| header.to_role.is_none()));
 }
 
 #[test]

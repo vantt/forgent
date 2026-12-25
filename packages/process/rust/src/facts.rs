@@ -388,6 +388,48 @@ pub fn file_users(dev: u64, ino: u64) -> Option<Vec<FileUser>> {
     }
 }
 
+/// Milliseconds since the machine started, the time asleep included (Linux `CLOCK_BOOTTIME`, macOS
+/// `CLOCK_MONOTONIC`, Windows `GetTickCount64`): one monotonic clock every process of a boot reads alike, so a
+/// value written by one process is comparable in another under the same boot. `None` where it cannot be read.
+pub fn uptime_ms() -> Option<u64> {
+    #[cfg(unix)]
+    {
+        #[cfg(target_os = "linux")]
+        const CLOCK: libc::clockid_t = libc::CLOCK_BOOTTIME;
+        #[cfg(not(target_os = "linux"))]
+        const CLOCK: libc::clockid_t = libc::CLOCK_MONOTONIC;
+        let mut now: libc::timespec = unsafe { std::mem::zeroed() };
+        // SAFETY: clock_gettime only fills the value owned here.
+        if unsafe { libc::clock_gettime(CLOCK, &mut now) } != 0 {
+            return None;
+        }
+        Some(now.tv_sec as u64 * 1_000 + now.tv_nsec as u64 / 1_000_000)
+    }
+    #[cfg(windows)]
+    {
+        // SAFETY: GetTickCount64 has no preconditions.
+        Some(unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+}
+
+/// The file to read for the image this process runs, `started_as` being the path it was started by. Linux can
+/// still open the running image after that path was replaced; elsewhere the path is all there is.
+pub fn running_image(started_as: &std::path::Path) -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = started_as;
+        crate::platform::linux::running_image()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        started_as.to_path_buf()
+    }
+}
+
 /// Total and available bytes of the filesystem holding a path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskSpace {
@@ -475,6 +517,135 @@ pub fn memory_available_bytes() -> Option<u64> {
     #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
     {
         None
+    }
+}
+
+/// The home directory the account database names for the user this process runs as, whatever the environment says
+/// (Unix `getpwuid_r`, Windows `GetUserProfileDirectoryW`). `None` when the database does not answer.
+pub fn account_home() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        crate::platform::unix_account_home()
+    }
+    #[cfg(windows)]
+    {
+        crate::platform::windows::account_home()
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        None
+    }
+}
+
+/// Bytes of memory only the process `pid` holds (Linux: the private pages of `smaps_rollup`; macOS:
+/// `ri_phys_footprint`; Windows: `PrivateUsage`). `None` when the OS does not answer.
+pub fn private_bytes(pid: ProcId) -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::private_bytes(pid)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::private_bytes(pid)
+    }
+    #[cfg(windows)]
+    {
+        crate::platform::windows::private_bytes(pid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// User plus system CPU seconds the process `pid` itself has used so far. `None` when the OS does not answer.
+pub fn cpu_seconds(pid: ProcId) -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::cpu_seconds(pid)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        crate::platform::macos::cpu_seconds(pid)
+    }
+    #[cfg(windows)]
+    {
+        crate::platform::windows::cpu_seconds(pid)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// One resource's "some" pressure line: the share of time at least one task waited for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PressureReading {
+    /// Mean percent over the last 300 seconds, as the kernel keeps it.
+    pub avg300: f64,
+    /// Total waited microseconds since boot; two readings give the mean of the time between them
+    /// ([`mean_pressure_percent`]).
+    pub total_us: u64,
+}
+
+/// How hard the machine is waiting. Each resource is `None` when it cannot be read ("unknown", never 0).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MachinePressure {
+    pub disk: Option<PressureReading>,
+    pub memory: Option<PressureReading>,
+    pub cpu: Option<PressureReading>,
+}
+
+/// The kernel's pressure readings (Linux). Every part is `None` off Linux, when the kernel has pressure
+/// accounting off, or when a line does not parse.
+pub fn machine_pressure() -> MachinePressure {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::machine_pressure()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        MachinePressure::default()
+    }
+}
+
+/// Mean percent of the time between two [`PressureReading::total_us`] readings spent waiting, `interval` apart.
+/// `None` for a zero interval or a total that went backwards (a reboot between the readings).
+pub fn mean_pressure_percent(
+    earlier_total_us: u64,
+    later_total_us: u64,
+    interval: std::time::Duration,
+) -> Option<f64> {
+    let waited = later_total_us.checked_sub(earlier_total_us)?;
+    let interval_us = interval.as_micros();
+    (interval_us > 0).then(|| (waited as f64 * 100.0 / interval_us as f64).min(100.0))
+}
+
+/// What this machine is made of; each part is `None` where it cannot be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Hardware {
+    /// Logical processors.
+    pub cores: Option<u64>,
+    pub cpu_model: Option<String>,
+    pub memory_total_bytes: Option<u64>,
+    /// Model of the disk holding the asked path.
+    pub disk_model: Option<String>,
+    /// Size of that whole disk.
+    pub disk_size_bytes: Option<u64>,
+}
+
+/// The hardware of this machine and of the disk holding `path` (Linux; every part is `None` elsewhere).
+pub fn hardware(path: &std::path::Path) -> Hardware {
+    #[cfg(target_os = "linux")]
+    {
+        crate::platform::linux::hardware(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        Hardware::default()
     }
 }
 
@@ -793,6 +964,8 @@ pub(crate) struct Stat {
     pub tty_nr: i64,
     /// Foreground process group of the controlling terminal (field 8).
     pub tty_foreground_group: i64,
+    /// User plus system CPU time in clock ticks (fields 14 and 15).
+    pub cpu_ticks: u64,
     /// Start time in clock ticks since boot (field 22).
     pub start_ticks: u64,
 }
@@ -815,7 +988,12 @@ pub(crate) fn parse_stat(line: &str) -> Option<Stat> {
         session: fields.next()?.parse().ok()?,
         tty_nr: fields.next()?.parse().ok()?,
         tty_foreground_group: fields.next()?.parse().ok()?,
-        start_ticks: fields.nth(13)?.parse().ok()?,
+        cpu_ticks: fields
+            .nth(5)?
+            .parse::<u64>()
+            .ok()?
+            .saturating_add(fields.next()?.parse().ok()?),
+        start_ticks: fields.nth(6)?.parse().ok()?,
     })
 }
 
@@ -1206,6 +1384,14 @@ mod tests {
                 .as_deref(),
             Some("b1")
         );
+    }
+
+    #[test]
+    fn mean_pressure_is_the_waited_share_of_the_interval_and_unknown_when_it_cannot_be() {
+        let second = std::time::Duration::from_secs(1);
+        assert_eq!(mean_pressure_percent(1_000, 251_000, second), Some(25.0));
+        assert_eq!(mean_pressure_percent(0, 1, std::time::Duration::ZERO), None);
+        assert_eq!(mean_pressure_percent(10, 9, second), None);
     }
 
     #[test]

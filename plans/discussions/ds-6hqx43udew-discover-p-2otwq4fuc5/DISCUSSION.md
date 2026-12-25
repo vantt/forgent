@@ -1,7 +1,7 @@
 ---
 id: ds-6hqx43udew
 title: "Discovery: agy shows a transient not-logged-in line at startup that can be misread as a dead login"
-status: open
+status: settled
 source:
   - p-2otwq4fuc5
 created: 2026-12-24

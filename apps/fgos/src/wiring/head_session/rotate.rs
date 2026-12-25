@@ -1068,7 +1068,8 @@ impl RotatePorts for HostRotate<'_> {
             beside: beside.map(str::to_owned),
         };
         let host = super::start::HostStart { root: self.root };
-        let placed = super::start::place_head(self.root, &args, Some(gen), None, &host)?;
+        // The successor replaces a head that ends once it answered, so it is seated even over the level.
+        let placed = super::start::place_head(self.root, &args, Some(gen), None, true, &host)?;
         Ok(json!({
             "role": head_role(persona, name), "gen": placed.gen, "key": placed.placement["key"], "placement": placed.placement,
             "runDir": placed.run_dir, "cli": placed.cli, "persona": persona, "provider": placed.provider,

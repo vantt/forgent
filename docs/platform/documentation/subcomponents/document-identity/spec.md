@@ -321,7 +321,7 @@ The set of platform areas, plus `platform` for documents that govern all areas. 
 | `platform` | laws, governance, vision, reading map, system-wide rules | root files |
 | `agent-confinement` | the one runtime door that confines an agent process | 5 |
 | `agent-coordination` | coordination playbooks; routes current execution to runner owners | 429 |
-| `agent-mailbox` | message delivery between live agent sessions on one machine | 1 |
+| `agent-mailbox` | mail delivery between live agent sessions on one machine | 1 |
 | `agent-protocol` | per-CLI adapters that read what an agent CLI showed | 1 |
 | `claude-plugin` | the Claude Code plugin surface and slash commands | 2 |
 | `coexistence` | running fgOS beside another agent harness in one project | 1 |

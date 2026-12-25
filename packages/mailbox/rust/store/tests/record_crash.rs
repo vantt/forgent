@@ -90,7 +90,7 @@ fn child_entry() {
     panic!("the child passed its step {step:?} without stopping");
 }
 
-/// Two heads and one delivered message, so the old snapshot already
+/// Two heads and one delivered mail, so the old snapshot already
 /// references a body. Returns the record and the recipient's name.
 fn set_up(fgos: &TempFgos, limits: &Limits) -> (Record, String) {
     let record = fgos.record();
@@ -174,8 +174,8 @@ impl Before {
             );
             match change {
                 Change::Send => {
-                    let old: Vec<_> = self.state.messages().cloned().collect();
-                    let new: Vec<_> = after.messages().cloned().collect();
+                    let old: Vec<_> = self.state.mails().cloned().collect();
+                    let new: Vec<_> = after.mails().cloned().collect();
                     assert_eq!(new.len(), old.len() + 1);
                     assert_eq!(new[..old.len()], old[..]);
                     let added = &new[old.len()];
@@ -188,14 +188,14 @@ impl Before {
                 Change::Register => {
                     assert!(after.binding(&rec::key("head-c")).is_some());
                     assert_eq!(
-                        after.messages().collect::<Vec<_>>(),
-                        self.state.messages().collect::<Vec<_>>()
+                        after.mails().collect::<Vec<_>>(),
+                        self.state.mails().collect::<Vec<_>>()
                     );
                 }
             }
         }
         let limits = common::limits();
-        for header in after.messages().filter(|h| h.body_kept) {
+        for header in after.mails().filter(|h| h.body_kept) {
             assert!(
                 record
                     .body(&header.id, header.body_bytes, &limits)
@@ -222,7 +222,7 @@ fn assert_next_send_leaves_no_orphan(fgos: &TempFgos, record: &Record, to: &str)
         BTreeSet::from([name(&paths.snapshot()), name(&paths.bodies_dir())])
     );
     let referenced: BTreeSet<String> = rec::read_state(record)
-        .messages()
+        .mails()
         .filter(|h| h.body_kept)
         .map(|h| name(&paths.body(&h.id).unwrap()))
         .collect();

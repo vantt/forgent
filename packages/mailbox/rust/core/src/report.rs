@@ -4,7 +4,7 @@
 //! Every sentence comes from the frame contract and is filled by the
 //! frame's one filler; every value taken from the record goes through the
 //! frame's header escape.
-use crate::delivery::{AliasRefusal, MessageView, Refusal, SendOutcome};
+use crate::delivery::{AliasRefusal, MailView, Refusal, SendOutcome};
 use crate::envelope::Kind;
 use crate::frame::{self, escape_handle, escape_header, fill, section};
 use crate::ids::{Cli, ShortName, WriterKey};
@@ -335,7 +335,7 @@ pub fn list_text(rows: &[ListRow], long: bool, limits: &Limits) -> String {
 /// The read-only inbox listing: one line per pending item, oldest mail
 /// first then notices (the order `MailboxState::inbox` returns), or the
 /// empty line; `None` when the caller has no address.
-pub fn inbox_text(items: Option<&[MessageView]>, limits: &Limits) -> String {
+pub fn inbox_text(items: Option<&[MailView]>, limits: &Limits) -> String {
     let Some(items) = items else {
         return section("inbox.no-address").to_string();
     };
@@ -349,7 +349,7 @@ pub fn inbox_text(items: Option<&[MessageView]>, limits: &Limits) -> String {
             let from = escape_header(&item.from_label, limits);
             let offers = item.offers.to_string();
             let kind = match item.kind {
-                Kind::Message => "message",
+                Kind::Mail => "mail",
                 Kind::Notice => "notice",
             };
             let state = if item.in_flight {

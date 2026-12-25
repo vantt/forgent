@@ -1,7 +1,7 @@
 ---
 id: ds-xi2z4w6mqi
 title: "Discovery: A head renamed mid-flight cannot ack or cancel the owner questions it asked under its old role"
-status: open
+status: paused
 source:
   - p-siwamt2owf
 created: 2026-12-24

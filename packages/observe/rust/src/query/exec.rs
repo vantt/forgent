@@ -16,9 +16,9 @@ use super::time::{
 use crate::contract::{RecordSource, Window};
 use crate::record::registry::Registry;
 use crate::record::types::Record;
-use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// A window bound: an instant as `parse_instant` reads it, optionally floored to a clock unit by an `@hour`, `@day`
 /// or `@week` suffix (`-1h@hour` is the start of the previous hour, `@hour` the start of the current one).
@@ -309,13 +309,17 @@ fn unmeasured(reason: String) -> QueryResult {
     }
 }
 
-/// What the sources returned for one window, kept so queries run together read each source once.
+/// What the sources returned for one window, kept so queries run together read each source once. It is keyed by
+/// the source's position, so one value serves queries over the same source list only.
 type ReadKey = (usize, Option<String>, Option<String>);
 
 #[derive(Default)]
-struct SourceReads {
-    held: RefCell<HashMap<ReadKey, Result<Vec<Record>, String>>>,
+pub(crate) struct SourceReads {
+    held: Mutex<HashMap<ReadKey, Arc<SourceRead>>>,
 }
+
+/// One read, filled by the first query that asks; a query asking while it runs waits for it.
+type SourceRead = OnceLock<Result<Vec<Record>, String>>;
 
 impl SourceReads {
     fn read(
@@ -325,15 +329,21 @@ impl SourceReads {
         root: &Path,
         window: &Window,
     ) -> Result<Vec<Record>, String> {
-        self.held
-            .borrow_mut()
-            .entry((at, window.since.clone(), window.until.clone()))
-            .or_insert_with(|| {
-                source
-                    .records(root, window)
-                    .map_err(|e| format!("{}: {e}", source.source_id()))
-            })
-            .clone()
+        let key = (at, window.since.clone(), window.until.clone());
+        let read = Arc::clone(
+            self.held
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .entry(key)
+                .or_default(),
+        );
+        // Outside the map's lock: reads of different sources run at the same time.
+        read.get_or_init(|| {
+            source
+                .records(root, window)
+                .map_err(|e| format!("{}: {e}", source.source_id()))
+        })
+        .clone()
     }
 }
 
@@ -347,7 +357,7 @@ pub fn run_all(queries: &[Query], ctx: &QueryContext) -> Vec<Result<QueryResult,
     queries.iter().map(|q| run_with(q, ctx, &reads)).collect()
 }
 
-fn run_with(
+pub(crate) fn run_with(
     query: &Query,
     ctx: &QueryContext,
     reads: &SourceReads,

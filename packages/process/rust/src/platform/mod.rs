@@ -141,6 +141,38 @@ pub(crate) fn as_pid_t(pid: ProcId) -> Option<libc::pid_t> {
     libc::pid_t::try_from(pid.0).ok()
 }
 
+/// The home of the real user in the account database, shared by the unix drivers.
+#[cfg(unix)]
+pub(crate) fn unix_account_home() -> Option<std::path::PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    let mut buf = vec![0 as libc::c_char; 1024];
+    loop {
+        // SAFETY: plain data; zero is its empty value.
+        let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+        let mut found: *mut libc::passwd = std::ptr::null_mut();
+        // SAFETY: every out-pointer is live and `buf` has the length given.
+        let code = unsafe {
+            libc::getpwuid_r(
+                libc::getuid(),
+                &mut entry,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut found,
+            )
+        };
+        if code == libc::ERANGE && buf.len() < 1 << 20 {
+            buf.resize(buf.len() * 2, 0);
+            continue;
+        }
+        if code != 0 || found.is_null() || entry.pw_dir.is_null() {
+            return None;
+        }
+        // SAFETY: a found entry's `pw_dir` is a NUL-terminated string inside `buf`, which is alive.
+        let home = unsafe { std::ffi::CStr::from_ptr(entry.pw_dir) }.to_bytes();
+        return (!home.is_empty()).then(|| std::ffi::OsString::from_vec(home.to_vec()).into());
+    }
+}
+
 /// The host name through `gethostname`, shared by the unix drivers.
 #[cfg(unix)]
 pub(crate) fn unix_hostname() -> String {

@@ -91,6 +91,15 @@ Verification of the addon is per process: the loader hashes the `.node` file onc
 
 The Node budget is 60 lines of client; the Node judge, its `/proc` and `ps` readers and every private liveness copy are deleted. The internal host route that once answered a single pid is deleted too: no route answers a process question, and the exports of the door are the only Node surface.
 
+### Machine facts
+
+Two facts about the machine itself sit beside the memory, disk and load readers. Both follow one rule: a part that cannot be read is absent ("unknown"), never zero.
+
+- **Pressure** (`machine_pressure`). For disk, memory and CPU each, the `some` line of the kernel's pressure accounting (`/proc/pressure/{io,memory,cpu}`): the mean percent of the last 300 seconds during which at least one task waited, and the total waited microseconds since boot. Two totals and the time between them give the exact mean of that time (`mean_pressure_percent`); a zero interval or a total that went backwards is unknown. Absent off Linux, when the kernel has the accounting off, and when a line does not parse.
+- **Hardware** (`hardware`). Logical processors, CPU model, total memory, and the model and size of the whole disk holding a given path. Linux only; a filesystem without a block device of its own (for example btrfs or an overlay) has no disk part.
+
+The process component only reads them. What a level of pressure means is supervision's (`machine_level`), and the files they are kept in are the run supervisor's (`machine_capacity`).
+
 ## 4. Control
 
 - **Signal by identity.** Linux: `pidfd_open`, check the start time, `pidfd_send_signal`, so there is no pid-reuse window. Other platforms: the tuple is checked right before `kill`, and the remaining window is stated.

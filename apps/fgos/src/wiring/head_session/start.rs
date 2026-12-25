@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use fgos_execution_engine::transport_round::session_attempt::SessionLaunchError;
+use fgos_execution_engine::transport_round::session_attempt::{SessionLaunchError, POOL_FULL};
 use fgos_session_host::{permissions, placement, rotation::handoff};
 
 use super::{check_head_args, head_key, head_role, lineage_of, HeadRefusal};
@@ -489,6 +489,7 @@ pub fn place_head(
     args: &StartArgs,
     gen: Option<u64>,
     wake_from: Option<&Value>,
+    replaces: bool,
     ports: &dyn StartPorts,
 ) -> Result<Placed, HeadRefusal> {
     let (persona, name) = (args.persona.as_str(), args.name.as_str());
@@ -590,6 +591,9 @@ pub fn place_head(
         "beside": args.beside,
         "display": { "role": persona, "title": subject_of(name, task.as_ref()) },
     });
+    if replaces {
+        request["replaces"] = json!(true);
+    }
     if let Some(dir) = &workdir {
         request["workdir"] = json!(dir.display().to_string());
     }
@@ -604,17 +608,26 @@ pub fn place_head(
     let fall_back = || {
         let mut refused = wake_from.cloned().unwrap_or_else(|| json!({}));
         refused["resumeRefused"] = json!(true);
-        place_head(root, args, None, Some(&refused), ports)
+        place_head(root, args, None, Some(&refused), replaces, ports)
     };
     let launched = match ports.launch(&request) {
         Ok(launched) => launched,
         Err(e) => {
+            // A full pool is not a failed resume: nothing is started again and the slept record stays.
+            let refused_by_role = ports.role_refusal(&key);
+            if e.code == POOL_FULL || refused_by_role.as_ref().is_some_and(|r| r.0 == POOL_FULL) {
+                let why = refused_by_role.map_or(e.message, |r| r.1);
+                return Err(HeadRefusal::new(
+                    POOL_FULL,
+                    format!("{role} was not started: {why}"),
+                ));
+            }
             let exited = e.code == "launch-unknown"
                 && e.extra.get("launchState").and_then(Value::as_str) == Some("exited");
             if resuming && (e.code == "seed-failed" || e.code == "resume-unsupported" || exited) {
                 return fall_back();
             }
-            if let Some((code, why)) = ports.role_refusal(&key) {
+            if let Some((code, why)) = refused_by_role {
                 return Err(HeadRefusal::new(
                     code,
                     format!("{role} was not started: {why}"),
@@ -678,7 +691,7 @@ pub fn start(root: &Path, args: &StartArgs, ports: &dyn StartPorts) -> Result<Va
     let old =
         placement::read(&lineage).map_err(|e| HeadRefusal::new("start-refused", e.to_string()))?;
     let wake_from = old.filter(|o| o["retiredReason"].as_str() == Some("sleep"));
-    let placed = place_head(root, args, None, wake_from.as_ref(), ports)?;
+    let placed = place_head(root, args, None, wake_from.as_ref(), false, ports)?;
     let mut record = json!({
         "role": role, "gen": placed.gen, "placement": placed.placement, "runDir": placed.run_dir,
         "persona": persona, "startedAt": super::iso(ports.now_ms()),
@@ -1145,7 +1158,7 @@ impl StartPorts for HostStart<'_> {
         )
         .ok()?;
         let code = note["code"].as_str()?;
-        matches!(code, "head-role-not-bound" | "head-role-held").then(|| {
+        matches!(code, "head-role-not-bound" | "head-role-held" | POOL_FULL).then(|| {
             (
                 code.to_owned(),
                 note["why"].as_str().unwrap_or_default().to_owned(),

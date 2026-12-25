@@ -419,6 +419,193 @@ fn the_presence_heartbeat_verb_is_served_and_a_machine_that_cannot_publish_is_re
     );
 }
 
+/// Publishes a heartbeat that is due again and reads `freeLeads` of the record on origin.
+fn published_free_leads(scene: &Scene) -> Value {
+    let _ = fs::remove_dir_all(scene.root.join("state/identity/presence-published.d"));
+    let beat = scene.data(&["presence", "heartbeat", "--json"]);
+    assert_eq!(beat["published"], true, "{beat}");
+    let machine = fs::read_to_string(scene.root.join("state/machine-id")).unwrap();
+    let record = git(
+        &scene.root.join("remote.git"),
+        &[
+            "log",
+            "-1",
+            "--format=%B",
+            &format!("refs/fgos/presence/{}", machine.trim()),
+        ],
+    );
+    serde_json::from_str::<Value>(&record).unwrap()["freeLeads"].clone()
+}
+
+// No other test joins the heartbeat verb to admission's facts: the record and its signature are owned by
+// `packages/identity/rust/tests/presence.rs`, the arithmetic by the host's `free_leads_tests`.
+#[test]
+fn the_presence_heartbeat_publishes_how_many_more_leads_this_machine_would_take() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: the_presence_heartbeat_publishes_how_many_more_leads_this_machine_would_take: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("presence-count", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    assert_eq!(published_free_leads(&scene), 0, "the watcher is off");
+
+    scene.set_global(WATCHER_ON);
+    // Level 4 leaves two head seats.
+    write_level(&scene, 4);
+    assert_eq!(published_free_leads(&scene), 2);
+
+    // A running plan whose lead is not live is due: it takes one of those seats.
+    let base = git(&scene.project(), &["rev-parse", "main"]);
+    let plan = format!("plan:{PLAN}");
+    scene.data(&["backlog", "set", &plan, "--status", "running"]);
+    scene.data(&[
+        "backlog",
+        "claim",
+        &plan,
+        "--holder",
+        "head:lead-demo-due",
+        "--claim-base",
+        &base,
+        "--json",
+    ]);
+    assert_eq!(published_free_leads(&scene), 1);
+
+    fs::write(
+        scene.project().join(".fgos/config.yaml"),
+        WATCHER_CONFIG.replace("supervisor:\n", "supervisor:\n  maxLeads: 1\n"),
+    )
+    .unwrap();
+    assert_eq!(published_free_leads(&scene), 0, "at maxLeads");
+}
+
+/// One finished test run in a project's inbox, waiting to be collected.
+fn drop_in_inbox(scene: &Scene) -> PathBuf {
+    let inbox = scene.project().join(".fgos/runtime/capacity/inbox");
+    fs::create_dir_all(&inbox).unwrap();
+    let file = inbox.join("run-1.json");
+    fs::write(&file, "{\"seconds\":10.0,\"standard\":true}").unwrap();
+    file
+}
+
+fn measure(scene: &Scene) -> Value {
+    scene.data(&["presence", "measure", "--json"])
+}
+
+/// The lines of one file of the machine's capacity directory.
+fn capacity_lines(scene: &Scene, name: &str) -> usize {
+    fs::read_to_string(scene.root.join("state/capacity").join(name))
+        .map_or(0, |text| text.lines().count())
+}
+
+fn level_file(scene: &Scene) -> Option<Value> {
+    let bytes = fs::read(scene.root.join("state/capacity/level.json")).ok()?;
+    Some(serde_json::from_slice(&bytes).unwrap())
+}
+
+// No other test runs the measure verb: the level rules, the capacity files and the seat count are owned by their
+// crates, and this proves the binary joins them.
+#[test]
+fn presence_measure_writes_one_sample_and_a_level_and_a_readable_pressure_clears_unreadable_since()
+{
+    let scene = Scene::new("measure", WATCHER_CONFIG);
+    let readable = fgos_process::facts::machine_pressure().disk.is_some();
+
+    let first = measure(&scene);
+
+    assert_eq!(first["outcome"], "measured", "{first}");
+    assert_eq!(capacity_lines(&scene, "samples.jsonl"), 1);
+    assert_eq!(first["sample"]["disk"].is_null(), !readable, "{first}");
+    assert_eq!(first["sample"]["seats"]["lane"], 0, "{first}");
+    assert_eq!(first["sample"]["seats"]["headSeat"], 0, "{first}");
+    assert_eq!(first["thresholds"]["low"], 30.0, "{first}");
+    assert_eq!(first["thresholds"]["high"], 45.0, "{first}");
+    assert!(first["levelBefore"].is_null(), "{first}");
+    if !readable {
+        assert!(level_file(&scene).is_none(), "no pressure, no level");
+        return;
+    }
+    assert_eq!(first["levelAfter"], 4, "{first}");
+    let mut level = level_file(&scene).expect("a level");
+    level["unreadableSince"] = serde_json::json!(1);
+    fs::write(
+        scene.root.join("state/capacity/level.json"),
+        level.to_string(),
+    )
+    .unwrap();
+    let second = measure(&scene);
+    assert_eq!(second["levelBefore"], 4, "{second}");
+    assert!(
+        level_file(&scene).unwrap()["unreadableSince"].is_null(),
+        "{second}"
+    );
+}
+
+// No other test proves two projects share one sample a minute while each still empties its own inbox.
+#[test]
+fn presence_measure_of_a_second_project_within_fifty_seconds_writes_no_sample_but_collects_its_inbox(
+) {
+    let first = Scene::new("measure-first", WATCHER_CONFIG);
+    let second = Scene::new("measure-second", WATCHER_CONFIG);
+    fs::write(
+        second.project().join(".fgos/project.json"),
+        "{\"v\":1,\"projectId\":\"fedcba9876543210fedcba9876543210\",\"handle\":\"other\",\"createdAt\":\"2026-01-01T00:00:00Z\"}\n",
+    )
+    .unwrap();
+    // One machine: the second project uses the first one's state root.
+    second.vars.borrow_mut().push((
+        "FGOS_STATE_ROOT".to_owned(),
+        first.root.join("state").display().to_string(),
+    ));
+    measure(&first);
+    let waiting = drop_in_inbox(&second);
+
+    let answer = measure(&second);
+
+    assert_eq!(answer["outcome"], "sampled-by-other", "{answer}");
+    assert_eq!(answer["inbox"]["collected"], 1, "{answer}");
+    assert!(!waiting.exists(), "{answer}");
+    assert_eq!(capacity_lines(&first, "samples.jsonl"), 1);
+    assert_eq!(capacity_lines(&first, "runs.jsonl"), 1);
+}
+
+// No other test proves the thresholds the job reads come from the machine's recorded runs.
+#[test]
+fn presence_measure_learns_its_thresholds_from_thirty_recorded_runs() {
+    let scene = Scene::new("measure-learn", WATCHER_CONFIG);
+    let run = |disk: u32, seconds: u32| {
+        format!(
+            "{{\"seconds\":{seconds},\"cpuSeconds\":50,\"pressure\":{{\"disk\":{disk}}},\"standard\":true}}\n"
+        )
+    };
+    let runs: String = std::iter::repeat_n(run(5, 100), 25)
+        .chain(std::iter::repeat_n(run(50, 300), 5))
+        .collect();
+    fs::create_dir_all(scene.root.join("state/capacity")).unwrap();
+    fs::write(scene.root.join("state/capacity/runs.jsonl"), runs).unwrap();
+
+    let answer = measure(&scene);
+
+    assert_eq!(answer["thresholds"]["low"], 5.0, "{answer}");
+    assert_eq!(answer["thresholds"]["high"], 20.0, "{answer}");
+}
+
+// No other test proves the job gives up on a busy seat door without losing what is in the inbox.
+#[test]
+fn presence_measure_leaves_the_inbox_and_writes_nothing_while_another_process_holds_the_door() {
+    let scene = Scene::new("measure-door", WATCHER_CONFIG);
+    let waiting = drop_in_inbox(&scene);
+    let _door = fgos_run_supervisor::lanes::door(&scene.root.join("state/locks"), 0)
+        .unwrap()
+        .expect("the test takes the door");
+
+    let answer = measure(&scene);
+
+    assert_eq!(answer["outcome"], "door-busy", "{answer}");
+    assert!(waiting.exists(), "{answer}");
+    assert_eq!(capacity_lines(&scene, "samples.jsonl"), 0);
+    assert!(level_file(&scene).is_none());
+}
+
 #[test]
 fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate() {
     let scene = Scene::new("tick", WATCHER_CONFIG);
@@ -660,16 +847,21 @@ fn the_queue_lists_the_raised_event_and_done_refuses_until_it_is_handled() {
     assert_eq!(done["done"], true, "{done}");
 }
 
-/// Sets the modification time of `path` (a directory or a file) two days back; a missing path is skipped.
-fn make_old(path: &Path) {
-    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(2 * 86_400);
+/// Sets the modification time of `path` (a directory or a file) `days` days back; a missing path is skipped.
+fn make_old(path: &Path, days: u64) {
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400);
     if let Ok(file) = fs::File::open(path) {
         file.set_modified(old).unwrap();
     }
 }
 
-/// Makes a linked worktree look untouched for two days: its directory, link file and registration files.
+/// Makes a linked worktree look untouched for eight days, past the default `cleanup.ttlDays`.
 fn age_worktree(project: &Path, path: &Path, name: &str) {
+    age_worktree_by(project, path, name, 8);
+}
+
+/// Makes a linked worktree look untouched for `days` days: its directory, link file and registration files.
+fn age_worktree_by(project: &Path, path: &Path, name: &str, days: u64) {
     let admin = project.join(".git/worktrees").join(name);
     for p in [
         path.to_path_buf(),
@@ -678,7 +870,7 @@ fn age_worktree(project: &Path, path: &Path, name: &str) {
         admin.join("HEAD"),
         admin.join("index"),
     ] {
-        make_old(&p);
+        make_old(&p, days);
     }
 }
 
@@ -689,8 +881,8 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
         eprintln!("skip: a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_the_disk_far_above_the_floor_and_only_report_the_rest: running under the fgOS gate");
         return;
     }
-    // A one-day idle age reports what was never delivered; no disk floor is set, so no sweep gate is open.
-    let config = format!("{WATCHER_CONFIG}cleanup:\n  ttlDays: 1\n");
+    // Delivered worktrees go after three idle days; no disk floor is set, so no sweep gate is open.
+    let config = format!("{WATCHER_CONFIG}cleanup:\n  ttlDays: 3\n");
     let scene = Scene::new("disk-sweep", &config);
     let project = scene.project();
     let worktrees = scene.root.join("project-worktrees");
@@ -700,6 +892,7 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     for name in [
         "idle",
         "fresh",
+        "young",
         "used",
         "undelivered",
         "dirty",
@@ -718,7 +911,8 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     fs::write(undelivered.join("work.txt"), "unmerged\n").unwrap();
     git(&undelivered, &["add", "work.txt"]);
     git(&undelivered, &["commit", "-q", "-m", "unmerged work"]);
-    // Everything but the fresh one has been untouched for two days; a process keeps its directory as its own.
+    // All but the fresh and the young one have been untouched past the three days; a process keeps its directory.
+    age_worktree_by(&project, &worktrees.join("young"), "young", 2);
     for name in ["idle", "used", "undelivered", "dirty", running.as_str()] {
         age_worktree(&project, &worktrees.join(name), name);
     }
@@ -759,7 +953,7 @@ fn a_tick_and_a_keeper_run_free_a_delivered_worktree_and_a_merged_branch_with_th
     assert_eq!(
         (
             alive("idle"),
-            alive("fresh"),
+            alive("fresh") && alive("young"),
             alive("used"),
             alive("undelivered")
         ),
@@ -1258,7 +1452,9 @@ fn fast_lane_lands_one_plan_commit_and_starts_one_lead_and_at_the_cap_writes_the
         "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
     );
     let scene = Scene::new("fast-lane", &config);
-    let _heads = scene.serve_heads();
+    let heads = scene.serve_heads();
+    // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
+    heads.keep_briefed_heads_running();
     // A normal plan holds the one maxLeads slot: only the fast-lane reserve is free.
     scene.data(&[
         "backlog",
@@ -1399,7 +1595,9 @@ fn two_concurrent_fast_lane_calls_for_one_row_leave_one_plan_and_refuse_the_seco
         "supervisor:\n  maxLeads: 1\n  fastLaneLeads: 1\n",
     );
     let scene = Scene::new("fast-lane-twice", &config);
-    let _heads = scene.serve_heads();
+    let heads = scene.serve_heads();
+    // A repeated call resumes a running plan whose lead is gone, so the lead must stay.
+    heads.keep_briefed_heads_running();
     let row = add_backlog_row(&scene, "Fix one hunk");
     git(&scene.project(), &["push", "-q", "origin", "main"]);
     let args = ["supervisor", "fast-lane", row.as_str(), "--json"];
@@ -1502,6 +1700,18 @@ struct IdleHerdr {
     env: Vec<(String, String)>,
     dir: PathBuf,
     _server: UnixListener,
+}
+
+impl IdleHerdr {
+    /// Shows a working agent once a brief was typed, so the delivery is confirmed. A head whose brief stays
+    /// unconfirmed is cancelled a few seconds later, and its role goes free.
+    fn keep_briefed_heads_running(&self) {
+        fs::write(
+            self.dir.join("screen.after-brief.txt"),
+            "Working... (esc to interrupt)\n",
+        )
+        .unwrap();
+    }
 }
 
 impl Drop for IdleHerdr {
@@ -2290,6 +2500,131 @@ fn slots_answers_the_lane_view_of_the_standard_pool_of_four() {
     assert_eq!(lanes["free"], 4, "{view}");
     assert_eq!(lanes["live"], 0, "{view}");
     assert!(lanes["seats"].is_array(), "{view}");
+    let pool = &view["pool"];
+    assert_eq!(pool["mode"], "fixed", "{view}");
+    assert!(pool["level"].is_null(), "{view}");
+    assert_eq!(pool["thresholds"]["low"], 30.0, "{view}");
+    assert_eq!(pool["held"]["heads"], 0, "{view}");
+    assert!(pool["waiting"].as_array().unwrap().is_empty(), "{view}");
+
+    write_level(&scene, 6);
+    let pool = scene.data(&["slots", "--json"])["pool"].clone();
+    assert_eq!(pool["mode"], "measured", "{pool}");
+    assert_eq!(pool["level"], 6, "{pool}");
+    assert!(pool["changedAt"].as_u64().is_some(), "{pool}");
+    assert!(pool["measuredAt"].as_u64().is_some(), "{pool}");
+}
+
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+/// Puts the scene's machine in measured mode at `level`, measured now.
+fn write_level(scene: &Scene, level: u64) {
+    let now = epoch_ms() / 1000;
+    fgos_run_supervisor::machine_capacity::write_level(
+        &scene.root.join("state"),
+        &fgos_run_supervisor::machine_capacity::LevelRecord {
+            level,
+            changed_at: now,
+            measured_at: now,
+            unreadable_since: None,
+        },
+    )
+    .unwrap();
+}
+
+// No other test joins the wake door to the machine's seat pool: the order between projects is owned by
+// `packages/run-supervisor/rust/tests/lanes.rs`, the marker rules by the host's `head_marker_tests`.
+#[test]
+fn seat_admission_holds_the_project_behind_in_the_order_and_its_marker_keeps_the_seat_for_it() {
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: seat_admission_holds_the_project_behind_in_the_order_and_its_marker_keeps_the_seat_for_it: running under the fgOS gate");
+        return;
+    }
+    use fgos_run_supervisor::lanes;
+    let scene = Scene::new("seat-order", WATCHER_CONFIG);
+    let _heads = scene.serve_heads();
+    seed_ready_plan(&scene);
+    let state = scene.root.join("state");
+    let locks = state.join("locks");
+    write_level(&scene, 2);
+    fn request(project: &'static str) -> lanes::SeatRequest<'static> {
+        lanes::SeatRequest {
+            project,
+            kind: lanes::WORKER_KIND,
+            role: None,
+            attempt_id: project,
+            ceiling: 4,
+            replaces: false,
+        }
+    }
+    // One seat is left. This project holds the other one; the other project holds none and waits for a lead.
+    let ours = lanes::take_seat(&locks, &state, &request(PROJECT_ID), 0).unwrap();
+    let their_lead = lanes::waiter_id("p-other", "head:lead-other");
+    lanes::write_waiter(
+        &locks,
+        &their_lead,
+        &lanes::Waiter {
+            project: "p-other".into(),
+            kind: "lead".into(),
+            role: Some("head:lead-other".into()),
+            attempt_id: "theirs".into(),
+            since: 1,
+            fresh_until: epoch_ms() + 600_000,
+            refused_by: lanes::RefusedBy::Level,
+        },
+    )
+    .unwrap();
+    let marker = || {
+        lanes::read_waiters(&locks)
+            .into_iter()
+            .map(|(_, w)| w)
+            .find(|w| w.project == PROJECT_ID && w.kind == "lead")
+    };
+
+    let lead_starts = || {
+        let mut starts = scene.head_starts();
+        starts.retain(|head| head.starts_with("head-lead-"));
+        starts
+    };
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert!(lead_starts().is_empty(), "no lead starts");
+    let first = marker().expect("a marker on disk");
+    assert_eq!(
+        first.role.as_deref(),
+        Some("head:lead-demo-260101-0000-demo")
+    );
+    assert_eq!(first.refused_by, lanes::RefusedBy::Order);
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(marker().expect("the marker survives").since, first.since);
+
+    // The seats change hands: the other project now holds more, so its waiting worker is behind this lead.
+    lanes::remove_waiter(&locks, &their_lead);
+    drop(ours);
+    let _theirs = lanes::take_seat(&locks, &state, &request("p-other"), 0).unwrap();
+    let refused = lanes::ask_seat(&locks, &state, &request("p-other")).unwrap_err();
+    assert!(
+        matches!(
+            refused,
+            lanes::SeatError::Refused {
+                by: Some(lanes::RefusedBy::Order),
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+
+    scene.data(&["supervisor", "wake", "--json"]);
+    assert_eq!(
+        lead_starts(),
+        ["head-lead-demo-260101-0000-demo-1"],
+        "the lead takes the seat kept for it"
+    );
+    assert!(marker().is_none(), "a seated lead has no marker");
 }
 
 #[test]
@@ -3399,10 +3734,7 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
     ]);
     // The pane's foreground process is a Claude whose executable sits in `versions/<pin>`; the verb takes
     // the version from that process, not from the head's identity record.
-    let pin = fgos_agent_protocol::terminal::adapter_for("claude")
-        .unwrap()
-        .pinned_version()
-        .to_string();
+    let pin = "99.0.1".to_string();
     let folder = scene.root.join("claude-exe/versions");
     fs::create_dir_all(&folder).unwrap();
     let exe = folder.join(&pin);
@@ -3436,6 +3768,24 @@ fn session_type_takes_the_cli_version_from_the_process_in_the_pane_and_is_refuse
         }
         command.output().unwrap()
     };
+    // The fake pane never draws the typed line, so a version this machine has no record of gets no Enter,
+    // and the refusal names the version read from the process.
+    let unread = type_to_head(&[]);
+    assert!(!unread.status.success());
+    let why = text(&unread);
+    assert!(why.contains("composer-readback-mismatch"), "{why}");
+    assert!(why.contains(&pin), "{why}");
+    let sent = fs::read_to_string(scene.root.join("herdr/sent.jsonl")).unwrap();
+    assert_eq!(sent.lines().count(), 1, "no Enter: {sent}");
+    fs::remove_file(scene.root.join("herdr/sent.jsonl")).unwrap();
+    // A version on record is submitted without the read-back.
+    let state = scene.root.join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(
+        state.join("typed-wake-versions.json"),
+        format!(r#"{{"claude":["{pin}"]}}"#),
+    )
+    .unwrap();
     let submitted = type_to_head(&[]);
     assert!(submitted.status.success(), "{}", text(&submitted));
     let answer: Value = serde_json::from_slice(&submitted.stdout).unwrap();
@@ -5154,11 +5504,68 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
         // The second in pull order is a bug: its first hop is an investigation, which takes one of the same places.
         scene.data(&["backlog", "set", &rows[1], "--work-type", "bug"]);
         git(&scene.project(), &["push", "-q", "origin", "main"]);
-        scene.data(&["supervisor", "wake", "--json"]);
-        let records = scene.data(&["supervisor", "records", "--json"]);
         let first_hop = |r: &&serde_json::Value| {
             r["step"] == "coding/discover" || r["step"] == "coding/investigate"
         };
+        let wake = || {
+            scene.data(&["supervisor", "wake", "--json"]);
+            let records = scene.data(&["supervisor", "records", "--json"]);
+            let found: Vec<(String, String, String)> = records["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(first_hop)
+                .map(|r| {
+                    (
+                        r["item"].as_str().unwrap().to_owned(),
+                        r["decision"]["action"]["kind"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                        r["decision"]["reason"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    )
+                })
+                .collect();
+            (found, records)
+        };
+        // Another project holds the only worker seat: every discovery is held for room and claims no place
+        // (a claim would name the cap on the rows behind), and a cap that refuses too is named first.
+        let state = scene.root.join("state");
+        write_level(&scene, 1);
+        let seat = fgos_run_supervisor::lanes::take_seat(
+            &state.join("locks"),
+            &state,
+            &fgos_run_supervisor::lanes::SeatRequest {
+                project: "p-other",
+                kind: fgos_run_supervisor::lanes::WORKER_KIND,
+                role: None,
+                attempt_id: "theirs",
+                ceiling: 4,
+                replaces: false,
+            },
+            0,
+        )
+        .unwrap();
+        let (held, records) = wake();
+        let refusal = if limit == Some(0) {
+            "discover-cap"
+        } else {
+            "resource-held"
+        };
+        assert_eq!(held.len(), rows.len(), "{records}");
+        for (item, action, reason) in &held {
+            assert_eq!(
+                (action.as_str(), reason.as_str()),
+                ("hold", refusal),
+                "{item}: {records}"
+            );
+        }
+        drop(seat);
+        write_level(&scene, 4);
+        let (found, records) = wake();
         let bug = records["records"]
             .as_array()
             .unwrap()
@@ -5167,25 +5574,6 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             .unwrap();
         assert_eq!(bug["step"], "coding/investigate", "{records}");
         assert_eq!(bug["needs"]["ref"], "coding:investigate", "{records}");
-        let found: Vec<(String, String, String)> = records["records"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter(first_hop)
-            .map(|r| {
-                (
-                    r["item"].as_str().unwrap().to_owned(),
-                    r["decision"]["action"]["kind"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                    r["decision"]["reason"]
-                        .as_str()
-                        .unwrap_or_default()
-                        .to_owned(),
-                )
-            })
-            .collect();
         // The seam lists bare items in pull order, which the first two places follow.
         let listed: Vec<&String> = found.iter().map(|f| &f.0).collect();
         assert_eq!(listed, rows.iter().collect::<Vec<_>>(), "{records}");
@@ -5202,5 +5590,28 @@ fn max_discoveries_starts_the_first_in_pull_order_and_holds_the_rest_and_zero_st
             );
         }
         assert_eq!(git_events(&scene, "supervision.keeper-raise"), 0);
+        // A started discovery is the Workflow's own start on its item, not a case activity: it opens the item's case.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        for item in rows.iter().take(started) {
+            let named = format!("\"work:{item}\"");
+            loop {
+                let cases: String = fs::read_dir(scene.project().join(".fgos/workflow-runs"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .filter_map(|case| fs::read_to_string(case.path().join("events.jsonl")).ok())
+                    .collect();
+                if cases.contains(&named) {
+                    break;
+                }
+                let log = fs::read_to_string(scene.project().join(".fgos/runtime/keeper/runs.log"))
+                    .unwrap_or_default();
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "{item} has no case: {cases}\n{log}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        }
     }
 }

@@ -260,15 +260,15 @@ Accepted by the owner on 2026-10-20. V-011 stays as written.
 V-011 says the first foundation does not require a general mailbox and that a
 new persisted entity needs a distinct authority, recovery need, or invariant.
 This decision records one exception that is not a general mailbox: a component
-that places a message into the context of a live agent session on one machine,
+that places a mail into the context of a live agent session on one machine,
 with an honest receipt, and that keeps text from another agent from ever being
 treated as the user's.
 
 It claims two of V-011's three tests and makes no claim for the third:
 
 1. Distinct authority: only this component decides whether, when and how a
-   message enters a live agent's context.
-2. Invariant: a message from another agent is peer input, never user input, and
+   mail enters a live agent's context.
+2. Invariant: a mail from another agent is peer input, never user input, and
    never carries permission.
 3. Recovery need: not claimed. Nothing in the first slice outlives its machine's
    local record.

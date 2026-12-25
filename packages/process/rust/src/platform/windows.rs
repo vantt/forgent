@@ -135,6 +135,11 @@ impl ProcessHandle {
     /// The creation FILETIME, read whether or not the process has ended (the process object
     /// keeps it). Needs query access.
     fn creation_filetime(&self) -> io::Result<u64> {
+        self.times().map(|[creation, ..]| creation)
+    }
+
+    /// `[creation, kernel, user]` of `GetProcessTimes`, in 100 ns units. Needs query access.
+    fn times(&self) -> io::Result<[u64; 3]> {
         let mut creation = FileTime::default();
         let mut exit = FileTime::default();
         let mut kernel = FileTime::default();
@@ -144,7 +149,7 @@ impl ProcessHandle {
         {
             return Err(io::Error::last_os_error());
         }
-        Ok(creation.as_u64())
+        Ok([creation.as_u64(), kernel.as_u64(), user.as_u64()])
     }
 }
 
@@ -802,6 +807,62 @@ pub fn memory_available_bytes() -> Option<u64> {
         status
     };
     Some(status.ullAvailPhys)
+}
+
+/// User plus kernel time of the process.
+pub fn cpu_seconds(pid: ProcId) -> Option<f64> {
+    let handle = ProcessHandle::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+    let [_, kernel, user] = handle.times().ok()?;
+    Some(kernel.saturating_add(user) as f64 / 1e7)
+}
+
+/// `PrivateUsage` of the process's memory counters.
+pub fn private_bytes(pid: ProcId) -> Option<u64> {
+    use windows_sys::Win32::System::ProcessStatus::{
+        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    };
+    let handle = ProcessHandle::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok()?;
+    // SAFETY: plain data; zero is its empty value.
+    let mut counters: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    counters.cb = size;
+    // SAFETY: an open process handle and a structure of the size passed, which the call accepts in its
+    // extended form.
+    let ok = unsafe {
+        K32GetProcessMemoryInfo(
+            handle.0.cast(),
+            std::ptr::addr_of_mut!(counters).cast::<PROCESS_MEMORY_COUNTERS>(),
+            size,
+        )
+    };
+    (ok != 0).then_some(counters.PrivateUsage as u64)
+}
+
+/// The profile directory of the user in this process's token.
+pub fn account_home() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::UI::Shell::GetUserProfileDirectoryW;
+    // SAFETY: GetCurrentProcess has no preconditions and returns a pseudo handle.
+    let process = unsafe { windows_sys::Win32::System::Threading::GetCurrentProcess() };
+    let mut token: Handle = std::ptr::null_mut();
+    // SAFETY: the pseudo handle of this process and one out-pointer.
+    if unsafe { OpenProcessToken(process.cast(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    let token = ProcessHandle(token);
+    let mut length: u32 = 0;
+    // SAFETY: a size query with no buffer; it sets `length`, the ending NUL included.
+    unsafe { GetUserProfileDirectoryW(token.0.cast(), std::ptr::null_mut(), &mut length) };
+    if length == 0 {
+        return None;
+    }
+    let mut buffer = vec![0u16; length as usize];
+    // SAFETY: the buffer holds `length` units.
+    if unsafe { GetUserProfileDirectoryW(token.0.cast(), buffer.as_mut_ptr(), &mut length) } == 0 {
+        return None;
+    }
+    let end = buffer.iter().position(|unit| *unit == 0)?;
+    (end > 0).then(|| std::ffi::OsString::from_wide(&buffer[..end]).into())
 }
 
 /// Total and free bytes of the volume holding `path` (`GetDiskFreeSpaceExW`; free is what the calling account can

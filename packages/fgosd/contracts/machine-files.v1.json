@@ -1,0 +1,71 @@
+{
+  "contract": { "id": "fgosd/machine-files", "version": 1 },
+  "description": "The files of fgosd under <home>/.local/state/fgos/fgosd/, the account's default state root whatever FGOS_STATE_HOME says. Every file is one JSON object with v = 1. A reader ignores an unknown field, and skips and reports a file that is broken or carries another v; a bad file is never fatal. Implemented by packages/fgosd/rust/src/files.rs.",
+  "root": "<home>/.local/state/fgos/fgosd",
+  "locks": "rows fgosd, fgosd-guard and fgosd-install of packages/holder-lock/contracts/lock-registry.v1.json; the lock fgosd, not any file here, says whether fgosd runs",
+  "files": {
+    "projects/<stem>.json": {
+      "writer": "the install door",
+      "write": "durable replace",
+      "meaning": "One project of the machine; <stem> is its key. It names a directory and an environment, never a program.",
+      "fields": {
+        "directory": "required string, absolute project directory",
+        "env": "required object of string values, laid over the environment a pulse inherits"
+      }
+    },
+    "wanted.json": {
+      "writer": "fgos daemon start, stop and restart, and an uninstall",
+      "write": "durable replace",
+      "meaning": "The owner's wish. Absent or unreadable means run.",
+      "fields": {
+        "wish": "required: run, stop or uninstall",
+        "restartId": "optional string; a new value asks for one restart of the worker"
+      }
+    },
+    "installed.json": {
+      "writer": "the install door",
+      "write": "durable replace",
+      "meaning": "The installed binary.",
+      "fields": {
+        "digest": "required string",
+        "sourceTime": "optional string, time of the source commit",
+        "state": "required: trying or good",
+        "rejected": "required list of digests that failed to come up, newest last, at most 8"
+      }
+    },
+    "status.json": {
+      "writer": "the worker",
+      "write": "atomic replace without a disk flush; a failed write is kept for the next turn",
+      "meaning": "A view only.",
+      "fields": {
+        "at": "required wall-clock text",
+        "version": "required string, the worker binary's version",
+        "digest": "required string, sha256:<hex> of the worker's running binary",
+        "startedAt": "required wall-clock text",
+        "turns": "required number of finished loop turns; the guard takes 1 or more from its own child as that worker being up",
+        "memoryStartBytes": "optional number, the worker's private memory at start",
+        "memoryBytes": "optional number, the same sampled every 10 minutes",
+        "bootId": "boot of every monotonic value in the file; absent where the platform has none",
+        "worker": "optional {pid, startTime}",
+        "projects": "required object, stem to {lastStartMs, lastStartAt, lastEndAt, lastExit, note}, all optional; lastStartMs is milliseconds since boot, the At fields are text for people, note says why no pulse ran or that one still runs",
+        "running": "required list of {project, pid, startTime, startedMs}: pulses running at the write",
+        "problems": "required list of {file, reason}: files that were skipped"
+      }
+    },
+    "guard.json": {
+      "writer": "the guard",
+      "write": "atomic replace without a disk flush",
+      "meaning": "A view only: which guard runs and how its worker has fared.",
+      "fields": {
+        "pid": "required number",
+        "startTime": "required string",
+        "bootId": "optional string",
+        "version": "required string, the guard binary's version",
+        "digest": "required string, sha256:<hex> of the guard's running binary",
+        "restarts": "required number of workers started after the first",
+        "lastDeathAt": "optional wall-clock text",
+        "lastDeath": "optional string, how the last worker ended"
+      }
+    }
+  }
+}

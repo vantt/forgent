@@ -121,6 +121,7 @@ pub fn install_ordered(
             _ => filesystem.checkpoint(step),
         },
         Ordered {
+            sync: true,
             also_sync,
             alongside,
         },
@@ -201,6 +202,23 @@ pub fn replace_durably(dir: &Path, name: &str, bytes: &[u8]) -> Result<Installed
     replace_durably_observed(dir, name, bytes, |_| Ok(()))
 }
 
+/// [`replace_durably`] without any fsync: a reader sees the old bytes or the new ones, and a crash may lose the
+/// new ones. For a best-effort file that is rewritten under a lock other processes wait on.
+pub fn replace_unsynced(dir: &Path, name: &str, bytes: &[u8]) -> Result<Installed, InstallError> {
+    write_durably(
+        dir,
+        name,
+        bytes,
+        true,
+        0o600,
+        &mut |_| Ok(()),
+        Ordered {
+            sync: false,
+            ..Ordered::NONE
+        },
+    )
+}
+
 /// Replace with a caller-selected Unix creation mode, filtered by umask.
 pub fn replace_durably_with_mode(
     dir: &Path,
@@ -245,12 +263,15 @@ pub fn replace_durably_observed(
 
 /// Effects an ordered install adds around one record (see [`install_ordered`]).
 struct Ordered<'a> {
+    /// `false` skips every fsync (see [`replace_unsynced`]).
+    sync: bool,
     also_sync: &'a [&'a Path],
     alongside: Option<&'a (dyn Fn() -> io::Result<()> + Sync)>,
 }
 
 impl Ordered<'_> {
     const NONE: Ordered<'static> = Ordered {
+        sync: true,
         also_sync: &[],
         alongside: None,
     };
@@ -269,6 +290,7 @@ fn write_durably(
     ordered: Ordered<'_>,
 ) -> Result<Installed, InstallError> {
     let Ordered {
+        sync,
         also_sync,
         alongside,
     } = ordered;
@@ -324,36 +346,38 @@ fn write_durably(
     file.write_all(bytes)
         .map_err(|e| error(e, "bytes-written", None))?;
     checkpoint("bytes-written").map_err(|e| error(e, "bytes-written", None))?;
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::fd::AsRawFd;
-        // Start the data writeback first, so the block allocation joins the
-        // running journal transaction before `alongside` can commit it; the
-        // fsync below stays the durability boundary either way.
-        // SAFETY: sync_file_range on a descriptor this call owns.
-        unsafe {
-            libc::sync_file_range(
-                file.as_raw_fd(),
-                0,
-                0,
-                libc::SYNC_FILE_RANGE_WAIT_BEFORE
-                    | libc::SYNC_FILE_RANGE_WRITE
-                    | libc::SYNC_FILE_RANGE_WAIT_AFTER,
-            );
+    if sync {
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::fd::AsRawFd;
+            // Start the data writeback first, so the block allocation joins the
+            // running journal transaction before `alongside` can commit it; the
+            // fsync below stays the durability boundary either way.
+            // SAFETY: sync_file_range on a descriptor this call owns.
+            unsafe {
+                libc::sync_file_range(
+                    file.as_raw_fd(),
+                    0,
+                    0,
+                    libc::SYNC_FILE_RANGE_WAIT_BEFORE
+                        | libc::SYNC_FILE_RANGE_WRITE
+                        | libc::SYNC_FILE_RANGE_WAIT_AFTER,
+                );
+            }
         }
+        match alongside {
+            Some(alongside) => std::thread::scope(|scope| {
+                let other = scope.spawn(alongside);
+                let synced = file.sync_all();
+                let other = other
+                    .join()
+                    .unwrap_or_else(|_| Err(io::Error::other("concurrent durable step panicked")));
+                synced.and(other)
+            }),
+            None => file.sync_all(),
+        }
+        .map_err(|e| error(e, "file-fsync", None))?;
     }
-    match alongside {
-        Some(alongside) => std::thread::scope(|scope| {
-            let other = scope.spawn(alongside);
-            let synced = file.sync_all();
-            let other = other
-                .join()
-                .unwrap_or_else(|_| Err(io::Error::other("concurrent durable step panicked")));
-            synced.and(other)
-        }),
-        None => file.sync_all(),
-    }
-    .map_err(|e| error(e, "file-fsync", None))?;
     checkpoint("file-fsync").map_err(|e| error(e, "file-fsync", None))?;
     drop(file);
     let target = dir.join(name);
@@ -394,6 +418,9 @@ fn write_durably(
     }
     let mut dirs = vec![dir];
     dirs.extend_from_slice(also_sync);
+    if !sync {
+        return Ok(installed);
+    }
     sync_directories(&dirs).map_err(|source| InstallError {
         source,
         step: "parent-fsync",

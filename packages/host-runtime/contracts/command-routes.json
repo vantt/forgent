@@ -1715,7 +1715,8 @@
       "tick": [
         "dir",
         "json",
-        "help"
+        "help",
+        "arrived"
       ],
       "tune": [
         "dir",
@@ -1750,7 +1751,8 @@
       "run": [
         "dir",
         "json",
-        "help"
+        "help",
+        "events"
       ]
     },
     "store": "open",
@@ -1766,6 +1768,11 @@
     "subcommands": true,
     "subcommand_flags": {
       "heartbeat": [
+        "dir",
+        "json",
+        "help"
+      ],
+      "measure": [
         "dir",
         "json",
         "help"

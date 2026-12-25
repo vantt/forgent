@@ -1,10 +1,11 @@
 ---
 contract: plan-v1
 title: "fgosd: one always-alive daemon per user account pulses every project, on Linux, macOS and Windows"
-status: ready
+status: draft
 blockedBy: []
-base: 1ef7077500b946c479c1acdc919ee85cef7f8e26
 footprint:
+  - packages/component-authority/model/doors/process-facts-proc.yaml
+  - packages/component-authority/model/doors/run-bounded-child.yaml
   - plans/261224-1547-fgosd-machine-daemon/**
   - Cargo.toml
   - Cargo.lock
@@ -75,6 +76,8 @@ source:
 keepOpen:
   - p-kseqejvrjg
 created: 2026-12-24
+lead: lead
+host: fg-server2-jdp2bv
 ---
 
 # fgosd: one always-alive daemon per user account
@@ -242,10 +245,10 @@ then install, verbs, documents, integration. `fgos backlog query top-unblock` ra
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Process door: reapable children and waiting for any of them](phase-01-process-door.md) | - | packages/process/rust | 1 | draft |
-| 2 | [Windows facts: can a normal user's task keep it alive](phase-02-windows-facts.md) | - | tools/platform-probe/windows-logon-task.ps1, .github/workflows/platform-probe.yml | 1 | draft |
-| 3 | [Component, contract, spec and the pure coordinator](phase-03-coordinator-core.md) | - | Cargo.toml, Cargo.lock, packages/fgosd/rust/Cargo.toml, packages/fgosd/rust/src/lib.rs, packages/fgosd/rust/src/decide.rs, packages/fgosd/rust/src/files.rs, packages/fgosd/contracts, packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/holder-lock/contracts, docs/platform/fgosd/spec.md, docs/platform/README.md, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/reading-map.md | 1 | draft |
-| 4 | [The binary: guard, worker, pulses](phase-04-daemon-binary.md) | 1, 3 | packages/fgosd/rust, Cargo.lock | 2 | draft |
+| 1 | [Process door: reapable children and waiting for any of them](phase-01-process-door.md) | - | packages/process/rust | 1 | done |
+| 2 | [Windows facts: can a normal user's task keep it alive](phase-02-windows-facts.md) | - | tools/platform-probe/windows-logon-task.ps1, .github/workflows/platform-probe.yml | 1 | done |
+| 3 | [Component, contract, spec and the pure coordinator](phase-03-coordinator-core.md) | - | Cargo.toml, Cargo.lock, packages/fgosd/rust/Cargo.toml, packages/fgosd/rust/src/lib.rs, packages/fgosd/rust/src/decide.rs, packages/fgosd/rust/src/files.rs, packages/fgosd/contracts, packages/component-authority/model/components.yaml, packages/component-authority/model/contracts.yaml, packages/holder-lock/contracts, docs/platform/fgosd/spec.md, docs/platform/README.md, docs/platform/architecture-map.md, docs/platform/component-boundary.md, docs/platform/governance.md, docs/platform/system-overview/spec.md, docs/reading-map.md | 1 | done |
+| 4 | [The binary: guard, worker, pulses](phase-04-daemon-binary.md) | 1, 3 | packages/fgosd/rust, Cargo.lock | 2 | done |
 | 5 | [The release ships fgosd and says when it was built](phase-05-release-ships-fgosd.md) | 4 | packages/distribution/rust/src/manifest.rs, packages/distribution/rust/src/canonical.rs, packages/distribution/rust/src/verify.rs, packages/distribution/rust/tests/schema_golden.rs, scripts/build-rust-distribution.mjs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, domains/coding/rust/src/test/depmap.rs, test/rust-host/release-tree.test.mjs, .github/workflows/ci.yml, .github/workflows/release-assets.yml, docs/platform/packaging-distribution/contracts/release-manifest.md | 3 | draft |
 | 6 | [One OS entry, the project list, and the old timer's removal half](phase-06-os-entry-and-project-list.md) | 2, 4 | packages/distribution/rust/Cargo.toml, packages/distribution/rust/src/lib.rs, packages/distribution/rust/src/daemon_entry.rs, packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model/doors/managed-timer.yaml, test/architecture.test.mjs, Cargo.lock | 3 | draft |
 | 7 | [Install, replace and put back fgosd](phase-07-install-door.md) | 5, 6, 12 | packages/distribution/rust, Cargo.lock | 4 | draft |

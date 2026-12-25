@@ -1,7 +1,7 @@
 ---
 id: ds-algqs3yb5t
 title: "Discovery: Hardware for land gates: 64 GB RAM or a separate gate machine"
-status: open
+status: paused
 source:
   - p-7slvgtud4b
 created: 2026-12-24

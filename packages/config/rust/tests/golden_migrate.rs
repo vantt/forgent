@@ -192,7 +192,7 @@ fn this_repositorys_project_file_migrates_with_the_same_effective_value() {
     let report = project(&ctx, &roots, &writer, &opts, |_| Ok(())).unwrap();
     // The one-key sections `gateway`, `lock` and `herdrOrchestrator` go, the tier ladder `$comment` converts, 42 values stay (the programs and tool executors are the global file's; the rest is this repository's own, including the six executors' cook skill declaration, the six model cells served through the thehive pool, which the standard no longer carries, the six gemini cells naming a model agy no longer serves, and the one capability description the standard reworded).
     assert_eq!(report.kept.len(), 42);
-    assert_eq!(report.dropped_redundant.len(), 156);
+    assert_eq!(report.dropped_redundant.len(), 155);
     assert_eq!(
         report.dropped_retired,
         ["herdrOrchestrator", "lock.predecessorKillWaitMs"]

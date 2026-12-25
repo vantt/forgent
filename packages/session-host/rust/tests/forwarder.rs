@@ -750,7 +750,7 @@ fn the_hosts_answer_is_its_data_or_its_own_refusal() {
     for (code, text) in [
         ("unknown-name", "Refused: unknown-name. Candidates: none."),
         ("session-budget", "Refused: session-budget (budget=20 window_sec=600). Do not retry; ask your user."),
-        ("ack-on-ack", "Refused: ack-on-ack.\nThis message answers one that asked for an acknowledgement."),
+        ("ack-on-ack", "Refused: ack-on-ack.\nThis mail answers one that asked for an acknowledgement."),
         ("lock-unavailable", "Not done: the mailbox record failed (lock-unavailable) and nothing was changed. Try once more later; do not loop."),
         ("no-repository", "Not done: there is no mailbox record here (no-repository), and trying again will not change that."),
     ] {

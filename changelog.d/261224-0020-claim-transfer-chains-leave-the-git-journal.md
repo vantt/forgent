@@ -1,0 +1,1 @@
+- Fixed: finished claim and presence transfers on `refs/fgos/` refs are now compacted out of the Git journal by `fgos git compact` and the supervision sweep instead of staying forever.

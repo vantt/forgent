@@ -314,11 +314,6 @@ pub(crate) fn run_land(
         })
     };
     let writer = writer();
-    let remove_worktree = |path: &Path, target: &str| -> Result<(), String> {
-        super::worktree::remove_delivered(&main, &path.to_string_lossy(), target, true, false)
-            .map(|_| ())
-            .map_err(|refusal| super::supervision::worktree_removal_refusal_code(&refusal))
-    };
     // Identity's proof, the one `fgos git recover` trusts: a session counts as dead only when Identity holds it and
     // its agent head and CLI process are judged gone.
     let writer_is_dead = super::git_incidents::writer_is_dead(&state);
@@ -347,7 +342,6 @@ pub(crate) fn run_land(
         writer_is_dead: &writer_is_dead,
         wait_ms: 30_000,
         slot_wait_ms,
-        worktree_removal: Some(&remove_worktree),
         load_1m: Some(&fgos_process::facts::load_average_1m),
         capacity: Some(&capacity),
         consent: Some(&consent),
@@ -383,16 +377,10 @@ pub(crate) fn run_land(
         "outsideSteps": steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
         "slotWaitMs": landed.slot_wait_ms,
-        "worktreesRemoved": landed.worktrees_removed,
-        "worktreesKept": landed.worktrees_kept.iter().map(|k| json!({
-            "path": k.path,
-            "code": k.code,
-        })).collect::<Vec<_>>(),
     });
     // No disk trim here: the watcher's disk sweep owns it (`tend_disk`), behind the same merge-slot guard, so a
     // land's answer never waits on deleting build output.
     let optional = [
-        ("worktreeListError", &landed.worktree_list_error),
         ("pushRecordWarning", &landed.push_record_warning),
         ("checkoutWarning", &landed.checkout_warning),
         ("retainedNote", &landed.retained_note),
@@ -450,7 +438,6 @@ pub(crate) fn run_catch_up(root: &Path) -> Result<(), CategorisedRefusal> {
         writer_is_dead: &writer_is_dead,
         wait_ms: 30_000,
         slot_wait_ms: fgos_holder_lock::BUSY_CEILING_MS,
-        worktree_removal: None,
         load_1m: None,
         capacity: None,
         consent: None,

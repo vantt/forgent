@@ -290,6 +290,13 @@
       "scope": "machine"
     },
     {
+      "id": "machine-pressure-readable",
+      "description": "project supervision: the machine's pressure files can be read and fgos presence measure sampled it in the last 10 minutes, or the parallel level does not follow the disk (off Linux the machine uses the fixed seats); a pointer to fgos presence measure that warns and never fails",
+      "owner": "rust:supervision",
+      "scope": "machine",
+      "pointer": true
+    },
+    {
       "id": "workflow-capabilities-configured",
       "description": "no core/domain Workflow unit names a tool ability (a capability a kind: tool executor lists in for) whose tool is not present; any other capability is a label and passes",
       "owner": "rust:workflow",

@@ -526,67 +526,22 @@ fn a_finish_is_refused_naming_what_is_outstanding_and_otherwise_stops_the_head_a
         "{line} {}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // The detached stop ends after its log exists; a stop of this role removes neither the worktree nor its branch.
+    let log = project.join(".fgos/runtime/session-rotation/shaper-topic/stop-self.log");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let branch = || {
-        Command::new("git")
-            .arg("-C")
-            .arg(&project)
-            .args([
-                "rev-parse",
-                "-q",
-                "--verify",
-                "discussion/ds-abcdefghij-topic",
-            ])
-            .output()
-            .unwrap()
-            .status
-            .success()
-    };
-    while (worktree.exists() || branch()) && std::time::Instant::now() < until {
+    while !log.exists() && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    let log = project.join(".fgos/runtime/session-rotation/shaper-topic/stop-self.log");
-    assert!(
-        !worktree.exists() && !branch(),
-        "{}",
-        fs::read_to_string(log).unwrap_or_default()
-    );
-
-    // A worktree that holds work the trunk does not is kept by the same detached stop.
-    let kept = root.join("kept");
+    std::thread::sleep(std::time::Duration::from_secs(5));
+    assert!(log.exists() && worktree.join(".git").exists());
     git(
         &project,
         &[
-            "worktree",
-            "add",
+            "rev-parse",
             "-q",
-            "-b",
-            "kept",
-            kept.to_str().unwrap(),
+            "--verify",
+            "discussion/ds-abcdefghij-topic",
         ],
-    );
-    fs::write(kept.join("more.md"), "more\n").unwrap();
-    git(&kept, &["add", "-A"]);
-    git(&kept, &["commit", "-qm", "undelivered"]);
-    let out = Command::new(fgos_bin())
-        .args([
-            "internal",
-            "head-ticket",
-            "--stop-self",
-            "--persona",
-            "shaper",
-        ])
-        .args(["--name", "topic", "--reason", "finished", "--project-root"])
-        .arg(&project)
-        .arg("--worktree")
-        .arg(&kept)
-        .env("FGOS_STATE_ROOT", &state)
-        .current_dir(&project)
-        .output()
-        .unwrap();
-    assert!(
-        kept.join("more.md").exists() && String::from_utf8_lossy(&out.stderr).contains("is kept: "),
-        "{out:?}"
     );
     let _ = fs::remove_dir_all(&root);
 }

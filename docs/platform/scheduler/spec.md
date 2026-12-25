@@ -82,8 +82,8 @@ event on the supervision queue, so the owner machine stays where host-aware clai
 
 `packages/scheduler/contracts/job-table.v1.json`. A row is `{name, argv, intervalSec | intervalKey, switchKey?,
 leavesProcessesRunning?}`. Built-in rows are `scheduler.builtinJobs` in `core/config-standard/scheduler.yaml`
-(presence, mailbox-sync, account-probe, detect, keep, cleanup-digest), each naming the existing switch and interval
-keys its job reads. A project adds rows under `scheduler.jobs` in `.fgos/config.yaml`; a name that clashes with a
+(presence, measure, mailbox-sync, account-probe, detect, keep, cleanup-digest), each naming the existing switch and
+interval keys its job reads; `measure` (fgos `presence measure`, every 60 s) has no switch. A project adds rows under `scheduler.jobs` in `.fgos/config.yaml`; a name that clashes with a
 built-in row is refused by name. No project row is shipped. A switch key that is unset counts as off; an interval
 key that reads 0 turns the job off.
 
@@ -91,6 +91,13 @@ The `argv` of `detect` (`fgos watcher tick`), `keep` (fgos `keeper run`) and `cl
 verbs that exist, and so does `presence` (fgos `presence heartbeat`, row p-yp2g5xvejt): it is the one publisher of
 machine presence, so a machine with no cross-machine mailbox still shows alive; `mailbox_sync.rs` no longer publishes it. `keep` runs at the
 `detect` cadence (`watcher.activeIntervalSec`, switch `watcher.enabled`), and `cleanup-digest` once a day.
+
+`measure` reads this machine once a minute for the seat pool (run-supervisor spec, section 5.4). Each pass takes its
+job lock with one try, reads the pressure, the free memory and disk, the hardware, the settings and the thresholds
+(from the recorded runs), then, under the machine's `lane-door` lock, collects this project's test-run inbox, and,
+unless another project sampled less than 50 s ago, appends a sample and writes the level. A busy job lock or door
+ends the pass with exit 0 and nothing written; the inbox waits. Pressure that cannot be read writes nulls, records
+since when, and leaves the level (lifted to a raised `workerSlots.ceiling` only).
 
 ### How a project adds a row
 

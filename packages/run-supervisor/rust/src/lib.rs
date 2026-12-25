@@ -9,6 +9,10 @@
 /// feature so `fgos-run-result` and the addon (which link only `lease`) can ask it.
 pub mod assignment_layout;
 
+/// The machine's capacity files, the seat pool names and the project inbox of test runs. Outside the
+/// `supervise` feature so the coding pack can link it.
+pub mod machine_capacity;
+
 /// Envelope v3: reading, digest, side file.
 #[cfg(feature = "supervise")]
 pub mod envelope;

@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "A run prints at most one warning about processes whose working directory it cannot read"
-status: running
-lead: head:lead-forgent-261224-0529-one-un-ca1a4
-host: fg-server-sqs7es
-base: 6e465c5a12dc9434c2d3a4f031dd5159d0b0d849
+status: done
 blockedBy: []
 footprint:
   - packages/git/rust/src/worktree.rs
@@ -84,7 +81,7 @@ and reclaim doors and all their callers for a stderr line.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Print the warning once per process](phase-01-warn-once-per-process.md) | - | packages/git/rust/src/worktree.rs, packages/git/contracts/mutation-census.v1.json, test/git/worktree.test.mjs, docs/platform/git/spec.md, changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md | 1 | parked |
+| 1 | [Print the warning once per process](phase-01-warn-once-per-process.md) | - | packages/git/rust/src/worktree.rs, packages/git/contracts/mutation-census.v1.json, test/git/worktree.test.mjs, docs/platform/git/spec.md, changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md | 1 | done |
 
 ## Unattended run
 

@@ -36,32 +36,20 @@ impl Nudge for Attempt {
 }
 
 #[test]
-fn typed_versions_are_separate_from_push_versions_and_never_enable_deferred_hooks() {
+fn the_typed_channel_needs_no_version_while_push_needs_a_measured_one_and_hooks_stay_deferred() {
     let tested = TestedClis::embedded();
-    for (cli, version, channels) in [
-        // Claude lists no versions: the agent-protocol terminal profile's pinned and kept versions decide.
-        ("claude", "2.1.353", vec![NudgeChannel::Typed]),
-        ("claude", "2.1.332", vec![NudgeChannel::Typed]),
-        // codex 0.166.0 is also measured for the queue push, which goes first.
-        (
-            "codex",
-            "0.166.0",
-            vec![NudgeChannel::CodexQueue, NudgeChannel::Typed],
-        ),
-        ("agy", "1.5.18", vec![NudgeChannel::Typed]),
-        ("pi", "1.3.0", vec![NudgeChannel::Typed]),
-        ("omp", "18.11.2", vec![NudgeChannel::Typed]),
-    ] {
-        assert_eq!(tested.nudge_channels_for(cli, version), channels, "{cli}");
-        assert!(tested.nudge_channels_for(cli, "9.9.9").is_empty());
+    for cli in ["claude", "codex", "agy", "pi", "omp"] {
+        for version in [Some("9.9.9"), None] {
+            assert_eq!(
+                tested.nudge_channels_for(cli, version),
+                vec![NudgeChannel::Typed],
+                "{cli} {version:?}"
+            );
+        }
     }
-    // Existing push-channel proofs own their versions; this checks order when both are allowed.
-    let mut contract: serde_json::Value =
-        serde_json::from_str(include_str!("../../../contracts/adapters.v1.json")).unwrap();
-    contract["typedNudges"]["codex"]["versions"] = serde_json::json!(["0.162.1"]);
-    let both = TestedClis::from_contract(&contract.to_string()).unwrap();
+    // codex 0.166.0 is also measured for the queue push, which goes first.
     assert_eq!(
-        both.nudge_channels_for("codex", "0.162.1"),
+        tested.nudge_channels_for("codex", Some("0.166.0")),
         vec![NudgeChannel::CodexQueue, NudgeChannel::Typed]
     );
     assert!(!tested.contains(fgos_mailbox::hook::Adapter::Agy));
@@ -95,8 +83,15 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
             vec![NudgeChannel::CodexQueue, NudgeChannel::Typed],
             "local-next-tool-call",
         ),
-        // A version neither channel was measured on: nothing is attempted.
-        ("0.163.0", true, None, None, vec![], "local-next-tool-call"),
+        // A version the queue was not measured on: only the typed channel is tried.
+        (
+            "0.163.0",
+            true,
+            None,
+            None,
+            vec![NudgeChannel::Typed],
+            "local-typed",
+        ),
     ] {
         let fgos = TempFgos::new("typed-send");
         let record = fgos.record();
@@ -145,7 +140,7 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
         };
         let sent = send(
             &record,
-            request("message body never enters the nudge port"),
+            request("mail body never enters the nudge port"),
             Wait::Try,
             T0,
             &limits(),
@@ -171,7 +166,7 @@ fn sends_name_the_actual_local_path_and_a_typed_wake_is_not_repeated_while_unrea
         if expected_path == "local-typed" {
             let second = send(
                 &record,
-                request("second message"),
+                request("second mail"),
                 Wait::Try,
                 T0,
                 &limits(),

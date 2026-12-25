@@ -100,7 +100,7 @@
     },
     "head-ticket": {
       "argv": "fgos internal head-ticket --ticket <file> | --stop-self --wait-pid <pid> --persona <p> --name <n> --project-root <dir>",
-      "execution": "--ticket: admit only a running ticket named <id>.json in a head folder of <cwd>/.fgos/runtime/head-tickets whose argv the head's persona may ask for as a policy verb, run this host with that argv in the ticket's cwd (FGOS_HEAD_TICKET and FGOS_HEAD_TICKET_PROGRESS set, the dispatch depth marker removed, at most 2 h), settle the ticket and wake the head through mailbox send; --stop-self: wait up to 15 s for the route process to end, then `session stop` the caller's own head with --reason and, when that succeeded and --worktree names one, `worktree remove` it with --delivered-to the trunk, --discard-ignored and --delete-branch, both from the project root",
+      "execution": "--ticket: admit only a running ticket named <id>.json in a head folder of <cwd>/.fgos/runtime/head-tickets whose argv the head's persona may ask for as a policy verb, run this host with that argv in the ticket's cwd (FGOS_HEAD_TICKET and FGOS_HEAD_TICKET_PROGRESS set, the dispatch depth marker removed, at most 2 h), settle the ticket and wake the head through mailbox send; --stop-self: wait up to 15 s for the route process to end, then `session stop` the caller's own head with --reason, from the project root",
       "exitCodes": { "0": "done", "2": "usage", "70": "error" },
       "caller": "the head-relay route (a planner's session start ticket included), detached"
     }

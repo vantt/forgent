@@ -4,7 +4,8 @@
 //! The wire types are in `types` (contract: `packages/session-host/contracts/host-port.v1.json`),
 //! the Terminal Control surface the terminal adapter needs is `panes::Panes`, the screenless
 //! adapter's process door is `direct::Screenless`, and `host::SessionHost` decides. `pane_io::PaneIo`
-//! is the agent protocol's port over a pane by key, `permissions` is the head permission table (data,
+//! is the agent protocol's port over a pane by key, `known_versions` the machine's record of CLI versions a
+//! typed line was submitted at, `permissions` is the head permission table (data,
 //! `contracts/head-permissions.v1.json`), `release` the release rule behind `release run` (a port for every external
 //! call) and `forwarder` the one validator of the `fgos` argv a head sends over its
 //! request socket, so one delivery step types every opening text
@@ -12,6 +13,7 @@
 
 pub mod forwarder;
 pub mod host;
+pub mod known_versions;
 pub mod pane_io;
 pub mod panes;
 pub mod permissions;

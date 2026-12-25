@@ -1,7 +1,7 @@
 //! The host side of the cleanup rules: what the watcher detects (read-only) and the removal door the keeper's
-//! cleanup rules act through. Delivered worktrees and merged local branches are removed; a never-delivered
-//! worktree or unmerged branch idle past `cleanup.ttlDays`, a merged remote branch and a stranded timer unit are
-//! only reported (the daily digest). Nothing here deletes a remote branch or an undelivered ref.
+//! cleanup rules act through. A delivered worktree is removed once idle past `cleanup.ttlDays`, a merged local
+//! branch no worktree has checked out at once; a never-delivered worktree or unmerged branch idle past the same
+//! days, a merged remote branch and a stranded timer unit are only reported (the daily digest). Nothing here deletes a remote branch or an undelivered ref.
 //! A worktree or branch a held claim or an unfinished plan names is neither offered nor removed.
 use super::{
     config_value, live_session_clones, now_secs, read_json, run_worktree_verb, state_dir,
@@ -246,6 +246,12 @@ fn git_findings(main: &Path, kept: &mut Vec<Kept>) -> Result<Vec<CleanupFinding>
         return Ok(Vec::new());
     };
     let delivered = |tip: &Oid| driver.ancestry(&repo, tip, &trunk_tip).unwrap_or(false);
+    // A worktree is also delivered when its tree is on the trunk (a squash land): the removal door's own proof.
+    let delivered_worktree = |tip: &Oid| {
+        driver
+            .delivery_by_ancestry_or_content(&repo, tip, &trunk_tip)
+            .is_ok()
+    };
     let ttl_days = config_value(main, "cleanup.ttlDays")
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
@@ -259,7 +265,14 @@ fn git_findings(main: &Path, kept: &mut Vec<Kept>) -> Result<Vec<CleanupFinding>
     let held = held.as_deref();
     let mut out = Vec::new();
     let checked_out = worktree_findings(
-        main, &driver, &repo, &delivered, ttl_days, held, &mut out, kept,
+        main,
+        &driver,
+        &repo,
+        &delivered_worktree,
+        ttl_days,
+        held,
+        &mut out,
+        kept,
     )?;
     branch_findings(
         &driver,
@@ -295,11 +308,8 @@ fn worktree_findings(
         .unwrap_or_default();
     let holder = main.parent().map(|p| p.join(format!("{name}-worktrees")));
     let holder = holder.map(|h| std::fs::canonicalize(&h).unwrap_or(h));
-    let leaf_days = config_value(main, "cleanup.leafTtlDays")
-        .and_then(|v| v.as_u64())
-        .unwrap_or(0);
-    let floor = Duration::from_secs(SWEEP_IDLE_FLOOR_SECS.max(leaf_days * 86_400));
-    let abandoned_after = Duration::from_secs(ttl_days * 86_400);
+    let kept_for = Duration::from_secs(ttl_days * 86_400);
+    let floor = kept_for.max(Duration::from_secs(SWEEP_IDLE_FLOOR_SECS));
     let live = live_session_clones();
     let now = SystemTime::now();
     let mut checked_out = Vec::new();
@@ -339,7 +349,7 @@ fn worktree_findings(
         }
         let last = worktree_last_activity(&path);
         if is_delivered {
-            if worktree_is_idle_and_unheld(last, now, floor, &canonical, &live) {
+            if ttl_days > 0 && worktree_is_idle_and_unheld(last, now, floor, &canonical, &live) {
                 let reason = format!("delivered to trunk (tip {})", short(tip));
                 out.push(finding(
                     WORKTREE_DELIVERED_KIND,
@@ -349,7 +359,7 @@ fn worktree_findings(
                 ));
             }
         } else if ttl_days > 0
-            && worktree_is_idle_and_unheld(last, now, abandoned_after, &canonical, &live)
+            && worktree_is_idle_and_unheld(last, now, kept_for, &canonical, &live)
         {
             let reason = format!(
                 "idle for over {ttl_days} days and never delivered (branch {})",

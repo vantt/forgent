@@ -31,8 +31,8 @@ pub use regenerate::{
     regenerate_chain_command,
 };
 pub use resolver::{
-    resolve_confinement_resources, resolve_workspace_git_metadata, Grant, ResolveContext,
-    ResolveInput, ResolvedResource,
+    head_cargo_target_name, resolve_confinement_resources, resolve_workspace_git_metadata, Grant,
+    ResolveContext, ResolveInput, ResolvedResource,
 };
 pub use roots::{
     canonicalize_and_verify_subpath, create_blind_roots_when_missing, ensure_session_socket_dir,

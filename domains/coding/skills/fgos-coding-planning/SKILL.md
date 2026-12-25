@@ -72,8 +72,8 @@ question asked, or on the `FINISHED` line of `fgos session finish`.
    - Anything else (another option or free text): ack it, revise the plan, land it, and ask again.
    - No answer (the watcher applied the question's default): the plan stays `draft`. Do not ack, set or finish; end
      the turn. A later answer still reaches the role.
-10. **Finish.** `fgos session finish` answers one `FINISHED` line, and the host closes the pane and removes the
-    delivered worktree; ask the owner nothing more. `finish-outstanding` lists what still keeps the session open: deal
+10. **Finish.** `fgos session finish` answers one `FINISHED` line, and the host closes the pane and frees the build
+    output (the delivered worktree stays for some days); ask the owner nothing more. `finish-outstanding` lists what still keeps the session open: deal
     with each and call again. Any other answer (the active release does not know the verb yet): cancel a question the
     call filed, raise `coordination-help` and stop. A planner that ends without a plan cannot finish: raise
     `coordination-help` saying why.

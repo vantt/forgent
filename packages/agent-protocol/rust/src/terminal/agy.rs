@@ -9,9 +9,6 @@ use crate::Inspection;
 /// "esc to dismiss" without holding focus, so only a banner's title is a marker.
 pub const PROFILE: Profile = Profile {
     cli: "agy",
-    pinned_version: "1.5.18",
-    also_tested: &[],
-    version_marker: Some("antigravity cli "),
     exit: ExitCommand::Text("/exit"),
     enter_gap_ms: 300,
     submit_by_prompt_door: true,
@@ -28,6 +25,7 @@ pub const PROFILE: Profile = Profile {
     ],
     setup_markers: &[],
     composer_state,
+    composer_text,
 };
 
 fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
@@ -71,4 +69,15 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
         return ComposerState::NotEmpty;
     }
     ComposerState::Unknown
+}
+
+/// The text between the last two rules, without the `>` prompt.
+fn composer_text(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let mut rules = (0..lines.len())
+        .rev()
+        .filter(|&i| lines[i].contains("──────"));
+    let (bottom, top) = (rules.next()?, rules.next()?);
+    let text = lines[top + 1..bottom].join("\n");
+    Some(text.trim().strip_prefix('>')?.to_owned())
 }

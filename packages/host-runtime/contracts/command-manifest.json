@@ -104,7 +104,7 @@
           "effect": "write"
         },
         "targets": {
-          "description": "List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one's lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept. The `<worktrees>/devhost-target` directory is reaped the same way when no build holds it.",
+          "description": "List the cargo target directories this project created beside its worktrees (`<worktrees>/targets/<lane>`, `<worktrees>/<lane>-target`) and the shared land target, with each one's lane, whether a registered worktree still carries that lane, and whether a process uses it. --reap removes the target of every closed lane that no process uses, with `cargo clean --target-dir` (never a hand delete); the land target is always kept. Head directories and the build output inside a linked worktree (marked `target` directories, `.fgos/runtime/git-addon` and `dev-host`) are removed once no process uses them and nothing in them was built within `cleanup.ttlDays`. The `<worktrees>/devhost-target` directory is reaped the same way when no build holds it.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -1499,7 +1499,7 @@
     {
       "name": "mailbox",
       "invoke": "fgos mailbox <send|inbox|list|status>",
-      "description": "The agent mailbox (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host from the main checkout's .fgos (also from a linked worktree; `--dir` is accepted and ignored). `send` records a message for another agent head of this project and answers with the delivery report or why it was refused (exit 0 recorded, 1 refused or the record failed). `inbox` lists this session's pending mail and changes nothing; `inbox --claim` consumes it: it prints the frames and marks them offered only after the print. `list` names the project's heads and `status` reports the record's health signals; both change nothing. A body that starts with `--` goes after `--`, and a body that is exactly `--help` or `-h` is read as a help request.",
+      "description": "The agent mailbox (docs/platform/agent-mailbox/spec.md §6.1), served natively by the Rust host from the main checkout's .fgos (also from a linked worktree; `--dir` is accepted and ignored). `send` records a mail for another agent head of this project and answers with the delivery report or why it was refused (exit 0 recorded, 1 refused or the record failed). `inbox` lists this session's pending mail and changes nothing; `inbox --claim` consumes it: it prints the frames and marks them offered only after the print. `list` names the project's heads and `status` reports the record's health signals; both change nothing. A body that starts with `--` goes after `--`, and a body that is exactly `--help` or `-h` is read as a help request.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1528,7 +1528,7 @@
       ],
       "subcommands": {
         "send": {
-          "description": "Record a message for the head named --to: a short name or an unambiguous prefix, or an Identity handle, full session id or lead:<LANE> or work:<name> role that names a head of this project. Consuming: it writes the record. Answers `recorded <id> for <name>` plus when the recipient will see it, or the refusal.",
+          "description": "Record a mail for the head named --to: a short name or an unambiguous prefix, or an Identity handle, full session id or lead:<LANE> or work:<name> role that names a head of this project. Consuming: it writes the record. Answers `recorded <id> for <name>` plus when the recipient will see it, or the refusal.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -1542,19 +1542,19 @@
               },
               "reply-to": {
                 "type": "string",
-                "description": "The id of the message this one answers (from the reply line under that message). A reply that names it acknowledges that message at any time; one that does not is matched to the latest message from the recipient only within the loop window (600 s by default)."
+                "description": "The id of the mail this one answers (from the reply line under that mail). A reply that names it acknowledges that mail at any time; one that does not is matched to the latest mail from the recipient only within the loop window (600 s by default)."
               },
               "need-ack": {
                 "type": "boolean",
-                "description": "Ask the recipient to acknowledge: its frame tells it to reply in one line even with nothing to add, and you get one notice when no acknowledgement comes by the deadline. Works toward a session on another machine once that machine takes acknowledgement requests (see `fgos mailbox status`); a reply to a message that asked for one cannot ask again (`ack-on-ack`)."
+                "description": "Ask the recipient to acknowledge: its frame tells it to reply in one line even with nothing to add, and you get one notice when no acknowledgement comes by the deadline. Works toward a session on another machine once that machine takes acknowledgement requests (see `fgos mailbox status`); a reply to a mail that asked for one cannot ask again (`ack-on-ack`)."
               },
               "reply-by": {
                 "type": "string",
-                "description": "With --need-ack: how long the recipient has, as 90s, 30m or 2h (default mailbox.ack.replyBySec, 10 min; from mailbox.inFlightTtlSec up to a day; toward another machine at most one day). Counted from the send, and again from when the recipient is first offered the message. Tell the recipient to answer with --reply-to <id> when the deadline is past the loop window."
+                "description": "With --need-ack: how long the recipient has, as 90s, 30m or 2h (default mailbox.ack.replyBySec, 10 min; from mailbox.inFlightTtlSec up to a day; toward another machine at most one day). Counted from the send, and again from when the recipient is first offered the mail. Tell the recipient to answer with --reply-to <id> when the deadline is past the loop window."
               },
               "body": {
                 "type": "string",
-                "description": "The message text (positional; quote it)."
+                "description": "The mail text (positional; quote it)."
               }
             },
             "positional": [
@@ -1611,7 +1611,7 @@
           "effect": "read"
         },
         "status": {
-          "description": "Read-only report of the record: its verdict (ok, none yet, or the record error) and the health signals of spec §9 (recorded-to-offered latency, refusals per reason, offers per message, queue depth and oldest age, record size, heads with mail and no drain since, offered and never answered, acknowledgement requests awaiting, acknowledged and overdue, the last hook outcome). No signal has a threshold yet; exit 1 only when the record cannot be read. Creates nothing.",
+          "description": "Read-only report of the record: its verdict (ok, none yet, or the record error) and the health signals of spec §9 (recorded-to-offered latency, refusals per reason, offers per mail, queue depth and oldest age, record size, heads with mail and no drain since, offered and never answered, acknowledgement requests awaiting, acknowledged and overdue, the last hook outcome). No signal has a threshold yet; exit 1 only when the record cannot be read. Creates nothing.",
           "parameters": {
             "type": "object",
             "properties": {},
@@ -2106,7 +2106,7 @@
     {
       "name": "slots",
       "invoke": "fgos slots",
-      "description": "Read-only lane view, served natively by the Rust host: how many plan lanes hold a seat right now, the configured ceiling and how many are free. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}} (one seat per live lead, `held` is the role that holds it). `ceiling` and `free` are null while workerSlots.ceiling is unset, which is what a project has until a person arms it. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: the seat rows grow with the live leads, never a row set to page through.",
+      "description": "Read-only view of the machine's agent seats, served natively by the Rust host. Answers {lanes: {ceiling, live, free, seats: [{k, held}]}, heads: {stranded}, pool: {mode, level, changedAt, measuredAt, thresholds: {low, high}, held: {workers, heads}, byProject: {<project>: {workers, heads}}, waiting: [<project>]}}. `lanes` is the worker pool alone; `ceiling` and `free` are null while workerSlots.ceiling is unset. `pool.mode` is `measured` while the machine's parallel level bounds the seats, else `fixed`; times are epoch seconds; a fact that cannot be read is null, never 0. launchers (herdr-dashboard) reach the engine only through the CLI, per decision 0014, and pre-check this before standing a worker up. Not paginated: its rows grow with the seats and projects of one machine, never a row set to page through.",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -2246,10 +2246,15 @@
       ],
       "subcommands": {
         "tick": {
-          "description": "Run one watcher detection pass and print what it raised and found as duplicates.",
+          "description": "Run one watcher detection pass and print what it raised and found as duplicates. With --arrived, only the definitions that read those record kinds run.",
           "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "arrived": {
+                "type": "string",
+                "description": "--arrived <kind>[,<kind>...]: record kinds that just arrived (e.g. fgos.plan.status). Only the definitions reading one of them run; no fetch, sweep or pace, and the full tick's cadence is untouched."
+              }
+            },
             "required": []
           },
           "examples": [
@@ -2330,7 +2335,12 @@
           "description": "Run one keeper pass and print what its rules did: woke, notified, reviews started, claims taken over, and the problems of failed rules.",
           "parameters": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "events": {
+                "type": "boolean",
+                "description": "--events: apply only the rules over the open events, skipping the head, ticket, question and disk tending; what a caller runs right after `watcher tick --arrived`."
+              }
+            },
             "required": []
           },
           "examples": [
@@ -2340,7 +2350,7 @@
           "effect": "write"
         },
         "digest": {
-          "description": "Send the daily digest: the report-only cleanup findings (never-delivered worktrees, unmerged and remote branches, leftover timer units) not yet sent, as one mailbox message to the secretary. The cleanup-digest job of the scheduler runs it.",
+          "description": "Send the daily digest: the report-only cleanup findings (never-delivered worktrees, unmerged and remote branches, leftover timer units) not yet sent, as one mailbox mail to the secretary. The cleanup-digest job of the scheduler runs it.",
           "parameters": {
             "type": "object",
             "properties": {},
@@ -2360,16 +2370,17 @@
     },
     {
       "name": "presence",
-      "invoke": "fgos presence <heartbeat>",
-      "description": "This machine's presence on origin (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. Native Rust host command.",
+      "invoke": "fgos presence <heartbeat|measure>",
+      "description": "This machine as others see it (docs/platform/supervision): `heartbeat` publishes the machine's signed heartbeat to `refs/fgos/presence/<machine-id>` when one is due (at most once per T/6 of `supervisor.claimTakeoverAfterSec`) and says whether it published. The scheduler's `presence` job runs it every pulse; nothing else publishes presence. `measure` reads the machine (disk, memory and CPU pressure, free memory and disk, seats held), collects this project's test-run inbox, appends a sample and moves the machine's parallel level; the scheduler's `measure` job runs it every minute. Native Rust host command.",
       "parameters": {
         "type": "object",
         "properties": {
           "sub": {
             "type": "string",
-            "description": "Sub-verb (positional); its own flags are under subcommands.heartbeat.parameters.",
+            "description": "Sub-verb (positional); its own flags are under subcommands.<sub>.parameters.",
             "enum": [
-              "heartbeat"
+              "heartbeat",
+              "measure"
             ]
           }
         },
@@ -2382,7 +2393,8 @@
       },
       "examples": [
         "fgos presence heartbeat",
-        "fgos presence heartbeat --json"
+        "fgos presence heartbeat --json",
+        "fgos presence measure --json"
       ],
       "subcommands": {
         "heartbeat": {
@@ -2395,6 +2407,19 @@
           "examples": [
             "fgos presence heartbeat",
             "fgos presence heartbeat --json"
+          ],
+          "effect": "write"
+        },
+        "measure": {
+          "description": "Take one measurement of this machine, write its sample and level, and print the sample, the thresholds used, the level before and after and the reason.",
+          "parameters": {
+            "type": "object",
+            "properties": {},
+            "required": []
+          },
+          "examples": [
+            "fgos presence measure",
+            "fgos presence measure --json"
           ],
           "effect": "write"
         }
@@ -3462,7 +3487,7 @@
           "effect": "write"
         },
         "checkpoint": {
-          "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the work-item record lock it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, closes the items a plan turning done cites, lands exactly those paths in one commit and settles. Answers {landed, mainSha?, paths, closed, widens, skipped, warnings}; nothing to render answers landed false.",
+          "description": "Bring the rendered work-item files on the trunk up to the event record and land them, for the secretary after a batch of backlog writes and the supervisor once per wake that saw a fact written (granted to those two personas only). Under the target's merge slot and then the checkpoint mutex, from one frozen version of the record, it loads the hand edits made in each rendered file (a file whose edit is invalid is skipped and named, the rest go on), renders plan frontmatter, plans/backlog.md, archive moves, pending row files and pending widens, closes the items a plan turning done cites, lands exactly those paths in one commit and settles. Answers {landed, mainSha?, paths, closed, widens, skipped, warnings}; nothing to render answers landed false.",
           "parameters": {
             "type": "object",
             "properties": {},
@@ -5018,7 +5043,7 @@
           "effect": "write"
         },
         "finish": {
-          "description": "From inside a confined planner or shaper head: end this session, and no other, when nothing is outstanding. Refused finish-outstanding, naming each thing: a shaper's discussion neither settled nor paused; no plan naming the planner's discussion or backlog row, or that plan still draft; a question this role asked that is open (allowed for a paused discussion, and for a settled one whose hand-off block lists it) or answered but not acked; a running ticket; uncommitted changes or commits not in the trunk in the session's linked worktree; a fact that cannot be read. Otherwise it prints one line, FINISHED <role>: <artifact> is <state>, nothing outstanding (--json: {finished, line, stopping}); after the answer the host stops the head with reason finished and removes its delivered linked worktree and merged branch.",
+          "description": "From inside a confined planner or shaper head: end this session, and no other, when nothing is outstanding. Refused finish-outstanding, naming each thing: a shaper's discussion neither settled nor paused; no plan naming the planner's discussion or backlog row, or that plan still draft; a question this role asked that is open (allowed for a paused discussion, and for a settled one whose hand-off block lists it) or answered but not acked; a running ticket; uncommitted changes or commits not in the trunk in the session's linked worktree; a fact that cannot be read. Otherwise it prints one line, FINISHED <role>: <artifact> is <state>, nothing outstanding (--json: {finished, line, stopping}); after the answer the host stops the head with reason finished, which frees its build output and removes no worktree.",
           "parameters": {
             "type": "object",
             "properties": {},

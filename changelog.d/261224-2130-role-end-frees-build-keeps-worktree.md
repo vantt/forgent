@@ -1,0 +1,3 @@
+- Changed: when a head's role is over (a finished session, a lead or planner whose plan is done) its build directory and the build output in its worktrees are removed at once; a rotation or sleep keeps them.
+- Changed: neither `fgos land` nor `fgos session finish` removes a worktree any more. A delivered, clean worktree is removed by the keeper after `cleanup.ttlDays` days without activity (0: never); undelivered or dirty ones are never removed. The land answer no longer carries `worktreesRemoved`, `worktreesKept` or `worktreeListError`.
+- Removed: the config key `cleanup.leafTtlDays`.

@@ -87,7 +87,7 @@ pub struct Verdict {
     pub adoptable: Option<bool>,
     /// What the envelope binds the steps to that no longer exists (empty when adoptable).
     pub gone: Vec<String>,
-    /// `lane-pool-over` when a live worker adopt re-owned found the lane pool full.
+    /// `lane-pool-over` when a live agent adopt re-owned was seated over a full pool.
     pub lane: Option<&'static str>,
 }
 
@@ -342,8 +342,8 @@ fn adopt_locked(
             return Verdict::because("open", format!("{}: {detail}", reason.as_str()))
         }
     };
-    // A live worker this adopter re-owns holds a lane while it does, so the pool's live count never undercounts;
-    // a full pool keeps the worker and says so. Judged only now: the lock's admission ended a domain its dead
+    // A live agent this adopter re-owns holds a seat while it does, so the pool's live count never undercounts;
+    // it is seated over a full pool, which the verdict says. Judged only now: the lock's admission ended a domain its dead
     // holder left behind, and a worker it ended holds no lane.
     let domain_live = domain_record.is_some_and(|record| domain_of(record) != DomainState::Empty);
     let live_worker = domain_live
@@ -351,7 +351,11 @@ fn adopt_locked(
             .as_ref()
             .is_some_and(|a| facts::judge_here(a) != Judged::Dead);
     let (_lane, lane_note) = if live_worker {
-        crate::lanes::adopt(&fgos_holder_lock::lock_root(), envelope)
+        crate::lanes::adopt(
+            &fgos_holder_lock::lock_root(),
+            &fgos_holder_lock::state_root().0,
+            envelope,
+        )
     } else {
         (crate::lanes::Lane::None, None)
     };

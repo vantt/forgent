@@ -460,10 +460,9 @@ pub(crate) fn trim_land_target(main: &Path) -> Value {
     result
 }
 
-/// The checkout removal of a delivered worktree, without the build-target trim: what `fgos worktree remove`
-/// answers, plus the project's main checkout. The land door calls this one, so its closing step never waits on
-/// deleting build output; the disk sweep of the watcher tick owns that.
-pub(crate) fn remove_delivered(
+/// The checkout removal of a delivered worktree: what `fgos worktree remove` answers, plus the project's main
+/// checkout.
+fn remove_delivered(
     cwd: &Path,
     path: &str,
     delivered_to: &str,
@@ -557,6 +556,42 @@ fn delete_branch_merged(
     Ok((answer, context.repo_root))
 }
 
+/// `cargo clean --target-dir <dir>`, the one removal of a build directory; run from the main checkout.
+fn cargo_clean(main: &Path, dir: &Path) -> Result<(), String> {
+    let output = std::process::Command::new("cargo")
+        .current_dir(main)
+        .arg("clean")
+        .arg("--target-dir")
+        .arg(dir)
+        .output()
+        .map_err(|error| format!("cargo clean could not start: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    }
+}
+
+/// Frees what a role that is over left behind: the head build directory named `head` beside the worktrees, and the
+/// build output of `worktrees`. A directory that stays is named on stderr and left to the periodic reap.
+pub(crate) fn free_role_builds(main: &Path, head: Option<&str>, worktrees: &[PathBuf]) {
+    let head = head.and_then(|name| Some(worktrees_dir(main)?.join("targets").join(name)));
+    let done = fgos_distribution::targets::free_builds(
+        head.as_deref(),
+        worktrees,
+        &fgos_distribution::targets::in_use_by_process,
+        &|dir| cargo_clean(main, dir),
+    );
+    for reaped in done {
+        use fgos_distribution::targets::Outcome;
+        match reaped.outcome {
+            Outcome::Reaped => {}
+            Outcome::Kept(why) => eprintln!("{} is kept: {why}", reaped.target.dir.display()),
+            Outcome::Failed(why) => eprintln!("{} is kept: {why}", reaped.target.dir.display()),
+        }
+    }
+}
+
 /// Lists the cargo targets, and with `reap` removes the closed lanes' unused ones through `cargo clean`.
 fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
     let main = Context::of(cwd, None)?.repo_root;
@@ -580,6 +615,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
                 fgos_distribution::targets::TargetKind::Release => "release",
                 fgos_distribution::targets::TargetKind::Seat => "seat",
                 fgos_distribution::targets::TargetKind::Head => "head",
+                fgos_distribution::targets::TargetKind::Build => "build",
                 fgos_distribution::targets::TargetKind::Lane => "lane",
             },
             "lane": target.lane,
@@ -600,20 +636,7 @@ fn run_targets(cwd: &Path, reap: bool) -> Result<Value, CategorisedRefusal> {
             "worktree-listing-empty: no linked worktree could be listed, so no lane can be judged closed",
         ));
     }
-    let clean = |dir: &Path| -> Result<(), String> {
-        let output = std::process::Command::new("cargo")
-            .current_dir(&main)
-            .arg("clean")
-            .arg("--target-dir")
-            .arg(dir)
-            .output()
-            .map_err(|error| format!("cargo clean could not start: {error}"))?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
-        }
-    };
+    let clean = |dir: &Path| cargo_clean(&main, dir);
     // The default lives in the config standard; an unreadable value or 0 keeps every head (doubt keeps the build).
     let head_idle = fgos_config::provider::effective_value(&main, "cleanup.ttlDays")
         .ok()

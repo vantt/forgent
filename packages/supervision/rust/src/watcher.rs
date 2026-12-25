@@ -5,6 +5,7 @@
 use crate::{
     portfolio::HeldClaim,
     queue::{event_id, Queue, QueueError, Raised, RaisedEvent, CLAIM_HOLDER_STALE_KIND},
+    steps::{self, Steps},
 };
 use std::{any::Any, collections::BTreeMap};
 
@@ -35,6 +36,10 @@ pub trait Fetch {
 /// Run detection definitions; `since` is epoch seconds.
 pub trait Definitions {
     fn exists(&self, path: &str) -> bool;
+    /// The definitions of `defs` whose query reads one of `kinds`. A source that cannot tell answers all of them.
+    fn reading(&self, defs: &[String], _kinds: &[String]) -> Result<Vec<String>, String> {
+        Ok(defs.to_vec())
+    }
     fn run(&self, defs: &[String], since: Option<i64>) -> Result<Vec<Row>, String>;
     /// The live heads whose recorded request socket is not in the kernel's bound-socket table, judged
     /// from outside the head by the same check `end_dead_attempt` uses. A source that cannot read the
@@ -137,7 +142,11 @@ pub trait Telemetry {
 /// judged: it names the episode of silence, and changes only when the machine publishes again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
-    Fresh,
+    Fresh {
+        /// Whether a hint may wait for the machine ([`crate::portfolio::takes_a_lead`]); its claims stay its own
+        /// either way.
+        takes_lead: bool,
+    },
     Stale {
         since: String,
     },
@@ -155,8 +164,10 @@ pub trait ClaimWatch {
     fn machine(&self) -> Result<String, String>;
     /// Every claim of the record held by a machine.
     fn claims(&self) -> Result<Vec<HeldClaim>, String>;
-    /// Every machine this one can judge, by id; a machine absent from the answer is `Unknown`.
-    fn standings(&self) -> Result<BTreeMap<String, Standing>, String>;
+    /// Every machine this one can judge, by id; a machine absent from the answer is `Unknown`. `Ok(None)` when
+    /// presence cannot be read without waiting out a lock another process holds: the tick then judges no claim and
+    /// the next one asks again.
+    fn standings(&self) -> Result<Option<BTreeMap<String, Standing>>, String>;
 }
 
 /// The row kinds the claim sweep raises for the owner, besides the keeper's `claim-holder-stale` cue.
@@ -175,7 +186,7 @@ pub enum ClaimMove {
 }
 
 /// The pure judgement of the sweep over the claims of the record: a claim of this machine, of a fresh holder, or
-/// one left to a fresh preferred machine moves nothing.
+/// one left to a fresh preferred machine that takes a lead moves nothing.
 pub fn claim_moves(
     me: &str,
     claims: &[HeldClaim],
@@ -199,11 +210,11 @@ pub fn claim_moves(
             if claim.pin.is_some() {
                 return Some(ClaimMove::PinnedSilent { claim, since });
             }
-            // A preferred machine that is fresh takes it itself, on its own tick.
+            // A preferred machine that takes a lead takes it itself, on its own tick.
             let left_to_preferred = claim
                 .prefer
                 .as_deref()
-                .is_some_and(|p| p != me && *standing(p) == Standing::Fresh);
+                .is_some_and(|p| p != me && *standing(p) == Standing::Fresh { takes_lead: true });
             (!left_to_preferred).then_some(ClaimMove::TakeOver { claim, since })
         })
         .collect()
@@ -219,7 +230,8 @@ fn claim_sweep(ports: &Ports, r: &mut TickReport) -> Vec<Row> {
         ports.claims.claims(),
         ports.claims.standings(),
     ) {
-        (Ok(me), Ok(claims), Ok(standings)) => (me, claims, standings),
+        (Ok(me), Ok(claims), Ok(Some(standings))) => (me, claims, standings),
+        (Ok(_), Ok(_), Ok(None)) => return Vec::new(),
         (me, claims, standings) => {
             for e in [me.err(), claims.err(), standings.err()]
                 .into_iter()
@@ -344,6 +356,26 @@ pub struct TickReport {
     pub unmeasured: u64,
     /// Why rows were dropped or ports failed, named: a row missing its subject or instant says which.
     pub problems: Vec<String>,
+    /// Milliseconds of each step that ran, in order, and of the whole tick.
+    pub steps: Vec<(&'static str, u64)>,
+    pub duration_ms: u64,
+}
+
+impl TickReport {
+    fn new(settings: &Settings) -> Self {
+        TickReport {
+            mode: Mode::Active,
+            outcome: Outcome::Noop,
+            interval: settings.active_interval_sec,
+            raised: 0,
+            duplicate: 0,
+            errors: 0,
+            unmeasured: 0,
+            problems: Vec::new(),
+            steps: Vec::new(),
+            duration_ms: 0,
+        }
+    }
 }
 
 /// The longest problem text a log line carries.
@@ -525,41 +557,85 @@ fn fail(r: &mut TickReport, source: &str, detail: impl std::fmt::Display) {
     r.problems.push(format!("{source}: {detail}"));
 }
 
-/// One tick. Never panics on a port failure; failures are counted in the report.
-pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
-    let mut r = TickReport {
-        mode: Mode::Active,
-        outcome: Outcome::Noop,
-        interval: settings.active_interval_sec,
-        raised: 0,
-        duplicate: 0,
-        errors: 0,
-        unmeasured: 0,
-        problems: Vec::new(),
-    };
+/// The pass for one thing that just arrived: only the definitions that read a record kind in `kinds` run, and their
+/// rows are raised. No fetch (the arrival brought its facts), no sweep and no pace; the tick state is left alone, so
+/// the full tick keeps its cadence and stays the safety net.
+pub fn arrived(ports: &Ports, settings: &Settings, kinds: &[String]) -> TickReport {
+    let mut r = TickReport::new(settings);
+    let mut laps = Steps::new();
     let _guard = match ports.lock.try_take() {
         Ok(Some(guard)) => guard,
         Ok(None) => {
             r.outcome = Outcome::SkippedBusy;
-            emit(ports, &r, (0, 0));
+            return finish(r, &laps);
+        }
+        Err(e) => {
+            r.outcome = Outcome::Error;
+            fail(&mut r, "lock", e);
+            return finish(r, &laps);
+        }
+    };
+    let now = ports.clock.now();
+    let state = ports.state.load().unwrap_or_default();
+    let present: Vec<String> = settings
+        .definitions
+        .iter()
+        .filter(|path| ports.definitions.exists(path))
+        .cloned()
+        .collect();
+    let since = state.last_full_tick.unwrap_or(now) - settings.lookback_sec;
+    let rows = ports
+        .definitions
+        .reading(&present, kinds)
+        .and_then(|defs| ports.definitions.run(&defs, Some(since)));
+    laps.done("definitions");
+    match rows {
+        Ok(rows) => raise(ports, &mut r, rows),
+        Err(e) => fail(&mut r, "definitions", e),
+    }
+    laps.done("raise");
+    if r.errors > 0 {
+        r.outcome = Outcome::Error;
+    }
+    finish(r, &laps)
+}
+
+fn finish(mut r: TickReport, laps: &Steps) -> TickReport {
+    r.steps = laps.laps().to_vec();
+    r.duration_ms = laps.total_ms();
+    r
+}
+
+/// One tick. Never panics on a port failure; failures are counted in the report.
+pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
+    let mut r = TickReport::new(settings);
+    let mut laps = Steps::new();
+    let _guard = match ports.lock.try_take() {
+        Ok(Some(guard)) => guard,
+        Ok(None) => {
+            r.outcome = Outcome::SkippedBusy;
+            emit(ports, &mut r, &laps, (0, 0));
             return r;
         }
         Err(e) => {
             r.outcome = Outcome::Error;
             fail(&mut r, "lock", e);
-            emit(ports, &r, (0, 0));
+            emit(ports, &mut r, &laps, (0, 0));
             return r;
         }
     };
     let now = ports.clock.now();
     let state = ports.state.load().unwrap_or_default();
+    laps.done("lock");
     if let Err(e) = ports.questions.refresh() {
         fail(&mut r, "questions", e);
     }
+    laps.done("questions");
     let counts = ports.portfolio.counts().unwrap_or_else(|e| {
         fail(&mut r, "portfolio", e);
         (0, 0)
     });
+    laps.done("portfolio");
 
     // Pace: a row from the pace definition, or an elapsed idle interval, makes this a full tick.
     let pace_active = match ports
@@ -572,6 +648,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             true
         }
     };
+    laps.done("pace");
     let idle_due = state
         .last_full_tick
         .is_none_or(|t| now - t >= settings.idle_interval_sec);
@@ -589,6 +666,7 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
                 false
             }
         };
+    laps.done("status-changed");
     if !pace_active && !idle_due && !status_changed {
         r.mode = Mode::Idle;
         r.interval = settings.idle_interval_sec;
@@ -605,13 +683,14 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
                 ..state
             },
         );
-        emit(ports, &r, counts);
+        emit(ports, &mut r, &laps, counts);
         return r;
     }
 
     if let Err(e) = ports.fetch.fetch() {
         fail(&mut r, "fetch", e);
     }
+    laps.done("fetch");
     let mut defs = Vec::new();
     for path in &settings.definitions {
         if ports.definitions.exists(path) {
@@ -626,10 +705,12 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         Err(e) => {
             fail(&mut r, "definitions", e);
             r.outcome = Outcome::Error;
-            emit(ports, &r, counts);
+            laps.done("definitions");
+            emit(ports, &mut r, &laps, counts);
             return r;
         }
     };
+    laps.done("definitions");
     match ports.definitions.dead_head_sockets() {
         Ok(dead) => rows.extend(dead.into_iter().map(|d| Row {
             kind: HEAD_SOCKET_DEAD_KIND.to_owned(),
@@ -664,7 +745,9 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         Err(e) => fail(&mut r, "head-alive", e),
     }
 
+    laps.done("heads");
     rows.extend(claim_sweep(ports, &mut r));
+    laps.done("claims");
     match ports.definitions.cleanup_findings() {
         Ok(found) => rows.extend(found.into_iter().map(|f| Row {
             kind: f.kind.to_owned(),
@@ -691,6 +774,27 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
         Err(e) => fail(&mut r, "cleanup", e),
     }
 
+    laps.done("cleanup");
+    raise(ports, &mut r, rows);
+    laps.done("raise");
+    r.outcome = if r.errors > 0 {
+        Outcome::Error
+    } else {
+        Outcome::Noop
+    };
+    save_state(
+        ports,
+        &mut r,
+        State {
+            last_tick: Some(now),
+            last_full_tick: Some(now),
+        },
+    );
+    emit(ports, &mut r, &laps, counts);
+    r
+}
+
+fn raise(ports: &Ports, r: &mut TickReport, rows: Vec<Row>) {
     // Every row becomes an event first, so the queue sees the whole tick in one raise and folds its
     // stream once.
     let mut events = Vec::new();
@@ -757,22 +861,6 @@ pub fn tick(ports: &Ports, settings: &Settings) -> TickReport {
             r.problems.push(format!("raise: {e}"));
         }
     }
-
-    r.outcome = if r.errors > 0 {
-        Outcome::Error
-    } else {
-        Outcome::Noop
-    };
-    save_state(
-        ports,
-        &mut r,
-        State {
-            last_tick: Some(now),
-            last_full_tick: Some(now),
-        },
-    );
-    emit(ports, &r, counts);
-    r
 }
 
 fn save_state(ports: &Ports, r: &mut TickReport, state: State) {
@@ -781,16 +869,20 @@ fn save_state(ports: &Ports, r: &mut TickReport, state: State) {
     }
 }
 
-fn emit(ports: &Ports, r: &TickReport, (ready, running): (u64, u64)) {
+fn emit(ports: &Ports, r: &mut TickReport, laps: &Steps, (ready, running): (u64, u64)) {
+    r.steps = laps.laps().to_vec();
+    r.duration_ms = laps.total_ms();
     ports.telemetry.emit(&Span {
         name: "fgos.watcher.tick",
         attrs: vec![
             ("fgos.watcher.mode", r.mode.as_str().to_owned()),
             ("fgos.watcher.outcome", r.outcome.as_str().to_owned()),
             ("fgos.watcher.problem", r.problems.join("; ")),
+            ("fgos.watcher.steps", steps::line(&r.steps)),
         ],
         measures: vec![
             ("fgos.watcher.interval", r.interval.max(0) as u64),
+            ("fgos.watcher.duration", r.duration_ms),
             ("fgos.plans.ready", ready),
             ("fgos.plans.running", running),
             ("fgos.watcher.raised", r.raised),

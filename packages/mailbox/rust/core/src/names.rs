@@ -109,7 +109,7 @@ impl MailboxState {
     /// Resolves a typed name to exactly one head: exact short name, then the
     /// exact key, then a unique short-name prefix, then a unique key prefix,
     /// so an exact answer always beats a prefix. A name is never taken from
-    /// message text.
+    /// mail text.
     pub fn resolve(&self, query: &str) -> Result<&Binding, ResolveRefusal> {
         self.resolve_skipping(query, &BTreeSet::new())
     }

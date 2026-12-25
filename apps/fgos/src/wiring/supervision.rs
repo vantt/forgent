@@ -22,9 +22,15 @@ use fgos_host_runtime::{
 use fgos_land::land::LandCommand;
 use fgos_observe::record::store::RecordDoor;
 use fgos_observe::record::types::{AttrValue, Basis, Origin, Record, SubjectRef, RECORD_VERSION};
+use fgos_run_supervisor::lanes;
+use fgos_run_supervisor::machine_capacity::{self, LevelRecord, Sample, SamplePressure};
+use fgos_supervision::machine_level::{
+    self, Level, LevelInput, LevelReason, StandardRun, Thresholds,
+};
 use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
+use fgos_supervision::steps::Steps;
 use fgos_supervision::{keep, keeper, sources, standing_order_source, supervisor, wake, watcher};
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -47,7 +53,7 @@ pub const WATCHER_SUBCOMMANDS: &[&str] = &["tick", "tune"];
 /// The sub-commands `fgos keeper` serves.
 pub const KEEPER_SUBCOMMANDS: &[&str] = &["run", "digest"];
 /// The sub-commands `fgos presence` serves.
-pub const PRESENCE_SUBCOMMANDS: &[&str] = &["heartbeat"];
+pub const PRESENCE_SUBCOMMANDS: &[&str] = &["heartbeat", "measure"];
 /// The sub-commands `fgos supervisor` serves.
 pub const SUPERVISOR_SUBCOMMANDS: &[&str] = &[
     "wake",
@@ -122,13 +128,20 @@ pub struct SupervisionRequest {
 
 #[derive(Debug, Clone)]
 pub enum Verb {
-    Tick,
-    /// `keeper run`: the keeper's tending steps and event rules over the open events.
-    Keep,
-    /// `keeper digest`: the daily mailbox message listing the report-only cleanup findings.
+    /// `watcher tick`; with `--arrived <record kind>,...` only the definitions that read those kinds.
+    Tick {
+        arrived: Vec<String>,
+    },
+    /// `keeper run`: the keeper's tending steps and event rules over the open events; `--events` skips the tending.
+    Keep {
+        events_only: bool,
+    },
+    /// `keeper digest`: the daily mail listing the report-only cleanup findings.
     Digest,
     /// `presence heartbeat`: this machine's presence on origin, published when due (the scheduler's `presence` job).
     Heartbeat,
+    /// `presence measure`: one reading of this machine into its capacity files (the scheduler's `measure` job).
+    Measure,
     Wake,
     Plans,
     Queue,
@@ -202,7 +215,11 @@ impl SupervisionRequest {
     /// The operation (and so the authority policy) the request runs under.
     pub fn operation_id(&self) -> &'static str {
         match self.verb {
-            Verb::Tick | Verb::Keep | Verb::Digest | Verb::Heartbeat => TICK_OPERATION_ID,
+            Verb::Tick { .. }
+            | Verb::Keep { .. }
+            | Verb::Digest
+            | Verb::Heartbeat
+            | Verb::Measure => TICK_OPERATION_ID,
             Verb::Wake
             | Verb::Handled { .. }
             | Verb::Raise(_)
@@ -285,10 +302,14 @@ pub fn project_request(
     let verb = match selector.as_str() {
         "watcher" => match call.sub_word() {
             Some("tune") => Verb::Tune(tune_command(&call)?),
-            _ => Verb::Tick,
+            _ => Verb::Tick {
+                arrived: list_of(&call, "arrived")?,
+            },
         },
         "keeper" => match call.sub_word() {
-            Some("run") => Verb::Keep,
+            Some("run") => Verb::Keep {
+                events_only: call.switch("events").map_err(validation)?,
+            },
             Some("digest") => Verb::Digest,
             other => {
                 return Err(validation(format!(
@@ -300,6 +321,7 @@ pub fn project_request(
         },
         "presence" => match call.sub_word() {
             Some("heartbeat") => Verb::Heartbeat,
+            Some("measure") => Verb::Measure,
             other => {
                 return Err(validation(format!(
                     "unknown presence subcommand {}. Available: {}",
@@ -985,7 +1007,7 @@ impl HostPortfolio {
             match portfolio::read_plan(dir, &text) {
                 Ok(plan) => {
                     let mut plan = portfolio::plan_on_record(plan, &record);
-                    self.judge_preference(&mut plan, &record);
+                    self.judge_preference(&mut plan);
                     // Admission overlap and every other reader of a plan's footprint see the effective one.
                     plan.footprint = portfolio::effective_footprint(
                         &plan.footprint,
@@ -1006,26 +1028,24 @@ impl HostPortfolio {
         Ok((plans, refused))
     }
 
-    /// Keeps a ready plan's preference for another machine only while that machine is fresh and not busy; any
-    /// failure to judge drops it, so a hint never holds a plan it cannot justify.
-    fn judge_preference(
-        &self,
-        plan: &mut Plan,
-        record: &BTreeMap<String, portfolio::ArtifactFacts>,
-    ) {
+    /// Keeps a ready plan's preference for another machine only while that machine is fresh and says it would take
+    /// a lead; any failure to judge drops it, so a hint never holds a plan it cannot justify.
+    fn judge_preference(&self, plan: &mut Plan) {
+        use fgos_identity::presence::Verdict;
         let Some(preferred) = plan.prefer_host.clone() else {
             return;
         };
         let (state, _) = fgos_holder_lock::state_root();
         let holds = plan.status == "ready"
             && machine_id().is_ok_and(|me| me != preferred)
-            && required_capacity(&self.root, "supervisor.maxLeads").is_ok_and(|max_leads| {
-                portfolio::preference_holds(
-                    record,
-                    &preferred,
-                    super::presence::is_fresh(&self.root, &state, &preferred),
-                    max_leads,
-                )
+            && super::presence::standings(&self.root, &state).is_ok_and(|lines| {
+                lines.iter().any(|line| {
+                    line.machine == preferred
+                        && portfolio::takes_a_lead(
+                            matches!(line.verdict, Verdict::Fresh { .. }),
+                            line.free_leads,
+                        )
+                })
             });
         if !holds {
             plan.prefer_host = None;
@@ -1204,6 +1224,233 @@ fn machine_id() -> Result<String, String> {
     })
 }
 
+/// The main checkout of `root`, else `root` itself.
+fn main_of(root: &Path) -> PathBuf {
+    fgos_git::main_checkout_root(root)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| root.to_path_buf())
+}
+
+/// The name of this project on a seat and on a waiting marker.
+fn seat_project(root: &Path) -> String {
+    lanes::project_of(&main_of(root))
+}
+
+/// The persona of a head role that takes a seat; a hand-started lead's short role is a lead's.
+fn seat_persona(role: &str) -> Option<&str> {
+    keeper::head_persona(role)
+        .or_else(|| wake::is_short_lead_role(role).then_some("lead"))
+        .filter(|persona| lanes::HEAD_PERSONAS.contains(persona))
+}
+
+/// The machine's seats as this project sees them, while the machine has a level.
+struct MeasuredSeats {
+    view: lanes::PoolView,
+    project: String,
+    ceiling: u64,
+}
+
+impl MeasuredSeats {
+    fn free(&self, head: bool) -> usize {
+        self.view
+            .free_for(&self.project, head, self.ceiling)
+            .and_then(|free| usize::try_from(free).ok())
+            .unwrap_or(0)
+    }
+}
+
+/// `None` while the machine has no level: admission and the keeper then decide on the worker lanes alone.
+fn measured_seats(root: &Path) -> Result<Option<MeasuredSeats>, String> {
+    let state = fgos_holder_lock::state_root().0;
+    let lock_root = fgos_holder_lock::state_root::lock_root();
+    let Some(view) = lanes::view(&lock_root, &state).filter(|view| view.level.is_some()) else {
+        return Ok(None);
+    };
+    Ok(Some(MeasuredSeats {
+        view,
+        project: seat_project(root),
+        ceiling: required_capacity(root, "workerSlots.ceiling")? as u64,
+    }))
+}
+
+/// The free worker lanes under `workerSlots.ceiling`.
+fn free_worker_lanes(root: &Path) -> Result<usize, String> {
+    let ceiling = required_capacity(root, "workerSlots.ceiling")?;
+    let snapshot = lanes::snapshot(&fgos_holder_lock::state_root::lock_root(), ceiling as u64);
+    usize::try_from(snapshot.free).map_err(|_| "lane-count-invalid".to_owned())
+}
+
+/// The running plans of this machine whose lead the keeper would start in this run were there room: the plans
+/// source's records, judged as the keeper judges them.
+fn due_leads(root: &Path) -> Result<BTreeSet<String>, String> {
+    if !config_strings(root, "watcher.schedulingSources")
+        .iter()
+        .any(|name| name == "plans")
+    {
+        return Ok(BTreeSet::new());
+    }
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()?;
+    let machine = machine_id()?;
+    let started = RefCell::new(BTreeSet::new());
+    let players = KeeperPlayers {
+        root: root.to_path_buf(),
+        started: &started,
+        host: host_binary(),
+        lead_claims: Cell::new(0),
+        planner_claims: Cell::new(0),
+        // Only leads are read here (the plans source): no discovery or round fact is ever asked for.
+        discovery_claims: Cell::new(0),
+        seamed: &RefCell::new(BTreeSet::new()),
+        starts: BTreeMap::new(),
+        rounds: BTreeMap::new(),
+        cases: OnceCell::new(),
+        budget_plans: OnceCell::new(),
+        budget_waiting: OnceCell::new(),
+    };
+    let watched = portfolio::keeper_plans(&plans, &machine, &|role| {
+        sources::Heads::state(&players, role) == keeper::ActorState::NotLive
+    });
+    let records = sources::Source::records(&sources::Plans {
+        plans: &watched,
+        heads: &players,
+    })
+    .map_err(|e| e.to_string())?;
+    let due = open_due_ids(&open_queue(root).map_err(|r| r.message)?)?;
+    Ok(sources::due_unseated(&records, &players, &due))
+}
+
+/// How many more leads this machine would admit for this project now: the number its presence record publishes.
+/// `None` when a fact it rests on cannot be read, never a guess; an unreadable floor counts as no hold, as in
+/// admission. The fast-lane reserve is left out on purpose: at `maxLeads` it says 0.
+fn free_leads(root: &Path) -> Option<u32> {
+    let admission = HostAdmission {
+        root: root.to_path_buf(),
+    };
+    if effective_value(root, "watcher.enabled").ok()? != Some(Value::Bool(true))
+        || wake::Admission::capacity_hold(&admission).is_some()
+    {
+        return Some(0);
+    }
+    // A pool that cannot be read is not fixed mode, though admission's count reads it as such.
+    lanes::view(
+        &fgos_holder_lock::state_root::lock_root(),
+        &fgos_holder_lock::state_root().0,
+    )?;
+    let capacity = wake::Admission::capacity(&admission).ok()?;
+    let plans = HostPortfolio {
+        root: root.to_path_buf(),
+    }
+    .read()
+    .ok()?;
+    let load = current_lead_load(root, &RefCell::new(BTreeSet::new()), &plans).ok()?;
+    Some(leads_to_take(&capacity, load))
+}
+
+/// The smaller of what `maxLeads` leaves over `load` and the head seats no due lead is about to take.
+fn leads_to_take(capacity: &wake::Capacity, load: usize) -> u32 {
+    let under_cap = capacity.max_leads.saturating_sub(load);
+    let seats = capacity.head_seats.saturating_sub(capacity.due_leads.len());
+    u32::try_from(under_cap.min(seats)).unwrap_or(u32::MAX)
+}
+
+/// The attempt id of the head markers the keeper writes.
+const KEEPER_MARKER: &str = "keeper";
+/// How long the seat door is waited for by the marker writes; a busy door leaves every marker as it is.
+const MARKER_DOOR_WAIT_MS: u64 = 1_000;
+
+/// Whose head markers are set, and in which pool.
+struct HeadMarkers<'a> {
+    lock_root: &'a Path,
+    state_root: &'a Path,
+    project: &'a str,
+    ceiling: u64,
+    /// The keeper job's interval, `watcher.activeIntervalSec`.
+    interval_sec: i64,
+}
+
+/// Sets this project's head markers to what `pass` learned: one for each head held for a seat or a floor, keeping its
+/// first `since`; the marker of a failed start goes at once; after a complete pass so do the keeper's other markers
+/// and the expired ones. A fresh marker a head's own launch wrote stays.
+fn set_head_markers(at: &HeadMarkers, pass: &wake::SeatPass) {
+    // `ask_seat` takes the seat door itself, so every question is asked before the door is held.
+    let mut marked: Vec<(String, lanes::Waiter)> = Vec::new();
+    for head in &pass.held {
+        let Some(persona) = seat_persona(&head.role) else {
+            continue;
+        };
+        let refused_by = match head.wait {
+            wake::SeatWait::Floor => lanes::RefusedBy::Floor,
+            wake::SeatWait::Seat => {
+                let request = lanes::SeatRequest {
+                    project: at.project,
+                    kind: persona,
+                    role: Some(&head.role),
+                    attempt_id: KEEPER_MARKER,
+                    ceiling: at.ceiling,
+                    replaces: false,
+                };
+                match lanes::ask_seat(at.lock_root, at.state_root, &request) {
+                    // A seat is free, and reserved for another lead of this project.
+                    Ok(()) => lanes::RefusedBy::Order,
+                    Err(lanes::SeatError::Refused { by: Some(by), .. }) => by,
+                    Err(_) => return,
+                }
+            }
+        };
+        marked.push((
+            lanes::waiter_id(at.project, &head.role),
+            lanes::Waiter {
+                project: at.project.to_owned(),
+                kind: persona.to_owned(),
+                role: Some(head.role.clone()),
+                attempt_id: KEEPER_MARKER.to_owned(),
+                since: 0,
+                fresh_until: 0,
+                refused_by,
+            },
+        ));
+    }
+    let failed: BTreeSet<String> = pass
+        .failed
+        .iter()
+        .map(|role| lanes::waiter_id(at.project, role))
+        .collect();
+    if marked.is_empty() && lanes::read_waiters(at.lock_root).is_empty() {
+        return;
+    }
+    let Ok(Some(_door)) = lanes::door(at.lock_root, MARKER_DOOR_WAIT_MS) else {
+        return;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let three_intervals = u64::try_from(at.interval_sec)
+        .unwrap_or(0)
+        .saturating_mul(3_000);
+    for (id, waiter) in lanes::read_waiters(at.lock_root) {
+        let other = waiter.project == at.project
+            && waiter.kind != lanes::WORKER_KIND
+            && !marked.iter().any(|(held, _)| *held == id);
+        let gone = failed.contains(&id)
+            || (pass.complete && (waiter.attempt_id == KEEPER_MARKER || waiter.fresh_until <= now));
+        if other && gone {
+            lanes::remove_waiter(at.lock_root, &id);
+        }
+    }
+    for (id, mut waiter) in marked {
+        // `write_waiter` keeps the first `since` of a marker that exists.
+        waiter.since = now;
+        waiter.fresh_until = now.saturating_add(three_intervals.max(lanes::HEAD_FRESH_MS));
+        if let Err(why) = lanes::write_waiter(at.lock_root, &id, &waiter) {
+            eprintln!("head waiting marker: {why}");
+        }
+    }
+}
+
 struct HostAdmission {
     root: PathBuf,
 }
@@ -1251,16 +1498,32 @@ impl wake::Admission for HostAdmission {
     fn capacity(&self) -> Result<wake::Capacity, String> {
         let max_leads = required_capacity(&self.root, "supervisor.maxLeads")?;
         let fast_lane_leads = config_count(&self.root, "supervisor.fastLaneLeads")?;
-        let ceiling = required_capacity(&self.root, "workerSlots.ceiling")?;
-        let lanes = fgos_run_supervisor::lanes::snapshot(
-            &fgos_holder_lock::state_root::lock_root(),
-            ceiling as u64,
-        );
+        let (head_seats, due_leads) = match measured_seats(&self.root)? {
+            Some(seats) => (seats.free(true), due_leads(&self.root)?),
+            None => (free_worker_lanes(&self.root)?, BTreeSet::new()),
+        };
         Ok(wake::Capacity {
             max_leads,
             fast_lane_leads,
-            free_lanes: usize::try_from(lanes.free).map_err(|_| "lane-count-invalid".to_owned())?,
+            head_seats,
+            due_leads,
         })
+    }
+
+    fn mark_held(&self, pass: &wake::SeatPass) {
+        let Ok(ceiling) = required_capacity(&self.root, "workerSlots.ceiling") else {
+            return;
+        };
+        set_head_markers(
+            &HeadMarkers {
+                lock_root: &fgos_holder_lock::state_root::lock_root(),
+                state_root: &fgos_holder_lock::state_root().0,
+                project: &seat_project(&self.root),
+                ceiling: ceiling as u64,
+                interval_sec: wake_settings(&self.root).active_interval_sec,
+            },
+            pass,
+        );
     }
 
     fn work(&self, plans: &[Plan]) -> Result<fgos_supervision::pull_order::Work, String> {
@@ -3462,6 +3725,24 @@ impl watcher::Definitions for QueryDefinitions {
         self.resolve(path).is_some()
     }
 
+    fn reading(&self, defs: &[String], kinds: &[String]) -> Result<Vec<String>, String> {
+        let mut reading = Vec::new();
+        for def in defs {
+            let path = self
+                .resolve(def)
+                .ok_or_else(|| format!("{def} does not exist"))?;
+            let loaded =
+                fgos_observe::definition::load(&[path.as_path()]).map_err(|e| e.to_string())?;
+            if loaded
+                .iter()
+                .any(|d| d.query.kind.iter().any(|k| kinds.contains(k)))
+            {
+                reading.push(def.clone());
+            }
+        }
+        Ok(reading)
+    }
+
     fn run(&self, defs: &[String], since: Option<i64>) -> Result<Vec<watcher::Row>, String> {
         if defs.is_empty() {
             return Ok(Vec::new());
@@ -3799,6 +4080,28 @@ impl keep::Wake for WakeInProcess {
             Ok(wake::StuckOutcome::Failed(_)) | Err(_) => keep::StopOutcome::Refused,
         }
     }
+
+    fn head_waits(&self) -> bool {
+        let project = seat_project(&self.root);
+        lanes::read_waiters(&fgos_holder_lock::state_root::lock_root())
+            .iter()
+            .any(|(_, w)| w.project == project && w.kind != lanes::WORKER_KIND)
+    }
+
+    fn admit_waiting(&self) {
+        let ran = with_scheduled_ports(&self.root, self.payload_root, |ports| {
+            wake::admit_waiting(
+                ports,
+                wake::Trigger {
+                    trigger: "seat-waiting",
+                    subject: "keeper-run",
+                },
+            )
+        });
+        if let Err(refusal) = ran {
+            eprintln!("seat-waiting admission: {}", refusal.message);
+        }
+    }
 }
 
 fn run_wake(
@@ -3807,6 +4110,21 @@ fn run_wake(
     trigger: &str,
     subject: &str,
 ) -> Result<wake::WakeOutcome, CategorisedRefusal> {
+    with_scheduled_ports(root, payload_root, |ports| {
+        wake::wake(
+            ports,
+            &wake_settings(root),
+            wake::Trigger { trigger, subject },
+        )
+    })
+}
+
+/// The wake door's admission and keeper ports, built once and handed to `run`.
+fn with_scheduled_ports<T>(
+    root: &Path,
+    payload_root: PayloadRoot,
+    run: impl FnOnce(&wake::ScheduledPorts) -> T,
+) -> Result<T, CategorisedRefusal> {
     let queue = open_queue(root)?;
     let history = KeeperHistory {
         root: root.to_path_buf(),
@@ -3831,20 +4149,18 @@ fn run_wake(
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
-        wake::wake(
-            &wake::ScheduledPorts {
-                admission: ports,
-                keeper: keeper::Ports {
-                    snapshot: &snapshot,
-                    history: &history,
-                    players: &players,
-                    raise: &queue,
-                },
+        run(&wake::ScheduledPorts {
+            admission: ports,
+            keeper: keeper::Ports {
+                snapshot: &snapshot,
+                history: &history,
+                players: &players,
+                raise: &queue,
             },
-            &wake_settings(root),
-            wake::Trigger { trigger, subject },
-        )
+        })
     })
 }
 
@@ -4006,15 +4322,40 @@ struct KeeperPlayers<'a> {
     rounds: BTreeMap<keeper::Key, usize>,
     /// The item cases, read once per snapshot.
     cases: OnceCell<Vec<super::item_discovery::ItemCase>>,
+    /// The plans and the planners waiting for approval, read once per snapshot: every record judged against a
+    /// budget asks for both, and each read folds the whole work-item record. What the snapshot itself starts is
+    /// counted by the claims above and by `started`.
+    budget_plans: OnceCell<Vec<Plan>>,
+    budget_waiting: OnceCell<BTreeSet<String>>,
 }
 
-/// How many times the keeper has started each record.
-fn rounds_of(past: &[keeper::Decision]) -> BTreeMap<keeper::Key, usize> {
-    let mut rounds = BTreeMap::new();
-    for d in past.iter().filter(|d| d.action == keeper::Action::Start) {
-        *rounds.entry((d.item.clone(), d.step.clone())).or_insert(0) += 1;
+impl KeeperPlayers<'_> {
+    fn budget_plans(&self) -> Result<&[Plan], String> {
+        if let Some(plans) = self.budget_plans.get() {
+            return Ok(plans);
+        }
+        let plans = HostPortfolio {
+            root: self.root.clone(),
+        }
+        .read()?;
+        Ok(self.budget_plans.get_or_init(|| plans))
     }
-    rounds
+
+    fn budget_waiting(&self) -> &BTreeSet<String> {
+        self.budget_waiting
+            .get_or_init(|| planners_waiting_for_approval(&self.root))
+    }
+}
+
+/// The rounds each started record has used, as `keeper::rounds` counts them.
+fn rounds_of(past: &[keeper::Decision]) -> BTreeMap<keeper::Key, usize> {
+    past.iter()
+        .filter(|d| d.action == keeper::Action::Start)
+        .map(|d| {
+            let used = keeper::rounds(past, &d.item, &d.step);
+            ((d.item.clone(), d.step.clone()), used)
+        })
+        .collect()
 }
 
 /// Whether the record's need has used its rounds: the keeper raises `round-cap` for it and starts nothing.
@@ -4140,6 +4481,14 @@ impl KeeperPlayers<'_> {
         }
     }
 
+    /// The places taken now: the discoveries under way and the ones this snapshot has claimed.
+    fn discovery_places(&self, workflows: &BTreeSet<String>, window: u64) -> usize {
+        let now = now_secs().max(0) as u64;
+        discovering(self.item_cases(), &self.starts, workflows, now, window)
+            .len()
+            .saturating_add(self.discovery_claims.get())
+    }
+
     /// A discovery takes a place while a live process runs it, and from a keeper start inside the start window until
     /// its run ends. `workflows` are the Workflows that discover. A limit of 0 starts none.
     fn claim_discovery_slot(
@@ -4148,9 +4497,7 @@ impl KeeperPlayers<'_> {
         max: usize,
         window: u64,
     ) -> Option<String> {
-        let now = now_secs().max(0) as u64;
-        let occupied = discovering(self.item_cases(), &self.starts, workflows, now, window);
-        if occupied.len().saturating_add(self.discovery_claims.get()) >= max {
+        if self.discovery_places(workflows, window) >= max {
             Some("discover-cap".into())
         } else {
             self.discovery_claims.set(self.discovery_claims.get() + 1);
@@ -4338,10 +4685,37 @@ impl sources::Resolver for KeeperPlayers<'_> {
             .get(question)
             .is_some_and(|q| matches!(q.state, State::Answered | State::Acked | State::Defaulted))
     }
-    fn start_hold(&self, record: &keeper::Record) -> Result<Option<String>, String> {
-        if let Some(reason) = self.resource_hold()? {
-            return Ok(Some(reason));
+    fn seat(&self, record: &keeper::Record) -> Option<keeper::Seat> {
+        let need = record.needs.as_ref()?;
+        match need.kind {
+            keeper::NeedKind::Capability => Some(keeper::Seat::Worker),
+            keeper::NeedKind::Role | keeper::NeedKind::Actor => {
+                let (persona, name) = self.successor(&need.reference)?;
+                lanes::HEAD_PERSONAS
+                    .contains(&persona.as_str())
+                    .then(|| keeper::Seat::Head(format!("head:{persona}-{name}")))
+            }
         }
+    }
+    fn start_hold(&self, record: &keeper::Record) -> Result<Option<String>, String> {
+        let seats = measured_seats(&self.root)?;
+        // With no level every start needs a free worker lane.
+        if seats.is_none() {
+            if let Some(reason) = self.resource_hold()? {
+                return Ok(Some(reason));
+            }
+        }
+        // With a level, a start needs a seat of its own kind, a head one also the machine's floors. Read only: the
+        // view holds nothing and writes no marker.
+        let no_room = || -> Option<String> {
+            let seats = seats.as_ref()?;
+            let head = matches!(self.seat(record)?, keeper::Seat::Head(_));
+            if seats.free(head) == 0 {
+                return Some(keeper::RESOURCE_HELD.to_owned());
+            }
+            head.then(|| fgos_run_supervisor::controller::launch::worker_start_hold(&self.root))
+                .flatten()
+        };
         let capability = record
             .needs
             .as_ref()
@@ -4358,7 +4732,12 @@ impl sources::Resolver for KeeperPlayers<'_> {
             let max = config_count(&self.root, "supervisor.maxDiscoveries")?;
             let (_, catalog) = domain_routes(&self.root, "coding")?;
             let workflows = same_stage(&catalog, &record.step);
-            return Ok(self.claim_discovery_slot(&workflows, max, self.start_window()));
+            let window = self.start_window();
+            // The cap is named before the room, and a start without room claims no place.
+            return Ok(match no_room() {
+                Some(hold) if self.discovery_places(&workflows, window) < max => Some(hold),
+                _ => self.claim_discovery_slot(&workflows, max, window),
+            });
         }
         let head_persona = record.needs.as_ref().and_then(|n| match n.kind {
             keeper::NeedKind::Role => {
@@ -4370,18 +4749,20 @@ impl sources::Resolver for KeeperPlayers<'_> {
         if head_persona.as_deref() == Some("lead") {
             // A running plan's own lead fills the slot admission reserved for it (under `maxLeads` or the fast-lane
             // reserve): the keeper starts it without judging that slot a second time.
-            let admitted = HostPortfolio {
-                root: self.root.clone(),
-            }
-            .read()?
-            .iter()
-            .any(|p| p.dir == record.item && p.status == "running");
+            let admitted = self
+                .budget_plans()?
+                .iter()
+                .any(|p| p.dir == record.item && p.status == "running");
             if admitted {
-                return Ok(None);
+                return Ok(no_room());
             }
             let max = required_capacity(&self.root, "supervisor.maxLeads")?;
-            let load = current_lead_load(&self.root, self.started)?;
-            return Ok(self.claim_lead_slot(load, max));
+            let load = current_lead_load(&self.root, self.started, self.budget_plans()?)?;
+            // The cap is named before the room, and a start without room claims no slot.
+            return Ok(match no_room() {
+                Some(hold) if load.saturating_add(self.lead_claims.get()) < max => Some(hold),
+                _ => self.claim_lead_slot(load, max),
+            });
         }
         if head_persona.as_deref() == Some("planner") {
             let max = required_capacity(&self.root, "supervisor.maxLeads")?
@@ -4390,12 +4771,22 @@ impl sources::Resolver for KeeperPlayers<'_> {
                 root: self.root.clone(),
             })
             .ok_or("project-id-missing")?;
-            let load = current_lead_load(&self.root, self.started)?;
-            let (planners, _) = live_or_started_planners(&self.root, self.started, &project.id)?;
-            let planners = planners.len();
-            return Ok(self.claim_planner_slot(load.saturating_add(planners), max));
+            let load = current_lead_load(&self.root, self.started, self.budget_plans()?)?;
+            let (planners, _) = live_or_started_planners(
+                &self.root,
+                self.started,
+                &project.id,
+                self.budget_waiting(),
+            )?;
+            let occupied = load.saturating_add(planners.len());
+            return Ok(match no_room() {
+                Some(hold) if occupied.saturating_add(self.planner_claims.get()) < max => {
+                    Some(hold)
+                }
+                _ => self.claim_planner_slot(occupied, max),
+            });
         }
-        Ok(None)
+        Ok(no_room())
     }
 }
 fn capability_run_args(decision: &keeper::Decision, capability: &str) -> Vec<String> {
@@ -4543,22 +4934,22 @@ impl keeper::Recipients for KeeperPlayers<'_> {
 /// The count `supervisor.maxLeads` caps right now, through `supervisor::lead_load` over the trunk's plans and this
 /// project's lead roles, less the running fast plans `supervisor.fastLaneLeads` holds (`supervisor::capped_lead_load`,
 /// the same arithmetic admission uses); a lead started in this snapshot counts as unknown, never free.
-fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result<usize, String> {
+fn current_lead_load(
+    root: &Path,
+    started: &RefCell<BTreeSet<String>>,
+    plans: &[Plan],
+) -> Result<usize, String> {
     let project = wake::Project::project(&HostProject {
         root: root.to_path_buf(),
     })
     .ok_or("project-id-missing")?;
-    let plans = HostPortfolio {
-        root: root.to_path_buf(),
-    }
-    .read()?;
     let identity = HostIdentity {
         root: root.to_path_buf(),
     };
     let roles = wake::Identity::lead_roles(&identity, &project.id)?;
     let machine = machine_id()?;
     let load = supervisor::lead_load(
-        &plans,
+        plans,
         &roles,
         &project.handle,
         &project.id,
@@ -4573,7 +4964,7 @@ fn current_lead_load(root: &Path, started: &RefCell<BTreeSet<String>>) -> Result
     );
     Ok(supervisor::capped_lead_load(
         load,
-        supervisor::fast_lead_load(&plans, &machine),
+        supervisor::fast_lead_load(plans, &machine),
         config_count(root, "supervisor.fastLaneLeads")?,
     ))
 }
@@ -4652,6 +5043,7 @@ fn live_or_started_planners(
     root: &Path,
     started: &RefCell<BTreeSet<String>>,
     project_id: &str,
+    waiting: &BTreeSet<String>,
 ) -> Result<(BTreeSet<String>, BTreeSet<String>), String> {
     let mut planners: BTreeSet<String> = role_holders()
         .map_err(|_| "identity-unreadable".to_owned())?
@@ -4668,7 +5060,6 @@ fn live_or_started_planners(
             .cloned(),
     );
     planners.extend(pending_planner_roles(root));
-    let waiting = planners_waiting_for_approval(root);
     Ok(planners
         .into_iter()
         .partition(|role| !waiting.contains(role)))
@@ -4736,14 +5127,24 @@ fn read_standing_facts(
         root: root.to_path_buf(),
     })
     .ok_or_else(|| fail("project-unknown".into()))?;
-    let (live_planners, waiting_planners) =
-        live_or_started_planners(root, started, &project.id).map_err(fail)?;
+    let (live_planners, waiting_planners) = live_or_started_planners(
+        root,
+        started,
+        &project.id,
+        &planners_waiting_for_approval(root),
+    )
+    .map_err(fail)?;
     Ok(StandingFacts {
         order,
         rows,
         live_planners: live_planners.into_iter().collect(),
         waiting_planners,
-        lead_load: current_lead_load(root, started).map_err(fail)?,
+        lead_load: HostPortfolio {
+            root: root.to_path_buf(),
+        }
+        .read()
+        .and_then(|plans| current_lead_load(root, started, &plans))
+        .map_err(fail)?,
         max_leads: required_capacity(root, "supervisor.maxLeads").map_err(fail)?,
     })
 }
@@ -5093,6 +5494,8 @@ impl KeeperSnapshot<'_> {
             starts: past.starts.clone(),
             rounds: rounds_of(&past.decisions),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         let plans = HostPortfolio {
             root: self.root.clone(),
@@ -5223,14 +5626,23 @@ impl KeeperSnapshot<'_> {
                 (name.as_str(), source)
             })
             .collect::<Vec<_>>();
-        let capacity = wake::Admission::capacity(&HostAdmission {
-            root: self.root.clone(),
-        })?;
-        let remaining = capacity
-            .free_lanes
-            .saturating_sub(self.started.borrow().len());
+        let started = self.started.borrow().clone();
+        let starts = match measured_seats(&self.root)? {
+            Some(seats) => keeper::Starts::Seats {
+                heads: seats.free(true).saturating_sub(
+                    started
+                        .iter()
+                        .filter(|role| seat_persona(role).is_some())
+                        .count(),
+                ),
+                workers: seats.free(false),
+            },
+            None => {
+                keeper::Starts::Shared(free_worker_lanes(&self.root)?.saturating_sub(started.len()))
+            }
+        };
         let due = open_due_ids(&open_queue(&self.root).map_err(|r| r.message)?)?;
-        let result = sources::collect_records(&registered, &players, remaining, due)?;
+        let result = sources::collect_records(&registered, &players, starts, due)?;
         Ok((result, names, past))
     }
 }
@@ -5590,6 +6002,9 @@ impl HostClaimWatch {
     }
 }
 
+/// How long a tick waits for the lock presence is read under before leaving the claim sweep to the next one.
+const PRESENCE_LOCK_WAIT_MS: u64 = 500;
+
 impl watcher::ClaimWatch for HostClaimWatch {
     fn machine(&self) -> Result<String, String> {
         fgos_identity::machine::read(&Self::state()).map_err(|e| format!("machine id: {e}"))
@@ -5612,23 +6027,34 @@ impl watcher::ClaimWatch for HostClaimWatch {
         )
     }
 
-    fn standings(&self) -> Result<BTreeMap<String, watcher::Standing>, String> {
+    fn standings(&self) -> Result<Option<BTreeMap<String, watcher::Standing>>, String> {
         use fgos_identity::presence::Verdict;
-        let lines = super::presence::standings(&self.main(), &Self::state())
-            .map_err(|r| format!("{}: {}", r.reason, r.detail))?;
-        Ok(lines
-            .into_iter()
-            .map(|line| {
-                let since = line.at.clone().unwrap_or_default();
-                let standing = match line.verdict {
-                    Verdict::Fresh { .. } => watcher::Standing::Fresh,
-                    Verdict::Stale { .. } => watcher::Standing::Stale { since },
-                    Verdict::Retired { .. } => watcher::Standing::Retired { since },
-                    Verdict::Unknown => watcher::Standing::Unknown,
-                };
-                (line.machine, standing)
-            })
-            .collect())
+        let lines = match super::presence::standings_within(
+            &self.main(),
+            &Self::state(),
+            PRESENCE_LOCK_WAIT_MS,
+        ) {
+            Ok(lines) => lines,
+            Err(r) if super::presence::is_lock_busy(&r) => return Ok(None),
+            Err(r) => return Err(format!("{}: {}", r.reason, r.detail)),
+        };
+        Ok(Some(
+            lines
+                .into_iter()
+                .map(|line| {
+                    let since = line.at.clone().unwrap_or_default();
+                    let standing = match line.verdict {
+                        Verdict::Fresh { .. } => watcher::Standing::Fresh {
+                            takes_lead: portfolio::takes_a_lead(true, line.free_leads),
+                        },
+                        Verdict::Stale { .. } => watcher::Standing::Stale { since },
+                        Verdict::Retired { .. } => watcher::Standing::Retired { since },
+                        Verdict::Unknown => watcher::Standing::Unknown,
+                    };
+                    (line.machine, standing)
+                })
+                .collect(),
+        ))
     }
 }
 
@@ -5662,7 +6088,10 @@ impl keep::Claims for HostClaimWatch {
 fn run_tick(
     root: &Path,
     payload_root: PayloadRoot,
+    arrived: &[String],
 ) -> Result<watcher::TickReport, CategorisedRefusal> {
+    // The sealed history of one tip is immutable, so each is walked once however many steps read the store.
+    let _walks = fgos_event_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let fetch = FetchTrunk {
         root: root.to_path_buf(),
@@ -5702,7 +6131,12 @@ fn run_tick(
             root: root.to_path_buf(),
         },
     };
-    Ok(watcher::tick(&ports, &watcher_settings(root)))
+    let settings = watcher_settings(root);
+    Ok(if arrived.is_empty() {
+        watcher::tick(&ports, &settings)
+    } else {
+        watcher::arrived(&ports, &settings, arrived)
+    })
 }
 
 // The mailbox notifier: tells a human-facing mailbox that an event was raised, through the host's own
@@ -5817,7 +6251,7 @@ impl keep::Ledger for KeeperLedger {
     }
 }
 
-/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mailbox message.
+/// One `fgos keeper digest`: the report-only cleanup findings not yet sent, as one mail.
 fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
     let queue = open_queue(root)?;
     let notifier = MailboxNotifier::new(
@@ -5829,7 +6263,12 @@ fn run_digest(root: &Path) -> Result<u64, CategorisedRefusal> {
 
 /// One `fgos keeper run`: the tending steps the tick used to ride, then the event rules over the open events the
 /// watcher raised, under the `keeper` repo lock.
-fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, CategorisedRefusal> {
+fn run_keep(
+    root: &Path,
+    payload_root: PayloadRoot,
+    events_only: bool,
+) -> Result<keep::Report, CategorisedRefusal> {
+    let _walks = fgos_event_store::walk::WalkMemo::begin();
     let queue = open_queue(root)?;
     let lock = RepoLock {
         root: root.to_path_buf(),
@@ -5843,7 +6282,10 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
         Err(e) => return Err(refused("keeper-lock-unavailable", e)),
     };
     let tidied = RefCell::new(Vec::new());
-    tend_on_keep(root, &queue, &tidied);
+    let mut laps = Steps::new();
+    if !events_only {
+        tend_on_keep(root, &queue, &tidied, &mut laps);
+    }
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
@@ -5891,6 +6333,11 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
     );
     tidy::record_kept(&main, tidied.into_inner(), &mut report);
     drop(held);
+    let mut steps = laps.laps().to_vec();
+    steps.append(&mut report.steps);
+    report.steps = steps;
+    report.duration_ms = laps.total_ms();
+    emit_keep_span(root, payload_root, &report);
     Ok(report)
 }
 
@@ -5898,7 +6345,7 @@ fn run_keep(root: &Path, payload_root: PayloadRoot) -> Result<keep::Report, Cate
 /// refresh, idle-mail nudge, lead-turn-ended, close dead-runner tickets, question defaults, disk sweep. A rule that
 /// fails raises its one keeper event and the next rule still runs. The head rules read the keeper's records; an
 /// unreadable snapshot skips them and nothing else. Every keeper run applies all of them: the supervisor wake tends nothing.
-fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>) {
+fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, laps: &mut Steps) {
     let history = KeeperHistory {
         root: root.to_path_buf(),
     };
@@ -5911,22 +6358,65 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>) {
         seamed: RefCell::new(BTreeSet::new()),
         plans: RefCell::new(Vec::new()),
     };
-    if keeper::Snapshot::read(&snapshot).is_ok() {
+    let read = keeper::Snapshot::read(&snapshot).is_ok();
+    laps.done("snapshot");
+    if read {
         let records = snapshot.read.borrow();
         let sleepers = KeeperSleepers {
             root: root.to_path_buf(),
         };
         let due = open_due_ids(queue).unwrap_or_default();
         let slept = sleep_idle_heads(root, &records, &due, &sleepers);
+        laps.done("sleep-idle");
         let heads = running_heads(root, &records);
         rule_release_rotations(root, &heads, &slept, &sleepers, queue);
+        laps.done("rotations");
         rule_login_refresh(root, &heads, queue);
+        laps.done("login-refresh");
         nudge_idle_heads(root, &heads, queue);
+        laps.done("mail-nudge");
         raise_ended_leads(root, &snapshot.plans.borrow(), &slept, queue);
+        laps.done("ended-leads");
     }
     tend_tickets(root, queue);
+    laps.done("tickets");
     tend_question_defaults(root, queue);
+    laps.done("question-defaults");
     tend_disk(root, queue, kept);
+    laps.done("disk");
+}
+
+/// The `fgos.keeper.run` span: the outcome and where the run's time went.
+fn emit_keep_span(root: &Path, payload_root: PayloadRoot, r: &keep::Report) {
+    let record = span_record(
+        "fgos.keeper.run",
+        SubjectRef {
+            kind: "session".to_owned(),
+            id: writer(),
+        },
+        vec![
+            ("fgos.keeper.outcome", r.outcome.as_str().to_owned()),
+            ("fgos.keeper.steps", fgos_supervision::steps::line(&r.steps)),
+        ],
+        vec![("fgos.keeper.duration", r.duration_ms)],
+    );
+    // The write door counts its own failures; a lost span never changes the run's outcome.
+    let _ = record_door(root, payload_root).write(record);
+}
+
+fn steps_json(steps: &[(&'static str, u64)]) -> Value {
+    steps
+        .iter()
+        .map(|(name, ms)| json!({"step": name, "ms": ms}))
+        .collect()
+}
+
+/// The log line that says how long the pass took and where.
+fn steps_text(total_ms: u64, steps: &[(&'static str, u64)]) -> String {
+    format!(
+        "\nsteps ms: total={total_ms} {}",
+        fgos_supervision::steps::line(steps)
+    )
 }
 
 fn tick_json(r: &watcher::TickReport) -> Value {
@@ -5934,6 +6424,7 @@ fn tick_json(r: &watcher::TickReport) -> Value {
         "mode": r.mode.as_str(), "outcome": r.outcome.as_str(), "interval": r.interval,
         "raised": r.raised, "duplicate": r.duplicate,
         "errors": r.errors, "unmeasured": r.unmeasured, "problems": r.problems,
+        "durationMs": r.duration_ms, "steps": steps_json(&r.steps),
     })
 }
 
@@ -5942,6 +6433,7 @@ fn keep_json(r: &keep::Report) -> Value {
         "outcome": r.outcome.as_str(), "woke": r.woke, "notified": r.notified,
         "reviewsStarted": r.reviews_started, "claimsTaken": r.claims_taken, "cleaned": r.cleaned,
         "errors": r.errors, "problems": r.problems,
+        "durationMs": r.duration_ms, "steps": steps_json(&r.steps),
         "kept": r.kept.iter().map(|k| json!({"subject": k.subject, "code": k.code})).collect::<Vec<_>>(),
     })
 }
@@ -6136,7 +6628,7 @@ fn run_widen(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRe
 }
 
 /// `supervisor widen --withdraw`: takes `command.paths` back out of the pending widens of the phase, under the
-/// work-item record's write lock (which a checkpoint holds from its read to its clear), so a withdraw never answers
+/// checkpoint mutex (which a checkpoint holds from its read to its clear), so a withdraw never answers
 /// success while a checkpoint lands the path. It reads no plan file and checks no plan status: a closed plan's
 /// leftover widen is withdrawn the same way.
 fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, CategorisedRefusal> {
@@ -6151,7 +6643,8 @@ fn run_withdraw(root: &Path, command: &WidenCommand) -> Result<Value, Categorise
             paths.push(path);
         }
     }
-    let _held = super::backlog_host::hold_write(&main).map_err(|e| refused(&e.code, e.detail))?;
+    let _held =
+        super::backlog_host::hold_checkpoint(&main).map_err(|e| refused(&e.code, e.detail))?;
     let store = pending_store(&main);
     let withdrawn = store
         .withdraw(&command.dir, &command.phase, &paths)
@@ -6442,7 +6935,7 @@ fn run_fast_lane(root: &Path, row_id: &str) -> Result<Value, CategorisedRefusal>
             capacity,
             machine: &machine,
             roles: &roles,
-            reserved_lanes: 0,
+            admitted: &BTreeSet::new(),
         },
     )
     .map(|(reason, _)| reason);
@@ -6703,7 +7196,86 @@ fn run_slots(root: &Path) -> Value {
             "free": ceiling.map(|_| view.free), "seats": seats,
         },
         "heads": {"stranded": stranded_heads_of(root, &running_heads(root, &[]))},
+        "pool": pool_json(root, &lock_root),
     })
+}
+
+/// The machine's agent seats and level: what `fgos slots` shows beside the worker lanes. A fact that cannot be read
+/// is `null`, never 0.
+fn pool_json(root: &Path, lock_root: &Path) -> Value {
+    let state = fgos_holder_lock::state_root().0;
+    let now = now_secs().max(0) as u64;
+    let level = machine_capacity::read_level(&state, now);
+    let mode = match &level {
+        Some((_, machine_capacity::Mode::Measured)) => "measured",
+        _ => "fixed",
+    };
+    let thresholds = thresholds_in_use(root, &state)
+        .ok()
+        .map(|t| json!({"low": t.low, "high": t.high}));
+    let view = lanes::view(lock_root, &state);
+    let held = view.as_ref().map(|view| {
+        let heads = view.holders.iter().filter(|h| h.head).count();
+        json!({"workers": view.holders.len() - heads, "heads": heads})
+    });
+    let by_project = view.as_ref().map(|view| {
+        let projects: BTreeSet<&str> = view
+            .holders
+            .iter()
+            .filter_map(|h| h.project.as_deref())
+            .collect();
+        projects
+            .into_iter()
+            .map(|project| {
+                let counts = json!({
+                    "workers": view.held_by(project, false),
+                    "heads": view.held_by(project, true),
+                });
+                (project.to_owned(), counts)
+            })
+            .collect::<serde_json::Map<_, _>>()
+    });
+    let waiting = view.as_ref().map(|view| {
+        let now_ms = now.saturating_mul(1000);
+        view.waiters
+            .iter()
+            .filter(|w| w.fresh_until > now_ms)
+            .map(|w| w.project.as_str())
+            .collect::<BTreeSet<_>>()
+    });
+    let record = level.map(|(record, _)| record);
+    json!({
+        "mode": mode,
+        "level": record.map(|r| r.level),
+        "changedAt": record.map(|r| r.changed_at),
+        "measuredAt": record.map(|r| r.measured_at),
+        "thresholds": thresholds,
+        "held": held,
+        "byProject": by_project,
+        "waiting": waiting,
+    })
+}
+
+/// The disk-pressure thresholds in force: learned from the machine's standard runs, else the configured ones.
+fn thresholds_in_use(root: &Path, state: &Path) -> Result<Thresholds, CategorisedRefusal> {
+    let config = |why: String| refused("measure-config-invalid", why);
+    let configured = Thresholds {
+        low: config_count(root, "workerSlots.diskPressureLow").map_err(config)? as f64,
+        high: config_count(root, "workerSlots.diskPressureHigh").map_err(config)? as f64,
+    };
+    let runs: Vec<StandardRun> = machine_capacity::read_runs(state)
+        .map_err(|why| refused("measure-capacity-unusable", why))?
+        .into_iter()
+        .filter_map(|run| {
+            Some(StandardRun {
+                seconds: run.seconds,
+                cpu_seconds: run.cpu_seconds?,
+                disk_pressure: run.pressure.disk,
+                standard: run.standard,
+            })
+        })
+        .collect();
+    Ok(machine_level::learn_thresholds(&runs, configured))
 }
 
 /// The live heads started on a release other than the active one, each `{head, release, active}` from the
@@ -6979,6 +7551,7 @@ fn type_into_session(
     text: &str,
     submit: bool,
 ) -> Result<Value, CategorisedRefusal> {
+    use fgos_session_host::known_versions::FileVersionRecord;
     use fgos_session_host::pane_io::{PaneIo, TypedWake};
     let session = session_of(target)?;
     let open = open_queue(root)?.unhandled().map_err(queue_refusal)?;
@@ -7035,7 +7608,9 @@ fn type_into_session(
     // The CLI version is read from process ancestry and the mailbox's version sources, which exist only on unix.
     #[cfg(not(unix))]
     let version: Option<String> = None;
-    let answer = PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text);
+    let known = FileVersionRecord::at(&fgos_holder_lock::state_root::state_root().0);
+    let answer =
+        PaneIo::new(&core, &pane).typed_wake(&session.cli, version.as_deref(), text, &known);
     record_coordination(root, payload_root, "type", subject, answer.cause());
     match answer {
         TypedWake::Submitted => Ok(json!({"session": session.handle, "submitted": true})),
@@ -7052,7 +7627,13 @@ fn type_into_session(
         )),
         other => Err(refused(
             other.cause(),
-            match other {
+            match &other {
+                TypedWake::ReadbackMismatch { version } => format!(
+                    "{}: the line was typed but the composer of {} {} did not read back as that line alone, so Enter was not pressed; the text is left in the composer",
+                    session.handle,
+                    session.cli,
+                    version.as_deref().unwrap_or("(version unreadable)")
+                ),
                 TypedWake::DeliveryUnknown => format!(
                     "{}: the line was typed but the pane did not confirm the CLI took it",
                     session.handle
@@ -7474,6 +8055,465 @@ fn run_records(root: &Path, item: Option<&str>) -> Result<Value, CategorisedRefu
     Ok(json!({ "records": records, "sources": sources }))
 }
 
+// ---------------------------------------------------------------------------------------------
+// The machine measure (`presence measure`): one reading a minute moves the machine's parallel level
+
+/// Another project's sample younger than this ends the pass: the machine needs one sample a minute, not one per
+/// project.
+const SHARED_SAMPLE_SECS: u64 = 50;
+/// How long the machine's seat door is waited for. A taker waits as long and is then refused, so nothing slow runs
+/// under it.
+const MEASURE_DOOR_WAIT_MS: u64 = 5_000;
+
+/// What one level decision reads.
+struct LevelReading<'a> {
+    current: Option<LevelRecord>,
+    /// `workerSlots.ceiling`: the start level and the lowest one.
+    start_level: u64,
+    now_ms: u64,
+    /// `None` when disk pressure cannot be read: unknown, never 0.
+    disk_avg300: Option<f64>,
+    /// `None` when a seat pool cannot be read: unknown, never 0.
+    seats_held: Option<u64>,
+    waiters: &'a [(String, lanes::Waiter)],
+    thresholds: Thresholds,
+}
+
+/// The `level.json` to write after one reading (`None`: write none) and why the level is that.
+fn level_after(reading: &LevelReading) -> (Option<LevelRecord>, &'static str) {
+    let now = reading.now_ms / 1000;
+    let current = reading.current;
+    let disk_avg300 = reading.disk_avg300.filter(|p| p.is_finite());
+    let unreadable_since = match disk_avg300 {
+        Some(_) => None,
+        None => current.and_then(|c| c.unreadable_since).or(Some(now)),
+    };
+    let Some(seats_held) = reading.seats_held else {
+        let kept = current.map(|c| LevelRecord {
+            measured_at: now,
+            unreadable_since,
+            ..c
+        });
+        return (kept, "seats-unknown");
+    };
+    let decision = machine_level::next_level(&LevelInput {
+        current: current.map(|c| Level {
+            level: c.level,
+            changed_at: c.changed_at,
+        }),
+        start_level: reading.start_level,
+        now,
+        disk_avg300,
+        seats_held,
+        refused_fresh_waiter: reading.waiters.iter().any(|(_, w)| {
+            w.fresh_until > reading.now_ms && w.refused_by == lanes::RefusedBy::Level
+        }),
+        thresholds: reading.thresholds,
+    });
+    let record = decision.level.map(|level| LevelRecord {
+        level,
+        changed_at: match current {
+            Some(c) if !decision.changed => c.changed_at,
+            _ => now,
+        },
+        measured_at: now,
+        unreadable_since,
+    });
+    let reason = match decision.reason {
+        LevelReason::Unknown => "unknown",
+        LevelReason::Start => "start",
+        LevelReason::Lifted => "lifted",
+        LevelReason::Settling => "settling",
+        LevelReason::Raised => "raised",
+        LevelReason::Kept => "kept",
+        LevelReason::Lowered => "lowered",
+    };
+    (record, reason)
+}
+
+/// What one `presence measure` pass did: the `--json` data and the line a person reads.
+type Measured = (Value, String);
+
+/// A pass that ended before it measured, under `outcome`; it wrote no sample and no level.
+fn measure_left(outcome: &str, why: &str) -> Measured {
+    (
+        json!({ "outcome": outcome, "reason": why }),
+        format!("presence measure: {outcome} ({why})"),
+    )
+}
+
+/// `presence measure`, the scheduler's `measure` job. Under the job's own lock it reads the machine (pressure, free
+/// memory and disk, hardware, settings, thresholds from the runs as the last pass left them), then under the
+/// machine's seat door collects this project's inbox and, unless another project measured just now, appends a
+/// sample and writes the level. A busy job lock or door ends the pass with nothing written.
+fn run_measure(root: &Path) -> Result<Measured, CategorisedRefusal> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Wait};
+
+    let job = super::scheduler::job_lock(root, "measure");
+    if let Some(dir) = job.path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| refused("measure-lock-unavailable", e))?;
+    }
+    let _job = match acquire(&job, Mode::Ex, Wait::Try, 0) {
+        Acquire::Acquired(handle) => handle,
+        Acquire::Held { .. } | Acquire::Timeout { .. } => {
+            return Ok(measure_left("job-busy", "a measure job still runs"));
+        }
+        Acquire::Unavailable { reason, detail } => {
+            return Err(refused(
+                "measure-lock-unavailable",
+                format!("{}: {detail}", reason.as_str()),
+            ));
+        }
+    };
+
+    // Everything slow is read before the door.
+    let state = fgos_holder_lock::state_root().0;
+    let lock_root = fgos_holder_lock::state_root::lock_root();
+    let main = main_of(root);
+    let project = lanes::project_of(&main);
+    let pressure = fgos_process::facts::machine_pressure();
+    let memory_available = fgos_process::facts::memory_available_bytes();
+    let disk_free = fgos_process::facts::disk_space(&main).map(|d| d.free_bytes);
+    let hardware = fgos_process::facts::hardware(&main);
+    let config = |why: String| refused("measure-config-invalid", why);
+    let start_level = required_capacity(root, "workerSlots.ceiling").map_err(config)? as u64;
+    let capacity = |why: std::io::Error| refused("measure-capacity-unusable", why);
+    let thresholds = thresholds_in_use(root, &state)?;
+
+    let Some(_door) = lanes::door(&lock_root, MEASURE_DOOR_WAIT_MS)
+        .map_err(|why| refused("measure-door-unavailable", why))?
+    else {
+        return Ok(measure_left(
+            "door-busy",
+            "the machine's seat door stayed busy; the inbox waits for the next pass",
+        ));
+    };
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let now = now_ms / 1000;
+    // A refused inbox (a link put where a directory belongs) is said and does not stop the measurement.
+    let inbox = match machine_capacity::collect_runs(&state, &main, now) {
+        Ok(report) => {
+            if let Some(notice) = report.notice() {
+                eprintln!("{notice}");
+            }
+            json!({
+                "collected": report.collected,
+                "rejected": report.rejected,
+                "skipped": report.skipped,
+            })
+        }
+        Err(why) => {
+            eprintln!("capacity inbox: {why}");
+            json!({ "error": why.to_string() })
+        }
+    };
+    let last = machine_capacity::last_sample(&state).map_err(capacity)?;
+    if last.is_some_and(|s| s.project != project && s.at.abs_diff(now) < SHARED_SAMPLE_SECS) {
+        let (mut data, text) =
+            measure_left("sampled-by-other", "another project measured just now");
+        data["inbox"] = inbox;
+        return Ok((data, text));
+    }
+    machine_capacity::record_hardware(&state, &hardware).map_err(capacity)?;
+    let sampled = |reading: Option<fgos_process::facts::PressureReading>| {
+        reading.map(|r| SamplePressure {
+            avg300: r.avg300,
+            total_us: r.total_us,
+        })
+    };
+    let seats = machine_capacity::seats_held(&lock_root);
+    let sample = Sample {
+        at: now,
+        project,
+        disk: sampled(pressure.disk),
+        memory: sampled(pressure.memory),
+        cpu: sampled(pressure.cpu),
+        memory_available_bytes: memory_available,
+        disk_free_bytes: disk_free,
+        seats,
+    };
+    machine_capacity::append_sample(&state, &sample).map_err(capacity)?;
+    let current = machine_capacity::read_level(&state, now).map(|(record, _)| record);
+    let waiters = lanes::read_waiters(&lock_root);
+    let (record, reason) = level_after(&LevelReading {
+        current,
+        start_level,
+        now_ms,
+        disk_avg300: pressure.disk.map(|p| p.avg300),
+        seats_held: seats.total(),
+        waiters: &waiters,
+        thresholds,
+    });
+    if let Some(record) = &record {
+        machine_capacity::write_level(&state, record).map_err(capacity)?;
+    }
+    let before = current.map(|c| c.level);
+    let after = record.map(|r| r.level);
+    let shown = |level: Option<u64>| level.map_or_else(|| "none".to_owned(), |l| l.to_string());
+    let text = format!(
+        "presence measure: level {} -> {} ({reason})",
+        shown(before),
+        shown(after)
+    );
+    let data = json!({
+        "outcome": "measured",
+        "sample": sample,
+        "thresholds": {"low": thresholds.low, "high": thresholds.high},
+        "levelBefore": before,
+        "levelAfter": after,
+        "reason": reason,
+        "inbox": inbox,
+    });
+    Ok((data, text))
+}
+
+#[cfg(test)]
+mod head_marker_tests {
+    use super::*;
+
+    // `packages/supervision/rust/tests/wake.rs` owns which heads a run reports as held; no test there touches a
+    // marker file. This owns what those reports do to the files, over a lock root of its own (no level: fixed mode).
+
+    const PROJECT: &str = "p-one";
+    const HELD: &str = "head:lead-demo-held";
+
+    struct Markers(PathBuf);
+    impl Drop for Markers {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    impl Markers {
+        fn new(tag: &str) -> Self {
+            let root = std::env::temp_dir()
+                .join(format!("fgos-head-markers-{tag}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("state")).unwrap();
+            Self(root)
+        }
+        fn locks(&self) -> PathBuf {
+            self.0.join("locks")
+        }
+        fn set(&self, held: &[&str], failed: &[&str], complete: bool) {
+            set_head_markers(
+                &HeadMarkers {
+                    lock_root: &self.locks(),
+                    state_root: &self.0.join("state"),
+                    project: PROJECT,
+                    ceiling: 4,
+                    interval_sec: 300,
+                },
+                &wake::SeatPass {
+                    held: held
+                        .iter()
+                        .map(|role| wake::HeldHead {
+                            role: (*role).to_owned(),
+                            wait: wake::SeatWait::Seat,
+                        })
+                        .collect(),
+                    failed: failed.iter().map(|role| (*role).to_owned()).collect(),
+                    complete,
+                },
+            );
+        }
+        /// A marker as a head's own launch or an earlier keeper run left it.
+        fn leave(&self, role: &str, attempt: &str, since: u64, fresh_until: u64) {
+            lanes::write_waiter(
+                &self.locks(),
+                &lanes::waiter_id(PROJECT, role),
+                &lanes::Waiter {
+                    project: PROJECT.to_owned(),
+                    kind: "lead".to_owned(),
+                    role: Some(role.to_owned()),
+                    attempt_id: attempt.to_owned(),
+                    since,
+                    fresh_until,
+                    refused_by: lanes::RefusedBy::Level,
+                },
+            )
+            .unwrap();
+        }
+        fn roles(&self) -> Vec<String> {
+            let mut roles: Vec<String> = lanes::read_waiters(&self.locks())
+                .into_iter()
+                .filter_map(|(_, w)| w.role)
+                .collect();
+            roles.sort();
+            roles
+        }
+        fn of(&self, role: &str) -> lanes::Waiter {
+            lanes::read_waiters(&self.locks())
+                .into_iter()
+                .map(|(_, w)| w)
+                .find(|w| w.role.as_deref() == Some(role))
+                .unwrap()
+        }
+    }
+
+    #[test]
+    fn an_unchanged_hold_keeps_its_marker_and_first_since_for_three_keeper_intervals() {
+        let m = Markers::new("kept");
+        m.leave(HELD, KEEPER_MARKER, 7, 8);
+        m.set(&[HELD], &[], true);
+        m.set(&[HELD], &[], true);
+        let marker = m.of(HELD);
+        assert_eq!(marker.since, 7);
+        // A free seat answered yes, so it is reserved for another lead of this project.
+        assert_eq!(marker.refused_by, lanes::RefusedBy::Order);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64;
+        assert!(
+            (890_000..=900_000).contains(&(marker.fresh_until - now)),
+            "{marker:?}"
+        );
+    }
+
+    #[test]
+    fn a_complete_run_clears_the_keepers_and_expired_markers_and_keeps_a_hand_started_fresh_one() {
+        let m = Markers::new("cleared");
+        let fresh = u64::MAX / 2;
+        m.leave("head:lead-demo-withdrawn", KEEPER_MARKER, 1, fresh);
+        m.leave("head:lead-demo-expired", "attempt-1", 1, 2);
+        m.leave("head:lead-demo-by-hand", "attempt-2", 1, fresh);
+        // A run that broke off deletes none.
+        m.set(&[], &[], false);
+        assert_eq!(m.roles().len(), 3);
+        m.set(&[], &[], true);
+        assert_eq!(m.roles(), ["head:lead-demo-by-hand"]);
+        // A failed start gives up its turn at once, even in a run that broke off.
+        m.set(&[], &["head:lead-demo-by-hand"], false);
+        assert!(m.roles().is_empty());
+    }
+
+    #[test]
+    fn a_busy_seat_door_leaves_every_marker_as_it_is() {
+        let m = Markers::new("busy");
+        m.leave("head:lead-demo-expired", "attempt-1", 1, 2);
+        let _door = lanes::door(&m.locks(), 0).unwrap().expect("a free door");
+        m.set(&[], &[], true);
+        m.set(&[HELD], &[], true);
+        assert_eq!(m.roles(), ["head:lead-demo-expired"]);
+    }
+}
+
+#[cfg(test)]
+mod free_leads_tests {
+    use super::*;
+
+    // Admission's own tests judge one plan against these numbers; none proves the count a machine publishes, and the
+    // verb proofs in `apps/fgos/tests/supervision_verbs.rs` skip under a sandbox.
+    #[test]
+    fn the_published_presence_count_is_the_smaller_of_the_lead_cap_left_and_the_seats_no_due_lead_takes(
+    ) {
+        let count = |max_leads, load, head_seats, due: &[&str]| {
+            leads_to_take(
+                &wake::Capacity {
+                    max_leads,
+                    fast_lane_leads: 1,
+                    head_seats,
+                    due_leads: due.iter().map(|role| (*role).to_owned()).collect(),
+                },
+                load,
+            )
+        };
+        assert_eq!(count(3, 1, 4, &[]), 2, "the cap is tighter");
+        assert_eq!(count(5, 0, 2, &[]), 2, "the seats are tighter");
+        assert_eq!(count(5, 0, 2, &["head:lead-a"]), 1, "a due lead takes one");
+        assert_eq!(count(5, 0, 1, &["head:lead-a", "head:lead-b"]), 0);
+        assert_eq!(count(3, 3, 4, &[]), 0, "at the cap, fast reserve or not");
+        assert_eq!(count(3, 4, 4, &[]), 0, "over the cap");
+    }
+}
+
+#[cfg(test)]
+mod measure_tests {
+    use super::*;
+
+    // The level rules are owned by `packages/supervision/rust/tests/machine_level.rs`; no test there proves which
+    // waiting marker counts as "refused by the level". This does, over a reading the host's load cannot change.
+    #[test]
+    fn presence_measure_raises_the_level_for_a_lead_the_level_refused_and_not_for_one_the_order_refused(
+    ) {
+        let after = |refused_by| {
+            let waiter = lanes::Waiter {
+                project: "other".to_owned(),
+                kind: "lead".to_owned(),
+                role: Some("head:lead".to_owned()),
+                attempt_id: "a3".to_owned(),
+                since: 1_000_000,
+                fresh_until: 2_000_000,
+                refused_by,
+            };
+            level_after(&LevelReading {
+                current: Some(LevelRecord {
+                    level: 4,
+                    changed_at: 0,
+                    measured_at: 0,
+                    unreadable_since: None,
+                }),
+                start_level: 4,
+                now_ms: 1_500_000,
+                disk_avg300: Some(1.0),
+                // Two leads and no worker: a seat is free.
+                seats_held: Some(2),
+                waiters: &[("w".to_owned(), waiter)],
+                thresholds: Thresholds {
+                    low: 30.0,
+                    high: 45.0,
+                },
+            })
+        };
+        let (raised, reason) = after(lanes::RefusedBy::Level);
+        assert_eq!(reason, "raised");
+        assert_eq!(
+            raised.map(|r| (r.level, r.changed_at, r.measured_at)),
+            Some((5, 1500, 1500))
+        );
+        let (kept, reason) = after(lanes::RefusedBy::Order);
+        assert_eq!(reason, "kept");
+        assert_eq!(
+            kept.map(|r| (r.level, r.changed_at, r.measured_at)),
+            Some((4, 0, 1500))
+        );
+    }
+
+    // No other test proves what the host records when a seat pool cannot be read: `next_level` is not asked then.
+    #[test]
+    fn presence_measure_keeps_the_level_when_a_seat_pool_cannot_be_read() {
+        let current = LevelRecord {
+            level: 6,
+            changed_at: 10,
+            measured_at: 20,
+            unreadable_since: None,
+        };
+        let (record, reason) = level_after(&LevelReading {
+            current: Some(current),
+            start_level: 4,
+            now_ms: 5_000_000,
+            disk_avg300: None,
+            seats_held: None,
+            waiters: &[],
+            thresholds: Thresholds {
+                low: 30.0,
+                high: 45.0,
+            },
+        });
+        assert_eq!(reason, "seats-unknown");
+        assert_eq!(
+            record,
+            Some(LevelRecord {
+                measured_at: 5000,
+                unreadable_since: Some(5000),
+                ..current
+            })
+        );
+    }
+}
+
 /// Runs one request and shapes the answer.
 pub fn answer(
     request: &SupervisionRequest,
@@ -7486,8 +8526,8 @@ pub fn answer(
         text: (!request.json).then(|| format!("{text}\n")),
     };
     match &request.verb {
-        Verb::Tick => {
-            let report = run_tick(root, payload_root)?;
+        Verb::Tick { arrived } => {
+            let report = run_tick(root, payload_root, arrived)?;
             let mut text = format!(
                 "watcher tick: {} ({})",
                 report.outcome.as_str(),
@@ -7497,6 +8537,7 @@ pub fn answer(
                 text.push_str(": ");
                 text.push_str(&problem);
             }
+            text.push_str(&steps_text(report.duration_ms, &report.steps));
             Ok(done(tick_json(&report), text))
         }
         Verb::Digest => {
@@ -7507,9 +8548,13 @@ pub fn answer(
             ))
         }
         Verb::Heartbeat => {
-            let published =
-                super::presence::heartbeat_if_due(root, &fgos_holder_lock::state_root().0, 0)
-                    .map_err(|r| refused(r.reason, r.detail))?;
+            let published = super::presence::heartbeat_if_due(
+                root,
+                &fgos_holder_lock::state_root().0,
+                0,
+                &|| free_leads(root),
+            )
+            .map_err(|r| refused(r.reason, r.detail))?;
             Ok(done(
                 json!({ "published": published }),
                 format!(
@@ -7518,12 +8563,17 @@ pub fn answer(
                 ),
             ))
         }
-        Verb::Keep => {
-            let report = run_keep(root, payload_root)?;
+        Verb::Measure => {
+            let (data, text) = run_measure(root)?;
+            Ok(done(data, text))
+        }
+        Verb::Keep { events_only } => {
+            let report = run_keep(root, payload_root, *events_only)?;
             let mut text = format!("keeper run: {}", report.outcome.as_str());
             for kept in &report.kept {
                 text.push_str(&format!("\nkept: {} {}", kept.subject, kept.code));
             }
+            text.push_str(&steps_text(report.duration_ms, &report.steps));
             Ok(done(keep_json(&report), text))
         }
         Verb::Wake => {
@@ -9076,6 +10126,8 @@ mod tests {
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         assert_eq!(
             players.state("head:lead-pending"),
@@ -9137,7 +10189,8 @@ mod tests {
             &inputs,
             &[],
             &keeper::Caps {
-                starts: 2,
+                starts: 2.into(),
+                takes: BTreeMap::new(),
                 held: BTreeMap::new(),
                 due: BTreeSet::new(),
             },
@@ -9763,6 +10816,8 @@ mod tests {
             starts: BTreeMap::new(),
             rounds: BTreeMap::new(),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         assert!(!sources::Resolver::answered(&players, "q-open"));
         assert!(sources::Resolver::answered(&players, "q-defaulted"));
@@ -9860,6 +10915,8 @@ mod tests {
             starts: BTreeMap::new(),
             rounds: rounds_of(&past),
             cases: OnceCell::new(),
+            budget_plans: OnceCell::new(),
+            budget_waiting: OnceCell::new(),
         };
         let collected = sources::collect_records(
             &[("workflow-cases", Ok(&cases as &dyn sources::Source))],
@@ -9893,6 +10950,42 @@ mod tests {
             "the round cap is raised once"
         );
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // `keeper::rounds` is owned by the package's tests; only this proves the host's round cap reads that count.
+    #[test]
+    fn a_planner_step_whose_starts_the_seat_pool_refused_is_not_at_its_round_cap() {
+        let decision = |action: keeper::Action, reason: &str| keeper::Decision {
+            item: "ds-a".into(),
+            step: "plan".into(),
+            action,
+            reason: reason.into(),
+        };
+        let past: Vec<keeper::Decision> = std::iter::repeat_with(|| {
+            [
+                decision(keeper::Action::Start, "actionable"),
+                decision(keeper::Action::Hold, keeper::POOL_FULL),
+            ]
+        })
+        .take(3)
+        .flatten()
+        .collect();
+        let need = keeper::Need {
+            kind: keeper::NeedKind::Role,
+            reference: "head:planner-demo".into(),
+            max_rounds: Some(3),
+        };
+        let record = keeper::Record {
+            item: "ds-a".into(),
+            step: "plan".into(),
+            needs: Some(need.clone()),
+            waiting_on: None,
+            hold: None,
+            outcome: None,
+        };
+        assert!(!at_round_cap(&rounds_of(&past), &record, &need));
+        let taken = vec![decision(keeper::Action::Start, "actionable"); 3];
+        assert!(at_round_cap(&rounds_of(&taken), &record, &need));
     }
 
     #[test]

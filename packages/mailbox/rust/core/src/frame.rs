@@ -1,4 +1,4 @@
-//! The frame (spec §5.5): every offered message and notice is rendered from
+//! The frame (spec §5.5): every offered mail and notice is rendered from
 //! the one contract file `packages/mailbox/contracts/frame.v1.txt`, embedded
 //! at compile time. Header values are reduced to the name alphabet and
 //! bounded; the body is escaped so no body text can close the frame, open
@@ -197,19 +197,19 @@ fn escape_body(body: &str) -> String {
         .join("\n")
 }
 
-/// The frame of one claimed item: a message wrapped with its body (read
-/// from the store), or a notice in its own tag. A message whose body the
+/// The frame of one claimed item: a mail wrapped with its body (read
+/// from the store), or a notice in its own tag. A mail whose body the
 /// store could not read (`None`) gets the contract's body-missing line in
 /// place of the body, and keeps its header and reply line. A notice has no
 /// body, so `body` is not read for one.
 pub fn render(item: &ClaimedItem, body: Option<&str>, limits: &Limits) -> String {
     match &item.what {
-        ClaimedWhat::Mail(from) => render_message(item, from, body, limits),
+        ClaimedWhat::Mail(from) => render_mail(item, from, body, limits),
         ClaimedWhat::Notice(facts) => render_notice(item, facts, limits),
     }
 }
 
-fn render_message(
+fn render_mail(
     item: &ClaimedItem,
     sender: &MailFrom,
     body: Option<&str>,
@@ -231,24 +231,24 @@ fn render_message(
             .map_or_else(|| from.clone(), |name| escape_handle(name, limits));
         match item.ack_within_sec {
             Some(seconds) => fill(
-                section("message.reply.ack"),
+                section("mail.reply.ack"),
                 &[
                     ("from", &target),
                     ("id", &id),
                     ("count", &ack_minutes(seconds)),
                 ],
             ),
-            None => fill(section("message.reply"), &[("from", &target), ("id", &id)]),
+            None => fill(section("mail.reply"), &[("from", &target), ("id", &id)]),
         }
     } else {
         String::new()
     };
     let body = match body {
         Some(text) => escape_body(text),
-        None => fill(section("message.body-missing"), &[("from", &from)]),
+        None => fill(section("mail.body-missing"), &[("from", &from)]),
     };
     fill(
-        section("message"),
+        section("mail"),
         &[
             ("from", &from),
             ("agent", &agent),
@@ -299,7 +299,7 @@ const ENTITY_GROWTH: usize = 5;
 const GUTTER_GROWTH: usize = GUTTER.len();
 
 /// The bytes `body` takes inside its frame once escaped and guttered: the
-/// exact figure, kept with the message so a step's fit check never has to
+/// exact figure, kept with the mail so a step's fit check never has to
 /// assume the worst case for a body it can measure.
 pub fn rendered_body_len(body: &str) -> u64 {
     escape_body(body).len() as u64
@@ -343,10 +343,10 @@ pub fn bounded_len(item: &ClaimedItem, rendered_body: u64, limits: &Limits) -> u
                     .map(|_| "x".repeat(limits.frame.max_header_chars as usize)),
                 ..from.clone()
             };
-            let around = render_message(item, &longest, Some(""), limits).len();
+            let around = render_mail(item, &longest, Some(""), limits).len();
             let body = usize::try_from(rendered_body).unwrap_or(usize::MAX);
             let label = escape_header(&from.label, limits);
-            let missing = fill(section("message.body-missing"), &[("from", &label)]).len();
+            let missing = fill(section("mail.body-missing"), &[("from", &label)]).len();
             around.saturating_add(body.max(missing))
         }
     }
@@ -356,7 +356,7 @@ pub fn bounded_len(item: &ClaimedItem, rendered_body: u64, limits: &Limits) -> u
 /// for its channel: it names the count and the command that reads them.
 pub fn too_large_pointer(count: u32) -> String {
     fill(
-        section("message.too-large-for-channel"),
+        section("mail.too-large-for-channel"),
         &[("count", &count.to_string())],
     )
 }

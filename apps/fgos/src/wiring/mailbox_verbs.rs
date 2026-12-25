@@ -42,7 +42,7 @@ use fgos_mailbox::record::{Record, Wait};
 use fgos_mailbox::verbs;
 use fgos_mailbox_core::{
     list_text, record_error_text, record_unavailable_text, role_holder_text, AliasRefusal, Kind,
-    ListRow, Liveness, MessageId, Recipient, SendRequest, Timestamp, WriterKey,
+    ListRow, Liveness, MailId, Recipient, SendRequest, Timestamp, WriterKey,
 };
 use serde_json::{json, Value};
 use std::ffi::OsString;
@@ -81,7 +81,7 @@ pub enum MailboxRequest {
         to: String,
         wake: bool,
         reply_to: Option<String>,
-        /// `--need-ack`: the sender wants to be told the message was taken in.
+        /// `--need-ack`: the sender wants to be told the mail was taken in.
         need_ack: bool,
         /// `--reply-by`, in seconds; the key's default when `--need-ack` names none.
         reply_by_sec: Option<u64>,
@@ -230,7 +230,7 @@ fn parse_duration_sec(text: &str) -> Option<u64> {
 /// The seconds an acknowledgement request waits: `--reply-by`, or the
 /// `mailbox.ack.replyBySec` default, inside what the record can keep. The
 /// floor is the in-flight lifetime (a shorter deadline fires before the
-/// message can be offered twice); the ceiling is the header horizon (the
+/// mail can be offered twice); the ceiling is the header horizon (the
 /// header must outlive its deadline). A reply names `--reply-to` to count
 /// after the loop window, which the help says.
 fn ack_deadline(requested: Option<u64>, limits: &fgos_mailbox_core::Limits) -> Result<u64, String> {
@@ -396,10 +396,10 @@ fn list(long: bool, json: bool) -> MailboxAnswer {
     }
 }
 
-/// Pending incoming messages shown by `status`, before "and N more".
+/// Pending incoming mails shown by `status`, before "and N more".
 const INCOMING_SHOWN: usize = 5;
 
-/// The messages pending for the calling session: how many, and for the
+/// The mails pending for the calling session: how many, and for the
 /// first few the sender, the age and whether it crossed machines. Read from
 /// the snapshot without the lock through the same `MailboxState::inbox` that
 /// `inbox` lists, so nothing is offered, claimed or written; no body is
@@ -416,7 +416,7 @@ fn incoming_summary(
         .state
         .inbox(&key)
         .into_iter()
-        .filter(|item| item.kind == Kind::Message)
+        .filter(|item| item.kind == Kind::Mail)
         .collect();
     if mail.is_empty() {
         return None;
@@ -427,7 +427,7 @@ fn incoming_summary(
         .map(|item| {
             let crossed = existing
                 .state
-                .message(&item.id)
+                .mail(&item.id)
                 .is_some_and(|header| header.origin.is_some());
             let age = secs.saturating_sub(item.recorded_at.as_millis() / 1000);
             (item.from_label.clone(), age, crossed)
@@ -876,7 +876,7 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                 to: recipient,
                 body,
                 wake: *wake,
-                reply_to: reply_to.as_deref().map(MessageId::from_text),
+                reply_to: reply_to.as_deref().map(MailId::from_text),
                 need_ack,
                 from_role,
                 dead_keys: Default::default(),
@@ -1006,7 +1006,7 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
                 Ok(done) => MailboxAnswer {
                     data: json!({
                         "ok": done.written,
-                        "claimed": done.claimed.iter().map(MessageId::as_str).collect::<Vec<_>>(),
+                        "claimed": done.claimed.iter().map(MailId::as_str).collect::<Vec<_>>(),
                         "written": done.written,
                         "finished": done.finished,
                     }),

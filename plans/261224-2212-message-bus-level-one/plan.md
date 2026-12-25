@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "message-bus, level 1: the owner's machines hear about mail, main and each other within seconds, over a direct link beside git"
-status: draft
+status: ready
 blockedBy: []
 base: 54accdf5506aa3a58bc7a8fd5d51e72f58054d0a
 footprint:
@@ -275,17 +275,17 @@ Standing rule.
 ### Beyond the rule
 | item | question |
 |---|---|
-| New component `message-bus` (approved in the discussion, D2) | pending |
-| A new always-running program outside any cage that listens on this machine's Tailscale address and accepts only the owner's confirmed machines | pending |
-| fgOS keeps its own key check on top of `quinn` and `rustls`; one independent agent reads it before land | pending |
-| The bridge's public key, Tailscale addresses and port are published in the project's event store, so everyone who can read the repository can read them | pending |
-| Beside the two crates of D2 there is a third small package that only joins them into the program, so `fgos` never contains network code | pending |
-| Criterion 11 is measured on the next 100 real mails between the two machines, or on what arrived in 7 days, because the mailbox limits forbid sending 100 test mails at once | pending |
-| This project's mail still needs git to answer before `send` succeeds (`bodyRef`); the link makes arrival fast, not sending without origin | pending |
-| Criterion 2 under a flood: after three watcher runs caused by notices within 30 s, the next ones start 5 s apart, so a notice can then wait longer than 2 s | pending |
-| First notices are only `main-moved` and `question-answered`; a notice runs the full watcher tick, so its effect stays slow until `p-n6navlplnv` | pending |
-| No machine is confirmed automatically, though both are on one Tailscale account | pending |
-| Phases 8 to 10 wait for the `fgosd` plan; until then the code is on main and nothing starts it | pending |
+| New component `message-bus` (approved in the discussion, D2) | q-cuuekizt4b |
+| A new always-running program outside any cage that listens on this machine's Tailscale address and accepts only the owner's confirmed machines | q-cuuekizt4b |
+| fgOS keeps its own key check on top of `quinn` and `rustls`; one independent agent reads it before land | q-cuuekizt4b |
+| The bridge's public key, Tailscale addresses and port are published in the project's event store, so everyone who can read the repository can read them | q-cuuekizt4b |
+| Beside the two crates of D2 there is a third small package that only joins them into the program, so `fgos` never contains network code | q-cuuekizt4b |
+| Criterion 11 is measured on the next 100 real mails between the two machines, or on what arrived in 7 days, because the mailbox limits forbid sending 100 test mails at once | q-cuuekizt4b |
+| This project's mail still needs git to answer before `send` succeeds (`bodyRef`); the link makes arrival fast, not sending without origin | q-cuuekizt4b |
+| Criterion 2 under a flood: after three watcher runs caused by notices within 30 s, the next ones start 5 s apart, so a notice can then wait longer than 2 s | q-cuuekizt4b |
+| First notices are only `main-moved` and `question-answered`; a notice runs the full watcher tick, so its effect stays slow until `p-n6navlplnv` | q-cuuekizt4b |
+| No machine is confirmed automatically, though both are on one Tailscale account | q-cuuekizt4b |
+| Phases 8 to 10 wait for the `fgosd` plan; until then the code is on main and nothing starts it | q-cuuekizt4b |
 
 ### Split
 Two land points, cut where the real dependency is: everything that does not need a built `fgosd`, then what does. No shim is built for the
@@ -293,7 +293,7 @@ gap, because an absent bus is a state every door must handle anyway.
 
 ## Owner questions
 
-None asked yet; the approval question follows the reality check.
+- `q-cuuekizt4b` (approve-end-state): answered `Approve` by the owner on 2026-12-24.
 
 ## Reality check
 

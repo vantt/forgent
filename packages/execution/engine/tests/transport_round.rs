@@ -398,6 +398,10 @@ struct Driver {
     selected: bool,
     fail_at: Option<&'static str>,
     seat: Option<SessionSeat>,
+    /// The seat pool is full when asked, before any seat is prepared.
+    pool_full: bool,
+    /// The refusal the supervisor of an exited attempt left in its run directory.
+    start_refused: Option<&'static str>,
 }
 
 impl Driver {
@@ -434,6 +438,13 @@ impl AttemptDriver for Driver {
     fn renew_leased_login(&mut self, _: &Value) -> Result<(), SessionLaunchError> {
         self.step("renew")
     }
+    fn ask_seat(&mut self, _: &SessionSeat) -> Result<(), SessionLaunchError> {
+        self.step("ask")?;
+        if self.pool_full {
+            return Err(SessionLaunchError::new("lane-pool-full", "no seat"));
+        }
+        Ok(())
+    }
     fn prepare_seat(&mut self, seat: &SessionSeat) -> Result<(), SessionLaunchError> {
         self.seat = Some(seat.clone());
         self.step("seat")
@@ -446,7 +457,11 @@ impl AttemptDriver for Driver {
             exit: None,
         }))
     }
-    fn adopt(&mut self, _: &Path) {
+    fn adopt(&mut self, run_dir: &Path) {
+        if let Some(code) = self.start_refused {
+            let note = json!({ "code": code, "why": "2 seats are held on this machine" });
+            std::fs::write(run_dir.join("start-refused.json"), note.to_string()).unwrap();
+        }
         self.calls.push("adopt".into())
     }
     fn handed_over(&self) -> bool {
@@ -480,7 +495,55 @@ fn launch<'a>(
         display: None,
         attempt_id: "cmd_1_aabbccdd",
         seed: None,
+        replaces: false,
     }
+}
+
+#[test]
+fn a_full_pool_found_before_the_seat_is_prepared_prepares_none_and_gives_the_lease_back() {
+    let dir = scratch("session-pool-full");
+    let mut driver = Driver {
+        pool_full: true,
+        ..Default::default()
+    };
+    let err = launch_session_attempt(
+        &mut driver,
+        &launch(&dir, &HeadGrant::default(), BTreeMap::new()),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "lane-pool-full");
+    assert!(
+        !driver.calls.contains(&"seat".to_string()),
+        "{:?}",
+        driver.calls
+    );
+    assert_eq!(
+        &driver.calls[driver.calls.len() - 2..],
+        ["release-lease", "close"]
+    );
+}
+
+#[test]
+fn a_supervisor_that_refused_the_head_a_seat_gives_the_lease_back_after_adopt() {
+    let dir = scratch("session-pool-late");
+    let mut driver = Driver {
+        bound: Some(Bound {
+            state: "exited".into(),
+            exit: Some(0),
+        }),
+        start_refused: Some("lane-pool-full"),
+        ..Default::default()
+    };
+    let err = launch_session_attempt(
+        &mut driver,
+        &launch(&dir, &HeadGrant::default(), BTreeMap::new()),
+    )
+    .unwrap_err();
+    assert_eq!(err.code, "lane-pool-full");
+    assert_eq!(
+        &driver.calls[driver.calls.len() - 3..],
+        ["adopt", "release-lease", "close"]
+    );
 }
 
 #[test]
@@ -581,7 +644,7 @@ fn a_session_attempt_runs_its_steps_in_order_and_closes_the_attempt_when_it_is_b
     let placement = launch_session_attempt(&mut driver, &launch(&dir, &grant, env)).expect("bound");
     assert_eq!(
         driver.calls,
-        ["open", "locks", "intent", "lease", "renew", "seat", "start", "close"]
+        ["open", "locks", "intent", "lease", "renew", "ask", "seat", "start", "close"]
     );
     assert_eq!(
         (placement.host, placement.key.as_str()),

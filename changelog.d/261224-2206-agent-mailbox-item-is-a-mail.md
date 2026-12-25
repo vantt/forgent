@@ -1,0 +1,1 @@
+- Changed: the agent mailbox calls its item a mail, not a message: the frame tag is `<mailbox-mail>`, and help, the inbox, status and reports say mail. Nothing stored or signed changes, so existing records are read and older releases still exchange mail. Once every machine of the project runs the new release, `fgos doctor --fix` refreshes config comments that differ.

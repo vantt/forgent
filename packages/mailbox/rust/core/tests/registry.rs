@@ -76,7 +76,7 @@ fn a_conflicting_or_deferred_registration_changes_nothing_not_even_the_clock() {
     let mut pair = Pair::new(t(0));
     pair.send("a", B_NAME, "held", t(0));
     let claim = pair.claim("b", Generation::FIRST, t(1));
-    assert!(claim.token.is_some(), "the message is in flight");
+    assert!(claim.token.is_some(), "the mail is in flight");
     let past_deadline = Pair::after(t(1), limits.in_flight_ttl_sec);
     let before = pair.state.clone();
 
@@ -443,7 +443,7 @@ fn forgetting_a_key_removes_every_record_of_it_and_a_later_registration_starts_c
             .map(|_| ())
             .map_err(|r| r.code())
     };
-    // a: one woken message read by b, one left unread, then its lifetime
+    // a: one woken mail read by b, one left unread, then its lifetime
     // cap; the unread one expires into a notice and a notice mark for a.
     pair.send_wake("a", common::B_NAME, t(1));
     pair.deliver("b", t(1));
@@ -498,7 +498,7 @@ fn forgetting_a_key_removes_every_record_of_it_and_a_later_registration_starts_c
     assert_eq!(pair.state.notices().count(), 0);
     assert!(pair
         .state
-        .messages()
+        .mails()
         .all(|h| h.from != key("a") && h.to != key("a")));
     assert!(pair.state.counters().party_count() == 0);
     assert!(!pair.state.forget_key(&key("a")));

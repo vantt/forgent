@@ -2,7 +2,7 @@
 //! is forgotten only when its head is judged `Dead`, it has been idle past
 //! `record.ttlSec` since it registered or last drained, and no header names
 //! it. A notice never names a key that no header names (it is created when
-//! its message is refused, and that header outlives it), so headers alone
+//! its mail is refused, and that header outlives it), so headers alone
 //! decide. The liveness is the store's one judgement,
 //! `head::stored_liveness`.
 use crate::head::stored_liveness;
@@ -20,7 +20,7 @@ pub(super) fn prune(
     limits: &Limits,
     judged: Option<&BTreeSet<WriterKey>>,
 ) -> Vec<WriterKey> {
-    let named: BTreeSet<&WriterKey> = state.messages().flat_map(|h| [&h.from, &h.to]).collect();
+    let named: BTreeSet<&WriterKey> = state.mails().flat_map(|h| [&h.from, &h.to]).collect();
     let dead = |b: &Binding| match judged {
         Some(dead) => dead.contains(&b.key),
         None => stored_liveness(b) == Liveness::Dead,

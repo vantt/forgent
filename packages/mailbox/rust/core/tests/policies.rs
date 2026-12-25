@@ -1,5 +1,5 @@
 use crate::common::{key, plain, t, Pair, A_NAME, B_NAME};
-use fgos_mailbox_core::{AliasRefusal, CounterReason, MessageId, Refusal, RemoteSend};
+use fgos_mailbox_core::{AliasRefusal, CounterReason, MailId, Refusal, RemoteSend};
 
 fn code(result: &Result<fgos_mailbox_core::SendOutcome, Refusal>) -> &'static str {
     match result {
@@ -8,7 +8,7 @@ fn code(result: &Result<fgos_mailbox_core::SendOutcome, Refusal>) -> &'static st
     }
 }
 
-fn hinted(from: &str, to: &str, hint: &MessageId) -> fgos_mailbox_core::SendRequest<'static> {
+fn hinted(from: &str, to: &str, hint: &MailId) -> fgos_mailbox_core::SendRequest<'static> {
     let mut req = plain(from, to, "re");
     req.reply_to = Some(hint.clone());
     req
@@ -24,12 +24,12 @@ fn a_body_at_the_size_cap_is_recorded_and_one_byte_more_is_refused_recording_not
     let over = pair.try_send(plain("a", B_NAME, &"x".repeat(max + 1)), t(2));
     assert!(matches!(over, Err(Refusal::TooLarge { .. })), "{over:?}");
     assert_eq!(over.unwrap_err().code(), "too-large");
-    assert_eq!(pair.state.messages().count(), 1);
+    assert_eq!(pair.state.mails().count(), 1);
     assert_eq!(pair.state.counters().total(CounterReason::TooLarge), 1);
 }
 
 #[test]
-fn a_reply_is_linked_to_the_recipients_last_offered_unanswered_message_even_when_the_caller_omits_reply_to(
+fn a_reply_is_linked_to_the_recipients_last_offered_unanswered_mail_even_when_the_caller_omits_reply_to(
 ) {
     let mut pair = Pair::new(t(0));
     let question = pair.send("a", B_NAME, "question", t(1));
@@ -39,7 +39,7 @@ fn a_reply_is_linked_to_the_recipients_last_offered_unanswered_message_even_when
 
     assert_eq!(reply.reply_to, Some(question.clone()));
     assert_eq!(reply.depth, 1);
-    assert!(pair.state.message(&question).unwrap().answered);
+    assert!(pair.state.mail(&question).unwrap().answered);
     let fresh = pair
         .try_send(plain("b", A_NAME, "unrelated"), t(4))
         .unwrap();
@@ -48,7 +48,7 @@ fn a_reply_is_linked_to_the_recipients_last_offered_unanswered_message_even_when
 }
 
 #[test]
-fn a_reply_to_hint_is_refused_unless_it_names_a_message_the_recipient_offered_to_the_sender_and_a_valid_hint_never_lowers_the_derived_depth(
+fn a_reply_to_hint_is_refused_unless_it_names_a_mail_the_recipient_offered_to_the_sender_and_a_valid_hint_never_lowers_the_derived_depth(
 ) {
     let mut pair = Pair::new(t(0));
     let ttl = pair.limits.record.ttl_sec;
@@ -59,7 +59,7 @@ fn a_reply_to_hint_is_refused_unless_it_names_a_message_the_recipient_offered_to
     assert_eq!(code(&refused), "reply-to-not-offered");
 
     // Notices live in their own lane, so their ids are never searched; the
-    // chain below starts once the pending message has expired.
+    // chain below starts once the pending mail has expired.
     let due = Pair::after(t(3), ttl);
     pair.sweep(due);
 
@@ -74,8 +74,8 @@ fn a_reply_to_hint_is_refused_unless_it_names_a_message_the_recipient_offered_to
     let x = step(&mut pair, "b", A_NAME);
     assert_eq!(x.depth, 0);
     step(&mut pair, "a", B_NAME); // answers x
-    assert!(pair.state.message(&x.id).unwrap().answered);
-    // A fresh chain from A, five hops: B's message at depth 5 is the parent.
+    assert!(pair.state.mail(&x.id).unwrap().answered);
+    // A fresh chain from A, five hops: B's mail at depth 5 is the parent.
     let fresh = step(&mut pair, "a", B_NAME);
     assert_eq!(fresh.depth, 0);
     let mut last = fresh;
@@ -98,7 +98,7 @@ fn a_reply_to_hint_is_refused_unless_it_names_a_message_the_recipient_offered_to
     assert_eq!(hinted_reply.depth, 6);
     assert_eq!(hinted_reply.reply_to, Some(last.id.clone()));
     assert_eq!(
-        pair.state.message(&hinted_reply.id).unwrap().reply_to_hint,
+        pair.state.mail(&hinted_reply.id).unwrap().reply_to_hint,
         Some(x.id)
     );
 }
@@ -129,7 +129,7 @@ fn a_linked_chain_is_refused_one_step_past_the_depth_cap() {
         matches!(refused, Err(Refusal::TooDeep { .. })),
         "{refused:?}"
     );
-    assert_eq!(pair.state.messages().count(), max_depth as usize + 1);
+    assert_eq!(pair.state.mails().count(), max_depth as usize + 1);
 }
 
 #[test]
@@ -187,7 +187,7 @@ fn the_lifetime_cap_counts_refused_attempts_is_never_reset_by_time_and_a_new_sen
 }
 
 #[test]
-fn the_loop_guard_refuses_the_next_message_between_one_ordered_pair_inside_the_window_for_every_sender(
+fn the_loop_guard_refuses_the_next_mail_between_one_ordered_pair_inside_the_window_for_every_sender(
 ) {
     let mut pair = Pair::new(t(0));
     let max = pair.limits.loop_guard.max_per_window;
@@ -223,7 +223,7 @@ fn the_loop_guard_refuses_the_next_message_between_one_ordered_pair_inside_the_w
 }
 
 #[test]
-fn a_full_queue_refuses_the_newest_message_and_keeps_the_old_ones_one_sender_cannot_take_more_than_its_share_and_leftover_mail_for_a_replaced_generation_does_not_count(
+fn a_full_queue_refuses_the_newest_mail_and_keeps_the_old_ones_one_sender_cannot_take_more_than_its_share_and_leftover_mail_for_a_replaced_generation_does_not_count(
 ) {
     let mut pair = Pair::new(t(0));
     let cap = pair.limits.queue.cap;
@@ -285,7 +285,7 @@ fn a_full_queue_refuses_the_newest_message_and_keeps_the_old_ones_one_sender_can
     );
 
     // Role backlog is different: rotating cannot reset either queue cap
-    // before the successor's first drain reroutes its pending messages.
+    // before the successor's first drain reroutes its pending mails.
     for (cap, share, expected) in [(1, 2, "queue-full"), (2, 1, "sender-share-full")] {
         let mut pair = Pair::new(t(0));
         pair.limits.queue.cap = cap;
@@ -302,7 +302,7 @@ fn a_full_queue_refuses_the_newest_message_and_keeps_the_old_ones_one_sender_can
         pair.add_head("c", t(2));
         assert_eq!(code(&pair.try_send(request("c"), t(2))), expected);
         assert_eq!(
-            pair.state.messages().count(),
+            pair.state.mails().count(),
             1,
             "the oldest role mail is never evicted"
         );
@@ -342,7 +342,7 @@ fn a_flood_of_refused_sends_from_rotating_identities_leaves_the_snapshot_size_bo
         size <= size_after_probe + margin,
         "{size} > {size_after_probe} + {margin}"
     );
-    assert_eq!(pair.state.messages().count(), 1);
+    assert_eq!(pair.state.mails().count(), 1);
     let counters = pair.state.counters();
     let total: u64 = [
         CounterReason::Group,
@@ -356,7 +356,7 @@ fn a_flood_of_refused_sends_from_rotating_identities_leaves_the_snapshot_size_bo
     assert_eq!(total, flood);
 }
 
-/// Spec §11 counterexample: a cycle of fresh messages is not a linked chain,
+/// Spec §11 counterexample: a cycle of fresh mails is not a linked chain,
 /// so depth never rises; only a lifetime cap stops it at this pace.
 #[test]
 fn the_a_b_c_a_cycle_keeps_depth_0_never_trips_the_loop_guard_and_is_stopped_by_a_lifetime_cap() {
@@ -368,21 +368,21 @@ fn the_a_b_c_a_cycle_keeps_depth_0_never_trips_the_loop_guard_and_is_stopped_by_
         ("b", c_name.as_str(), "c"),
         ("c", A_NAME, "a"),
     ];
-    let mut message = 0u64;
+    let mut mail = 0u64;
     let refusal = loop {
         // A broken cap fails here instead of looping for ever.
-        assert!(message <= 3 * cap, "no refusal after {message} messages");
-        let (from, to, reader) = hops[(message % 3) as usize];
-        message += 1;
-        let now = t(60 * message);
+        assert!(mail <= 3 * cap, "no refusal after {mail} mails");
+        let (from, to, reader) = hops[(mail % 3) as usize];
+        mail += 1;
+        let now = t(60 * mail);
         match pair.try_send(plain(from, to, "next"), now) {
-            Ok(sent) => assert_eq!(sent.depth, 0, "message {message}"),
+            Ok(sent) => assert_eq!(sent.depth, 0, "mail {mail}"),
             Err(refusal) => break (from, refusal),
         }
         pair.deliver(reader, now);
     };
 
-    assert_eq!(message, 3 * cap + 1);
+    assert_eq!(mail, 3 * cap + 1);
     assert_eq!(refusal.0, "a");
     assert_eq!(refusal.1.code(), "lifetime-cap");
     let counters = pair.state.counters();
@@ -402,7 +402,7 @@ fn a_sender_key_longer_than_the_header_bound_is_refused_before_any_other_check_a
         matches!(refused, Err(Refusal::SenderKeyTooLong { .. })),
         "{refused:?}"
     );
-    assert_eq!(pair.state.messages().count(), 0);
+    assert_eq!(pair.state.mails().count(), 0);
     assert_eq!(
         pair.state.counters().total(CounterReason::SenderKeyTooLong),
         1
@@ -442,7 +442,7 @@ fn role_admission_bounds_kind_and_name_without_json_escaping() {
         };
         let outcome = pair.try_send(req, t(1));
         assert_eq!(outcome.is_ok(), accepted, "{role:?}: {outcome:?}");
-        assert_eq!(pair.state.messages().count(), usize::from(accepted));
+        assert_eq!(pair.state.mails().count(), usize::from(accepted));
         if !accepted {
             assert_eq!(code(&outcome), "unknown-name");
         }
@@ -468,7 +468,7 @@ fn a_new_sender_generation_inherits_no_reply_link_and_cannot_hint_at_mail_offere
 
     assert_eq!(fresh.reply_to, None);
     assert_eq!(fresh.depth, 0);
-    assert!(!pair.state.message(&question).unwrap().answered);
+    assert!(!pair.state.mail(&question).unwrap().answered);
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn a_depth_capped_chain_does_not_block_a_new_process_of_its_sender() {
     assert_eq!(code(&fresh), "recorded");
 }
 
-/// Owner decision M2 (2026-10-22, option A): a message offered longer
+/// Owner decision M2 (2026-10-22, option A): a mail offered longer
 /// ago than the loop window is no longer a parent, so the side the depth
 /// cap stopped can open a new topic; a parent offered within the window
 /// still counts.
@@ -607,7 +607,7 @@ fn every_adjacent_pair_in_the_send_check_order_reports_the_earlier_check() {
     let no_loop = |pair: &mut Pair| pair.limits.loop_guard.max_per_window = 0;
     let no_queue = |pair: &mut Pair| pair.limits.queue.cap = 0;
     let no_share = |pair: &mut Pair| pair.limits.queue.per_sender = 0;
-    let not_offered = MessageId::from_text("never-offered");
+    let not_offered = MailId::from_text("never-offered");
 
     let mut checked = Vec::new();
     let unknown_alias = || AliasRefusal::Unknown {
@@ -684,7 +684,7 @@ fn every_adjacent_pair_in_the_send_check_order_reports_the_earlier_check() {
     assert_eq!(checked.len(), 15);
 }
 
-/// A message that leaves the machine is held to the wire's own body cap and
+/// A mail that leaves the machine is held to the wire's own body cap and
 /// to the same lifetime cap as a local send, counts every attempt (refused
 /// ones too) and leaves no header behind.
 #[test]
@@ -713,7 +713,7 @@ fn a_remote_send_is_held_to_the_wire_cap_and_the_senders_lifetime_cap_and_record
         "{over:?}"
     );
     assert_eq!(pair.state.counters().total(CounterReason::TooLarge), 1);
-    assert_eq!(pair.state.messages().count(), 0);
+    assert_eq!(pair.state.mails().count(), 0);
 
     // Two attempts are counted already; the rest of the lifetime cap is spent
     // by refused remote attempts, after which a local send is refused too.

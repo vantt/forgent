@@ -1,7 +1,7 @@
 //! The effective wake (spec §5.1 row `wake`, §5.3 wake quota and wake
 //! lifetime cap): computed once at `send`, in the same state change that
-//! records the message, so a later nudge failure never gives an allowance
-//! back. A dropped wake never refuses the message.
+//! records the mail, so a later nudge failure never gives an allowance
+//! back. A dropped wake never refuses the mail.
 use crate::counters::Account;
 use crate::ids::{Generation, WriterKey};
 use crate::limits::Limits;
@@ -43,8 +43,8 @@ impl ExchangeKey {
     }
 }
 
-/// Messages between one pair while the gap between two consecutive
-/// messages stays below `wake.exchangeGapSec`.
+/// Mails between one pair while the gap between two consecutive
+/// mails stays below `wake.exchangeGapSec`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Exchange {
@@ -87,7 +87,7 @@ impl WakeLifetimeKey {
     }
 }
 
-/// Who sent a message, as far as its wake budget goes.
+/// Who sent a mail, as far as its wake budget goes.
 pub(crate) enum WakeSender<'a> {
     /// A head of this record; `generation` is `None` for the shared sender
     /// with no head, which no lifetime cap brakes (owner decision Q3).
@@ -103,7 +103,7 @@ pub(crate) enum WakeSender<'a> {
     },
 }
 
-/// The parties of one recorded message, as the wake rules see them.
+/// The parties of one recorded mail, as the wake rules see them.
 pub(crate) struct WakeParties<'a> {
     pub account: &'a Account,
     pub to_account: &'a Account,
@@ -115,7 +115,7 @@ pub(crate) struct WakeParties<'a> {
 }
 
 impl MailboxState {
-    /// Records a message in its exchange and decides whether its wake takes
+    /// Records a mail in its exchange and decides whether its wake takes
     /// effect: `(effective, why dropped)`.
     pub(crate) fn effective_wake(
         &mut self,

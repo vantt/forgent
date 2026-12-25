@@ -204,6 +204,7 @@ fn a_terminal_attempts_pane_opens_in_its_worker_session_is_named_by_the_intent_f
         request_socket: None,
         retain_failed_pane_ms: None,
         depth: 0,
+        replaces: false,
     };
     let prepared = Launch {
         attempt: json!({ "command": "/usr/bin/claude", "secretEnv": { "SECRET": "s" } }),

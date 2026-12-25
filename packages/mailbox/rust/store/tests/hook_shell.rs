@@ -14,7 +14,7 @@ use fgos_mailbox::hook::shell::{
 use fgos_mailbox::hook::{Adapter, HeadFacts, HookEvent, QuietReason};
 use fgos_mailbox::record::{Record, Wait};
 use fgos_mailbox_core::SNAPSHOT_SCHEMA_VERSION;
-use fgos_mailbox_core::{MessageId, MessageState, Timestamp, WriterKey};
+use fgos_mailbox_core::{MailId, MailState, Timestamp, WriterKey};
 use fgos_process::facts::{identity_of, Record as ProcRecord};
 use fgos_process::ProcId;
 use std::io::{self, Write};
@@ -118,9 +118,9 @@ fn gated_call(
     run(input, &mut &stdin[..], stdout)
 }
 
-/// Registers the head with a first call, then records one message to it
-/// from a sender with no head; returns the message id.
-fn registered_with_mail(record: &Record, head: &Head) -> MessageId {
+/// Registers the head with a first call, then records one mail to it
+/// from a sender with no head; returns the mail id.
+fn registered_with_mail(record: &Record, head: &Head) -> MailId {
     let (stdin, writer) = payload(files::POST_TOOL_USE);
     let first = call(record, head, head.ancestry(), &stdin, &mut Vec::new(), T0);
     assert_eq!(
@@ -145,15 +145,15 @@ fn registered_with_mail(record: &Record, head: &Head) -> MessageId {
     held.value.unwrap().id
 }
 
-fn state_of(record: &Record, id: &MessageId) -> MessageState {
-    read_state(record).message(id).unwrap().state.clone()
+fn state_of(record: &Record, id: &MailId) -> MailState {
+    read_state(record).mail(id).unwrap().state.clone()
 }
 
 /// A stdout that reads the snapshot when the frame is written to it.
 struct Observing<'a> {
     record: &'a Record,
-    id: MessageId,
-    seen: Option<MessageState>,
+    id: MailId,
+    seen: Option<MailState>,
     bytes: Vec<u8>,
 }
 
@@ -215,8 +215,7 @@ impl Write for Panicking {
 }
 
 #[test]
-fn a_claimed_frame_is_on_stdout_while_the_message_is_still_in_flight_and_offered_after_the_finish()
-{
+fn a_claimed_frame_is_on_stdout_while_the_mail_is_still_in_flight_and_offered_after_the_finish() {
     let fgos = TempFgos::new("shell-order");
     let record = fgos.record();
     let head = Head::spawn();
@@ -232,21 +231,18 @@ fn a_claimed_frame_is_on_stdout_while_the_message_is_still_in_flight_and_offered
     let outcome = call(&record, &head, head.ancestry(), &stdin, &mut out, T0);
 
     assert!(
-        matches!(out.seen, Some(MessageState::InFlight { .. })),
-        "at the write the message is in flight, got {:?}",
+        matches!(out.seen, Some(MailState::InFlight { .. })),
+        "at the write the mail is in flight, got {:?}",
         out.seen
     );
     assert!(String::from_utf8(out.bytes).unwrap().contains("hello"));
     assert_eq!(outcome.claimed, vec![id.clone()]);
     assert!(outcome.stdout_written && outcome.finished);
-    assert!(matches!(
-        state_of(&record, &id),
-        MessageState::Offered { .. }
-    ));
+    assert!(matches!(state_of(&record, &id), MailState::Offered { .. }));
 }
 
 #[test]
-fn a_failed_stdout_write_never_finishes_and_the_message_is_offered_again_after_its_deadline() {
+fn a_failed_stdout_write_never_finishes_and_the_mail_is_offered_again_after_its_deadline() {
     let fgos = TempFgos::new("shell-broken");
     let record = fgos.record();
     let head = Head::spawn();
@@ -255,10 +251,7 @@ fn a_failed_stdout_write_never_finishes_and_the_message_is_offered_again_after_i
 
     let outcome = call(&record, &head, head.ancestry(), &stdin, &mut Broken, T0);
     assert!(!outcome.stdout_written && !outcome.finished);
-    assert!(matches!(
-        state_of(&record, &id),
-        MessageState::InFlight { .. }
-    ));
+    assert!(matches!(state_of(&record, &id), MailState::InFlight { .. }));
 
     let later = T0.plus_secs(limits().in_flight_ttl_sec + 1);
     let mut again = Vec::new();
@@ -267,10 +260,7 @@ fn a_failed_stdout_write_never_finishes_and_the_message_is_offered_again_after_i
     assert!(String::from_utf8(again)
         .unwrap()
         .contains(r#"attempt=\"2\""#));
-    assert!(matches!(
-        state_of(&record, &id),
-        MessageState::Offered { .. }
-    ));
+    assert!(matches!(state_of(&record, &id), MailState::Offered { .. }));
 }
 
 #[test]
@@ -342,10 +332,7 @@ fn a_panic_while_writing_is_caught_prints_nothing_more_and_leaves_the_claim_unfi
 
     assert!(outcome.panicked);
     assert!(!outcome.stdout_written && !outcome.finished);
-    assert!(matches!(
-        state_of(&record, &id),
-        MessageState::InFlight { .. }
-    ));
+    assert!(matches!(state_of(&record, &id), MailState::InFlight { .. }));
 }
 
 #[test]
@@ -398,10 +385,7 @@ fn a_shell_whose_gate_the_watchdog_claimed_writes_nothing_and_leaves_the_claim_u
 
     assert!(out.is_empty());
     assert!(!outcome.stdout_written && !outcome.finished);
-    assert!(matches!(
-        state_of(&record, &id),
-        MessageState::InFlight { .. }
-    ));
+    assert!(matches!(state_of(&record, &id), MailState::InFlight { .. }));
 }
 
 /// The budget the watchdog children use: short, passed in by the test; the
@@ -503,7 +487,7 @@ fn a_shell_whose_step_drain_finds_only_too_large_mail_writes_the_pointer_and_fin
         out["hookSpecificOutput"]["additionalContext"],
         fgos_mailbox_core::too_large_pointer(1)
     );
-    assert_eq!(state_of(&record, &id), MessageState::Recorded);
+    assert_eq!(state_of(&record, &id), MailState::Recorded);
 }
 
 /// [`call`] with a resolver that answers `writer` instead of the payload's.

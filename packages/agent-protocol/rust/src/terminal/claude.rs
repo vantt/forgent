@@ -5,9 +5,6 @@ use crate::Inspection;
 /// project is one the person created or trusts.
 pub const PROFILE: Profile = Profile {
     cli: "claude",
-    pinned_version: "2.1.353",
-    also_tested: &["2.1.339", "2.1.337", "2.1.334", "2.1.332"],
-    version_marker: Some("claude code v"),
     exit: ExitCommand::Text("/exit"),
     enter_gap_ms: 300,
     submit_by_prompt_door: false,
@@ -15,6 +12,7 @@ pub const PROFILE: Profile = Profile {
     start_banners: &[],
     setup_markers: &[],
     composer_state,
+    composer_text,
 };
 
 fn strip_prompt_prefix(line: &str) -> &str {
@@ -85,4 +83,19 @@ fn composer_state(screen: &str, inspection: &Inspection) -> ComposerState {
 fn is_more_lines_marker(line: &str) -> bool {
     let t = line.trim();
     t.starts_with("───") && t.contains('↑') && t.contains(" more ")
+}
+
+/// The text between the last `❯` and the rule that closes the composer.
+fn composer_text(screen: &str) -> Option<String> {
+    let lines: Vec<&str> = screen.lines().collect();
+    let start = lines
+        .iter()
+        .rposition(|l| l.trim_start().starts_with('❯'))?;
+    let end = lines[start..].iter().position(|l| l.contains("──────"))? + start;
+    let mut text = strip_prompt_prefix(lines[start]).to_owned();
+    for line in &lines[start + 1..end] {
+        text.push('\n');
+        text.push_str(line);
+    }
+    Some(text)
 }

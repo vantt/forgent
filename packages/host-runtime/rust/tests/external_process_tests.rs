@@ -509,26 +509,32 @@ if len(prefix) == 4:
 
 #[tokio::test]
 async fn test_supervisor_crash_before_dispatch() {
-    let bin = fixture_bin();
-    let config = ExternalProcessConfig::new(FIXTURE_PROVIDER_ID, bin)
-        .with_arguments(vec!["--exit-after-handshake".to_string()]);
-    let supervisor = BoundInvocationSupervisor::new(config);
+    // The request is larger than a pipe buffer, so its write cannot complete
+    // unless the provider reads it, however late the provider's exit is seen.
+    // The first mode may be gone before or during the write; the second is
+    // always alive when the write starts.
+    let unreadable = "x".repeat(1024 * 1024);
+    for mode in ["--exit-after-handshake", "--exit-mid-request"] {
+        let config = ExternalProcessConfig::new(FIXTURE_PROVIDER_ID, fixture_bin())
+            .with_arguments(vec![mode.to_string()]);
+        let supervisor = BoundInvocationSupervisor::new(config);
 
-    let request = ExternalProcessRequest::new(
-        FIXTURE_OPERATION_ID,
-        FIXTURE_REQUEST_CONTRACT,
-        serde_json::json!({}),
-    );
+        let request = ExternalProcessRequest::new(
+            FIXTURE_OPERATION_ID,
+            FIXTURE_REQUEST_CONTRACT,
+            serde_json::json!({ "unreadable": unreadable }),
+        );
 
-    let err = supervisor.invoke(&request).await.unwrap_err();
-    match err {
-        ProviderError::ProviderCrash(ref msg) => {
-            assert!(
-                msg.contains("before dispatch"),
-                "expected ProviderCrash before dispatch, got: {msg}"
-            );
+        let err = supervisor.invoke(&request).await.unwrap_err();
+        match err {
+            ProviderError::ProviderCrash(ref msg) => {
+                assert!(
+                    msg.contains("before dispatch"),
+                    "{mode}: expected ProviderCrash before dispatch, got: {msg}"
+                );
+            }
+            other => panic!("{mode}: expected ProviderCrash before dispatch, got {other:?}"),
         }
-        other => panic!("expected ProviderCrash before dispatch, got {:?}", other),
     }
 }
 

@@ -36,6 +36,10 @@ pub struct PresenceRecord {
     /// Grows by one at every publish of the ref.
     pub seq: u64,
     pub at: String,
+    /// How many more leads the machine can take, as it judged itself. Absent means it did not say, never zero; a
+    /// retirement never carries it.
+    #[serde(rename = "freeLeads", default, skip_serializing_if = "Option::is_none")]
+    pub free_leads: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub retired: Option<Retirement>,
     pub sig: Signature,
@@ -62,9 +66,15 @@ fn signed_bytes(record: &serde_json::Value) -> Result<Vec<u8>, Refusal> {
 
 impl PresenceRecord {
     /// A heartbeat of this machine, signed with its key.
-    pub fn heartbeat(state_root: &Path, handle: &str, seq: u64) -> Result<Self, Refusal> {
+    pub fn heartbeat(
+        state_root: &Path,
+        handle: &str,
+        seq: u64,
+        free_leads: Option<u32>,
+    ) -> Result<Self, Refusal> {
         let machine = machine_id(state_root)?;
-        Self::signed(state_root, machine, handle.to_owned(), seq, None)
+        let handle = handle.to_owned();
+        Self::signed(state_root, machine, handle, seq, free_leads, None)
     }
 
     /// The marker this machine puts in `machine`'s place: `machine` is retired, by this machine, for `reason`.
@@ -96,6 +106,7 @@ impl PresenceRecord {
             machine.to_owned(),
             String::new(),
             seq,
+            None,
             Some(retired),
         )
     }
@@ -105,11 +116,15 @@ impl PresenceRecord {
         machine: String,
         handle: String,
         seq: u64,
+        free_leads: Option<u32>,
         retired: Option<Retirement>,
     ) -> Result<Self, Refusal> {
         let mut value = serde_json::json!({
             "machine": machine, "handle": handle, "seq": seq, "at": iso_utc_now(),
         });
+        if let Some(free_leads) = free_leads {
+            value["freeLeads"] = free_leads.into();
+        }
         if let Some(retired) = &retired {
             value["retired"] = serde_json::to_value(retired).expect("Retirement serializes");
         }
@@ -119,6 +134,7 @@ impl PresenceRecord {
             handle,
             seq,
             at: value["at"].as_str().unwrap_or_default().to_owned(),
+            free_leads,
             retired,
             sig,
         })
@@ -129,28 +145,35 @@ impl PresenceRecord {
         format!("{}:{}:{}", self.seq, self.at, self.retired.is_some())
     }
 
-    /// Checks the record is what its ref says: `expected` is the machine id the ref is named for, a heartbeat is
-    /// signed by that machine and a retirement by the machine it names as `by`. The check is the signature's own
-    /// (`signing::verify`), which also pins the signer's key on first sight.
-    pub fn check(&self, state_root: &Path, expected: &str) -> Result<(), Refusal> {
-        if self.machine != expected {
+    /// The record a ref holds, from the value as it was received. `expected` is the machine id the ref is named for;
+    /// a heartbeat is signed by that machine and a retirement by the machine it names as `by`. The signature is
+    /// checked over `value` without `sig`, not over the parsed record, so a field this reader does not know keeps
+    /// it valid. It is checked last: `signing::verify` pins an unknown signer's key on first sight.
+    pub fn received(
+        state_root: &Path,
+        value: &serde_json::Value,
+        expected: &str,
+    ) -> Result<Self, Refusal> {
+        let record =
+            Self::deserialize(value).map_err(|e| refuse("presence-invalid", e.to_string()))?;
+        if record.machine != expected {
             return Err(refuse(
                 "presence-invalid",
-                format!("the record is of {}, not of {expected}", self.machine),
+                format!("the record is of {}, not of {expected}", record.machine),
             ));
         }
-        let signer = match &self.retired {
+        let signer = match &record.retired {
             Some(r) => &r.by,
-            None => &self.machine,
+            None => &record.machine,
         };
-        if &self.sig.machine_id != signer {
+        if &record.sig.machine_id != signer {
             return Err(refuse(
                 "presence-invalid",
-                format!("signed by {}, not by {signer}", self.sig.machine_id),
+                format!("signed by {}, not by {signer}", record.sig.machine_id),
             ));
         }
-        let value = serde_json::to_value(self).expect("PresenceRecord serializes");
-        signing::verify(state_root, &signed_bytes(&value)?, &self.sig).map(|_| ())
+        signing::verify(state_root, &signed_bytes(value)?, &record.sig)?;
+        Ok(record)
     }
 }
 
@@ -216,11 +239,18 @@ fn seen_dir(state_root: &Path) -> PathBuf {
     state_root.join("identity").join("presence-seen")
 }
 
-/// Remembers `record`'s value for its machine on the observer's clock `now`: a value the observer already holds
-/// keeps its first-seen time, a new value starts a new age. Returns what is now remembered. One small file per
-/// observed machine, replaced atomically.
-pub fn observe(state_root: &Path, record: &PresenceRecord, now: u64) -> Result<Seen, Refusal> {
-    let dir = seen_dir(state_root);
+/// Remembers `record`'s value for its machine as read from the presence origin `origin` (a file-name-safe key,
+/// [`PresenceDoor::origin_key`]), on the observer's clock `now`: a value the observer already holds keeps its
+/// first-seen time, a new value starts a new age. Returns what is now remembered. One small file per origin and
+/// observed machine, replaced atomically: two projects' origins hold different values of one machine, and in one
+/// file each read would restart the other's age.
+pub fn observe(
+    state_root: &Path,
+    origin: &str,
+    record: &PresenceRecord,
+    now: u64,
+) -> Result<Seen, Refusal> {
+    let dir = seen_dir(state_root).join(origin);
     fs::create_dir_all(&dir).map_err(|e| refuse("presence-seen-unwritable", e.to_string()))?;
     let value = record.value();
     let previous: Option<Seen> = fs::read(dir.join(&record.machine))
@@ -256,6 +286,8 @@ pub trait PresenceDoor: std::fmt::Debug + Send + Sync {
     fn read(&self, machines: &[String]) -> Result<Vec<Found>, Refusal>;
     /// Publishes `record` as the new value of `refs/fgos/presence/<record.machine>`, without force.
     fn publish(&self, record: &PresenceRecord) -> Result<(), Refusal>;
+    /// The file-name-safe key of the presence origin this door reads: what the observer's memory is kept under.
+    fn origin_key(&self) -> Result<String, Refusal>;
     /// The threshold T: how long a value may stand unchanged before the presence is stale. The host reads it from
     /// `supervisor.claimTakeoverAfterSec`, where its default lives; this crate holds no copy.
     fn stale_after_secs(&self) -> Result<u64, Refusal>;
@@ -274,6 +306,10 @@ pub struct Line {
     /// machine publishes again. Read by callers in process; not part of `identity presence`'s answer.
     #[serde(skip)]
     pub at: Option<String>,
+    /// The record's free lead number; `None` when it says none or there is no valid record. Read by callers in
+    /// process; not part of `identity presence`'s answer.
+    #[serde(skip)]
+    pub free_leads: Option<u32>,
 }
 
 /// The machines this machine can ask about: itself and every machine whose key it pinned.
@@ -297,17 +333,19 @@ pub fn survey(
 ) -> Result<Vec<Line>, Refusal> {
     let machines = known_machines(state_root)?;
     let found = door.read(&machines)?;
+    let origin = door.origin_key()?;
     let mut lines = Vec::new();
     for (machine, found) in machines.into_iter().zip(found) {
-        let (verdict, detail, at) = match &found {
-            Found::Absent => (Verdict::Unknown, None, None),
-            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone()), None),
+        let (verdict, detail, at, free_leads) = match &found {
+            Found::Absent => (Verdict::Unknown, None, None, None),
+            Found::Invalid(why) => (Verdict::Unknown, Some(why.clone()), None, None),
             Found::Record(record) => {
-                let seen = observe(state_root, record, now)?;
+                let seen = observe(state_root, &origin, record, now)?;
                 (
                     judge(Some(record), Some(&seen), now, stale_after),
                     None,
                     Some(record.at.clone()),
+                    record.free_leads,
                 )
             }
         };
@@ -316,6 +354,7 @@ pub fn survey(
             verdict,
             detail,
             at,
+            free_leads,
         });
     }
     Ok(lines)

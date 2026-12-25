@@ -2,11 +2,11 @@
 # see: fgos config standard
 # @fgos:doc Limits of the agent mailbox, and whether a project opts in to its hooks.
 mailbox:
-  # @fgos:doc Size cap of a message body; a larger body is refused and the sender is told to send a path or link. In bytes. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 16384.
+  # @fgos:doc Size cap of a mail body; a larger body is refused and the sender is told to send a path or link. In bytes. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 16384.
   maxBodyBytes: 16384
   # @fgos:doc Reply chain limits.
   chain:
-    # @fgos:doc Chain depth cap, counted on the derived reply chain only. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 6.
+    # @fgos:doc Chain depth cap, counted on the derived reply chain only. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 6.
     maxDepth: 6
   # @fgos:doc Send limits of one sender session.
   session:
@@ -20,29 +20,29 @@ mailbox:
     fallbackWindowSec: 600
   # @fgos:doc The loop guard between two heads.
   loop:
-    # @fgos:doc Messages between one ordered pair inside the loop window before the loop guard refuses. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 12.
+    # @fgos:doc Mails between one ordered pair inside the loop window before the loop guard refuses. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 12.
     maxPerWindow: 12
     # @fgos:doc Length of the loop guard window. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 600.
     windowSec: 600
-  # @fgos:doc Pending-message limits per recipient.
+  # @fgos:doc Pending-mail limits per recipient.
   queue:
-    # @fgos:doc Pending messages per recipient; the newest is refused when full. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 50.
+    # @fgos:doc Pending mails per recipient; the newest is refused when full. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 50.
     cap: 50
-    # @fgos:doc Pending messages one sender may hold in one recipient's queue. In messages. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 10.
+    # @fgos:doc Pending mails one sender may hold in one recipient's queue. In mails. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 10.
     perSender: 10
   # @fgos:doc Size bound of the refusal and notice counters.
   counters:
     # @fgos:doc Size bound of the per-party refusal and notice counters in a snapshot; the least recently bumped entry is evicted. In entries. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 64.
     maxKeys: 64
-  # @fgos:doc Message age limits of the mailbox record.
+  # @fgos:doc Mail age limits of the mailbox record.
   record:
-    # @fgos:doc A message still recorded after this age is refused with a notice. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 86400.
+    # @fgos:doc A mail still recorded after this age is refused with a notice. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 86400.
     ttlSec: 86400
-    # @fgos:doc The body of an offered or refused message is dropped this long after its last state change. In seconds. The owner set it equal to mailbox.record.ttlSec, so a settled header is kept one day instead of seven. Minimum: 0. Default: 86400.
+    # @fgos:doc The body of an offered or refused mail is dropped this long after its last state change. In seconds. The owner set it equal to mailbox.record.ttlSec, so a settled header is kept one day instead of seven. Minimum: 0. Default: 86400.
     bodyRetentionSec: 86400
-  # @fgos:doc Time an unfinished claim hides a message; must exceed the adapters' measured latency. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 120.
+  # @fgos:doc Time an unfinished claim hides a mail; must exceed the adapters' measured latency. In seconds. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Default: 120.
   inFlightTtlSec: 120
-  # @fgos:doc Offers per message before it is refused with a notice. In offers. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 3.
+  # @fgos:doc Offers per mail before it is refused with a notice. In offers. It is the starting value of the mailbox spec (section 12), not yet measured on fgOS. Minimum: 0. Maximum: 4294967295. Default: 3.
   maxOffers: 3
   # @fgos:doc Limits on waking a recipient.
   wake:
@@ -66,7 +66,7 @@ mailbox:
     maxHeaderChars: 200
   # @fgos:doc Acknowledgement requests of the mailbox.
   ack:
-    # @fgos:doc How long a send that asks for an acknowledgement (--need-ack) waits for it when it names no --reply-by; the clock starts when the message is sent, and again when the recipient is first offered it. In seconds. Owner decision 2026-11-09: a mail that needs an answer needs it fast. Minimum: 0. Default: 600.
+    # @fgos:doc How long a send that asks for an acknowledgement (--need-ack) waits for it when it names no --reply-by; the clock starts when the mail is sent, and again when the recipient is first offered it. In seconds. Owner decision 2026-11-09: a mail that needs an answer needs it fast. Minimum: 0. Default: 600.
     replyBySec: 600
   # @fgos:doc Limits on blocking a Stop hook.
   stopBlock:
@@ -102,5 +102,5 @@ mailbox:
     requireConfirmed: true
     # @fgos:doc Whether a message to another machine leaves its body out of the signed event: the body is written to this machine's mail-body ref and pushed before the event is recorded, and the event carries the body's hash and length (payload version 3). Turn it on only when every machine of the project runs a build that takes version 3 (fgos mailbox status names the versions each takes); an older receiver drops such mail. Default: false.
     bodyRef: false
-    # @fgos:doc How long a body is kept in this machine's mail-body ref, counted from the sent time of the message that names it. This machine resets the ref to a new root holding only younger bodies, so an older body is gone from the remote and a receiver that has not taken it settles the message as expired. In seconds, at least 86700 (the longest age at which a receiver still takes a message: mailbox.remote.maxAgeSec plus mailbox.remote.clockSkewSec). Used only while mailbox.remote.bodyRef is on. Minimum: 86700. Maximum: 4294967295. Default: 604800.
+    # @fgos:doc How long a body is kept in this machine's mail-body ref, counted from the sent time of the mail that names it. This machine resets the ref to a new root holding only younger bodies, so an older body is gone from the remote and a receiver that has not taken it settles the mail as expired. In seconds, at least 86700 (the longest age at which a receiver still takes a message: mailbox.remote.maxAgeSec plus mailbox.remote.clockSkewSec). Used only while mailbox.remote.bodyRef is on. Minimum: 86700. Maximum: 4294967295. Default: 604800.
     bodyLifetimeSec: 604800

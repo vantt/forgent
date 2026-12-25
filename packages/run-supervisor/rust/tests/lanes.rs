@@ -5,7 +5,7 @@
 use crate::support;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::support::supervisor::*;
 use crate::support::*;
@@ -13,7 +13,10 @@ use fgos_holder_lock::{acquire, Acquire, Handle, Mode, Resource, Wait};
 use fgos_process::control::{signal_by_identity, Signal};
 use fgos_process::facts;
 use fgos_process::ProcId;
-use fgos_run_supervisor::lanes::{self, Lane, TakeError};
+use fgos_run_supervisor::lanes::{
+    self, Lane, RefusedBy, SeatError, SeatRequest, TakeError, Waiter,
+};
+use fgos_run_supervisor::machine_capacity::{seats_held, write_level, LevelRecord};
 use serde_json::{json, Value};
 
 /// A state root of its own; the supervisor and this test both resolve the lane directory under it.
@@ -130,15 +133,31 @@ fn an_envelope_without_lanes_starts_with_every_seat_held() {
 }
 
 #[test]
-fn a_session_envelope_names_no_lane_even_when_it_carries_the_field() {
-    let session = json!({"session": {"role": "head:planner-probe", "verbs": []}, "lanes": {"ceiling": 1, "waitMs": 0}});
-    assert_eq!(lanes::config_of(&session), None);
+fn of_the_sessions_only_a_lead_or_a_planner_takes_a_seat_and_it_never_waits() {
+    let other = json!({"session": {"role": "head:shaper-probe", "persona": "shaper"}, "lanes": {"ceiling": 1, "waitMs": 0}});
+    assert_eq!(lanes::config_of(&other), None);
+    let lead = json!({
+        "session": {"role": "head:lead-probe", "persona": "lead"},
+        "lanes": {"ceiling": 1, "waitMs": 900, "project": "p1", "kind": "lead", "replaces": true},
+    });
+    assert_eq!(
+        lanes::config_of(&lead),
+        Some(lanes::LaneConfig {
+            ceiling: Some(1),
+            wait_ms: 0,
+            project: "p1".into(),
+            kind: "lead".into(),
+            replaces: true,
+        })
+    );
     let top = json!({"lanes": {"ceiling": 1, "waitMs": 250}});
     assert_eq!(
         lanes::config_of(&top),
         Some(lanes::LaneConfig {
             ceiling: Some(1),
-            wait_ms: 250
+            wait_ms: 250,
+            kind: lanes::WORKER_KIND.into(),
+            ..Default::default()
         })
     );
     assert_eq!(lanes::config_of(&json!({})), None);
@@ -203,18 +222,18 @@ fn a_null_ceiling_takes_no_lock_and_touches_no_file() {
     assert!(!lock_root(&root).join("lane").exists());
     let envelope = json!({"lanes": {"ceiling": null, "waitMs": 5000}});
     assert!(matches!(
-        lanes::take_for(&lock_root(&root), &envelope).unwrap(),
+        lanes::take_for(&lock_root(&root), &root, &envelope).unwrap(),
         Lane::None
     ));
     assert!(!lock_root(&root).join("lane").exists());
 }
 
 #[test]
-fn an_adopted_worker_holds_a_lane_and_a_full_pool_reports_lane_pool_over() {
+fn an_adopted_worker_always_holds_a_lane_and_one_over_a_full_pool_reports_lane_pool_over() {
     let root = state_root("adopt");
     let lock_root = lock_root(&root);
     let envelope = json!({"lanes": {"ceiling": 1, "waitMs": 0}});
-    let (lane, note) = lanes::adopt(&lock_root, Some(&envelope));
+    let (lane, note) = lanes::adopt(&lock_root, &root, Some(&envelope));
     assert!(matches!(lane, Lane::Held { k: 0, .. }));
     assert_eq!(note, None);
     assert_eq!(
@@ -222,18 +241,478 @@ fn an_adopted_worker_holds_a_lane_and_a_full_pool_reports_lane_pool_over() {
         1,
         "the adopted worker is counted"
     );
-    let (over, note) = lanes::adopt(&lock_root, Some(&envelope));
-    assert!(matches!(over, Lane::None));
+    let (over, note) = lanes::adopt(&lock_root, &root, Some(&envelope));
+    assert!(matches!(over, Lane::Held { k: 1, .. }), "{over:?}");
     assert_eq!(note, Some("lane-pool-over"));
     assert_eq!(
         lanes::snapshot(&lock_root, 1).live,
-        1,
-        "nothing was taken from the holder"
+        2,
+        "both running workers are counted"
     );
-    drop(lane);
+    drop((lane, over));
     // An envelope without the field takes nothing.
-    let (none, note) = lanes::adopt(&lock_root, Some(&json!({})));
+    let (none, note) = lanes::adopt(&lock_root, &root, Some(&json!({})));
     assert!(matches!(none, Lane::None) && note.is_none());
+}
+
+// ---- the seat pool ----------------------------------------------------------------------------------------
+
+fn worker<'a>(project: &'a str, attempt: &'a str) -> SeatRequest<'a> {
+    SeatRequest {
+        project,
+        kind: lanes::WORKER_KIND,
+        role: None,
+        attempt_id: attempt,
+        ceiling: 4,
+        replaces: false,
+    }
+}
+
+fn lead<'a>(project: &'a str, role: &'a str) -> SeatRequest<'a> {
+    SeatRequest {
+        kind: "lead",
+        role: Some(role),
+        ..worker(project, role)
+    }
+}
+
+fn take(root: &Path, request: &SeatRequest) -> Result<Lane, SeatError> {
+    lanes::take_seat(&lock_root(root), root, request, 0)
+}
+
+fn ask(root: &Path, request: &SeatRequest) -> Result<(), SeatError> {
+    lanes::ask_seat(&lock_root(root), root, request)
+}
+
+fn refused_by(answer: Result<(), SeatError>) -> RefusedBy {
+    match answer {
+        Err(SeatError::Refused { by: Some(by), .. }) => by,
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
+
+fn set_level(root: &Path, level: u64, unreadable_secs_ago: Option<u64>, measured_secs_ago: u64) {
+    let now = now_ms() / 1000;
+    write_level(
+        root,
+        &LevelRecord {
+            level,
+            changed_at: now - measured_secs_ago,
+            measured_at: now - measured_secs_ago,
+            unreadable_since: unreadable_secs_ago.map(|ago| now - ago),
+        },
+    )
+    .unwrap();
+}
+
+fn total_held(root: &Path) -> u64 {
+    seats_held(&lock_root(root)).total().unwrap()
+}
+
+/// A waiter of `project` as another process would have left it.
+fn waiting(root: &Path, project: &str, kind: &str, since: u64, fresh_until: u64, by: RefusedBy) {
+    let waiter = Waiter {
+        project: project.into(),
+        kind: kind.into(),
+        role: None,
+        attempt_id: "other".into(),
+        since,
+        fresh_until,
+        refused_by: by,
+    };
+    let id = lanes::waiter_id(project, kind);
+    lanes::write_waiter(&lock_root(root), &id, &waiter).unwrap();
+}
+
+#[test]
+fn two_projects_never_hold_more_seats_than_the_level_and_the_last_one_goes_to_exactly_one() {
+    let root = state_root("race");
+    set_level(&root, 3, None, 0);
+    let held: Vec<Lane> = std::thread::scope(|scope| {
+        let takers: Vec<_> = (0..8)
+            .map(|n| {
+                let root = &root;
+                scope.spawn(move || {
+                    let project = if n % 2 == 0 { "a" } else { "b" };
+                    let attempt = format!("w{n}");
+                    lanes::take_seat(&lock_root(root), root, &worker(project, &attempt), 3_000)
+                })
+            })
+            .collect();
+        takers
+            .into_iter()
+            .filter_map(|taker| taker.join().unwrap().ok())
+            .collect()
+    });
+    assert_eq!(held.len(), 3, "every seat of the level is taken, none more");
+    assert_eq!(total_held(&root), 3);
+}
+
+#[test]
+fn the_free_seat_goes_to_the_project_with_fewest_agents_then_to_the_longer_wait() {
+    let root = state_root("order");
+    set_level(&root, 2, None, 0);
+    let first = take(&root, &worker("a", "w1")).unwrap();
+    let now = now_ms();
+    // "b" holds nothing and waits: the one free seat is not "a"'s, however long "a" waited.
+    waiting(&root, "b", "worker", now, now + 60_000, RefusedBy::Level);
+    assert_eq!(refused_by(ask(&root, &worker("a", "w2"))), RefusedBy::Order);
+    let view = lanes::view(&lock_root(&root), &root).unwrap();
+    assert_eq!((view.level, view.held_by("a", false)), (Some(2), 1));
+    assert_eq!(view.free_for("a", false, 4), Some(0));
+    assert_eq!(view.free_for("b", false, 4), Some(1));
+    assert_eq!(view.free_for("b", true, 4), Some(1));
+    drop(first);
+
+    // Both hold nothing and one seat is free: the longer wait wins.
+    let root = state_root("order-tie");
+    set_level(&root, 2, None, 0);
+    let head = take(&root, &lead("h", "head:lead-h")).unwrap();
+    let now = now_ms();
+    waiting(
+        &root,
+        "b",
+        "worker",
+        now - 10_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    assert_eq!(refused_by(ask(&root, &worker("a", "w1"))), RefusedBy::Order);
+    waiting(
+        &root,
+        "c",
+        "worker",
+        now + 60_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    assert!(
+        take(&root, &worker("b", "w2")).is_ok(),
+        "the longest waiting one"
+    );
+    drop(head);
+
+    // Three seats are free but only one of them for a head: two projects wait with a head, the later one asks first.
+    let root = state_root("order-head");
+    set_level(&root, 4, None, 0);
+    let _head = take(&root, &lead("h", "head:lead-h")).unwrap();
+    let now = now_ms();
+    waiting(
+        &root,
+        "a",
+        "lead",
+        now - 10_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    let later = lead("b", "head:lead-b");
+    let marker_of_b = || {
+        let id = lanes::waiter_id("b", "head:lead-b");
+        lanes::read_waiters(&lock_root(&root))
+            .into_iter()
+            .find(|(other, _)| *other == id)
+            .map(|(_, waiter)| waiter.refused_by)
+    };
+    assert_eq!(refused_by(ask(&root, &later)), RefusedBy::Order);
+    assert_eq!(marker_of_b(), Some(RefusedBy::Order));
+    let view = lanes::view(&lock_root(&root), &root).unwrap();
+    assert_eq!(view.free_for("a", true, 4), Some(1));
+    assert_eq!(view.free_for("b", true, 4), Some(0));
+    assert!(
+        ask(&root, &worker("b", "w1")).is_ok(),
+        "a head waiter keeps no worker out of the other seats"
+    );
+    let _earlier = take(&root, &lead("a", "head:lead-a")).unwrap();
+    assert_eq!(refused_by(ask(&root, &later)), RefusedBy::Level);
+    assert_eq!(marker_of_b(), Some(RefusedBy::Level));
+
+    // A project's wait is its oldest marker's, whichever kind: the view and the ask agree.
+    let root = state_root("order-other-kind");
+    set_level(&root, 2, None, 0);
+    let _worker = take(&root, &worker("h", "w0")).unwrap();
+    let now = now_ms();
+    waiting(
+        &root,
+        "a",
+        "lead",
+        now - 20_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    waiting(
+        &root,
+        "b",
+        "worker",
+        now - 10_000,
+        now + 60_000,
+        RefusedBy::Order,
+    );
+    let view = lanes::view(&lock_root(&root), &root).unwrap();
+    assert_eq!(view.free_for("a", false, 4), Some(1));
+    assert!(ask(&root, &worker("a", "w1")).is_ok());
+}
+
+#[test]
+fn a_marker_past_its_time_or_refused_by_a_floor_or_of_a_head_the_half_rule_blocks_keeps_nobody_out()
+{
+    let root = state_root("ignored-markers");
+    set_level(&root, 2, None, 0);
+    let _head = take(&root, &lead("h", "head:lead-h")).unwrap();
+    let now = now_ms();
+    waiting(
+        &root,
+        "expired",
+        "worker",
+        now - 60_000,
+        now - 1,
+        RefusedBy::Level,
+    );
+    waiting(
+        &root,
+        "floored",
+        "worker",
+        now - 60_000,
+        now + 60_000,
+        RefusedBy::Floor,
+    );
+    // One head already holds a seat, the most at level 2: this one could not sit down.
+    waiting(
+        &root,
+        "blocked",
+        "lead",
+        now - 60_000,
+        now + 60_000,
+        RefusedBy::Level,
+    );
+    assert!(take(&root, &worker("a", "w1")).is_ok());
+    let left: Vec<String> = lanes::read_waiters(&lock_root(&root))
+        .into_iter()
+        .map(|(_, waiter)| waiter.project)
+        .collect();
+    assert_eq!(
+        left.len(),
+        3,
+        "none was deleted by another project: {left:?}"
+    );
+
+    // A head's refused ask never makes its own marker, fresh for longer, less fresh.
+    let id = lanes::waiter_id("a", "head:lead-a");
+    let kept = Waiter {
+        project: "a".into(),
+        kind: "lead".into(),
+        role: Some("head:lead-a".into()),
+        attempt_id: "other".into(),
+        since: now - 30_000,
+        fresh_until: now + 900_000,
+        refused_by: RefusedBy::Order,
+    };
+    lanes::write_waiter(&lock_root(&root), &id, &kept).unwrap();
+    assert_eq!(
+        refused_by(ask(&root, &lead("a", "head:lead-a"))),
+        RefusedBy::Level
+    );
+    let after = lanes::read_waiters(&lock_root(&root))
+        .into_iter()
+        .find(|(other, _)| *other == id)
+        .map(|(_, waiter)| waiter)
+        .expect("the marker");
+    assert_eq!(
+        (after.since, after.fresh_until, after.refused_by),
+        (kept.since, kept.fresh_until, RefusedBy::Level)
+    );
+}
+
+#[test]
+fn with_every_seat_held_by_heads_one_worker_runs_at_a_time_and_the_projects_take_turns() {
+    let root = state_root("turns");
+    set_level(&root, 2, None, 0);
+    let replacing = |project, role| SeatRequest {
+        replaces: true,
+        ..lead(project, role)
+    };
+    let _heads = [
+        take(&root, &replacing("a", "head:lead-a")).unwrap(),
+        take(&root, &replacing("b", "head:lead-b")).unwrap(),
+    ];
+    let first = take(&root, &worker("a", "a1")).unwrap();
+    assert_eq!(refused_by(ask(&root, &worker("b", "b1"))), RefusedBy::Level);
+    drop(first);
+    // "b" has waited longer than the next worker of "a".
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(refused_by(ask(&root, &worker("a", "a2"))), RefusedBy::Order);
+    let second = take(&root, &worker("b", "b1")).unwrap();
+    assert_eq!(refused_by(ask(&root, &worker("a", "a2"))), RefusedBy::Level);
+    std::thread::sleep(Duration::from_millis(5));
+    assert_eq!(refused_by(ask(&root, &worker("b", "b2"))), RefusedBy::Level);
+    drop(second);
+    assert_eq!(refused_by(ask(&root, &worker("b", "b2"))), RefusedBy::Order);
+    assert!(take(&root, &worker("a", "a2")).is_ok());
+}
+
+#[test]
+fn a_lower_level_stops_nobody_and_new_takers_wait() {
+    let root = state_root("shrink");
+    set_level(&root, 3, None, 0);
+    let _held: Vec<Lane> = (0..3)
+        .map(|n| take(&root, &worker("a", &format!("w{n}"))).unwrap())
+        .collect();
+    set_level(&root, 1, None, 0);
+    assert_eq!(
+        refused_by(ask(&root, &worker("a", "late"))),
+        RefusedBy::Level
+    );
+    assert_eq!(total_held(&root), 3);
+}
+
+#[test]
+fn without_a_level_workers_stop_at_the_ceiling_and_heads_are_not_limited() {
+    for (name, unreadable) in [("no-level", None), ("unreadable", Some(600))] {
+        let root = state_root(name);
+        if let Some(ago) = unreadable {
+            set_level(&root, 1, Some(ago), 0);
+        }
+        let _workers: Vec<Lane> = (0..4)
+            .map(|n| take(&root, &worker("a", &format!("w{n}"))).unwrap())
+            .collect();
+        assert_eq!(refused_by(ask(&root, &worker("b", "w9"))), RefusedBy::Level);
+        let _heads: Vec<Lane> = (0..5)
+            .map(|n| take(&root, &lead("a", &format!("head:lead-{n}"))).unwrap())
+            .collect();
+        assert_eq!(total_held(&root), 9, "{name}");
+    }
+    // The level a stopped job measured long ago still counts.
+    let root = state_root("old-level");
+    set_level(&root, 1, None, 86_400);
+    let _one = take(&root, &worker("a", "w1")).unwrap();
+    assert_eq!(refused_by(ask(&root, &worker("a", "w2"))), RefusedBy::Level);
+}
+
+#[test]
+fn a_replacing_head_is_seated_above_the_level_and_a_head_without_the_flag_is_not() {
+    let root = state_root("replace");
+    set_level(&root, 2, None, 0);
+    let envelope = |replaces: bool| {
+        json!({
+            "attemptId": "cmd_1",
+            "session": {"role": "head:lead-x", "persona": "lead"},
+            "lanes": {"ceiling": 4, "waitMs": 0, "project": "p", "kind": "lead", "replaces": replaces},
+        })
+    };
+    let take_envelope = |e: Value| lanes::take_for(&lock_root(&root), &root, &e);
+    let first = take_envelope(envelope(false)).unwrap();
+    assert!(matches!(
+        take_envelope(envelope(false)),
+        Err(SeatError::Refused { .. })
+    ));
+    let successor = take_envelope(envelope(true)).unwrap();
+    assert!(
+        matches!(successor, Lane::Held { k: 1, .. }),
+        "{successor:?}"
+    );
+    assert_eq!(total_held(&root), 2);
+    drop(first);
+}
+
+#[test]
+fn a_held_head_seat_leaves_every_worker_seat_free_for_a_sweep_of_the_old_form() {
+    let root = state_root("separate");
+    let _head = take(&root, &lead("a", "head:lead-a")).unwrap();
+    let old: Vec<Lane> = (0..2)
+        .map(|_| lanes::take(&lock_root(&root), lanes::WORKER_POOL, Some(2), 0).unwrap())
+        .collect();
+    assert_eq!(old.len(), 2);
+    assert!(lock_root(&root)
+        .join(lanes::HEAD_POOL)
+        .join("0.lock")
+        .exists());
+}
+
+#[test]
+fn a_free_seat_a_reader_holds_for_an_instant_is_still_taken() {
+    let root = state_root("reader");
+    let dir = lock_root(&root).join(lanes::WORKER_POOL);
+    std::fs::create_dir_all(&dir).unwrap();
+    // A probe takes the shared lock, so the count reads the seat free while the sweep cannot lock it.
+    let reader = match acquire(
+        &Resource::new(lanes::WORKER_POOL, dir.join("0.lock")),
+        Mode::Sh,
+        Wait::Try,
+        0,
+    ) {
+        Acquire::Acquired(handle) => handle,
+        other => panic!("{other:?}"),
+    };
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(40));
+        drop(reader);
+    });
+    let request = SeatRequest {
+        ceiling: 1,
+        ..worker("a", "w1")
+    };
+    assert!(take(&root, &request).is_ok());
+    release.join().unwrap();
+}
+
+#[test]
+fn a_busy_door_is_waited_for_and_one_held_too_long_refuses_a_head_by_name() {
+    let root = state_root("door");
+    let door = lanes::door(&lock_root(&root), 0)
+        .unwrap()
+        .expect("the door");
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        drop(door);
+    });
+    assert!(take(&root, &lead("a", "head:lead-a")).is_ok());
+    release.join().unwrap();
+
+    let _door = lanes::door(&lock_root(&root), 0)
+        .unwrap()
+        .expect("the door");
+    match take(&root, &lead("b", "head:lead-b")) {
+        Err(SeatError::Refused { by: None, why }) => assert!(why.contains("door"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_sidecar_of_a_seat_nobody_holds_counts_for_nothing() {
+    let root = state_root("stale-note");
+    let dir = lock_root(&root).join(lanes::WORKER_POOL);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("0.lock"), "").unwrap();
+    std::fs::write(
+        dir.join("0.holder.json"),
+        r#"{"project":"a","attemptId":"gone","since":1}"#,
+    )
+    .unwrap();
+    let view = lanes::view(&lock_root(&root), &root).unwrap();
+    assert!(view.holders.is_empty(), "{:?}", view.holders);
+    let request = SeatRequest {
+        ceiling: 1,
+        ..worker("b", "w1")
+    };
+    assert!(take(&root, &request).is_ok());
+}
+
+#[test]
+fn a_head_of_one_role_in_two_projects_has_two_markers_with_file_safe_names() {
+    let (a, b) = (
+        lanes::waiter_id("/work/a", "head:lead-x"),
+        lanes::waiter_id("/work/b", "head:lead-x"),
+    );
+    assert_ne!(a, b);
+    for id in [a, b] {
+        assert!(id.bytes().all(|c| c.is_ascii_hexdigit()), "{id}");
+    }
 }
 
 #[test]
