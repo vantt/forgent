@@ -1038,3 +1038,9 @@ Playbook không có cửa merge thứ hai vào trunk: loại step `kind: integra
 - **Vì sao:** capability là tín hiệu định tuyến (ghế nào làm), còn cổng chứng minh cây đã ghép, là việc của activity `integrate`; người gọi phải truyền `--capability` chỉ để chọn lệnh, và lõi `propose` gắn cứng `code:implement` cho mọi domain.
 - **Hệ quả:** `coding/deliver` khai `fgos coding verify`, nên cổng của một dự án chạy `verify.checks` của dự án đó (hoặc thang kiểm mặc định của toolchain), không còn chạy `capabilities.code:implement.verify`; dự án trước đây chỉ khai `verify` của capability phải khai `verify.checks`. `fgos coding verify` đòi worktree sạch: runner đã commit `writes` của mỗi mảnh.
 - **Đảo lại nếu:** owner muốn cổng cuối chạy lệnh khác kiểm trước land; khi đó ghi đè `verify` của activity trong workflow của dự án.
+
+### Persona khai trên activity (owner 2026-12-25)
+
+- **Quyết định:** mỗi activity chạy bằng worker khai `unit.persona`; activity review (`proof: review-verdict`) khai thêm `unit.seats: [{ seat, persona }]` cho ghế kiểm cần góc đứng riêng (ghế `red-team` mang persona `red-team`). Ghế được gọi tên lấy persona đó trước persona chung của bên kiểm. Persona mới: `investigator` (chứng minh nguyên nhân, không sửa) và `red-team` (tìm cách làm hỏng), đều trong `core/agents` và không mang skill của domain nào.
+- **Vì sao:** skill và task-spec nói làm gì, không nói đứng ở góc nào và được quyết gì; không khai thì mọi ghế kiểm cùng một góc.
+- **Cập nhật:** `coding/deliver` không còn mốc duyệt cây ghép; task-spec `approve-merge` không còn người dùng và đã xoá. Bảng Collaboration rời khỏi mọi task-spec: ai gọi ai, lúc nào là việc của workflow (activity, decision) hoặc của skill khi không có workflow.

@@ -64,14 +64,14 @@ milestones:
   - { id: integrated, subject: the integrated tree, evidence: verify receipt on that tree, acceptedBy: harness }
   - { id: merged, subject: the merged commit, evidence: approve door with mergedSha, acceptedBy: approve door }
 activities:
-  - { id: check-plan, operation: executing/check-plan, entry: [request-received], produces: [plan-validated], effects: none, proof: plan-check, unit: { pattern: solo, capability: review } }
-  - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { pattern: reviewed } }
-  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict, unit: { capability: review } }
-  - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none }
+  - { id: check-plan, operation: executing/check-plan, entry: [request-received], produces: [plan-validated], effects: none, proof: plan-check, unit: { pattern: solo, capability: review, persona: code-reviewer } }
+  - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { pattern: reviewed, persona: fullstack-developer } }
+  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict, unit: { capability: review, persona: code-reviewer, seats: [{ seat: red-team, persona: red-team }] } }
+  - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { persona: debugger } }
   - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate }, verify: fgos coding verify }
-  - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [request-received], produces: [], effects: none, proof: none }
-  - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none, proof: none }
-  - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes, proof: none }
+  - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
+  - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none, proof: none, unit: { persona: researcher } }
+  - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes, proof: none, unit: { persona: fullstack-developer } }
 decisions:
   - at: request-received
     should: check-plan

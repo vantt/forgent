@@ -235,6 +235,9 @@ fn named_of(raw: &Value) -> Vec<(NamedKind, &'static str, &str)> {
     let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
     for activity in rows(head, "activities") {
         add(&mut out, NamedKind::Persona, &activity["unit"], "persona");
+        for seat in rows(&activity["unit"], "seats") {
+            add(&mut out, NamedKind::Persona, seat, "persona");
+        }
     }
     if raw["runner"]["kind"] == "role" {
         add(&mut out, NamedKind::Persona, &raw["runner"], "ref");

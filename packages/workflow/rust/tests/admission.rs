@@ -875,7 +875,7 @@ fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pin
             "milestones": [{ "id": "request-received" }],
             "activities": [
                 { "id": "build", "entry": ["request-received"], "produces": [], "effects": "writes", "unit": { "pattern": "reviewed", "persona": "maker" } },
-                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic" } },
+                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic", "seats": [{ "seat": "red-team", "persona": "breaker" }] } },
                 { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
             ],
             "decisions": [], "must": [], "closure": []
@@ -887,12 +887,12 @@ fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pin
     assert_eq!(
         read("build"),
         Some(
-            json!({ "pattern": "reviewed", "params": {}, "persona": "maker", "checkerPersona": "critic" })
+            json!({ "pattern": "reviewed", "params": {}, "persona": "maker", "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } })
         )
     );
     assert_eq!(
         read("review"),
-        Some(json!({ "persona": "critic", "checkerPersona": "critic" }))
+        Some(json!({ "persona": "critic", "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } }))
     );
-    assert_eq!(read("look"), Some(json!({ "checkerPersona": "critic" })));
+    assert_eq!(read("look"), Some(json!({ "checkerPersona": "critic", "seatPersonas": { "red-team": "breaker" } })));
 }

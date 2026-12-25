@@ -45,7 +45,7 @@ milestones:
   - { id: merged, subject: the merged commit, evidence: the land door's commit, acceptedBy: approve door }
 activities:
   - { id: implement-item, operation: executing/implement-item, entry: [request-received], produces: [change-written], effects: writes, proof: none }
-  - { id: review-item, operation: executing/review-item, entry: [change-written], produces: [reviewed], effects: none, proof: review-verdict, unit: { pattern: solo, capability: "code:review" } }
+  - { id: review-item, operation: executing/review-item, entry: [change-written], produces: [reviewed], effects: none, proof: review-verdict, unit: { pattern: solo, capability: "code:review", persona: code-reviewer } }
   - { id: verify, operation: none, entry: [reviewed], produces: [verified], effects: none, verify: fgos coding verify }
   - { id: land, operation: none, entry: [verified], produces: [merged], effects: writes }
 decisions:

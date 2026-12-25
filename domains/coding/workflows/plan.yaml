@@ -45,9 +45,9 @@ milestones:
   - { id: plan-validated, subject: plan.md, evidence: "the plan's Reality check section plus the owner's Approve at stage approve-end-state", acceptedBy: reviewer and owner }
 activities:
   - { id: shape-plan, operation: planning/shape-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, proof: none, unit: { pattern: solo } }
-  - { id: validate-plan, operation: planning/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, proof: gate-verdict, unit: { pattern: reviewed } }
-  - { id: scout-blast-radius, operation: planning/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none, proof: none }
-  - { id: resolve-question, operation: planning/resolve-question, entry: [decisions-locked], produces: [], effects: none, proof: none }
+  - { id: validate-plan, operation: planning/validate-plan, entry: [decisions-locked], produces: [plan-validated], effects: none, proof: gate-verdict, unit: { pattern: reviewed, persona: code-reviewer } }
+  - { id: scout-blast-radius, operation: planning/scout-blast-radius, entry: [decisions-locked], produces: [], effects: none, proof: none, unit: { persona: researcher } }
+  - { id: resolve-question, operation: planning/resolve-question, entry: [decisions-locked], produces: [], effects: none, proof: none, unit: { persona: researcher } }
 decisions:
   - at: decisions-locked
     should: [shape-plan, validate-plan]

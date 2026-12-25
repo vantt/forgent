@@ -28,7 +28,7 @@ milestones:
   - { id: request-received, subject: the branch to review, evidence: intake record, acceptedBy: runner }
   - { id: reviewed, subject: the branch diff, evidence: finding table that cites the diff and a verify result, acceptedBy: reviewer }
 activities:
-  - { id: review-item, operation: executing/review-item, entry: [request-received], produces: [reviewed], effects: none, proof: review-verdict, unit: { pattern: solo } }
+  - { id: review-item, operation: executing/review-item, entry: [request-received], produces: [reviewed], effects: none, proof: review-verdict, unit: { pattern: solo, persona: code-reviewer, seats: [{ seat: red-team, persona: red-team }] } }
 decisions:
   - at: request-received
     should: review-item

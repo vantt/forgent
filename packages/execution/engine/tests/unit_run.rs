@@ -2580,6 +2580,7 @@ mod run_loop {
         options["activityUnit"] = json!({
             "persona": "maker",
             "checkerPersona": "pinned-critic",
+            "seatPersonas": { "reviewer": "named-seat" },
             "instructions": { "domain": "coding", "taskSpec": "make-it", "skills": ["making"] },
             "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skills": ["judging"] },
         });
@@ -2607,10 +2608,11 @@ mod run_loop {
         let seen = seen.lock().unwrap().clone();
         assert!(seen.iter().any(|(seat, _)| seat == "reviewer"), "{seen:?}");
         for (seat, persona) in &seen {
-            let expected = if seat == "producer" {
-                "maker"
-            } else {
-                "pinned-critic"
+            let expected = match seat.as_str() {
+                "producer" => "maker",
+                // A seat the guide names keeps its own over the checker side's.
+                "reviewer" => "named-seat",
+                _ => "pinned-critic",
             };
             assert_eq!(persona, expected, "{seat}: {seen:?}");
         }
