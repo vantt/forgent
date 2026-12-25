@@ -8,15 +8,25 @@ created: 2026-12-24
 case: wf-run-1798152423796-59811879
 ---
 
-# Discovery: Split the work-state mutation door src/state/store.mjs from work-state
-
 discussion: open
+
+## Hand-off
+
+Không có gì để lập kế hoạch: không planner nào cần nhận thảo luận này.
+
+- Kết quả: owner chọn đóng việc (2026-12-25, `q-o5jsql5pnk`, phương án A). p-flmo3lbars đóng `wontfix`; không sửa mã, không đổi bản đồ kiến trúc.
+- Nếu sau này cửa ghi `fgos backlog` có vấn đề cụ thể thì mở việc mới theo đúng vấn đề đó.
+- Câu hỏi còn mở: không có. Nguồn: p-flmo3lbars.
+
+# Discovery: Split the work-state mutation door src/state/store.mjs from work-state
 
 ## 1. Trạng thái hiện tại
 
+**Kết thúc (2026-12-25).** Owner trả lời Q1 (`q-o5jsql5pnk`): đóng việc, không xây gì. Không còn điểm nào mở; thảo luận dừng.
+
 **Vòng 1 (2026-12-25).** Việc này muốn tách `src/state/store.mjs`, cửa ghi trạng thái công việc thời Node, thành component
 riêng. File đó đã bị xoá ngày 2026-12-16 nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở
-Q1. Còn mở: Q1 (`q-o5jsql5pnk`).
+Q1.
 
 ### Bằng chứng của vòng 1 (đọc trên worktree này, 2026-12-25)
 
@@ -62,26 +72,28 @@ Quyết định số phận của việc p-flmo3lbars sau khi `store.mjs` bị x
 | "Done when" làm được như đã viết không? | Rõ: không, vì file cần tách đã bị xoá |
 | Món nợ trong bản đồ kiến trúc còn không? | Rõ: không, dòng ngoại lệ đã được xoá cùng file |
 | Có ai cần tách cửa ghi mới không? | Không tìm thấy (xem §1) |
-| Đóng việc hay viết lại? | Chờ owner: Q1 (`q-o5jsql5pnk`), khuyến nghị đóng |
+| Đóng việc hay viết lại? | Rõ: đóng, owner trả lời Q1 (`q-o5jsql5pnk`) |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+Không mint D-ID, vì không có thiết kế nào được chốt. Owner trả lời `q-o5jsql5pnk`: phương án A, đóng p-flmo3lbars, không xây gì
+(2026-12-25).
 
 ## 5. Q&A log
 
 - 2026-12-25, shaper hỏi Q1 (`q-o5jsql5pnk`): đóng việc (khuyến nghị), hay viết lại cho cửa ghi hiện nay. Không có trả lời thì
   thảo luận và việc để mở. Chưa có trả lời.
+- 2026-12-25, owner trả lời Q1: "Đóng việc, không xây gì" (phương án A).
 
 ## 6. Thiết kế đã chốt {#design}
 
-Chưa có; chờ Q1.
+Không có: việc được đóng, không thiết kế gì.
 
 ## 7. Danh mục hạng mục / task {#tasks}
 
-Chưa có; chờ Q1.
+Không có.
 
-## Hand-off
+## Đề bài gốc từ discovery
 
 **Outcome (the item as written)**
 
