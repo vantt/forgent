@@ -194,7 +194,7 @@ impl Panes for Fake {
     }
 }
 
-const WAKE_LINE: &str = "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
+const WAKE_LINE: &str = "[fgOS] You have mail, read it with: fgos mailbox inbox --claim";
 
 /// An idle pane with an empty composer, as each CLI draws it.
 fn empty_composer(cli: &str) -> &'static str {
