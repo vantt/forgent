@@ -34,11 +34,13 @@ The discussion is settled, so its D1 to D4 are in force and are only cited here.
    already true), and this plan's closing report adds the 2026-12-24 comparison of the discussion's section 6.
 3. [core] Each of the 39 cases has one recorded result in `bind-case-results.tsv` of this directory: `added` to
    `packages/execution/contracts/bind.v1.json` and green in `golden_bind.rs`; `proven` by a named test; or `retired`,
-   with the decision or commit that changed the rule. A case that shows a fault in today's code gets a backlog row and
-   is not fixed here. Check: the command in phase 1, Verify.
+   with the decision or commit that changed the rule. A case that shows a fault in today's code is recorded as `fault`
+   with its backlog row and is not fixed here. Check: the command in phase 1, Verify, and the reviewer's reading of
+   the test each `proven` row names.
 4. [core] None of the 41 branches is left in `refs/heads` on fg-server2, and this work deleted no other branch.
    Check: `bash plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/delete-branches.sh` (read-only without `--delete`) reports 41 gone; the
-   run's log names every branch it deleted.
+   run's log names every branch it deleted, and the branch lists it saves before and after differ by those names only,
+   or each other difference is explained.
 
 ## Non-goals
 
@@ -55,13 +57,16 @@ proves it. The file is never merged whole (D4).
 
 Measured on 2026-12-25 in a scratch copy of `0b2d6b6c4d`: all 39 cases, unchanged, pass against today's bind, and one
 deliberately wrong expectation turned the test red. So no case shows a fault, and the work left is judging duplicates.
-Five refusals among them appear in no case of today's `bind.v1.json`: `blind-in-process`, `tier-cell-missing`,
-`skills-unavailable`, `pool-unusable` and `no-account-available`. No case has the same input as a case on main.
+No case has the same input as a case on main. Five refusals among them are the final answer of no case in today's
+`bind.v1.json`: `blind-in-process`, `tier-cell-missing`, `skills-unavailable`, `pool-unusable` and
+`no-account-available`. Some of them do appear there as the reason a candidate was skipped, or as answers in
+`seat-binding.golden.v1.json`, `decide.v1.json` and `golden_decide.rs`, so they still need judging.
 
 **39 or 41.** Main's file today lacks 41 names of the branch's file. 39 were never on main. The other two, "explain: an
 invalid account inventory is a problem of the pool" and "bind: an unreadable account inventory is no accounts", were on
-main until `9702daec00` removed the provider account lists they test. They are recorded as `retired`, so the results
-file has 41 rows and no name is left unexplained.
+main until `9702daec00` deliberately removed them with the provider account lists they test. They are recorded as
+`retired` for that removal (the second would still pass today), so the results file has 41 rows and no name is left
+unexplained.
 
 **Delete.** `delete-branches.sh` in this directory holds the 41 names and tips of the discussion's section 6. For each
 it checks that the tip is still the recorded one, then calls `fgos worktree remove --branch <name> --delivered-to
@@ -81,14 +86,15 @@ phase to broader cases; phase 1 starts from it. The delete door exists; nothing 
 
 | Risk | Level | What proves it |
 |---|---|---|
-| A deleted branch held something the comparison missed | medium | the discussion's section 6; the comparison was by added line, not by behaviour, and the delete cannot be reliably undone |
+| A deleted branch held something the comparison missed | medium | not proven: the discussion's section 6 compared added lines, not behaviour. The owner accepts this gap in the approval |
+| Phase 1's test reads another checkout's file and is green for nothing | medium | the red check in phase 1, step 4 |
 | A branch gained commits after the review | low | the script compares each tip, then the door deletes only that tip; all 41 matched on 2026-12-25 |
 | The branch with the cases is deleted too early | low | the script's check for the results file on `origin/main` |
 | A case is called proven when it is not | low | each `proven` row names a test, and the phase's reviewer reads that test |
 
 Impact-analysis: full posture (`fgos dispatch decide --for impact-analysis` answered `in-process`). No code symbol
-changes. `rg` finds two tests that name `bind.v1.json`: `golden_bind.rs`, which replays every case, and
-`packages/human-gate/rust/tests/risk.rs`, which uses only the path.
+changes. Three tests name `bind.v1.json`: `golden_bind.rs`, which replays every case; `golden_decide.rs`, which looks up
+one case by name; and `packages/human-gate/rust/tests/risk.rs`, which uses only the path.
 
 ## Authority map
 
@@ -103,7 +109,7 @@ The script is a one-time file of this plan, not a component.
 | id | title | depends-on | footprint | status |
 |---|---|---|---|---|
 | 1 | [Pick up the bind cases](phase-01-pick-up-the-bind-cases.md) | - | packages/execution/contracts/bind.v1.json, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/bind-case-results.tsv | draft |
-| 2 | [Delete the branches and close](phase-02-delete-the-branches-and-close.md) | 1 | plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/reports/** | draft |
+| 2 | [Delete the branches and close](phase-02-delete-the-branches-and-close.md) | 1 | plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/reports/**, plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/phase-02-delete-the-branches-and-close.md | draft |
 
 ## Unattended run
 
@@ -113,6 +119,7 @@ The script is a one-time file of this plan, not a component.
 | closing gate on the plan's own change, before phase 1 lands | fgos release check --worktree <path> | lead |
 | land the pickup | fgos land pick-up-bind-cases-delete-reviewed-branches/plan | lead |
 | delete the 41 branches, all through one run of delete-branches.sh --delete | fgos worktree remove --branch <name> --delivered-to <recorded tip> | owner |
+| land the closing report | fgos land --paths plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/** | lead |
 
 ### Cleanup
 Standing rule. The 41 branches are the work itself, not cleanup.
@@ -120,7 +127,7 @@ Standing rule. The 41 branches are the work itself, not cleanup.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Irreversible step: 41 local branches are deleted with no new archive copy | asked with the plan's approval |
+| Irreversible step: 41 local branches are deleted with no new archive copy, on a comparison by added line | asked with the plan's approval |
 | The owner runs one command after phase 1 is on main; phase 2 waits for it | asked with the plan's approval |
 
 ### Split
@@ -133,12 +140,28 @@ is on main, for the owner to run the script (phase 2).
 
 ## Reality check
 
-Not done yet.
+Reader: a fresh general-purpose agent, 2026-12-25, that did not write the plan and was not given the planner's reasoning.
+Worst case: one of the 39 branches held by nothing else has a behaviour the line comparison missed, and Git's next automatic cleanup removes it soon after the delete. The plan has no formula or threshold.
+Not checked: a real delete; the line comparison itself was not repeated; whether any of the 39 cases is a duplicate; `fgos coding test run` and the release check end to end; the owner's terminal.
+
+| finding | disposition |
+|---|---|
+| 1. The replay test reads the file of the checkout it was compiled in, and a head's checkouts share one build directory, so phase 1 can be green on another tree's file | accepted: phase 1 rebuilds the test and must first see a wrong expectation turn red in the same tree |
+| 2. The verify script misses a changed or removed existing case and accepts any evidence | accepted: it now compares every existing case and looks up the test each `proven` row names |
+| 3. "Cannot be reliably undone" is too mild: 39 tips are held by nothing else and may go at the next cleanup | accepted: the risks say so, and so does the approval question |
+| 4. The five refusals are not absent from today's tests, only as final answers of the bind file | accepted: reworded, and phase 1 reads the two missing files |
+| 5. A third test reads `bind.v1.json` | accepted: named, and phase 1 runs it |
+| 6. One of the two retired cases would still pass | accepted: the evidence says it was removed on purpose |
+| 7. The script reports 41 gone in a repository that never had the branches | accepted: it refuses any machine but fg-server2 and a repository without main |
+| 8. Only the script's own log shows that nothing else was deleted | accepted: it saves the branch list before and after |
+| 9. Smaller gaps: question fields, closing land, footprint, who runs the affected tests, the word for a fault | accepted: each corrected |
+| 10. That the branches hold nothing missed is not proven | accepted: put to the owner under Beyond the rule |
 
 ## Risks and rollback
 
 - Phase 1: revert its commit. Only test data changes.
 - Phase 2: a deleted branch can be made again with `git branch <name> <tip>` while Git still holds the commits; the
-  tips are in the script and in the discussion. Git drops them at some later cleanup, so this is not a guarantee.
+  tips are in the script and in the discussion. 39 of the 41 tips are held by nothing else, and their commits are more
+  than two weeks old, so Git's next automatic cleanup may drop them at once: count on no grace period.
   `harden/t2-p08-census-slices` and `opc/scan-lows` stay reachable through tags already on origin.
 - If the owner never runs the script, main has the cases and the branches simply stay; the plan stays open.
