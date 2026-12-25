@@ -631,7 +631,11 @@ mod tests {
             .rows
             .iter()
             .find(|r| r.id == "main-checkout-hook-wired")
-            .unwrap();
+            .expect(
+                "test/rust-host/closing-block.test.mjs fails the row main-checkout-hook-wired to prove \
+                 that init stops; if it is renamed or removed, move that case and this test to another \
+                 release row",
+            );
         assert_eq!(
             row.scope,
             fgos_distribution::doctor::Scope::Release,
