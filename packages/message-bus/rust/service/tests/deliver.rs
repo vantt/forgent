@@ -142,12 +142,25 @@ fn only_a_release_without_the_door_is_not_asked_again() {
 #[test]
 fn a_delivery_over_its_time_is_ended() {
     let scene = Scene::new();
-    scene.activate('e', "exec sleep 30");
+    scene.activate('e', "sleep 30 & echo $! > child\nwait");
     let started = Instant::now();
-    let limit = Some(Duration::from_millis(200));
+    let limit = Some(Duration::from_secs(1));
     assert_eq!(
         deliver(&Deliverer::default(), &scene.run("mail"), limit).0,
         End::Failed
     );
     assert!(started.elapsed() < Duration::from_secs(10));
+    // What the delivery started is ended with it; a zombie awaiting its reaper counts as ended.
+    let stat = format!("/proc/{}/stat", scene.seen("child").trim());
+    let running = || {
+        std::fs::read_to_string(&stat).is_ok_and(|text| {
+            text.rsplit(')')
+                .next()
+                .is_some_and(|rest| !rest.trim_start().starts_with('Z'))
+        })
+    };
+    while running() && started.elapsed() < Duration::from_secs(10) {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!running(), "the delivery's own child outlived it");
 }

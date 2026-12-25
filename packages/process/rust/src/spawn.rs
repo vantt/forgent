@@ -10,9 +10,10 @@
 //! PATH and PATHEXT lookup of the crate.
 
 use std::ffi::OsStr;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -158,10 +159,51 @@ where
 /// already running and a panic would leave it unreaped), and a command whose own `pre_exec` leaves the group
 /// (`setsid`) takes the child out of what the group kill reaches.
 pub fn run_bounded_command<G>(
-    mut command: Command,
+    command: Command,
     input: Option<&[u8]>,
     timeout: Duration,
     on_spawn: impl FnOnce(u32) -> G,
+) -> io::Result<Outcome> {
+    drive(command, input, Some(timeout), on_spawn, None)
+}
+
+/// [`run_bounded_command`] for a caller that reads the child's answer while it still runs: `on_line` gets every
+/// line of stdout (without its newline), on the calling thread, as the child writes it. Nothing is captured,
+/// so the returned [`Outcome`] holds no bytes, stderr is discarded, and `timeout` may be `None` for a child
+/// that has no limit. On Windows the child gets no console window.
+pub fn run_bounded_lines(
+    command: Command,
+    input: Option<&[u8]>,
+    timeout: Option<Duration>,
+    mut on_line: impl FnMut(&[u8]),
+) -> io::Result<Outcome> {
+    drive(command, input, timeout, |_| (), Some(&mut on_line))
+}
+
+/// The lines of `pipe`, read on their own thread.
+fn lines_of<R: Read + Send + 'static>(pipe: Option<R>) -> Receiver<Vec<u8>> {
+    let (lines, received) = channel();
+    thread::spawn(move || {
+        let Some(pipe) = pipe else { return };
+        for line in BufReader::new(pipe).split(b'\n').map_while(Result::ok) {
+            if lines.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    received
+}
+
+/// Where [`run_bounded_lines`] hands each line.
+type LineSink<'a> = &'a mut dyn FnMut(&[u8]);
+
+/// The one spawn-and-wait behind both public forms.
+fn drive<G>(
+    mut command: Command,
+    input: Option<&[u8]>,
+    timeout: Option<Duration>,
+    on_spawn: impl FnOnce(u32) -> G,
+    mut on_line: Option<LineSink<'_>>,
 ) -> io::Result<Outcome> {
     command
         .stdin(if input.is_some() {
@@ -170,7 +212,11 @@ pub fn run_bounded_command<G>(
             Stdio::null()
         })
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+        .stderr(if on_line.is_some() {
+            Stdio::null()
+        } else {
+            Stdio::piped()
+        });
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -180,7 +226,13 @@ pub fn run_bounded_command<G>(
     let job = {
         use crate::platform::windows_job::{create_kill_job, job_name};
         use std::os::windows::process::CommandExt;
-        command.creation_flags(windows_sys::Win32::System::Threading::CREATE_SUSPENDED);
+        use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+        let hidden = if on_line.is_some() {
+            CREATE_NO_WINDOW
+        } else {
+            0
+        };
+        command.creation_flags(CREATE_SUSPENDED | hidden);
         create_kill_job(&job_name("bounded-run", "child"))?
     };
     let mut child = command.spawn()?;
@@ -206,14 +258,25 @@ pub fn run_bounded_command<G>(
             }
         })
     });
-    let stdout = Reader::start(child.stdout.take());
+    let (mut lines, stdout) = match on_line {
+        Some(_) => (Some(lines_of(child.stdout.take())), None),
+        None => (None, Some(Reader::start(child.stdout.take()))),
+    };
     let stderr = Reader::start(child.stderr.take());
-    let deadline = Instant::now() + timeout;
+    let deadline = timeout.map(|timeout| Instant::now() + timeout);
     let timed_out = loop {
         match exit_observed(&mut child) {
             Ok(true) => break false,
-            Ok(false) if Instant::now() >= deadline => break true,
-            Ok(false) => thread::sleep(POLL),
+            Ok(false) if deadline.is_some_and(|deadline| Instant::now() >= deadline) => break true,
+            Ok(false) => match (&lines, on_line.as_mut()) {
+                (Some(received), Some(on_line)) => match received.recv_timeout(POLL) {
+                    Ok(line) => on_line(&line),
+                    Err(RecvTimeoutError::Timeout) => {}
+                    // Standard output closed; the child may still be on its way out.
+                    Err(RecvTimeoutError::Disconnected) => lines = None,
+                },
+                _ => thread::sleep(POLL),
+            },
             Err(error) => {
                 group.kill();
                 // The hook's guard goes before the child is reaped: until then its pid cannot be reused.
@@ -237,7 +300,19 @@ pub fn run_bounded_command<G>(
             let _ = writer.join();
         }
     }
-    let (stdout, stderr) = (stdout.take(PIPE_GRACE), stderr.take(PIPE_GRACE));
+    // The lines still in the pipe, for no longer than the grace.
+    if let (Some(received), Some(on_line)) = (lines, on_line) {
+        let until = Instant::now() + PIPE_GRACE;
+        while let Ok(line) = received.recv_timeout(until.saturating_duration_since(Instant::now()))
+        {
+            on_line(&line);
+            if Instant::now() >= until {
+                break;
+            }
+        }
+    }
+    let stdout = stdout.map_or_else(Vec::new, |stdout| stdout.take(PIPE_GRACE));
+    let stderr = stderr.take(PIPE_GRACE);
     Ok(if timed_out {
         Outcome::TimedOut { stdout, stderr }
     } else {
@@ -717,6 +792,26 @@ mod tests {
             gone_soon(pid_written_by(&dir)),
             "the grandchild outlived the call"
         );
+    }
+
+    #[test]
+    fn lines_arrive_while_the_child_still_runs_and_the_rest_after_it_ends() {
+        let dir = super::test_scratch::scratch("lines");
+        let go = dir.join("go");
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "echo first; while [ ! -f go ]; do sleep 0.02; done; printf 'second\\nlast'",
+        ]);
+        command.current_dir(&*dir);
+        let mut lines = Vec::new();
+        // The child ends only once the first line has been seen.
+        let outcome = run_bounded_lines(command, None, Some(Duration::from_secs(10)), |line| {
+            std::fs::write(&go, "").unwrap();
+            lines.push(String::from_utf8_lossy(line).into_owned());
+        });
+        assert!(exited(outcome).status.success());
+        assert_eq!(lines, ["first", "second", "last"]);
     }
 
     #[test]

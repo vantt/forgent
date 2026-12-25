@@ -5,21 +5,16 @@ use crate::decide::{End, Run};
 use crate::item::Answer;
 use fgos_holder_lock::state_root::state_root_from;
 use fgos_host_runtime::activation::activated_host_bin;
+use fgos_process::spawn::{run_bounded_lines, Outcome};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
-use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{channel, RecvTimeoutError};
+use std::process::Command;
 use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a delivery may take. A `notice` delivery runs the watcher and has no limit.
 pub const LIMIT: Duration = Duration::from_secs(20);
-const POLL: Duration = Duration::from_millis(20);
-/// How long output is still read once the child is gone: a process it left behind may hold the pipe open.
-const PIPE_GRACE: Duration = Duration::from_secs(1);
 /// The exit code of a host that does not speak the route it was asked for.
 const EXIT_MISMATCH: i32 = 3;
 /// The host's file name in a release's `bin/`.
@@ -62,71 +57,23 @@ impl Deliverer {
         if self.no_door.lock().is_ok_and(|known| known.contains(&bin)) {
             return End::NoDoor;
         }
-        let Ok(mut child) = start(&bin, run, &env) else {
-            return End::Failed;
-        };
-
         let mut input = Vec::new();
         for item in &run.items {
             if serde_json::to_writer(&mut input, item).is_ok() {
                 input.push(b'\n');
             }
         }
-        let stdin = child.stdin.take();
-        thread::spawn(move || {
-            if let Some(mut stdin) = stdin {
-                // A child that exits without reading closes the pipe: its exit says what happened.
-                let _ = stdin.write_all(&input);
-            }
-        });
-        let (lines, received) = channel();
-        let stdout = child.stdout.take();
-        thread::spawn(move || {
-            let Some(stdout) = stdout else { return };
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if lines.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-
-        let started = Instant::now();
-        let mut exited: Option<Instant> = None;
         let mut mismatch = false;
-        loop {
-            match received.recv_timeout(POLL) {
-                Ok(line) => {
-                    if let Ok(answer) = serde_json::from_str::<Answer>(&line) {
-                        on_answer(answer);
-                    } else {
-                        mismatch |= says_mismatch(&line);
-                    }
-                }
-                Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+        let outcome = run_bounded_lines(command(&bin, run, &env), Some(&input), limit, |line| {
+            if let Ok(answer) = serde_json::from_slice::<Answer>(line) {
+                on_answer(answer);
+            } else {
+                mismatch |= says_mismatch(line);
             }
-            if exited.is_none() && matches!(child.try_wait(), Ok(Some(_))) {
-                exited = Some(Instant::now());
-            }
-            if exited.is_some_and(|at| at.elapsed() > PIPE_GRACE) {
-                break;
-            }
-            if exited.is_none() && limit.is_some_and(|limit| started.elapsed() >= limit) {
-                end(&mut child);
-                return End::Failed;
-            }
-        }
-        // Standard output closed; the child may still be on its way out.
-        while matches!(child.try_wait(), Ok(None)) {
-            if limit.is_some_and(|limit| started.elapsed() >= limit) {
-                end(&mut child);
-                return End::Failed;
-            }
-            thread::sleep(POLL);
-        }
-        match child.wait() {
-            Ok(status) if status.success() => End::Done,
-            Ok(status) if mismatch && status.code() == Some(EXIT_MISMATCH) => {
+        });
+        match outcome {
+            Ok(Outcome::Exited(out)) if out.status.success() => End::Done,
+            Ok(Outcome::Exited(out)) if mismatch && out.status.code() == Some(EXIT_MISMATCH) => {
                 if let Ok(mut known) = self.no_door.lock() {
                     known.insert(bin);
                 }
@@ -137,7 +84,7 @@ impl Deliverer {
     }
 }
 
-fn start(bin: &Path, run: &Run, env: &BTreeMap<String, String>) -> std::io::Result<Child> {
+fn command(bin: &Path, run: &Run, env: &BTreeMap<String, String>) -> Command {
     let mut command = Command::new(bin.join(HOST_NAME));
     command
         .args(["internal", "message-bus", "deliver", "--channel"])
@@ -146,30 +93,12 @@ fn start(bin: &Path, run: &Run, env: &BTreeMap<String, String>) -> std::io::Resu
         .arg(&run.project.dir)
         .current_dir(&run.project.dir)
         .env_clear()
-        .envs(env)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    command.spawn()
-}
-
-fn end(child: &mut Child) {
-    let _ = child.kill();
-    let _ = child.wait();
+        .envs(env);
+    command
 }
 
 /// The line a release without the delivery door prints: the host's own refusal of an unknown internal route.
-fn says_mismatch(line: &str) -> bool {
-    serde_json::from_str::<Value>(line).is_ok_and(|value| value["code"] == "host-version-mismatch")
+fn says_mismatch(line: &[u8]) -> bool {
+    serde_json::from_slice::<Value>(line)
+        .is_ok_and(|value| value["code"] == "host-version-mismatch")
 }
