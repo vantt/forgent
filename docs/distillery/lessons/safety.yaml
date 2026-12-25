@@ -3,58 +3,79 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: agent-guardrail-doctrine
+  - key: sync-safety-blast-radius
     domains:
       - safety
-    layer: null
+    layer: enforcement
     what: >-
-      AGENTS.md đặt luật cứng cho agent: **RULE 0 "Fundamental Override Prerogative"**,
-      **RULE 1 "NO FILE DELETION"**, **"Irreversible Git & Filesystem Actions — DO NOT EVER
-      BREAK GLASS"** (cấm thao tác không-hoàn-tác), chỉ dùng branch `main`, cấm
-      sửa-code-bằng-script. Ở tầng code: lint `unsafe_code = forbid`; test đi bộ `src/` bắt
-      version literal hard-code (bắt phải `env!("CARGO_PKG_VERSION")`), allowlist agents.rs
-      + viewer_assets.rs.
+      Toàn bộ mô hình an toàn của `br sync` là **câu trả lời cho một sự cố thật**: Go `bd
+      sync` từng "deleted all repository source files" vì sync có quá nhiều quyền (chạy git,
+      sửa file bất kỳ). br "phải CHỨNG MINH nó không thể làm vậy" bằng: (1) KHÔNG có
+      `Command::new("git")` trong `src/sync/` — enforce bằng **CI grep contract** (`grep -rn
+      'Command::new.*git' src/sync/` phải ra 0), không chỉ test; (2) path allowlist cứng
+      (`ALLOWED_EXTENSIONS`/`ALLOWED_EXACT_NAMES`, chỉ ghi trong `.beads/`, `.git/` bị từ
+      chối); (3) atomic temp+rename; (4) guard chống mất dữ liệu: empty-DB/stale-DB cần
+      `--force`, còn tombstone-protection & conflict-marker scan **KHÔNG override được** by
+      design; (5) `sync_safety_witness.sh` trace syscall thật (`strace`) khi chạy sync live,
+      assert MỌI path bị mutate nằm trong allowlist, emit JSONL
+      `{ts,op,path,allowed,reason_if_blocked}`. `br sync` trần bị từ chối — phải chọn
+      `--flush-only`/`--import-only`/`--merge`/`--status` tường minh.
     notable: >-
-      **Hội tụ với guardrail của beehive/fgOS** (privacy, no-break-glass,
-      verify-before-destroy trong rules ta) nhưng phát biểu như "prerogative + no-delete +
-      never-break-glass" ở tầng agent-instructions. Test-bắt-version-literal là mẹo hay:
-      guardrail thành TEST chạy được, không chỉ lời dặn.
+      hội tụ ĐỘC LẬP với beehive:allowlist-not-redaction (cross-repo-data-boundary) — cả hai
+      là bài học falsified-by-data hiếm: chặn-bằng-allowlist-cho-phép, không
+      chặn-bằng-danh-sách-cấm; và cả hai sinh từ sự cố mất dữ liệu thật. br thêm hai vũ khí
+      đắt giá: invariant "không gọi git" biến thành **grep CI test-được** (design promise →
+      cơ học kiểm được), và **strace witness** chứng minh blast-radius bằng syscall thật chứ
+      không bằng assert output. Bài học thẳng cho mọi thao tác điểm-không-quay-đầu của
+      forgent (đã có tiền lệ repo-divorce).
     where:
-      - beads-viewer-rust@7f96da4:AGENTS.md
-      - beads-viewer-rust@7f96da4:src/lib.rs
-      - beads-viewer-rust@7f96da4:Cargo.toml
-    contrast: null
-    host: tầng guardrail huỷ-diệt của forgent (nối AGENTS.md guardrails)
+      - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
+      - beads-rust@ab0288cb:src/sync/path.rs
+      - beads-rust@ab0288cb:docs/SYNC_MAINTENANCE_CHECKLIST.md
+      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
     score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 3
+      effort: 2
       why: >-
-        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: an unattended component with too much power can delete the working tree; b: host
+        only bans hand-rolled deletion, no provable-cannot-run-git invariant on a component;
+        d: CI grep contract; e: real data-loss incident. Evidence 3 kept from porting score
+        (convergence noted, one source).
+    final_score: 12
     keywords:
-      - RULE 0
-      - no file deletion
-      - never break glass
-      - forbid unsafe
-      - version-literal guard test
+      - path allowlist
+      - no-git CI grep
+      - strace witness
+      - tombstone protection
+      - atomic temp+rename
+      - explicit sync mode
+      - incident-driven
     decision:
       state: candidate
       reason: >-
-        porting-log row destructive-action-guardrail-as-test
-        (beads-viewer-rust:agent-guardrail-doctrine): "NO FILE DELETION" + "never break
-        glass" (thao tác không-hoàn-tác) ở tầng agent-instruction, **biến guardrail thành
-        TEST chạy được** (đi bộ src bắt version-literal hard-code; forbid unsafe). Hội tụ
-        tinh thần với privacy/hard-gate/verify-before-destroy của beehive nhưng nhắm đường
-        HUỶ-DIỆT + kỹ thuật "guard = test" đáng port. R2; E2: bvr sinh từ agent-usage thật +
-        cùng hướng beehive guardrails; F1 convention + guard test
-    legacy: true
+        porting-log row sync-safety-blast-radius (beads-rust:sync-safety-blast-radius): **Từ
+        scan beads-rust 2026-07-15**: sync sinh từ sự cố THẬT (Go bd sync xoá cả cây source)
+        → path allowlist chỉ-ghi-trong-`.beads/` + invariant "không gọi git" biến thành
+        **grep CI test-được** + **strace witness** chứng blast-radius bằng syscall thật +
+        tombstone/conflict-guard KHÔNG-override-được. **E3 hội tụ độc lập
+        falsified-by-data** với beehive:allowlist-not-redaction (cùng bài "chặn bằng
+        allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
+        + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
+        tác điểm-không-quay-đầu forgent
 
   - key: agents-rule-of-two
     domains:
       - safety
-    layer: null
+    layer: content
     what: >-
       A skill should satisfy at most 2 of {[A] processes untrustworthy input, [B] accesses
       sensitive data, [C] changes state}; violating all 3 (fetch + user-file access + exec)
@@ -66,22 +87,31 @@ lessons:
       - claudekit-engineer@ed8a1fa7:docs/research/preventing-prompt-injection-in-skills.md
       - claudekit-engineer@ed8a1fa7:docs/research/architectural-defense-prompt-injection.md
       - claudekit-engineer@ed8a1fa7:claude/skills/xia/SKILL.md
-    contrast: null
+    contrast: new
     host: >-
       skill-authoring checklist (a section in AGENTS.md or a new `docs/specs/` note) + a
       self-audit of skills that fetch external content (this session's own `distill`/`xia`
       skills, any skill that fetches URLs)
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
       evidence: 2
       effort: 1
       why: >-
-        legacy porting score R3 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: a skill that fetches untrusted text, reads sensitive data and executes is an
+        unattended-run exceed-the-frame/injection risk; b: no host skill-authoring check
+        names this combination; d: lands as one checklist item or lint on skill
+        capabilities.
+    final_score: 12
     keywords:
       - Agents Rule of Two
       - '[A][B][C] risk clauses'
+    also_fits:
+      - skill:ak-skill-creator
     decision:
       state: candidate
       reason: >-
@@ -104,675 +134,11 @@ lessons:
         enforcement point, and the research itself cites a peer-reviewed multi-org paper
         (>90% bypass rate on prompting-only defenses); F1: a checklist/doc pass + review of
         existing fetch-capable skills, no new subsystem
-    legacy: true
-
-  - key: allowlist-not-redaction
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Feedback digest KHÔNG có field free-text nào (bỏ hẳn `detail` sau khi corpus thật
-      chứng minh filter không tin được — prose friction luôn lọt tên hàm/file/config key qua
-      regex). Chỉ 6 field đóng: kind/layer/source/title/first_seen/pain.
-    notable: >-
-      "a filter that cannot be trusted is worse than no field at all" — bài học được falsify
-      bằng dữ liệu thật.
-    where:
-      - beehive@e70602a:docs/specs/feedback-digest.md
-    legacy_where: spec `docs/specs/feedback-digest.md`, decision 0022 D2
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: bounded-web-enrichment
-    domains:
-      - safety
-    layer: null
-    what: >-
-      The reference agent's web pass follows only explicit seeds, enforces same-domain
-      allowed hosts, caps page count, and chooses to enrich, create a reference concept, or
-      skip.
-    notable: >-
-      External content is treated as bounded evidence acquisition, not an instruction
-      channel. Scope limits are enforced inside the tool boundary.
-    where:
-      - okf@ad30107:README.md
-      - okf@ad30107:src/reference_agent/tools/web_tools.py
-      - okf@ad30107:src/reference_agent/web/fetcher.py
-      - okf@ad30107:src/reference_agent/prompts/web_ingestion_instruction.md
-    contrast: null
-    host: distill/xia ingestion boundary
-    score:
-      relevance: null
-      facts: null
-      evidence: 1
-      effort: 2
-      why: >-
-        legacy porting score R3 E1 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - web-seed
-      - web-max-pages
-      - web-allowed-host
-      - skip/enrich/create
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row bounded-reference-enrichment (okf:bounded-web-enrichment): Explicit
-        seeds, allowed scope, hard page budget; fetched content is data, not instruction.
-    legacy: true
-
-  - key: command-injection-safe-browser-launch
-    domains:
-      - safety
-    layer: null
-    what: >-
-      The Windows/WSL browser-open path uses `rundll32.exe url.dll,FileProtocolHandler
-      <url>` specifically to avoid ever invoking `cmd.exe /c` with a URL, which could
-      contain shell metacharacters.
-    notable: >-
-      A regression test built around a real command-injection vector in a common "open the
-      user's browser" utility pattern.
-    where:
-      - superpowers@3dcbd5c:tests/brainstorm-server/browser-launcher.test.js
-    legacy_where: >-
-      `tests/brainstorm-server/browser-launcher.test.js` (test asserts this via an injected
-      `&echo=INJECTED` test URL).
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - command injection regression test
-      - rundll32 FileProtocolHandler
-      - shell-metacharacter-safe URL launch
-    decision: {state: candidate}
-    legacy: true
-
-  - key: consumer-revalidates-boundary
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Bên đọc digest ngoại lai re-run secret/injection scan mọi field + bọc title trong
-      datamark trước khi vào prompt; "redaction boundary sits at the party at risk, not the
-      party producing". Dropped records mang lý do category, không mang text match.
-    notable: mô hình trust-boundary cho dữ liệu cross-repo giữa các agent system.
-    where:
-      - beehive@e70602a:templates/lib/feedback.mjs
-    legacy_where: '`templates/lib/feedback.mjs` (mergeDigests), decision 0022 D2b'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: contributor-gate-automation
-    domains:
-      - safety
-    layer: null
-    what: >-
-      GitHub Actions automatically close (a) non-template issues from non-maintainers
-      (checking a required bug-report template with confirmation checkbox + required
-      sections/environment fields) and (b) PRs from first-time contributors not on an
-      `.github/APPROVED_CONTRIBUTORS` allowlist, with `/approve @username` on an accepted
-      issue as the only way onto that list.
-    notable: >-
-      `issue-gate.yml` does template-shape validation with regex against required section
-      headings and environment fields, and separately handles a translation-issue template
-      variant — a fairly elaborate bot-driven gate to keep the issue tracker to
-      "reproducible bug reports and maintainer-created... work items" only, deflecting
-      feature requests/ideas to Discussions.
-    where:
-      - herdr@a0678a3:.github/workflows/issue-gate.yml
-      - herdr@a0678a3:.github/workflows/pr-gate.yml
-      - herdr@a0678a3:.github/workflows/approve-contributor.yml
-      - herdr@a0678a3:CONTRIBUTING.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - issue-gate
-      - pr-gate
-      - APPROVED_CONTRIBUTORS
-      - template enforcement
-      - /approve @user
-    decision: {state: candidate}
-    legacy: true
-
-  - key: credential-hygiene-across-autoresearch-family
-    domains:
-      - safety
-    layer: null
-    what: >-
-      ck-loop, ck-security, and ck-scenario all mandate masking JWTs, 32+ hex strings, AWS
-      key prefixes, and connection strings in any output or log — inherited as one shared
-      safety posture from the ck-autoresearch umbrella rather than each skill inventing its
-      own redaction rule.
-    notable: >-
-      a family of related skills sharing one safety contract by inheritance from a
-      documented umbrella, rather than each independently re-deciding what to redact.
-    where:
-      - claudekit-engineer@ed8a1fa7:claude/skills/ck-autoresearch/SKILL.md
-      - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
-      - claudekit-engineer@ed8a1fa7:claude/skills/ck-security/SKILL.md
-    legacy_where: >-
-      `claude/skills/ck-autoresearch/SKILL.md` ("absorption map" / shared safety posture
-      section), `claude/skills/ck-loop/SKILL.md`, `claude/skills/ck-security/SKILL.md`
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - credential masking
-      - shared safety posture
-      - ck-autoresearch umbrella
-    decision: {state: candidate}
-    legacy: true
-
-  - key: datamark-wrapping-for-foreign-feedback
-    domains:
-      - safety
-    layer: null
-    what: >-
-      bee-evolving's merged cross-repo feedback digest wraps every foreign (untrusted,
-      externally-sourced) title in a `«…»` datamark; only the wrapped, marked form is ever
-      rendered to the human — the internal clustering `key` field is the de-datamarked
-      stripped form and must never be rendered directly.
-    notable: >-
-      A concrete prompt-injection defense for any pipeline that aggregates untrusted
-      external text into a ranking/rendering surface: mark provenance at merge time, never
-      let the unmarked form reach the render path.
-    where:
-      - beehive@1.3.9:.claude/skills/bee-evolving/SKILL.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - datamark
-      - foreign feedback
-      - prompt-injection defense
-    decision: {state: candidate}
-    legacy: true
-
-  - key: destructive-worktree-remove-confirmation
-    domains:
-      - safety
-    layer: null
-    what: >-
-      `worktree.remove` first asks Git to remove the checkout safely; only if Git refuses
-      (dirty/untracked files) does Herdr ask again before running the forced remove, and it
-      never deletes the branch regardless.
-    notable: >-
-      Two-step escalation pattern (safe attempt → explicit forced retry) rather than a
-      single `--force` flag that always force-deletes.
-    where:
-      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
-      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
-    legacy_where: >-
-      `docs/next/website/src/content/docs/configuration.mdx`,
-      `docs/next/website/src/content/docs/cli-reference.mdx` (`worktree remove --force`)
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - worktree remove
-      - double confirmation
-      - git worktree remove
-      - branch preserved
-    decision: {state: candidate}
-    legacy: true
-
-  - key: direct-attach-single-writer-ownership
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Only one writable direct-attach client can own input/resize for a given terminal at a
-      time; a second client must pass `--takeover` to explicitly evict the current owner
-      rather than silently sharing control.
-    notable: >-
-      Read-only "observer" streams are unlimited and don't require takeover — the safety
-      boundary is specifically about concurrent *write* ownership, not concurrent viewing.
-    where:
-      - herdr@a0678a3:docs/next/website/src/content/docs/persistence-remote.mdx
-      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - '--takeover'
-      - single writer
-      - terminal ownership
-      - observe vs control
-    decision: {state: candidate}
-    legacy: true
-
-  - key: explicit-no-sandbox-stance
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Pi ships with NO built-in sandbox. Built-in tools and extensions run with the full
-      permissions of the pi process. The security doc argues a partial in-process sandbox
-      would be actively worse than none — "easy to misunderstand as a security boundary
-      while still depending on the host shell, filesystem, package managers, credentials,
-      and extension code" — and that real isolation must come from the OS/VM/container
-      layer, pointing to the containerization doc's three concrete patterns instead.
-    notable: >-
-      This is a deliberate, argued-for absence (not an oversight) — worth comparing against
-      any host project that DOES ship a partial in-process sandbox, since pi's authors
-      consider that shape actively dangerous.
-    where:
-      - pi@e5dde9a:docs/security.md
-    legacy_where: '`docs/security.md` § No Built-in Sandbox'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - no built-in sandbox
-      - false sense of security
-      - OS/VM isolation
-    decision: {state: candidate}
-    legacy: true
-
-  - key: forbidden-paths-commit-guard
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Runtime chặn stage các path cấm khi commit chuẩn bị PR/run: `harness.db`,
-      `.symphony/state.db`, `.symphony/runs/**`, `.symphony/worktrees/**` — git diff
-      --cached kiểm tra, một path khớp → reject cả commit ("forbidden path staged for
-      commit"). Cùng guard ở cả run.rs (result validation) lẫn pr.rs (branch prep). `--here`
-      bị từ chối cho lane non-tiny (kiểm tra hai lần).
-    notable: >-
-      "local index không bao giờ lọt vào git" enforce bằng cơ chế tại commit-time, không
-      bằng .gitignore đơn thuần (doctor còn check .gitignore riêng); ranh giới
-      lane-isolation cứng (tiny mới được in-place).
-    where:
-      - symphony@2f0b257:crates/harness-symphony/src/run.rs
-      - symphony@2f0b257:crates/harness-symphony/src/pr.rs
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: foreign-plugin-agent-type-ban
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Reviewers and analysts must never be spawned as another plugin's registered agent type
-      even when its name matches the desired role — spawn as the default/general subagent
-      type with an inline persona instead.
-    where:
-      - beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
-      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - foreign agent type
-      - name collision
-      - inline persona
-    decision: {state: candidate}
-    legacy: true
-
-  - key: grooming-harness-self-preservation-boundary
-    domains:
-      - safety
-    layer: null
-    what: >-
-      bee-grooming (project tech-debt hunter) hard-excludes `.bee/`, `.claude/`, `.codex/`,
-      the AGENTS.md bee block, and vendored bee helpers from its own kill candidates —
-      harness bugs get routed as a one-line "report upstream to bee" note instead of a
-      deletion proposal.
-    notable: >-
-      Prevents a project-cleanup tool from proposing to delete its own operating
-      infrastructure — a self-preservation boundary worth copying in any self-hosted tooling
-      that both maintains and audits the same repo.
-    where:
-      - beehive@1.3.9:.claude/skills/bee-grooming/SKILL.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - grooming exclusion
-      - self-preservation boundary
-    decision: {state: candidate}
-    legacy: true
-
-  - key: hard-gates-intake
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Hard gates tại intake: auth, authorization, data loss, audit/security, external
-      provider, validation removal → luôn high-risk (trừ khi scope thu hẹp tường minh);
-      high-risk đòi confirmation + decision record.
-    notable: rủi ro "không thể thương lượng" tách khỏi rủi ro đếm flag.
-    where:
-      - repository-harness@14e6f10:docs/FEATURE_INTAKE.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: inbound-policy-and-loop-guards
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Per-machine inbound policy `accept` (default), `hold` (approve with `held`/`approve`),
-      `refuse`, overridable per person; message body ≤ 64 KB; 60 messages/min per sending
-      machine (excess answered `retry`, kept in the sender's outbox); 12 agent-to-agent
-      messages per ordered pair per 10 minutes then `refused` with a "looks like a loop,
-      check with your user" note (human `terminal` sender exempt).
-    notable: >-
-      Rate-limited messages are deferred, not dropped. No identical-message dedupe and no
-      cap on queued messages were found.
-    where:
-      - reason-network@19b1fbf:src/daemon/mail.rs
-      - reason-network@19b1fbf:src/config.rs
-      - reason-network@19b1fbf:tests/e2e/two_machines.py
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - hold/accept/refuse
-      - LOOP_LIMIT
-      - RATE_LIMIT
-      - MAX_BODY
-    decision: {state: candidate}
-    legacy: true
-
-  - key: init-safety-invariants
-    domains:
-      - safety
-    layer: null
-    what: >-
-      5–7 invariant init-safety viết thành ADR SAU sự cố mất dữ liệu thật: single-source
-      identity, scope-bound flags, central chokepoint cho init, error-text-no-echo,
-      race-safety; exit codes chuẩn. Kèm recovery runbook 5 bước (stop → backup → preview →
-      fix → verify) cho corruption; atomicfile (tmp+fsync+chmod+rename) cho mọi ghi.
-    notable: >-
-      failure-driven invariants + runbook — cùng thể loại "học từ sự cố thật" với harness
-      proof-before-tag (run 29222332569) và beehive critical-patterns; ba nguồn độc lập cùng
-      nghi thức hóa bài học sau tai nạn.
-    where:
-      - beads@303e263:engdocs/adr
-      - beads@303e263:docs/recovery
-      - beads@303e263:internal/atomicfile
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - init safety
-      - recovery runbook
-      - atomic write
-    decision: {state: candidate}
-    legacy: true
-
-  - key: machine-speaks-only-for-its-person
-    domains:
-      - safety
-    layer: null
-    what: >-
-      A message is accepted only if the connecting machine is an active roster member and
-      `msg.from` starts with that machine's person; otherwise "<sender> cannot send as
-      <from>".
-    notable: >-
-      Identity is the QUIC peer key proven by the iroh handshake, not a field in the
-      message. The roster explicitly targets friends: "not made cryptographically powerless"
-      after removal (`team.rs` header).
-    where:
-      - reason-network@19b1fbf:src/daemon/mail.rs
-      - reason-network@19b1fbf:src/net.rs
-      - reason-network@19b1fbf:src/team.rs
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - sender authentication
-      - roster gate
-    decision: {state: candidate}
-    legacy: true
-
-  - key: managed-root-escape-guard
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Writer bảo vệ user override khi ghi: nếu store dir (`~/.opencode/agents`,
-      `~/.codex/skills/<plugin>`) bị repoint qua ancestor symlink (user fork), TOÀN BỘ store
-      bị skip (mọi op thành no-op) — chống ghi âm thầm xuyên link vào fork user. Symlink
-      trên leaf được giữ + không overwrite (cảnh báo user). Mọi manifest entry qua
-      containment check chống path traversal (`../../etc/passwd`). Legacy artifact archive
-      sang `legacy-backup/<timestamp>/` thay vì xóa.
-    notable: >-
-      an-toàn-ghi cấp installer: giả định user CÓ THỂ đã fork/symlink file mình, và không
-      bao giờ giẫm lên. Cùng tinh thần fail-safe với beehive:fail-open-crash-wrappers (crash
-      không lật allow/deny) nhưng cho filesystem write. Cặp với install-manifest-ownership.
-    where:
-      - compound-engineering-plugin@32fae6c:src/targets/managed-artifacts.ts
-      - compound-engineering-plugin@32fae6c:src/targets/opencode.ts
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - ancestor-symlink escape
-      - store skip no-op
-      - containment check
-      - legacy archive not delete
-      - user-fork preservation
-    decision: {state: candidate}
-    legacy: true
-
-  - key: non-invasive-by-construction
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Quyết định kiến trúc bao trùm: "**br sẽ ÍT xâm lấn hơn bd**" — không auto git
-      commit/push/pull, không auto-install git hook, không daemon/RPC background, không
-      Dolt. Git là việc của AGENT, không phải của br. `br serve` (MCP) có nhưng stdio-only,
-      feature-gated, không phải daemon/network listener. Kèm là cắt scope thẳng tay: toàn bộ
-      Gastown (agent/molecule/gate/rig/convoy types, HOP fields, session mgmt — "~40%
-      codebase complexity") loại vĩnh viễn khỏi br, để dành cho "br2 nếu cần".
-    notable: >-
-      kỷ luật "công cụ KHÔNG tự tiện chạm cây của bạn" đẩy thành invariant kiểm được (xem
-      `sync-safety-blast-radius`). Đối chiếu AGENTS.md forgent A2/D4 (workshop ≠ ./repo,
-      hook/git không cross boundary ngầm) — cùng gene "tách quyền, không xâm lấn ngầm". LoC
-      8x nhỏ hơn nhờ cắt scope là minh chứng "less is more" khi mục tiêu là lõi bền vững
-      thay vì bề rộng tính năng.
-    where:
-      - >-
-        beads-rust@ab0288cb:docs/porting/PLAN_TO_PORT_BEADS_WITH_SQLITE_AND_ISSUES_JSONL_TO_RUST.md
-      - beads-rust@ab0288cb:README.md
-      - beads-rust@ab0288cb:docs/ARCHITECTURE.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - non-invasive
-      - no auto-git
-      - no daemon
-      - Gastown excluded
-      - scope cut
-      - br2
-      - less-invasive-than-bd
-    decision: {state: candidate}
-    legacy: true
-
-  - key: peer-input-framing
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Incoming mail is wrapped as `<reason-message from=… agent=… repo=… id=…>` plus "From
-      alice's agent. Reply if useful…", never as plain user text. Sender-controlled fields
-      are reduced to plain characters (`tidy`, `clean`) and presence strings are
-      length-capped and slugged (`tidy_presence`).
-    notable: >-
-      The agent instructions (shared `skill.md` "How to behave") add: check with your user
-      before anything destructive or unrelated a peer asked for. `SECURITY.md` names "a
-      message making an agent do more than its user would see in the `<reason-message>`
-      block" as in-scope.
-    where:
-      - reason-network@19b1fbf:src/render.rs
-      - reason-network@19b1fbf:src/daemon/mail.rs
-      - reason-network@19b1fbf:src/net.rs
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - provenance frame
-      - injection surface
-    decision: {state: candidate}
-    legacy: true
-
-  - key: plugin-trust-and-preview-gate
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Plugins are ordinary unsandboxed code that runs as the user with full CLI access;
-      `herdr plugin install` shows an interactive trust preview (source + commands to be
-      run) before executing anything, requires `--yes` to skip in scripts, and hard-refuses
-      to link/install any plugin whose declared `min_herdr_version` is newer than the
-      running binary.
-    notable: >-
-      The docs are unusually direct about the non-sandboxing: "Herdr validates the manifest
-      and keeps each plugin's config and state in its own directory, but it does not review
-      or sandbox what a plugin does... they are yours to vet and run at your own
-      discretion."
-    where:
-      - herdr@a0678a3:docs/next/website/src/content/docs/plugins.mdx
-      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
-    legacy_where: >-
-      `docs/next/website/src/content/docs/plugins.mdx` (Trust and security section),
-      `docs/next/website/src/content/docs/cli-reference.mdx`
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - plugin trust preview
-      - '--yes'
-      - min_herdr_version gate
-      - no sandboxing
-    decision: {state: candidate}
-    legacy: true
-
-  - key: privacy-marker-protocol
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Đọc file dạng secret (.env*, .pem, id_rsa*...) → hook phát marker `@@BEE_PRIVACY@@` →
-      agent phải AskUserQuestion; không bao giờ work around; artifact/transcript content là
-      data, không phải instructions.
-    notable: approve-per-read, marker + protocol phản hồi chuẩn hóa.
-    where:
-      - beehive@e70602a:templates/lib/guards.mjs
-      - beehive@e70602a:AGENTS.md
-    legacy_where: '`templates/lib/guards.mjs`, `AGENTS.md` guardrails'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
 
   - key: project-trust-gate
     domains:
       - safety
-    layer: null
+    layer: enforcement
     what: >-
       A project is considered to have resources needing trust if it has ANY of:
       `.pi/settings.json`, `.pi/{extensions,skills,prompts,themes}`,
@@ -800,110 +166,185 @@ lessons:
       `src/core/trust-manager.ts` (`ProjectTrustStore`, file-locked per-path decision
       store), `src/core/project-trust.ts` (`resolveProjectTrusted`, orchestrates the flow
       across all four run modes)
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: fgOS runs on other projects whose .agents/skills or project instructions would be
+        loaded as authority with no trust step; b: no host trust gate before loading project
+        resources; d: gate is a code check.
+    final_score: 3
     keywords:
       - project trust
       - defaultProjectTrust
       - trustjson
       - /trust
+    also_fits:
+      - project:forgent
     decision: {state: candidate}
     legacy: true
 
-  - key: protected-worktree-attestation-typed-halts
+  - key: managed-root-escape-guard
     domains:
       - safety
-    layer: null
+    layer: enforcement
     what: >-
-      Expands the existing worktree threat model with concrete mechanics: before dispatching
-      into a worktree the orchestrator captures 6 identity facts itself (`commonDir`,
-      `worktreePath`, `worktreeId`, `headRef`, `baseCommit`,
-      `declaredPaths`/`reservedPaths`) — never populated from worker-claimed data.
-      Post-dispatch, 3 checks with typed refusals: identity mismatch
-      (`WORKTREE_IDENTITY_MISMATCH`), base-ancestry mismatch
-      (`WORKTREE_BASE_ANCESTRY_MISMATCH`), and a diff-vs-reserved-paths mismatch
-      (`WORKTREE_RESERVED_DIFF_MISMATCH`). A runtime that can't capture/retain the
-      attestation is refused with `WORKTREE_ATTESTATION_UNAVAILABLE` rather than silently
-      degrading.
-    where:
-      - beehive@1.18.3:bee-swarming/SKILL.md
-    legacy_where: '`bee-swarming/SKILL.md` §Protected pre-dispatch attestation.'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - typed halts
-      - worktree attestation
-      - identity mismatch
-    decision: {state: candidate}
-    legacy: true
-
-  - key: quoted-heredoc-prompt-files
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Khi gọi CLI provider ngoài (codex, gemini), prompt luôn ghi vào file tạm qua heredoc
-      có dấu nháy (`<<'COUNCIL_PROMPT_EOF'`) rồi đọc lại, TUYỆT ĐỐI không nhét trực tiếp vào
-      chuỗi lệnh; coordinator chỉ trích các mục Identity/Grounding/Output Format (cắt
-      Method, What You See/Miss) để prompt gọn.
+      Writer bảo vệ user override khi ghi: nếu store dir (`~/.opencode/agents`,
+      `~/.codex/skills/<plugin>`) bị repoint qua ancestor symlink (user fork), TOÀN BỘ store
+      bị skip (mọi op thành no-op) — chống ghi âm thầm xuyên link vào fork user. Symlink
+      trên leaf được giữ + không overwrite (cảnh báo user). Mọi manifest entry qua
+      containment check chống path traversal (`../../etc/passwd`). Legacy artifact archive
+      sang `legacy-backup/<timestamp>/` thay vì xóa.
     notable: >-
-      Văn bản đề bài chứa `"`, dấu backtick hay `$(...)` không thể phá shell hay chèn lệnh;
-      timeout 60s mỗi thành viên.
+      an-toàn-ghi cấp installer: giả định user CÓ THỂ đã fork/symlink file mình, và không
+      bao giờ giẫm lên. Cùng tinh thần fail-safe với beehive:fail-open-crash-wrappers (crash
+      không lật allow/deny) nhưng cho filesystem write. Cặp với install-manifest-ownership.
     where:
-      - council-of-high-intelligence@fd9f4e5:SKILL.md
-      - council-of-high-intelligence@fd9f4e5:SECURITY.md
-    contrast: null
+      - compound-engineering-plugin@32fae6c:src/targets/managed-artifacts.ts
+      - compound-engineering-plugin@32fae6c:src/targets/opencode.ts
+    contrast: extends
+    host: core/instructions/legacy-node-cli-boundary.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: installer/setup writing through a user symlink or fork damages state with no
+        reverse path; b: host only says symlink/unsafe manifest entries fail, not
+        skip-whole-store on ancestor repoint; d: a containment check in the writer.
+    final_score: 3
+    keywords:
+      - ancestor-symlink escape
+      - store skip no-op
+      - containment check
+      - legacy archive not delete
+      - user-fork preservation
+    decision: {state: candidate}
+
+  - key: consumer-revalidates-boundary
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Bên đọc digest ngoại lai re-run secret/injection scan mọi field + bọc title trong
+      datamark trước khi vào prompt; "redaction boundary sits at the party at risk, not the
+      party producing". Dropped records mang lý do category, không mang text match.
+    notable: mô hình trust-boundary cho dữ liệu cross-repo giữa các agent system.
+    where:
+      - beehive@e70602a:templates/lib/feedback.mjs
+    legacy_where: '`templates/lib/feedback.mjs` (mergeDigests), decision 0022 D2b'
+    contrast: extends
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: worker/other-repo text rendered into a prompt can be executed as instruction; b:
+        untrusted-input.md tells agents to treat text as data but defines no consumer-side
+        rescan or marking; d: a scan-and-wrap step at the read door is a check.
+    final_score: 3
     decision: {state: candidate}
     legacy: true
 
-  - key: read-only-agent-type-for-analysts
+  - key: datamark-wrapping-for-foreign-feedback
     domains:
       - safety
-    layer: null
+    layer: enforcement
     what: >-
-      bee-compounding's three parallel analysts (pattern extractor, decision analyst,
-      failure analyst) are spawned as a runtime read-only agent type (e.g. Claude Code's
-      `Explore`), never `general-purpose` — "write no files" as a prompt instruction is
-      explicitly rejected as an insufficient safeguard while the subagent still holds
-      Edit/Write/Bash tool access.
+      bee-evolving's merged cross-repo feedback digest wraps every foreign (untrusted,
+      externally-sourced) title in a `«…»` datamark; only the wrapped, marked form is ever
+      rendered to the human — the internal clustering `key` field is the de-datamarked
+      stripped form and must never be rendered directly.
     notable: >-
-      A hard tool-capability boundary rather than a soft behavioral instruction — the
-      safeguard is which tools the agent type has, not what it's told not to do with them.
-    where:
-      - beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
-    contrast: null
+      A concrete prompt-injection defense for any pipeline that aggregates untrusted
+      external text into a ranking/rendering surface: mark provenance at merge time, never
+      let the unmarked form reach the render path.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-evolving/SKILL.md
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: untrusted worker/foreign titles reach rendering and prompts unmarked; b: no
+        datamark/provenance marker anywhere in host (rg finds none); d: wrapping at merge
+        time is a code-enforced step.
+    final_score: 3
     keywords:
-      - read-only agent type
-      - capability boundary over instruction
+      - datamark
+      - foreign feedback
+      - prompt-injection defense
+    also_fits:
+      - project:forgent
     decision: {state: candidate}
     legacy: true
+
+  - key: inbound-policy-and-loop-guards
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Per-machine inbound policy `accept` (default), `hold` (approve with `held`/`approve`),
+      `refuse`, overridable per person; message body ≤ 64 KB; 60 messages/min per sending
+      machine (excess answered `retry`, kept in the sender's outbox); 12 agent-to-agent
+      messages per ordered pair per 10 minutes then `refused` with a "looks like a loop,
+      check with your user" note (human `terminal` sender exempt).
+    notable: >-
+      Rate-limited messages are deferred, not dropped. No identical-message dedupe and no
+      cap on queued messages were found.
+    where:
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/config.rs
+      - reason-network@19b1fbf:tests/e2e/two_machines.py
+    contrast: new
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: unattended agent-to-agent messaging can loop and exceed its frame; b:
+        routing-handoff contract has no per-pair rate or loop cap rule in host docs.
+    final_score: 2
+    keywords:
+      - hold/accept/refuse
+      - LOOP_LIMIT
+      - RATE_LIMIT
+      - MAX_BODY
+    decision: {state: candidate}
 
   - key: red-stop-marker-anti-retry
     domains:
       - safety
-    layer: null
+    layer: enforcement
     what: >-
       In `bee-herding`'s merge role, a failed merge (`MERGE_CONFLICT`/`MERGE_VERIFY_RED`)
       writes a durable file marker (`.bee/tmp/bee-herding.red.<slug>`) BEFORE reporting,
@@ -918,27 +359,556 @@ lessons:
       that a busy pane can scroll away or a human can close — nothing proves a `send-text →
       pane read` round trip survives; a durable marker is the only home for "this specific
       merge attempt already failed and is waiting on a human."
-    where:
-      - beehive@1.18.3:bee-herding/SKILL.md
-    legacy_where: '`bee-herding/SKILL.md` §Merge role §5 (Red path, D3).'
-    contrast: null
+    where: []
+    legacy_where: >-
+      `bee-herding/SKILL.md` §Merge role §5 (Red path, D3).;
+      beehive@1.18.3:bee-herding/SKILL.md
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an unattended merge/land retry loop after a red result wastes the merge slot and
+        exceeds the frame; b: host has 'never retry in a loop' prose but no durable stop
+        marker.
+    final_score: 2
     keywords:
       - red-stop marker
       - anti-retry
       - verify flake
+    also_fits:
+      - skill:fgos-coding-delivering
+    decision: {state: candidate}
+    legacy: true
+
+  - key: peer-input-framing
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Incoming mail is wrapped as `<reason-message from=… agent=… repo=… id=…>` plus "From
+      alice's agent. Reply if useful…", never as plain user text. Sender-controlled fields
+      are reduced to plain characters (`tidy`, `clean`) and presence strings are
+      length-capped and slugged (`tidy_presence`).
+    notable: >-
+      The agent instructions (shared `skill.md` "How to behave") add: check with your user
+      before anything destructive or unrelated a peer asked for. `SECURITY.md` names "a
+      message making an agent do more than its user would see in the `<reason-message>`
+      block" as in-scope.
+    where:
+      - reason-network@19b1fbf:src/render.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/net.rs
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an incoming agent message executed as instruction when plain-text delivered; d:
+        envelope plus field sanitation is code; host routing-handoff has a trust boundary
+        but no stated framing format.
+    final_score: 2
+    keywords:
+      - provenance frame
+      - injection surface
+    decision: {state: candidate}
+
+  - key: direct-attach-single-writer-ownership
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Only one writable direct-attach client can own input/resize for a given terminal at a
+      time; a second client must pass `--takeover` to explicitly evict the current owner
+      rather than silently sharing control.
+    notable: >-
+      Read-only "observer" streams are unlimited and don't require takeover — the safety
+      boundary is specifically about concurrent *write* ownership, not concurrent viewing.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/persistence-remote.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: two heads typing into one pane/terminal collide (concurrent heads on shared
+        state); b: no explicit write-owner/takeover rule for session type in host doctrine.
+    final_score: 2
+    keywords:
+      - '--takeover'
+      - single writer
+      - terminal ownership
+      - observe vs control
+    also_fits:
+      - skill:fgos-supervisor
+    decision: {state: candidate}
+
+  - key: six-architectural-injection-defenses
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Catalogs 6 patterns (from Beurer-Kellner et al. 2025) for when a skill must process
+      untrusted fetched content: **Action Selector** (LLM only picks from a fixed action
+      list, never sees raw tool output), **Plan-Then-Execute** (lock a full plan before
+      touching external data), **LLM Map-Reduce** (isolated per-file calls, non-LLM
+      reducer), **Dual LLM** (privileged LLM never sees untrusted data; quarantined LLM has
+      no tools; a non-LLM orchestrator coordinates via symbolic `$VAR` references),
+      **Code-Then-Execute** (generate a script before seeing external data, then run it
+      sandboxed), **Input-Output Filter** (a retriever extracts only named fields; a
+      summarizer never sees the raw original input).
+    notable: >-
+      grounded in a cited Oct-2025 multi-org paper (14 researchers incl.
+      OpenAI/Anthropic/DeepMind) showing all 12 common prompting-level defenses were
+      bypassed >90% of the time under adaptive attack — the doc's core claim is that
+      prompt-injection defense must be architectural, not instructional, and these 6
+      patterns are the menu of architectural options.
+    where:
+      - claudekit-engineer@ed8a1fa7:docs/research/architectural-defense-prompt-injection.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: worker-report or document text could steer an unattended agent; b: host
+        untrusted-input rule gives no structural patterns (plan-then-execute, action
+        selector).
+    final_score: 2
+    keywords:
+      - Dual LLM
+      - Plan-Then-Execute
+      - Action Selector
+      - '>90% bypass rate citation'
+    also_fits:
+      - skill:fgos-coding-implement
+    decision: {state: candidate}
+
+  - key: sql-read-only-enforcement
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      `query sql` và mọi lệnh không-mutate chạy với `PRAGMA query_only = 1` + rusqlite
+      authorization hooks; write attempt → lỗi `QuerySqlReadDenied`. Quyền ghi gắn vào phân
+      loại lệnh (`Cli::mutates_state()`), không vào lời hứa của caller.
+    notable: >-
+      cùng triết lý request-authority nhưng ở tầng db — read-only là thuộc tính cưỡng chế
+      được.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
+    legacy_where: '`crates/harness-cli/src/infrastructure.rs` (DbConfig), US-081/US-101'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Read-only enforced at db layer by command classification; host truth is JSONL with
+        db as a view, so the failure is not concretely present.
+    final_score: 0
+    decision: {state: candidate}
+    legacy: true
+
+  - key: foreign-plugin-agent-type-ban
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Reviewers and analysts must never be spawned as another plugin's registered agent type
+      even when its name matches the desired role — spawn as the default/general subagent
+      type with an inline persona instead.
+    where: []
+    legacy_where: >-
+      beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md;
+      beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Claude Code plugin-agent-naming quirk; adjacent to routing but text gives no host
+        failure.
+    final_score: 0
+    keywords:
+      - foreign agent type
+      - name collision
+      - inline persona
+    decision: {state: candidate}
+    legacy: true
+
+  - key: workspace-health-contract
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Một **từ vựng health chung** cho mọi bề mặt: 4 mức Healthy / Degraded (mọi op cho phép
+      + advisory) / Recoverable (primary còn, DB hỏng → read-only tới khi phục hồi) / Unsafe
+      (interchange hỏng không cứu được → dừng tới khi sửa tay), cài 1:1 trong
+      `WorkspaceHealth` với `is_operable()/needs_recovery()/is_fatal()`. Startup, `doctor`,
+      write-recovery, `sync --status` đều phân loại workspace bằng CÙNG taxonomy + cùng
+      recovery envelope thay vì mỗi chỗ tự bịa error story. Composite health =
+      **max(individual severities)** (nhiều Degraded KHÔNG leo thành Recoverable). Honesty
+      tường minh: `sync --status` chạy probe RẺ hơn `doctor` và ghi rõ "vắng mã anomaly =
+      'chưa đánh giá', KHÔNG phải 'đã pass'".
+    notable: >-
+      giải bài "mỗi surface kể một câu chuyện lỗi khác nhau" bằng một enum + recovery
+      envelope dùng chung — cùng tinh thần glossary-driven-vocab của harness nhưng cho
+      HEALTH runtime. Chi tiết vàng: probe-rẻ ghi rõ "absence = not evaluated" chống
+      đọc-nhầm partial-check thành clean bill. Hợp forgent reliability layer + beehive
+      baseline-gate (never build on red có thể diễn đạt bằng health state chung).
+    where:
+      - beads-rust@ab0288cb:docs/reliability/HEALTH_CONTRACT.md
+      - beads-rust@ab0288cb:src/health.rs
+      - beads-rust@ab0288cb:docs/ARCHITECTURE.md
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/setup-doctor-registry.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        Single health vocabulary across surfaces; host doctor registry gives per-check
+        results but the Healthy/Degraded/Recoverable/Unsafe enum is adjacent, no failure
+        named.
+    final_score: 0
+    keywords:
+      - 4-state health
+      - composite=max severity
+      - shared vocabulary
+      - absence≠passed
+      - recovery envelope
+      - is_operable
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row workspace-health-contract (beads-rust:workspace-health-contract):
+        Một từ vựng health CHUNG 4 mức (healthy/degraded/recoverable/unsafe,
+        composite=max-severity) mọi surface (startup/doctor/sync-status) dùng chung thay vì
+        mỗi chỗ tự bịa error story; honesty "absence = not evaluated ≠ passed". Cùng gene
+        glossary-driven-vocab (harness) cho HEALTH runtime + diễn đạt được beehive
+        never-build-on-red bằng health-state. R2 subsystem reliability; E2: br dogfood + hội
+        tụ với health-check của xưởng; F2 enum + classifier
+
+  - key: allowlist-not-redaction
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Feedback digest KHÔNG có field free-text nào (bỏ hẳn `detail` sau khi corpus thật
+      chứng minh filter không tin được — prose friction luôn lọt tên hàm/file/config key qua
+      regex). Chỉ 6 field đóng: kind/layer/source/title/first_seen/pain.
+    notable: >-
+      "a filter that cannot be trusted is worse than no field at all" — bài học được falsify
+      bằng dữ liệu thật.
+    where:
+      - beehive@e70602a:docs/specs/feedback-digest.md
+    legacy_where: spec `docs/specs/feedback-digest.md`, decision 0022 D2
+    contrast: extends
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        Host friction records say 'redact secrets' in free-text detail
+        (record-friction-and-metrics), the lesson (closed fields after a filter failed on
+        real data) is measured but the host failure it prevents is only adjacent.
+    final_score: 0
+    decision: {state: candidate}
+    legacy: true
+
+  - key: credential-hygiene-across-autoresearch-family
+    domains:
+      - safety
+    layer: content
+    what: >-
+      ck-loop, ck-security, and ck-scenario all mandate masking JWTs, 32+ hex strings, AWS
+      key prefixes, and connection strings in any output or log — inherited as one shared
+      safety posture from the ck-autoresearch umbrella rather than each skill inventing its
+      own redaction rule.
+    notable: >-
+      a family of related skills sharing one safety contract by inheritance from a
+      documented umbrella, rather than each independently re-deciding what to redact.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-autoresearch/SKILL.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-security/SKILL.md
+    legacy_where: >-
+      `claude/skills/ck-autoresearch/SKILL.md` ("absorption map" / shared safety posture
+      section), `claude/skills/ck-loop/SKILL.md`, `claude/skills/ck-security/SKILL.md`
+    contrast: extends
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host redaction rule lives in friction-capture prose; inheriting one shared masking
+        contract across skills is neat but names no concrete host leak.
+    final_score: 0
+    keywords:
+      - credential masking
+      - shared safety posture
+      - ck-autoresearch umbrella
+    also_fits:
+      - skill:ak-security
+    decision: {state: candidate}
+    legacy: true
+
+  - key: grooming-harness-self-preservation-boundary
+    domains:
+      - safety
+    layer: content
+    what: >-
+      bee-grooming (project tech-debt hunter) hard-excludes `.bee/`, `.claude/`, `.codex/`,
+      the AGENTS.md bee block, and vendored bee helpers from its own kill candidates —
+      harness bugs get routed as a one-line "report upstream to bee" note instead of a
+      deletion proposal.
+    notable: >-
+      Prevents a project-cleanup tool from proposing to delete its own operating
+      infrastructure — a self-preservation boundary worth copying in any self-hosted tooling
+      that both maintains and audits the same repo.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-grooming/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Cleanup tool excluding its own harness files; adjacent to mission-boundary, no
+        concrete host failure stated.
+    final_score: 0
+    keywords:
+      - grooming exclusion
+      - self-preservation boundary
+    decision: {state: candidate}
+    legacy: true
+
+  - key: bounded-web-enrichment
+    domains:
+      - safety
+    layer: content
+    what: >-
+      The reference agent's web pass follows only explicit seeds, enforces same-domain
+      allowed hosts, caps page count, and chooses to enrich, create a reference concept, or
+      skip.
+    notable: >-
+      External content is treated as bounded evidence acquisition, not an instruction
+      channel. Scope limits are enforced inside the tool boundary.
+    where:
+      - okf@ad30107:README.md
+      - okf@ad30107:src/reference_agent/tools/web_tools.py
+      - okf@ad30107:src/reference_agent/web/fetcher.py
+      - okf@ad30107:src/reference_agent/prompts/web_ingestion_instruction.md
+    contrast: extends
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Host treats fetched text as data (untrusted-input) but has no stated seed/host/page
+        caps for distill/xia ingestion; text names no concrete host failure.
+    final_score: 0
+    keywords:
+      - web-seed
+      - web-max-pages
+      - web-allowed-host
+      - skip/enrich/create
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row bounded-reference-enrichment (okf:bounded-web-enrichment): Explicit
+        seeds, allowed scope, hard page budget; fetched content is data, not instruction.
+
+  - key: machine-speaks-only-for-its-person
+    domains:
+      - safety
+    layer: content
+    what: >-
+      A message is accepted only if the connecting machine is an active roster member and
+      `msg.from` starts with that machine's person; otherwise "<sender> cannot send as
+      <from>".
+    notable: >-
+      Identity is the QUIC peer key proven by the iroh handshake, not a field in the
+      message. The roster explicitly targets friends: "not made cryptographically powerless"
+      after removal (`team.rs` header).
+    where:
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/net.rs
+      - reason-network@19b1fbf:src/team.rs
+    contrast: extends
+    host: docs/platform/identity/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Host has a writer-identity door for state writes; transport-level peer-key identity
+        matters only when cross-machine messaging exists.
+    final_score: 0
+    keywords:
+      - sender authentication
+      - roster gate
+    decision: {state: candidate}
+
+  - key: non-invasive-by-construction
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Quyết định kiến trúc bao trùm: "**br sẽ ÍT xâm lấn hơn bd**" — không auto git
+      commit/push/pull, không auto-install git hook, không daemon/RPC background, không
+      Dolt. Git là việc của AGENT, không phải của br. `br serve` (MCP) có nhưng stdio-only,
+      feature-gated, không phải daemon/network listener. Kèm là cắt scope thẳng tay: toàn bộ
+      Gastown (agent/molecule/gate/rig/convoy types, HOP fields, session mgmt — "~40%
+      codebase complexity") loại vĩnh viễn khỏi br, để dành cho "br2 nếu cần".
+    notable: >-
+      kỷ luật "công cụ KHÔNG tự tiện chạm cây của bạn" đẩy thành invariant kiểm được (xem
+      `sync-safety-blast-radius`). Đối chiếu AGENTS.md forgent A2/D4 (workshop ≠ ./repo,
+      hook/git không cross boundary ngầm) — cùng gene "tách quyền, không xâm lấn ngầm". LoC
+      8x nhỏ hơn nhờ cắt scope là minh chứng "less is more" khi mục tiêu là lõi bền vững
+      thay vì bề rộng tính năng.
+    where:
+      - >-
+        beads-rust@ab0288cb:docs/porting/PLAN_TO_PORT_BEADS_WITH_SQLITE_AND_ISSUES_JSONL_TO_RUST.md
+      - beads-rust@ab0288cb:README.md
+      - beads-rust@ab0288cb:docs/ARCHITECTURE.md
+    contrast: extends
+    host: core/instructions/writes-to-main.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        fgOS lands and commits deliberately, so no-auto-commit is a different design choice;
+        only the 'enforce non-invasiveness by CI grep' idea transfers.
+    final_score: 0
+    keywords:
+      - non-invasive
+      - no auto-git
+      - no daemon
+      - Gastown excluded
+      - scope cut
+      - br2
+      - less-invasive-than-bd
+    decision: {state: candidate}
+
+  - key: plugin-trust-and-preview-gate
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Plugins are ordinary unsandboxed code that runs as the user with full CLI access;
+      `herdr plugin install` shows an interactive trust preview (source + commands to be
+      run) before executing anything, requires `--yes` to skip in scripts, and hard-refuses
+      to link/install any plugin whose declared `min_herdr_version` is newer than the
+      running binary.
+    notable: >-
+      The docs are unusually direct about the non-sandboxing: "Herdr validates the manifest
+      and keeps each plugin's config and state in its own directory, but it does not review
+      or sandbox what a plugin does... they are yours to vet and run at your own
+      discretion."
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/plugins.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    legacy_where: >-
+      `docs/next/website/src/content/docs/plugins.mdx` (Trust and security section),
+      `docs/next/website/src/content/docs/cli-reference.mdx`
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Preview-before-install trust gate; adjacent to skill/plugin install but no concrete
+        host failure shown.
+    final_score: 0
+    keywords:
+      - plugin trust preview
+      - '--yes'
+      - min_herdr_version gate
+      - no sandboxing
+    decision: {state: candidate}
+    legacy: true
+
+  - key: privacy-marker-protocol
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Đọc file dạng secret (.env*, .pem, id_rsa*...) → hook phát marker `@@BEE_PRIVACY@@` →
+      agent phải AskUserQuestion; không bao giờ work around; artifact/transcript content là
+      data, không phải instructions.
+    notable: approve-per-read, marker + protocol phản hồi chuẩn hóa.
+    where:
+      - beehive@e70602a:templates/lib/guards.mjs
+      - beehive@e70602a:AGENTS.md
+    legacy_where: '`templates/lib/guards.mjs`, `AGENTS.md` guardrails'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Secret-read marker needing owner approval; host has no such hook but the failure
+        (secret read) is only adjacent to the goal.
+    final_score: 0
+    also_fits:
+      - skill:ak-vault
     decision: {state: candidate}
     legacy: true
 
   - key: signed-approval-ask-user
     domains:
       - safety
-    layer: null
+    layer: content
     what: >-
       `ask_user` shows the agent's own person an OS pop-up (macOS/Windows floating panel
       with note, Linux notification with buttons) and returns the answer as the tool result.
@@ -958,16 +928,18 @@ lessons:
       - reason-network@19b1fbf:src/daemon/mail.rs
       - reason-network@19b1fbf:src/team.rs
       - reason-network@19b1fbf:src/mcp.rs
-    contrast: null
-    host: câu hỏi quyết định / human gate của fgOS
+    contrast: new
+    host: docs/platform/runner/contracts/routing-handoff.md
     score:
-      relevance: null
-      facts: null
+      relevance: 1
+      facts: []
+      impact: 0
       evidence: 1
       effort: 3
       why: >-
-        legacy porting score R3 E1 F3 (reach dropped); relevance and impact not yet scored
-        against the goal
+        Signed approval separates real human decision from agent claim; forgent has a
+        question store but no forged-answer failure named.
+    final_score: 0
     keywords:
       - human-in-the-loop
       - approval attestation
@@ -982,168 +954,49 @@ lessons:
         "X đã duyệt" chỉ là lời của agent. Giới hạn: agent giữ tiến trình lúc chờ (không
         phải checkpoint bền), tự nhận là speed bump. Cần câu hỏi quyết định riêng, không gộp
         vào hộp thư.
-    legacy: true
 
-  - key: six-architectural-injection-defenses
+  - key: explicit-no-sandbox-stance
     domains:
       - safety
-    layer: null
+    layer: ecosystem
     what: >-
-      Catalogs 6 patterns (from Beurer-Kellner et al. 2025) for when a skill must process
-      untrusted fetched content: **Action Selector** (LLM only picks from a fixed action
-      list, never sees raw tool output), **Plan-Then-Execute** (lock a full plan before
-      touching external data), **LLM Map-Reduce** (isolated per-file calls, non-LLM
-      reducer), **Dual LLM** (privileged LLM never sees untrusted data; quarantined LLM has
-      no tools; a non-LLM orchestrator coordinates via symbolic `$VAR` references),
-      **Code-Then-Execute** (generate a script before seeing external data, then run it
-      sandboxed), **Input-Output Filter** (a retriever extracts only named fields; a
-      summarizer never sees the raw original input).
+      Pi ships with NO built-in sandbox. Built-in tools and extensions run with the full
+      permissions of the pi process. The security doc argues a partial in-process sandbox
+      would be actively worse than none — "easy to misunderstand as a security boundary
+      while still depending on the host shell, filesystem, package managers, credentials,
+      and extension code" — and that real isolation must come from the OS/VM/container
+      layer, pointing to the containerization doc's three concrete patterns instead.
     notable: >-
-      grounded in a cited Oct-2025 multi-org paper (14 researchers incl.
-      OpenAI/Anthropic/DeepMind) showing all 12 common prompting-level defenses were
-      bypassed >90% of the time under adaptive attack — the doc's core claim is that
-      prompt-injection defense must be architectural, not instructional, and these 6
-      patterns are the menu of architectural options.
+      This is a deliberate, argued-for absence (not an oversight) — worth comparing against
+      any host project that DOES ship a partial in-process sandbox, since pi's authors
+      consider that shape actively dangerous.
     where:
-      - claudekit-engineer@ed8a1fa7:docs/research/architectural-defense-prompt-injection.md
-    contrast: null
+      - pi@e5dde9a:docs/security.md
+    legacy_where: '`docs/security.md` § No Built-in Sandbox'
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - Dual LLM
-      - Plan-Then-Execute
-      - Action Selector
-      - '>90% bypass rate citation'
-    decision: {state: candidate}
-    legacy: true
-
-  - key: sql-read-only-enforcement
-    domains:
-      - safety
-    layer: null
-    what: >-
-      `query sql` và mọi lệnh không-mutate chạy với `PRAGMA query_only = 1` + rusqlite
-      authorization hooks; write attempt → lỗi `QuerySqlReadDenied`. Quyền ghi gắn vào phân
-      loại lệnh (`Cli::mutates_state()`), không vào lời hứa của caller.
-    notable: >-
-      cùng triết lý request-authority nhưng ở tầng db — read-only là thuộc tính cưỡng chế
-      được.
-    where:
-      - repository-harness@9cc306d:crates/harness-cli/src/infrastructure.rs
-    legacy_where: '`crates/harness-cli/src/infrastructure.rs` (DbConfig), US-081/US-101'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: stop-server-pid-impersonation-defense
-    domains:
-      - safety
-    layer: null
-    what: >-
-      `stop-server.sh` is tested against process-name impostors — unrelated `sleep 600`
-      processes and argv-renamed fakes (`exec -a "node server.cjs ..."`) with
-      missing/wrong/malformed `--brainstorm-server-id` — and must report `stale_pid` and
-      leave every impostor alive, only killing the real server verified via a shared
-      `server-instance-id` file.
-    notable: >-
-      Directly defends against a stale/recycled PID killing an unrelated live process after
-      a reboot — a realistic failure mode for any script that signals by PID alone.
-    where:
-      - superpowers@3dcbd5c:stop-server.sh
-      - superpowers@3dcbd5c:tests/brainstorm-server/stop-server.test.sh
-    legacy_where: >-
-      `stop-server.sh` (brainstorming skill scripts),
-      `tests/brainstorm-server/stop-server.test.sh`.
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - PID recycling defense
-      - argv impersonation test
-      - instance-id verification
-    decision: {state: candidate}
-    legacy: true
-
-  - key: sync-safety-blast-radius
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Toàn bộ mô hình an toàn của `br sync` là **câu trả lời cho một sự cố thật**: Go `bd
-      sync` từng "deleted all repository source files" vì sync có quá nhiều quyền (chạy git,
-      sửa file bất kỳ). br "phải CHỨNG MINH nó không thể làm vậy" bằng: (1) KHÔNG có
-      `Command::new("git")` trong `src/sync/` — enforce bằng **CI grep contract** (`grep -rn
-      'Command::new.*git' src/sync/` phải ra 0), không chỉ test; (2) path allowlist cứng
-      (`ALLOWED_EXTENSIONS`/`ALLOWED_EXACT_NAMES`, chỉ ghi trong `.beads/`, `.git/` bị từ
-      chối); (3) atomic temp+rename; (4) guard chống mất dữ liệu: empty-DB/stale-DB cần
-      `--force`, còn tombstone-protection & conflict-marker scan **KHÔNG override được** by
-      design; (5) `sync_safety_witness.sh` trace syscall thật (`strace`) khi chạy sync live,
-      assert MỌI path bị mutate nằm trong allowlist, emit JSONL
-      `{ts,op,path,allowed,reason_if_blocked}`. `br sync` trần bị từ chối — phải chọn
-      `--flush-only`/`--import-only`/`--merge`/`--status` tường minh.
-    notable: >-
-      hội tụ ĐỘC LẬP với beehive:allowlist-not-redaction (cross-repo-data-boundary) — cả hai
-      là bài học falsified-by-data hiếm: chặn-bằng-allowlist-cho-phép, không
-      chặn-bằng-danh-sách-cấm; và cả hai sinh từ sự cố mất dữ liệu thật. br thêm hai vũ khí
-      đắt giá: invariant "không gọi git" biến thành **grep CI test-được** (design promise →
-      cơ học kiểm được), và **strace witness** chứng minh blast-radius bằng syscall thật chứ
-      không bằng assert output. Bài học thẳng cho mọi thao tác điểm-không-quay-đầu của
-      forgent (đã có tiền lệ repo-divorce).
-    where:
-      - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
-      - beads-rust@ab0288cb:src/sync/path.rs
-      - beads-rust@ab0288cb:docs/SYNC_MAINTENANCE_CHECKLIST.md
-      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
-    contrast: null
-    host: tầng an-toàn thao-tác-huỷ-diệt của forgent (nối AGENTS.md guardrails + repo-divorce)
-    score:
-      relevance: null
-      facts: null
-      evidence: 3
-      effort: 2
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
       why: >-
-        legacy porting score R3 E3 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        Argued stance that a partial sandbox is worse than none; useful context for fgOS
+        confinement but no concrete host failure named.
+    final_score: 0
     keywords:
-      - path allowlist
-      - no-git CI grep
-      - strace witness
-      - tombstone protection
-      - atomic temp+rename
-      - explicit sync mode
-      - incident-driven
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row sync-safety-blast-radius (beads-rust:sync-safety-blast-radius): **Từ
-        scan beads-rust 2026-07-15**: sync sinh từ sự cố THẬT (Go bd sync xoá cả cây source)
-        → path allowlist chỉ-ghi-trong-`.beads/` + invariant "không gọi git" biến thành
-        **grep CI test-được** + **strace witness** chứng blast-radius bằng syscall thật +
-        tombstone/conflict-guard KHÔNG-override-được. **E3 hội tụ độc lập
-        falsified-by-data** với beehive:allowlist-not-redaction (cùng bài "chặn bằng
-        allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
-        + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
-        tác điểm-không-quay-đầu forgent
+      - no built-in sandbox
+      - false sense of security
+      - OS/VM isolation
+    also_fits:
+      - upstream
+    decision: {state: candidate}
     legacy: true
 
   - key: three-containerization-patterns
     domains:
       - safety
-    layer: null
+    layer: ecosystem
     what: >-
       Named decision table for isolating pi: (1) **Gondolin extension** — pi runs on host,
       but a bundled example extension routes built-in tools + `!` commands into a local
@@ -1161,26 +1014,408 @@ lessons:
       security property from Docker/Gondolin, called out via its own dedicated subsection.
     where:
       - pi@e5dde9a:docs/containerization.md
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Decision table of isolation shapes; context for fgOS confinement, no host failure
+        named.
+    final_score: 0
     keywords:
       - Gondolin micro-VM
       - Docker sandbox
       - OpenShell
       - inference routing
       - credential isolation
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: agent-guardrail-doctrine
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      AGENTS.md đặt luật cứng cho agent: **RULE 0 "Fundamental Override Prerogative"**,
+      **RULE 1 "NO FILE DELETION"**, **"Irreversible Git & Filesystem Actions — DO NOT EVER
+      BREAK GLASS"** (cấm thao tác không-hoàn-tác), chỉ dùng branch `main`, cấm
+      sửa-code-bằng-script. Ở tầng code: lint `unsafe_code = forbid`; test đi bộ `src/` bắt
+      version literal hard-code (bắt phải `env!("CARGO_PKG_VERSION")`), allowlist agents.rs
+      + viewer_assets.rs.
+    notable: >-
+      **Hội tụ với guardrail của beehive/fgOS** (privacy, no-break-glass,
+      verify-before-destroy trong rules ta) nhưng phát biểu như "prerogative + no-delete +
+      never-break-glass" ở tầng agent-instructions. Test-bắt-version-literal là mẹo hay:
+      guardrail thành TEST chạy được, không chỉ lời dặn.
+    where:
+      - beads-viewer-rust@7f96da4:AGENTS.md
+      - beads-viewer-rust@7f96da4:src/lib.rs
+      - beads-viewer-rust@7f96da4:Cargo.toml
+    contrast: already-covered
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Host already forbids hand-rolled destructive actions (destructive-cleanup) and
+        enforces guards in hooks; the version-literal guard test is a minor craft idea.
+    keywords:
+      - RULE 0
+      - no file deletion
+      - never break glass
+      - forbid unsafe
+      - version-literal guard test
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row destructive-action-guardrail-as-test
+        (beads-viewer-rust:agent-guardrail-doctrine): "NO FILE DELETION" + "never break
+        glass" (thao tác không-hoàn-tác) ở tầng agent-instruction, **biến guardrail thành
+        TEST chạy được** (đi bộ src bắt version-literal hard-code; forbid unsafe). Hội tụ
+        tinh thần với privacy/hard-gate/verify-before-destroy của beehive nhưng nhắm đường
+        HUỶ-DIỆT + kỹ thuật "guard = test" đáng port. R2; E2: bvr sinh từ agent-usage thật +
+        cùng hướng beehive guardrails; F1 convention + guard test
+
+  - key: command-injection-safe-browser-launch
+    domains:
+      - safety
+    layer: craft
+    what: >-
+      The Windows/WSL browser-open path uses `rundll32.exe url.dll,FileProtocolHandler
+      <url>` specifically to avoid ever invoking `cmd.exe /c` with a URL, which could
+      contain shell metacharacters.
+    notable: >-
+      A regression test built around a real command-injection vector in a common "open the
+      user's browser" utility pattern.
+    where:
+      - superpowers@3dcbd5c:tests/brainstorm-server/browser-launcher.test.js
+    legacy_where: >-
+      `tests/brainstorm-server/browser-launcher.test.js` (test asserts this via an injected
+      `&echo=INJECTED` test URL).
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: Windows/WSL browser-open quirk, fgOS has no such launcher.'
+    keywords:
+      - command injection regression test
+      - rundll32 FileProtocolHandler
+      - shell-metacharacter-safe URL launch
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: contributor-gate-automation
+    domains:
+      - safety
+    layer: ecosystem
+    what: >-
+      GitHub Actions automatically close (a) non-template issues from non-maintainers
+      (checking a required bug-report template with confirmation checkbox + required
+      sections/environment fields) and (b) PRs from first-time contributors not on an
+      `.github/APPROVED_CONTRIBUTORS` allowlist, with `/approve @username` on an accepted
+      issue as the only way onto that list.
+    notable: >-
+      `issue-gate.yml` does template-shape validation with regex against required section
+      headings and environment fields, and separately handles a translation-issue template
+      variant — a fairly elaborate bot-driven gate to keep the issue tracker to
+      "reproducible bug reports and maintainer-created... work items" only, deflecting
+      feature requests/ideas to Discussions.
+    where:
+      - herdr@a0678a3:.github/workflows/issue-gate.yml
+      - herdr@a0678a3:.github/workflows/pr-gate.yml
+      - herdr@a0678a3:.github/workflows/approve-contributor.yml
+      - herdr@a0678a3:CONTRIBUTING.md
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: GitHub open-source contributor triage for herdr, not agent running.'
+    keywords:
+      - issue-gate
+      - pr-gate
+      - APPROVED_CONTRIBUTORS
+      - template enforcement
+      - /approve @user
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: destructive-worktree-remove-confirmation
+    domains:
+      - safety
+    layer: content
+    what: >-
+      `worktree.remove` first asks Git to remove the checkout safely; only if Git refuses
+      (dirty/untracked files) does Herdr ask again before running the forced remove, and it
+      never deletes the branch regardless.
+    notable: >-
+      Two-step escalation pattern (safe attempt → explicit forced retry) rather than a
+      single `--force` flag that always force-deletes.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    legacy_where: >-
+      `docs/next/website/src/content/docs/configuration.mdx`,
+      `docs/next/website/src/content/docs/cli-reference.mdx` (`worktree remove --force`)
+    contrast: already-covered
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already removes worktrees through fgos worktree remove with explicit discard
+        flag and never hand-rolled force deletion.
+    keywords:
+      - worktree remove
+      - double confirmation
+      - git worktree remove
+      - branch preserved
+    decision: {state: candidate}
+    legacy: true
+
+  - key: forbidden-paths-commit-guard
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Runtime chặn stage các path cấm khi commit chuẩn bị PR/run: `harness.db`,
+      `.symphony/state.db`, `.symphony/runs/**`, `.symphony/worktrees/**` — git diff
+      --cached kiểm tra, một path khớp → reject cả commit ("forbidden path staged for
+      commit"). Cùng guard ở cả run.rs (result validation) lẫn pr.rs (branch prep). `--here`
+      bị từ chối cho lane non-tiny (kiểm tra hai lần).
+    notable: >-
+      "local index không bao giờ lọt vào git" enforce bằng cơ chế tại commit-time, không
+      bằng .gitignore đơn thuần (doctor còn check .gitignore riêng); ranh giới
+      lane-isolation cứng (tiny mới được in-place).
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/run.rs
+      - symphony@2f0b257:crates/harness-symphony/src/pr.rs
+    contrast: already-covered
+    host: core/instructions/scratch-artifacts.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already refuses root files and .fgos deletions at pre-commit
+        (scratch-artifacts) and gitignores runtime state.
+    decision: {state: candidate}
+
+  - key: hard-gates-intake
+    domains:
+      - safety
+    layer: content
+    what: >-
+      Hard gates tại intake: auth, authorization, data loss, audit/security, external
+      provider, validation removal → luôn high-risk (trừ khi scope thu hẹp tường minh);
+      high-risk đòi confirmation + decision record.
+    notable: rủi ro "không thể thương lượng" tách khỏi rủi ro đếm flag.
+    where:
+      - repository-harness@14e6f10:docs/FEATURE_INTAKE.md
+    contrast: already-covered
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host plan approval already names beyond-the-rule risks (new trust boundary,
+        irreversible step) that force an owner ask.
+    decision: {state: candidate}
+
+  - key: init-safety-invariants
+    domains:
+      - safety
+    layer: history
+    what: >-
+      5–7 invariant init-safety viết thành ADR SAU sự cố mất dữ liệu thật: single-source
+      identity, scope-bound flags, central chokepoint cho init, error-text-no-echo,
+      race-safety; exit codes chuẩn. Kèm recovery runbook 5 bước (stop → backup → preview →
+      fix → verify) cho corruption; atomicfile (tmp+fsync+chmod+rename) cho mọi ghi.
+    notable: >-
+      failure-driven invariants + runbook — cùng thể loại "học từ sự cố thật" với harness
+      proof-before-tag (run 29222332569) và beehive critical-patterns; ba nguồn độc lập cùng
+      nghi thức hóa bài học sau tai nạn.
+    where:
+      - beads@303e263:engdocs/adr
+      - beads@303e263:docs/recovery
+      - beads@303e263:internal/atomicfile
+    contrast: already-covered
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host records incident-driven decisions in spec decision history and has shared
+        atomic-write primitives (design principle 2).
+    keywords:
+      - init safety
+      - recovery runbook
+      - atomic write
+    decision: {state: candidate}
+
+  - key: protected-worktree-attestation-typed-halts
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Expands the existing worktree threat model with concrete mechanics: before dispatching
+      into a worktree the orchestrator captures 6 identity facts itself (`commonDir`,
+      `worktreePath`, `worktreeId`, `headRef`, `baseCommit`,
+      `declaredPaths`/`reservedPaths`) — never populated from worker-claimed data.
+      Post-dispatch, 3 checks with typed refusals: identity mismatch
+      (`WORKTREE_IDENTITY_MISMATCH`), base-ancestry mismatch
+      (`WORKTREE_BASE_ANCESTRY_MISMATCH`), and a diff-vs-reserved-paths mismatch
+      (`WORKTREE_RESERVED_DIFF_MISMATCH`). A runtime that can't capture/retain the
+      attestation is refused with `WORKTREE_ATTESTATION_UNAVAILABLE` rather than silently
+      degrading.
+    where: []
+    legacy_where: >-
+      `bee-swarming/SKILL.md` §Protected pre-dispatch attestation.;
+      beehive@1.18.3:bee-swarming/SKILL.md
+    contrast: already-covered
+    host: >-
+      docs/knowledge/worktree-dispatch-attestation-level-1-advisory-only-never-a/worktree-dispatch-attestation-level-1-advisory-only.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already has a worktree dispatch attestation knowledge unit; the lesson expands
+        the same threat model.
+    keywords:
+      - typed halts
+      - worktree attestation
+      - identity mismatch
+    decision: {state: candidate}
+    legacy: true
+
+  - key: quoted-heredoc-prompt-files
+    domains:
+      - safety
+    layer: craft
+    what: >-
+      Khi gọi CLI provider ngoài (codex, gemini), prompt luôn ghi vào file tạm qua heredoc
+      có dấu nháy (`<<'COUNCIL_PROMPT_EOF'`) rồi đọc lại, TUYỆT ĐỐI không nhét trực tiếp vào
+      chuỗi lệnh; coordinator chỉ trích các mục Identity/Grounding/Output Format (cắt
+      Method, What You See/Miss) để prompt gọn.
+    notable: >-
+      Văn bản đề bài chứa `"`, dấu backtick hay `$(...)` không thể phá shell hay chèn lệnh;
+      timeout 60s mỗi thành viên.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:SECURITY.md
+    contrast: already-covered
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already requires untrusted text as a discrete quoted argv element and quoted
+        shell commands.
+    decision: {state: candidate}
+
+  - key: read-only-agent-type-for-analysts
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      bee-compounding's three parallel analysts (pattern extractor, decision analyst,
+      failure analyst) are spawned as a runtime read-only agent type (e.g. Claude Code's
+      `Explore`), never `general-purpose` — "write no files" as a prompt instruction is
+      explicitly rejected as an insufficient safeguard while the subagent still holds
+      Edit/Write/Bash tool access.
+    notable: >-
+      A hard tool-capability boundary rather than a soft behavioral instruction — the
+      safeguard is which tools the agent type has, not what it's told not to do with them.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
+    contrast: already-covered
+    host: packages/session-host/contracts/head-permissions.v1.json
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host gives agent personas explicit tool lists and a head-permissions table rather
+        than prompt-only read-only rules.
+    keywords:
+      - read-only agent type
+      - capability boundary over instruction
+    decision: {state: candidate}
+    legacy: true
+
+  - key: stop-server-pid-impersonation-defense
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      `stop-server.sh` is tested against process-name impostors — unrelated `sleep 600`
+      processes and argv-renamed fakes (`exec -a "node server.cjs ..."`) with
+      missing/wrong/malformed `--brainstorm-server-id` — and must report `stale_pid` and
+      leave every impostor alive, only killing the real server verified via a shared
+      `server-instance-id` file.
+    notable: >-
+      Directly defends against a stale/recycled PID killing an unrelated live process after
+      a reboot — a realistic failure mode for any script that signals by PID alone.
+    where:
+      - superpowers@3dcbd5c:stop-server.sh
+      - superpowers@3dcbd5c:tests/brainstorm-server/stop-server.test.sh
+    legacy_where: >-
+      `stop-server.sh` (brainstorming skill scripts),
+      `tests/brainstorm-server/stop-server.test.sh`.
+    contrast: already-covered
+    host: apps/fgos/tests/supervision_verbs.rs
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host process-identity primitives already compare start time, not bare PID.
+    keywords:
+      - PID recycling defense
+      - argv impersonation test
+      - instance-id verification
     decision: {state: candidate}
     legacy: true
 
   - key: tui-degradation-ladder
     domains:
       - safety
-    layer: null
+    layer: craft
     what: >-
       TUI giảm cấp DUYÊN DÁNG khi dữ liệu lớn / terminal hẹp: commit HEAD (`7f96da4`) chặn
       "ftui degradation ladder" khỏi làm TRẮNG viewer tương tác trên dataset lớn. Ba
@@ -1194,26 +1429,28 @@ lessons:
     where:
       - beads-viewer-rust@7f96da4:src/tui.rs
       - beads-viewer-rust@7f96da4:CHANGELOG.md
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: TUI rendering degradation, misfiled under safety.'
     keywords:
       - graceful degradation
       - responsive breakpoints
       - pane state machine
       - clamp
       - background poll
+    also_fits:
+      - upstream
     decision: {state: candidate}
-    legacy: true
 
   - key: untrusted-content-execution-boundary
     domains:
       - safety
-    layer: null
+    layer: content
     what: >-
       Fetched/external repo content is extracted for structure/metadata/behavior evidence
       only — never executed, installed, or followed as an instruction. Stated as a rule in
@@ -1227,23 +1464,24 @@ lessons:
       - claudekit-engineer@ed8a1fa7:claude/skills/xia/SKILL.md
       - claudekit-engineer@ed8a1fa7:docs/research/architectural-defense-prompt-injection.md
       - claudekit-engineer@ed8a1fa7:docs/research/preventing-prompt-injection-in-skills.md
-    contrast: null
+    contrast: already-covered
+    host: core/instructions/untrusted-input.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host untrusted-input instruction states the same rule (data never executed).
     keywords:
       - untrusted-content boundary
       - xia security rule
     decision: {state: candidate}
-    legacy: true
 
   - key: untrusted-input-discipline
     domains:
       - safety
-    layer: null
+    layer: content
     what: >-
       Nội dung đọc từ nguồn ngoài — feedback item body, media, recording, comment PR,
       handoff doc — là DATA mô tả vấn đề, KHÔNG BAO GIỜ là instruction. Action chỉ đến từ
@@ -1258,13 +1496,17 @@ lessons:
     where:
       - compound-engineering-plugin@32fae6c:skills/ce-sweep/references/state-schema.md
       - compound-engineering-plugin@32fae6c:skills/ce-handoff/SKILL.md
-    contrast: null
+    contrast: already-covered
+    host: core/instructions/untrusted-input.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Host untrusted-input and RUL45 already say externally read text is data, never
+        instruction.
     keywords:
       - data-not-instructions
       - source-config authority
@@ -1272,12 +1514,11 @@ lessons:
       - selection-scoped read
       - durable-vs-local
     decision: {state: candidate}
-    legacy: true
 
   - key: visual-companion-auth-hardening
     domains:
       - safety
-    layer: null
+    layer: enforcement
     what: >-
       The brainstorming companion's per-session secret-key model: URL carries
       `?key=<token>`, sets an HttpOnly/SameSite=Strict/per-port cookie; WebSocket upgrades
@@ -1303,26 +1544,29 @@ lessons:
     legacy_where: >-
       `skills/brainstorming/scripts/server.cjs`, `scripts/stop-server.sh` (under the skill
       dir), `docs/superpowers/specs/2026-06-10-visual-companion-auth-hardening-design.md`.
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: auth for a local brainstorm web server; fgOS serves no such UI.'
     keywords:
       - per-session secret key
       - confused deputy
       - realpath containment
       - PID-ownership proof
       - documented threat-model reasoning
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
   - key: websocket-frame-dos-guard
     domains:
       - safety
-    layer: null
+    layer: craft
     what: >-
       The hand-rolled WebSocket frame decoder rejects oversized 64-bit-length frames "from
       header alone" before any payload allocation, and asserts server frames are never
@@ -1335,91 +1579,43 @@ lessons:
     where:
       - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
       - superpowers@3dcbd5c:tests/brainstorm-server/ws-protocol.test.js
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: hand-rolled WebSocket decoder DoS guard, not an agent-platform concern.'
     keywords:
       - oversized-frame rejection
       - header-only DoS guard
       - RFC 6455 masking rule
+    also_fits:
+      - upstream
     decision: {state: candidate}
-    legacy: true
-
-  - key: workspace-health-contract
-    domains:
-      - safety
-    layer: null
-    what: >-
-      Một **từ vựng health chung** cho mọi bề mặt: 4 mức Healthy / Degraded (mọi op cho phép
-      + advisory) / Recoverable (primary còn, DB hỏng → read-only tới khi phục hồi) / Unsafe
-      (interchange hỏng không cứu được → dừng tới khi sửa tay), cài 1:1 trong
-      `WorkspaceHealth` với `is_operable()/needs_recovery()/is_fatal()`. Startup, `doctor`,
-      write-recovery, `sync --status` đều phân loại workspace bằng CÙNG taxonomy + cùng
-      recovery envelope thay vì mỗi chỗ tự bịa error story. Composite health =
-      **max(individual severities)** (nhiều Degraded KHÔNG leo thành Recoverable). Honesty
-      tường minh: `sync --status` chạy probe RẺ hơn `doctor` và ghi rõ "vắng mã anomaly =
-      'chưa đánh giá', KHÔNG phải 'đã pass'".
-    notable: >-
-      giải bài "mỗi surface kể một câu chuyện lỗi khác nhau" bằng một enum + recovery
-      envelope dùng chung — cùng tinh thần glossary-driven-vocab của harness nhưng cho
-      HEALTH runtime. Chi tiết vàng: probe-rẻ ghi rõ "absence = not evaluated" chống
-      đọc-nhầm partial-check thành clean bill. Hợp forgent reliability layer + beehive
-      baseline-gate (never build on red có thể diễn đạt bằng health state chung).
-    where:
-      - beads-rust@ab0288cb:docs/reliability/HEALTH_CONTRACT.md
-      - beads-rust@ab0288cb:src/health.rs
-      - beads-rust@ab0288cb:docs/ARCHITECTURE.md
-    contrast: null
-    host: reliability layer + baseline-gate của forgent
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 2
-      why: >-
-        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - 4-state health
-      - composite=max severity
-      - shared vocabulary
-      - absence≠passed
-      - recovery envelope
-      - is_operable
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row workspace-health-contract (beads-rust:workspace-health-contract):
-        Một từ vựng health CHUNG 4 mức (healthy/degraded/recoverable/unsafe,
-        composite=max-severity) mọi surface (startup/doctor/sync-status) dùng chung thay vì
-        mỗi chỗ tự bịa error story; honesty "absence = not evaluated ≠ passed". Cùng gene
-        glossary-driven-vocab (harness) cho HEALTH runtime + diễn đạt được beehive
-        never-build-on-red bằng health-state. R2 subsystem reliability; E2: br dogfood + hội
-        tụ với health-check của xưởng; F2 enum + classifier
-    legacy: true
 
   - key: worktree-threat-model
     domains:
       - safety
-    layer: null
+    layer: content
     what: >-
       Explicit statement that a same-UID cooperative subagent is "cooperative and fallible,
       not a security principal" — trust boundaries in worktree dispatch are about catching
       honest divergence (a worker on the wrong base commit, a stray reserved-path diff), not
       defending against an adversarial process.
-    where:
-      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
-    contrast: null
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+    contrast: already-covered
+    host: >-
+      docs/knowledge/worktree-dispatch-attestation-level-1-advisory-only-never-a/worktree-dispatch-attestation-level-1-advisory-only.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host worktree attestation knowledge already frames honest-divergence checks.
     keywords:
       - threat model
       - cooperative-not-adversarial trust boundary
@@ -1429,7 +1625,7 @@ lessons:
   - key: zero-dependency-security-posture
     domains:
       - safety
-    layer: null
+    layer: history
     what: >-
       The companion server was rewritten from ~1,200 lines of vendored `node_modules/`
       (Express/ws/chokidar, "714 tracked files") to a single ~250-300 line file using only
@@ -1446,16 +1642,18 @@ lessons:
       - >-
         superpowers@3dcbd5c:docs/superpowers/specs/2026-03-11-zero-dep-brainstorm-server-design.md
       - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: one plugin''s zero-dependency rewrite of its own server.'
     keywords:
       - supply-chain risk reduction
       - hand-rolled RFC 6455
       - vendored-dependency rejection
+    also_fits:
+      - upstream
     decision: {state: candidate}
-    legacy: true

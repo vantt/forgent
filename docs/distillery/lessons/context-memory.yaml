@@ -3,258 +3,219 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: ba-grade-specs-rebuild-bar
+  - key: context-rules-matrix
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      docs/specs/<area>.md tech-agnostic ở mức BA: acceptance test = "rebuild bar" — agent
-      chỉ đọc spec (giấu Pointers) dựng lại được behavior trên stack khác. Coverage label
-      (partial/full) + Open Gaps thay vì giả vờ đủ.
-    notable: '"meaning outlives the stack" — code chỉ là một rendering của spec.'
-    where:
-      - beehive@e70602a:skills/bee-scribing/SKILL.md
-    legacy_where: '`skills/bee-scribing/SKILL.md`, decision 0002'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: branch-summarization-separate-mechanism
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Distinct from compaction: fires on `/tree` navigation away from a branch, finds the
-      deepest COMMON ANCESTOR of old and new leaf positions, walks entries from the old leaf
-      back to that ancestor, and (if the user opts in) generates a summary attached at the
-      new position — preserving context from an abandoned branch without replaying it. Same
-      structured summary format and cumulative file-tracking mechanism as compaction, but a
-      genuinely separate trigger and entry type (`BranchSummaryEntry` vs `CompactionEntry`).
-    where:
-      - pi@e5dde9a:docs/compaction.md
-    legacy_where: '`docs/compaction.md` § Branch Summarization, § Cumulative File Tracking'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - branch summarization
-      - common ancestor
-      - BranchSummaryEntry
-    decision: {state: candidate}
-    legacy: true
-
-  - key: changeset-content-sha-immutability
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Durable changes chảy về harness qua semantic changeset (JSONL, header
-      `changeset.header` mang run_id). Symphony state ghi changeset_sync với content_sha256
-      BẤT BIẾN: update chỉ khi first-write (sha='') hoặc sha khớp, lệch →
-      ChangesetContentConflict. Sync workflow: preflight → acquire migration fence →
-      validate checkout dirtiness (chỉ cho phép `.harness/symphony.yml`, `.harness/runs/`,
-      `.tsbuildinfo`) → apply qua protocol → re-query verify SHA + applied flag khớp
-      trước/sau. Idempotent: đã apply cùng SHA → skip.
+      Ma trận phase (intake/planning/implementation/validation/trace) × lane → must read /
+      should read / skip; retrieval triggers ("nếu chạm schema, đọc docs/decisions/"); token
+      budget theo lane (tiny ~2K, normal ~5K, high-risk ~10K). Từ 9cc306d: thêm authority
+      gate table (request class → được mutate gì → context mặc định) + "Bounded Retrieval
+      Behavior" (không preload, mở rộng chỉ khi lane/phase/trigger đòi).
     notable: >-
-      content-addressed identity chống double-apply lệch nội dung ở tầng consumer — cùng cơ
-      chế với repository-harness:changeset-event-sourcing, xác nhận qua ranh giới hai
-      product; SHA verify hai đầu (trước+sau apply) là kỷ luật hiếm.
+      context là tài nguyên được lập ngân sách tường minh; `score-context` đo compliance
+      thực tế so với rule.
     where:
-      - symphony@2f0b257:crates/harness-symphony/src/sync.rs
-      - symphony@2f0b257:crates/harness-symphony/src/changeset.rs
-      - symphony@2f0b257:crates/harness-symphony/src/state.rs
-    contrast: null
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    contrast: extends
+    host: docs/platform/agent-start-context/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - content_sha256
-      - idempotent
-      - changeset sync
-    decision: {state: candidate}
-    legacy: true
-
-  - key: changeset-event-sourcing
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Mọi run ghi semantic changeset JSONL (header + operations story.add/update, trace.add,
-      decision.add...); idempotent replay; `db rebuild` dựng lại toàn bộ db từ changesets;
-      db gitignored nhưng changesets committed. Từ 9cc306d: changeset mang `content_sha256`
-      (conflict khi ID trùng mà content khác), thêm `db changeset status` (inspect không
-      ghi) + `db snapshot` (SQLite online backup atomic, báo logical hash + file hash).
-    notable: >-
-      giải bài toán "SQLite không diff được trong git" bằng event log commit được;
-      content-addressed identity chống double-apply lệch nội dung. Chi tiết cơ chế
-      (deep-dive 11/07 §6): changeset chỉ ghi khi env `HARNESS_RUN_ID` set, append JSONL
-      **trong cùng SQLite transaction** (rollback chung), payload là full-record chứ không
-      phải column diff. Cùng pattern với Beads (steveyegge) — hai bên hội tụ độc lập.
-    where:
-      - repository-harness@9cc306d:crates/harness-cli
-      - repository-harness@9cc306d:.harness/changesets
-    legacy_where: >-
-      `crates/harness-cli` (changeset apply/status, snapshot), `.harness/changesets/`,
-      migration 013
-    contrast: null
-    host: durable layer của forgent khi có db
-    score:
-      relevance: null
-      facts: null
-      evidence: 3
-      effort: 3
-      why: >-
-        legacy porting score R2 E3 F3 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: planned
-      reason: >-
-        porting-log row changeset-event-sourcing
-        (repository-harness:changeset-event-sourcing): **User chốt 2026-07-13 thành LUẬT**:
-        "db chỉ được vào khi là view; truth ở JSONL committed; rebuild từ zero" — engine
-        defer tới ngưỡng friction, chọn engine đảo-ngược-được. **Reconsideration-note sau
-        beads scan (2026-07-14)**: beads @303e263 đã RẼ KHỎI JSONL-truth sang Dolt-as-truth
-        khi multi-agent write thành tải chính (beads:dolt-as-versioned-truth) — E3 lịch sử
-        vẫn đúng nhưng quỹ đạo đổi; luật forgent VẪN hợp vì forgent single-writer + cần
-        git-diffable, song ngưỡng "multi-writer thành tải chính" giờ có tên là điểm phải xem
-        lại luật — human đã thấy note này. **Đối-trọng sau beads-rust scan (2026-07-15)**:
-        beads-rust — sibling độc lập của beads — CỐ Ý fork tại classic SQLite+JSONL rồi ĐỨNG
-        LẠI đó, tôi-luyện lõi (health contract/sync safety) thay vì đổi engine sang Dolt
-        (beads-rust:sqlite-jsonl-classic-truth). Tức cùng một hạt giống bd sinh ra hai quỹ
-        đạo NGƯỢC nhau; luật forgent (DB-là-view, JSONL-committed-là-truth) có bằng chứng
-        ĐỒNG THUẬN từ br, KHÔNG chỉ đối-nghịch từ bd-Dolt. Ngưỡng phải-xem-lại vẫn đúng chỗ
-        cũ (multi-writer thành tải chính). **Củng cố từ worktree-in-out consult
-        2026-07-28**: repository-harness:changeset-committed-truth-db-rebuild — cùng
-        pattern, không thêm evidence mới, fold vào row này thay vì tạo duplicate
-    legacy: true
-
-  - key: commit-bead-correlation-with-feedback
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Tương quan commit↔bead: mỗi commit gắn method (exact/heuristic) + confidence +
-      field_changes; `HistoryBeadCompat` giữ events, milestones
-      (created/claimed/closed/reopened), cycle_time (claim→close, create→close,
-      create→claim). **Feedback store** (`correlation.rs`): người xác nhận/bác bỏ link
-      (Confirm/Reject/Ignore + reason), lưu JSONL, tính accuracy_rate + avg confidence —
-      vòng tự-chỉnh độ tin. `file_intel.rs` dò orphan commit (không map bead nào) bằng
-      file-overlap + author-proximity, đề xuất bead khả dĩ.
-    notable: >-
-      Ký ức "việc này đã làm gì trong lịch sử" dựng từ git + feedback người → tính accuracy
-      để cải thiện. Cùng gene predicted→actual với distill outcome-loop và fgOS
-      compound-learning: dự đoán (correlation confidence) đối chiếu thực tế (confirm/reject)
-      để hiệu chỉnh.
-    where:
-      - beads-viewer-rust@7f96da4:src/analysis/git_history.rs
-      - beads-viewer-rust@7f96da4:src/analysis/correlation.rs
-      - beads-viewer-rust@7f96da4:src/analysis/file_intel.rs
-      - beads-viewer-rust@7f96da4:src/analysis/diff.rs
-      - beads-viewer-rust@7f96da4:src/analysis/history.rs
-      - beads-viewer-rust@7f96da4:src/analysis/suggest.rs
-    contrast: null
-    host: vòng tự-chỉnh của compound-learning forgent
-    score:
-      relevance: null
-      facts: null
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
       evidence: 2
       effort: 2
       why: >-
-        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - commit correlation
-      - confidence
-      - feedback store
-      - accuracy rate
-      - cycle time
-      - orphan commit
+        a: agents lack the rule they needed because always-loaded text is large; b: host has
+        L8 placement but no phase x lane must/should/skip read matrix with token budget; c:
+        applies to every session start; d: budget is checkable. Preset ev kept.
+    final_score: 12
     decision:
       state: candidate
       reason: >-
-        porting-log row predicted-actual-feedback-store
-        (beads-viewer-rust:commit-bead-correlation-with-feedback +
-        beads-viewer-rust:suggestion-feedback-loop): Gợi ý/tương-quan gắn confidence → người
-        confirm/reject → tính accuracy_rate để hiệu chỉnh ngưỡng. Cùng khung
-        predicted→actual với distill outcome-loop + fgOS compound-learning
-        (learnings/predicted-actual). R2; E2 hội tụ với outcome-loop đã có của xưởng; F2.
-        Đáng học: gợi ý luôn CAP + kèm confidence, không xả vô hạn
-    legacy: true
+        porting-log row context-rules-matrix (repository-harness:context-rules-matrix):
+        Phase × lane × must/should/skip + token budgets + score-context; E2: harness + NLAHs
+        research
 
-  - key: compaction-turn-boundary-algorithm
+  - key: subagent-context-injection-budget
     domains:
       - context-memory
-    layer: null
+    layer: enforcement
     what: >-
-      Auto-compaction triggers at `contextTokens > contextWindow - reserveTokens` (default
-      reserve 16384). Walks backward from newest message accumulating token estimates until
-      `keepRecentTokens` (default 20000) is reached — that's the cut point. Normally cuts at
-      turn boundaries (a "turn" = one user message through all its assistant/tool
-      responses); when a single turn exceeds the budget, it becomes a documented "split
-      turn" where the cut lands mid-turn at an assistant message, and pi generates TWO
-      summaries (history + turn-prefix) and merges them. Repeated compactions resume
-      summarizing from the PREVIOUS compaction's kept boundary (`firstKeptEntryId`), not
-      from the compaction entry itself, so nothing already-summarized gets re-summarized.
+      `subagent-init.cjs` targets ~200 tokens injected per spawned subagent (id/cwd/plan
+      paths/dev-rules reminder/naming templates), with a per-agent-type `contextPrefix`
+      config override and a plan-aware-agent allowlist (only
+      `planner`/`project-manager`/`code-simplifier`/`fullstack-developer` get the `## Plan
+      CLI` section).
     notable: >-
-      Cut points are restricted to user/assistant/BashExecution/custom messages — NEVER at a
-      tool result, because a tool result must stay attached to its originating tool call.
-      This is the kind of invariant that silently corrupts context if violated.
+      a concrete, named token budget for subagent boilerplate injection, not just "inject
+      what seems relevant" — and the injected content itself is role-conditional, not
+      identical for every subagent type.
     where:
-      - pi@e5dde9a:docs/compaction.md
-    legacy_where: '`docs/compaction.md` § How It Works, § Split Turns, § Cut Point Rules'
-    contrast: null
+      - claudekit-engineer@ed8a1fa7:claude/hooks/subagent-init.cjs
+    contrast: extends
+    host: docs/platform/agent-start-context/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: spawned agents get too much or too little start context (instructions too large);
+        b: agent-start-context has no per-agent-type ~200 token budget; d: budget plus
+        allowlist checkable. One source.
+    final_score: 9
     keywords:
-      - auto-compaction
-      - split turn
-      - cut point rules
-      - firstKeptEntryId
-      - reserveTokens/keepRecentTokens
+      - SubagentStart injection budget
+      - contextPrefix override
+    decision: {state: candidate}
+
+  - key: explicit-freshness-deadline
+    domains:
+      - context-memory
+    layer: enforcement
+    what: >-
+      Optional `stale_after` is an absolute ISO-8601 instant; consumers can mechanically
+      mark a concept stale with `now >= stale_after` without guessing a relative TTL.
+    notable: >-
+      Freshness is explicit and consumer-independent. Invalid or timezone-less values are
+      ignored rather than guessed.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/bundle/document.py
+    contrast: extends
+    host: docs/platform/documentation
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: stale docs/instructions mislead an agent with no marker; b: host has live-proof
+        due instants on backlog rows but no stale_after on knowledge units; d:
+        now>=stale_after is mechanical. One source.
+    final_score: 6
+    keywords:
+      - stale_after
+      - freshness
+      - ISO 8601
+    decision: {state: candidate}
+
+  - key: pi-bootstrap-rearm-on-compact
+    domains:
+      - context-memory
+    layer: enforcement
+    what: >-
+      Pi's extension arms a re-injection flag on both `session_start` and `session_compact`,
+      disarms on `agent_end` — so the bootstrap context is guaranteed to survive a
+      compaction event without being duplicated on every ordinary turn.
+    notable: >-
+      Same underlying problem as the SDD ledger (compaction can erase context) solved at the
+      harness-integration layer instead of the skill layer.
+    where:
+      - superpowers@3dcbd5c:.pi/extensions/superpowers.ts
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: after compaction the injected rule bootstrap is gone and the agent works without
+        its rules; b: host start-context has no re-arm on compact event; d: flag armed on
+        session_start and compact, disarmed on agent_end. One source.
+    final_score: 6
+    keywords:
+      - session_compact re-arm
+      - bootstrap persistence across compaction
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: resumed-session-missing-cwd-guard
+    domains:
+      - context-memory
+    layer: enforcement
+    what: >-
+      Undocumented mechanism: `session-cwd.ts` detects when a session being
+      resumed/forked/imported has a stored working directory that no longer exists on disk
+      (deleted, moved, or a different machine), and produces a dedicated error class plus a
+      formatted prompt/error message instead of silently failing deeper in the resume path
+      or resolving to the wrong cwd.
+    where:
+      - pi@e5dde9a:src/core/session-cwd.ts
+    legacy_where: >-
+      `src/core/session-cwd.ts` (`assertSessionCwdExists`, `MissingSessionCwdError`,
+      `formatMissingSessionCwdPrompt`)
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: resuming a session whose cwd vanished fails silently in the harness; b:
+        session-host has no missing-cwd error class found; d: a typed check with explicit
+        error. One source.
+    final_score: 6
+    keywords:
+      - missing session cwd
+      - resume guard
+      - MissingSessionCwdError
+    also_fits:
+      - project:forgent
     decision: {state: candidate}
     legacy: true
 
   - key: context-md-source-of-truth
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       `docs/history/<feature>/CONTEXT.md` is the single source of truth for locked product
       decisions (`D1, D2, …`), logged only through `bee.mjs decisions`, never by
       hand-editing the underlying `decisions.jsonl`.
-    where:
-      - beehive@1.3.9:AGENTS.md
-      - beehive@1.3.9:.claude/skills/bee-exploring/SKILL.md
-      - beehive@1.18.3:bee-planning/SKILL.md
-    contrast: null
-    host: >-
-      src/state/store.mjs addDecision + gates[id] fold (src/state/replay.mjs:166-172),
-      tsk-63c/tsk-6b6
+    where: []
+    legacy_where: >-
+      beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-exploring/SKILL.md;
+      beehive@1.18.3:bee-planning/SKILL.md
+    contrast: extends
+    host: docs/platform/decision-citation-drift
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
       evidence: 2
       effort: 2
       why: >-
-        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: locked decisions hand-edited or scattered get lost; b: host decisions live in
+        spec history but no log-only-through-verb door per feature; d: verb-only write.
+        Preset ev kept.
+    final_score: 6
     keywords:
       - CONTEXTmd
       - decision IDs
@@ -276,73 +237,93 @@ lessons:
         new subsystem
     legacy: true
 
-  - key: context-overflow-auto-recovery
+  - key: progress-ledger-survives-compaction
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      When a request errors with a context-window overflow, pi can automatically drop the
-      failed assistant message, run compaction, and retry ONCE — but only if it recognizes
-      the error as an overflow from `errorMessage` pattern matching. Custom/non-standard
-      providers are expected to normalize their own overflow errors via a `message_end`
-      handler that rewrites `errorMessage` to start with a phrase pi recognizes (the generic
-      fallback `context_length_exceeded` is called out as the safest choice), scoped
-      carefully to that provider so unrelated errors (e.g. rate limits) are never
-      mis-triggered into a wasted compaction.
+      SDD's `progress.md` ledger is explicitly designed as the recovery mechanism across
+      context compaction, since "conversation memory does not survive compaction" — task
+      status, fix-round count, and parked-finding rulings are written to disk in a strict
+      grep-able line format rather than relying on todos or conversation state alone.
+    notable: >-
+      A RED-baseline eval (25 fresh-subagent reps, 3 fixture framings) found controllers
+      **never actually adopted a stale foreign ledger blindly** — they always caught
+      mismatches via forensic git-log cross-checking, at a measured cost of 6-13 tool calls
+      per resume (mean 9.0). The plan-scoped-workspace fix (`sdd-workspace`) still shipped
+      on structural grounds even though the RED test didn't reproduce the failure directly.
     where:
-      - pi@e5dde9a:docs/custom-provider.md
-    legacy_where: '`docs/custom-provider.md` § Context Overflow Errors'
-    contrast: null
+      - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
+    legacy_where: >-
+      `skills/subagent-driven-development/SKILL.md` (ledger format; full mechanism in this
+      file's `sdd-ledger-and-circuit-breaker` entry under the orchestration domain).
+    contrast: extends
+    host: core/skills/_shared/catchup-self-recovery.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: conversation memory lost on compaction so task status and parked rulings vanish;
+        b: plan phase status exists but no grep-able ledger of fix-round and parked-finding
+        rulings; d: strict line format is checkable.
+    final_score: 6
     keywords:
-      - context overflow recovery
-      - message_end error rewrite
-      - context_length_exceeded
+      - ledger-as-memory
+      - compaction survival
+      - forensic git-log cross-check
     decision: {state: candidate}
     legacy: true
 
-  - key: context-rules-matrix
+  - key: mailbox-lifecycle-and-retention
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Ma trận phase (intake/planning/implementation/validation/trace) × lane → must read /
-      should read / skip; retrieval triggers ("nếu chạm schema, đọc docs/decisions/"); token
-      budget theo lane (tiny ~2K, normal ~5K, high-risk ~10K). Từ 9cc306d: thêm authority
-      gate table (request class → được mutate gì → context mặc định) + "Bounded Retrieval
-      Behavior" (không preload, mở rộng chỉ khi lane/phase/trigger đòi).
+      Messages and sessions live in SQLite (WAL). Hook-only sessions expire after 6 h
+      without a hook or when their pid dies; a gone session is forgotten after 24 h together
+      with its unread mail; outbox entries older than 7 days are dropped; the daemon does
+      not forget anything in the first 6 h after it starts, while live sessions re-register.
     notable: >-
-      context là tài nguyên được lập ngân sách tường minh; `score-context` đo compliance
-      thực tế so với rule.
+      Retention is per kind of thing (session mail 1 day, machine outbox 1 week) and unread
+      mail is deleted with the forgotten session so a later session reusing the name cannot
+      receive it. There is no expiry notice to the sender.
     where:
-      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
-    contrast: null
-    host: context budget layer
+      - reason-network@19b1fbf:src/store.rs
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: 2
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
       effort: 2
       why: >-
-        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row context-rules-matrix (repository-harness:context-rules-matrix):
-        Phase × lane × must/should/skip + token budgets + score-context; E2: harness + NLAHs
-        research
-    legacy: true
+        a: unread mail and dead sessions pile up and a dead head still receives work; b:
+        mailbox spec lacks explicit TTL per class (6h hook-only, 24h gone, 7d outbox); d:
+        retention sweep; e: silent leak. One source.
+    final_score: 6
+    keywords:
+      - HOOK_TTL_MS
+      - FORGET_MS
+      - forget_sessions
+      - outbox
+    decision: {state: candidate}
 
   - key: crash-transcript-recovery-mining
     domains:
       - context-memory
-    layer: null
+    layer: enforcement
     what: >-
       Từ 05a131f (transcript-recovery + hardening-5): phiên crash (khác phiên đóng sạch)
       được phát hiện RẺ tại mỗi lần `bee status --json`. Ứng viên phải thoả TẤT CẢ: không
@@ -369,16 +350,22 @@ lessons:
       - beehive@05a131f:skills/bee-hive/templates/bee.mjs
       - beehive@05a131f:skills/bee-hive/SKILL.md
       - beehive@05a131f:docs/specs/workflow-state.md
-    contrast: null
-    host: lớp phục hồi phiên của forgent
+    contrast: extends
+    host: docs/platform/supervision/spec.md
     score:
-      relevance: null
-      facts: null
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
       evidence: 1
       effort: 2
       why: >-
-        legacy porting score R2 E1 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: a crashed head's unwritten learnings are lost unnoticed; b: supervision spec
+        covers dead heads but not mining crashed transcripts for missing clean-end; d: cheap
+        detector at status. Preset ev kept.
+    final_score: 4.5
     keywords:
       - clean-end trio
       - mining window
@@ -396,63 +383,50 @@ lessons:
         transcript thô không bao giờ vào context orchestrator; cửa sổ chặn cứng 500 event
         sau settlement bền gần nhất; kết quả vào hàng đợi `--source mined` (chưa xác nhận),
         không bao giờ tự thành decision. E1: mới, chưa có outcome
-    legacy: true
 
-  - key: critical-patterns-digest
+  - key: handoff-pause-vs-planned-next
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      `docs/history/learnings/critical-patterns.md` is mandatory reading before any planning
-      or execution — a short, curated, continuously-appended digest of hard-won patterns,
-      distinct from the full dated learnings log.
-    where:
-      - beehive@1.3.9:AGENTS.md
-      - beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
-    contrast: null
+      `.bee/HANDOFF.json` has two kinds: `pause` (surface saved state, wait for explicit
+      human confirmation, never auto-resume) and `planned-next` (a capped-with-green-verify
+      cell whose next unit is already claimed) — only the latter auto-adopts, and only at a
+      genuinely fresh-session boundary (a `/clear` or new session), never on a resumed or
+      memory-compacted session.
+    notable: >-
+      A missing or unknown handoff kind reads as `pause` — a fail-safe default that always
+      falls back to the safer, human-gated behavior rather than silently auto-resuming.
+    where: []
+    legacy_where: beehive@1.3.9:AGENTS.md
+    contrast: extends
+    host: core/skills/handoff
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an auto-resumed stale handoff re-runs work unattended outside its frame; b: host
+        handoff has no pause vs planned-next kind with adoption only at fresh boundary; d:
+        kind field gates adoption. One source.
+    final_score: 4.5
     keywords:
-      - critical-patternsmd
-      - mandatory pre-read
-    decision: {state: candidate}
-    legacy: true
-
-  - key: cumulative-file-tracking-across-summaries
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Both compaction and branch summarization extract file read/write operations from the
-      messages being summarized AND from the previous compaction/branch-summary's own
-      `details` payload, so `readFiles`/`modifiedFiles` accumulate across an arbitrary chain
-      of compactions/nested branch summaries instead of resetting each time.
-    where:
-      - pi@e5dde9a:docs/compaction.md
-    legacy_where: '`docs/compaction.md` § Cumulative File Tracking'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - readFiles
-      - modifiedFiles
-      - cumulative tracking
-      - CompactionDetails
+      - HANDOFFjson
+      - pause
+      - planned-next
+      - fail-safe default
     decision: {state: candidate}
     legacy: true
 
   - key: decision-citation-and-reversal-sweep
     domains:
       - context-memory
-    layer: null
+    layer: enforcement
     what: >-
       New system since v1.18.3, `docs/knowledge/areas/decision-memory/overview.md` (9
       business rules). Decisions carry a global content-hash `short8` id (never a small
@@ -480,25 +454,29 @@ lessons:
       decision lived only in the log; every artifact that stated the old conclusion kept
       restating it") this project's own hand-maintained `docs/decisions/0000-index.md` has
       no mechanism against.
-    where:
-      - beehive@v2.7.0:docs/knowledge/areas/decision-memory/overview.md
-      - beehive@v2.7.0:packages/bee-rs/crates/bee/src/verbs/decisions
+    where: []
     legacy_where: >-
       `docs/knowledge/areas/decision-memory/overview.md`,
       `packages/bee-rs/crates/bee/src/verbs/decisions/` (upstream/main only — not yet in the
-      tracked fork branch).
-    contrast: null
-    host: >-
-      quy ước trích dẫn ADR/RUL/D-local + `docs/decisions/0000-index.md` supersede-trỏ-ngược
-      hiện tại (tsk-37i)
+      tracked fork branch).;
+      beehive@v2.7.0:docs/knowledge/areas/decision-memory/overview.md;
+      beehive@v2.7.0:packages/bee-rs/crates/bee/src/verbs/decisions
+    contrast: extends
+    host: docs/platform/decision-citation-drift
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
       evidence: 2
       effort: 3
       why: >-
-        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: reversing a decision leaves artifacts citing the old one (drift between
+        mechanisms); b: host has decision-citation-drift area, extends with short8
+        content-hash ids and reversal sweep; d: citation check. Preset ev kept.
+    final_score: 4
     keywords:
       - short8 citation
       - reversal-propagation sweep
@@ -522,337 +500,83 @@ lessons:
         relation-required guard — subsystem, không phải script nhỏ
     legacy: true
 
-  - key: discovered-from-lineage
+  - key: changeset-content-sha-immutability
     domains:
       - context-memory
-    layer: null
+    layer: enforcement
     what: >-
-      Việc phát hiện GIỮA lúc làm việc khác được ghi bằng edge `discovered-from`
-      (non-blocking) — dòng dõi "làm A lòi ra B" là dữ liệu đồ thị query được; inheritance
-      xuyên repo qua federation.
+      Durable changes chảy về harness qua semantic changeset (JSONL, header
+      `changeset.header` mang run_id). Symphony state ghi changeset_sync với content_sha256
+      BẤT BIẾN: update chỉ khi first-write (sha='') hoặc sha khớp, lệch →
+      ChangesetContentConflict. Sync workflow: preflight → acquire migration fence →
+      validate checkout dirtiness (chỉ cho phép `.harness/symphony.yml`, `.harness/runs/`,
+      `.tsbuildinfo`) → apply qua protocol → re-query verify SHA + applied flag khớp
+      trước/sau. Idempotent: đã apply cùng SHA → skip.
     notable: >-
-      mảnh compound-learning thuần: friction/phát-hiện không rơi vào ghi chú tự do mà thành
-      edge có ngữ nghĩa — đối chiếu capture-queue của beehive (text stub) và
-      friction-backlog của harness (row); beads cho nó topology.
+      content-addressed identity chống double-apply lệch nội dung ở tầng consumer — cùng cơ
+      chế với repository-harness:changeset-event-sourcing, xác nhận qua ranh giới hai
+      product; SHA verify hai đầu (trước+sau apply) là kỷ luật hiếm.
     where:
-      - beads@303e263:docs/core-concepts
-      - beads@303e263:AGENT_INSTRUCTIONS.md
-    contrast: null
-    host: capture layer của compound stack forgent
+      - symphony@2f0b257:crates/harness-symphony/src/sync.rs
+      - symphony@2f0b257:crates/harness-symphony/src/changeset.rs
+      - symphony@2f0b257:crates/harness-symphony/src/state.rs
+    contrast: extends
+    host: docs/platform/event-store/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
-      why: >-
-        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - discovered-from
-      - lineage
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row discovered-from-lineage (beads:discovered-from-lineage): "Làm A lòi
-        ra B" là edge có ngữ nghĩa thay vì ghi chú tự do; E2: beads production + cùng họ
-        beehive capture-queue/harness friction-backlog (ba cách cùng một nhu cầu); F1: một
-        dep-type + convention
-    legacy: true
-
-  - key: disk-as-source-of-truth
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Nhiều skill (ce-optimize, ce-dogfood, ce-sweep, ce-handoff) coi FILE-write-then-verify
-      là bắt buộc cho durability; conversation context KHÔNG BAO GIỜ là canonical state.
-      Session compaction + context loss là kỳ vọng; kết quả trên đĩa sống sót cả hai.
-      Checkpoint marker (result.yaml, experiment-log.yaml, sweep state, dogfood report) cho
-      crash recovery + resume. ce-handoff: reserve atomically, never check-then-write.
-    notable: >-
-      bản áp-dụng-rộng của beehive:state-vs-log-two-physics + beehive HANDOFF discipline —
-      CE thực thi "disk là truth, context là ephemeral" ở MỌI skill dài, với
-      write-then-read-back verify. "Results table in conversation without writing to disk
-      first = a bug" là câu chốt đáng port thành doctrine.
-    where:
-      - compound-engineering-plugin@32fae6c:skills/ce-optimize/SKILL.md
-      - compound-engineering-plugin@32fae6c:skills/ce-handoff/SKILL.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - disk-as-truth
-      - write-then-verify
-      - checkpoint marker
-      - resume
-      - atomic reserve
-      - compaction-survivable
-    decision: {state: candidate}
-    legacy: true
-
-  - key: dolt-as-versioned-truth
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      **Pivot lớn**: Dolt SQL (`.beads/dolt/`, gitignored) là single canonical source; JSONL
-      chỉ còn interchange/export (`issues.jsonl`). Concurrency chuyển từ branch-per-worker
-      sang **all-on-main + transaction discipline** (engdocs/design); 3-phase commit
-      (mutation → PostWriteCommit → PostWritePush); sync qua `bd dolt push/pull` (Dolt
-      native chứ không git).
-    notable: >-
-      hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git +
-      db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ
-      git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge
-      cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI
-      JSONL-truth khi multi-agent write trở thành tải chính.
-    where:
-      - beads@303e263:engdocs/design
-      - beads@303e263:PROPOSAL-pluggable-storage-backends.md
-      - beads@303e263:docs/core-concepts
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - Dolt
-      - all-on-main
-      - 3-phase commit
-      - JSONL export-only
-    decision: {state: candidate}
-    legacy: true
-
-  - key: durable-origin-vs-contribution-history
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      OKF distinguishes current generated metadata and verification events from the content
-      itself; the v0.2 model provides appendable actor/timestamp facts without embedding a
-      full audit log in every document.
-    notable: >-
-      This is a useful boundary for forgent: compact document metadata, durable event
-      history elsewhere, and a derived trust view.
-    where:
-      - okf@ad30107:SPEC.md
-      - okf@ad30107:src/reference_agent/bundle/document.py
-      - okf@ad30107:bundles/acme_retail/log.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - actor
-      - provenance
-      - verification events
-      - log
-    decision: {state: candidate}
-    legacy: true
-
-  - key: event-sourced-decisions
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      decisions.jsonl append-only qua CLI verb (log/supersede/redact/active/search — không
-      bao giờ hand-edit); D-ID cited trong spec/cell; write-time redaction, datamark on
-      read.
-    notable: >-
-      decision record có Status/Confidence/Source/Alternatives — audit trail thiết kế đầy
-      đủ.
-    where:
-      - beehive@e70602a:templates/lib/decisions.mjs
-      - beehive@e70602a:docs/decisions
-    legacy_where: '`templates/lib/decisions.mjs`, `docs/decisions/` format'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: explicit-freshness-deadline
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Optional `stale_after` is an absolute ISO-8601 instant; consumers can mechanically
-      mark a concept stale with `now >= stale_after` without guessing a relative TTL.
-    notable: >-
-      Freshness is explicit and consumer-independent. Invalid or timezone-less values are
-      ignored rather than guessed.
-    where:
-      - okf@ad30107:SPEC.md
-      - okf@ad30107:src/reference_agent/bundle/document.py
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - stale_after
-      - freshness
-      - ISO 8601
-    decision: {state: candidate}
-    legacy: true
-
-  - key: four-bucket-context-strategy
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      context-engineering skill's Write/Select/Compress/Isolate framework with measured
-      thresholds: warn at 70% context utilization, optimize at 80%; compaction target 50–70%
-      token reduction at <5% quality loss; cache-hit target 70%+; multi-agent cost ≈15×
-      single-agent.
-    notable: >-
-      gives context-budget decisions named numeric thresholds instead of leaving "when to
-      compress/isolate" to intuition — makes the tradeoff auditable.
-    where:
-      - claudekit-engineer@ed8a1fa7:claude/skills/context-engineering/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/context-fundamentals.md
-      - claudekit-engineer@ed8a1fa7:references/context-compression.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - Write/Select/Compress/Isolate
-      - 70%/80% thresholds
-      - cache-hit target
-    decision: {state: candidate}
-    legacy: true
-
-  - key: four-memory-types
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      4 loại memory scope/lifetime/TTL riêng: working (task, session-only, never-persist),
-      episodic (project, 90d default / 365d nếu important:
-      blocked/human-feedback/quality<0.4/new-pattern), semantic (global, versioned, chỉ đổi
-      khi knowledge file đổi), procedural (project, never auto-delete, user
-      preferences/patterns với confidence+evidence). **Consolidation** cuối task/session:
-      extract lessons → ghi episodic → update procedural (newer-wins, confidence>0.7 +
-      evidence≥2) → clear working. Context injection có cap (episodic 5, procedural 10,
-      semantic on-demand 5).
-    notable: >-
-      phân loại memory theo khoa học nhận thức (working/episodic/semantic/procedural) với
-      consolidation loop + importance-weighted forgetting — tinh vi hơn state-vs-log của
-      beehive; procedural memory (pattern học được, reinforcement +0.1/contradiction −0.2)
-      là self-improvement ở tầng agent.
-    where:
-      - marketing-cockpit@588d800:.fgOS/memory/schema.yaml
-      - marketing-cockpit@588d800:.fgOS/memory/retention-policy.yaml
-    contrast: null
-    host: higher layer (process/framework/skill) của forgent
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 3
-      why: >-
-        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - episodic
-      - procedural
-      - consolidation
-      - forgetting
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row typed-memory-consolidation (marketing-cockpit:four-memory-types +
-        marketing-cockpit:procedural-memory-reinforcement): Từ deep-dive `state`: 4 loại
-        memory + consolidation loop + quên có trọng số bằng chứng (±0.1/−0.2). Thứ
-        beehive/harness/symphony đều KHÔNG có. ~~CÓ ĐIỀU KIỆN~~ **Điều kiện resolve
-        2026-07-13 (user)**: kiến trúc 2 tầng đồng thời — lower layer
-        (state/FSM/cursor/changeset) giữ 2-physics, higher layer dùng 4 mem-type; hai mô
-        hình phân tầng, không phủ định. Port khi dựng higher layer (sau Phase 1-2 của
-        compound stack); retention math tự hiệu chỉnh, không bê nguyên số fgOS
-    legacy: true
-
-  - key: four-memory-types-port
-    domains:
-      - context-memory
-    layer: null
-    what: 'Porting-log row: four-memory-types (marketing-cockpit:four-memory-types)'
-    notable: >-
-      working/episodic/semantic/procedural + consolidation + importance-forgetting; mở rộng
-      beehive:state-vs-log (2→4 loại); E2: fgOS dogfood, mô hình nhận thức có cơ sở
-    where:
-      - marketing-cockpit@588d800:.fgOS/memory/schema.yaml
-      - marketing-cockpit@588d800:.fgOS/memory/retention-policy.yaml
-    contrast: null
-    host: knowledge/memory layer forgent
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
       effort: 2
       why: >-
-        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row four-memory-types (marketing-cockpit:four-memory-types):
-        working/episodic/semantic/procedural + consolidation + importance-forgetting; mở
-        rộng beehive:state-vs-log (2→4 loại); E2: fgOS dogfood, mô hình nhận thức có cơ sở
-    legacy: true
+        a: double-apply with changed content corrupts durable state; b: event-store spec has
+        idempotent replay but no content-sha conflict on same id (check); d: sha conflict
+        check; e: silent drift until rebuild. One source (symphony).
+    final_score: 4
+    keywords:
+      - content_sha256
+      - idempotent
+      - changeset sync
+    decision: {state: candidate}
 
-  - key: generation-verification-separation
+  - key: critical-patterns-digest
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      `generated` records who/when last meaningfully changed content; `verified` records
-      independent confirmation events. Consumers derive `unverified`, `machine-confirmed`,
-      or `human-reviewed` tiers.
-    notable: >-
-      Authorship and confirmation are deliberately separate axes. A document can change
-      without being reverified, or be reverified without regeneration.
-    where:
-      - okf@ad30107:SPEC.md
-      - okf@ad30107:src/reference_agent/bundle/document.py
-      - okf@ad30107:bundles/acme_retail/metrics/revenue.md
-    contrast: null
+      `docs/history/learnings/critical-patterns.md` is mandatory reading before any planning
+      or execution — a short, curated, continuously-appended digest of hard-won patterns,
+      distinct from the full dated learnings log.
+    where: []
+    legacy_where: beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
+    contrast: extends
+    host: core/skills/_shared/friction-capture.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: hard-won patterns scattered across history are not read before planning; b:
+        friction rank exists but no mandatory curated digest read. One source.
+    final_score: 4
     keywords:
-      - generated
-      - verified
-      - trust tier
-      - actor convention
+      - critical-patternsmd
+      - mandatory pre-read
     decision: {state: candidate}
     legacy: true
 
   - key: handoff-at-65-percent
     domains:
       - context-memory
-    layer: null
+    layer: enforcement
     what: >-
       ~65% context → ghi `.bee/HANDOFF.json` (phase/feature/cells in flight/next action) và
       pause sạch; session sau KHÔNG BAO GIỜ auto-resume — surface cho user chờ xác nhận. Từ
@@ -878,84 +602,220 @@ lessons:
       `AGENTS.md` rule 4, `docs/03-workflow.md`, `.bee/bin/lib/state.mjs`
       (writeHandoff/adoptHandoff), `.bee/bin/hooks/bee-session-init.mjs` (source-gated
       adoption), spec `docs/specs/workflow-state.md` B15
-    contrast: null
+    contrast: extends
+    host: core/skills/handoff
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: context exhaustion mid-run loses in-flight state; b: host has a handoff skill but
+        no threshold trigger writing structured pause; d: threshold hook. Never-auto-resume
+        is a decision, kept.
+    final_score: 3
     decision: {state: candidate}
     legacy: true
 
-  - key: handoff-pause-vs-planned-next
+  - key: generation-verification-separation
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      `.bee/HANDOFF.json` has two kinds: `pause` (surface saved state, wait for explicit
-      human confirmation, never auto-resume) and `planned-next` (a capped-with-green-verify
-      cell whose next unit is already claimed) — only the latter auto-adopts, and only at a
-      genuinely fresh-session boundary (a `/clear` or new session), never on a resumed or
-      memory-compacted session.
+      `generated` records who/when last meaningfully changed content; `verified` records
+      independent confirmation events. Consumers derive `unverified`, `machine-confirmed`,
+      or `human-reviewed` tiers.
     notable: >-
-      A missing or unknown handoff kind reads as `pause` — a fail-safe default that always
-      falls back to the safer, human-gated behavior rather than silently auto-resuming.
+      Authorship and confirmation are deliberately separate axes. A document can change
+      without being reverified, or be reverified without regeneration.
     where:
-      - beehive@1.3.9:AGENTS.md
-    contrast: null
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/bundle/document.py
+      - okf@ad30107:bundles/acme_retail/metrics/revenue.md
+    contrast: extends
+    host: docs/platform/documentation
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: unverified generated text is trusted as fact; b: host has no generated vs
+        verified tier on documents; d: derived unverified/machine-confirmed/human-reviewed
+        tiers can be checked.
+    final_score: 3
     keywords:
-      - HANDOFFjson
-      - pause
-      - planned-next
-      - fail-safe default
+      - generated
+      - verified
+      - trust tier
+      - actor convention
+    decision: {state: candidate}
+
+  - key: settlement-capture-unprompted
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Phát hiện "settlement" (rule chốt, behavior xác nhận, value tune xong) là nhiệm vụ của
+      agent MỖI TURN, không chờ user bảo ghi; high-risk merge spec ngay, lane khác queue
+      capture stub vào `.bee/capture-queue.jsonl`, flush tại
+      wrap-up/PreCompact/session-start.
+    notable: >-
+      SELF-TRIGGERING skill description + capture queue = không mất tri thức giữa chừng
+      phiên.
+    where:
+      - beehive@e70602a:AGENTS.md
+      - beehive@e70602a:skills/bee-scribing/SKILL.md
+    legacy_where: '`AGENTS.md` rule 9, `skills/bee-scribing/SKILL.md` (capture mode)'
+    contrast: extends
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: settled rules and confirmed behavior stay in chat and are lost; b: host L5 q6
+        asks for learning at close, not per turn capture queue; d: capture-queue flushed at
+        wrap-up/PreCompact. One source.
+    final_score: 3
     decision: {state: candidate}
     legacy: true
 
-  - key: install-telemetry-gated-attribution-headers
+  - key: ba-grade-specs-rebuild-bar
     domains:
       - context-memory
-    layer: null
+    layer: validation
     what: >-
-      Undocumented mechanism: when `PI_TELEMETRY`/`enableInstallTelemetry` is on, pi adds
-      attribution HTTP headers identifying itself as the calling client to specific KNOWN
-      aggregator hosts only (OpenRouter, NVIDIA NIM, Cloudflare AI Gateway, OpenCode) — not
-      a blanket header on every provider request.
-    notable: >-
-      Scoped to a hard-coded allowlist of aggregator hosts rather than every provider —
-      attribution headers are treated as an aggregator-specific courtesy/analytics signal,
-      not a universal client-identification stamp.
+      docs/specs/<area>.md tech-agnostic ở mức BA: acceptance test = "rebuild bar" — agent
+      chỉ đọc spec (giấu Pointers) dựng lại được behavior trên stack khác. Coverage label
+      (partial/full) + Open Gaps thay vì giả vờ đủ.
+    notable: '"meaning outlives the stack" — code chỉ là một rendering của spec.'
     where:
-      - pi@e5dde9a:src/core/provider-attribution.ts
-      - pi@e5dde9a:src/core/telemetry.ts
-    legacy_where: >-
-      `src/core/provider-attribution.ts` (`mergeProviderAttributionHeaders`),
-      `src/core/telemetry.ts` (`isInstallTelemetryEnabled`)
-    contrast: null
+      - beehive@e70602a:skills/bee-scribing/SKILL.md
+    legacy_where: '`skills/bee-scribing/SKILL.md`, decision 0002'
+    contrast: extends
+    host: docs/platform/platform-foundations.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - attribution headers
-      - install telemetry
-      - aggregator hosts
-      - PI_TELEMETRY
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: spec text drifts from what a stranger agent can rebuild, so agents lack contract
+        (stale instructions); b: DoD L5 names no rebuild test; d: a hidden-Pointers rebuild
+        check is a gate. One source.
+    final_score: 3
     decision: {state: candidate}
     legacy: true
+
+  - key: four-memory-types
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      4 loại memory scope/lifetime/TTL riêng: working (task, session-only, never-persist),
+      episodic (project, 90d default / 365d nếu important:
+      blocked/human-feedback/quality<0.4/new-pattern), semantic (global, versioned, chỉ đổi
+      khi knowledge file đổi), procedural (project, never auto-delete, user
+      preferences/patterns với confidence+evidence). **Consolidation** cuối task/session:
+      extract lessons → ghi episodic → update procedural (newer-wins, confidence>0.7 +
+      evidence≥2) → clear working. Context injection có cap (episodic 5, procedural 10,
+      semantic on-demand 5).
+    notable: >-
+      phân loại memory theo khoa học nhận thức (working/episodic/semantic/procedural) với
+      consolidation loop + importance-weighted forgetting — tinh vi hơn state-vs-log của
+      beehive; procedural memory (pattern học được, reinforcement +0.1/contradiction −0.2)
+      là self-improvement ở tầng agent.
+    where:
+      - marketing-cockpit@588d800:.fgOS/memory/schema.yaml
+      - marketing-cockpit@588d800:.fgOS/memory/retention-policy.yaml
+    contrast: new
+    host: higher layer (process/framework/skill) của forgent
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 3
+      why: >-
+        a: working/episodic/semantic/procedural lifetimes absent so memory piles up or
+        vanishes; b: host L2 has two tiers only. Preset ev/effort kept.
+    final_score: 2.67
+    keywords:
+      - episodic
+      - procedural
+      - consolidation
+      - forgetting
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row typed-memory-consolidation (marketing-cockpit:four-memory-types +
+        marketing-cockpit:procedural-memory-reinforcement): Từ deep-dive `state`: 4 loại
+        memory + consolidation loop + quên có trọng số bằng chứng (±0.1/−0.2). Thứ
+        beehive/harness/symphony đều KHÔNG có. ~~CÓ ĐIỀU KIỆN~~ **Điều kiện resolve
+        2026-07-13 (user)**: kiến trúc 2 tầng đồng thời — lower layer
+        (state/FSM/cursor/changeset) giữ 2-physics, higher layer dùng 4 mem-type; hai mô
+        hình phân tầng, không phủ định. Port khi dựng higher layer (sau Phase 1-2 của
+        compound stack); retention math tự hiệu chỉnh, không bê nguyên số fgOS
+
+  - key: remember-prime-memory-loop
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Agent memory sống TRONG hệ task: `bd remember` ghi tri thức phiên, `bd prime` nạp lại
+      đầu phiên sau — memory là bead, cùng store, cùng sync, cùng federation với việc. Kết
+      hợp context profiles per-agent.
+    notable: >-
+      trả lời câu "memory sống ở đâu" bằng "trong chính đồ thị việc" — không cần store
+      memory riêng như fgOS; đổi lại không có typed-lifecycle (TTL/consolidation math).
+    where:
+      - beads@303e263:README.md
+      - beads@303e263:AGENTS.md
+      - beads@303e263:docs/core-concepts
+    contrast: extends
+    host: docs/platform/agent-context-engine/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: session learnings are not reloaded at next start; b: host has knowledge units and
+        friction but no remember/prime verbs pair in the work-item store.
+    final_score: 2
+    keywords:
+      - bd remember
+      - bd prime
+      - context profile
+    decision: {state: candidate}
 
   - key: intervention-log
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Bảng intervention ghi durable mọi lần chỉnh hướng:
       correction/override/escalation/approval, từ người/reviewer/CI/agent.
@@ -963,122 +823,97 @@ lessons:
     where:
       - repository-harness@14e6f10:scripts/schema/004-intervention.sql
     legacy_where: '`scripts/schema/004-intervention.sql`, CLI `intervention add`'
-    contrast: null
+    contrast: extends
+    host: core/skills/_shared/friction-capture.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
-
-  - key: live-handoff
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Experimental opt-in (`--handoff`) mechanism for update/remote-attach flows that
-      transfers live panes from an old server process to a new one so PTYs and running agent
-      processes survive a server binary swap, distinct from snapshot restore (which only
-      reconstructs after the old server already stopped).
-    notable: >-
-      `HandoffRuntimeState` (`src/handoff_runtime.rs`) carries per-pane child PID, terminal
-      size, keyboard-protocol flags, and `initial_history_ansi` across the handoff — this is
-      a live process/fd handoff, not a serialized-then-relaunched restore.
-      `src/server/handoff.rs` defines `READY_TIMEOUT`/`OWNED_ACK_TIMEOUT` for a handshake
-      protocol between old and new server.
-    where:
-      - herdr@a0678a3:src/handoff_runtime.rs
-      - herdr@a0678a3:src/server/handoff.rs
-      - herdr@a0678a3:docs/next/website/src/content/docs/session-state.mdx
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - live handoff
-      - '--handoff'
-      - fd passing
-      - Unix-only
-      - update flow
-    decision: {state: candidate}
-    legacy: true
-
-  - key: llm-tier-compaction
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Memory decay chủ động: compaction Tier-1 **summarize bằng Claude Haiku** (LLM rẻ);
-      snapshot gốc được ARCHIVE trước destructive update; chỉ 4 field bị clear (design,
-      notes, acceptance_criteria...), title/labels/events giữ nguyên.
-    notable: >-
-      "quên" = nén bằng LLM rẻ + giữ bản gốc phục hồi được — thực dụng hơn TTL thuần của
-      fgOS (nội dung được chưng, không vứt); cost-tiering áp vào chính memory maintenance.
-    where:
-      - beads@303e263:internal/compact
-    contrast: null
-    host: forgetting của higher-layer memory forgent
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
       effort: 2
       why: >-
-        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - compaction
-      - Haiku summarize
-      - archive snapshot
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row llm-tier-compaction (beads:llm-tier-compaction): Quên = nén bằng LLM
-        rẻ + archive snapshot trước destructive update (phục hồi được) — thay thế/bổ sung
-        TTL-vứt của fgOS; E2: beads production + cost-tiering hội tụ với memory-decay của
-        fgOS; đi cặp typed-memory-consolidation
+        a: owner corrections not recorded so the same obstacle recurs; b: friction records
+        exist but no row type for correction/override/approval interventions.
+    final_score: 2
+    decision: {state: candidate}
     legacy: true
 
-  - key: mailbox-lifecycle-and-retention
+  - key: structured-decision-recall-surface
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Messages and sessions live in SQLite (WAL). Hook-only sessions expire after 6 h
-      without a hook or when their pid dies; a gone session is forgotten after 24 h together
-      with its unread mail; outbox entries older than 7 days are dropped; the daemon does
-      not forget anything in the first 6 h after it starts, while live sessions re-register.
-    notable: >-
-      Retention is per kind of thing (session mail 1 day, machine outbox 1 week) and unread
-      mail is deleted with the forgotten session so a later session reusing the name cannot
-      receive it. There is no expiry notice to the sender.
-    where:
-      - reason-network@19b1fbf:src/store.rs
-      - reason-network@19b1fbf:src/daemon/sessions.rs
-    contrast: null
+      Recent-decisions recall now goes through structured filters (`decisions search --tag
+      <tag>` / `--scope <area>`, multi-term `--text` OR-ranked, `--all` reaches the archive)
+      plus the area's section of `docs/decisions/index.md` as "the complete-by-construction
+      recall surface" — "bare substring grep is the fallback, never the recall path." Paired
+      with tag-matched precedent search in `docs/history/learnings/`: "precedent beats
+      research" — a matched prior learning is injected as "we've solved X before: <file>"
+      ahead of any fresh discovery work.
+    where: []
+    legacy_where: >-
+      `bee-planning/SKILL.md` §2 (standard/high-risk bootstrap, step 4-5).;
+      beehive@1.18.3:bee-planning/SKILL.md
+    contrast: extends
+    host: docs/decisions/index.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: bare grep misses decisions so an agent re-decides settled matters; b: host has
+        generated docs/decisions/index.md but no tag/scope/text filter verb.
+    final_score: 2
     keywords:
-      - HOOK_TTL_MS
-      - FORGET_MS
-      - forget_sessions
-      - outbox
+      - decisions search
+      - structured recall
+      - precedent-beats-research
+    decision: {state: candidate}
+    legacy: true
+
+  - key: workflow-mailbox-handoff
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      `.bee/HANDOFF.json` reads are now resolved through a live workflow's own mailbox
+      (`runtime/handoffs/<workflow-id>/`) first, falling back to the legacy
+      `.bee/HANDOFF.json` projection when none exists — the two handoff kinds
+      (`pause`/`planned-next`) and their adoption rules from v1.3.9 are otherwise unchanged.
+      A missing/unknown kind still reads as `pause` (fail-safe).
+    where: []
+    legacy_where: '`AGENTS.md` §Startup step 5.; beehive@1.18.3:AGENTS.md'
+    contrast: extends
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: handoff read from a legacy projection can be stale vs the live workflow; b:
+        agent-mailbox spec has no workflow-scoped handoff resolution with fallback.
+    final_score: 2
+    keywords:
+      - workflow mailbox
+      - HANDOFFjson
+      - fail-safe default
     decision: {state: candidate}
     legacy: true
 
   - key: native-agent-session-restore
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Herdr stores a native session reference (id or path) reported by an official
       integration hook and, on restart, relaunches the agent's own resume command (e.g.
@@ -1096,13 +931,21 @@ lessons:
     legacy_where: >-
       `src/agent_resume.rs`, `docs/next/website/src/content/docs/session-state.mdx` (full
       per-agent resume-command table), `docs/next/website/src/content/docs/integrations.mdx`
-    contrast: null
+    contrast: extends
+    host: docs/platform/seat-binding/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 3
+      why: >-
+        a: restart relaunches a plain shell, losing the agent conversation (harness
+        lifecycle); b: seat-binding/session-host spec does not map per-agent resume commands
+        for 14 CLIs.
+    final_score: 2
     keywords:
       - agent session resume
       - native restore
@@ -1111,10 +954,125 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: live-handoff
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Experimental opt-in (`--handoff`) mechanism for update/remote-attach flows that
+      transfers live panes from an old server process to a new one so PTYs and running agent
+      processes survive a server binary swap, distinct from snapshot restore (which only
+      reconstructs after the old server already stopped).
+    notable: >-
+      `HandoffRuntimeState` (`src/handoff_runtime.rs`) carries per-pane child PID, terminal
+      size, keyboard-protocol flags, and `initial_history_ansi` across the handoff — this is
+      a live process/fd handoff, not a serialized-then-relaunched restore.
+      `src/server/handoff.rs` defines `READY_TIMEOUT`/`OWNED_ACK_TIMEOUT` for a handshake
+      protocol between old and new server.
+    where:
+      - herdr@a0678a3:src/handoff_runtime.rs
+      - herdr@a0678a3:src/server/handoff.rs
+      - herdr@a0678a3:docs/next/website/src/content/docs/session-state.mdx
+    contrast: new
+    host: docs/platform/terminal-control/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 3
+      why: >-
+        a: a server binary swap kills running agent processes (harness lifecycle); b: host
+        has no live-pane transfer; experimental in source, restructures terminal control.
+    final_score: 1.33
+    keywords:
+      - live handoff
+      - '--handoff'
+      - fd passing
+      - Unix-only
+      - update flow
+    decision: {state: candidate}
+
+  - key: llm-tier-compaction
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Memory decay chủ động: compaction Tier-1 **summarize bằng Claude Haiku** (LLM rẻ);
+      snapshot gốc được ARCHIVE trước destructive update; chỉ 4 field bị clear (design,
+      notes, acceptance_criteria...), title/labels/events giữ nguyên.
+    notable: >-
+      "quên" = nén bằng LLM rẻ + giữ bản gốc phục hồi được — thực dụng hơn TTL thuần của
+      fgOS (nội dung được chưng, không vứt); cost-tiering áp vào chính memory maintenance.
+    where:
+      - beads@303e263:internal/compact
+    contrast: new
+    host: forgetting của higher-layer memory forgent
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: summarize closed items with cheap model keeping title/labels; a: old
+        item text bloats context, but host items are small. Preset ev kept.
+    final_score: 1
+    keywords:
+      - compaction
+      - Haiku summarize
+      - archive snapshot
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row llm-tier-compaction (beads:llm-tier-compaction): Quên = nén bằng LLM
+        rẻ + archive snapshot trước destructive update (phục hồi được) — thay thế/bổ sung
+        TTL-vứt của fgOS; E2: beads production + cost-tiering hội tụ với memory-decay của
+        fgOS; đi cặp typed-memory-consolidation
+
+  - key: four-bucket-context-strategy
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      context-engineering skill's Write/Select/Compress/Isolate framework with measured
+      thresholds: warn at 70% context utilization, optimize at 80%; compaction target 50–70%
+      token reduction at <5% quality loss; cache-hit target 70%+; multi-agent cost ≈15×
+      single-agent.
+    notable: >-
+      gives context-budget decisions named numeric thresholds instead of leaving "when to
+      compress/isolate" to intuition — makes the tradeoff auditable.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/context-engineering/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/context-fundamentals.md
+      - claudekit-engineer@ed8a1fa7:references/context-compression.md
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        a: oversized context starves agents, but thresholds 70/80% are advice numbers with
+        no host component to enforce them yet.
+    final_score: 0.5
+    keywords:
+      - Write/Select/Compress/Isolate
+      - 70%/80% thresholds
+      - cache-hit target
+    also_fits:
+      - skill:ak-context-engineering
+    decision: {state: candidate}
+
   - key: pane-screen-history-replay
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Opt-in (`[experimental] pane_history = true`) replay of recent terminal contents
       across a full server restart, stored in `session-history.json`. Off by default because
@@ -1128,13 +1086,19 @@ lessons:
     legacy_where: >-
       `docs/next/website/src/content/docs/session-state.mdx`, `src/persist/snapshot.rs`
       (`PaneHistorySnapshot`)
-    contrast: null
+    contrast: new
+    host: docs/platform/terminal-control/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: opt-in replay of pane contents; a: lost screen after restart, but it
+        stores secrets so is off by default.
+    final_score: 0.5
     keywords:
       - pane screen history
       - session-historyjson
@@ -1143,103 +1107,147 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: pi-bootstrap-rearm-on-compact
+  - key: repo-profile-cache
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Pi's extension arms a re-injection flag on both `session_start` and `session_compact`,
-      disarms on `agent_end` — so the bootstrap context is guaranteed to survive a
-      compaction event without being duplicated on every ordinary turn.
+      Profile project question-agnostic (`vocabulary`, `conventions`, stack) được resolve từ
+      SHARED CACHE dùng lại cross-invocation trong session; miss thì derive + persist. Nhiều
+      skill (ce-explain, ce-plan, ce-code-review, ce-brainstorm, ce-ideate) đọc cùng cache
+      profile. Web-research cũng có cache (ce-ideate V15) reuse cross-run.
     notable: >-
-      Same underlying problem as the SDD ledger (compaction can erase context) solved at the
-      harness-integration layer instead of the skill layer.
+      grounding chung được cache một lần dùng nhiều skill — tránh mỗi skill re-scout project
+      từ đầu. Cùng bài "đừng re-read cái đã biết" với distill cursor/inventory-reuse và
+      beehive rule-13 (không re-read digest). Cache profile = memoized grounding.
     where:
-      - superpowers@3dcbd5c:.pi/extensions/superpowers.ts
-    contrast: null
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-explain/references/agents/repo-profiler.md
+      - compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/repo-profile-cache.py
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: shared cached project profile for skills; a: repeated re-derivation
+        wastes time, not a goal failure.
+    final_score: 0.5
     keywords:
-      - session_compact re-arm
-      - bootstrap persistence across compaction
+      - repo-profile cache
+      - question-agnostic
+      - cross-invocation reuse
+      - memoized grounding
+      - web-research cache
+    decision: {state: candidate}
+
+  - key: compaction-turn-boundary-algorithm
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Auto-compaction triggers at `contextTokens > contextWindow - reserveTokens` (default
+      reserve 16384). Walks backward from newest message accumulating token estimates until
+      `keepRecentTokens` (default 20000) is reached — that's the cut point. Normally cuts at
+      turn boundaries (a "turn" = one user message through all its assistant/tool
+      responses); when a single turn exceeds the budget, it becomes a documented "split
+      turn" where the cut lands mid-turn at an assistant message, and pi generates TWO
+      summaries (history + turn-prefix) and merges them. Repeated compactions resume
+      summarizing from the PREVIOUS compaction's kept boundary (`firstKeptEntryId`), not
+      from the compaction entry itself, so nothing already-summarized gets re-summarized.
+    notable: >-
+      Cut points are restricted to user/assistant/BashExecution/custom messages — NEVER at a
+      tool result, because a tool result must stay attached to its originating tool call.
+      This is the kind of invariant that silently corrupts context if violated.
+    where:
+      - pi@e5dde9a:docs/compaction.md
+    legacy_where: '`docs/compaction.md` § How It Works, § Split Turns, § Cut Point Rules'
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: cut-point algorithm for compaction is an agent-CLI internal; fgOS does
+        not own compaction, though lost context is a goal failure.
+    final_score: 0.5
+    keywords:
+      - auto-compaction
+      - split turn
+      - cut point rules
+      - firstKeptEntryId
+      - reserveTokens/keepRecentTokens
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
-  - key: progress-ledger-survives-compaction
+  - key: commit-bead-correlation-with-feedback
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      SDD's `progress.md` ledger is explicitly designed as the recovery mechanism across
-      context compaction, since "conversation memory does not survive compaction" — task
-      status, fix-round count, and parked-finding rulings are written to disk in a strict
-      grep-able line format rather than relying on todos or conversation state alone.
+      Tương quan commit↔bead: mỗi commit gắn method (exact/heuristic) + confidence +
+      field_changes; `HistoryBeadCompat` giữ events, milestones
+      (created/claimed/closed/reopened), cycle_time (claim→close, create→close,
+      create→claim). **Feedback store** (`correlation.rs`): người xác nhận/bác bỏ link
+      (Confirm/Reject/Ignore + reason), lưu JSONL, tính accuracy_rate + avg confidence —
+      vòng tự-chỉnh độ tin. `file_intel.rs` dò orphan commit (không map bead nào) bằng
+      file-overlap + author-proximity, đề xuất bead khả dĩ.
     notable: >-
-      A RED-baseline eval (25 fresh-subagent reps, 3 fixture framings) found controllers
-      **never actually adopted a stale foreign ledger blindly** — they always caught
-      mismatches via forensic git-log cross-checking, at a measured cost of 6-13 tool calls
-      per resume (mean 9.0). The plan-scoped-workspace fix (`sdd-workspace`) still shipped
-      on structural grounds even though the RED test didn't reproduce the failure directly.
+      Ký ức "việc này đã làm gì trong lịch sử" dựng từ git + feedback người → tính accuracy
+      để cải thiện. Cùng gene predicted→actual với distill outcome-loop và fgOS
+      compound-learning: dự đoán (correlation confidence) đối chiếu thực tế (confirm/reject)
+      để hiệu chỉnh.
     where:
-      - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
-    legacy_where: >-
-      `skills/subagent-driven-development/SKILL.md` (ledger format; full mechanism in this
-      file's `sdd-ledger-and-circuit-breaker` entry under the orchestration domain).
-    contrast: null
+      - beads-viewer-rust@7f96da4:src/analysis/git_history.rs
+      - beads-viewer-rust@7f96da4:src/analysis/correlation.rs
+      - beads-viewer-rust@7f96da4:src/analysis/file_intel.rs
+      - beads-viewer-rust@7f96da4:src/analysis/diff.rs
+      - beads-viewer-rust@7f96da4:src/analysis/history.rs
+      - beads-viewer-rust@7f96da4:src/analysis/suggest.rs
+    contrast: new
+    host: vòng tự-chỉnh của compound-learning forgent
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: commit-to-item correlation with human confirm feedback is analytics
+        around the tracker, not run safety; no named failure.
+    final_score: 0
     keywords:
-      - ledger-as-memory
-      - compaction survival
-      - forensic git-log cross-check
-    decision: {state: candidate}
-    legacy: true
-
-  - key: prompt-cache-waste-accounting
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Undocumented mechanism (no docs/*.md coverage): `cache-stats.ts` detects prompt-cache
-      MISSES across a session by comparing idle gaps between requests against a fixed cache
-      TTL constant and against model changes, then computes the actual wasted tokens/cost
-      each miss caused. Feeds `showCacheMissNotices` (`docs/settings.md`'s UI-only
-      description of the setting — the accounting logic itself lives only in code).
-    notable: >-
-      This is real per-session cost forensics, not just a usage total — it explains WHY a
-      request cost more (cache expired vs model switched) rather than just reporting that it
-      did.
-    where:
-      - pi@e5dde9a:src/core/cache-stats.ts
-    legacy_where: >-
-      `src/core/cache-stats.ts` (`computeCacheWaste`, `collectCacheMisses`,
-      `detectCacheMiss`, `CACHE_TTL_MS`)
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - cache miss detection
-      - CACHE_TTL_MS
-      - cost forensics
-    decision: {state: candidate}
-    legacy: true
+      - commit correlation
+      - confidence
+      - feedback store
+      - accuracy rate
+      - cycle time
+      - orphan commit
+    also_fits:
+      - project:forgent
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row predicted-actual-feedback-store
+        (beads-viewer-rust:commit-bead-correlation-with-feedback +
+        beads-viewer-rust:suggestion-feedback-loop): Gợi ý/tương-quan gắn confidence → người
+        confirm/reject → tính accuracy_rate để hiệu chỉnh ngưỡng. Cùng khung
+        predicted→actual với distill outcome-loop + fgOS compound-learning
+        (learnings/predicted-actual). R2; E2 hội tụ với outcome-loop đã có của xưởng; F2.
+        Đáng học: gợi ý luôn CAP + kèm confidence, không xả vô hạn
 
   - key: provenance-as-queryable-source-family
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       `sources` stores per-source resource plus optional stable `id`, title, author, usage
       count, modification time, and usage window; footnotes keyed by source id attribute
@@ -1253,16 +1261,18 @@ lessons:
       - okf@ad30107:bundles/ga4/tables/events_.md
       - okf@ad30107:src/reference_agent/bundle/document.py
       - okf@ad30107:bundles/acme_retail/metrics/revenue.md
-    contrast: null
+    contrast: new
     host: Knowledge and Documentation Engine metadata/projection
     score:
-      relevance: null
-      facts: null
+      relevance: 1
+      facts: []
+      impact: 0
       evidence: 1
       effort: 2
       why: >-
-        legacy porting score R3 E1 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        peripheral: per-source ids and usage footnotes for claims; no concrete host failure
+        named. Preset ev kept.
+    final_score: 0
     keywords:
       - sources
       - usage_window
@@ -1275,73 +1285,46 @@ lessons:
         (okf:provenance-as-queryable-source-family + okf:generation-verification-separation
         + okf:explicit-freshness-deadline): Queryable provenance, producer, verifier,
         lifecycle and freshness families; authority remains with registry policy.
-    legacy: true
 
-  - key: raw-stdout-takeover-with-backpressure
+  - key: durable-origin-vs-contribution-history
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Undocumented mechanism: `output-guard.ts` lets pi bypass the TUI/readline layer to
-      write directly to raw `process.stdout`/`stderr`, with explicit backpressure-aware
-      retry on `ENOBUFS`/`EAGAIN`/`EWOULDBLOCK` rather than assuming a synchronous write
-      always succeeds.
+      OKF distinguishes current generated metadata and verification events from the content
+      itself; the v0.2 model provides appendable actor/timestamp facts without embedding a
+      full audit log in every document.
     notable: >-
-      Named backpressure error codes handled explicitly rather than a generic try/catch —
-      the kind of defensive detail that only appears after hitting a real large-output-write
-      failure in production.
+      This is a useful boundary for forgent: compact document metadata, durable event
+      history elsewhere, and a derived trust view.
     where:
-      - pi@e5dde9a:src/core/output-guard.ts
-    legacy_where: >-
-      `src/core/output-guard.ts` (`takeOverStdout`, `writeRawStdout`,
-      `waitForRawStdoutBackpressure`, `flushRawStdout`)
-    contrast: null
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/bundle/document.py
+      - okf@ad30107:bundles/acme_retail/log.md
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: OKF document metadata model (appendable actor/timestamp facts); no host
+        failure named.
+    final_score: 0
     keywords:
-      - raw stdout takeover
-      - backpressure retry
-      - ENOBUFS/EAGAIN/EWOULDBLOCK
+      - actor
+      - provenance
+      - verification events
+      - log
+    also_fits:
+      - upstream
     decision: {state: candidate}
-    legacy: true
-
-  - key: remember-prime-memory-loop
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Agent memory sống TRONG hệ task: `bd remember` ghi tri thức phiên, `bd prime` nạp lại
-      đầu phiên sau — memory là bead, cùng store, cùng sync, cùng federation với việc. Kết
-      hợp context profiles per-agent.
-    notable: >-
-      trả lời câu "memory sống ở đâu" bằng "trong chính đồ thị việc" — không cần store
-      memory riêng như fgOS; đổi lại không có typed-lifecycle (TTL/consolidation math).
-    where:
-      - beads@303e263:README.md
-      - beads@303e263:AGENTS.md
-      - beads@303e263:docs/core-concepts
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - bd remember
-      - bd prime
-      - context profile
-    decision: {state: candidate}
-    legacy: true
 
   - key: remote-model-catalog-merge
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Undocumented mechanism: `remote-catalog-provider.ts` periodically (4h interval, 4s
       fetch timeout) pulls a model catalog from `https://pi.dev` and merges it OVER the
@@ -1360,162 +1343,249 @@ lessons:
       `src/core/remote-catalog-provider.ts` (`withRemoteCatalog`,
       `REMOTE_CATALOG_REFRESH_INTERVAL_MS`),
       `src/modes/interactive/model-catalog-refresh.ts`
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: pulls a model catalog from a vendor site and overrides local entries;
+        routing-adjacent but no failure named, and a fetched remote catalog is untrusted
+        input risk.
+    final_score: 0
     keywords:
       - remote catalog
       - pidev
       - offline fallback
       - id-based override merge
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
-  - key: repo-profile-cache
+  - key: session-snapshot-bootstrap-rpc
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Profile project question-agnostic (`vocabulary`, `conventions`, stack) được resolve từ
-      SHARED CACHE dùng lại cross-invocation trong session; miss thì derive + persist. Nhiều
-      skill (ce-explain, ce-plan, ce-code-review, ce-brainstorm, ce-ideate) đọc cùng cache
-      profile. Web-research cũng có cache (ce-ideate V15) reuse cross-run.
+      `session.snapshot` is a one-time RPC (not a subscription) that returns full bootstrap
+      state — version/protocol metadata, focused ids, workspace/tab/pane/agent records,
+      layout snapshots — for API clients that keep their own local runtime cache, which they
+      then keep current via `events.subscribe`.
     notable: >-
-      grounding chung được cache một lần dùng nhiều skill — tránh mỗi skill re-scout project
-      từ đầu. Cùng bài "đừng re-read cái đã biết" với distill cursor/inventory-reuse và
-      beehive rule-13 (không re-read digest). Cache profile = memoized grounding.
+      Explicit client contract: "It is not a subscription; after reading it, subscribe to
+      resource events and update the local cache from those events. Call `session.snapshot`
+      again after reconnecting or when the local cache may be stale."
     where:
-      - >-
-        compound-engineering-plugin@32fae6c:skills/ce-explain/references/agents/repo-profiler.md
-      - compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/repo-profile-cache.py
-    contrast: null
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:src/api/schema/session.rs
+    contrast: new
+    host: docs/platform/herdr-web-dashboard
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: one-shot snapshot RPC then events.subscribe is a client cache pattern
+        for herdr API; no failure named.
+    final_score: 0
     keywords:
-      - repo-profile cache
-      - question-agnostic
-      - cross-invocation reuse
-      - memoized grounding
-      - web-research cache
+      - sessionsnapshot
+      - bootstrap RPC
+      - local cache pattern
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: context-overflow-auto-recovery
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      When a request errors with a context-window overflow, pi can automatically drop the
+      failed assistant message, run compaction, and retry ONCE — but only if it recognizes
+      the error as an overflow from `errorMessage` pattern matching. Custom/non-standard
+      providers are expected to normalize their own overflow errors via a `message_end`
+      handler that rewrites `errorMessage` to start with a phrase pi recognizes (the generic
+      fallback `context_length_exceeded` is called out as the safest choice), scoped
+      carefully to that provider so unrelated errors (e.g. rate limits) are never
+      mis-triggered into a wasted compaction.
+    where:
+      - pi@e5dde9a:docs/custom-provider.md
+    legacy_where: '`docs/custom-provider.md` § Context Overflow Errors'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: retry-once after overflow compaction is a model-client detail in pi;
+        fgOS routes models, not their client loops.
+    final_score: 0
+    keywords:
+      - context overflow recovery
+      - message_end error rewrite
+      - context_length_exceeded
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
-  - key: resumed-session-missing-cwd-guard
+  - key: cumulative-file-tracking-across-summaries
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Undocumented mechanism: `session-cwd.ts` detects when a session being
-      resumed/forked/imported has a stored working directory that no longer exists on disk
-      (deleted, moved, or a different machine), and produces a dedicated error class plus a
-      formatted prompt/error message instead of silently failing deeper in the resume path
-      or resolving to the wrong cwd.
+      Both compaction and branch summarization extract file read/write operations from the
+      messages being summarized AND from the previous compaction/branch-summary's own
+      `details` payload, so `readFiles`/`modifiedFiles` accumulate across an arbitrary chain
+      of compactions/nested branch summaries instead of resetting each time.
     where:
-      - pi@e5dde9a:src/core/session-cwd.ts
+      - pi@e5dde9a:docs/compaction.md
+    legacy_where: '`docs/compaction.md` § Cumulative File Tracking'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: read/modified file lists carried through compaction chains is pi-session
+        specific.
+    final_score: 0
+    keywords:
+      - readFiles
+      - modifiedFiles
+      - cumulative tracking
+      - CompactionDetails
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: prompt-cache-waste-accounting
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Undocumented mechanism (no docs/*.md coverage): `cache-stats.ts` detects prompt-cache
+      MISSES across a session by comparing idle gaps between requests against a fixed cache
+      TTL constant and against model changes, then computes the actual wasted tokens/cost
+      each miss caused. Feeds `showCacheMissNotices` (`docs/settings.md`'s UI-only
+      description of the setting — the accounting logic itself lives only in code).
+    notable: >-
+      This is real per-session cost forensics, not just a usage total — it explains WHY a
+      request cost more (cache expired vs model switched) rather than just reporting that it
+      did.
+    where:
+      - pi@e5dde9a:src/core/cache-stats.ts
     legacy_where: >-
-      `src/core/session-cwd.ts` (`assertSessionCwdExists`, `MissingSessionCwdError`,
-      `formatMissingSessionCwdPrompt`)
-    contrast: null
+      `src/core/cache-stats.ts` (`computeCacheWaste`, `collectCacheMisses`,
+      `detectCacheMiss`, `CACHE_TTL_MS`)
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: measures prompt-cache misses and wasted tokens in one client; fgOS does
+        not own the model client.
+    final_score: 0
     keywords:
-      - missing session cwd
-      - resume guard
-      - MissingSessionCwdError
+      - cache miss detection
+      - CACHE_TTL_MS
+      - cost forensics
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
-  - key: run-artifact-durability-split
+  - key: dolt-as-versioned-truth
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Bảng tường minh phân loại độ bền từng artifact: product/code/docs → branch/PR;
-      `.harness/changesets/*.jsonl` → commit + retain; SUMMARY.md/RESULT.json/logs → local,
-      compactable; harness.db → local, rebuildable; `.symphony/state.db` → local only. Hệ
-      quả phát biểu thẳng: "successful run ≠ merged change" — result valid trong khi branch
-      còn chờ review; PR merge KHÔNG mutate DB clone khác, `sync` mới detect changeset
-      committed và apply một lần.
+      **Pivot lớn**: Dolt SQL (`.beads/dolt/`, gitignored) là single canonical source; JSONL
+      chỉ còn interchange/export (`issues.jsonl`). Concurrency chuyển từ branch-per-worker
+      sang **all-on-main + transaction discipline** (engdocs/design); 3-phase commit
+      (mutation → PostWriteCommit → PostWritePush); sync qua `bd dolt push/pull` (Dolt
+      native chứ không git).
     notable: >-
-      tách "chạy xong" khỏi "đã merge" khỏi "đã durable" thành 5 mức bền rõ ràng — sắc hơn
-      state-vs-log của beehive ở chỗ phân biệt cả branch-pending vs committed; retention chỉ
-      nén run artifacts, không đụng changeset (keep_last≥1).
+      hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git +
+      db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ
+      git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge
+      cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI
+      JSONL-truth khi multi-agent write trở thành tải chính.
     where:
-      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
-      - symphony@2f0b257:crates/harness-symphony/src/retention.rs
-    contrast: null
-    host: doc durability của forgent (khi có branch/PR flow)
+      - beads@303e263:engdocs/design
+      - beads@303e263:PROPOSAL-pluggable-storage-backends.md
+      - beads@303e263:docs/core-concepts
+    contrast: contradicts
+    host: docs/platform/platform-foundations.md
     score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
       why: >-
-        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
+        peripheral: beads moved truth from JSONL to Dolt SQL, opposite to host L3; a change
+        of a tracker store, not an agent-run failure.
+    final_score: 0
     keywords:
-      - durability split
-      - successful run vs merged
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row durability-tier-ladder (symphony:run-artifact-durability-split): Từ
-        deep-dive `state`: "chạy xong ≠ đã merge ≠ đã bền" thành N mức bền tường minh, chống
-        bug coi run thành công là đã-xong. Rẻ để ghi vào doc từ đầu; chỉ đáng khi forgent có
-        fleet-run / branch-PR flow thật. E2: sinh từ ràng buộc thật của consumer đứng ngoài
-        (symphony)
-    legacy: true
+      - Dolt
+      - all-on-main
+      - 3-phase commit
+      - JSONL export-only
+    decision: {state: candidate}
 
-  - key: run-artifact-durability-split-port
+  - key: branch-summarization-separate-mechanism
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
-      Porting-log row: run-artifact-durability-split
-      (symphony:run-artifact-durability-split)
-    notable: >-
-      Phân artifact thành 5 mức bền (branch/PR · commit-retain · local-compactable ·
-      rebuildable · local-only) + "successful run ≠ merged change"; E2: symphony dogfood như
-      shipping product, mở rộng beehive:state-vs-log-two-physics; F1 doc/convention
+      Distinct from compaction: fires on `/tree` navigation away from a branch, finds the
+      deepest COMMON ANCESTOR of old and new leaf positions, walks entries from the old leaf
+      back to that ancestor, and (if the user opts in) generates a summary attached at the
+      new position — preserving context from an abandoned branch without replaying it. Same
+      structured summary format and cumulative file-tracking mechanism as compaction, but a
+      genuinely separate trigger and entry type (`BranchSummaryEntry` vs `CompactionEntry`).
     where:
-      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
-      - symphony@2f0b257:crates/harness-symphony/src/retention.rs
-    contrast: null
-    host: knowledge/memory layer forgent
+      - pi@e5dde9a:docs/compaction.md
+    legacy_where: '`docs/compaction.md` § Branch Summarization, § Cumulative File Tracking'
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
       why: >-
-        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row run-artifact-durability-split
-        (symphony:run-artifact-durability-split): Phân artifact thành 5 mức bền (branch/PR ·
-        commit-retain · local-compactable · rebuildable · local-only) + "successful run ≠
-        merged change"; E2: symphony dogfood như shipping product, mở rộng
-        beehive:state-vs-log-two-physics; F1 doc/convention
+        peripheral: summary of an abandoned session branch is a pi TUI session feature; no
+        failure of the goal named.
+    final_score: 0
+    keywords:
+      - branch summarization
+      - common ancestor
+      - BranchSummaryEntry
+    also_fits:
+      - upstream
+    decision: {state: candidate}
     legacy: true
 
   - key: session-as-branching-tree
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Every session entry has `id`+`parentId`; the "leaf" is the current position. `/tree`
       navigates within the SAME file (no new file created) by moving the leaf pointer;
@@ -1535,25 +1605,31 @@ lessons:
     legacy_where: |-
       `docs/sessions.md` § Branching with /tree, § /tree, /fork, and /clone
       `docs/sessions.md` § Selection Behavior
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: in-file session tree with fork/clone is a pi session model; fgOS
+        sessions are not conversation trees.
+    final_score: 0
     keywords:
       - session tree
       - /tree /fork /clone
       - leaf pointer
       - branching
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
   - key: session-jsonl-tree-format
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Sessions persist as JSONL with a tree structure (`id`/`parentId` per entry, no
       separate branch files). Version 3 is current (v1 linear→v2 tree→v3 renamed
@@ -1571,56 +1647,399 @@ lessons:
     where:
       - pi@e5dde9a:docs/session-format.md
     legacy_where: '`docs/session-format.md` (full entry-type catalog, SessionManager API reference)'
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: 'peripheral: pi''s session JSONL v3 format and auto-migration; internal to one client.'
+    final_score: 0
     keywords:
       - JSONL session format
       - SessionManager
       - retainedTail
       - firstKeptEntryId
       - version migration
+    also_fits:
+      - upstream
     decision: {state: candidate}
     legacy: true
 
-  - key: session-snapshot-bootstrap-rpc
+  - key: visual-companion-events-file-as-turn-boundary-memory
     domains:
       - context-memory
-    layer: null
+    layer: craft
     what: >-
-      `session.snapshot` is a one-time RPC (not a subscription) that returns full bootstrap
-      state — version/protocol metadata, focused ids, workspace/tab/pane/agent records,
-      layout snapshots — for API clients that keep their own local runtime cache, which they
-      then keep current via `events.subscribe`.
+      The brainstorming visual companion cannot hold a bidirectional channel open within one
+      agent turn ("Claude Code's execution model is turn-based. There is no way for Claude
+      to listen on two channels simultaneously within a single turn"), so browser click
+      events are written to a per-screen `.events` JSONL file that the agent reads only on
+      its *next* turn.
     notable: >-
-      Explicit client contract: "It is not a subscription; after reading it, subscribe to
-      resource events and update the local cache from those events. Call `session.snapshot`
-      again after reconnecting or when the local cache may be stale."
+      This redesign fully replaced an earlier blocking `TaskOutput(block=true,
+      timeout=600s)` pattern and deleted `wait-for-feedback.sh` entirely — the
+      file-as-mailbox pattern is the direct consequence of accepting the turn-boundary
+      constraint instead of fighting it.
     where:
-      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
-      - herdr@a0678a3:src/api/schema/session.rs
-    contrast: null
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-02-19-visual-brainstorming-refactor-design.md
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: browser clicks written to a per-screen events file read next turn;
+        specific to a brainstorming companion.
+    final_score: 0
     keywords:
-      - sessionsnapshot
-      - bootstrap RPC
-      - local cache pattern
+      - turn-boundary memory
+      - JSONL event mailbox
+      - non-blocking redesign
+    also_fits:
+      - skill:ak-brainstorm
+    decision: {state: candidate}
+
+  - key: changeset-event-sourcing
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Mọi run ghi semantic changeset JSONL (header + operations story.add/update, trace.add,
+      decision.add...); idempotent replay; `db rebuild` dựng lại toàn bộ db từ changesets;
+      db gitignored nhưng changesets committed. Từ 9cc306d: changeset mang `content_sha256`
+      (conflict khi ID trùng mà content khác), thêm `db changeset status` (inspect không
+      ghi) + `db snapshot` (SQLite online backup atomic, báo logical hash + file hash).
+    notable: >-
+      giải bài toán "SQLite không diff được trong git" bằng event log commit được;
+      content-addressed identity chống double-apply lệch nội dung. Chi tiết cơ chế
+      (deep-dive 11/07 §6): changeset chỉ ghi khi env `HARNESS_RUN_ID` set, append JSONL
+      **trong cùng SQLite transaction** (rollback chung), payload là full-record chứ không
+      phải column diff. Cùng pattern với Beads (steveyegge) — hai bên hội tụ độc lập.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli
+      - repository-harness@9cc306d:.harness/changesets
+    legacy_where: >-
+      `crates/harness-cli` (changeset apply/status, snapshot), `.harness/changesets/`,
+      migration 013
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 3
+      effort: 3
+      why: >-
+        Host already holds truth in JSONL with db as view (L3); recorded as convergence
+        evidence, not ranked.
+    decision:
+      state: planned
+      reason: >-
+        porting-log row changeset-event-sourcing
+        (repository-harness:changeset-event-sourcing): **User chốt 2026-07-13 thành LUẬT**:
+        "db chỉ được vào khi là view; truth ở JSONL committed; rebuild từ zero" — engine
+        defer tới ngưỡng friction, chọn engine đảo-ngược-được. **Reconsideration-note sau
+        beads scan (2026-07-14)**: beads @303e263 đã RẼ KHỎI JSONL-truth sang Dolt-as-truth
+        khi multi-agent write thành tải chính (beads:dolt-as-versioned-truth) — E3 lịch sử
+        vẫn đúng nhưng quỹ đạo đổi; luật forgent VẪN hợp vì forgent single-writer + cần
+        git-diffable, song ngưỡng "multi-writer thành tải chính" giờ có tên là điểm phải xem
+        lại luật — human đã thấy note này. **Đối-trọng sau beads-rust scan (2026-07-15)**:
+        beads-rust — sibling độc lập của beads — CỐ Ý fork tại classic SQLite+JSONL rồi ĐỨNG
+        LẠI đó, tôi-luyện lõi (health contract/sync safety) thay vì đổi engine sang Dolt
+        (beads-rust:sqlite-jsonl-classic-truth). Tức cùng một hạt giống bd sinh ra hai quỹ
+        đạo NGƯỢC nhau; luật forgent (DB-là-view, JSONL-committed-là-truth) có bằng chứng
+        ĐỒNG THUẬN từ br, KHÔNG chỉ đối-nghịch từ bd-Dolt. Ngưỡng phải-xem-lại vẫn đúng chỗ
+        cũ (multi-writer thành tải chính). **Củng cố từ worktree-in-out consult
+        2026-07-28**: repository-harness:changeset-committed-truth-db-rebuild — cùng
+        pattern, không thêm evidence mới, fold vào row này thay vì tạo duplicate
+    legacy: true
+
+  - key: discovered-from-lineage
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Việc phát hiện GIỮA lúc làm việc khác được ghi bằng edge `discovered-from`
+      (non-blocking) — dòng dõi "làm A lòi ra B" là dữ liệu đồ thị query được; inheritance
+      xuyên repo qua federation.
+    notable: >-
+      mảnh compound-learning thuần: friction/phát-hiện không rơi vào ghi chú tự do mà thành
+      edge có ngữ nghĩa — đối chiếu capture-queue của beehive (text stub) và
+      friction-backlog của harness (row); beads cho nó topology.
+    where:
+      - beads@303e263:docs/core-concepts
+      - beads@303e263:AGENT_INSTRUCTIONS.md
+    contrast: already-covered
+    host: apps/fgos/src/wiring/discovered_work.rs
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Host records worker-discovered work (RUL45) in discovered_work.rs; recorded, not
+        ranked.
+    keywords:
+      - discovered-from
+      - lineage
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row discovered-from-lineage (beads:discovered-from-lineage): "Làm A lòi
+        ra B" là edge có ngữ nghĩa thay vì ghi chú tự do; E2: beads production + cùng họ
+        beehive capture-queue/harness friction-backlog (ba cách cùng một nhu cầu); F1: một
+        dep-type + convention
+
+  - key: disk-as-source-of-truth
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Nhiều skill (ce-optimize, ce-dogfood, ce-sweep, ce-handoff) coi FILE-write-then-verify
+      là bắt buộc cho durability; conversation context KHÔNG BAO GIỜ là canonical state.
+      Session compaction + context loss là kỳ vọng; kết quả trên đĩa sống sót cả hai.
+      Checkpoint marker (result.yaml, experiment-log.yaml, sweep state, dogfood report) cho
+      crash recovery + resume. ce-handoff: reserve atomically, never check-then-write.
+    notable: >-
+      bản áp-dụng-rộng của beehive:state-vs-log-two-physics + beehive HANDOFF discipline —
+      CE thực thi "disk là truth, context là ephemeral" ở MỌI skill dài, với
+      write-then-read-back verify. "Results table in conversation without writing to disk
+      first = a bug" là câu chốt đáng port thành doctrine.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-optimize/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-handoff/SKILL.md
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host law L1/L3 already keeps truth on disk, never in conversation; recorded as
+        convergent evidence.
+    keywords:
+      - disk-as-truth
+      - write-then-verify
+      - checkpoint marker
+      - resume
+      - atomic reserve
+      - compaction-survivable
+    decision: {state: candidate}
+
+  - key: event-sourced-decisions
+    domains:
+      - context-memory
+    layer: enforcement
+    what: >-
+      decisions.jsonl append-only qua CLI verb (log/supersede/redact/active/search — không
+      bao giờ hand-edit); D-ID cited trong spec/cell; write-time redaction, datamark on
+      read.
+    notable: >-
+      decision record có Status/Confidence/Source/Alternatives — audit trail thiết kế đầy
+      đủ.
+    where:
+      - beehive@e70602a:templates/lib/decisions.mjs
+      - beehive@e70602a:docs/decisions
+    legacy_where: '`templates/lib/decisions.mjs`, `docs/decisions/` format'
+    contrast: already-covered
+    host: docs/platform/event-store/spec.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Host already mints decisions through a door with append-only event store and D-ADR
+        ids; recorded.
     decision: {state: candidate}
     legacy: true
+
+  - key: four-memory-types-port
+    domains:
+      - context-memory
+    layer: content
+    what: 'Porting-log row: four-memory-types (marketing-cockpit:four-memory-types)'
+    notable: >-
+      working/episodic/semantic/procedural + consolidation + importance-forgetting; mở rộng
+      beehive:state-vs-log (2→4 loại); E2: fgOS dogfood, mô hình nhận thức có cơ sở
+    where:
+      - marketing-cockpit@588d800:.fgOS/memory/schema.yaml
+      - marketing-cockpit@588d800:.fgOS/memory/retention-policy.yaml
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: Porting-log row duplicating four-memory-types; recorded, not ranked.
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row four-memory-types (marketing-cockpit:four-memory-types):
+        working/episodic/semantic/procedural + consolidation + importance-forgetting; mở
+        rộng beehive:state-vs-log (2→4 loại); E2: fgOS dogfood, mô hình nhận thức có cơ sở
+
+  - key: install-telemetry-gated-attribution-headers
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Undocumented mechanism: when `PI_TELEMETRY`/`enableInstallTelemetry` is on, pi adds
+      attribution HTTP headers identifying itself as the calling client to specific KNOWN
+      aggregator hosts only (OpenRouter, NVIDIA NIM, Cloudflare AI Gateway, OpenCode) — not
+      a blanket header on every provider request.
+    notable: >-
+      Scoped to a hard-coded allowlist of aggregator hosts rather than every provider —
+      attribution headers are treated as an aggregator-specific courtesy/analytics signal,
+      not a universal client-identification stamp.
+    where:
+      - pi@e5dde9a:src/core/provider-attribution.ts
+      - pi@e5dde9a:src/core/telemetry.ts
+    legacy_where: >-
+      `src/core/provider-attribution.ts` (`mergeProviderAttributionHeaders`),
+      `src/core/telemetry.ts` (`isInstallTelemetryEnabled`)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'Outside goal: provider attribution HTTP headers of one client.'
+    keywords:
+      - attribution headers
+      - install telemetry
+      - aggregator hosts
+      - PI_TELEMETRY
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: raw-stdout-takeover-with-backpressure
+    domains:
+      - context-memory
+    layer: craft
+    what: >-
+      Undocumented mechanism: `output-guard.ts` lets pi bypass the TUI/readline layer to
+      write directly to raw `process.stdout`/`stderr`, with explicit backpressure-aware
+      retry on `ENOBUFS`/`EAGAIN`/`EWOULDBLOCK` rather than assuming a synchronous write
+      always succeeds.
+    notable: >-
+      Named backpressure error codes handled explicitly rather than a generic try/catch —
+      the kind of defensive detail that only appears after hitting a real large-output-write
+      failure in production.
+    where:
+      - pi@e5dde9a:src/core/output-guard.ts
+    legacy_where: >-
+      `src/core/output-guard.ts` (`takeOverStdout`, `writeRawStdout`,
+      `waitForRawStdoutBackpressure`, `flushRawStdout`)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'Outside goal: TUI stdout write handling inside one terminal client.'
+    keywords:
+      - raw stdout takeover
+      - backpressure retry
+      - ENOBUFS/EAGAIN/EWOULDBLOCK
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: run-artifact-durability-split
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Bảng tường minh phân loại độ bền từng artifact: product/code/docs → branch/PR;
+      `.harness/changesets/*.jsonl` → commit + retain; SUMMARY.md/RESULT.json/logs → local,
+      compactable; harness.db → local, rebuildable; `.symphony/state.db` → local only. Hệ
+      quả phát biểu thẳng: "successful run ≠ merged change" — result valid trong khi branch
+      còn chờ review; PR merge KHÔNG mutate DB clone khác, `sync` mới detect changeset
+      committed và apply một lần.
+    notable: >-
+      tách "chạy xong" khỏi "đã merge" khỏi "đã durable" thành 5 mức bền rõ ràng — sắc hơn
+      state-vs-log của beehive ở chỗ phân biệt cả branch-pending vs committed; retention chỉ
+      nén run artifacts, không đụng changeset (keep_last≥1).
+    where:
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+      - symphony@2f0b257:crates/harness-symphony/src/retention.rs
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Host L7 durability ladder and L9 run != merge != durable already state this table;
+        recorded.
+    keywords:
+      - durability split
+      - successful run vs merged
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row durability-tier-ladder (symphony:run-artifact-durability-split): Từ
+        deep-dive `state`: "chạy xong ≠ đã merge ≠ đã bền" thành N mức bền tường minh, chống
+        bug coi run thành công là đã-xong. Rẻ để ghi vào doc từ đầu; chỉ đáng khi forgent có
+        fleet-run / branch-PR flow thật. E2: sinh từ ràng buộc thật của consumer đứng ngoài
+        (symphony)
+
+  - key: run-artifact-durability-split-port
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Porting-log row: run-artifact-durability-split
+      (symphony:run-artifact-durability-split)
+    notable: >-
+      Phân artifact thành 5 mức bền (branch/PR · commit-retain · local-compactable ·
+      rebuildable · local-only) + "successful run ≠ merged change"; E2: symphony dogfood như
+      shipping product, mở rộng beehive:state-vs-log-two-physics; F1 doc/convention
+    where:
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+      - symphony@2f0b257:crates/harness-symphony/src/retention.rs
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: Porting-log duplicate of run-artifact-durability-split; recorded.
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row run-artifact-durability-split
+        (symphony:run-artifact-durability-split): Phân artifact thành 5 mức bền (branch/PR ·
+        commit-retain · local-compactable · rebuildable · local-only) + "successful run ≠
+        merged change"; E2: symphony dogfood như shipping product, mở rộng
+        beehive:state-vs-log-two-physics; F1 doc/convention
 
   - key: session-snapshot-restore
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       On full server restart, Herdr restores workspaces/tabs/panes/cwd/layout/focus from
       `session.json`, but not running processes — restored panes come back as fresh shells
@@ -1637,50 +2056,27 @@ lessons:
       - herdr@a0678a3:src/persist/snapshot.rs
       - herdr@a0678a3:src/persist/restore.rs
       - herdr@a0678a3:docs/next/website/src/content/docs/session-state.mdx
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/seat-binding/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Host seat-binding/session-host already restore layout and relaunch; the lesson adds
+        only that processes are not restored; recorded.
     keywords:
       - sessionjson
       - snapshot restore
       - versioned snapshot format
     decision: {state: candidate}
-    legacy: true
-
-  - key: settlement-capture-unprompted
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Phát hiện "settlement" (rule chốt, behavior xác nhận, value tune xong) là nhiệm vụ của
-      agent MỖI TURN, không chờ user bảo ghi; high-risk merge spec ngay, lane khác queue
-      capture stub vào `.bee/capture-queue.jsonl`, flush tại
-      wrap-up/PreCompact/session-start.
-    notable: >-
-      SELF-TRIGGERING skill description + capture queue = không mất tri thức giữa chừng
-      phiên.
-    where:
-      - beehive@e70602a:AGENTS.md
-      - beehive@e70602a:skills/bee-scribing/SKILL.md
-    legacy_where: '`AGENTS.md` rule 9, `skills/bee-scribing/SKILL.md` (capture mode)'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
 
   - key: sqlite-jsonl-classic-truth
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Mô hình truth 2 tầng của lõi classic: SQLite (`.beads/beads.db`, gitignored) là
       primary/working store; JSONL (`.beads/issues.jsonl`, git-tracked) là "authoritative
@@ -1703,13 +2099,17 @@ lessons:
       - beads-rust@ab0288cb:src/storage/schema.rs
       - beads-rust@ab0288cb:src/sync/path.rs
       - beads-rust@ab0288cb:docs/SYNC_SAFETY.md
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Host L3 already says truth in JSONL, db is a view; base-snapshot for 3-way merge is
+        detail; recorded.
     keywords:
       - SQLite primary
       - JSONL interchange
@@ -1719,12 +2119,11 @@ lessons:
       - derived-state rebuildable
       - road-not-taken
     decision: {state: candidate}
-    legacy: true
 
   - key: state-vs-log-two-physics
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Hai loại tri thức vật lý ngược nhau: Log (append-only, theo feature: decisions.jsonl,
       docs/history/) trả lời "how did we get here"; State (overwrite theo reality, theo
@@ -1742,16 +2141,15 @@ lessons:
       - compound-engineering-plugin@32fae6c:skills/ce-optimize/SKILL.md
       - compound-engineering-plugin@32fae6c:skills/ce-handoff/SKILL.md
     legacy_where: '`docs/02-architecture.md`, decision 0001'
-    contrast: null
-    host: thiết kế memory/knowledge layer
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts: []
+      impact: 0
       evidence: 2
-      effort: 2
-      why: >-
-        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+      effort: 1
+      why: Host L1 Log vs State is exactly this; two independent sources agree; recorded.
     decision:
       state: candidate
       reason: >-
@@ -1764,68 +2162,10 @@ lessons:
         context-là-ephemeral
     legacy: true
 
-  - key: structured-decision-recall-surface
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      Recent-decisions recall now goes through structured filters (`decisions search --tag
-      <tag>` / `--scope <area>`, multi-term `--text` OR-ranked, `--all` reaches the archive)
-      plus the area's section of `docs/decisions/index.md` as "the complete-by-construction
-      recall surface" — "bare substring grep is the fallback, never the recall path." Paired
-      with tag-matched precedent search in `docs/history/learnings/`: "precedent beats
-      research" — a matched prior learning is injected as "we've solved X before: <file>"
-      ahead of any fresh discovery work.
-    where:
-      - beehive@1.18.3:bee-planning/SKILL.md
-    legacy_where: '`bee-planning/SKILL.md` §2 (standard/high-risk bootstrap, step 4-5).'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - decisions search
-      - structured recall
-      - precedent-beats-research
-    decision: {state: candidate}
-    legacy: true
-
-  - key: subagent-context-injection-budget
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      `subagent-init.cjs` targets ~200 tokens injected per spawned subagent (id/cwd/plan
-      paths/dev-rules reminder/naming templates), with a per-agent-type `contextPrefix`
-      config override and a plan-aware-agent allowlist (only
-      `planner`/`project-manager`/`code-simplifier`/`fullstack-developer` get the `## Plan
-      CLI` section).
-    notable: >-
-      a concrete, named token budget for subagent boilerplate injection, not just "inject
-      what seems relevant" — and the injected content itself is role-conditional, not
-      identical for every subagent type.
-    where:
-      - claudekit-engineer@ed8a1fa7:claude/hooks/subagent-init.cjs
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - SubagentStart injection budget
-      - contextPrefix override
-    decision: {state: candidate}
-    legacy: true
-
   - key: two-layer-knowledge-brand-merge
     domains:
       - context-memory
-    layer: null
+    layer: content
     what: >-
       Knowledge 2 tầng (ADR 0008): framework layer `.fgOS/knowledge/` (read-only templates:
       taxonomy/frameworks/psychology/metrics/compliance + brand/audience/industry templates)
@@ -1842,76 +2182,19 @@ lessons:
       - marketing-cockpit@588d800:.fgOS/knowledge/README.md
       - marketing-cockpit@588d800:.fgOS/runtime/scripts/brand-resolver.py
       - marketing-cockpit@588d800:.fgOS/knowledge/brand/BRAND-TEMPLATE.yaml
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/config
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        Host already layers global and project config with project over global (install
+        gate); brand merge is app specific; recorded.
     keywords:
       - two-layer knowledge
       - brand resolver
       - deep-merge user-wins
     decision: {state: candidate}
-    legacy: true
-
-  - key: visual-companion-events-file-as-turn-boundary-memory
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      The brainstorming visual companion cannot hold a bidirectional channel open within one
-      agent turn ("Claude Code's execution model is turn-based. There is no way for Claude
-      to listen on two channels simultaneously within a single turn"), so browser click
-      events are written to a per-screen `.events` JSONL file that the agent reads only on
-      its *next* turn.
-    notable: >-
-      This redesign fully replaced an earlier blocking `TaskOutput(block=true,
-      timeout=600s)` pattern and deleted `wait-for-feedback.sh` entirely — the
-      file-as-mailbox pattern is the direct consequence of accepting the turn-boundary
-      constraint instead of fighting it.
-    where:
-      - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
-      - >-
-        superpowers@3dcbd5c:docs/superpowers/specs/2026-02-19-visual-brainstorming-refactor-design.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - turn-boundary memory
-      - JSONL event mailbox
-      - non-blocking redesign
-    decision: {state: candidate}
-    legacy: true
-
-  - key: workflow-mailbox-handoff
-    domains:
-      - context-memory
-    layer: null
-    what: >-
-      `.bee/HANDOFF.json` reads are now resolved through a live workflow's own mailbox
-      (`runtime/handoffs/<workflow-id>/`) first, falling back to the legacy
-      `.bee/HANDOFF.json` projection when none exists — the two handoff kinds
-      (`pause`/`planned-next`) and their adoption rules from v1.3.9 are otherwise unchanged.
-      A missing/unknown kind still reads as `pause` (fail-safe).
-    where:
-      - beehive@1.18.3:AGENTS.md
-    legacy_where: '`AGENTS.md` §Startup step 5.'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - workflow mailbox
-      - HANDOFFjson
-      - fail-safe default
-    decision: {state: candidate}
-    legacy: true

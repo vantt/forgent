@@ -3,45 +3,404 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: checksum-verified-standalone-release
+  - key: release-tuple-manifest-integrity
     domains:
       - config-packaging
-    layer: null
+    layer: enforcement
     what: >-
-      Release 5 platform (aarch64/x86_64 darwin, aarch64/x86_64 linux-gnu, x86_64
-      windows-msvc), mỗi archive kèm `.sha256` sidecar + `release-manifest.json` v1
-      (per-artifact: archive_sha256, web_asset_sha256, metadata/provenance/sbom sha256).
-      Verifier recompute MỌI checksum, reject duplicate/opaque-DB/harness-source, so
-      internal metadata với manifest (không tin producer). Native job = 1 triple; aggregate
-      = đủ 5 triple + clean source. Build reproducible byte-identical (sorted entries, gzip
-      timestamp suppressed). Install = verify sha → tar → chạy, không cần Cargo.
+      Từ 94b4a31 (codex-harness-hardening/release): (1) release manifest generator ghi
+      sha256+mode+role từng file managed, ENUMERATE `templates/lib`+`.bee/bin/lib` (không
+      hand-list), cấm symlink, self-test tự mutate bản copy tạm để CHỨNG so-sánh có cắn; (2)
+      release version tuple = MỘT registry `COMPONENTS` liệt kê mọi nơi chứa version string
+      (2 state.mjs const + 2 plugin.json), checker và writer cùng import registry; (3)
+      `bump_version.mjs` một-lệnh bump cả 4, preflight từ chối nếu tuple đang lệch, tự regen
+      manifest. Cả manifest + tuple guard wired vào `verify`.
     notable: >-
-      tiến hóa từ repository-harness:prebuilt-binary-release + proof-before-tag-promotion,
-      gộp thành standalone product release với manifest machine-readable + reproducible
-      build; signing/notarization/auto-update deferred tường minh.
+      "version sống ở MỘT registry, bump từ MỘT lệnh"; manifest self-tested để chắc so-sánh
+      THẬT SỰ bắt drift (không chỉ tin là bắt). Hội tụ với repository-harness
+      proof-before-tag + prebuilt-binary-sha256 nhưng ở dạng Node zero-dep. Cho forgent bản
+      mẫu "one-truth version + integrity manifest" khi ship artifact.
     where:
-      - symphony@2f0b257:docs/RELEASING.md
-      - symphony@2f0b257:docs/contracts/release-manifest-v1.md
-      - symphony@2f0b257:docs/decisions/0008-symphony-release-layout.md
-    contrast: null
+      - beehive@94b4a31:scripts/release_manifest.mjs
+      - beehive@94b4a31:scripts/lib/release-tuple.mjs
+      - beehive@94b4a31:scripts/bump_version.mjs
+      - beehive@94b4a31:docs/history/codex-harness-hardening/release-manifest.json
+    legacy_where: >-
+      `scripts/release_manifest.mjs`, `scripts/lib/release-tuple.mjs` (COMPONENTS/read/write
+      L30-144), `scripts/bump_version.mjs`, stored
+      `docs/history/codex-harness-hardening/release-manifest.json`
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/release-manifest.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a manifest check that never bites fakes green; the self-test mutates a copy to
+        prove it fails; d: a script check.
+    final_score: 8
     keywords:
-      - release manifest
-      - 5-platform
-      - reproducible
-      - sha256
+      - release_manifest
+      - sha256+mode+role
+      - COMPONENTS tuple
+      - bump_version
+      - preflight desync refusal
+      - self-test bites
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row single-registry-version-manifest
+        (beehive:release-tuple-manifest-integrity): **Từ delta scan beehive 2026-07-18
+        (codex-harness-hardening/release)**: version sống ở MỘT registry `COMPONENTS`,
+        `bump_version` một-lệnh + preflight desync refusal; release manifest
+        sha256+mode+role/file ENUMERATE (không hand-list), self-test tự mutate để chứng
+        so-sánh cắn, wired vào verify. Hội tụ repository-harness proof-before-tag +
+        prebuilt-binary-sha256 (dạng Node zero-dep). R2 release path; E2 beehive dogfood +
+        hội tụ harness; F1 scripts + convention
+    legacy: true
+
+  - key: integration-asset-versioning
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Each per-agent hook/plugin script embeds an `*_INTEGRATION_VERSION` marker; project
+      convention treats these as migration versions relative to the latest **released** tag
+      (not per-commit counters), bumped once even if the asset changes multiple times before
+      a release.
+    notable: >-
+      Mirrors the same "compare against latest release tag, don't over-bump on master"
+      discipline as `PROTOCOL_VERSION`.
+    where:
+      - herdr@a0678a3:AGENTS.md
+      - herdr@a0678a3:src/integration/version.rs
+      - herdr@a0678a3:src/integration/assets
+      - herdr@a0678a3:src/integration/assets/claude/herdr-agent-state.sh
+    legacy_where: >-
+      `AGENTS.md` (Code Conventions), `src/integration/version.rs`,
+      `src/integration/assets/` (e.g. `src/integration/assets/claude/herdr-agent-state.sh`)
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: per-agent hook assets drift stale after an upgrade so the agent runs old rules;
+        b: no integration-version marker in host; d: becomes a version-compare check in
+        doctor.
+    final_score: 6
+    keywords:
+      - HERDR_INTEGRATION_VERSION
+      - hook script versioning
+      - release-relative bump
     decision: {state: candidate}
     legacy: true
+
+  - key: repo-identity-guard-for-self-modification
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      bee-evolving (bee's own self-improvement loop) refuses to run unless the repo is
+      literally the bee source repo — checked via a hard-gate file-existence test (`test -f
+      skills/bee-hive/templates/lib/feedback.mjs && test -f
+      skills/bee-writing-skills/SKILL.md`), not a name or path convention. A host repo's
+      vendored/synced copy of bee does not satisfy the guard.
+    notable: >-
+      Explicitly named as a repo-identity check on a file unique to the *source* repo, not
+      the widely-vendored copy — a reusable pattern for any tool that must distinguish "I am
+      running in my own home repo" from "I am running as an installed dependency."
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-evolving/SKILL.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a self-improvement loop run against the wrong repo damages unrelated state with
+        no reverse; b: host coach loop has no repo-identity hard gate; d: a file-existence
+        check.
+    final_score: 6
+    keywords:
+      - repo-identity guard
+      - self-modification safety
+      - hard-gate check
+    decision: {state: candidate}
+    legacy: true
+
+  - key: proof-before-tag-promotion
+    domains:
+      - config-packaging
+    layer: validation
+    what: >-
+      2 proof contract tách biệt cho release: (a) pinned upgrade-source artifact chạy
+      **frozen baseline** chỉ chứa hành vi version đó từng hứa; (b) candidate build chạy
+      full protocol + installer contract hiện tại. Tag annotated chỉ tạo SAU khi toàn bộ
+      matrix jobs pass; **failed tag bất biến** — không move/delete, recovery tiến lên patch
+      version mới (monotonic).
+    notable: >-
+      học từ sự cố thật (run 29222332569 để lại tag v0.1.16 không asset): "historical
+      baseline không được chấm bằng contract hiện tại" — bug so-sánh-lệch-version kinh điển.
+    where:
+      - repository-harness@9cc306d:.github/workflows/harness-cli-release.yml
+      - repository-harness@9cc306d:scripts/verify-harness-cli-release-identity.sh
+      - repository-harness@9cc306d:promote-harness-cli-release-tag.sh
+    legacy_where: >-
+      decision 0010, `.github/workflows/harness-cli-release.yml`,
+      `scripts/verify-harness-cli-release-identity.sh`, `promote-harness-cli-release-tag.sh`
+    contrast: extends
+    host: docs/platform/packaging-distribution/verification/install-and-release-proof.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a release tagged before its platform matrix passes is called done before it is
+        durable (L9); d: tag only after matrix is a gate; e: failed tags kept immutable
+        after incident.
+    final_score: 6
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row proof-before-tag-promotion
+        (repository-harness:proof-before-tag-promotion): E2: sinh từ sự cố thật (run
+        29222332569); frozen baseline vs current contract
+    legacy: true
+
+  - key: release-metadata-parity
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Validator CI kiểm tra version/description/component-count ĐỒNG BỘ qua ~5 manifest
+      surface (root `package.json`, `.claude-plugin/plugin.json`,
+      `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, marketplace catalogs). Đếm
+      agents/commands/skills để phát hiện thay đổi inventory; check description non-empty và
+      dưới length limit (vd 1024 cho Kiro). Chạy `bun run release:validate`.
+    notable: >-
+      cùng bài "one truth, N projection, drift test" với beehive:hook-catalog-projection
+      nhưng cho manifest đa-platform: khi bạn commit metadata cho ~11 nơi, parity check là
+      thứ chống drift. Version "3.19.0" nhân bản qua mọi manifest do release automation
+      quản; marketplace version tách riêng, tự do lag.
+    where:
+      - compound-engineering-plugin@32fae6c:src/release/metadata.ts
+      - compound-engineering-plugin@32fae6c:package.json
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: version and description drifting across several manifest surfaces is two
+        mechanisms drifting apart; d: a CI parity validator.
+    final_score: 4
+    keywords:
+      - manifest parity
+      - version consistency
+      - inventory count
+      - semantic-release
+    decision: {state: candidate}
+
+  - key: resource-provenance-and-collision-tracking
+    domains:
+      - config-packaging
+    layer: content
+    what: >-
+      Undocumented mechanism: every loaded extension/skill/prompt/theme carries a
+      `SourceInfo` (scope: user/project/temporary; origin: package/top-level; source string;
+      base dir) attached at load time, and `resource-loader.ts` uses it to detect and report
+      NAME COLLISIONS across sources (two skills named the same from different locations,
+      etc.) as structured `ResourceDiagnostic`/`ResourceCollision` objects rather than
+      silent overwrite.
+    notable: >-
+      `pi.getCommands()`'s documented `sourceInfo` field (`docs/extensions.md`) is the
+      public-API surface of this same internal provenance system — the docs describe the
+      OUTPUT shape but not that a whole collision-detection subsystem produces it.
+    where:
+      - pi@e5dde9a:src/core/source-info.ts
+      - pi@e5dde9a:src/core/diagnostics.ts
+      - pi@e5dde9a:src/core/resource-loader.ts
+    legacy_where: >-
+      `src/core/source-info.ts` (`createSourceInfo`, `SourceInfo`),
+      `src/core/diagnostics.ts` (`ResourceCollision`, `ResourceDiagnostic`),
+      `src/core/resource-loader.ts` (`DefaultResourceLoader`)
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: two skills of one name from different sources silently shadow each other so the
+        agent gets the wrong instructions; b: host skill loading has no collision report; d:
+        a load-time check.
+    final_score: 3
+    keywords:
+      - SourceInfo
+      - ResourceCollision
+      - provenance tracking
+      - name collision detection
+    also_fits:
+      - skill:skill-hub
+    decision: {state: candidate}
+    legacy: true
+
+  - key: source-identity-classifier
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Từ 94b4a31 (SRC-01..06): phân loại thuần & fail-closed DANH TÍNH nguồn của launcher
+      đang chạy —
+      `source_checkout`/`project_projection`/`plugin_package`/`legacy_global`/`unknown` —
+      bằng probe CHỈ-ĐỌC (existsSync/realpathSync/readFileSync), không mutate, mọi lỗi →
+      `unknown`, không bao giờ throw. Realpath-match tách legacy_global khỏi projection;
+      manifest unparseable → unknown; plugin.json không .git là plugin_package (không bao
+      giờ tự nhận quyền global).
+    notable: >-
+      "biết mình là bản cài loại gì" bằng cách dò thực tại, fail-closed về unknown — nền cho
+      guard downgrade/drift (không heal khi không chắc mình là ai). Mẫu tái dùng cho bất kỳ
+      tool nào ship nhiều dạng (checkout/projection/package/global) và cần cư xử khác nhau
+      an toàn.
+    where:
+      - beehive@94b4a31:.bee/bin/lib/source-identity.mjs
+    legacy_where: '`.bee/bin/lib/source-identity.mjs` (classifySource, SOURCE_KINDS)'
+    contrast: extends
+    host: core/instructions/legacy-node-cli-boundary.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an agent runs a stale or wrong release while believing it is the checkout, so
+        rules differ from the code; d: a read-only fail-closed classifier check.
+    final_score: 2
+    keywords:
+      - classifySource
+      - SOURCE_KINDS
+      - realpath match
+      - fail-closed unknown
+      - plugin_package vs legacy_global
+    decision: {state: candidate}
+    legacy: true
+
+  - key: cross-cli-path-migration-manifest
+    domains:
+      - config-packaging
+    layer: content
+    what: >-
+      `portable-manifest.json` tracks `providerPathMigrations` — a versioned list of
+      `{provider, type, from, to, since}` entries recording where each supported
+      coding-agent CLI (codex, gemini-cli, windsurf, cursor) has moved its own skill/agent
+      file locations across CLI versions (e.g. gemini-cli's skills moved `.gemini/skills` →
+      `.agents/skills`, then windsurf/cursor later moved back OUT of that shared convention
+      into their own provider-specific dirs).
+    notable: >-
+      a distribution targeting multiple coding-agent CLIs needs its own migration log for
+      where each target's conventions have moved — directly relevant to any host
+      distributing skills/agents across more than one CLI surface (this host ships both
+      `.agents/` and `.claude/` thin-wrapper pairs already).
+    where:
+      - claudekit-engineer@ed8a1fa7:portable-manifest.json
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: when an agent CLI moves its skill/agent paths between versions, fgOS projections
+        land where the agent no longer reads, so it works without its instructions; b: no
+        host record of per-CLI path moves; one source.
+    final_score: 2
+    keywords:
+      - providerPathMigrations
+      - multi-CLI distribution
+    decision: {state: candidate}
+
+  - key: plugin-distribution-preflight-proof
+    domains:
+      - config-packaging
+    layer: validation
+    what: >-
+      Từ 05a131f: `plugin_distribution.mjs` CHỨNG trạng thái gói trên đĩa khớp release
+      manifest (sha256 + mode từng file) trước/sau mỗi lần chuyển chế độ phân phối —
+      `repo-copy` phải chứng plugin thật sự KHÔNG cài (`provePluginInactive`),
+      `plugin-first` phải chứng khớp manifest (`proveInstalledPackage`). Mọi đích dọn dẹp
+      phải là thư mục/file THẬT (`realpathSync.native` phải bằng path đã resolve — từ chối
+      symlink/alias escape), manifest từ chối path tuyệt đối hoặc chứa `..`, và dọn dẹp là
+      **rename vào quarantine** `<path>.bee-cleanup-<token>` (nguyên tử, đảo được) chứ không
+      xoá tại chỗ.
+    notable: >-
+      một miễn trừ đáng nhớ — `.codex/hooks.json` phải được exempt khỏi chính pass dọn dẹp
+      này, vì entry hybrid mà bản cài plugin-first vừa ghi ra byte-identical với thứ mà
+      `cleanHookConfig` bình thường sẽ bóc đi: cài xong tự xoá thành quả của mình. Nâng
+      `release-tuple-manifest-integrity` từ "manifest đúng" lên "hệ thống file THỰC khớp
+      manifest, chứng bằng hash, dọn bằng giao dịch đảo được".
+    where:
+      - beehive@05a131f:skills/bee-hive/scripts/plugin_distribution.mjs
+    contrast: extends
+    host: docs/platform/packaging-distribution/verification/install-and-release-proof.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: switching distribution mode without proving on-disk state matches the manifest
+        lets a run be called done on an unverified install; d: becomes a prove-before/after
+        check.
+    final_score: 2
+    keywords:
+      - proveInstalledPackage
+      - provePluginInactive
+      - bee-cleanup quarantine rename
+      - realpath native match
+      - DISTRIBUTION_REFUSED
+    decision: {state: candidate}
 
   - key: ci-supply-chain-pinning
     domains:
       - config-packaging
-    layer: null
+    layer: enforcement
     what: >-
       Bảo vệ supply-chain hẹp + trung thực (KHÔNG signing/SBOM/reproducible-build —
       checksum-only): mọi `uses:` action trong `.github/workflows/` pin full 40-char SHA;
@@ -64,13 +423,17 @@ lessons:
       - beads-rust@ab0288cb:install.sh
       - beads-rust@ab0288cb:.github/action-pins.jsonl
       - beads-rust@ab0288cb:rust-toolchain.toml
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Pinning CI actions to SHAs is sound hygiene but names none of the goal's agent-run
+        failures.
+    final_score: 0
     keywords:
       - SHA-pinned actions
       - action-pinsjsonl
@@ -79,237 +442,91 @@ lessons:
       - curl-bash self-reexec
       - archive member validation
       - toolchain pin
+    also_fits:
+      - project:forgent
     decision: {state: candidate}
-    legacy: true
 
-  - key: codex-fork-outward-sync
+  - key: vendored-native-dependency-with-tracked-patches
     domains:
       - config-packaging
-    layer: null
+    layer: enforcement
     what: >-
-      `scripts/sync-to-codex-plugin.sh` is a one-way **outward** sync into a separate
-      downstream fork (`prime-radiant-inc/openai-codex-plugins`), rsyncing tracked files
-      into that fork's `plugins/superpowers/` dir, then committing/pushing a timestamped
-      branch and opening a PR via `gh pr create`. Anchored excludes prevent unintended
-      matches (comment: "Unanchored patterns like `scripts/` would match...
-      `skills/brainstorming/scripts/`"). A `copy_preserved_destination_metadata` step
-      re-copies existing `skills/*/agents/openai.yaml` files from the destination back into
-      the source before syncing, so OpenAI-owned per-skill metadata survives each sync.
+      `libghostty-vt` (a Zig VT/terminal library) is vendored into the repo with its
+      upstream commit recorded in a vendor manifest; any local patch on top must be tracked
+      in a patches index with issue/PR links, touched files, verification steps, and an
+      explicit removal condition, and `just check` mechanically verifies patch files are
+      indexed and reverse-apply cleanly.
     notable: >-
-      Explicitly designed to be idempotent/deterministic — "running twice against the same
-      upstream SHA produces PRs with identical diffs... use that to verify the tool itself."
-      This is the closest thing to a cross-platform generator in the repo, but it
-      distributes already-committed content outward; it does not generate the in-repo
-      `.codex-plugin/` folder.
+      AGENTS.md states the exact discipline: "When updating libghostty-vt, check every
+      active patch... If the new upstream commit contains the fix, remove the local patch
+      and index entry, then rerun the listed verification. If not, reapply the patch on top
+      of the new vendored source." This turns vendor-patch rot into a mechanically checked
+      invariant rather than tribal knowledge.
     where:
-      - superpowers@3dcbd5c:scripts/sync-to-codex-plugin.sh
-    contrast: null
+      - herdr@a0678a3:vendor/libghostty-vt.vendor.json
+      - herdr@a0678a3:vendor/libghostty-vt.patches.md
+      - herdr@a0678a3:AGENTS.md
+      - herdr@a0678a3:scripts/vendor_libghostty_vt.py
+      - herdr@a0678a3:scripts/test_vendor_libghostty_vt.py
+      - herdr@a0678a3:Cargo.toml
+    legacy_where: >-
+      `vendor/` (directory verified; exact files `vendor/libghostty-vt.vendor.json` and
+      `vendor/libghostty-vt.patches.md` are named in `AGENTS.md` but were not directly
+      readable in this environment due to local tool sandboxing),
+      `scripts/vendor_libghostty_vt.py`, `scripts/test_vendor_libghostty_vt.py`,
+      `Cargo.toml` (`[patch.crates-io] portable-pty = { path = "vendor/portable-pty" }`)
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - rsync --delete --delete-excluded
-      - anchored excludes
-      - third-party-owned metadata preservation
-      - deterministic PR diff
-    decision: {state: candidate}
-    legacy: true
-
-  - key: codex-portal-deterministic-archive
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      `scripts/package-codex-plugin.sh` builds a standalone rootless zip/tar.gz for direct
-      Codex portal upload — an independent alternative to the fork-sync script above, for
-      the same platform. Uses `git archive` at a pinned ref, seeds
-      `skills/*/agents/openai.yaml` from a `--metadata-source`, normalizes timestamps
-      (1980-01-01 zip DOS-epoch floor, 1970-01-01 tar) and uid/gid/uname/gname for
-      byte-reproducibility, hard-fails on skill/metadata count mismatch, and greps the
-      produced archive against a source-only-path denylist before emitting a SHA-256
-      checksum.
-    notable: >-
-      Both Codex scripts independently reimplement seeding OpenAI-owned `agents/openai.yaml`
-      metadata that this repo does not itself own or generate — two parallel solutions to
-      the same third-party-metadata problem.
-    where:
-      - superpowers@3dcbd5c:scripts/package-codex-plugin.sh
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - git archive
-      - deterministic zip/targz
-      - SHA-256 checksum
-      - source-only-path denylist
-    decision: {state: candidate}
-    legacy: true
-
-  - key: compile-time-asset-embedding
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Toàn bộ viewer asset (JS/CSS/WASM/HTML) nhúng lúc-biên-dịch qua `include_bytes!()` vào
-      `ASSET_INVENTORY` sort theo output path → export hai lần cùng nguồn cho cây file GIỐNG
-      HỆT (deterministic). Single-binary, không cần asset ngoài. `build.rs` dùng vergen-gix
-      phát build timestamp + target triple + rustc semver (build reproducible/CI trace).
-      Release profile hung hãn: opt-level "z", lto, codegen-units 1, panic abort, strip.
-    notable: >-
-      Nhúng asset + sort-theo-path cho export tất-định là mẹo gọn cho "phát artifact
-      tự-chứa, so-sánh-được". Deterministic ordering = trust requirement (hai run cùng input
-      → cùng output).
-    where:
-      - beads-viewer-rust@7f96da4:src/viewer_assets.rs
-      - beads-viewer-rust@7f96da4:build.rs
-      - beads-viewer-rust@7f96da4:Cargo.toml
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - include_bytes
-      - deterministic export
-      - single binary
-      - vergen
-      - release profile
-      - reproducible build
-    decision: {state: candidate}
-    legacy: true
-
-  - key: converter-writer-split
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Cặp Converter (stateless) + Writer (stateful) tách qua một Bundle trung gian.
-      Converter nhận `ClaudePlugin`+options, trả bundle target-agnostic
-      (agents/commands/skills/permissions/mcp ở ngôn ngữ trung tính), KHÔNG chạm đĩa. Writer
-      nhận bundle+scope, lo toàn bộ filesystem: cleanup artifact cũ, giữ user override,
-      update install manifest. Thêm target = định nghĩa bundle type + converter + writer +
-      đăng ký handler `{name, implemented, convert, write, defaultScope?, supportedScopes?}`
-      vào `targets/index.ts`. Không base class, coupling chỉ qua shared input type.
-    notable: >-
-      "Bundle as serialization barrier" — converter sinh bundle không phải path đĩa, nên
-      convert offline test được không I/O. Cùng gene policy-vs-ops với
-      beehive:policy-vs-ops-split nhưng ở tầng build: quyết-định-dịch (converter) tách khỏi
-      tác-động-đĩa (writer). Registry là plain data+function pairs, không polymorphism nặng.
-    where:
-      - compound-engineering-plugin@32fae6c:src/targets/index.ts
-      - compound-engineering-plugin@32fae6c:src/targets/opencode.ts
-      - compound-engineering-plugin@32fae6c:src/types/opencode.ts
-      - compound-engineering-plugin@32fae6c:src/converters/claude-to-opencode.ts
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - TargetHandler
-      - stateless converter
-      - stateful writer
-      - bundle
-      - scope negotiation
-    decision: {state: candidate}
-    legacy: true
-
-  - key: cross-cli-path-migration-manifest
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      `portable-manifest.json` tracks `providerPathMigrations` — a versioned list of
-      `{provider, type, from, to, since}` entries recording where each supported
-      coding-agent CLI (codex, gemini-cli, windsurf, cursor) has moved its own skill/agent
-      file locations across CLI versions (e.g. gemini-cli's skills moved `.gemini/skills` →
-      `.agents/skills`, then windsurf/cursor later moved back OUT of that shared convention
-      into their own provider-specific dirs).
-    notable: >-
-      a distribution targeting multiple coding-agent CLIs needs its own migration log for
-      where each target's conventions have moved — directly relevant to any host
-      distributing skills/agents across more than one CLI surface (this host ships both
-      `.agents/` and `.claude/` thin-wrapper pairs already).
-    where:
-      - claudekit-engineer@ed8a1fa7:portable-manifest.json
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - providerPathMigrations
-      - multi-CLI distribution
-    decision: {state: candidate}
-    legacy: true
-
-  - key: install-manifest-ownership
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Mỗi install ghi `install-manifest.json` (`{version:1, pluginName,
-      groups:{agents,commands,skills,plugins:[paths]}}`) vào managed dir. Install sau đọc
-      manifest cũ → xóa file plugin-owned không còn trong bundle mới → GIỮ file user tự tạo
-      và symlink user thay thế (personal fork). Namespace per-plugin (fallback legacy shared
-      dir khi pluginName khớp); khi shift namespace, manifest cũ được ARCHIVE sang
-      `legacy-backup/<timestamp>/` chứ không xóa.
-    notable: >-
-      giải đúng bài "installer nào biết mình sở hữu file nào" — phân biệt tool-owned vs
-      user-managed content bằng manifest, cùng dòng với beehive:managed-block-markers (giữ
-      byte ngoài marker) nhưng ở cấp file-tracking thay vì text-block. Nhiều lớp an toàn
-      cleanup: filter path unsafe lúc đọc, guard symlink trên leaf lẫn ancestor, containment
-      check chống `../../`. Cặp với managed-root-escape-guard.
-    where:
-      - compound-engineering-plugin@32fae6c:src/targets/managed-artifacts.ts
-      - compound-engineering-plugin@32fae6c:src/targets/opencode.ts
-    contrast: null
-    host: installer/onboarding của forgent nếu ship artifact vào project chủ
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
       effort: 2
       why: >-
-        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        Patch index with removal condition is good vendoring hygiene but fgOS has no named
+        vendored-patch failure.
+    final_score: 0
     keywords:
-      - install-manifest
-      - per-plugin namespace
-      - legacy-backup
-      - tool-owned vs user
-      - cleanup safety
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row install-manifest-ownership
-        (compound-engineering-plugin:install-manifest-ownership +
-        compound-engineering-plugin:managed-root-escape-guard): **Từ scan CE 2026-07-17**:
-        track file tool-owned vs user bằng `install-manifest.json` per-plugin + cleanup xóa
-        stale nhưng GIỮ symlink/file user (fork) + ancestor-symlink escape guard (store bị
-        repoint → no-op) + legacy archive không xóa. Nâng beehive:managed-block-markers từ
-        text-block lên file-tracking. E2: CE production + hội tụ beehive managed-markers; F2
-        manifest + cleanup safety. Đáng khi forgent/beehive ghi nhiều file vào project chủ
-        và cần phân biệt của-mình vs của-user
+      - vendored dependency
+      - patch tracking
+      - just check
+      - removal condition
+      - Zig build
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
     legacy: true
+
+  - key: post-merge-maintenance-automation
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      GitHub Action sau merge: detect PR chạm CLI/schema → tự bump patch version, prepend
+      CHANGELOG, chuẩn bị **candidate commit** rồi gọi release workflow. Từ 9cc306d:
+      post-merge **không còn tạo tag** — tag annotated chỉ được promote sau khi matrix 5
+      platform pass (xem proof-before-tag-promotion).
+    notable: versioning + changelog tự động, nhưng quyền tạo tag đã chuyển cho proof gate.
+    where:
+      - repository-harness@9cc306d:.github/workflows/post-merge-maintenance.yml
+    contrast: extends
+    host: changelog.d/README.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Auto version bump and changelog after merge adds a commit per merge, against the
+        host's writes-to-main rule; changelog.d already covers notes.
+    final_score: 0
+    decision: {state: candidate}
 
   - key: installer-merge-modes
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
       install-harness.sh/.ps1 với --merge (giữ cũ, thêm thiếu) / --override (backup + thay)
       / --refresh-agent-shim / --dry-run; payload khai báo trong harness-install-files.txt
@@ -319,54 +536,24 @@ lessons:
       - repository-harness@14e6f10:scripts/install-harness.sh
       - repository-harness@14e6f10:scripts/install-harness.ps1
       - repository-harness@14e6f10:scripts/harness-install-files.txt
-    contrast: null
+    contrast: extends
+    host: install.sh
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Merge/override/dry-run flags are useful but the host installer already goes through
+        fgctl and activation; no failure named.
+    final_score: 0
     decision: {state: candidate}
-    legacy: true
-
-  - key: integration-asset-versioning
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Each per-agent hook/plugin script embeds an `*_INTEGRATION_VERSION` marker; project
-      convention treats these as migration versions relative to the latest **released** tag
-      (not per-commit counters), bumped once even if the asset changes multiple times before
-      a release.
-    notable: >-
-      Mirrors the same "compare against latest release tag, don't over-bump on master"
-      discipline as `PROTOCOL_VERSION`.
-    where:
-      - herdr@a0678a3:AGENTS.md
-      - herdr@a0678a3:src/integration/version.rs
-      - herdr@a0678a3:src/integration/assets
-      - herdr@a0678a3:src/integration/assets/claude/herdr-agent-state.sh
-    legacy_where: >-
-      `AGENTS.md` (Code Conventions), `src/integration/version.rs`,
-      `src/integration/assets/` (e.g. `src/integration/assets/claude/herdr-agent-state.sh`)
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - HERDR_INTEGRATION_VERSION
-      - hook script versioning
-      - release-relative bump
-    decision: {state: candidate}
-    legacy: true
 
   - key: layered-config-with-safe-fallback
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
       `config.toml` is fully optional; `herdr --default-config` prints the complete
       commented default; any invalid value falls back to a safe default plus a startup
@@ -379,47 +566,29 @@ lessons:
       - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
       - herdr@a0678a3:src/config/model.rs
       - herdr@a0678a3:src/config/io.rs
-    contrast: null
+    contrast: extends
+    host: docs/platform/config/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host config already layers project over global; safe-fallback-with-warning is a
+        small refinement with no named failure.
+    final_score: 0
     keywords:
       - configtoml
       - '--default-config'
       - reload-config
       - safe fallback
     decision: {state: candidate}
-    legacy: true
-
-  - key: legacy-boolean-compat
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      The old `gate_bypass: true` boolean config value is read as the new `normal` level for
-      backward compatibility, rather than requiring every existing config to be migrated.
-    where:
-      - beehive@1.3.9:.claude/skills/bee-bypass-gate/SKILL.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - legacy compat
-      - boolean-to-level migration
-    decision: {state: candidate}
-    legacy: true
 
   - key: machine-local-config-overlay
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
       Từ 05a131f (hardening-8): `.bee/config.local.json` là overlay MÁY-CỤC-BỘ, không bao
       giờ tracked, deep-merge ĐÈ LÊN `.bee/config.json` tracked (overlay thắng, array thay
@@ -434,122 +603,68 @@ lessons:
       trục máy thay vì trục file.
     where:
       - beehive@05a131f:hooks/catalog.mjs
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Untracked machine-local overlay is reasonable but the host keeps machine state under
+        .fgos already; no concrete failure.
+    final_score: 0
     keywords:
       - configlocaljson
       - deep-merge overlay
       - per-checkout attestation
       - never tracked
     decision: {state: candidate}
-    legacy: true
 
-  - key: managed-block-markers
+  - key: pi-package-manifest-and-filtering
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
-      Nội dung bee trong file của host (AGENTS.md, .gitignore) nằm giữa marker
-      BEE:START/END; mọi byte ngoài marker giữ nguyên tuyệt đối; dòng "giống marker" không
-      bị coi là marker.
-    notable: chuẩn mực chung sống với file user-owned.
+      A package declares resources via a `pi` key in `package.json` (or falls back to
+      convention directories `extensions/`/`skills/`/`prompts/`/`themes/`) with glob +
+      `!exclusion` support. Consumer-side settings.json can further FILTER what's loaded
+      from an installed package via the object form (`{source, extensions: [...], skills:
+      [], ...}`), where omitting a key loads everything of that type, `[]` loads none,
+      `!pattern` excludes, and `+path`/`-path` force-include/exclude an exact path — filters
+      only ever NARROW what the manifest already allows.
+    notable: |-
+      Peer-dependency discipline is explicit and named: if a package imports pi's own bundled core packages (`pi-ai`, `pi-agent-core`, `pi-coding-agent`, `pi-tui`, `typebox`) it must list them as `peerDependencies` with `"*"` and NOT bundle them, but any OTHER pi package it depends on must be fully bundled (`dependencies` + `bundledDependencies`) since pi loads packages with separate module roots that never share modules across installs.
+      Where (implementation): `src/core/package-manager.ts` (`DefaultPackageManager`, 2682 lines — resolve/install/update for npm/git/local sources); undocumented implementation detail — it falls back to reading `/proc/self/environ` on Linux when `process.env` is unexpectedly empty (a known Node/Electron/sandboxed-launcher edge case), so package installs still see the user's real environment variables in that situation.
     where:
-      - beehive@e70602a:docs/specs/onboarding.md
-      - beehive@e70602a:.gitignore
-    legacy_where: spec `docs/specs/onboarding.md` R10, `.gitignore`
-    contrast: null
-    host: distill.mjs init (.gitignore DISTILL:START/END) @ 29c4af3
+      - pi@e5dde9a:docs/packages.md
+    legacy_where: '`docs/packages.md` § Creating a Pi Package, § Package Filtering'
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision:
-      state: adapted
-      reason: >-
-        porting-log row managed-block-markers (beehive:managed-block-markers): Byte ngoài
-        marker giữ nguyên; mở rộng cho AGENTS.md khi có onboarding. **Delta 2026-07-14
-        (beehive codex-onboarding/ao)**: upstream tiến hóa cùng gene sang **JSON đa-chủ** —
-        `.codex/hooks.json` merge-không-overwrite (giữ entry của repo lẫn của beehive), sau
-        sự cố self-onboard clobber. Local ta hiện chỉ marker text-block; nếu distill về sau
-        ghi file JSON đa-chủ, xem pattern merge này
-      local: distill-gitignore-block
-    legacy: true
-
-  - key: merge-not-overwrite-hook-registration
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      `setup` wires each detected agent (Claude Code, Codex, Cursor, Gemini, Copilot, Grok,
-      opencode, pi, DeepSeek Harness) by merging reason-network's hook groups into the
-      agent's existing hook files, replacing only its own earlier entries, backing up every
-      file it edits, and supporting `--remove`.
-    notable: >-
-      A test asserts other tools' `Stop` hooks are kept and our earlier `PostToolUse` entry
-      is replaced, then removed on uninstall. Per-CLI notes surfaced to the user: Codex asks
-      once to trust hooks, Gemini runs only in trusted folders, MCP tool timeouts raised to
-      660 s so `check_inbox` can long-poll.
-    where:
-      - reason-network@19b1fbf:src/setup.rs
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Consumer-side filtering of loaded package resources is an idea for skill loading but
+        no host failure is evidenced.
+    final_score: 0
     keywords:
-      - merge_hook_groups
-      - setup --remove
-      - tool_timeout_sec
-    decision: {state: candidate}
-    legacy: true
-
-  - key: multi-channel-install
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Install via curl script (`herdr.dev/install.sh`), Homebrew, mise, or a PowerShell
-      script for Windows beta (`install.ps1`); binaries are also published directly
-      per-platform (`herdr-linux-x86_64`, `herdr-linux-aarch64`, `herdr-macos-x86_64`,
-      `herdr-macos-aarch64`).
-    where:
-      - herdr@a0678a3:README.md
-      - herdr@a0678a3:AGENTS.md
-      - herdr@a0678a3:docs/next/website/src/content/docs/install.mdx
-      - herdr@a0678a3:docs/next/website/src/content/docs/windows-beta.mdx
-    legacy_where: >-
-      `README.md`, `AGENTS.md` (Release Channels),
-      `docs/next/website/src/content/docs/install.mdx`,
-      `docs/next/website/src/content/docs/windows-beta.mdx`
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - curl installer
-      - Homebrew
-      - mise
-      - installps1
-      - release assets
+      - pi manifest
+      - packagejson pi key
+      - dependency bundling rules
+      - peerDependencies
+      - /proc/self/environ fallback
+    also_fits:
+      - skill:skill-hub
     decision: {state: candidate}
     legacy: true
 
   - key: multi-target-converter-engine
     domains:
       - config-packaging
-    layer: null
+    layer: craft
     what: >-
       Engine parse→convert→write dịch một Claude-Code plugin
       (skills/agents/commands/hooks/MCP) sang N platform khác. `parsers/claude.ts` dựng
@@ -569,16 +684,18 @@ lessons:
       - compound-engineering-plugin@32fae6c:src/targets/index.ts
       - compound-engineering-plugin@32fae6c:src/commands/convert.ts
       - compound-engineering-plugin@32fae6c:src/index.ts
-    contrast: null
+    contrast: new
     host: tầng phân phối đa-runtime của forgent (nối dual-runtime hiện tại)
     score:
-      relevance: null
-      facts: null
+      relevance: 1
+      facts: []
+      impact: 0
       evidence: 2
       effort: 3
       why: >-
-        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
-        against the goal
+        Translating one plugin to N agent platforms serves a plugin ecosystem, not fgOS's
+        own agent running; large restructure.
+    final_score: 0
     keywords:
       - convert
       - target
@@ -586,6 +703,8 @@ lessons:
       - '--to all'
       - '--also'
       - pluggable registry
+    also_fits:
+      - upstream
     decision:
       state: candidate
       reason: >-
@@ -600,12 +719,565 @@ lessons:
         đa-platform; E2: CE production + hội tụ với beehive dual-runtime + fgOS adapter-spec
         (ba nguồn cùng bài); F3 subsystem. YAGNI tới khi forgent thật sự cần belt thứ 3+,
         nhưng là bản đồ kiến trúc đầy đủ khi tới
+
+  - key: converter-writer-split
+    domains:
+      - config-packaging
+    layer: craft
+    what: >-
+      Cặp Converter (stateless) + Writer (stateful) tách qua một Bundle trung gian.
+      Converter nhận `ClaudePlugin`+options, trả bundle target-agnostic
+      (agents/commands/skills/permissions/mcp ở ngôn ngữ trung tính), KHÔNG chạm đĩa. Writer
+      nhận bundle+scope, lo toàn bộ filesystem: cleanup artifact cũ, giữ user override,
+      update install manifest. Thêm target = định nghĩa bundle type + converter + writer +
+      đăng ký handler `{name, implemented, convert, write, defaultScope?, supportedScopes?}`
+      vào `targets/index.ts`. Không base class, coupling chỉ qua shared input type.
+    notable: >-
+      "Bundle as serialization barrier" — converter sinh bundle không phải path đĩa, nên
+      convert offline test được không I/O. Cùng gene policy-vs-ops với
+      beehive:policy-vs-ops-split nhưng ở tầng build: quyết-định-dịch (converter) tách khỏi
+      tác-động-đĩa (writer). Registry là plain data+function pairs, không polymorphism nặng.
+    where:
+      - compound-engineering-plugin@32fae6c:src/targets/index.ts
+      - compound-engineering-plugin@32fae6c:src/targets/opencode.ts
+      - compound-engineering-plugin@32fae6c:src/types/opencode.ts
+      - compound-engineering-plugin@32fae6c:src/converters/claude-to-opencode.ts
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Stateless converter plus stateful writer is a clean shape, but the host already
+        projects instructions via a ledger and no concrete host failure is named.
+    final_score: 0
+    keywords:
+      - TargetHandler
+      - stateless converter
+      - stateful writer
+      - bundle
+      - scope negotiation
+    decision: {state: candidate}
+
+  - key: legacy-boolean-compat
+    domains:
+      - config-packaging
+    layer: wording
+    what: >-
+      The old `gate_bypass: true` boolean config value is read as the new `normal` level for
+      backward compatibility, rather than requiring every existing config to be migrated.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-bypass-gate/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Reading an old boolean as a new level is compatibility trivia; host contract rule is
+        to move callers and delete the old path (L10), so this opposes it.
+    final_score: 0
+    keywords:
+      - legacy compat
+      - boolean-to-level migration
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: six-divergent-manifest-formats
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      Six platform manifests for the same plugin, each hand-authored with a genuinely
+      different JSON shape and no in-repo generator producing them from one canonical
+      source: Claude (`plugin.json` + `marketplace.json`, `source` as bare string), Codex
+      (adds app-store branding: `interface`, `composerIcon`, `brandColor`, `defaultPrompt`),
+      Cursor (`hooks` as an external path reference, not inline), Kimi (embeds a large
+      freeform tool-mapping prose string directly in the manifest plus a
+      `sessionStart.skill` field), Gemini (`contextFileName` pointer to the `@`-include
+      stub), and a separate Codex-marketplace variant (`.agents/plugins/marketplace.json`,
+      `source` as a **nested object** `{"source":"url","url":"./"}` — diverging from Claude
+      marketplace's bare-string `source`).
+    notable: >-
+      Genuine schema divergence for what both marketplace formats call a "plugins" array
+      (bare-string vs nested-object `source`); the `.agents/plugins/marketplace.json`
+      variant also introduces `policy.installation`/`policy.authentication` enum fields
+      absent from the Claude format. All manifests are kept in sync only on the version
+      string (via `.version-bump.json`), never on shape.
+    where:
+      - superpowers@3dcbd5c:.claude-plugin/plugin.json
+      - superpowers@3dcbd5c:.claude-plugin/marketplace.json
+      - superpowers@3dcbd5c:.codex-plugin/plugin.json
+      - superpowers@3dcbd5c:.cursor-plugin/plugin.json
+      - superpowers@3dcbd5c:.kimi-plugin/plugin.json
+      - superpowers@3dcbd5c:gemini-extension.json
+      - superpowers@3dcbd5c:.agents/plugins/marketplace.json
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Shows hand-authored manifests per platform diverge; lesson is the cost, adjacent to
+        the host's own parity concern.
+    final_score: 0
+    keywords:
+      - per-harness manifest divergence
+      - source-field schema mismatch
+      - no shared generator
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: update-channels
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      Two update channels (stable, preview) both built from `master`; stable uses
+      `website/latest.json`, preview is opt-in via `herdr channel set preview` and uses
+      `website/preview.json` published by a scheduled/manual GitHub Actions workflow. `herdr
+      update --handoff` only works for Herdr's own updater-managed installs, not
+      Homebrew/mise/Nix.
+    notable: >-
+      Windows defaults to the preview channel automatically ("Herdr defaults to preview on
+      Windows without changing your config") since native Windows support itself is beta.
+    where:
+      - herdr@a0678a3:AGENTS.md
+      - herdr@a0678a3:scripts/preview.py
+      - herdr@a0678a3:.github/workflows/preview.yml
+      - herdr@a0678a3:docs/next/website/src/content/docs/windows-beta.mdx
+    legacy_where: >-
+      `AGENTS.md` (Release Channels section), `scripts/preview.py`,
+      `.github/workflows/preview.yml`, `docs/next/website/src/content/docs/windows-beta.mdx`
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Stable and preview update channels serve the source's end users; host has one
+        activated release.
+    final_score: 0
+    keywords:
+      - stable/preview channels
+      - latestjson
+      - previewjson
+      - update --handoff
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: resumable-phased-installer
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      `install.sh`/`install.ps1` (1:1 ported phase models across bash and PowerShell)
+      persist a JSON state file tracking 5 phases (system_deps, node_deps, python_env,
+      env_migration, verify) so `--resume`/`-Resume` skips already-done phases. Per-skill
+      Python dependencies are installed line-by-line (not `pip install -r`) via a
+      wheel-first → build-tools-check → source-build fallback chain, with per-skill install
+      logs.
+    notable: >-
+      installing 87 skills' worth of heterogeneous dependencies (Python, Node, system
+      packages) is treated as a genuinely resumable multi-phase job with per-item failure
+      isolation, not an all-or-nothing script.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/install.sh
+      - claudekit-engineer@ed8a1fa7:claude/skills/install.ps1
+    legacy_where: >-
+      `claude/skills/install.sh`, `claude/skills/install.ps1` (both write a runtime
+      install-state JSON file at install time; that file isn't itself shipped in the repo,
+      so it isn't cited as a path here)
+    contrast: new
+    host: install.sh
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Resumable install state matters for slow dependency setup; fgOS ships prebuilt
+        binaries so it is rarely hit.
+    final_score: 0
+    keywords:
+      - resumable install
+      - phased state file
+      - wheel-first fallback chain
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pi-packages-three-source-types
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      One install surface (`pi install <source>`) accepts npm (`npm:@scope/pkg@1.2.3`,
+      pinned versions skipped by bulk updates), git (multiple URL shorthands, refs pinned to
+      tags/commits, `pi update --extensions`/`--all` reconciles the CHECKOUT to the
+      configured ref but never auto-advances it), and local paths (added to settings without
+      copying, file=single extension / dir=package rules). `-l` writes to project settings
+      instead of user settings; `-e`/`--extension` on any source type installs to a temp dir
+      for that run only, without persisting.
+    notable: >-
+      Git refs are described as "pinned, not auto-advancing" even under `pi update --all` —
+      reconciliation only re-clones/re-checks-out to whatever ref settings.json ALREADY
+      names; moving to a NEW ref is a separate explicit `pi install
+      git:host/user/repo@new-ref` action. This is a deliberate no-surprise-upgrades stance
+      for git packages.
+    where:
+      - pi@e5dde9a:docs/packages.md
+    legacy_where: '`docs/packages.md` § Install and Manage, § Package Sources'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        One install surface for npm, git and local sources fits a skill hub more than fgOS's
+        fgctl.
+    final_score: 0
+    keywords:
+      - pi install
+      - npm/git/local packages
+      - pinned refs
+      - '-l project-local'
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: checksum-verified-standalone-release
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Release 5 platform (aarch64/x86_64 darwin, aarch64/x86_64 linux-gnu, x86_64
+      windows-msvc), mỗi archive kèm `.sha256` sidecar + `release-manifest.json` v1
+      (per-artifact: archive_sha256, web_asset_sha256, metadata/provenance/sbom sha256).
+      Verifier recompute MỌI checksum, reject duplicate/opaque-DB/harness-source, so
+      internal metadata với manifest (không tin producer). Native job = 1 triple; aggregate
+      = đủ 5 triple + clean source. Build reproducible byte-identical (sorted entries, gzip
+      timestamp suppressed). Install = verify sha → tar → chạy, không cần Cargo.
+    notable: >-
+      tiến hóa từ repository-harness:prebuilt-binary-release + proof-before-tag-promotion,
+      gộp thành standalone product release với manifest machine-readable + reproducible
+      build; signing/notarization/auto-update deferred tường minh.
+    where:
+      - symphony@2f0b257:docs/RELEASING.md
+      - symphony@2f0b257:docs/contracts/release-manifest-v1.md
+      - symphony@2f0b257:docs/decisions/0008-symphony-release-layout.md
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/release-manifest.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already records per-file sha256 in a release manifest and verifies it; this
+        only confirms the design, no failure left open.
+    keywords:
+      - release manifest
+      - 5-platform
+      - reproducible
+      - sha256
+    decision: {state: candidate}
+
+  - key: codex-fork-outward-sync
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      `scripts/sync-to-codex-plugin.sh` is a one-way **outward** sync into a separate
+      downstream fork (`prime-radiant-inc/openai-codex-plugins`), rsyncing tracked files
+      into that fork's `plugins/superpowers/` dir, then committing/pushing a timestamped
+      branch and opening a PR via `gh pr create`. Anchored excludes prevent unintended
+      matches (comment: "Unanchored patterns like `scripts/` would match...
+      `skills/brainstorming/scripts/`"). A `copy_preserved_destination_metadata` step
+      re-copies existing `skills/*/agents/openai.yaml` files from the destination back into
+      the source before syncing, so OpenAI-owned per-skill metadata survives each sync.
+    notable: >-
+      Explicitly designed to be idempotent/deterministic — "running twice against the same
+      upstream SHA produces PRs with identical diffs... use that to verify the tool itself."
+      This is the closest thing to a cross-platform generator in the repo, but it
+      distributes already-committed content outward; it does not generate the in-repo
+      `.codex-plugin/` folder.
+    where:
+      - superpowers@3dcbd5c:scripts/sync-to-codex-plugin.sh
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Outward sync into a downstream fork of one plugin is specific to the source's own
+        distribution.
+    keywords:
+      - rsync --delete --delete-excluded
+      - anchored excludes
+      - third-party-owned metadata preservation
+      - deterministic PR diff
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: codex-portal-deterministic-archive
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      `scripts/package-codex-plugin.sh` builds a standalone rootless zip/tar.gz for direct
+      Codex portal upload — an independent alternative to the fork-sync script above, for
+      the same platform. Uses `git archive` at a pinned ref, seeds
+      `skills/*/agents/openai.yaml` from a `--metadata-source`, normalizes timestamps
+      (1980-01-01 zip DOS-epoch floor, 1970-01-01 tar) and uid/gid/uname/gname for
+      byte-reproducibility, hard-fails on skill/metadata count mismatch, and greps the
+      produced archive against a source-only-path denylist before emitting a SHA-256
+      checksum.
+    notable: >-
+      Both Codex scripts independently reimplement seeding OpenAI-owned `agents/openai.yaml`
+      metadata that this repo does not itself own or generate — two parallel solutions to
+      the same third-party-metadata problem.
+    where:
+      - superpowers@3dcbd5c:scripts/package-codex-plugin.sh
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Builds a portal upload archive for one vendor's store; outside fgOS's agent-running
+        purpose.
+    keywords:
+      - git archive
+      - deterministic zip/targz
+      - SHA-256 checksum
+      - source-only-path denylist
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: compile-time-asset-embedding
+    domains:
+      - config-packaging
+    layer: craft
+    what: >-
+      Toàn bộ viewer asset (JS/CSS/WASM/HTML) nhúng lúc-biên-dịch qua `include_bytes!()` vào
+      `ASSET_INVENTORY` sort theo output path → export hai lần cùng nguồn cho cây file GIỐNG
+      HỆT (deterministic). Single-binary, không cần asset ngoài. `build.rs` dùng vergen-gix
+      phát build timestamp + target triple + rustc semver (build reproducible/CI trace).
+      Release profile hung hãn: opt-level "z", lto, codegen-units 1, panic abort, strip.
+    notable: >-
+      Nhúng asset + sort-theo-path cho export tất-định là mẹo gọn cho "phát artifact
+      tự-chứa, so-sánh-được". Deterministic ordering = trust requirement (hai run cùng input
+      → cùng output).
+    where:
+      - beads-viewer-rust@7f96da4:src/viewer_assets.rs
+      - beads-viewer-rust@7f96da4:build.rs
+      - beads-viewer-rust@7f96da4:Cargo.toml
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Embedding viewer assets in a Rust binary is specific to the source's UI viewer, not
+        agent running.
+    keywords:
+      - include_bytes
+      - deterministic export
+      - single binary
+      - vergen
+      - release profile
+      - reproducible build
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: install-manifest-ownership
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Mỗi install ghi `install-manifest.json` (`{version:1, pluginName,
+      groups:{agents,commands,skills,plugins:[paths]}}`) vào managed dir. Install sau đọc
+      manifest cũ → xóa file plugin-owned không còn trong bundle mới → GIỮ file user tự tạo
+      và symlink user thay thế (personal fork). Namespace per-plugin (fallback legacy shared
+      dir khi pluginName khớp); khi shift namespace, manifest cũ được ARCHIVE sang
+      `legacy-backup/<timestamp>/` chứ không xóa.
+    notable: >-
+      giải đúng bài "installer nào biết mình sở hữu file nào" — phân biệt tool-owned vs
+      user-managed content bằng manifest, cùng dòng với beehive:managed-block-markers (giữ
+      byte ngoài marker) nhưng ở cấp file-tracking thay vì text-block. Nhiều lớp an toàn
+      cleanup: filter path unsafe lúc đọc, guard symlink trên leaf lẫn ancestor, containment
+      check chống `../../`. Cặp với managed-root-escape-guard.
+    where:
+      - compound-engineering-plugin@32fae6c:src/targets/managed-artifacts.ts
+      - compound-engineering-plugin@32fae6c:src/targets/opencode.ts
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        Host's projection ledger already tracks which files fgOS owns so user files survive;
+        an independent source reached the same design.
+    keywords:
+      - install-manifest
+      - per-plugin namespace
+      - legacy-backup
+      - tool-owned vs user
+      - cleanup safety
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row install-manifest-ownership
+        (compound-engineering-plugin:install-manifest-ownership +
+        compound-engineering-plugin:managed-root-escape-guard): **Từ scan CE 2026-07-17**:
+        track file tool-owned vs user bằng `install-manifest.json` per-plugin + cleanup xóa
+        stale nhưng GIỮ symlink/file user (fork) + ancestor-symlink escape guard (store bị
+        repoint → no-op) + legacy archive không xóa. Nâng beehive:managed-block-markers từ
+        text-block lên file-tracking. E2: CE production + hội tụ beehive managed-markers; F2
+        manifest + cleanup safety. Đáng khi forgent/beehive ghi nhiều file vào project chủ
+        và cần phân biệt của-mình vs của-user
+
+  - key: managed-block-markers
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      Nội dung bee trong file của host (AGENTS.md, .gitignore) nằm giữa marker
+      BEE:START/END; mọi byte ngoài marker giữ nguyên tuyệt đối; dòng "giống marker" không
+      bị coi là marker.
+    notable: chuẩn mực chung sống với file user-owned.
+    where:
+      - beehive@e70602a:docs/specs/onboarding.md
+      - beehive@e70602a:.gitignore
+    legacy_where: spec `docs/specs/onboarding.md` R10, `.gitignore`
+    contrast: already-covered
+    host: scripts/lib/instruction-projections.mjs
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already owns marker-delimited blocks in generated instruction files; already
+        adapted.
+    decision:
+      state: adapted
+      reason: >-
+        porting-log row managed-block-markers (beehive:managed-block-markers): Byte ngoài
+        marker giữ nguyên; mở rộng cho AGENTS.md khi có onboarding. **Delta 2026-07-14
+        (beehive codex-onboarding/ao)**: upstream tiến hóa cùng gene sang **JSON đa-chủ** —
+        `.codex/hooks.json` merge-không-overwrite (giữ entry của repo lẫn của beehive), sau
+        sự cố self-onboard clobber. Local ta hiện chỉ marker text-block; nếu distill về sau
+        ghi file JSON đa-chủ, xem pattern merge này
+      local: distill-gitignore-block
+    legacy: true
+
+  - key: merge-not-overwrite-hook-registration
+    domains:
+      - config-packaging
+    layer: enforcement
+    what: >-
+      `setup` wires each detected agent (Claude Code, Codex, Cursor, Gemini, Copilot, Grok,
+      opencode, pi, DeepSeek Harness) by merging reason-network's hook groups into the
+      agent's existing hook files, replacing only its own earlier entries, backing up every
+      file it edits, and supporting `--remove`.
+    notable: >-
+      A test asserts other tools' `Stop` hooks are kept and our earlier `PostToolUse` entry
+      is replaced, then removed on uninstall. Per-CLI notes surfaced to the user: Codex asks
+      once to trust hooks, Gemini runs only in trusted folders, MCP tool timeouts raised to
+      660 s so `check_inbox` can long-poll.
+    where:
+      - reason-network@19b1fbf:src/setup.rs
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Merge-only edits with backup and removal match the host's projection ledger;
+        confirms the design.
+    keywords:
+      - merge_hook_groups
+      - setup --remove
+      - tool_timeout_sec
+    decision: {state: candidate}
+
+  - key: multi-channel-install
+    domains:
+      - config-packaging
+    layer: ecosystem
+    what: >-
+      Install via curl script (`herdr.dev/install.sh`), Homebrew, mise, or a PowerShell
+      script for Windows beta (`install.ps1`); binaries are also published directly
+      per-platform (`herdr-linux-x86_64`, `herdr-linux-aarch64`, `herdr-macos-x86_64`,
+      `herdr-macos-aarch64`).
+    where:
+      - herdr@a0678a3:README.md
+      - herdr@a0678a3:AGENTS.md
+      - herdr@a0678a3:docs/next/website/src/content/docs/install.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/windows-beta.mdx
+    legacy_where: >-
+      `README.md`, `AGENTS.md` (Release Channels),
+      `docs/next/website/src/content/docs/install.mdx`,
+      `docs/next/website/src/content/docs/windows-beta.mdx`
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: Brew/mise/curl channels serve the source's own users; fgOS installs through fgctl.
+    keywords:
+      - curl installer
+      - Homebrew
+      - mise
+      - installps1
+      - release assets
+    also_fits:
+      - upstream
+    decision: {state: candidate}
     legacy: true
 
   - key: nix-flake-packaging
     domains:
       - config-packaging
-    layer: null
+    layer: ecosystem
     what: >-
       A `flake.nix` + `nix/package.nix` build the Rust binary via
       `rustPlatform.buildRustPackage`, importing `Cargo.lock` directly
@@ -619,25 +1291,27 @@ lessons:
     where:
       - herdr@a0678a3:flake.nix
       - herdr@a0678a3:nix/package.nix
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: Nix packaging of one Rust binary is source-specific.
     keywords:
       - flakenix
       - cargoLocklockFile
       - Zig vendoring
       - packaging-only check
+    also_fits:
+      - upstream
     decision: {state: candidate}
-    legacy: true
 
   - key: onboarding-manifest-drift
     domains:
       - config-packaging
-    layer: null
+    layer: enforcement
     what: >-
       `.bee/onboarding.json` ghi SHA256 từng file managed; onboard re-run idempotent, detect
       drift + heal, `blocked_downgrade` guard (không force khi version unknown), never
@@ -659,20 +1333,24 @@ lessons:
     legacy_where: >-
       `skills/bee-hive/scripts/onboard_bee.mjs` (renderCodexHookEntries, mergeCodexHooks),
       spec `docs/specs/onboarding.md`
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Per-file hash with drift detect and heal matches the host's projection ledger and
+        doctor.
     decision: {state: candidate}
     legacy: true
 
   - key: one-line-installer-two-layers
     domains:
       - config-packaging
-    layer: null
+    layer: ecosystem
     what: >-
       install.sh/.ps1 một dòng: layer runtime (skills, chọn claude/codex/both) + layer repo
       (onboard); flags --dry-run/--source/--ref; greenfield lẫn brownfield. Từ 55cf3a4
@@ -702,149 +1380,21 @@ lessons:
       - beehive@94b4a31:scripts/install.sh
       - beehive@94b4a31:scripts/install.ps1
       - beehive@94b4a31:INSTALL.md
-    contrast: null
+    contrast: already-covered
+    host: install.sh
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host already has install.sh with global and project layers.
     decision: {state: candidate}
-    legacy: true
-
-  - key: pi-package-manifest-and-filtering
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      A package declares resources via a `pi` key in `package.json` (or falls back to
-      convention directories `extensions/`/`skills/`/`prompts/`/`themes/`) with glob +
-      `!exclusion` support. Consumer-side settings.json can further FILTER what's loaded
-      from an installed package via the object form (`{source, extensions: [...], skills:
-      [], ...}`), where omitting a key loads everything of that type, `[]` loads none,
-      `!pattern` excludes, and `+path`/`-path` force-include/exclude an exact path — filters
-      only ever NARROW what the manifest already allows.
-    notable: |-
-      Peer-dependency discipline is explicit and named: if a package imports pi's own bundled core packages (`pi-ai`, `pi-agent-core`, `pi-coding-agent`, `pi-tui`, `typebox`) it must list them as `peerDependencies` with `"*"` and NOT bundle them, but any OTHER pi package it depends on must be fully bundled (`dependencies` + `bundledDependencies`) since pi loads packages with separate module roots that never share modules across installs.
-      Where (implementation): `src/core/package-manager.ts` (`DefaultPackageManager`, 2682 lines — resolve/install/update for npm/git/local sources); undocumented implementation detail — it falls back to reading `/proc/self/environ` on Linux when `process.env` is unexpectedly empty (a known Node/Electron/sandboxed-launcher edge case), so package installs still see the user's real environment variables in that situation.
-    where:
-      - pi@e5dde9a:docs/packages.md
-    legacy_where: '`docs/packages.md` § Creating a Pi Package, § Package Filtering'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - pi manifest
-      - packagejson pi key
-      - dependency bundling rules
-      - peerDependencies
-      - /proc/self/environ fallback
-    decision: {state: candidate}
-    legacy: true
-
-  - key: pi-packages-three-source-types
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      One install surface (`pi install <source>`) accepts npm (`npm:@scope/pkg@1.2.3`,
-      pinned versions skipped by bulk updates), git (multiple URL shorthands, refs pinned to
-      tags/commits, `pi update --extensions`/`--all` reconciles the CHECKOUT to the
-      configured ref but never auto-advances it), and local paths (added to settings without
-      copying, file=single extension / dir=package rules). `-l` writes to project settings
-      instead of user settings; `-e`/`--extension` on any source type installs to a temp dir
-      for that run only, without persisting.
-    notable: >-
-      Git refs are described as "pinned, not auto-advancing" even under `pi update --all` —
-      reconciliation only re-clones/re-checks-out to whatever ref settings.json ALREADY
-      names; moving to a NEW ref is a separate explicit `pi install
-      git:host/user/repo@new-ref` action. This is a deliberate no-surprise-upgrades stance
-      for git packages.
-    where:
-      - pi@e5dde9a:docs/packages.md
-    legacy_where: '`docs/packages.md` § Install and Manage, § Package Sources'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - pi install
-      - npm/git/local packages
-      - pinned refs
-      - '-l project-local'
-    decision: {state: candidate}
-    legacy: true
-
-  - key: plugin-distribution-preflight-proof
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Từ 05a131f: `plugin_distribution.mjs` CHỨNG trạng thái gói trên đĩa khớp release
-      manifest (sha256 + mode từng file) trước/sau mỗi lần chuyển chế độ phân phối —
-      `repo-copy` phải chứng plugin thật sự KHÔNG cài (`provePluginInactive`),
-      `plugin-first` phải chứng khớp manifest (`proveInstalledPackage`). Mọi đích dọn dẹp
-      phải là thư mục/file THẬT (`realpathSync.native` phải bằng path đã resolve — từ chối
-      symlink/alias escape), manifest từ chối path tuyệt đối hoặc chứa `..`, và dọn dẹp là
-      **rename vào quarantine** `<path>.bee-cleanup-<token>` (nguyên tử, đảo được) chứ không
-      xoá tại chỗ.
-    notable: >-
-      một miễn trừ đáng nhớ — `.codex/hooks.json` phải được exempt khỏi chính pass dọn dẹp
-      này, vì entry hybrid mà bản cài plugin-first vừa ghi ra byte-identical với thứ mà
-      `cleanHookConfig` bình thường sẽ bóc đi: cài xong tự xoá thành quả của mình. Nâng
-      `release-tuple-manifest-integrity` từ "manifest đúng" lên "hệ thống file THỰC khớp
-      manifest, chứng bằng hash, dọn bằng giao dịch đảo được".
-    where:
-      - beehive@05a131f:skills/bee-hive/scripts/plugin_distribution.mjs
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - proveInstalledPackage
-      - provePluginInactive
-      - bee-cleanup quarantine rename
-      - realpath native match
-      - DISTRIBUTION_REFUSED
-    decision: {state: candidate}
-    legacy: true
-
-  - key: post-merge-maintenance-automation
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      GitHub Action sau merge: detect PR chạm CLI/schema → tự bump patch version, prepend
-      CHANGELOG, chuẩn bị **candidate commit** rồi gọi release workflow. Từ 9cc306d:
-      post-merge **không còn tạo tag** — tag annotated chỉ được promote sau khi matrix 5
-      platform pass (xem proof-before-tag-promotion).
-    notable: versioning + changelog tự động, nhưng quyền tạo tag đã chuyển cho proof gate.
-    where:
-      - repository-harness@9cc306d:.github/workflows/post-merge-maintenance.yml
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    decision: {state: candidate}
-    legacy: true
 
   - key: prebuilt-binary-release
     domains:
       - config-packaging
-    layer: null
+    layer: ecosystem
     what: >-
       CI build đa nền tảng (5 targets) + sha256; installer tải binary theo release tag và
       verify checksum; CLI release tách khỏi repo content.
@@ -855,20 +1405,22 @@ lessons:
     legacy_where: >-
       `.github/workflows/harness-cli-release.yml`, `scripts/build-harness-cli-release.sh`,
       decision 0005
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/release-manifest.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host release already ships prebuilt binaries with checksums via fgctl.
     decision: {state: candidate}
     legacy: true
 
   - key: project-override-council-yaml
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
       File `./.council.yaml` trong repo ép profile/Chairman/routing mặc định cho project đó;
       coordinator đọc đúng một lần ở đầu STEP 0 và nêu rõ cấu hình đang áp dụng.
@@ -876,20 +1428,21 @@ lessons:
     where:
       - council-of-high-intelligence@fd9f4e5:SKILL.md
       - council-of-high-intelligence@fd9f4e5:configs/provider-model-slots.example.yaml
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/config/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Project config overriding global defaults is already host policy.
     decision: {state: candidate}
-    legacy: true
 
   - key: projection-governance-coverage
     domains:
       - config-packaging
-    layer: null
+    layer: enforcement
     what: >-
       Framework nhiều-projection tự quản bằng 3 luật: **generate-don't-mirror** (catalog
       sinh ra, không chép tay), **validate-don't-trust** (invariant kiểm chứng),
@@ -904,181 +1457,27 @@ lessons:
     where:
       - marketing-cockpit@588d800:.fgOS/conventions-coverage.yaml
       - marketing-cockpit@588d800:.fgOS/CONVENTIONS.md
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Generate-don't-mirror and block-don't-log mirror the host's projection ledger and
+        pre-commit gates.
     keywords:
       - conventions-coverage
       - generate-don't-mirror
       - fgos doctor
     decision: {state: candidate}
-    legacy: true
-
-  - key: proof-before-tag-promotion
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      2 proof contract tách biệt cho release: (a) pinned upgrade-source artifact chạy
-      **frozen baseline** chỉ chứa hành vi version đó từng hứa; (b) candidate build chạy
-      full protocol + installer contract hiện tại. Tag annotated chỉ tạo SAU khi toàn bộ
-      matrix jobs pass; **failed tag bất biến** — không move/delete, recovery tiến lên patch
-      version mới (monotonic).
-    notable: >-
-      học từ sự cố thật (run 29222332569 để lại tag v0.1.16 không asset): "historical
-      baseline không được chấm bằng contract hiện tại" — bug so-sánh-lệch-version kinh điển.
-    where:
-      - repository-harness@9cc306d:.github/workflows/harness-cli-release.yml
-      - repository-harness@9cc306d:scripts/verify-harness-cli-release-identity.sh
-      - repository-harness@9cc306d:promote-harness-cli-release-tag.sh
-    legacy_where: >-
-      decision 0010, `.github/workflows/harness-cli-release.yml`,
-      `scripts/verify-harness-cli-release-identity.sh`, `promote-harness-cli-release-tag.sh`
-    contrast: null
-    host: release engineering forgent
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 2
-      why: >-
-        legacy porting score R1 E2 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row proof-before-tag-promotion
-        (repository-harness:proof-before-tag-promotion): E2: sinh từ sự cố thật (run
-        29222332569); frozen baseline vs current contract
-    legacy: true
-
-  - key: release-metadata-parity
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Validator CI kiểm tra version/description/component-count ĐỒNG BỘ qua ~5 manifest
-      surface (root `package.json`, `.claude-plugin/plugin.json`,
-      `.codex-plugin/plugin.json`, `.cursor-plugin/plugin.json`, marketplace catalogs). Đếm
-      agents/commands/skills để phát hiện thay đổi inventory; check description non-empty và
-      dưới length limit (vd 1024 cho Kiro). Chạy `bun run release:validate`.
-    notable: >-
-      cùng bài "one truth, N projection, drift test" với beehive:hook-catalog-projection
-      nhưng cho manifest đa-platform: khi bạn commit metadata cho ~11 nơi, parity check là
-      thứ chống drift. Version "3.19.0" nhân bản qua mọi manifest do release automation
-      quản; marketplace version tách riêng, tự do lag.
-    where:
-      - compound-engineering-plugin@32fae6c:src/release/metadata.ts
-      - compound-engineering-plugin@32fae6c:package.json
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - manifest parity
-      - version consistency
-      - inventory count
-      - semantic-release
-    decision: {state: candidate}
-    legacy: true
-
-  - key: release-tuple-manifest-integrity
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Từ 94b4a31 (codex-harness-hardening/release): (1) release manifest generator ghi
-      sha256+mode+role từng file managed, ENUMERATE `templates/lib`+`.bee/bin/lib` (không
-      hand-list), cấm symlink, self-test tự mutate bản copy tạm để CHỨNG so-sánh có cắn; (2)
-      release version tuple = MỘT registry `COMPONENTS` liệt kê mọi nơi chứa version string
-      (2 state.mjs const + 2 plugin.json), checker và writer cùng import registry; (3)
-      `bump_version.mjs` một-lệnh bump cả 4, preflight từ chối nếu tuple đang lệch, tự regen
-      manifest. Cả manifest + tuple guard wired vào `verify`.
-    notable: >-
-      "version sống ở MỘT registry, bump từ MỘT lệnh"; manifest self-tested để chắc so-sánh
-      THẬT SỰ bắt drift (không chỉ tin là bắt). Hội tụ với repository-harness
-      proof-before-tag + prebuilt-binary-sha256 nhưng ở dạng Node zero-dep. Cho forgent bản
-      mẫu "one-truth version + integrity manifest" khi ship artifact.
-    where:
-      - beehive@94b4a31:scripts/release_manifest.mjs
-      - beehive@94b4a31:scripts/lib/release-tuple.mjs
-      - beehive@94b4a31:scripts/bump_version.mjs
-      - beehive@94b4a31:docs/history/codex-harness-hardening/release-manifest.json
-    legacy_where: >-
-      `scripts/release_manifest.mjs`, `scripts/lib/release-tuple.mjs` (COMPONENTS/read/write
-      L30-144), `scripts/bump_version.mjs`, stored
-      `docs/history/codex-harness-hardening/release-manifest.json`
-    contrast: null
-    host: packaging/release integrity của forgent nếu ship artifact
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
-      why: >-
-        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
-    keywords:
-      - release_manifest
-      - sha256+mode+role
-      - COMPONENTS tuple
-      - bump_version
-      - preflight desync refusal
-      - self-test bites
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row single-registry-version-manifest
-        (beehive:release-tuple-manifest-integrity): **Từ delta scan beehive 2026-07-18
-        (codex-harness-hardening/release)**: version sống ở MỘT registry `COMPONENTS`,
-        `bump_version` một-lệnh + preflight desync refusal; release manifest
-        sha256+mode+role/file ENUMERATE (không hand-list), self-test tự mutate để chứng
-        so-sánh cắn, wired vào verify. Hội tụ repository-harness proof-before-tag +
-        prebuilt-binary-sha256 (dạng Node zero-dep). R2 release path; E2 beehive dogfood +
-        hội tụ harness; F1 scripts + convention
-    legacy: true
-
-  - key: repo-identity-guard-for-self-modification
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      bee-evolving (bee's own self-improvement loop) refuses to run unless the repo is
-      literally the bee source repo — checked via a hard-gate file-existence test (`test -f
-      skills/bee-hive/templates/lib/feedback.mjs && test -f
-      skills/bee-writing-skills/SKILL.md`), not a name or path convention. A host repo's
-      vendored/synced copy of bee does not satisfy the guard.
-    notable: >-
-      Explicitly named as a repo-identity check on a file unique to the *source* repo, not
-      the widely-vendored copy — a reusable pattern for any tool that must distinguish "I am
-      running in my own home repo" from "I am running as an installed dependency."
-    where:
-      - beehive@1.3.9:.claude/skills/bee-evolving/SKILL.md
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - repo-identity guard
-      - self-modification safety
-      - hard-gate check
-    decision: {state: candidate}
-    legacy: true
 
   - key: reproducible-core-state-snapshot-plus-changesets
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
       SQLite baseline (trước đây binary blob không diff được trong git, worktree không tin
       cậy) tách thành: snapshot read-only committed (`.harness/core-state/harness.db`) +
@@ -1099,20 +1498,24 @@ lessons:
     legacy_where: >-
       `scripts/materialize-core-state.sh`, `scripts/publish-core-snapshot.sh`,
       `scripts/verify-core-snapshot.sh`, decision 0011
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Committed truth plus a rebuilt local db is host law L3; the source's pivot away from
+        a binary blob confirms it.
     decision: {state: candidate}
     legacy: true
 
   - key: resource-manifest-self-check
     domains:
       - config-packaging
-    layer: null
+    layer: enforcement
     what: >-
       Executable tự validate `share/harness-symphony/resource-manifest.json`
       (version/paths/shape/hash/required index) TRƯỚC khi serve packaged web assets; release
@@ -1128,98 +1531,27 @@ lessons:
       - symphony@2f0b257:docs/decisions/0008-symphony-release-layout.md
       - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
       - symphony@2f0b257:README.md
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/activation-binding.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Self-validating manifest before serving matches host activation binding and release
+        manifest verification.
     keywords:
       - resource manifest
       - web assets
       - self-check
     decision: {state: candidate}
-    legacy: true
-
-  - key: resource-provenance-and-collision-tracking
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Undocumented mechanism: every loaded extension/skill/prompt/theme carries a
-      `SourceInfo` (scope: user/project/temporary; origin: package/top-level; source string;
-      base dir) attached at load time, and `resource-loader.ts` uses it to detect and report
-      NAME COLLISIONS across sources (two skills named the same from different locations,
-      etc.) as structured `ResourceDiagnostic`/`ResourceCollision` objects rather than
-      silent overwrite.
-    notable: >-
-      `pi.getCommands()`'s documented `sourceInfo` field (`docs/extensions.md`) is the
-      public-API surface of this same internal provenance system — the docs describe the
-      OUTPUT shape but not that a whole collision-detection subsystem produces it.
-    where:
-      - pi@e5dde9a:src/core/source-info.ts
-      - pi@e5dde9a:src/core/diagnostics.ts
-      - pi@e5dde9a:src/core/resource-loader.ts
-    legacy_where: >-
-      `src/core/source-info.ts` (`createSourceInfo`, `SourceInfo`),
-      `src/core/diagnostics.ts` (`ResourceCollision`, `ResourceDiagnostic`),
-      `src/core/resource-loader.ts` (`DefaultResourceLoader`)
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - SourceInfo
-      - ResourceCollision
-      - provenance tracking
-      - name collision detection
-    decision: {state: candidate}
-    legacy: true
-
-  - key: resumable-phased-installer
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      `install.sh`/`install.ps1` (1:1 ported phase models across bash and PowerShell)
-      persist a JSON state file tracking 5 phases (system_deps, node_deps, python_env,
-      env_migration, verify) so `--resume`/`-Resume` skips already-done phases. Per-skill
-      Python dependencies are installed line-by-line (not `pip install -r`) via a
-      wheel-first → build-tools-check → source-build fallback chain, with per-skill install
-      logs.
-    notable: >-
-      installing 87 skills' worth of heterogeneous dependencies (Python, Node, system
-      packages) is treated as a genuinely resumable multi-phase job with per-item failure
-      isolation, not an all-or-nothing script.
-    where:
-      - claudekit-engineer@ed8a1fa7:claude/skills/install.sh
-      - claudekit-engineer@ed8a1fa7:claude/skills/install.ps1
-    legacy_where: >-
-      `claude/skills/install.sh`, `claude/skills/install.ps1` (both write a runtime
-      install-state JSON file at install time; that file isn't itself shipped in the repo,
-      so it isn't cited as a path here)
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - resumable install
-      - phased state file
-      - wheel-first fallback chain
-    decision: {state: candidate}
-    legacy: true
 
   - key: root-package-json-dual-purpose
     domains:
       - config-packaging
-    layer: null
+    layer: ecosystem
     what: >-
       OpenCode and Pi both piggyback on the single root `package.json` instead of a
       dedicated manifest — OpenCode via the standard npm `"main"` field
@@ -1232,24 +1564,26 @@ lessons:
       point vs a custom namespaced config block) rather than each getting its own manifest.
     where:
       - superpowers@3dcbd5c:package.json
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Piggybacking agent manifests on package.json is a source-specific packaging trick.
     keywords:
       - main field reuse
       - pi namespace
       - no npm scripts
+    also_fits:
+      - upstream
     decision: {state: candidate}
-    legacy: true
 
   - key: rust-clean-architecture-core-installer
     domains:
       - config-packaging
-    layer: null
+    layer: craft
     what: >-
       Crate `crates/harness/` mới (khác `harness-cli` cũ) thay hẳn cơ chế "awk
       marker-replace" bằng installer/updater thật theo clean architecture 4 tầng
@@ -1273,18 +1607,17 @@ lessons:
     legacy_where: >-
       `crates/harness/src/{domain,application,infrastructure,interface}/*.rs`,
       `crates/harness/tests/clean_architecture.rs`, decision 0024
-    contrast: null
-    host: >-
-      fgOS's own skill/AGENTS.md distribution (`fgos setup`, `fgos doctor`, config-merge nói
-      ở AGENTS.md §Install/setup/doctor gate)
+    contrast: already-covered
+    host: docs/platform/component-authority/spec.md
     score:
-      relevance: null
-      facts: null
+      relevance: 1
+      facts: []
+      impact: 0
       evidence: 2
       effort: 3
       why: >-
-        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
-        against the goal
+        Dependency direction enforced by a grep test matches host authority check and
+        bottom-up layering.
     keywords:
       - three-way merge
       - install/update CLI
@@ -1315,7 +1648,7 @@ lessons:
   - key: self-update-binary-from-github-release
     domains:
       - config-packaging
-    layer: null
+    layer: ecosystem
     what: >-
       `SelfUpdateApplication` tự phát hiện release mới nhất qua 1 pointer file trên GitHub
       (`scripts/harness-release-tag`), tải binary + sidecar SHA-256, verify checksum, dùng
@@ -1333,20 +1666,24 @@ lessons:
     legacy_where: >-
       `crates/harness/src/application/self_update.rs`,
       `crates/harness/src/infrastructure/release_handoff.rs`, decision 0025
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/activation-binding.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Verified self-update with a never-downgrade guard is covered by host activation
+        through fgctl.
     decision: {state: candidate}
     legacy: true
 
   - key: settings-project-global-merge
     domains:
       - config-packaging
-    layer: null
+    layer: content
     what: >-
       Two settings.json files (`~/.pi/agent/settings.json` global, `.pi/settings.json`
       project) merge with project winning per-key, NESTED OBJECTS MERGED (not replaced
@@ -1358,13 +1695,15 @@ lessons:
     where:
       - pi@e5dde9a:docs/settings.md
     legacy_where: '`docs/settings.md` § Project Overrides, § Resources'
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/config/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Project-over-global per-key merge is stated host config policy.
     keywords:
       - settings merge
       - nested key merge
@@ -1372,89 +1711,10 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: six-divergent-manifest-formats
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Six platform manifests for the same plugin, each hand-authored with a genuinely
-      different JSON shape and no in-repo generator producing them from one canonical
-      source: Claude (`plugin.json` + `marketplace.json`, `source` as bare string), Codex
-      (adds app-store branding: `interface`, `composerIcon`, `brandColor`, `defaultPrompt`),
-      Cursor (`hooks` as an external path reference, not inline), Kimi (embeds a large
-      freeform tool-mapping prose string directly in the manifest plus a
-      `sessionStart.skill` field), Gemini (`contextFileName` pointer to the `@`-include
-      stub), and a separate Codex-marketplace variant (`.agents/plugins/marketplace.json`,
-      `source` as a **nested object** `{"source":"url","url":"./"}` — diverging from Claude
-      marketplace's bare-string `source`).
-    notable: >-
-      Genuine schema divergence for what both marketplace formats call a "plugins" array
-      (bare-string vs nested-object `source`); the `.agents/plugins/marketplace.json`
-      variant also introduces `policy.installation`/`policy.authentication` enum fields
-      absent from the Claude format. All manifests are kept in sync only on the version
-      string (via `.version-bump.json`), never on shape.
-    where:
-      - superpowers@3dcbd5c:.claude-plugin/plugin.json
-      - superpowers@3dcbd5c:.claude-plugin/marketplace.json
-      - superpowers@3dcbd5c:.codex-plugin/plugin.json
-      - superpowers@3dcbd5c:.cursor-plugin/plugin.json
-      - superpowers@3dcbd5c:.kimi-plugin/plugin.json
-      - superpowers@3dcbd5c:gemini-extension.json
-      - superpowers@3dcbd5c:.agents/plugins/marketplace.json
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - per-harness manifest divergence
-      - source-field schema mismatch
-      - no shared generator
-    decision: {state: candidate}
-    legacy: true
-
-  - key: source-identity-classifier
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Từ 94b4a31 (SRC-01..06): phân loại thuần & fail-closed DANH TÍNH nguồn của launcher
-      đang chạy —
-      `source_checkout`/`project_projection`/`plugin_package`/`legacy_global`/`unknown` —
-      bằng probe CHỈ-ĐỌC (existsSync/realpathSync/readFileSync), không mutate, mọi lỗi →
-      `unknown`, không bao giờ throw. Realpath-match tách legacy_global khỏi projection;
-      manifest unparseable → unknown; plugin.json không .git là plugin_package (không bao
-      giờ tự nhận quyền global).
-    notable: >-
-      "biết mình là bản cài loại gì" bằng cách dò thực tại, fail-closed về unknown — nền cho
-      guard downgrade/drift (không heal khi không chắc mình là ai). Mẫu tái dùng cho bất kỳ
-      tool nào ship nhiều dạng (checkout/projection/package/global) và cần cư xử khác nhau
-      an toàn.
-    where:
-      - beehive@94b4a31:.bee/bin/lib/source-identity.mjs
-    legacy_where: '`.bee/bin/lib/source-identity.mjs` (classifySource, SOURCE_KINDS)'
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - classifySource
-      - SOURCE_KINDS
-      - realpath match
-      - fail-closed unknown
-      - plugin_package vs legacy_global
-    decision: {state: candidate}
-    legacy: true
-
   - key: source-vs-runtime-dir-split
     domains:
       - config-packaging
-    layer: null
+    layer: craft
     what: >-
       `package.json`'s `claudekit` config block (`{sourceDir:"claude",
       runtimeDir:".claude"}`) plus `prepare-release-assets.cjs`'s `fs.cpSync` staging step
@@ -1468,96 +1728,19 @@ lessons:
       - claudekit-engineer@ed8a1fa7:package.json
       - claudekit-engineer@ed8a1fa7:scripts/prepare-release-assets.cjs
     legacy_where: root `package.json` (`"claudekit"` block), `scripts/prepare-release-assets.cjs`
-    contrast: null
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/contracts/repository-runtime-layout.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Tracked source tree separate from installed runtime tree is host repository-runtime
+        layout.
     keywords:
       - source/runtime split
       - packaging-time transform
-    decision: {state: candidate}
-    legacy: true
-
-  - key: update-channels
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      Two update channels (stable, preview) both built from `master`; stable uses
-      `website/latest.json`, preview is opt-in via `herdr channel set preview` and uses
-      `website/preview.json` published by a scheduled/manual GitHub Actions workflow. `herdr
-      update --handoff` only works for Herdr's own updater-managed installs, not
-      Homebrew/mise/Nix.
-    notable: >-
-      Windows defaults to the preview channel automatically ("Herdr defaults to preview on
-      Windows without changing your config") since native Windows support itself is beta.
-    where:
-      - herdr@a0678a3:AGENTS.md
-      - herdr@a0678a3:scripts/preview.py
-      - herdr@a0678a3:.github/workflows/preview.yml
-      - herdr@a0678a3:docs/next/website/src/content/docs/windows-beta.mdx
-    legacy_where: >-
-      `AGENTS.md` (Release Channels section), `scripts/preview.py`,
-      `.github/workflows/preview.yml`, `docs/next/website/src/content/docs/windows-beta.mdx`
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - stable/preview channels
-      - latestjson
-      - previewjson
-      - update --handoff
-    decision: {state: candidate}
-    legacy: true
-
-  - key: vendored-native-dependency-with-tracked-patches
-    domains:
-      - config-packaging
-    layer: null
-    what: >-
-      `libghostty-vt` (a Zig VT/terminal library) is vendored into the repo with its
-      upstream commit recorded in a vendor manifest; any local patch on top must be tracked
-      in a patches index with issue/PR links, touched files, verification steps, and an
-      explicit removal condition, and `just check` mechanically verifies patch files are
-      indexed and reverse-apply cleanly.
-    notable: >-
-      AGENTS.md states the exact discipline: "When updating libghostty-vt, check every
-      active patch... If the new upstream commit contains the fix, remove the local patch
-      and index entry, then rerun the listed verification. If not, reapply the patch on top
-      of the new vendored source." This turns vendor-patch rot into a mechanically checked
-      invariant rather than tribal knowledge.
-    where:
-      - herdr@a0678a3:vendor/libghostty-vt.vendor.json
-      - herdr@a0678a3:vendor/libghostty-vt.patches.md
-      - herdr@a0678a3:AGENTS.md
-      - herdr@a0678a3:scripts/vendor_libghostty_vt.py
-      - herdr@a0678a3:scripts/test_vendor_libghostty_vt.py
-      - herdr@a0678a3:Cargo.toml
-    legacy_where: >-
-      `vendor/` (directory verified; exact files `vendor/libghostty-vt.vendor.json` and
-      `vendor/libghostty-vt.patches.md` are named in `AGENTS.md` but were not directly
-      readable in this environment due to local tool sandboxing),
-      `scripts/vendor_libghostty_vt.py`, `scripts/test_vendor_libghostty_vt.py`,
-      `Cargo.toml` (`[patch.crates-io] portable-pty = { path = "vendor/portable-pty" }`)
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - vendored dependency
-      - patch tracking
-      - just check
-      - removal condition
-      - Zig build
     decision: {state: candidate}
     legacy: true

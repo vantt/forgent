@@ -3,74 +3,10 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: add-through-not-alongside
-    domains:
-      - unclassified
-    layer: null
-    what: >-
-      Porting-log row: add-through-not-alongside (fgos-audit:add-through-not-alongside
-      (harness-architecture-audit@2026-07-14))
-    notable: >-
-      **Từ deep-dive fgos-harness-architecture 2026-07-15**: bệnh gốc vibe-code của fgOS =
-      "thêm cạnh thay vì đi qua" (2 dispatch stack, 2 model-resolver, 3 signal catalog).
-      Doctrine: capability mới đi XUYÊN store/FSM sẵn có, cấm path song song; thành red-flag
-      tường minh. E2: một nguồn mạnh (audit đo được) + forgent đã dogfood (awaiting-human
-      tái dùng moveWork+FSM, 0 event-path mới). F1 convention/red-flag
-    where: []
-    contrast: null
-    host: doctrine + red-flag trong AGENTS forgent
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
-      why: >-
-        legacy porting score R3 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row add-through-not-alongside (fgos-audit:add-through-not-alongside
-        (harness-architecture-audit@2026-07-14)): **Từ deep-dive fgos-harness-architecture
-        2026-07-15**: bệnh gốc vibe-code của fgOS = "thêm cạnh thay vì đi qua" (2 dispatch
-        stack, 2 model-resolver, 3 signal catalog). Doctrine: capability mới đi XUYÊN
-        store/FSM sẵn có, cấm path song song; thành red-flag tường minh. E2: một nguồn mạnh
-        (audit đo được) + forgent đã dogfood (awaiting-human tái dùng moveWork+FSM, 0
-        event-path mới). F1 convention/red-flag
-    legacy: true
-
-  - key: changeset-committed-truth-db-rebuild
-    domains:
-      - unclassified
-    layer: null
-    what: >-
-      Porting-log row: changeset-committed-truth-db-rebuild
-      (repository-harness:changeset-committed-truth-db-rebuild)
-    notable: >-
-      **From worktree-in-out consult 2026-07-28.** Duplicate of existing
-      `changeset-event-sourcing` row (already `planned`). Folded as củng cố note into that
-      row. No new evidence
-    where: []
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy porting-log row; not yet scored against the goal
-    decision:
-      state: rejected
-      reason: >-
-        porting-log row changeset-committed-truth-db-rebuild
-        (repository-harness:changeset-committed-truth-db-rebuild): **From worktree-in-out
-        consult 2026-07-28.** Duplicate of existing `changeset-event-sourcing` row (already
-        `planned`). Folded as củng cố note into that row. No new evidence
-    legacy: true
-
   - key: doctor-invariant-in-verify
     domains:
       - unclassified
-    layer: null
+    layer: enforcement
     what: >-
       Porting-log row: doctor-invariant-in-verify (fgos-audit:doctor-enforced-invariants
       (harness-architecture-audit@2026-07-14))
@@ -82,16 +18,21 @@ lessons:
       distill-check/cap-requires-proof của beehive. F1 thêm grep/check vào chuỗi verify. Đòn
       bẩy #1 — rẻ nhất, lớn nhất
     where: []
-    contrast: null
-    host: verify gate = "doctor" của forgent
+    contrast: extends
+    host: packages/component-authority
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
       evidence: 3
       effort: 1
       why: >-
-        legacy porting score R3 E3 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: an architectural invariant without a machine check erodes into two writers; d:
+        each invariant becomes a verify-gate check. Host has authority check but no
+        ADR-accepted-only-when-checked rule.
+    final_score: 12
     decision:
       state: candidate
       reason: >-
@@ -104,10 +45,96 @@ lessons:
         thêm grep/check vào chuỗi verify. Đòn bẩy #1 — rẻ nhất, lớn nhất
     legacy: true
 
+  - key: worktree-ownership-cleanup-ordering
+    domains:
+      - unclassified
+    layer: enforcement
+    what: >-
+      Porting-log row: worktree-ownership-cleanup-ordering
+      (superpowers:worktree-ownership-cleanup-ordering)
+    notable: >-
+      **From worktree-in-out consult 2026-07-28.** Path-based ownership rule: `.worktrees/`
+      = self-managed cleanup, `.claude/worktrees/` = harness-managed. Fixed order:
+      merge→verify→remove-worktree→delete-branch (never delete branch before worktree
+      removed). Closes tsk-1os (reclaimOrphanedCheckout force-remove living checkout). R1:
+      narrow (cleanup path); E2: superpowers dogfood + 3-iteration validated; F1: convention
+      + ordering check
+    where: []
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: deleting a branch before merge/verify or removing a harness-owned worktree loses
+        state; b: host cleanup rule lacks the fixed merge-verify-remove-delete order.
+    final_score: 8
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row worktree-ownership-cleanup-ordering
+        (superpowers:worktree-ownership-cleanup-ordering): **From worktree-in-out consult
+        2026-07-28.** Path-based ownership rule: `.worktrees/` = self-managed cleanup,
+        `.claude/worktrees/` = harness-managed. Fixed order:
+        merge→verify→remove-worktree→delete-branch (never delete branch before worktree
+        removed). Closes tsk-1os (reclaimOrphanedCheckout force-remove living checkout). R1:
+        narrow (cleanup path); E2: superpowers dogfood + 3-iteration validated; F1:
+        convention + ordering check
+    legacy: true
+
+  - key: tool-description-override-consent-bridge
+    domains:
+      - unclassified
+    layer: content
+    what: >-
+      Porting-log row: tool-description-override-consent-bridge
+      (superpowers:tool-description-override-consent-bridge)
+    notable: >-
+      **From worktree-in-out consult 2026-07-28.** When native tool description contains
+      "ONLY when user explicitly asks" (e.g. EnterWorktree), skill prose saying "prefer
+      worktree isolation" loses — vague intent < tool description. Fix: name exact tool/flag
+      explicitly in skill, turn decision into factual lookup. Second cause of tsk-424
+      (EnterWorktree blocked on second call). R2: affects all skills that steer native tool
+      usage; E2: superpowers + cited Claude Code issue #29950; F1: wording review pass
+    where: []
+    contrast: new
+    host: skill-vs-native-tool conflict resolution pattern in forgent skill prose
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: skill prose 'prefer worktree' loses to a native tool saying 'only when user
+        asks', so heads misbehave; b: no host rule on tool-description precedence. Two
+        sources.
+    final_score: 8
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row tool-description-override-consent-bridge
+        (superpowers:tool-description-override-consent-bridge): **From worktree-in-out
+        consult 2026-07-28.** When native tool description contains "ONLY when user
+        explicitly asks" (e.g. EnterWorktree), skill prose saying "prefer worktree
+        isolation" loses — vague intent < tool description. Fix: name exact tool/flag
+        explicitly in skill, turn decision into factual lookup. Second cause of tsk-424
+        (EnterWorktree blocked on second call). R2: affects all skills that steer native
+        tool usage; E2: superpowers + cited Claude Code issue #29950; F1: wording review
+        pass
+    legacy: true
+
   - key: durable-red-marker-no-auto-retry
     domains:
       - unclassified
-    layer: null
+    layer: enforcement
     what: >-
       Porting-log row: durable-red-marker-no-auto-retry
       (beehive:staged-verify-gate-durable-red-marker)
@@ -118,16 +145,21 @@ lessons:
       boundary. R1: single boundary (merge-back red path); E1: beehive dogfood, not measured
       locally; F1: convention + marker file
     where: []
-    contrast: null
-    host: merge-back failure handling in forgent worktree workflow
+    contrast: extends
+    host: packages/land
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
       evidence: 1
       effort: 1
       why: >-
-        legacy porting score R1 E1 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: an unattended land retrying a red verify could damage main; d: abort, durable
+        marker, no auto-retry is a gate. Host land door gates but the marker rule is not
+        verified.
+    final_score: 4
     decision:
       state: candidate
       reason: >-
@@ -143,7 +175,7 @@ lessons:
   - key: epoch-fence-merge-gate
     domains:
       - unclassified
-    layer: null
+    layer: enforcement
     what: 'Porting-log row: epoch-fence-merge-gate (repository-harness:epoch-fence-merge-gate)'
     notable: >-
       **From worktree-in-out consult 2026-07-28.** CAS state machine for race where 2
@@ -158,16 +190,20 @@ lessons:
       genuine multi-writer-in-parallel need surfaces. R2: merge-back subsystem; E1: harness
       source, no local outcome yet; F2: state machine + hook wiring
     where: []
-    contrast: null
-    host: merge-back coordination layer for concurrent worktree sessions in forgent
+    contrast: extends
+    host: packages/land
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
       evidence: 1
       effort: 2
       why: >-
-        legacy porting score R2 E1 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: two heads approving and committing main at once collide; d: epoch/fence CAS check
+        at merge. Marked rejected as superseded, scored honestly.
+    final_score: 2
     decision:
       state: rejected
       reason: >-
@@ -185,10 +221,39 @@ lessons:
         harness source, no local outcome yet; F2: state machine + hook wiring
     legacy: true
 
+  - key: standalone-attested-computations
+    domains:
+      - unclassified
+    layer: content
+    what: >-
+      v0.2 adds `Attested Computation`, separating reusable computation contracts from the
+      concepts that consume their values.
+    notable: >-
+      It turns “the agent says it computed this” into an independently checkable contract
+      without standardizing the runtime packaging or receipt wire protocol yet.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:bundles/acme_retail/computations
+      - okf@ad30107:bundles/acme_retail/attesters
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: attested computation contracts for knowledge docs; no failure named.'
+    final_score: 0
+    keywords:
+      - computation concept
+      - attestation
+      - deferred ABI
+    decision: {state: candidate}
+
   - key: frontmatter-provenance-trust-lifecycle
     domains:
       - unclassified
-    layer: null
+    layer: content
     what: >-
       v0.2 supersedes `timestamp` with `generated.at`, moves body `# Citations` into keyed
       `sources`, and adds `generated`, `verified`, `status`, and `stale_after`.
@@ -197,25 +262,98 @@ lessons:
       families while retaining v0.1 fallbacks.
     where:
       - okf@ad30107:SPEC.md
-    contrast: null
+    contrast: new
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: v0.2 knowledge metadata (generated, verified, stale_after); no failure
+        named.
+    final_score: 0
     keywords:
       - v01
       - timestamp
       - Citations
       - migration fallback
     decision: {state: candidate}
+
+  - key: add-through-not-alongside
+    domains:
+      - unclassified
+    layer: enforcement
+    what: >-
+      Porting-log row: add-through-not-alongside (fgos-audit:add-through-not-alongside
+      (harness-architecture-audit@2026-07-14))
+    notable: >-
+      **Từ deep-dive fgos-harness-architecture 2026-07-15**: bệnh gốc vibe-code của fgOS =
+      "thêm cạnh thay vì đi qua" (2 dispatch stack, 2 model-resolver, 3 signal catalog).
+      Doctrine: capability mới đi XUYÊN store/FSM sẵn có, cấm path song song; thành red-flag
+      tường minh. E2: một nguồn mạnh (audit đo được) + forgent đã dogfood (awaiting-human
+      tái dùng moveWork+FSM, 0 event-path mới). F1 convention/red-flag
+    where: []
+    contrast: already-covered
+    host: core/instructions/platform-operating-laws.md
+    score:
+      relevance: 3
+      facts:
+        - a
+      impact: 1
+      evidence: 2
+      effort: 1
+      why: >-
+        a: add-alongside produced 2 dispatch stacks and 3 signal catalogs; host already
+        locks this as L10, so recorded not ranked.
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row add-through-not-alongside (fgos-audit:add-through-not-alongside
+        (harness-architecture-audit@2026-07-14)): **Từ deep-dive fgos-harness-architecture
+        2026-07-15**: bệnh gốc vibe-code của fgOS = "thêm cạnh thay vì đi qua" (2 dispatch
+        stack, 2 model-resolver, 3 signal catalog). Doctrine: capability mới đi XUYÊN
+        store/FSM sẵn có, cấm path song song; thành red-flag tường minh. E2: một nguồn mạnh
+        (audit đo được) + forgent đã dogfood (awaiting-human tái dùng moveWork+FSM, 0
+        event-path mới). F1 convention/red-flag
+    legacy: true
+
+  - key: changeset-committed-truth-db-rebuild
+    domains:
+      - unclassified
+    layer: content
+    what: >-
+      Porting-log row: changeset-committed-truth-db-rebuild
+      (repository-harness:changeset-committed-truth-db-rebuild)
+    notable: >-
+      **From worktree-in-out consult 2026-07-28.** Duplicate of existing
+      `changeset-event-sourcing` row (already `planned`). Folded as củng cố note into that
+      row. No new evidence
+    where: []
+    contrast: already-covered
+    host: docs/platform/event-store/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        duplicate of an existing changeset-event-sourcing row; host already keeps truth in
+        event store with db as view (L3).
+    decision:
+      state: rejected
+      reason: >-
+        porting-log row changeset-committed-truth-db-rebuild
+        (repository-harness:changeset-committed-truth-db-rebuild): **From worktree-in-out
+        consult 2026-07-28.** Duplicate of existing `changeset-event-sourcing` row (already
+        `planned`). Folded as củng cố note into that row. No new evidence
     legacy: true
 
   - key: fsm-single-status-writer
     domains:
       - unclassified
-    layer: null
+    layer: enforcement
     what: >-
       Porting-log row: fsm-single-status-writer (fgos-audit:fsm-single-status-writer
       (harness-architecture-audit@2026-07-14))
@@ -226,16 +364,19 @@ lessons:
       (outcomes/gates/…) bằng bảng owner + check; fold ở replay là single choke-point. E3
       falsified-by-data; F1. Con của doctor-invariant-in-verify
     where: []
-    contrast: null
-    host: field-ownership check cho work-state
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
     score:
-      relevance: null
-      facts: null
+      relevance: 3
+      facts:
+        - a
+        - d
+      impact: 2
       evidence: 3
       effort: 1
       why: >-
-        legacy porting score R2 E3 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: status hit by 5 writers and an engine bypassing the FSM; host work-item door
+        already is the single writer, so recorded not ranked.
     decision:
       state: candidate
       reason: >-
@@ -251,7 +392,7 @@ lessons:
   - key: pi-executor-runtime-capacity
     domains:
       - unclassified
-    layer: null
+    layer: content
     what: >-
       Porting-log row: pi-executor-runtime-capacity (pi (`@earendil-works/pi-coding-agent`,
       live proof-test, tsk-47r))
@@ -261,14 +402,17 @@ lessons:
       trung tính với provider, xác nhận qua consumer thứ hai thật, không chỉ khẳng định lý
       thuyết — xem docs/history/pi-executor-runtime-capacity/RESEARCH.md Round 4
     where: []
-    contrast: null
-    host: src/setup/registrations.mjs
+    contrast: already-covered
+    host: docs/platform/session-host/spec.md
     score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy porting-log row; not yet scored against the goal
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        text too thin to judge a failure: a second agent-kind executor registered, already
+        adapted.
     decision:
       state: adapted
       reason: >-
@@ -284,7 +428,7 @@ lessons:
   - key: schema-per-artifact-boundary
     domains:
       - unclassified
-    layer: null
+    layer: enforcement
     what: >-
       Porting-log row: schema-per-artifact-boundary (fgos-audit:schema-per-artifact-boundary
       (harness-architecture-audit@2026-07-14))
@@ -295,16 +439,20 @@ lessons:
       vì thiếu đúng thứ này) + trùng decision đã ghi của forgent (envelope versioned). F2
       schema files + validate hook. Đòn bẩy #2 của deep-dive
     where: []
-    contrast: null
-    host: schema versioned cho event/view/cell tại cửa store forgent
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
     score:
-      relevance: null
-      facts: null
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
       evidence: 3
       effort: 2
       why: >-
-        legacy porting score R3 E3 F2 (reach dropped); relevance and impact not yet scored
-        against the goal
+        a: a shared artifact without schema breaks when a second reader appears; d: schema
+        plus version envelope validated at the store door. Host already ships *.v1.json
+        contracts.
     decision:
       state: candidate
       reason: >-
@@ -315,109 +463,4 @@ lessons:
         khác/viewer/agent ngoài). E3 hội tụ: audit falsified-by-data (fgOS trả
         P0-2/P0-4/P1-12 vì thiếu đúng thứ này) + trùng decision đã ghi của forgent (envelope
         versioned). F2 schema files + validate hook. Đòn bẩy #2 của deep-dive
-    legacy: true
-
-  - key: standalone-attested-computations
-    domains:
-      - unclassified
-    layer: null
-    what: >-
-      v0.2 adds `Attested Computation`, separating reusable computation contracts from the
-      concepts that consume their values.
-    notable: >-
-      It turns “the agent says it computed this” into an independently checkable contract
-      without standardizing the runtime packaging or receipt wire protocol yet.
-    where:
-      - okf@ad30107:SPEC.md
-      - okf@ad30107:bundles/acme_retail/computations
-      - okf@ad30107:bundles/acme_retail/attesters
-    contrast: null
-    score:
-      relevance: null
-      facts: null
-      evidence: null
-      effort: null
-      why: legacy v1 entry; not yet scored against the goal
-    keywords:
-      - computation concept
-      - attestation
-      - deferred ABI
-    decision: {state: candidate}
-    legacy: true
-
-  - key: tool-description-override-consent-bridge
-    domains:
-      - unclassified
-    layer: null
-    what: >-
-      Porting-log row: tool-description-override-consent-bridge
-      (superpowers:tool-description-override-consent-bridge)
-    notable: >-
-      **From worktree-in-out consult 2026-07-28.** When native tool description contains
-      "ONLY when user explicitly asks" (e.g. EnterWorktree), skill prose saying "prefer
-      worktree isolation" loses — vague intent < tool description. Fix: name exact tool/flag
-      explicitly in skill, turn decision into factual lookup. Second cause of tsk-424
-      (EnterWorktree blocked on second call). R2: affects all skills that steer native tool
-      usage; E2: superpowers + cited Claude Code issue #29950; F1: wording review pass
-    where: []
-    contrast: null
-    host: skill-vs-native-tool conflict resolution pattern in forgent skill prose
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
-      why: >-
-        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row tool-description-override-consent-bridge
-        (superpowers:tool-description-override-consent-bridge): **From worktree-in-out
-        consult 2026-07-28.** When native tool description contains "ONLY when user
-        explicitly asks" (e.g. EnterWorktree), skill prose saying "prefer worktree
-        isolation" loses — vague intent < tool description. Fix: name exact tool/flag
-        explicitly in skill, turn decision into factual lookup. Second cause of tsk-424
-        (EnterWorktree blocked on second call). R2: affects all skills that steer native
-        tool usage; E2: superpowers + cited Claude Code issue #29950; F1: wording review
-        pass
-    legacy: true
-
-  - key: worktree-ownership-cleanup-ordering
-    domains:
-      - unclassified
-    layer: null
-    what: >-
-      Porting-log row: worktree-ownership-cleanup-ordering
-      (superpowers:worktree-ownership-cleanup-ordering)
-    notable: >-
-      **From worktree-in-out consult 2026-07-28.** Path-based ownership rule: `.worktrees/`
-      = self-managed cleanup, `.claude/worktrees/` = harness-managed. Fixed order:
-      merge→verify→remove-worktree→delete-branch (never delete branch before worktree
-      removed). Closes tsk-1os (reclaimOrphanedCheckout force-remove living checkout). R1:
-      narrow (cleanup path); E2: superpowers dogfood + 3-iteration validated; F1: convention
-      + ordering check
-    where: []
-    contrast: null
-    host: worktree lifecycle hygiene in forgent multi-agent fan-out
-    score:
-      relevance: null
-      facts: null
-      evidence: 2
-      effort: 1
-      why: >-
-        legacy porting score R1 E2 F1 (reach dropped); relevance and impact not yet scored
-        against the goal
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row worktree-ownership-cleanup-ordering
-        (superpowers:worktree-ownership-cleanup-ordering): **From worktree-in-out consult
-        2026-07-28.** Path-based ownership rule: `.worktrees/` = self-managed cleanup,
-        `.claude/worktrees/` = harness-managed. Fixed order:
-        merge→verify→remove-worktree→delete-branch (never delete branch before worktree
-        removed). Closes tsk-1os (reclaimOrphanedCheckout force-remove living checkout). R1:
-        narrow (cleanup path); E2: superpowers dogfood + 3-iteration validated; F1:
-        convention + ordering check
     legacy: true
