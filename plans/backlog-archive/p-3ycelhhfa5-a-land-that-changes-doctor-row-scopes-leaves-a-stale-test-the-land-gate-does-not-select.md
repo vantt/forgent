@@ -1,7 +1,8 @@
 ---
 id: p-3ycelhhfa5
 title: A land that changes doctor row scopes leaves a stale test the land gate does not select
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: unplaced
 workType: task

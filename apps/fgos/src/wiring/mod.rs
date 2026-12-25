@@ -30,6 +30,7 @@ pub mod head_session;
 pub mod human_gate;
 pub mod identity_log;
 pub mod init;
+pub(crate) mod instructions;
 pub mod item_discovery;
 pub mod knowledge;
 pub mod knowledge_views;
@@ -64,6 +65,7 @@ pub mod mailbox_verbs;
 #[path = "mailbox_verbs_unsupported.rs"]
 pub mod mailbox_verbs;
 pub mod main_checkout_reset;
+pub mod message_bus;
 pub mod metrics_sources;
 pub mod migrate;
 pub mod observe_declarations;

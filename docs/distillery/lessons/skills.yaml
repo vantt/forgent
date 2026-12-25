@@ -492,6 +492,56 @@ lessons:
     final_score: 12
     decision: {state: candidate}
 
+  - key: router-cut-against-the-always-loaded-doc-verified-row-by-row-with-terminating-pointers
+    domains:
+      - skills
+      - context-memory
+    layer: craft
+    what: >-
+      router-cost measured a cold route paying ~50-60k tokens of prose before one routing
+      decision (AGENTS.md 19 KB auto-loaded, a 34 KB router skill, a 21 KB planner skill, a
+      34 KB reference). bee-hive/SKILL.md was cut 35,815 to 29,115 bytes by removing only
+      what AGENTS.md genuinely carries, verified row by row against the real file, with a
+      one-line pointer naming the rule and its home and all 11 headings kept; the worker
+      caught two rows the orchestrator's cut list mis-mapped (their AGENTS.md rules pointed
+      back to the skill, so following the brief would have built a circular pointer), and
+      three items proved NOT carried and were kept. The ten verbatim string pins were
+      preserved byte for byte.
+    notable: >-
+      Anything a router restates from an auto-loaded file is paid twice on every cold route;
+      the cut is only safe if each pointer chain terminates at a home that holds the full
+      rule, which is why the reachability gate (pointer integrity) shipped first. The author
+      also corrects its own estimate: ~1,675 tokens saved per cold route, not the ~5k
+      projected, and says cutting further would remove route-critical prose. Later AGENTS.md
+      and the reference grew (17.7 to 20.1 KB, 32 to 41 KB) as material moved, so the saving
+      is on the route, not on the repo. For fgOS: the effective-instructions block is loaded
+      into every head; the same row-by-row 'who carries it' audit and circular-pointer check
+      apply.
+    where:
+      - beehive@805bf2b692c1
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L1-L30
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L81-L96
+    contrast: extends
+    host: core/instructions/platform-operating-laws.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an agent works without the rule it needed because instructions were too large or
+        scattered (first failure in the goal); b: the host's L8 placement rule exists but no
+        row-by-row duplication audit with a circular-pointer check is named; c: every cold
+        route; e: silent token cost, measured. One source; triage-first-early-exit already
+        records the lane triage half.
+    final_score: 12
+    decision: {state: candidate}
+
   - key: dual-catalog-skills-manifest
     domains:
       - skills
@@ -579,9 +629,10 @@ lessons:
       section (không bao giờ block, defer ambiguous vào Outstanding Questions, output
       structured), Red Flags list, handoff sentence cuối, CREATION-LOG.md ghi quá trình TDD
       + debt.
-    notable: >-
-      khuôn thống nhất 15/15 skill; headless contract giúp orchestrator compose skill máy
-      móc.
+    notable: |-
+      khuôn thống nhất 15/15 skill; headless contract giúp orchestrator compose skill máy móc.
+
+      Update @ec0bf319dd83: PARTLY VIOLATED BY THE SOURCE ITSELF: docs/04-skills-spec.md#L14 still says SKILL.md < 200 lines, but at ec0bf319dd83 bee-hive is 208 lines, bee-reviewing 208, bee-scribing 218 and bee-herding 417 (the herding skill, adopted from a PR, is twice the ceiling); no suite enforcing the ceiling was found by grep. Convention is not machine-enforced here.
     where:
       - beehive@e70602a:docs/04-skills-spec.md
       - beehive@e70602a:docs/07-contracts.md
@@ -1562,7 +1613,8 @@ lessons:
         unproven), so no fact counts. peripheral: a refinement of how a skill is invoked,
         not a new capability for the skills domain. No concrete present failure in the host
         was established (fact a unproven), so no fact counts. No concrete present failure in
-        the host was established (fact a unproven), so no fact counts.
+        the host was established (fact a unproven), so no fact counts. No concrete present
+        failure in the host was established (fact a unproven), so no fact counts.
     final_score: 0
     keywords:
       - allow_implicit_invocation

@@ -42,6 +42,16 @@ pub use crate::head_request_names::{
 
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
+
+/// How many times the verb timeout a forwarded `fgos` argv may run. `workflow propose` reads the guides, the plan and
+/// the checkouts and is cut at one verb timeout on a loaded host; every other verb keeps the one.
+pub fn verb_timeout_factor<S: AsRef<str>>(argv: &[S]) -> u32 {
+    let mut words = argv.iter().map(AsRef::as_ref);
+    match (words.next(), words.next()) {
+        (Some("workflow"), Some("propose")) => 3,
+        _ => 1,
+    }
+}
 /// Largest request frame: a `session write` carries the whole new content of a granted file in one. Only a `session write`
 /// may exceed the GO channel's limit ([`MAX_FRAME_BYTES`]), and only one such large request is read or run at a time;
 /// replies stay within the GO limit.
@@ -1614,6 +1624,31 @@ const INCIDENT_REASON_CHARS: usize = 300;
 /// The longest original question a fallback mail carries, in characters (a mail body is at most 16 KiB).
 const FALLBACK_INPUT_CHARS: usize = 6000;
 
+/// The fail-open recording doors: a refused recording is not an incident (the friction rule says so).
+const SIDE_CHANNEL_DOORS: [[&str; 2]; 2] = [["friction", "record"], ["metrics", "record"]];
+
+/// A refused read lost nothing (the head has the reply) and a refused recording stops no work: neither is worth
+/// waking the supervisor.
+fn needs_no_judgement(request: &Request) -> bool {
+    let words: Vec<String> = if request.verb == FGOS_VERB {
+        argv_args(&request.args)
+            .and_then(Value::as_array)
+            .map(|argv| {
+                argv.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        request.verb.split(' ').map(str::to_owned).collect()
+    };
+    fgos_session_host::permissions::is_declared_read(&words)
+        || SIDE_CHANNEL_DOORS
+            .iter()
+            .any(|door| words.iter().take(2).eq(door.iter()))
+}
+
 /// A shaper has no queue read and does not wait, so a door that refused it must not stay a private reply: the
 /// refusal is raised once as a `coordination-help` event whose subject is the shaper and whose reason is
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
@@ -1628,7 +1663,10 @@ fn report_refusal(
     request: &Request,
     outcome: &Outcome,
 ) {
-    if cfg.persona != "shaper" || request.verb == "request result" || busy_detail(outcome).is_some()
+    if cfg.persona != "shaper"
+        || request.verb == "request result"
+        || busy_detail(outcome).is_some()
+        || needs_no_judgement(request)
     {
         return;
     }
@@ -2915,7 +2953,9 @@ const WAITING_REFRESH: Duration = Duration::from_secs(10);
 /// `fgos request result` shows a live queue position instead of a silent wait.
 const WAITING_TICKET_REFRESH: Duration = Duration::from_secs(60);
 
-/// The fresh waiting markers as `(ticket, "role, ticket X, since T")`. A marker is fresh when `since` is at most a
+/// The line for a seat: the fresh waiting markers as `(ticket, "role, ticket X, since T")`, the longest waiting
+/// first (`arrived`, which a refresh keeps). A marker whose recorded `runner` is dead is out of the line at once.
+/// A marker is fresh when `since` is at most a
 /// few seconds ahead of now and at most `WAITING_FRESH_MS` behind it; an older marker is a crashed waiter's and a
 /// marker dated in the future never expires, so both are ignored. Freshness never depends on how long a gate waits
 /// for a seat: a waiter that keeps its marker current stays fresh however long the queue is.
@@ -2953,22 +2993,40 @@ fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
             continue;
         };
         let age_ms = now_ms.saturating_sub(since_ms);
-        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms) {
+        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms)
+            && ticket_runner_verdict(&doc) != fgos_process::facts::Verdict::Dead
+        {
+            let arrived_ms = doc["arrived"]
+                .as_str()
+                .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+                .unwrap_or(since_ms);
             waiting.push((
+                arrived_ms,
                 ticket.to_string(),
                 format!("{role}, ticket {ticket}, since {since}"),
             ));
         }
     }
-    waiting
+    waiting.sort();
+    waiting.into_iter().map(|(_, t, w)| (t, w)).collect()
+}
+
+/// A queued check's waiting marker: the gate record plus its place in line (`arrived`) and the process that waits.
+fn waiting_record(role: &str, ticket: &str, arrived: &str) -> Value {
+    let mut record = gate_record(role, ticket);
+    record["arrived"] = json!(arrived);
+    if let Some(me) = fgos_process::facts::self_identity() {
+        record["runner"] = me.to_record().to_json();
+    }
+    record
 }
 
 fn write_gate_holder(lock_root: &Path, k: u64, role: &str, ticket: &str) -> Option<PathBuf> {
-    write_gate_record(gate_holder_file(lock_root, k), role, ticket)
+    write_gate_record(gate_holder_file(lock_root, k), &gate_record(role, ticket))
 }
 
-/// The one shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, the waiting marker a
-/// queued check writes, and the periodic refresh of that marker.
+/// The shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, and the base of a queued
+/// check's waiting marker.
 fn gate_record(role: &str, ticket: &str) -> Value {
     json!({
         "role": role,
@@ -2979,20 +3037,14 @@ fn gate_record(role: &str, ticket: &str) -> Value {
 
 /// Writes a gate sidecar record where nothing may be inherited: a crashed holder left its record behind, the new
 /// holder replaces it, and a failed write leaves none.
-fn write_gate_record(file: PathBuf, role: &str, ticket: &str) -> Option<PathBuf> {
+fn write_gate_record(file: PathBuf, record: &Value) -> Option<PathBuf> {
     let _ = std::fs::remove_file(&file);
-    if write_ticket(&file, &gate_record(role, ticket), false).is_ok() {
+    if write_ticket(&file, record, false).is_ok() {
         Some(file)
     } else {
         let _ = std::fs::remove_file(&file);
         None
     }
-}
-
-/// Rewrites a record already in place — a queued check's waiting marker — through the same atomic durable write
-/// without removing it first, so the waiter is never briefly missing from the queue.
-fn refresh_gate_record(file: &Path, role: &str, ticket: &str) {
-    let _ = write_ticket(file, &gate_record(role, ticket), false);
 }
 
 fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
@@ -3129,15 +3181,20 @@ impl HostRelease {
         // Unset: no deadline, the gate waits in line. Set: the wait ends in `gate-lane-busy` (at once for 0).
         let deadline = wait_sec.map(|secs| Instant::now() + Duration::from_secs(secs));
         let started = Instant::now();
+        let arrived = utc_now_iso();
         let mut announced = false;
         let mut marker_written = Instant::now();
         let mut ticket_written = Instant::now();
         // A queued check's marker; dropping it (leaving this function with a seat or an error) removes the file.
         let mut marker: Option<WaitingMarker> = None;
         let lane = loop {
-            // A release run yields while a fresh lead check waits; a check never does (a rollback takes no seat).
-            let yields =
-                caller == GateCaller::Run && !read_fresh_waiting(&self.cfg.lock_root).is_empty();
+            // A freed seat goes to the check that has waited longest; a release run yields to any waiting check
+            // (a rollback takes no seat).
+            let line = read_fresh_waiting(&self.cfg.lock_root);
+            let yields = match caller {
+                GateCaller::Run => !line.is_empty(),
+                GateCaller::Check => line.first().is_some_and(|(t, _)| *t != self.request.id),
+            };
             if !yields {
                 match crate::lanes::take(
                     &self.cfg.lock_root,
@@ -3185,8 +3242,7 @@ impl HostRelease {
                 if caller == GateCaller::Check {
                     marker = write_gate_record(
                         gate_waiting_file(&self.cfg.lock_root, &self.request.id),
-                        &self.cfg.role,
-                        &self.request.id,
+                        &waiting_record(&self.cfg.role, &self.request.id, &arrived),
                     )
                     .map(WaitingMarker);
                 }
@@ -3198,7 +3254,9 @@ impl HostRelease {
                 if let Some(WaitingMarker(path)) = &marker {
                     if marker_written.elapsed() >= WAITING_REFRESH {
                         marker_written = Instant::now();
-                        refresh_gate_record(path, &self.cfg.role, &self.request.id);
+                        // Rewritten in place, so the waiter is never briefly missing from the line.
+                        let record = waiting_record(&self.cfg.role, &self.request.id, &arrived);
+                        let _ = write_ticket(path, &record, false);
                     }
                 }
                 if ticket_written.elapsed() >= WAITING_TICKET_REFRESH {
@@ -4380,6 +4438,17 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     }
 }
 
+/// The environment that narrows a check to `names`; empty when there are none.
+fn only_tests_env(names: &[String]) -> Vec<(String, String)> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    vec![(
+        fgos_host_runtime::child_env::ONLY_TESTS_VAR.to_string(),
+        json!(names).to_string(),
+    )]
+}
+
 /// The checks-only door resolves the worktree's committed tip, then reads the recipe and runs an argv in the check
 /// checkout the same way a release run does, and nothing more.
 impl fgos_session_host::release::CheckPorts for HostRelease {
@@ -4391,12 +4460,27 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         fgos_session_host::release::ReleasePorts::recipe(self)
     }
 
-    fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
-        fgos_session_host::release::ReleasePorts::run(self, argv, Some(dir))
+    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+        fgos_session_host::release::ReleasePorts::run_with_env(
+            self,
+            argv,
+            Some(dir),
+            &only_tests_env(only_tests),
+        )
     }
 
-    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
-        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &[])
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        only_tests: &[String],
+    ) -> Vec<Result<i32, String>> {
+        fgos_session_host::release::ReleasePorts::run_side_by_side(
+            self,
+            checks,
+            dir,
+            &only_tests_env(only_tests),
+        )
     }
 
     fn environment(&self) -> Option<String> {
@@ -5522,7 +5606,13 @@ fn run_verb(
     unsafe {
         cmd.pre_exec(fgos_process::control::arm_parent_death_signal);
     }
-    run_bounded_command(cmd, body, cfg.verb_timeout, |_| ())
+    let factor = if routed_policy {
+        1
+    } else {
+        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
+        verb_timeout_factor(&words)
+    };
+    run_bounded_command(cmd, body, cfg.verb_timeout * factor, |_| ())
 }
 
 /// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one

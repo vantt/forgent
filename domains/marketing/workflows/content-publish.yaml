@@ -4,10 +4,11 @@ id: marketing/content-publish
 title: Marketing content publication workflow
 # --- Guide head: what the playbook promises, beside the steps below (the steps are unchanged) ---
 kind: playbook
-purpose: Brief, draft and review marketing copy, get it approved by a person, then publish exactly the approved copy.
+purpose: Brief, draft and review marketing copy, check it against the brand, get it approved by a person, then publish exactly the approved copy.
 milestones:
   - { id: brief-ready, subject: the content brief, evidence: unit report, acceptedBy: runner, settledBy: brief }
   - { id: draft-reviewed, subject: the draft copy, evidence: reviewer verdict, acceptedBy: runner, settledBy: draft }
+  - { id: brand-checked, subject: the brand check of the draft, evidence: unit report, acceptedBy: runner, settledBy: brand-check }
   - { id: copy-approved, subject: the digest of the approved copy, evidence: gate answer, acceptedBy: owner, settledBy: approval }
   - { id: publish-recorded, subject: content/published/**, evidence: unit report, acceptedBy: runner, settledBy: publish }
 decisions:
@@ -27,7 +28,13 @@ must:
 unenforced:
   - id: published-on-the-channel
     note: the content is live on the external channel; the workflow records its own publish, not what the channel shows
-frameDefaults: { dispatches: 3, mutatingDispatches: 1, fallbackPerSeat: 2, deviationsBeforeAsk: 0, rigorFloor: standard }
+  - id: brand-verdict-blocks
+    note: a brand check that says revise does not stop the gate; the person reads it before approving
+  - id: source-piece-is-honest
+    note: publish refuses a derived source_piece, but a derived piece declared as none is not detected
+  - id: claims-keep-conditions
+    note: shortening keeps a claim's conditions; only the reviewer and the person check it
+frameDefaults: { dispatches: 4, mutatingDispatches: 1, fallbackPerSeat: 2, deviationsBeforeAsk: 0, rigorFloor: standard }
 closure: [publish-recorded]
 
 steps:
@@ -38,7 +45,13 @@ steps:
         template:
           capability: marketing:research
           pattern: solo
-          objective: Research audience and draft content brief
+          taskSpec: content-brief
+          objective: >-
+            Write the content brief from the request and the brand record and audience notes in
+            fgos/knowledge/marketing/: audience, goal, one message, channel, call to action, source_piece (none, or the
+            repo path of the original), and a table of usable claims with source and conditions. Invent nothing; list
+            gaps. Report NEEDS_CONTEXT without a brand record, a channel or a goal. Refuse a source_piece that is itself
+            derived.
   - id: draft
     title: Write & Review
     dependsOn: [brief]
@@ -48,14 +61,33 @@ steps:
           capability: marketing:write
           pattern: reviewed
           acceptOutcomes: [pass, findings]
+          taskSpec: draft-copy
+          objective: >-
+            Write the complete copy from the brief, ready to publish as it stands, with its source_piece. Use only claims
+            in the brief's claim table, and keep every condition of each one. Review it against the brief and those
+            claims.
+  - id: brand-check
+    title: Brand Check
+    dependsOn: [draft]
+    units:
+      - id: check-brand
+        template:
+          capability: marketing:review
+          pattern: solo
           persona: brand-guardian
-          objective: Draft marketing copy and review against brand voice
+          taskSpec: brand-check
+          objective: >-
+            Check the drafted copy against the brand record in fgos/knowledge/marketing/. State the verdict (pass or
+            revise) first, then each finding with the quoted words, the record line it breaks, a replacement, and
+            blocking or advisory. Say what the record does not cover instead of ruling on it. Report NEEDS_CONTEXT
+            without a brand record.
   - id: approval
     title: Human Approval Gate
-    dependsOn: [draft]
+    # The approval binds the reports of exactly these steps: keep draft here so it stays bound to the copy.
+    dependsOn: [draft, brand-check]
     gate:
       kind: human
-      question: Approve publication of the marketing content?
+      question: Read the brand check verdict, then approve publication of the drafted copy?
   - id: publish
     title: Publish
     dependsOn: [approval]
@@ -65,4 +97,20 @@ steps:
           capability: marketing:publish
           pattern: solo
           writes: [content/published/**]
-          objective: Publish approved content artifact
+          taskSpec: publish-content
+          objective: >-
+            Write the approved copy, unchanged, to one Markdown file under content/published/ with frontmatter
+            source_piece (none, or the repo path of the original). Send nothing to any external channel.
+          # A derived piece is not repurposed again: each new or changed piece names its source_piece, and that
+          # source is not itself derived.
+          verify: |
+            field() { awk 'NR==1 && $0!="---"{exit} NR>1 && $0=="---"{exit} NR>1 && sub(/^source_piece:[ \t]*/,""){sub(/[ \t\r]+$/,""); gsub(/^["\047]|["\047]$/,""); print; exit}' "$1"; }
+            git -c core.quotePath=false ls-files --others --modified --exclude-standard -- content/published | while IFS= read -r piece; do
+              [ -f "$piece" ] || continue
+              source=$(field "$piece")
+              [ -n "$source" ] || { echo "$piece: no source_piece in frontmatter"; exit 1; }
+              [ "$source" = none ] && continue
+              [ -f "$source" ] || { echo "$piece: source_piece $source not found"; exit 1; }
+              parent=$(field "$source")
+              [ -z "$parent" ] || [ "$parent" = none ] || { echo "$piece: source_piece $source is itself derived from $parent"; exit 1; }
+            done

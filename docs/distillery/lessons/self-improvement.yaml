@@ -67,10 +67,10 @@ lessons:
       evidence mới sau implement = **regression**, sau reject = **reconsideration** — đều
       cần acceptance mới; outcome observation ghi confirmed/ineffective/reverted theo lịch;
       legacy backfill conservative, hàng mơ hồ báo người chọn chứ không tự rewrite.
-    notable: >-
-      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving
-      nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per
-      item".
+    notable: |-
+      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per item".
+
+      Update @ec0bf319dd83: UNVERIFIABLE / LIKELY WRONG PIN. The mechanism strings it cites (--accept KEY, --outcome-after-traces, proposal_key SHA-256) have zero hits at both e70602a and ec0bf319dd83 outside mirrors; skills/bee-hive/templates/lib/backlog.mjs has only readBacklogCounts, rankBacklog, findDuplicateBacklogIds, featureBacklogRank and badge renderers. The live surface is `bee feedback rank` driven by bee-evolving (rank = pain x frequency x corroboration, SKILL.md#L47-L69). Re-check against decision 0008 or demote.
     where:
       - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
       - beehive@e70602a:docs/09-harness-course-adoption.md
@@ -509,6 +509,42 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: observer-stages-run-isolated-and-in-shadow-so-they-cannot-fail-the-item
+    domains:
+      - self-improvement
+      - orchestration
+    layer: enforcement
+    what: >-
+      Complexity and cut-review run as separate workflows with overlap skip so their failure
+      can never fail the stage they watch. Observer runs can leave asks but never stop, end
+      or move the item. A single shadows setting (default off) turns on every judgment that
+      records what it would have done.
+    notable: >-
+      A new judgment starts as a recorded shadow, isolated from the path it observes, and is
+      promoted only after its record is compared with what happened.
+    where:
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L1408-L1436
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L91-L102
+      - archon-software-factory@97958297ad02:landed/landed.yaml#L41-L43
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a new measurement or gate breaks the stage it is meant to observe; b: no observer
+        isolation rule; d: an observes flag and a setting. One source.
+    final_score: 3
+    keywords:
+      - shadows
+      - observes
+    decision: {state: candidate}
+
   - key: diagnosing-session-evidence-only-reporter
     domains:
       - self-improvement
@@ -579,6 +615,47 @@ lessons:
         a: obstacles repeat without outcome comparison; b: host friction capture lacks
         predicted-vs-actual at close; d: field required at close.
     final_score: 3
+    decision: {state: candidate}
+
+  - key: backtest-an-admission-or-drain-against-what-maintainers-did
+    domains:
+      - self-improvement
+      - testing-evals
+    layer: validation
+    what: >-
+      The drain's selection is backtested against what maintainers actually ordered in the
+      following three days, reading facts only and costing nothing without an explicit run
+      flag. The admit policy is measured in shadow only, and a past item's label is what
+      happened to it (no ruling or overrule means could have been auto), not what anyone
+      thought beforehand.
+    notable: >-
+      Labels come from outcomes, so no manual labelling is needed. The README states what
+      the backtest cannot see.
+    where:
+      - archon-software-factory@97958297ad02:evals/drain/README.md#L3-L4
+      - archon-software-factory@97958297ad02:evals/drain/README.md#L12-L14
+      - archon-software-factory@97958297ad02:evals/drain/README.md#L29-L37
+      - archon-software-factory@97958297ad02:evals/admit/README.md#L11-L13
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L112-L122
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: auto-admission is enabled without evidence of how often it would have agreed; b:
+        no host backtest for the secretary's ordering; d: a read-only script. One source.
+    final_score: 3
+    keywords:
+      - drain
+      - admit
+      - backtest
+      - as_of
     decision: {state: candidate}
 
   - key: afg-choice-trail-blind-reader

@@ -130,7 +130,7 @@ impl OriginPresence {
     /// Publishes this machine's heartbeat, carrying `free_leads` when the caller has the number: one past the
     /// sequence origin holds. A push origin rejected (another writer of the same ref moved it) is read again and
     /// retried once.
-    pub fn heartbeat(&self, handle: &str, free_leads: Option<u32>) -> Result<(), Refusal> {
+    pub fn heartbeat(&self, handle: &str, free_leads: Option<u32>) -> Result<u64, Refusal> {
         let (_, state) = self.open()?;
         let me = fgos_identity::machine::read(&state)
             .map_err(|e| unavailable(format!("machine id: {e}")))?;
@@ -142,13 +142,41 @@ impl OriginPresence {
             };
             let record = PresenceRecord::heartbeat(&state, handle, seq, free_leads)?;
             match self.publish(&record) {
-                Ok(()) => return Ok(()),
+                Ok(()) => return Ok(seq),
                 Err(refusal) if refusal.reason == "presence-rejected" => last = refusal,
                 Err(other) => return Err(other),
             }
         }
         Err(last)
     }
+}
+
+/// What this machine last published to one origin: when, the sequence, and the free places it carried.
+struct Mark {
+    at: u64,
+    seq: Option<u64>,
+    free_leads: Option<u32>,
+}
+
+fn read_mark(path: &std::path::Path) -> Option<Mark> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut words = text.split_whitespace();
+    Some(Mark {
+        at: words.next()?.parse().ok()?,
+        seq: words.next().and_then(|word| word.parse().ok()),
+        free_leads: words.next().and_then(|word| word.parse().ok()),
+    })
+}
+
+/// The sequence and free places of the last presence published to `main`'s origin, read without asking origin.
+pub fn last_published(
+    main: &std::path::Path,
+    state: &std::path::Path,
+) -> Option<(u64, Option<u32>)> {
+    let door = OriginPresence::at(main.to_path_buf(), state.to_path_buf());
+    let dir = state.join("identity").join("presence-published.d");
+    let mark = read_mark(&dir.join(door.origin_key().ok()?))?;
+    Some((mark.seq?, mark.free_leads))
 }
 
 /// What a timer's verb runs: publishes this machine's heartbeat at most once per `max(interval_secs, T/6)`, so a
@@ -167,18 +195,18 @@ pub fn heartbeat_if_due(
     let gap = interval_secs.max(door.stale_after_secs()? / 6);
     let dir = state.join("identity").join("presence-published.d");
     let mark = door.origin_key()?;
-    let last: u64 = std::fs::read_to_string(dir.join(&mark))
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(0);
+    let last = read_mark(&dir.join(&mark)).map_or(0, |mark| mark.at);
     let now = now_secs();
     if now.saturating_sub(last) < gap {
         return Ok(false);
     }
     let handle = fgos_identity::current::machine_info(&state)?.handle;
-    door.heartbeat(&handle, free_leads())?;
+    let free = free_leads();
+    let seq = door.heartbeat(&handle, free)?;
     std::fs::create_dir_all(&dir).map_err(|e| unavailable(e.to_string()))?;
-    fgos_durable_file::replace_durably_with_mode(&dir, &mark, format!("{now}\n").as_bytes(), 0o600)
+    let free = free.map_or(String::new(), |free| format!(" {free}"));
+    let line = format!("{now} {seq}{free}\n");
+    fgos_durable_file::replace_durably_with_mode(&dir, &mark, line.as_bytes(), 0o600)
         .map_err(|e| unavailable(e.to_string()))?;
     Ok(true)
 }

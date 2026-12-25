@@ -827,6 +827,26 @@ fn a_verb_that_outlives_its_limit_is_killed_and_refused_verb_timeout() {
     let reply = ask(&served.socket, "session start");
     assert_eq!(reply["code"], "verb-timeout");
     assert!(started.elapsed() < Duration::from_secs(10));
+    // Only `workflow propose` is given longer than one verb timeout.
+    use fgos_run_supervisor::head_request::verb_timeout_factor;
+    assert_eq!(verb_timeout_factor(&["workflow", "propose", "--json"]), 3);
+    assert_eq!(verb_timeout_factor(&["workflow", "status"]), 1);
+    assert_eq!(verb_timeout_factor(&["backlog", "add"]), 1);
+    // And the supervisor waits that long for it: a host slower than one timeout still answers.
+    let slow = serve_config(
+        "slow-propose",
+        "sleep 1; echo '{\"data\":{}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_millis(600),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg
+        },
+    );
+    let reply = ask_argv(&slow.socket, &["workflow", "propose"]);
+    assert_eq!(reply["result"], "done", "{reply}");
 }
 
 #[test]
@@ -1383,8 +1403,10 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         .join(".fgos/runtime/head-tickets/lead-x/chk1.log");
     assert_eq!(
         settled["result"]["checks"],
-        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "inherited"}])
+        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "incomplete"}])
     );
+    // `false` names no failing test, so its red at the branch point is not comparable and is never "no new red".
+    assert_eq!(settled["result"]["noNewRed"], false, "{settled}");
     // The checks ran in the check checkout of the worktree's committed tip, not in the worktree, and the checkout
     // is gone afterwards; the ticket names the tip it checked.
     let name = served.dir.file_name().unwrap().to_string_lossy();
@@ -1445,7 +1467,7 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
         "reversible": false,
         "checks": [
             ["sh", "-c", "printf 'not ok 9 - from a green check\\n'"],
-            ["sh", "-c", "printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
+            ["sh", "-c", "echo \"only=$FGOS_TEST_ONLY_NAMES\"; printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
         ],
         "apply": ["touch", "applied"]
     });
@@ -1473,9 +1495,14 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
             .as_str()
             .expect("a red check names its log"),
     );
-    assert!(fs::read_to_string(log)
-        .unwrap()
-        .contains("breaks the frame"));
+    let logged = fs::read_to_string(log).unwrap();
+    assert!(logged.contains("breaks the frame"));
+    // The tip ran unnarrowed; the branch point got the tip's failing names.
+    assert!(logged.contains("only=\n"), "{logged}");
+    assert!(
+        logged.contains(r#"only=["breaks the frame","m::t"]"#),
+        "{logged}"
+    );
     // The red check reran once at the branch point (main's HEAD), red there with the same names: inherited.
     assert!(checks[0].get("origin").is_none(), "{settled}");
     assert_eq!(checks[1]["origin"], "inherited", "{settled}");
@@ -1790,6 +1817,51 @@ fn a_second_gate_at_ceiling_one_is_refused_gate_lane_busy_after_the_wait_and_mak
     );
     assert_eq!(settled["state"], "done", "{settled}");
     assert!(served.dir.join("ran").exists());
+    let _ = fs::remove_dir_all(&worktree);
+}
+
+#[test]
+fn a_free_gate_seat_goes_to_the_longest_waiting_live_check() {
+    let (served, worktree) = serve_lead("gate-order", &gate_recipe(1, "ran"));
+    let dir = served.dir.join("gate-state/locks/gate");
+    fs::create_dir_all(&dir).unwrap();
+    let mut waiter = std::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let runner = fgos_process::facts::identity_of(fgos_process::ProcId(waiter.id()))
+        .unwrap()
+        .to_record()
+        .to_json();
+    let now = fgos_host_runtime::civil_time::format_system_time_utc(std::time::SystemTime::now());
+    fs::write(
+        dir.join("earlier.waiting.json"),
+        json!({"role": "head:lead-y", "ticket": "earlier", "since": now,
+            "arrived": "2020-01-01T00:00:00.000Z", "runner": runner})
+        .to_string(),
+    )
+    .unwrap();
+    let ask = |id: &str| {
+        check_request(
+            &served.socket,
+            id,
+            &json!({"worktree": worktree.to_string_lossy()}),
+        );
+        settled_ticket(
+            &served
+                .dir
+                .join(format!(".fgos/runtime/head-tickets/lead-x/{id}.json")),
+        )
+    };
+    // The seat is free, but an earlier check is in line for it.
+    let settled = ask("go1");
+    assert_eq!(settled["code"], "gate-lane-busy", "{settled}");
+    assert!(!served.dir.join("ran").exists());
+    // Its process dies: the marker it left holds nothing, though it is still fresh.
+    let _ = waiter.kill();
+    let _ = waiter.wait();
+    let settled = ask("go2");
+    assert_eq!(settled["state"], "done", "{settled}");
     let _ = fs::remove_dir_all(&worktree);
 }
 
@@ -4311,6 +4383,14 @@ fn a_confined_shaper_records_its_question_lands_its_own_branch_and_mails_the_sec
 fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_mailed_to_the_secretary(
 ) {
     let served = serve_shaper("shaper-refused");
+    // A refused read lost nothing and a refused recording stops no work: neither is raised.
+    for argv in [
+        ["session", "read", "other"],
+        ["metrics", "record", "--nonsense"],
+    ] {
+        let refused = ask_argv(&served.socket, &argv);
+        assert_ne!(refused["result"], "done", "{argv:?}: {refused}");
+    }
     // `session write` is not a shaper row: refused by the table, twice, raised once.
     for _ in 0..2 {
         let refused = request(
@@ -7070,22 +7150,9 @@ fn a_release_run_waits_while_a_fresh_lead_check_waiting_marker_exists_takes_the_
 }
 
 #[test]
-fn a_release_check_does_not_yield_to_a_fresh_waiting_marker_and_leaves_none_behind() {
-    let (served, worktree) = serve_lead("gate-check-no-yield", &gate_recipe(1, "ran"));
+fn a_check_that_gives_up_waiting_leaves_no_marker_behind() {
+    let (served, worktree) = serve_lead("gate-check-marker", &gate_recipe(1, "ran"));
     let root = served.dir.join("gate-state");
-    write_waiting_marker(&root, "chk-other", &iso_at(0));
-    check_request(
-        &served.socket,
-        "cy1",
-        &json!({"worktree": worktree.to_string_lossy()}),
-    );
-    let settled = settled_ticket(
-        &served
-            .dir
-            .join(".fgos/runtime/head-tickets/lead-x/cy1.json"),
-    );
-    assert_eq!(settled["state"], "done", "{settled}");
-    assert!(served.dir.join("ran").exists());
 
     // A check that queues writes its own marker and removes it when it gives up.
     let mut holder = hold_gate_seat(&root, 0);

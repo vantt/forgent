@@ -280,6 +280,10 @@ fn run_outcome_reason(data: &Value) -> Option<String> {
                 });
             }
         }
+        // A seat that passed says nothing about why the run did not.
+        if r["outcome"] == "pass" {
+            continue;
+        }
         let classification = &r["runResult"]["classification"];
         if let Some(reason) = text_of(classification["outcome"].get("reason"))
             .or_else(|| text_of(classification["failure"].get("code")))
@@ -858,6 +862,21 @@ mod tests {
         assert_eq!(done["message"], "tree dirty");
         assert_eq!(done["unitRunId"], "u-1");
         assert!(done.get("result").is_none());
+        // The reason is the first seat that did not pass, never a passing one's `completed-pass`.
+        let seat = |outcome: &str, reason: &str| json!({"outcome": outcome, "runResult": {"classification": {"outcome": {"reason": reason}}}});
+        let seats = json!({"data": {"outcome": "execution-failure", "results": [
+            seat("pass", "completed-pass"), seat("execution-failure", "infra-no-report")]}});
+        let failed = settle(
+            &ticket,
+            &json!({}),
+            Some(1),
+            &seats.to_string(),
+            "",
+            None,
+            None,
+            "now",
+        );
+        assert_eq!(failed["code"], "execution-failure:infra-no-report");
         let silent = settle(
             &ticket,
             &json!({}),

@@ -18,6 +18,7 @@
 //! write-then-finish function, and finishes only after a successful flush;
 //! the presenter then prints nothing more for it (with `--json`, only the
 //! envelope, without the text).
+pub(super) mod link_receipts;
 mod typed_wake;
 
 use super::mailbox_body;
@@ -537,7 +538,10 @@ fn status_of(fgos_dir: &Path, json: bool) -> MailboxAnswer {
         if cross.enabled {
             let secs = now().as_millis() / 1000;
             match mailbox_remote::sent_summary(main, &root, secs) {
-                Ok(summary) => {
+                Ok(mut summary) => {
+                    let receipts = link_receipts::load(fgos_dir);
+                    summary.mark_received(&receipts);
+                    data["linkReceipts"] = link_receipts::measured(&receipts, now().as_millis());
                     data["crossMachine"] = json!({
                         "sent": summary.sent,
                         "offered": summary.offered,

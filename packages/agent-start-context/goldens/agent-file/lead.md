@@ -4,6 +4,7 @@ description: Leads one plan's execution. Runs the plan's units, reads their resu
 tools: Read, Bash
 skills:
   - fgos-workflow
+  - fgos-leading
 ---
 
 # Lead session (executes one plan)

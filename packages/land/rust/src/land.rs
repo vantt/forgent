@@ -67,8 +67,8 @@ pub struct LandOutcome {
     /// Set when the land delivered but its push record stayed open; names the record and the
     /// recovery verb. The land itself is not failed.
     pub push_record_warning: Option<String>,
-    /// Set when the land published but the main checkout did not end equal to the landed commit; names
-    /// the repair verb. The land itself is not failed.
+    /// Set when origin holds the commit but the main checkout did not end equal to it, or the local target
+    /// could not be moved or read; names the repair. The land itself is not failed.
     pub checkout_warning: Option<String>,
     /// What the closing free of earlier lands' finished candidates did, when it freed or kept any or could
     /// not run. Never a refusal.
@@ -87,7 +87,7 @@ pub struct LandOutcome {
     /// holding it (a branch land's ask includes the prepare's own setup before the slot is taken).
     pub slot_wait_ms: u64,
     /// Milliseconds from the merge slot's release to the end of the land call: the closing work of a delivered
-    /// land (candidate and worktree removal, branch deletion, freeing earlier candidates).
+    /// land (candidate removal, branch deletion, freeing earlier candidates).
     pub tail_ms: u64,
     /// Where `tail_ms` went, in the order the steps ran; the steps are disjoint, so they sum to at most `tail_ms`.
     pub tail_steps: Vec<TailStep>,
@@ -516,6 +516,9 @@ fn free_retained_candidates(ports: &LandPorts<'_>, clock: &SlotClock) -> Option<
 #[allow(clippy::large_enum_variant)]
 enum Attempt {
     Landed(LandOutcome),
+    /// Origin holds the commit but the local target is not known to hold it (the publish failed, or the target
+    /// could not be read after it): delivered, with the branch and its worktree left in place.
+    LandedLocalBehind(LandOutcome),
     /// The remote moved first: the push was rejected and nothing was published.
     RemoteMoved,
     /// Another writer moved the target before this attempt held the merge slot, so nothing was pushed.
@@ -714,6 +717,17 @@ fn name_recovery(mut refusal: LandRefusal) -> LandRefusal {
         );
     }
     refusal
+}
+
+/// The warning of a delivered land whose local target may not hold the commit: what failed, and both repair
+/// steps, since recovery closes an open operation without moving a target that was never published.
+fn local_behind_warning(commit: &str, what: &str, cause: &LandRefusal) -> String {
+    format!(
+        "the land is delivered (origin holds {commit}), but {what} ({}: {}); run `fgos git recover` to settle any \
+         operation left open; the local branch moves with the next catch-up (`fgos land --catch-up`, the keeper, \
+         or the next land)",
+        cause.code, cause.detail
+    )
 }
 
 /// The first parent and the subject line of a raw commit object.
@@ -1444,7 +1458,7 @@ impl Lander<'_> {
             let ended = self.now();
             attempt_ms.push(millis(ended.saturating_duration_since(began)));
             // A land that keeps losing races stops at the first retry decision past its budget.
-            if !matches!(attempt, Attempt::Landed(_))
+            if !matches!(attempt, Attempt::Landed(_) | Attempt::LandedLocalBehind(_))
                 && ended.saturating_duration_since(first) > RETRY_BUDGET
             {
                 return Err(refuse(
@@ -1467,6 +1481,13 @@ impl Lander<'_> {
                     self.hold.step("delete-branch", || {
                         self.delete_merged_branch(branch, &target, &mut outcome)
                     });
+                    return Ok(outcome);
+                }
+                Attempt::LandedLocalBehind(mut outcome) => {
+                    let short = branch.strip_prefix("refs/heads/").unwrap_or(branch);
+                    outcome.branch_kept = Some(format!(
+                        "{short} kept: the local {target} is not known to hold the commit yet"
+                    ));
                     return Ok(outcome);
                 }
                 // Another writer moving the target before this attempt held the slot costs nothing: the land reads
@@ -1821,10 +1842,23 @@ impl Lander<'_> {
                 .publish_land(p.repo, session, &evidence, &wal::OsFileSystem, p.wait_ms);
         let receipt = match published {
             Ok(receipt) => receipt,
+            // Origin holds the commit, so the land is delivered whatever stopped the local publish. The session
+            // stays unsettled for `fgos git recover`.
             Err(e) => {
-                let mut refusal = at("publish")(e);
-                refusal.step = Some("publish");
-                return Err(self.unsettled(live, refusal));
+                live.take();
+                self.hold.stop();
+                self.note_release_load();
+                let mut outcome = outcome(&candidate.candidate, changed, races);
+                outcome.push_record_warning = push_record_warning;
+                outcome.checkout_warning = Some(local_behind_warning(
+                    &candidate.candidate,
+                    &format!("publishing it to the local {target_branch} failed"),
+                    &from_git(e),
+                ));
+                outcome.slot_wait_ms = self.hold.wait_millis();
+                outcome.slot_held_ms = self.hold.millis();
+                self.progress("tail");
+                return Ok(Attempt::LandedLocalBehind(outcome));
             }
         };
         let checkout_warning = match receipt.checkout {
@@ -1854,13 +1888,32 @@ impl Lander<'_> {
             },
             Checkout::Reconciled | Checkout::NotApplicable => None,
         };
-        let main = self.resolve(dest)?.ok_or_else(|| {
-            refuse(
-                "land-target-unknown",
-                format!("{dest} is absent after publish"),
-            )
-        })?;
-        let mut outcome = outcome(main.as_str(), changed, races);
+        // The land is delivered: a failed read of the local target is a warning, never a refusal.
+        let read = self.resolve(dest).and_then(|main| {
+            main.ok_or_else(|| {
+                refuse(
+                    "land-target-unknown",
+                    format!("{dest} is absent after publish"),
+                )
+            })
+        });
+        let unread_target = read.is_err();
+        let (main, checkout_warning) = match read {
+            Ok(main) => (main.as_str().to_owned(), checkout_warning),
+            Err(cause) => {
+                let unread = local_behind_warning(
+                    &candidate.candidate,
+                    &format!("the local {target_branch} could not be read after the publish"),
+                    &cause,
+                );
+                let warning = match checkout_warning {
+                    Some(earlier) => format!("{earlier}; {unread}"),
+                    None => unread,
+                };
+                (candidate.candidate.clone(), Some(warning))
+            }
+        };
+        let mut outcome = outcome(&main, changed, races);
         outcome.push_record_warning = push_record_warning;
         outcome.checkout_warning = checkout_warning;
         outcome.slot_wait_ms = self.hold.wait_millis();
@@ -1869,7 +1922,11 @@ impl Lander<'_> {
         }
         self.progress("tail");
         outcome.slot_held_ms = self.hold.millis();
-        Ok(Attempt::Landed(outcome))
+        Ok(if unread_target {
+            Attempt::LandedLocalBehind(outcome)
+        } else {
+            Attempt::Landed(outcome)
+        })
     }
 
     /// The landed paths whose index entry or working-tree file differs from the landed HEAD, read from the

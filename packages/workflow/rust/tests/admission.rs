@@ -737,6 +737,44 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
     admit_reservation(&port, "wf-p", "follow", "u5", worktree.path());
 }
 
+#[test]
+fn an_activity_s_task_spec_and_skills_and_the_review_activity_s_are_read_from_the_pinned_workflow_not_the_step_skill(
+) {
+    let project = tempfile::tempdir().unwrap();
+    let built = validate_workflow(
+        &json!({
+            "id": "t/named",
+            "steps": [
+                { "id": "s", "skill": "conducting", "operations": [{ "id": "make", "role": "implementer", "skills": ["making"] }] },
+                { "id": "r", "skill": "conducting", "operations": [{ "id": "review", "taskSpec": "review-item", "role": "reviewer" }] },
+            ],
+            "milestones": [{ "id": "request-received" }],
+            "activities": [
+                { "id": "make", "operation": "s/make", "proof": "none", "entry": ["request-received"], "produces": [], "effects": "writes" },
+                { "id": "review", "operation": "r/review", "proof": "review-verdict", "entry": ["request-received"], "produces": [], "effects": "none" },
+            ],
+        }),
+        Source::Registered,
+    )
+    .unwrap();
+    let dir = project.path().join(".fgos/workflow-runs/wf-n");
+    std::fs::create_dir_all(&dir).unwrap();
+    let start = json!({ "seq": 1, "ts": "2026-01-01T00:00:00.000Z", "type": "workflow.start",
+        "payload": { "workflowRunId": "wf-n", "workflowId": "t/named", "workflow": built } });
+    std::fs::write(dir.join("events.jsonl"), format!("{start}\n")).unwrap();
+    let read = fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-n", "make")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        read["instructions"],
+        json!({ "domain": "t", "taskSpec": "make", "taskSpecDefaulted": true, "skills": ["making"] })
+    );
+    assert_eq!(
+        read["checkerInstructions"],
+        json!({ "domain": "t", "taskSpec": "review-item", "taskSpecDefaulted": false, "skills": [] })
+    );
+}
+
 /// A ready plan's short check is the milestone the writing activity waits for: a `blocked` claim leaves it unreached,
 /// a claim without both cited answers is no receipt, a cited `done` reaches it, and an edit of plan.md makes it
 /// stale.
@@ -823,4 +861,38 @@ fn a_plan_check_reaches_its_milestone_only_on_two_cited_answers_and_an_edit_of_t
     );
     std::fs::write(&plan, "# p, edited\n").unwrap();
     assert_eq!(refused_code(build("b2")), "entry-milestone-stale");
+}
+
+#[test]
+fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pinned_guide() {
+    let project = tempfile::tempdir().unwrap();
+    write_case_with(
+        project.path(),
+        "wf-p",
+        "guide",
+        json!({
+            "kind": "guide",
+            "milestones": [{ "id": "request-received" }],
+            "activities": [
+                { "id": "build", "entry": ["request-received"], "produces": [], "effects": "writes", "unit": { "pattern": "reviewed", "persona": "maker" } },
+                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic" } },
+                { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
+            ],
+            "decisions": [], "must": [], "closure": []
+        }),
+    );
+    let read = |activity: &str| {
+        fgos_workflow::admission::port::activity_unit_of(project.path(), "wf-p", activity).unwrap()
+    };
+    assert_eq!(
+        read("build"),
+        Some(
+            json!({ "pattern": "reviewed", "params": {}, "persona": "maker", "checkerPersona": "critic" })
+        )
+    );
+    assert_eq!(
+        read("review"),
+        Some(json!({ "persona": "critic", "checkerPersona": "critic" }))
+    );
+    assert_eq!(read("look"), Some(json!({ "checkerPersona": "critic" })));
 }

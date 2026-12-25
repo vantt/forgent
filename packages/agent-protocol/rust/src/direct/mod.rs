@@ -201,6 +201,7 @@ pub(crate) fn is_quota_limit(line: &str) -> bool {
     let rest = strip_label(strip_marker(&line), &["error"]);
     rest.starts_with("you've hit your usage limit")
         || rest.starts_with("usage limit has been reached")
+        || rest.starts_with("codex error: the usage limit has been reached")
         || rest.starts_with("individual quota reached")
         || out_of_credits(rest)
         || api_error_status(rest) == Some(429)

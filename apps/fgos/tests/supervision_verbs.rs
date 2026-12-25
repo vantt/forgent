@@ -5,6 +5,10 @@
 //! repository with a bare remote and a private state root.
 #![cfg(target_os = "linux")]
 
+#[allow(dead_code)]
+#[path = "../src/wiring/identity_log.rs"]
+mod identity_log;
+
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -620,6 +624,44 @@ fn a_tick_raises_a_detected_row_once_and_a_second_full_tick_finds_it_a_duplicate
     // Each tick wrote its span through the Observe door: the declared kind answers a query with both.
     let spans = scene.data(&["metrics", "query", "--kind", "fgos.watcher.tick", "--json"]);
     assert_eq!(spans["rows"][0]["count"], 2, "{spans}");
+}
+
+/// What the message-bus process runs for one delivered notice: the answer words, in order.
+fn deliver_notice(scene: &Scene) -> Vec<String> {
+    let project = scene.project();
+    let mut child = scene
+        .command(&["internal", "message-bus", "deliver", "--channel", "notice"])
+        .args(["--dir", project.to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let item = r#"{"v":1,"id":"n1","channel":"notice","createdAtMs":1,"deadlineMs":2,"body":{}}"#;
+    writeln!(child.stdin.take().unwrap(), "{item}").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", text(&out));
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter_map(|line| line["answer"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[test]
+fn a_delivered_notice_runs_the_watcher_tick_only_where_the_watcher_is_on_and_sends_nothing() {
+    let scene = Scene::new("notice", WATCHER_CONFIG);
+    assert_eq!(deliver_notice(&scene), ["done"]);
+    scene.set_global(WATCHER_ON);
+    assert_eq!(deliver_notice(&scene), ["began", "done"]);
+    // The tick the notice ran already raised the settled discussion.
+    std::thread::sleep(std::time::Duration::from_millis(1200));
+    let next = scene.data(&["watcher", "tick", "--json"]);
+    assert_eq!(next["duplicate"], 1, "{next}");
+    assert!(!scene
+        .project()
+        .join(".fgos/runtime/message-bus/outbox")
+        .exists());
 }
 
 /// Asks one decision question in `scene` with its own `deadline`; returns its id.
@@ -2708,8 +2750,19 @@ lead: lead:S6A\n\
     let closed = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
     assert_eq!(closed["footprint"], footprint["footprint"], "{closed}");
 
-    // A normal plan answers no frame ceiling; a fast one answers the lane's, under the key the head relay reads.
+    // A normal plan answers the run frame the owner approved with it, a fast one the lane's, under the key the head
+    // relay reads. With no approval on record there is none.
     assert!(footprint.get("frameCeiling").is_none(), "{footprint}");
+    owner_approves_frame(&project, PLAN);
+    let approved = scene.data(&["supervisor", "footprint", PLAN, "--json"]);
+    assert_eq!(
+        approved["frameCeiling"],
+        serde_json::json!({
+            "dispatches": 6, "mutatingDispatches": 2,
+            "rigorFloors": ["high", "critical"], "question": "q-framed",
+        }),
+        "{approved}"
+    );
     fs::write(
         &plan_path,
         content.replace("status: running", "status: running\nlane: fast"),
@@ -2724,6 +2777,43 @@ lead: lead:S6A\n\
         serde_json::json!({ "dispatches": 12, "mutatingDispatches": 3 }),
         "{fast}"
     );
+}
+
+/// Appends the owner's in-person `Approve` of `plan` with a run frame to the question stream, as the owner's own
+/// terminal would (a test process under an agent CLI can only record an agent's answer).
+fn owner_approves_frame(project: &Path, plan: &str) {
+    use fgos_identity::shared::EntryLog;
+    let log = identity_log::StoreLogDoor
+        .open_stream(project, "m1/sam", fgos_questions::record::STREAM)
+        .unwrap()
+        .unwrap();
+    let option =
+        serde_json::json!({"label": "Approve", "does": "d", "gain": "g", "harm": "h", "cost": "c"});
+    let at = "2100-01-01T00:00:00Z";
+    EntryLog::append(
+        log.as_ref(),
+        fgos_questions::record::ASKED,
+        serde_json::json!({
+            "id": "q-framed", "askedAt": at, "stage": "approve-end-state",
+            "asker": {"sessionId": "m1/sam", "handle": "sam", "roles": [], "machine": "m1"},
+            "ref": {"value": format!("plan:{plan}"), "branch": "main", "commit": "0".repeat(40)},
+            "headline": "h", "blocks": "b", "migrated": false,
+            "parts": {
+                "what": "w", "cause": "c", "options": [option], "recommendation": "Approve",
+                "scope": {
+                    "allows": "Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=high",
+                    "forbids": "f",
+                },
+            },
+        }),
+    )
+    .unwrap();
+    EntryLog::append(
+        log.as_ref(),
+        fgos_questions::record::ANSWERED,
+        serde_json::json!({"id": "q-framed", "option": "Approve", "by": "owner", "answeredAt": at}),
+    )
+    .unwrap();
 }
 
 #[test]

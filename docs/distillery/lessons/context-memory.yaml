@@ -127,6 +127,57 @@ lessons:
       - contextPrefix override
     decision: {state: candidate}
 
+  - key: intent-anchor-verbatim-objective-on-disk
+    domains:
+      - context-memory
+      - harness
+    layer: enforcement
+    what: >-
+      intent.mjs keeps one small fixed-shape record per feature or session under
+      .bee/intent/ holding the user's request VERBATIM, what 'done' means, one next action,
+      decisions not to reverse and stop conditions. The PreCompact hook re-asserts it, the
+      SessionStart(compact|resume) hook prints it FIRST, readers fail open to null (no
+      anchor = byte-identical old behaviour), and advanceIntent structurally cannot touch
+      `request`.
+    notable: >-
+      Diagnosed as a priority inversion, not a capacity problem: after a compaction the
+      workflow scaffolding is re-read from disk at full strength while the user's request,
+      which lives only in the conversation, is what the summary compresses first, so agents
+      optimise 'finish the workflow' over 'answer the user'. The spike measured presence and
+      fidelity (not token share) as what matters: re-init 27,961 to 1,887 tokens, intent
+      absent to present after 2 compactions across optimistic, central and pessimistic decay
+      curves. Locked D6: the claim is proven by a compaction simulation across at least two
+      boundaries WITH a control arm. It stays advisory (compaction may never carry a
+      turn-control verdict). For fgOS: agents in panes run long on Claude Code and Codex;
+      the agent-mailbox spec lists 'offered, then lost to context compaction' as unsolved,
+      and nothing in the host re-anchors an agent's objective after a compact.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/intent.mjs#L1-L48
+      - beehive@ec0bf319dd83:docs/history/intent-anchor/CONTEXT.md#L9-L62
+      - beehive@ec0bf319dd83:hooks/bee-session-close.mjs#L225-L240
+      - beehive@ec0bf319dd83:hooks/bee-session-init.mjs#L54-L61
+    contrast: new
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an agent that survives two autocompacts drifts off the original request while the
+        scaffolding is intact (the reported failure); b: no host rule or hook re-asserts an
+        objective after compaction (agent-mailbox spec marks compaction loss unsolved); d:
+        lands as a hook plus a verb; e: spike-measured 14.8x re-init cost and
+        absent-to-present intent after 2 compactions. The measurement is the source's own
+        spike.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: compound-packs-on-demand-rules
     domains:
       - context-memory
@@ -703,6 +754,100 @@ lessons:
       - changeset sync
     decision: {state: candidate}
 
+  - key: compact-capsule-orientation-trimmed-per-source-with-compaction-count
+    domains:
+      - context-memory
+      - hooks
+    layer: enforcement
+    what: >-
+      compaction.mjs is the one module behind every compaction surface: a durable per-event
+      log (.bee/logs/compaction.jsonl with `precompact` and `resume` records), a counting
+      rule where only a precompact counts itself (so one compaction never reads as two), an
+      advisory 'this unit has survived N compactions, consider capping and handing off' from
+      the second compaction of a cell, and buildCompactCapsule, a trimmed orientation used
+      ONLY for SessionStart source=compact while startup, clear and resume keep the full
+      preamble byte-identical. Hooks and `bee state compact-*` verbs are two thin callers of
+      the same functions.
+    notable: >-
+      Orientation is sized to the moment: a mid-work compaction needs the objective, any
+      state mismatch, the handoff wait line, the claimed cell with its verify command and
+      the first open gate, not the whole startup preamble; critical patterns shrink to a
+      pointer line rather than vanish. Counting compactions per (session, cell) turns
+      'context pressure' into a measurable signal that oversized units can be capped on. The
+      records are written fail-open under a local try/catch so telemetry can never change a
+      caller's exit code. For fgOS this is the counterpart to the agent-start-context work:
+      it covers re-orientation after a compact, and its per-unit compaction counter is a
+      cheap early signal for a lead that a phase is too big.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/compaction.mjs#L1-L38
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/compaction.mjs#L662-L686
+      - beehive@ec0bf319dd83:docs/history/compaction-hardening/CONTEXT.md#L35-L38
+    contrast: new
+    host: docs/platform/agent-start-context/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a compacted agent re-reads a full startup preamble or none, losing the claimed
+        unit and the handoff wait rule; b: no host surface handles source=compact; c: it
+        applies at every compaction of every long session; d: shipped as a hook plus verbs
+        plus a committed golden. One source.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: post-compact-integrity-sweep-reports-never-repairs
+    domains:
+      - context-memory
+      - safety
+    layer: enforcement
+    what: >-
+      `bee state compact-check` is a read-only sweep run at compact time: the session record
+      exists and matches, the lane binding resolves (typed LANE_INVALID, LANE_MISSING or
+      LANE_CORRUPT surfaced, never swallowed), every cell this session claimed is still
+      claimed by it, the execution gate is still approved, dependencies are still capped,
+      reservations are still held, an anchor exists. A failure renders a STATE MISMATCH line
+      'disk state overrides conversational recollection' directly after the objective; it
+      never repairs, releases or blocks, proven by hashing the .bee tree across two runs.
+    notable: >-
+      Auto-repair after a compaction would act on the least trustworthy thing at that
+      moment, the model's memory of what it was doing; so the sweep only reports and tells
+      the agent that disk wins. The 'reports and never mutates' claim is proven by a tree
+      hash, not by stable stdout. Legacy reservation rows with no session field are reported
+      as unbound and never counted as a mismatch, which avoids false alarms that teach
+      agents to ignore the line. For fgOS: a resumed or compacted head could check its
+      claimed unit, lease and plan footprint against the event store and be told the store
+      overrides its recollection.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/compaction.mjs#L395-L440
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/compaction.mjs#L670-L686
+      - beehive@ec0bf319dd83:docs/history/compaction-hardening/CONTEXT.md#L42-L42
+    contrast: new
+    host: core/skills/fgos-supervisor/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: after a compaction an agent keeps acting on a claim, lease or gate it no longer
+        holds, damaging shared state; b: no host resume check compares an agent's belief to
+        durable state; d: a deterministic verb with typed codes; e: the divergence is silent
+        to the agent. One source.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: conflict-resolution-precedence-order
     domains:
       - context-memory
@@ -853,6 +998,50 @@ lessons:
     final_score: 3
     decision: {state: candidate}
     legacy: true
+
+  - key: promote-proposes-never-writes-proven-by-a-tree-snapshot
+    domains:
+      - context-memory
+      - self-improvement
+    layer: enforcement
+    what: >-
+      `bee knowledge promote --work <id>` reads the capped cell traces of a finished item (a
+      read of the runtime store) and prints three proposals: a complete delivery concept
+      draft, per-area candidate spec-sync bullets citing cell ids, and pattern candidates
+      from every cell trace that carries a deviation or failure signature. It has no --apply
+      and no write path; the payload carries `writes: []`, proven by a 498-file sha256
+      snapshot of the knowledge tree and cell store byte-identical across a real run plus an
+      in-process snapshot around the builder.
+    notable: >-
+      The loop closer that turns finished work into knowledge is deliberately a proposer:
+      the agent that did the work drafts, the scribing path (with its anti-fork gate)
+      writes. Making 'never writes' a machine-readable field and proving it by hashing the
+      trees turns a promise into an invariant. The draft passes the bundle checker with zero
+      errors when saved. For fgOS: fgos-coding-knowledge turns a retrospective item into
+      claims; a read-only proposal step with the same self-proof could precede the write
+      through the documentation door.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/knowledge.mjs#L1670-L1678
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/knowledge.mjs#L1999-L1999
+      - beehive@9e93cd7f4355
+    contrast: extends
+    host: domains/coding/skills/fgos-coding-knowledge/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: agents write retrospective claims straight into maintained docs, forking
+        authority or losing evidence; b: the host writes through the door with no
+        proposal-only stage named; d: a no-write contract asserted by a tree hash. One
+        source.
+    final_score: 3
+    decision: {state: candidate}
 
   - key: events-journal-same-transaction-cursor
     domains:

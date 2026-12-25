@@ -305,10 +305,12 @@ pub enum Worker {
     CannotStop,
 }
 
-/// The guard's rules for its one worker.
+/// The rules for one process kept alive: the guard's for its worker, the worker's for each part.
 #[derive(Debug, Clone, Default)]
 pub struct Supervisor {
     clock: LoopClock,
+    /// [`STOP_LIMIT_MS`] unless [`Supervisor::stopping_within`] said otherwise.
+    stop_limit: Option<Ms>,
     worker: Worker,
     /// The own file and restart id the worker was last started with.
     started_from: Option<(String, Option<String>)>,
@@ -318,6 +320,14 @@ pub struct Supervisor {
 }
 
 impl Supervisor {
+    /// Rules that kill a process `stop_limit` after asking it to stop, and give up on it after twice that.
+    pub fn stopping_within(stop_limit: Ms) -> Self {
+        Self {
+            stop_limit: Some(stop_limit),
+            ..Self::default()
+        }
+    }
+
     /// Where the worker stands.
     pub fn worker(&self) -> Worker {
         self.worker
@@ -379,10 +389,10 @@ impl Supervisor {
                         self.worker = Worker::Off;
                         self.spawn_if_possible(&seen, &mut acts);
                     }
-                } else if at - since >= 2 * STOP_LIMIT_MS {
+                } else if at - since >= 2 * self.stop_limit.unwrap_or(STOP_LIMIT_MS) {
                     self.worker = Worker::CannotStop;
                     acts.push(Act::ReportCannotStop);
-                } else if !killed && at - since >= STOP_LIMIT_MS {
+                } else if !killed && at - since >= self.stop_limit.unwrap_or(STOP_LIMIT_MS) {
                     self.worker = Worker::Stopping {
                         since,
                         killed: true,

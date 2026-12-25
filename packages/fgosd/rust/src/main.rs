@@ -8,6 +8,7 @@
 
 mod guard;
 mod image;
+mod keeper;
 mod pulse;
 mod worker;
 

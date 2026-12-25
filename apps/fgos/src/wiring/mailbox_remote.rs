@@ -18,6 +18,7 @@
 use super::identity_log::StoreLogDoor;
 use super::mailbox_body;
 use super::mailbox_config::CrossMachine;
+use super::mailbox_verbs::link_receipts::{self, Receipt};
 use fgos_identity::current::{current_session, machine_info};
 use fgos_identity::pins::{self, PinState};
 use fgos_identity::shared::{self, MachineRef};
@@ -240,6 +241,9 @@ pub struct SentRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Answer {
     None,
+    /// The machine said over the direct link that it holds the mail; its signed settlement, which
+    /// always wins, has not arrived.
+    Received(u64),
     Offered(u64),
     Refused(String, u64),
 }
@@ -251,6 +255,21 @@ const PREVIEW_CHARS: usize = 60;
 const BODY_REF_PREVIEW: &str = "(body in the mail-body ref)";
 
 impl SentSummary {
+    /// Shows a send the link reported received as such, while no settlement says more.
+    pub fn mark_received(&mut self, receipts: &[Receipt]) {
+        for row in &mut self.recent {
+            if row.answer == Answer::None {
+                if let Some(at) = receipts
+                    .iter()
+                    .find(|r| r.id == row.id)
+                    .and_then(|r| r.received_at_ms)
+                {
+                    row.answer = Answer::Received(at / 1000);
+                }
+            }
+        }
+    }
+
     pub fn text(&self) -> String {
         let refused: usize = self.refused.values().sum();
         let reasons: Vec<String> = self
@@ -290,6 +309,7 @@ impl SentSummary {
             .map(|row| {
                 let answer = match &row.answer {
                     Answer::None => json!({ "state": "none" }),
+                    Answer::Received(at) => json!({ "state": "received", "at": at }),
                     Answer::Offered(at) => json!({ "state": "offered", "at": at }),
                     Answer::Refused(reason, at) => {
                         json!({ "state": "refused", "reason": reason, "at": at })
@@ -314,6 +334,7 @@ impl SentSummary {
                 let took = |at: u64| at.saturating_sub(row.sent_secs);
                 let answer = match &row.answer {
                     Answer::None => "no answer yet".to_owned(),
+                    Answer::Received(at) => format!("received after {} s", took(*at)),
                     Answer::Offered(at) => format!("offered to the session after {} s", took(*at)),
                     Answer::Refused(reason, at) => {
                         format!("refused ({}) after {} s", printable(reason), took(*at))
@@ -823,10 +844,13 @@ pub fn send(
                 detail: "this clone has no Event Store".into(),
                 candidates: Vec::new(),
             })?;
-        log.append(MAIL_SENT, payload)
+        log.append(MAIL_SENT, payload.clone())?;
+        Ok::<_, Refusal>(payload)
     })();
     match appended {
-        Ok(()) => {
+        Ok(payload) => {
+            // The event is written, so the answer below no longer depends on the link.
+            link_receipts::submit_sent(ctx, main, &payload, body, &target.machine.id);
             if let Some(hint) = hint {
                 mark_answered(ctx, hint);
             }

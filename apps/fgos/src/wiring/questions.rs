@@ -846,6 +846,7 @@ pub fn answer(
                 )
                 .map_err(pass)?;
             warn(warning);
+            super::message_bus::send::announce_answer(checkout);
             Ok(present(
                 request,
                 json!({ "id": id, "state": "answered" }),

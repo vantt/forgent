@@ -307,6 +307,7 @@ mod tests {
             ("fgos", "fgos"),
             ("fgctl", "fgctl"),
             ("fgosd", "fgos-fgosd"),
+            ("fgos-message-bus", "fgos-message-bus-program"),
             ("fgos-coding", "fgos-coding"),
             ("fgos.node", "fgos-node-addon"),
             ("libfgos_node_addon.so", "fgos-node-addon"),

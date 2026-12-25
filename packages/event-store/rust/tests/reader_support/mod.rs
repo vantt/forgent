@@ -384,7 +384,19 @@ pub fn fenced_legacy(
             };
             match path.strip_prefix("events/") {
                 Some(name) => shards.push(entry(name)),
-                None => entries.push(entry(path)),
+                // Any other nested path becomes its own chain of directories, one file deep.
+                None => {
+                    let mut names = path.rsplit('/');
+                    let mut node = entry(names.next().unwrap());
+                    for name in names {
+                        node = TreeEntry {
+                            name: name.as_bytes().to_vec(),
+                            mode: 0o040000,
+                            oid: p.write_tree(&f.repo, &[node]).unwrap(),
+                        };
+                    }
+                    entries.push(node);
+                }
             }
         }
         if !shards.is_empty() {

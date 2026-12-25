@@ -3,6 +3,54 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: a-state-derived-reminder-can-itself-drive-the-loop-it-should-prevent
+    domains:
+      - hooks
+      - workflow
+    layer: history
+    what: >-
+      Three mechanical loop generators in the per-turn reminder: the hook dropped the
+      sessionId so a lane-bound session read the default idle record and was pulled back to
+      the router; the always-unapproved on-demand review gate printed as 'pending' every
+      turn (a false unfinished-workflow signal); and the idle-to-exploring entry step wrote
+      its own next_action ('Invoke bee-hive') into state, which the reminder replayed next
+      turn, so the loop closed one step later. Found by an external advisor who disputed
+      'closed completely'; the author verified each claim mechanically and admitted the
+      first fixes were half-done. Dedup keys also became per-session.
+    notable: >-
+      Advisory text derived from state is an instruction the agent will obey next turn, so
+      any string a verb writes into state must be safe to replay, and a surface that lists
+      'pending' gates must exclude gates that are user-invoked by design (and the same fact
+      must be fixed in every surface: the reminder AND the startup preamble). A repo-global
+      dedup key lets two sessions invalidate each other's throttle. The coverage gap that
+      let one survive was a session-threading test that covered two hooks but not the third.
+      The process lesson (verify a reviewer's claim by measurement and say 'I was
+      half-right') matches the four-of-seven-reports triage rule. For fgOS: next-step hints
+      written by one door and replayed by another need the same replay-safety review.
+    where:
+      - beehive@d31ca780139f
+      - beehive@1bc61a87c2d5
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/inject.mjs#L530-L540
+    contrast: new
+    host: core/skills/fgos-routing/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a hook or reminder pulls an agent back into the router or reports phantom pending
+        work indefinitely; b: no host rule reviews replay-safety of hint text written to
+        state; c: three loop generators plus a half-fixed repeat; e: invisible until a long
+        session. One source; the second commit is the evidence the first fix was incomplete.
+    final_score: 16
+    decision: {state: candidate}
+
   - key: mid-turn-wake-filter
     domains:
       - hooks
@@ -52,6 +100,50 @@ lessons:
         `all`. E3: hai nguồn trong distillery tự đến cùng thiết kế, cộng Codex theo báo cáo
         mailbox. Không có mức interrupt và không có luật hoãn khi đã có câu trả lời cuối —
         hai chỗ báo cáo gốc đề nghị bổ sung.
+
+  - key: large-read-denied-with-measured-threshold-and-named-escapes
+    domains:
+      - hooks
+      - context-memory
+    layer: enforcement
+    what: >-
+      The existing write-guard Read branch denies an unbounded Read (no offset or limit) of
+      a file at or above guards.max_read_lines, default 800 and configurable, and the denial
+      names the file, its line count, the threshold and both escapes: pass `limit`, or
+      dispatch an extract worker. Fail-open on every error path (non-file, oversized,
+      binary, unreadable).
+    notable: >-
+      Born from a 5m52s no-progress turn: ~50-60k tokens of instruction prose plus a
+      1,601-line file read inline on the session model after a gather worker had already
+      run. The threshold is a recorded measurement (800 trips 7.3% of 2,092 tracked files)
+      rather than a preference, the guard extends an existing branch so no new hook or
+      projection is needed, and it records two honest corrections: the harness already
+      truncates a Read at 25k tokens, so the value is the 800-1,100 line band plus turning a
+      silent partial read into an explicit worker route; and the guard cannot be dogfooded
+      from the session that wrote it. For fgOS: the same cheap deny-with-fix guard can keep
+      heads from pulling whole large files into their own context.
+    where:
+      - beehive@ec0bf319dd83:hooks/bee-write-guard.mjs#L298-L325
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L42-L72
+      - beehive@b236e7043687
+    contrast: new
+    host: core/instructions/driver-discipline.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a head reads a multi-thousand-line file inline and burns its context (oversized
+        context is in failures_it_prevents); b: no host guard bounds a read; d: a hook deny
+        with a config threshold; e: threshold measured over 2,092 files. One source.
+    final_score: 8
+    decision: {state: candidate}
 
   - key: write-guard-four-checks
     domains:
@@ -128,6 +220,49 @@ lessons:
         forced-throw test is a mechanical gate; e: invisible, a denied write simply goes
         through. Extends the already-recorded fail-open-crash-wrappers lesson, which does
         not state the no-clobber rule.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: verdict-vocabulary-per-hook-event-advisory-never-steers
+    domains:
+      - hooks
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Each hook event has its own verdict vocabulary. PreToolUse can only deny (exit 2,
+      stderr fed back) or allow, so a 'warn' is not available and a guard that matters must
+      deny with the fix named. The advisory encoding (systemMessage, never a block decision)
+      is reserved for PreCompact, SubagentStop and Stop because a plain decision:block there
+      would continue or loop a turn; PreCompact output is therefore structurally forbidden
+      from carrying a turn-control verdict.
+    notable: >-
+      A design rule learned from a measured turn: a soft nudge (rule 13) failed under
+      context pressure, and the only enforcement channel on PreToolUse is deny, so the
+      denial message must teach the fix. The mirror image is that compaction-time hooks may
+      only advise. Writing the event-to-verdict table down prevents both the toothless guard
+      and the hook that accidentally steers a turn. For fgOS, which registers hooks across
+      several agent CLIs (check-hook-registrations-guarded), this is a compact contract to
+      hold per event.
+    where:
+      - beehive@ec0bf319dd83:docs/history/router-cost/CONTEXT.md#L31-L40
+      - beehive@ec0bf319dd83:hooks/bee-session-close.mjs#L225-L240
+      - beehive@ec0bf319dd83:docs/history/compaction-hardening/CONTEXT.md#L38-L38
+    contrast: extends
+    host: scripts/check-hook-registrations-guarded.mjs
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a nudge on an event that cannot warn is ignored under pressure, and a block on an
+        advisory event loops the turn; b: the host registers hooks but states no per-event
+        verdict table; d: encodable as an adapter that refuses a block on advisory events.
+        One source.
     final_score: 6
     decision: {state: candidate}
 
@@ -537,6 +672,48 @@ lessons:
       - phase vs gates
     decision: {state: candidate}
     legacy: true
+
+  - key: guard-fixes-what-is-fixable-and-denies-only-the-rest
+    domains:
+      - hooks
+      - ux
+    layer: enforcement
+    what: >-
+      checkAskUserQuestion no longer denies an over-long header: it rewrites it on a cloned
+      input (first 11 chars plus an ellipsis), allows the call through the PreToolUse
+      updatedInput contract and prints what changed; violations that cannot be repaired
+      mechanically (question count, option count, missing label or description) still deny
+      verbatim, and deny wins over fix. A dead dogfood repo is also skipped silently inside
+      hooks while plain CLI runs keep the warning.
+    notable: >-
+      A guard that denies a trivially repairable call costs a whole model turn per violation
+      and teaches the agent nothing the guard could not have done itself; a guard that
+      repairs everything hides real intent errors. The split (repair the cosmetic, refuse
+      the semantic, never repair silently) cuts wasted turns without weakening the gate, and
+      the visible note keeps the change auditable. For fgOS this is a template for any door
+      that currently refuses on form alone.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/guards.mjs#L752-L790
+      - beehive@52dad26bab0b
+      - beehive@a7b87459668e
+    contrast: new
+    host: apps/fgos/src/invocation_doors.rs
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: each cosmetic refusal burns an agent turn and a retry, against the human-release
+        priority; b: no autofix tier is evident in host doors (not verified door by door);
+        d: encoded as a verdict tier. One source; narrow scope. Relevance: adjacent: reduces
+        wasted turns, not a core purpose
+    final_score: 3
+    decision: {state: candidate}
 
   - key: pretooluse-directory-gate
     domains:

@@ -1,0 +1,1 @@
+- Fixed: a red unit verify keeps the last lines of stdout and of stderr, so the failing test names are no longer pushed out; `unit-summary.json` records them as `verify.tail`.

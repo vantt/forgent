@@ -1,0 +1,15 @@
+{
+  "contract": { "id": "fgosd/parts", "version": 1 },
+  "description": "The long-lived parts of fgOS that fgosd keeps alive. The list is compiled into fgosd (packages/fgosd/rust/src/parts.rs, held to this file by a test): no project and no configuration can add a part. program is the file beside fgosd, without the platform's suffix; while it is absent the part is reported missing and started once it appears. when: always means the part decides by itself what to do, staying off the network included. ready is the line the part prints on standard output once it is up (30 s limit). fgosd holds the part's standard input open while it wants it: closed, the part must end, and it is killed stopSeconds later when it has not. Exit 90 means another process holds the part's lock and is tried again without back-off. Otherwise restarts, waits and cannot-stop are those of fgosd's worker (docs/platform/fgosd/spec.md).",
+  "stopSeconds": 5,
+  "parts": [
+    {
+      "name": "message-bus",
+      "program": "fgos-message-bus",
+      "args": ["run"],
+      "when": "always",
+      "ready": "ready",
+      "owner": "message-bus"
+    }
+  ]
+}

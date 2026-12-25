@@ -67,7 +67,7 @@ only the trunk can answer: did the trunk move under the same paths.
 |---|---|---|
 | `LandCommand` | `{ branch, paths, footprint, derived, target, message, squash }` | One land. `branch` or `paths`, never both. `footprint`: caller-supplied globs the branch diff must stay inside (no plan is read). `derived`: globs of generated files the caller regenerates, filled by the host from the config key each shipped domain pack names in its manifest (`generatedFiles`; the coding pack names `verify.regenerate.files`), read from the trusted main checkout without starting the pack; a derived path both sides changed does not count as an overlap. No shipped pack or no verified release means no derived file, which only makes the overlap check stricter; an invalid pack manifest refuses the land with the pack's code. |
 | `LandPorts` | `{ git, repo, remote, writer, operation_id, writer_is_dead, wait_ms, slot_wait_ms, load_1m, capacity, consent }` | What the host lends the door. No command runner, no log directory, no backlog index. `consent` is the human gate's in-process `require`, filled by the host for a guarded change (Q8 of the plan; the crate does not depend on the human gate). |
-| `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the branch deleted or kept, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. |
+| `LandOutcome` | the landed commit, the target, the attempt's `outsideSteps` (only `sync`, `slot-wait`) and `tailSteps`, the branch deleted or kept, `checkoutWarning`, timings | What one land did. It names transaction steps only: no gate, regenerate, door-file, candidate or target-wait step. `checkoutWarning` means the land is delivered (origin holds the commit) but the local side is behind: the main checkout did not end equal to the commit, or the local target could not be moved or read. It is never a failure of the land, and the attempt record then says `landed-checkout-warning`. |
 | `LandRefusal` | `{ code, detail, cleanup_note, retryable, step, at, timed_out }` | Why a land did not commit. `step` is the land step it arose in (`sync`, `prepare`, `commit`, `push`, `publish`; none outside every step), `at` the sub-step of the Git call (`fetch`, `fast-forward main`, ...), `timed_out` the Git command that ran out of time with its prepare, spawn and run times (subcommand and flags, never a value), also appended to `detail`. |
 | `LandProgress` | `Fn(phase, attempt)` | Progress callback for the ticket. |
 | Land attempt | `fgos.land.attempt` | One record per attempt, with `slotHeldMs`. |
@@ -102,8 +102,14 @@ the local branch and its tracking ref. An origin that cannot be read is refused 
 
 **Push outcomes.** A push refused before anything was sent undoes the land's local commit and restores the caller's
 bytes. A push whose outcome is unknown reads the remote target ref once and never pushes again: delivered settles the
-land, provably not delivered undoes it and refuses retryable, unreadable keeps it for `fgos git recover`. A publish
-failure after an acknowledged push stays for `fgos git recover`; it is never rolled back and never pushed again.
+land, provably not delivered undoes it and refuses retryable, unreadable keeps it for `fgos git recover`. Once origin
+holds the commit (an acknowledged push, or the one read that finds it), a branch land answers delivered: a failed local
+publish, or a failed read of the local target after it, is a `checkoutWarning`, never a refusal. Nothing is rolled back
+or pushed again. After either failure the branch and its worktree stay; only a failed publish leaves the operation
+open. The warning
+names the cause and both repair steps: `fgos git recover` settles an operation left open, and the local target moves
+with the next catch-up (`fgos land --catch-up`, the keeper, or the next land), because recovery alone does not move a
+target that was never published.
 
 ## 4. Refusal contract
 
@@ -120,7 +126,7 @@ in its own worktree, re-verifies as its domain doctrine says and lands again (fo
 | `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or named by a paths land. |
 | `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
 | `land-retries-exhausted` | The target kept moving for the whole retry budget. |
-| `land-recovery-required` | A journalled land needs `fgos git recover`. |
+| `land-recovery-required` | A journalled land needs `fgos git recover`. A branch land whose commit origin already holds does not refuse with it for a failed local publish (section 3). |
 
 **The refusal record.** Every refused `fgos land` leaves one `fgos.land.refusal` metric (attributes `code` and `step`)
 and at most one friction per code per 30 minutes, written by the host where the land ends. The step is the land's own
@@ -159,6 +165,13 @@ branch that serves no running plan, a claim without a base, or a file that canno
 no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
 
 ## 6. Lịch sử quyết định
+
+- 2026-12-24 — A pushed branch land answers delivered (owner approval `q-iefh2tz4y7`, discussion
+  `ds-accws2xv53`, row `p-jratddrj7p`; no new D-ADR, no locked law changes). A failure of the local publish after
+  origin took the commit used to answer as a refusal, so published work read as failed. It is now a delivered answer
+  with a `checkoutWarning`, recorded as `landed-checkout-warning`. A push whose result is unknown and whose remote
+  cannot be read still refuses. **Rejected:** settling the operation or moving the local target inside the same call;
+  recovery and catch-up already do that.
 
 - 2026-12-21 — A land of a branch serving a running plan is fenced by the claim epoch (discussion `ds-czb3fvckeo`: two-level fencing; plan `261221-1051-host-aware-claims` phase 03; no new D-ADR, no locked law changes): `claim-lost` before anything is merged. **Rejected:** deleting the lost machine's branch.
 

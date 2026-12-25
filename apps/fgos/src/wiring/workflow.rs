@@ -14,11 +14,13 @@
 //! case ledgers and config those of its main checkout (`--dir` names one root for both). A `--plan` is judged by the
 //! plan check of the pack covering it before it is sliced.
 
+use crate::wiring::instructions::name_resolves;
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_workflow::definition::compile::Named;
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::future::Future;
@@ -716,10 +718,21 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         let domain =
             routed_domain(&route_tables(&main_root, &ports.payload_root)?, &[]).map_err(refused)?;
         let table = ports.slice_table(&domain).map_err(refused)?;
+        // Who would run this: the guide the domain routes a ready plan to. A domain that routes none keeps the
+        // caller's --verify required.
+        let role_run = routed_guide(
+            &route_tables(&main_root, &ports.payload_root)?,
+            &domain,
+            "*",
+        )
+        .ok()
+        .and_then(|id| load_workflow(&id, Some(&main_root), &ports.payload_root).ok())
+        .is_some_and(|entry| entry.workflow["runner"]["kind"] == "role");
         propose_from_request(
             request,
             &writes,
             ask.verify.as_deref(),
+            role_run,
             ask.worktree.as_deref(),
             &table,
             &ports,
@@ -764,6 +777,7 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
                 ))
             })?;
         guide["id"] = Value::String(id.to_string());
+        guide["runner"] = entry.workflow["runner"].clone();
         let shipped = shipped_catalog();
         let catalog = PatternCatalog {
             runner_config: &runner,
@@ -876,6 +890,7 @@ fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         _ => root.clone(),
     };
     let payload = crate::active_payload_root().ok();
+    let resolves = |named: &Named| name_resolves(named, &root, payload.as_deref());
     let done =
         fgos_workflow::definition::compile::compile(&fgos_workflow::definition::compile::Compile {
             root: &root,
@@ -884,6 +899,7 @@ fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             check: ask.check,
             loosened_by: ask.loosened_by.as_deref(),
             approve: &|question, workflow| loosening_approval(&main_root, question, workflow),
+            resolves: &resolves,
             only: None,
         })
         .map_err(|problems| {
