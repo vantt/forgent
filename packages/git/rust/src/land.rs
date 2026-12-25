@@ -777,9 +777,8 @@ impl GitDriver {
             &land_binding,
         )?;
         drop(slot_held);
-        if self.land_target_checkout(repo, &session.slot, &destination)? {
-            self.land_gate(repo, &session.slot, req, &req.source)?;
-        }
+        // Asked before anything is built: a foreign Git state in the main checkout refuses here.
+        let main = self.land_target_checkout(repo, &session.slot, &destination)?;
         let parent = repo
             .trusted_main_root()
             .join(".fgos/runtime/git-candidates");
@@ -809,6 +808,11 @@ impl GitDriver {
                 req,
                 filesystem,
             )?;
+            // The dirty rule judges the built candidate, which is exactly what the land writes: its
+            // diff from the target, before any chain or push.
+            if main {
+                self.land_gate(repo, &session.slot, req, &candidate)?;
+            }
             let view = LandCandidate {
                 worktree: worktree.path,
                 source: req.source.clone(),

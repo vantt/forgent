@@ -77,7 +77,8 @@ only the trunk can answer: did the trunk move under the same paths.
 **Branch land.** `sync` the target -> resolve the branch -> caller footprint check (caller globs only) -> early
 refusals (dirty main checkout written by the branch's own diff) -> merge the branch onto the tip it read (any conflict
 refuses `land-conflict-aborted`) -> **overlap check** -> take the target's merge slot (rank 20) -> prepare (refuses
-`land-target-changed` when the tip moved; the attempt restarts from `sync`) -> consent (guarded change only) -> push ->
+`land-target-changed` when the tip moved; the attempt restarts from `sync`; refuses `main-checkout-dirty-overlap`,
+before the push, when a dirty main-checkout path is one the built candidate writes) -> consent (guarded change only) -> push ->
 publish -> release the slot -> delete the merged branch (kept, and named, while a worktree has it checked out; a land
 removes no worktree, [supervision/spec.md](../supervision/spec.md) "Cleanup at the end of a role"). A lost race loops
 to `sync` inside the 15-minute retry budget.
@@ -165,6 +166,11 @@ branch that serves no running plan, a claim without a base, or a file that canno
 no scope, and the merge is decided on its diff alone. The plan is never named by a flag.
 
 ## 6. Lịch sử quyết định
+
+- 2026-12-25 — The prepare judges the dirty main-checkout rule on the built candidate (no new D-ADR, no locked law
+  changes). A dirty path only the trunk changed since the branch's base no longer refuses the land, and a path only the
+  candidate writes is refused before the push. The early refusal on the branch's own diff is unchanged. Detail:
+  [git/spec.md](../git/spec.md) section 20.
 
 - 2026-12-24 — A pushed branch land answers delivered (owner approval `q-iefh2tz4y7`, discussion
   `ds-accws2xv53`, row `p-jratddrj7p`; no new D-ADR, no locked law changes). A failure of the local publish after
