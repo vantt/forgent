@@ -30,6 +30,7 @@ pub mod head_session;
 pub mod human_gate;
 pub mod identity_log;
 pub mod init;
+pub(crate) mod instructions;
 pub mod item_discovery;
 pub mod knowledge;
 pub mod knowledge_views;

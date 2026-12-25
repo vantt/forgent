@@ -212,7 +212,49 @@ pub fn activity_unit_of(
     if let Some(persona) = text_of_unit(review.and_then(|a| a.get("unit")), "persona") {
         out.insert("checkerPersona".into(), json!(persona));
     }
+    let pinned = read
+        .events
+        .iter()
+        .find(|e| e.get("type").and_then(Value::as_str) == Some("workflow.start"))
+        .and_then(|e| e.pointer("/payload/workflow"));
+    if let Some(workflow) = pinned {
+        if let Some(named) = instructions_of(workflow, Some(found)) {
+            out.insert("instructions".into(), named);
+        }
+        if let Some(named) = instructions_of(workflow, review) {
+            out.insert("checkerInstructions".into(), named);
+        }
+    }
     Ok((!out.is_empty()).then_some(Value::Object(out)))
+}
+
+/// What the step operation of `activity` names for its worker: `{ domain, taskSpec, taskSpecDefaulted, skill }`.
+/// A task-spec named as the operation itself is what validation fills in when the file names none, so it is marked
+/// and may name no file.
+fn instructions_of(workflow: &Value, activity: Option<&Value>) -> Option<Value> {
+    let (step_id, operation_id) = activity?.get("operation")?.as_str()?.split_once('/')?;
+    let step = items(workflow.get("steps"))
+        .iter()
+        .find(|s| s.get("id").and_then(Value::as_str) == Some(step_id))?;
+    let operation = items(step.get("operations"))
+        .iter()
+        .find(|o| o.get("id").and_then(Value::as_str) == Some(operation_id))?;
+    let task_spec = operation.get("taskSpec").and_then(Value::as_str);
+    let skill = step.get("skill").and_then(Value::as_str);
+    if task_spec.is_none() && skill.is_none() {
+        return None;
+    }
+    let domain = workflow
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| id.split_once('/'))
+        .map_or("core", |(domain, _)| domain);
+    Some(json!({
+        "domain": domain,
+        "taskSpec": task_spec,
+        "taskSpecDefaulted": task_spec == Some(operation_id),
+        "skill": skill,
+    }))
 }
 
 /// Receipts of a Unit run's evaluations: a passing verify, and every verdict.

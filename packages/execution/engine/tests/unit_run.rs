@@ -1678,7 +1678,9 @@ mod run_loop {
 
     type Agent = dyn Fn(&SeatDispatch<'_>) -> Value + Send + Sync;
 
-    use fgos_execution_engine::assignment::builder::{build_unit_run_assignment, SeatAttempt};
+    use fgos_execution_engine::assignment::builder::{
+        build_unit_run_assignment, InstructionKind, SeatAttempt,
+    };
 
     type Binder = dyn Fn(&Value, &Value) -> Value + Send + Sync;
 
@@ -1746,6 +1748,10 @@ mod run_loop {
     }
 
     impl<A: CaseAdmission> UnitRunHost for Host<'_, A> {
+        /// Every instruction file ships, except one whose name says it does not.
+        fn instruction_file(&self, _: InstructionKind, _: &str, name: &str) -> Option<PathBuf> {
+            (!name.starts_with("absent")).then(|| PathBuf::from(name))
+        }
         type Admission = A;
         fn admission(&self) -> Option<&A> {
             self.port.as_ref()
@@ -2557,7 +2563,12 @@ mod run_loop {
         );
         host.bind_fn = record_personas(&seen);
         let mut options = case_options(&host);
-        options["activityUnit"] = json!({ "persona": "maker", "checkerPersona": "pinned-critic" });
+        options["activityUnit"] = json!({
+            "persona": "maker",
+            "checkerPersona": "pinned-critic",
+            "instructions": { "domain": "coding", "taskSpec": "make-it", "skill": "making" },
+            "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skill": "judging" },
+        });
         let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_unit(&options, &host).map_err(Box::new)
         }));
@@ -2609,6 +2620,14 @@ mod run_loop {
             },
         );
         assert_eq!(assignment["policy"]["personaPin"]["text"], "stance");
+        // Each side is told its own files, from the record; the task-spec validation filled in and nothing ships
+        // is left out.
+        assert_eq!(assignment["skill"], "judging", "{assignment:#}");
+        assert!(assignment.get("taskSpec").is_none(), "{assignment:#}");
+        assert_eq!(
+            record["instructions"]["producer"],
+            json!({ "taskSpec": "make-it", "skill": "making", "domain": "coding" })
+        );
     }
 
     #[test]
@@ -2638,6 +2657,37 @@ mod run_loop {
             let expected = if seat == "producer" { "own" } else { "critic" };
             assert_eq!(persona, expected, "{seat}: {seen:?}");
         }
+    }
+
+    #[test]
+    fn a_task_spec_a_unit_names_reaches_both_sides_and_one_nothing_ships_refuses_the_run() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(producer_writes_only_b),
+        );
+        let mut options = case_options(&host);
+        options["workflowId"] = json!("coding/deliver");
+        options["unitData"]["taskSpec"] = json!("build-it");
+        let done = run_unit(&options, &host).unwrap();
+        let record = record_of(&repo, &done);
+        for side in ["producer", "checker"] {
+            assert_eq!(
+                record["instructions"][side],
+                json!({ "taskSpec": "build-it", "domain": "coding" }),
+                "{record:#}"
+            );
+        }
+
+        options["unitData"]["taskSpec"] = json!("absent-spec");
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(
+            refused.code.as_deref(),
+            Some("instruction-file-missing"),
+            "{refused:?}"
+        );
     }
 
     fn case_options(host: &Host<'_, Port>) -> Value {
@@ -4885,6 +4935,14 @@ mod run_unit_runs {
     }
 
     impl UnitRunHost for Replay {
+        fn instruction_file(
+            &self,
+            _: fgos_execution_engine::assignment::builder::InstructionKind,
+            _: &str,
+            name: &str,
+        ) -> Option<std::path::PathBuf> {
+            Some(name.into())
+        }
         type Admission = Port;
         fn admission(&self) -> Option<&Port> {
             self.port.as_ref()

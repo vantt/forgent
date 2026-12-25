@@ -49,6 +49,12 @@ The guide keys of the next sections sit at the top level, or together under `gui
   defaults to `pass`), `stanceOptions`, `anonymizeInputs`, `blind`, and `inputs` (`{ step, sameSeat?, label? }`, naming
   a step this one depends on).
 
+What a file names is loaded for the worker: the prompt of a producer and of a checker names the operation's (or the
+unit template's) `taskSpec` and the step's `skill` as files of the running release, the domain's before the core one;
+a checker takes the review activity's. A `taskSpec` the file does not write is the operation's id and is named only
+when such a file ships. `fgos workflow compile` (and `--check`) refuses a written `taskSpec`, `skill` or `persona`
+that does not resolve. The operation's and unit's `skills` are not this: they restrict the executor.
+
 ## Guide
 
 | Key | Value |
