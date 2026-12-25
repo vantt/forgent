@@ -1,7 +1,8 @@
 ---
 id: p-v2x355vbgr
 title: "decide and the seat binding disagree about gemini (dispatch, priority P2; source: plan 261128-0942 closing report, 2026-11-28)"
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P2
 area: seat-binding
 goal: p-6oeh24yhvs
