@@ -17,6 +17,7 @@ use fgos_work_item::model::view::View;
 use fgos_work_item::{
     Caller, CallerInfo, ClaimHolder, ClaimRef, DomainSpec, ItemLog, Refusal, Registry,
 };
+use fgos_workflow::definition::guide::RIGOR_ORDER;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -439,9 +440,110 @@ pub(super) fn approves(question: &Question) -> bool {
             })
 }
 
+/// The case frame the owner approves with a plan: the most each case of the plan may be opened with, and the lowest
+/// rigor floor it may be opened at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RunFrame {
+    pub dispatches: u64,
+    pub mutating_dispatches: u64,
+    /// The rigor floors a case may name: the approved one and every higher one.
+    pub rigor_floors: Vec<String>,
+}
+
+/// The words that open the frame line of an approval question's `scope.allows`.
+const FRAME_MARKER: &str = "Run frame:";
+const FRAME_SHAPE: &str = "Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<rigor>";
+
+/// The frame `question` asks the owner to allow: exactly one `Run frame:` line in `scope.allows`, naming the two
+/// counts and the rigor floor once each and nothing else, ended by the line or by a `.` or `;`.
+pub(super) fn stated_frame(question: &Question) -> Option<RunFrame> {
+    let mut parts = question.asked.parts.scope.allows.split(FRAME_MARKER);
+    let (_, rest, None) = (parts.next()?, parts.next()?, parts.next()) else {
+        return None;
+    };
+    let line = rest.split(['\n', '.', ';']).next()?;
+    let (mut dispatches, mut mutating, mut floor) = (None, None, None);
+    for pair in line.split(',') {
+        let (key, value) = pair.split_once('=')?;
+        let (slot, value) = match (key.trim(), value.trim()) {
+            ("dispatches", v) => (&mut dispatches, v),
+            ("mutatingDispatches", v) => (&mut mutating, v),
+            ("rigorFloor", v) => (&mut floor, v),
+            _ => return None,
+        };
+        if slot.replace(value).is_some() {
+            return None;
+        }
+    }
+    let count = |v: &str| {
+        v.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| v.parse::<u64>().ok())
+            .flatten()
+    };
+    let lowest = RIGOR_ORDER.iter().position(|r| Some(*r) == floor)?;
+    Some(RunFrame {
+        dispatches: count(dispatches?)?,
+        mutating_dispatches: count(mutating?)?,
+        rigor_floors: RIGOR_ORDER[lowest..]
+            .iter()
+            .map(|r| (*r).to_owned())
+            .collect(),
+    })
+}
+
+/// The approval questions about `address` that are not cancelled, newest first.
+fn approval_questions<'a>(fold: &'a Fold, address: &str, names: &[String]) -> Vec<&'a Question> {
+    let (kind, _) = address.split_once(':').unwrap_or_default();
+    let mut found: Vec<&Question> = fold
+        .questions()
+        .filter(|q| q.asked.stage == APPROVAL_STAGE && q.state != State::Cancelled)
+        .filter(|q| {
+            let about = q.asked.origin.value.split('#').next().unwrap_or_default();
+            about
+                .split_once(':')
+                .is_some_and(|(k, name)| k == kind && names.iter().any(|n| n == name))
+        })
+        .collect();
+    found.sort_by_key(|q| std::cmp::Reverse(parse_rfc3339_millis(&q.asked.asked_at)));
+    found
+}
+
+/// When `address` was last reopened, read from the record.
+fn reopened_at(main: &Path, address: &str, writer: &str) -> Result<Option<i64>, String> {
+    let events = StoreItemLog::open_if_present(main, writer)
+        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
+        .map_err(|why| format!("{address}: {}", refusal_text(&why)))?;
+    Ok(left_end_state_at(events, address))
+}
+
+/// Whether an approval asked at `asked_at` is older than the last reopening.
+fn spent(asked_at: &str, reopened: Option<i64>) -> bool {
+    let asked = parse_rfc3339_millis(asked_at);
+    reopened.is_some_and(|left| asked.is_none_or(|at| at <= left))
+}
+
+/// The case frame the owner last approved for the plan `dir`, with the question that carries it: the newest approval
+/// question the owner answered `Approve` that states a frame, asked since the plan was last reopened. A question still
+/// open, answered otherwise or recorded by an agent changes nothing, so asking for more never widens by itself.
+pub(super) fn approved_frame(
+    main: &Path,
+    dir: &str,
+    writer: &str,
+) -> Result<Option<(String, RunFrame)>, String> {
+    let address = format!("plan:{dir}");
+    let fold = owner_questions(main)?;
+    let reopened = reopened_at(main, &address, writer)?;
+    Ok(approval_questions(&fold, &address, &[dir.to_owned()])
+        .into_iter()
+        .filter(|q| approves(q) && !spent(&q.asked.asked_at, reopened))
+        .find_map(|q| Some((q.asked.id.clone(), stated_frame(q)?))))
+}
+
 /// Passes when the newest approval question about `address` that is not cancelled was asked after the artifact last
-/// left an end state and the owner approved it; else says what to ask.
-fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String> {
+/// left an end state and the owner approved it, and, with `frame`, that question states the case frame; else says
+/// what to ask.
+fn check_approval(main: &Path, address: &str, writer: &str, frame: bool) -> Result<(), String> {
     let (reference, names) = match address.strip_prefix("plan:") {
         Some(dir) => (address.to_owned(), vec![dir.to_owned()]),
         None => {
@@ -455,19 +557,11 @@ fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String
     );
     let fold = owner_questions(main)
         .map_err(|why| format!("{address}: the question store cannot be read ({why}); {ask}"))?;
-    let (kind, _) = address.split_once(':').unwrap_or_default();
-    let newest = fold
-        .questions()
-        .filter(|q| q.asked.stage == APPROVAL_STAGE && q.state != State::Cancelled)
-        .filter(|q| {
-            let about = q.asked.origin.value.split('#').next().unwrap_or_default();
-            about
-                .split_once(':')
-                .is_some_and(|(k, name)| k == kind && names.iter().any(|n| n == name))
-        })
-        .max_by_key(|q| parse_rfc3339_millis(&q.asked.asked_at));
     let unapproved = |why: &str| Err(format!("{address}: {why}; {ask}"));
-    let Some(question) = newest else {
+    let Some(question) = approval_questions(&fold, address, &names)
+        .into_iter()
+        .next()
+    else {
         return unapproved("no approval question asks about it");
     };
     let id = &question.asked.id;
@@ -476,20 +570,33 @@ fn check_approval(main: &Path, address: &str, writer: &str) -> Result<(), String
             "the newest approval question, {id}, is not answered `{APPROVE}` by the owner"
         ));
     }
-    let events = StoreItemLog::open_if_present(main, writer)
-        .and_then(|log| log.map_or_else(|| Ok(Vec::new()), |log| log.read_since(0)))
-        .map_err(|why| format!("{address}: {}", refusal_text(&why)))?;
-    let asked = parse_rfc3339_millis(&question.asked.asked_at);
-    if left_end_state_at(events, address).is_some_and(|left| asked.is_none_or(|at| at <= left)) {
+    if spent(
+        &question.asked.asked_at,
+        reopened_at(main, address, writer)?,
+    ) {
         return unapproved(&format!(
             "{id} approved an earlier state, and the artifact was reopened since"
+        ));
+    }
+    if frame && stated_frame(question).is_none() {
+        return unapproved(&format!(
+            "{id} approves no run frame: its scope.allows needs exactly one `{FRAME_SHAPE}` line"
         ));
     }
     Ok(())
 }
 
+/// Whether the plan file of the main checkout is a `lane: fast` plan, whose frame its admission approves.
+fn fast_plan(main: &Path, dir: &str) -> bool {
+    std::fs::read_to_string(main.join("plans").join(dir).join("plan.md"))
+        .ok()
+        .and_then(|text| fgos_supervision::portfolio::read_plan(dir, &text).ok())
+        .is_some_and(|plan| plan.is_fast())
+}
+
 /// The checks a `set` into an end state passes before the write lock opens, so a refused one writes nothing. First
-/// the owner's approval (`end-state-not-approved`, for a planner or a shaper). Then, for `set plan:<dir> --status
+/// the owner's approval (`end-state-not-approved`, for a planner or a shaper; for a plan that is not `lane: fast`
+/// the approval states the run frame). Then, for `set plan:<dir> --status
 /// ready`, the coding pack judges the main checkout's plan as `ready` (the record holds the status, so its file may
 /// still say `draft`): a plan that fails, or a pack that cannot answer, is refused `plan-contract-failed`. Any other
 /// call, a phase address (`plan:<dir>#phase-<id>`) included, asks nothing (`None`).
@@ -509,7 +616,10 @@ fn check_ready(
     }
     let main = main_root(root);
     if needs_owner(caller) {
-        check_approval(&main, first, &caller.writer).map_err(|detail| AddRefusal {
+        let frame = first
+            .strip_prefix("plan:")
+            .is_some_and(|dir| !fast_plan(&main, dir));
+        check_approval(&main, first, &caller.writer, frame).map_err(|detail| AddRefusal {
             code: "end-state-not-approved".to_owned(),
             detail,
         })?;

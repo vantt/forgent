@@ -884,6 +884,7 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
         [
             "brief-ready",
             "draft-reviewed",
+            "brand-checked",
             "copy-approved",
             "publish-recorded"
         ]
@@ -897,6 +898,15 @@ fn content_publish_binds_consent_to_the_approved_copy_and_leaves_the_channel_une
             .cloned()
             .unwrap_or_else(|| panic!("activity {id}"))
     };
+    // The approval digest covers only the gate's direct dependencies: without the draft it would not bind the copy.
+    let gate = shipped_workflow("marketing/content-publish")["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == json!("approval"))
+        .cloned()
+        .unwrap();
+    assert_eq!(gate["dependsOn"], json!(["draft", "brand-check"]));
     assert_eq!(
         activity("approval")["produces"],
         json!(["approval.settled", "copy-approved"])

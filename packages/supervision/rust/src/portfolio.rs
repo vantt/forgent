@@ -260,10 +260,14 @@ pub fn read_parked(phase_text: &str) -> Option<Parked> {
     })
 }
 
-/// Fills `parked` on every `parked` phase whose file `read` can return (given the path relative to the
-/// plan directory). A phase without a readable park line keeps `None`.
+/// Fills `parked` on every `parked` phase the record gave no park for, from the file `read` can return (given the path
+/// relative to the plan directory). A phase without a readable park line keeps `None`.
 pub fn attach_parked(plan: &mut Plan, read: &dyn Fn(&str) -> Option<String>) {
-    for phase in plan.phases.iter_mut().filter(|p| p.status == "parked") {
+    for phase in plan
+        .phases
+        .iter_mut()
+        .filter(|p| p.status == "parked" && p.parked.is_none())
+    {
         phase.parked = phase
             .file
             .as_deref()
@@ -601,6 +605,8 @@ pub struct ArtifactFacts {
     /// The record's pin (`host`, hard) and preference (`preferHost`, soft) of the plan, or of the row under that id.
     pub pin: Option<String>,
     pub prefer: Option<String>,
+    /// The park the record holds of a parked phase (`set --status parked --reason --lifts`).
+    pub parked: Option<Parked>,
 }
 
 /// The port to the one work-item door: every supervision reader of a plan's or discussion's status and claim, and
@@ -657,12 +663,12 @@ pub fn plan_on_record(
         plan.host = facts.host.clone();
     }
     for phase in &mut plan.phases {
-        let status = artifacts
-            .get(&format!("plan:{}#phase-{}", plan.dir, phase.id))
-            .and_then(|f| f.status.as_ref());
-        if let Some(status) = status {
+        let facts = artifacts.get(&format!("plan:{}#phase-{}", plan.dir, phase.id));
+        if let Some(status) = facts.and_then(|f| f.status.as_ref()) {
             phase.status = status.clone();
         }
+        // The record's park stands before any file line lands: a park is an event, not a commit.
+        phase.parked = facts.and_then(|f| f.parked.clone());
     }
     plan
 }

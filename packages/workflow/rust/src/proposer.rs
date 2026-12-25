@@ -451,6 +451,9 @@ fn run_step_unit<H: ProposerHost>(
     };
     unit_data.insert("objective".into(), json!(objective));
     unit_data.extend(unit_fields_of_template(&template));
+    if let Some(skill) = str_of(step, "skill") {
+        unit_data.insert("skill".into(), json!(skill));
+    }
     unit_data.insert(
         "dependsOn".into(),
         unit.get("dependsOn")

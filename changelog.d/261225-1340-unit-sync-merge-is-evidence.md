@@ -1,0 +1,1 @@
+- Fixed: a unit's first round that had nothing more to change after the runner's `--sync` merge passes when the worker wrote its report, instead of ending `verdict-inconclusive`. A "done" with no change, merge and report is still unevidenced.

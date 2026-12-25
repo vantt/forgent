@@ -2414,6 +2414,12 @@ fn propose_for_a_crate_with_800_matching_tests_answers_whole_to_the_forwarder() 
     )
     .unwrap_or_else(|(code, message)| panic!("{code}: {message}"));
     assert_eq!(data["expansions"][0]["count"], 800, "{data}");
+    // The packaged guide is run by a head role, so no command line carries the slice's shell command.
+    let commands = data["commands"].to_string();
+    assert!(
+        commands.contains("implement-item") && !commands.contains("--verify"),
+        "{commands}"
+    );
     assert!(out.stdout.len() < 60_000, "{} bytes", out.stdout.len());
 }
 

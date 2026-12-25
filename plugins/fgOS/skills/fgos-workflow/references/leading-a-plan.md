@@ -41,11 +41,14 @@ bound to one worktree, so each phase worktree has its own:
 
 1. Write the phase's slice list into your plan directory and run
    `fgos workflow propose --slices plans/<dir>/<slices file> --plan plans/<dir>/plan.md --worktree <phase worktree> --branch <phase branch>`
-   (fields: `../../fgos-cook/references/propose.md`). A `lane: fast` plan asks nothing: its frame is approved at
-   admission. Every other plan has its frame approved by the owner once: put the first wave's proposals in one approval
-   question (`fgos questions ask`, five-part form); a later proposal whose frame fits the approved one needs no new
-   question, and one past it is a deviation: stop and raise it, never widen the frame yourself.
-2. After the approval run the proposal's `commands` in order: reuse the worktree when it exists,
+   (fields: `../../fgos-cook/references/propose.md`). You ask the owner
+   nothing for a frame already approved: a `lane: fast` plan's at admission, any other plan's by the plan's approval
+   question before `ready` (the `Run frame:` line in its `scope.allows`, the most each case may be opened with;
+   `fgos supervisor footprint <dir> --json` answers it as `frameCeiling`). Open every case inside it, naming
+   `dispatches`, `mutatingDispatches` and `rigorFloor`; `workflow start` refuses `frame-over-approved` otherwise. A
+   proposal within the ceiling opens with its own numbers. Only one that needs more asks, once (below). A plan with no
+   frame on record (approved before frames were asked) asks for one the same way: its first wave in one question.
+2. Run the proposal's `commands` in order: reuse the worktree when it exists,
    `fgos workflow start <guide> --request <r> --frame <f> [--inherit <case>] --worktree <phase worktree>` (its
    `workflowRunId` is the case id; `--inherit` when the proposal offers it), then each slice. `--inherit` takes over only
    the milestones that activities which write nothing produced, from a closed case of the same guide, request and base
@@ -92,7 +95,8 @@ When parking a phase on another party (an owner answer, another plan or an outsi
 in the same turn. Do not end the turn idle without that event. When no phase of the plan can run until the party answers,
 also park that phase with `fgos backlog set plan:<dir>#phase-<id> --status parked --reason "<why>" --lifts "<q-id |
 plan dir | persona>"` and put the same line directly under the phase file's H1, landed once with `fgos land --paths`.
-`fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
+A lifter made only of question ids, plan directories and row ids (joined by `,` or `and`) is watched: the keeper
+mails you when all of it is over. Any other text is not. `fgos supervisor plans` then reports the plan parked and no lead is restarted for it. The lifter sets the phase back to
 `ready` with `fgos backlog set plan:<dir>#phase-<id> --status ready`: you do, while you are live; with no live lead and
 the lifter an answered or defaulted owner question or a `done` plan, the supervisor does. `parked` is a phase status
 only, never a plan status.
@@ -113,6 +117,7 @@ in .fgos/instructions/effective/rules.json).
 
 | Code | Do |
 |---|---|
+| `frame-over-approved` | open the case inside the named ceiling (split the slices if they fit that way). A phase that truly needs more: ask once, `fgos questions ask` at stage `approve-end-state`, ref `plan:<dir>`, five-part form, first option `Approve`, `scope.allows` carrying the whole new `Run frame:` line, and go on with the other phases. Only the owner's own `Approve` raises the ceiling; never answer or record the answer yourself |
 | `lead-run-outside-case` | the run writes and names no case: open the phase's case and run it again with `--case <caseId> --activity <a>` |
 | `write-outside-footprint` | when the path serves an approved acceptance criterion, call `fgos supervisor widen <your plan dir> --phase <id> --path <p> [--path <p> ...] --criterion <n>` (the item's number), read its ticket with `fgos request result <id> --wait 110`, then retry the run; otherwise ask the owner in the five-part form (`../../_shared/owner-communication.md#decision-question`). Both footprint copies are written and landed; overlap is advice, not a hold. Another plan is `plan-not-own`. |
 | `widen-breaks-plan` | the widen would give a phase a blocking resource finding, usually one path in two phases of the same wave: widen the phase that owns the path, or order the two phases, then widen again; never retry the same widen |

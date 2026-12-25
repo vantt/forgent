@@ -57,7 +57,7 @@ pub trait Toolchain {
     fn runs(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> bool;
 
     /// The arguments this side's child gets for `plan`.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs) -> Vec<String>;
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> Vec<String>;
 
     /// The child that runs this side.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec;
