@@ -20,6 +20,10 @@
 //! is still taken now and read again later, which the core's once-per-`(machine, id)` rule makes
 //! harmless; what is only counted or refused is left for that later read, so nothing is counted
 //! twice. A hold ends when the mail is delivered or goes stale under the age rule below.
+//!
+//! The direct link (`message_bus::mail`) may have taken a mail first. Its id is then remembered,
+//! so this read passes it over: nothing about it is counted, refused or settled a second time. A
+//! new mail of a machine that already holds `IDS_PER_MACHINE` ids is held the same way a body is.
 use super::identity_log::StoreLogDoor;
 use super::mailbox_body::{BodyFetch, BodyMirror, Resolved};
 use super::mailbox_config::CrossMachine;
@@ -37,8 +41,8 @@ use fgos_mailbox::adapters::TestedClis;
 use fgos_mailbox::record::{IngestBatch, Record, Reported, Wait};
 use fgos_mailbox::verbs;
 use fgos_mailbox_core::{
-    CounterReason, Ingested, Limits, NudgeReport, RemoteDrop, RemoteMail, RemoteWake, Settlement,
-    Timestamp, WriterKey,
+    Cli, CounterReason, Ingested, Limits, NudgeReport, RemoteDrop, RemoteMail, RemoteWake,
+    Settlement, Timestamp, WriterKey, IDS_PER_MACHINE,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,19 +83,19 @@ pub struct Report {
 /// What a verified mail says its body is: the text itself (versions 1 and 2), or the hash and
 /// length of the blob that holds it in the sender's mail-body ref (version 3).
 #[derive(Debug, PartialEq, Eq)]
-enum Body {
+pub(super) enum Body {
     Inline(String),
     Held { hash: String, bytes: u64 },
 }
 
 /// A mail that passed verification, owned so the record can borrow it.
-struct Verified {
-    machine: String,
-    id: String,
+pub(super) struct Verified {
+    pub(super) machine: String,
+    pub(super) id: String,
     from: WriterKey,
-    from_id: String,
-    to_id: String,
-    body: Body,
+    pub(super) from_id: String,
+    pub(super) to_id: String,
+    pub(super) body: Body,
     /// The signed event asked for a wake and its machine's key is confirmed here.
     wake: bool,
     /// The signed request for an acknowledgement within this many seconds.
@@ -105,7 +109,7 @@ fn text<'a>(object: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 /// Checks one `mailbox.message-sent` payload in the contract's order.
-fn verify(
+pub(super) fn verify(
     root: &Path,
     payload: &Value,
     ts: &str,
@@ -230,12 +234,55 @@ fn verify(
 }
 
 /// The Identity handle the shared directory publishes for the session `full_id`.
-fn handle_of(main: &Path, root: &Path, writer: &str, full_id: &str) -> Option<String> {
+pub(super) fn handle_of(main: &Path, root: &Path, writer: &str, full_id: &str) -> Option<String> {
     let log = StoreLogDoor
         .open_stream(main, writer, shared::STREAM)
         .ok()??;
     let view = shared::read_view(root, main, log.as_ref()).ok()?;
     view.resolve(full_id).ok().map(|listed| listed.handle)
+}
+
+/// Each head of this record under the session id Identity publishes for it, which is what a
+/// sender names.
+pub(super) fn published_heads(
+    fgos_dir: &Path,
+    root: &Path,
+    limits: &Limits,
+) -> Result<Vec<(String, WriterKey)>, String> {
+    Ok(verbs::heads(fgos_dir, limits)?
+        .iter()
+        .filter_map(|head| {
+            Some((
+                session_of(root, &head.key, &head.cli, Some(&head.head))?.id,
+                head.key.clone(),
+            ))
+        })
+        .collect())
+}
+
+/// What the core is asked to take for one verified mail.
+pub(super) fn remote_mail<'a>(
+    mail: &'a Verified,
+    body: &'a str,
+    handle: Option<&'a str>,
+    to: &'a WriterKey,
+    stop_drains: &'a BTreeSet<Cli>,
+    nudge_clis: &'a BTreeSet<Cli>,
+) -> RemoteMail<'a> {
+    RemoteMail {
+        machine: &mail.machine,
+        id: &mail.id,
+        from: &mail.from,
+        handle,
+        to,
+        body,
+        max_body_bytes: WIRE_MAX_BODY_BYTES,
+        wake: mail.wake,
+        ack_within_sec: mail.ack_within_sec,
+        reply_to: mail.reply_to.as_deref(),
+        stop_drains,
+        nudge_clis,
+    }
 }
 
 /// Takes the new verified mail from the shared log into the record. `Ok` with an empty report when
@@ -271,10 +318,14 @@ pub fn ingest(
     let (envelopes, own_origin) = log.envelopes().map_err(refusal)?;
     let held = record
         .hold(wait, now, limits, |state, _| {
-            Reported::unchanged((state.remote_baselined(), state.remote_cursor().clone()))
+            Reported::unchanged((
+                state.remote_baselined(),
+                state.remote_cursor().clone(),
+                state.taken_ids(now, limits),
+            ))
         })
         .map_err(|e| e.to_string())?;
-    let (baselined, cursor) = held.value.value;
+    let (baselined, cursor, mut taken) = held.value.value;
 
     // The positions this read reaches, and the mail past the cursor that is for this machine.
     let mut reached: BTreeMap<String, u64> = BTreeMap::new();
@@ -315,6 +366,20 @@ pub fn ingest(
         let mut event_refusals: Vec<(String, &'static str)> = Vec::new();
         match verify(&root, &event.payload, &event.ts, now_secs, cross) {
             Ok(mut mail) => {
+                if taken.knows(&mail.machine, &mail.id) {
+                    continue;
+                }
+                if !taken.admit(&mail.machine, &mail.id, IDS_PER_MACHINE) {
+                    if !again {
+                        held_at.insert(event.origin.clone(), event.seq);
+                        report.held.push((
+                            mail.id.clone(),
+                            format!("this record holds {IDS_PER_MACHINE} ids of that machine"),
+                        ));
+                        report.held_machines.insert(mail.machine.clone());
+                    }
+                    continue;
+                }
                 // A version 3 body is read from the sender's mirror only after its header verified.
                 if let Body::Held { hash, bytes } = &mail.body {
                     // Absence is a verdict only after a body fetch; a failed read is never one.
@@ -374,16 +439,7 @@ pub fn ingest(
     report.dropped = drops.len();
 
     // The recipient is the head whose published session id the sender named.
-    let heads = verbs::heads(fgos_dir, limits)?;
-    let owners: Vec<(String, WriterKey)> = heads
-        .iter()
-        .filter_map(|head| {
-            Some((
-                session_of(&root, &head.key, &head.cli, Some(&head.head))?.id,
-                head.key.clone(),
-            ))
-        })
-        .collect();
+    let owners = published_heads(fgos_dir, &root, limits)?;
     let (stop_drains, nudge_clis) = (
         TestedClis::embedded().stop_drains(),
         TestedClis::embedded().nudge_clis(),
@@ -407,20 +463,14 @@ pub fn ingest(
             report.dropped += 1;
             continue;
         };
-        mails.push(RemoteMail {
-            machine: &mail.machine,
-            id: &mail.id,
-            from: &mail.from,
-            handle: handle.as_deref(),
-            to,
+        mails.push(remote_mail(
+            mail,
             body,
-            max_body_bytes: WIRE_MAX_BODY_BYTES,
-            wake: mail.wake,
-            ack_within_sec: mail.ack_within_sec,
-            reply_to: mail.reply_to.as_deref(),
-            stop_drains: &stop_drains,
-            nudge_clis: &nudge_clis,
-        });
+            handle.as_deref(),
+            to,
+            &stop_drains,
+            &nudge_clis,
+        ));
         ids.push(mail.id.clone());
     }
     let counted: Vec<RemoteDrop<'_>> = drops

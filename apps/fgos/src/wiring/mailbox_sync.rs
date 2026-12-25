@@ -24,7 +24,9 @@ use fgos_identity::shared::{self, LogDoor};
 use fgos_mailbox::limits::Loaded;
 use fgos_mailbox::record::{Paths, Record, Reported, Wait};
 use fgos_mailbox::verbs;
-use fgos_mailbox_core::{AckStage, Limits, MailId, RemoteAckFacts, Timestamp};
+use fgos_mailbox_core::{
+    AckStage, Limits, MailId, NudgeReport, RemoteAckFacts, RemoteWake, Timestamp,
+};
 use fgos_process::facts::judge_here;
 use fgos_process::mapped::spawn_detached;
 use std::ffi::OsString;
@@ -217,11 +219,7 @@ fn take_mail(
     let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
     // The wake of mail from another machine runs here, after the record's hold is released and
     // never in the hook, through the same nudge as a send on this machine.
-    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
-    let nudge = super::mailbox_verbs::system_nudge(&versions);
-    let wake = |wake: &fgos_mailbox_core::RemoteWake| {
-        fgos_mailbox::verbs::nudge_remote(wake, &versions, &nudge)
-    };
+    let wake = remote_nudge(loaded);
     let hold = Hold {
         record: &record,
         limits: &loaded.limits,
@@ -240,6 +238,15 @@ fn take_mail(
             unread: report.held_machines.into_iter().collect(),
         }
     })
+}
+
+/// The nudge a mail from another machine gets, whichever way it came.
+pub(super) fn remote_nudge(loaded: &Loaded) -> impl Fn(&RemoteWake) -> Option<NudgeReport> {
+    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
+    move |wake| {
+        let nudge = super::mailbox_verbs::system_nudge(&versions);
+        fgos_mailbox::verbs::nudge_remote(wake, &versions, &nudge)
+    }
 }
 
 /// What taking mail left for the rest of the sync.

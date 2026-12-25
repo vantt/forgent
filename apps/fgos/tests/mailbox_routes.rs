@@ -3080,15 +3080,23 @@ fn append_mail_at(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str) {
 
 /// [`append_mail_at`] signed with the key under `signer` instead of alpha's own.
 fn append_mail_signed_by(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str, signer: &Path) {
-    use fgos_event_store::{
-        append::{append, AppendRequest, EventInput},
-        layout::{Layout, StreamId},
-        registry::Registry,
-    };
-    use fgos_git::{GitDriver, ResolveRepo};
+    let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let from = identity_of(&cross.alpha_root, "CLAUDE_CODE_SESSION_ID", WRITER).id;
+    let payload = signed_mail(cross, id, &from, mail, sent_at, signer);
+    append_payload(cross, payload);
+}
+
+/// The signed payload of one mail of `from` on alpha for beta's head.
+fn signed_mail(
+    cross: &Cross,
+    id: &str,
+    from: &str,
+    mail: &Mail<'_>,
+    sent_at: &str,
+    signer: &Path,
+) -> serde_json::Value {
     let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
     let beta_machine = fgos_identity::machine::read(&cross.beta_root).unwrap();
-    let from = identity_of(&cross.alpha_root, "CLAUDE_CODE_SESSION_ID", WRITER).id;
     let mut payload = serde_json::json!({
         "id": id,
         "from": { "id": from, "machine": alpha_machine },
@@ -3113,6 +3121,18 @@ fn append_mail_signed_by(cross: &Cross, id: &str, mail: &Mail<'_>, sent_at: &str
     let signature =
         fgos_identity::signing::sign(signer, format!("{domain}{canonical}").as_bytes()).unwrap();
     payload["sig"] = serde_json::to_value(signature).unwrap();
+    payload
+}
+
+/// Appends `payload` to alpha's mailbox stream as one `mailbox.message-sent`.
+fn append_payload(cross: &Cross, payload: serde_json::Value) {
+    use fgos_event_store::{
+        append::{append, AppendRequest, EventInput},
+        layout::{Layout, StreamId},
+        registry::Registry,
+    };
+    use fgos_git::{GitDriver, ResolveRepo};
+    let alpha_machine = fgos_identity::machine::read(&cross.alpha_root).unwrap();
     let main = cross.alpha.main();
     let driver = GitDriver::new(&cross.alpha_root).unwrap();
     let repo = match driver.resolve_repo(&main, &main).unwrap() {
@@ -4487,4 +4507,403 @@ fn a_lead_stop_through_the_socket_shows_quote_heavy_wakes_over_consecutive_stops
         "{:?}",
         lead.scene.mail_states()
     );
+}
+
+/// One mail as the link hands it to beta: the item message-bus gives `deliver`.
+fn link_item(payload: &serde_json::Value, from: &str, body: Option<&str>) -> serde_json::Value {
+    let mut item = serde_json::json!({ "payload": payload, "ts": payload["sentAt"] });
+    if let Some(body) = body {
+        item["body"] = body.into();
+    }
+    serde_json::json!({
+        "v": 1, "id": format!("i-{}", payload["id"].as_str().unwrap()), "channel": "mail",
+        "from": from, "createdAtMs": 1, "deadlineMs": 2, "body": item,
+    })
+}
+
+/// `deliver --channel mail` on `scene`'s project; each answer's word and code, in order.
+fn deliver_mail(scene: &Scene, items: &[serde_json::Value]) -> Vec<(String, Option<String>)> {
+    let main = scene.main();
+    let input: String = items.iter().map(|item| format!("{item}\n")).collect();
+    let out = scene.run(
+        &main,
+        None,
+        &[
+            "internal",
+            "message-bus",
+            "deliver",
+            "--channel",
+            "mail",
+            "--dir",
+            main.to_str().unwrap(),
+        ],
+        input.as_bytes(),
+    );
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(|line| {
+            let answer: serde_json::Value = serde_json::from_str(line).unwrap();
+            (
+                answer["answer"].as_str().unwrap().to_owned(),
+                answer["code"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+fn word(answer: &str) -> (String, Option<String>) {
+    (answer.to_owned(), None)
+}
+
+fn refused(code: &str) -> (String, Option<String>) {
+    ("refused".to_owned(), Some(code.to_owned()))
+}
+
+fn snapshot_of(scene: &Scene) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(scene.mailbox_dir().join("record/snapshot.json")).unwrap())
+        .unwrap()
+}
+
+/// Where the read of the shared log stands, which only that read may move.
+fn read_position(scene: &Scene) -> (serde_json::Value, serde_json::Value) {
+    let remote = snapshot_of(scene)["remote"].clone();
+    (remote["baselined"].clone(), remote["cursor"].clone())
+}
+
+fn mail_count(scene: &Scene) -> usize {
+    snapshot_of(scene)["messages"].as_array().unwrap().len()
+}
+
+fn configure(scene: &Scene, config: &str) {
+    fs::write(scene.main().join(".fgos/config.json"), config).unwrap();
+}
+
+/// A hundred mails from ten senders taken over the link stay one each when Git brings the same
+/// events: the ids outlive `counters.maxKeys`, and the link moves neither cursor nor baseline.
+#[test]
+fn a_hundred_mails_taken_over_the_link_are_not_taken_again_from_git_and_move_no_cursor() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":true},"counters":{"maxKeys":1},"queue":{"cap":200}}}"#,
+    );
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let now = fgos_identity::text::iso_utc_now();
+    let items: Vec<serde_json::Value> = (0..100)
+        .map(|n| {
+            let from = format!("{alpha}/s{}", n % 10);
+            let payload = signed_mail(
+                &cross,
+                &format!("m{n}"),
+                &from,
+                &Mail::Inline("hi"),
+                &now,
+                &cross.alpha_root,
+            );
+            append_payload(&cross, payload.clone());
+            link_item(&payload, &alpha, None)
+        })
+        .collect();
+
+    let before = read_position(&cross.beta);
+    let answers = deliver_mail(&cross.beta, &items);
+    assert_eq!(answers, vec![word("received"); 100]);
+    assert_eq!(mail_count(&cross.beta), 100);
+    assert_eq!(read_position(&cross.beta), before);
+
+    sync_child(&cross.alpha);
+    sync_child(&cross.beta);
+    assert_eq!(mail_count(&cross.beta), 100);
+    assert_ne!(read_position(&cross.beta), before, "Git read them");
+    assert!(snapshot_of(&cross.beta)["remote"]
+        .get("refusals")
+        .is_none_or(|r| r == &serde_json::json!([])));
+    // Git first, then the link: the record holds it, so the sender hears it arrived.
+    assert_eq!(
+        deliver_mail(&cross.beta, &items[..3]),
+        vec![word("received"); 3]
+    );
+    assert_eq!(mail_count(&cross.beta), 100);
+}
+
+#[test]
+fn a_mail_arriving_by_link_and_by_git_at_once_is_recorded_once() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let payload = signed_mail(
+        &cross,
+        "both",
+        &format!("{alpha}/s1"),
+        &Mail::Inline("hi"),
+        &fgos_identity::text::iso_utc_now(),
+        &cross.alpha_root,
+    );
+    append_payload(&cross, payload.clone());
+    sync_child(&cross.alpha);
+    let item = [link_item(&payload, &alpha, None)];
+    std::thread::scope(|scope| {
+        let links: Vec<_> = (0..3)
+            .map(|_| scope.spawn(|| deliver_mail(&cross.beta, &item)))
+            .collect();
+        sync_child(&cross.beta);
+        for link in links {
+            let answers = link.join().unwrap();
+            assert!(
+                answers == [word("received")] || answers == [word("not-ready")],
+                "{answers:?}"
+            );
+        }
+    });
+    assert_eq!(mail_count(&cross.beta), 1);
+}
+
+/// What the link cannot judge records nothing, so the Git copy is judged as without a link; what
+/// it refuses before the record records nothing either; a refusal by the record is remembered.
+#[test]
+fn a_link_mail_that_cannot_or_must_not_be_taken_leaves_the_record_as_it_was() {
+    let cross = two_machines();
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let from = format!("{alpha}/s1");
+    let now = fgos_identity::text::iso_utc_now();
+    let at = |offset: i64| {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        fgos_identity::text::iso_utc(secs.saturating_add_signed(offset), 0)
+    };
+    let mail = |id: &str, mail: &Mail<'_>, sent_at: &str| {
+        signed_mail(&cross, id, &from, mail, sent_at, &cross.alpha_root)
+    };
+    let plain = mail("plain", &Mail::Inline("hi"), &now);
+    let item = link_item(&plain, &alpha, None);
+    let remote = || snapshot_of(&cross.beta)["remote"].clone();
+    let untouched = remote();
+    let one = |item: serde_json::Value| deliver_mail(&cross.beta, &[item]).remove(0);
+
+    assert_eq!(one(item.clone()), refused("remote-unconfirmed"));
+    confirm_alpha_on_beta(&cross);
+
+    assert_eq!(
+        one(link_item(&plain, "another-machine", None)),
+        refused("remote-signature")
+    );
+    let mut elsewhere = plain.clone();
+    elsewhere["to"]["machine"] = "another-machine".into();
+    assert_eq!(
+        one(link_item(&elsewhere, &alpha, None)),
+        refused("remote-signature"),
+        "the addressee is signed"
+    );
+    let stale = mail("stale", &Mail::Inline("hi"), &at(-90_000));
+    assert_eq!(
+        one(link_item(&stale, &alpha, None)),
+        refused("remote-stale")
+    );
+    let ahead = mail("ahead", &Mail::Inline("hi"), &at(900));
+    assert_eq!(one(link_item(&ahead, &alpha, None)), word("not-ready"));
+    let held = mail("held", &Mail::BodyRef("kept beside"), &now);
+    assert_eq!(
+        one(link_item(&held, &alpha, Some("kept Beside"))),
+        refused("remote-malformed")
+    );
+    assert_eq!(
+        one(link_item(&held, &alpha, None)),
+        refused("remote-malformed")
+    );
+
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":false}}}"#,
+    );
+    assert_eq!(one(item.clone()), word("not-ready"));
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":true}}}"#,
+    );
+    assert_eq!(remote(), untouched);
+    assert_eq!(mail_count(&cross.beta), 0);
+
+    let snapshot_path = cross.beta.mailbox_dir().join("record/snapshot.json");
+    let mut fresh = snapshot_of(&cross.beta);
+    fresh["remote"]["baselined"] = false.into();
+    fs::write(&snapshot_path, serde_json::to_vec(&fresh).unwrap()).unwrap();
+    assert_eq!(one(item.clone()), word("not-ready"));
+    assert_eq!(snapshot_of(&cross.beta)["remote"]["baselined"], false);
+    fresh["remote"]["baselined"] = true.into();
+    fs::write(&snapshot_path, serde_json::to_vec(&fresh).unwrap()).unwrap();
+
+    assert_eq!(
+        one(link_item(&held, &alpha, Some("kept beside"))),
+        word("received")
+    );
+    // The record's own refusal: said once, then the id is known and holds nothing.
+    let big = mail("big", &Mail::Inline(&"x".repeat(2049)), &now);
+    let big = link_item(&big, &alpha, None);
+    assert_eq!(one(big.clone()), refused("too-large"));
+    assert_eq!(one(big), word("already-judged"));
+    assert_eq!(mail_count(&cross.beta), 1);
+}
+
+/// A machine that holds 1,024 ids is left to Git by the link; at 4,096 its Git mail waits in the
+/// log with the cursor before it. Another machine's ids never count against it.
+#[test]
+fn a_machine_at_its_id_limit_waits_and_no_other_machine_does() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let snapshot_path = cross.beta.mailbox_dir().join("record/snapshot.json");
+    let hold_ids = |machine: &str, count: usize| {
+        let mut snapshot = snapshot_of(&cross.beta);
+        let at = snapshot["last_now"].clone();
+        let seen = snapshot["remote"]["seen"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        let mut seen: serde_json::Map<_, _> = seen
+            .into_iter()
+            .filter(|(key, _)| !key.starts_with(&format!("{machine}\n")))
+            .collect();
+        for n in 0..count {
+            seen.insert(format!("{machine}\nold{n}"), at.clone());
+        }
+        snapshot["remote"]["seen"] = seen.into();
+        fs::write(&snapshot_path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+    };
+    let payload = |id: &str| {
+        signed_mail(
+            &cross,
+            id,
+            &format!("{alpha}/s1"),
+            &Mail::Inline("hi"),
+            &fgos_identity::text::iso_utc_now(),
+            &cross.alpha_root,
+        )
+    };
+
+    hold_ids("other-machine", 4096);
+    hold_ids(&alpha, 1023);
+    let first = link_item(&payload("first"), &alpha, None);
+    assert_eq!(deliver_mail(&cross.beta, &[first]), [word("received")]);
+    let second = payload("second");
+    assert_eq!(
+        deliver_mail(&cross.beta, &[link_item(&second, &alpha, None)]),
+        [word("not-ready")]
+    );
+    append_payload(&cross, second);
+    sync_child(&cross.alpha);
+    sync_child(&cross.beta);
+    assert_eq!(mail_count(&cross.beta), 2, "Git still takes it");
+
+    hold_ids(&alpha, 4096);
+    append_payload(&cross, payload("third"));
+    sync_child(&cross.alpha);
+    let before = read_position(&cross.beta);
+    let said = sync_child_said(&cross.beta);
+    assert!(said.contains("holds 4096 ids"), "{said}");
+    assert_eq!(mail_count(&cross.beta), 2);
+    assert_eq!(read_position(&cross.beta), before);
+    hold_ids(&alpha, 0);
+    sync_child(&cross.beta);
+    assert_eq!(mail_count(&cross.beta), 3);
+}
+
+/// Over the link a wake takes effect only for a confirmed machine.
+#[test]
+fn a_wake_over_the_link_needs_a_confirmed_machine() {
+    let cross = two_machines();
+    configure(
+        &cross.beta,
+        r#"{"mailbox":{"crossMachine":{"enabled":true},"remote":{"requireConfirmed":false}}}"#,
+    );
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let beta = fgos_identity::machine::read(&cross.beta_root).unwrap();
+    let wake = |id: &str| {
+        let from = format!("{alpha}/s1");
+        let mut payload = serde_json::json!({
+            "v": 2, "id": id, "from": { "id": from, "machine": alpha },
+            "to": { "id": cross.target, "machine": beta }, "kind": "message", "body": "hi",
+            "sentAt": fgos_identity::text::iso_utc_now(), "wake": true,
+        });
+        let canonical = fgos_canonical_json::canonical_json(&payload).unwrap();
+        let signature = fgos_identity::signing::sign(
+            &cross.alpha_root,
+            format!("fgos-mailbox-message/2\n{canonical}").as_bytes(),
+        )
+        .unwrap();
+        payload["sig"] = serde_json::to_value(signature).unwrap();
+        link_item(&payload, &alpha, None)
+    };
+    assert_eq!(
+        deliver_mail(&cross.beta, &[wake("seen")]),
+        [word("received")]
+    );
+    confirm_alpha_on_beta(&cross);
+    assert_eq!(
+        deliver_mail(&cross.beta, &[wake("confirmed")]),
+        [word("received")]
+    );
+    assert_eq!(
+        recorded_wakes(&cross.beta),
+        vec![(false, false), (true, true)]
+    );
+}
+
+/// The sender shows a mail the other machine answered `received` as received until a settlement
+/// says more, and only an answer from the machine it went to counts.
+#[test]
+fn an_answer_over_the_link_shows_a_send_as_received_until_its_settlement() {
+    let cross = two_machines();
+    confirm_alpha_on_beta(&cross);
+    let out = alpha_send(&cross, &["over the link"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let sent = sent_events(&cross.alpha_root, &cross.alpha.main()).remove(0);
+    let beta = fgos_identity::machine::read(&cross.beta_root).unwrap();
+    // No message-bus runs here, so the receipt the send would have written is written for it.
+    let sent_at = fgos_identity::text::iso_utc_secs(sent["sentAt"].as_str().unwrap()).unwrap();
+    fs::write(
+        cross.alpha.mailbox_dir().join("link-receipts.json"),
+        serde_json::json!([{
+            "id": sent["id"], "item": "i-1", "machine": beta, "sentAtMs": sent_at * 1000,
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let status = || {
+        let out = cross.alpha.run(
+            &cross.alpha.main(),
+            Some("sender-a"),
+            &["mailbox", "status", "--json"],
+            b"",
+        );
+        let status: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        (
+            status["data"]["crossMachine"]["recent"][0]["answer"]["state"].clone(),
+            status["data"]["linkReceipts"]["answered"].clone(),
+        )
+    };
+    let answer = |from: &str| {
+        serde_json::json!({
+            "v": 1, "id": "a-1", "channel": "mail", "from": from, "createdAtMs": 1,
+            "deadlineMs": 2, "body": { "id": "i-1", "answer": "received" },
+        })
+    };
+    assert_eq!(
+        deliver_mail(&cross.alpha, &[answer("another-machine")]),
+        [word("done")]
+    );
+    assert_eq!(status(), ("none".into(), 0.into()));
+    assert_eq!(deliver_mail(&cross.alpha, &[answer(&beta)]), [word("done")]);
+    assert_eq!(status(), ("received".into(), 1.into()));
+
+    sync_child(&cross.alpha);
+    sync_child(&cross.beta);
+    let frame = cross.beta.claude_hook("post-tool-use", &post_tool_use());
+    assert_eq!(frame.status.code(), Some(0), "{frame:?}");
+    sync_child(&cross.beta);
+    sync_child(&cross.alpha);
+    assert_eq!(status(), ("offered".into(), 1.into()));
 }
