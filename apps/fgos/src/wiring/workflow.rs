@@ -720,19 +720,21 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         let table = ports.slice_table(&domain).map_err(refused)?;
         // Who would run this: the guide the domain routes a ready plan to. A domain that routes none keeps the
         // caller's --verify required.
-        let role_run = routed_guide(
+        let guide = routed_guide(
             &route_tables(&main_root, &ports.payload_root)?,
             &domain,
             "*",
         )
         .ok()
-        .and_then(|id| load_workflow(&id, Some(&main_root), &ports.payload_root).ok())
-        .is_some_and(|entry| entry.workflow["runner"]["kind"] == "role");
+        .and_then(|id| {
+            let entry = load_workflow(&id, Some(&main_root), &ports.payload_root).ok()?;
+            guide_of(&id, &entry.workflow)
+        });
         propose_from_request(
             request,
             &writes,
             ask.verify.as_deref(),
-            role_run,
+            guide.as_ref(),
             ask.worktree.as_deref(),
             &table,
             &ports,
@@ -766,18 +768,11 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         let id = id.as_str();
         let entry = load_workflow(id, Some(&main_root), &ports.payload_root)
             .map_err(|e| validation(e.message))?;
-        let mut guide = entry
-            .workflow
-            .get("guide")
-            .filter(|g| g.is_object())
-            .cloned()
-            .ok_or_else(|| {
-                validation(format!(
-                    "\"{id}\" has no guide part: propose needs a conductor guide"
-                ))
-            })?;
-        guide["id"] = Value::String(id.to_string());
-        guide["runner"] = entry.workflow["runner"].clone();
+        let guide = guide_of(id, &entry.workflow).ok_or_else(|| {
+            validation(format!(
+                "\"{id}\" has no guide part: propose needs a conductor guide"
+            ))
+        })?;
         let shipped = shipped_catalog();
         let catalog = PatternCatalog {
             runner_config: &runner,
@@ -797,6 +792,14 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let exit = i32::from(data["ok"] != Value::Bool(true));
     let text = (!ask.json).then(|| render_proposal_text(&data));
     Ok(VerbAnswer { data, exit, text })
+}
+
+/// The guide part of the workflow `id`, with its `id` and the `runner` of the definition; `None` without one.
+fn guide_of(id: &str, workflow: &Value) -> Option<Value> {
+    let mut guide = workflow.get("guide").filter(|g| g.is_object())?.clone();
+    guide["id"] = Value::String(id.to_string());
+    guide["runner"] = workflow["runner"].clone();
+    Some(guide)
 }
 
 /// The main checkout of the linked worktree rooted at `root`; any other root is its own.

@@ -232,7 +232,7 @@ fn every_recorded_classification_frame_validation_proposal_and_text_is_given_aga
                         vector["request"].as_str().unwrap(),
                         &strings(&vector["writes"]),
                         vector["verify"].as_str(),
-                        false,
+                        None,
                         vector["worktree"].as_str(),
                         &table,
                         &Recorded(vector),
@@ -701,7 +701,7 @@ fn a_single_run_request_with_a_wide_scan_states_the_count_and_writes_only_what_w
         "change the hub",
         &["src/wide/hub.mjs".to_string()],
         Some("true"),
-        false,
+        None,
         None,
         &table,
         &OnDisk(FsRepo::new(root)),
@@ -1043,7 +1043,8 @@ fn a_guide_whose_one_read_pass_is_a_plan_check_gets_that_command_and_no_validati
     activities.retain(|a| a["effects"] == "writes" || a["proof"] == "review-verdict");
     activities.push(json!({
         "id": "check-plan", "operation": "s/check-plan", "proof": "plan-check", "effects": "none",
-        "entry": ["request-received"], "produces": ["plan-validated"], "unit": { "pattern": "solo" }
+        "entry": ["request-received"], "produces": ["plan-validated"],
+        "unit": { "pattern": "solo", "capability": "advise" }
     }));
     let steps = json!([{ "id": "s", "operations": [
         { "id": "check-plan", "taskSpec": "check-plan", "role": "reviewer" }
@@ -1077,7 +1078,7 @@ fn a_guide_whose_one_read_pass_is_a_plan_check_gets_that_command_and_no_validati
     assert!(argv[1].contains("task-spec check-plan"), "{argv:?}");
     assert_eq!(
         (flag("--activity"), flag("--capability"), flag("--pattern")),
-        ("check-plan", "review", "solo")
+        ("check-plan", "advise", "solo")
     );
 }
 
@@ -1098,8 +1099,9 @@ fn a_guide_run_by_a_head_role_needs_no_slice_verify_and_prints_none() {
         "frameDefaults": { "fallbackPerSeat": 1, "deviationsBeforeAsk": 1 },
         "activities": [
             { "id": "build", "effects": "writes", "unit": { "pattern": "reviewed" }, "produces": ["built"] },
-            { "id": "read", "effects": "none", "proof": "review-verdict" }
-        ]
+            { "id": "read", "effects": "none", "proof": "review-verdict", "unit": { "capability": "review" } }
+        ],
+        "must": [{ "guard": "verify-receipt", "subject": "built" }]
     });
     let manifest = json!({ "slices": [{ "id": "door", "objective": "Change the door.", "writes": ["src/door.mjs"] }] });
     // The pattern catalog and runner config of the first recorded proposal that was accepted.
@@ -1155,11 +1157,19 @@ fn a_guide_run_by_a_head_role_needs_no_slice_verify_and_prints_none() {
         "{refused}"
     );
 
+    let mut unnamed = guide.clone();
+    unnamed["activities"][1]["unit"] = json!({});
+    let refused = propose(&unnamed, &manifest);
+    assert_eq!(
+        refused["refusals"][0]["code"], "guide-capability-missing",
+        "{refused}"
+    );
+
     let single = propose_from_request(
         "change the door",
         &["src/door.mjs".to_string()],
         None,
-        true,
+        Some(&guide),
         None,
         &table,
         &ports,

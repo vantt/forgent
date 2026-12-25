@@ -406,7 +406,8 @@
           "effects": "none",
           "proof": "plan-check",
           "unit": {
-            "pattern": "solo"
+            "pattern": "solo",
+            "capability": "review"
           }
         },
         {
@@ -432,7 +433,10 @@
           ],
           "produces": [],
           "effects": "none",
-          "proof": "review-verdict"
+          "proof": "review-verdict",
+          "unit": {
+            "capability": "review"
+          }
         },
         {
           "id": "fix-verify-red",
@@ -1317,7 +1321,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "bd4833d8d028e3a58308dbc709e145ae832edbfa664897de9c26a23c9964b469"
+      "sha256": "3e7188a9f54b86d77262504662317604915fdc99de1f266f5c40ef2c82f4e237"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",

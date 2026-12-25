@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::definition::guide::RIGOR_ORDER;
 use crate::definition::route_for;
 use crate::definition::steps::dependency_order;
+use crate::projection::is_delivery_milestone;
 use classify::{classify_slice, SliceTable};
 use frame::{propose_frame, PatternCatalog};
 use validate::{validate_proposal, RepoReads, Stat};
@@ -487,6 +488,37 @@ struct Roles {
     review: String,
 }
 
+/// The capability `activity_id` declares for the run that launches it (`unit.capability`). Which seat does a read is
+/// the pack's choice, so an activity propose launches without a slice naming one must declare it.
+fn activity_capability_of<'a>(guide: &'a Value, activity_id: &str) -> Option<&'a str> {
+    guide
+        .get("activities")
+        .and_then(Value::as_array)?
+        .iter()
+        .find(|a| str_of(a, "id") == Some(activity_id))?
+        .pointer("/unit/capability")
+        .and_then(Value::as_str)
+        .filter(|c| has_text(c))
+}
+
+/// Whether the guide demands a verify receipt for a milestone `activity_id` produces.
+fn receipt_demanded(guide: &Value, activity_id: &str) -> bool {
+    produced_by(guide, activity_id)
+        .iter()
+        .any(|milestone| is_delivery_milestone(guide, milestone))
+}
+
+/// Whether a writing slice must carry its own narrow `verify`: the guide demands a receipt for what the slice
+/// produces and no head role runs it (a head's units are checked by what the project declares).
+fn slices_need_verify(guide: &Value) -> bool {
+    !run_by_role(guide)
+        && activity_roles_of(guide)
+            .iter()
+            .filter(|(role, _)| *role == "implement")
+            .flat_map(|(_, ids)| ids)
+            .any(|id| receipt_demanded(guide, id))
+}
+
 /// The task-spec and role of the operation `activity_id` names. An operation the definition does not describe is
 /// known by its own name, and a reviewed activity by the reviewer's role.
 fn operation_of(guide: &Value, steps: &Value, activity_id: &str) -> (String, String) {
@@ -614,12 +646,8 @@ fn commands_for(
     if inherit.is_none() {
         for (command_id, activity) in [("judge", &roles.judge), ("validate", &roles.validate)] {
             let Some(activity) = activity else { continue };
-            let (task_spec, role) = operation_of(guide, steps, activity);
-            let capability = if role == "reviewer" {
-                "review"
-            } else {
-                "advise"
-            };
+            let (task_spec, _) = operation_of(guide, steps, activity);
+            let capability = activity_capability_of(guide, activity).unwrap_or_default();
             let pattern = activity_pattern_of(guide, activity)
                 .flatten()
                 .unwrap_or_default();
@@ -639,6 +667,7 @@ fn commands_for(
         }
     }
     let implement_pattern = activity_pattern_of(guide, &roles.implement);
+    let review_capability = activity_capability_of(guide, &roles.review).unwrap_or_default();
     for slice in &slices {
         let id = str_of(slice, "id").unwrap_or_default();
         let text = |key: &str| str_of(slice, key).unwrap_or_default().to_string();
@@ -761,7 +790,7 @@ fn commands_for(
         if slice.get("earlyReview") == Some(&Value::Bool(true)) {
             review(
                 format!("early-review-{id}"),
-                "review",
+                review_capability,
                 "solo",
                 format!("an early read of slice \"{id}\" before the rest is built on it"),
             );
@@ -1188,7 +1217,7 @@ fn run_by_role(guide: &Value) -> bool {
 fn check_manifest(
     manifest: &Value,
     repo: &dyn RepoReads,
-    role_run: bool,
+    needs_verify: bool,
 ) -> (Vec<Value>, Vec<Value>) {
     let mut refusals = Vec::new();
     let Some(map) = manifest.as_object() else {
@@ -1307,7 +1336,7 @@ fn check_manifest(
                 &id,
             );
         }
-        if !role_run && writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify")) {
+        if needs_verify && writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify")) {
             refuse("slice-verify-missing", "a writing slice needs a narrow pass/fail \"verify\" command: a reviewed run without one verifies nothing".into(), &id);
         }
         if obj.contains_key("dependsOn")
@@ -1512,7 +1541,7 @@ pub fn propose_from_slices(
             }
         }
     }
-    let (manifest_refusals, checked) = check_manifest(ask.manifest, repo, run_by_role(ask.guide));
+    let (manifest_refusals, checked) = check_manifest(ask.manifest, repo, slices_need_verify(guide));
     refusals.extend(manifest_refusals);
     let mut roles: Vec<Option<String>> = Vec::new();
     for (role, activities) in activity_roles_of(guide) {
@@ -1532,6 +1561,21 @@ pub fn propose_from_slices(
                 format!("guide \"{guide_id}\" declares more than one {role} activity ({}), so the commands cannot tell which to launch", activities.join(", ")),
                 None,
             ));
+        }
+    }
+    for (i, id) in roles.iter().enumerate() {
+        // judge, validate, review; the implement activity takes its capability from the slice table.
+        if i == 2 {
+            continue;
+        }
+        if let Some(id) = id {
+            if activity_capability_of(guide, id).is_none() {
+                refusals.push(refusal(
+                    "guide-capability-missing",
+                    format!("guide \"{guide_id}\" activity \"{id}\" declares no unit.capability, which its run needs"),
+                    None,
+                ));
+            }
         }
     }
     let owned_table;
@@ -1605,7 +1649,13 @@ pub fn propose_from_slices(
         if writes.is_empty() {
             out.insert("kind".into(), json!("read-only"));
             out.insert("ruleId".into(), Value::Null);
-            out.insert("capability".into(), or("capability", "review"));
+            out.insert(
+                "capability".into(),
+                or(
+                    "capability",
+                    activity_capability_of(guide, &roles.review).unwrap_or_default(),
+                ),
+            );
             out.insert("pattern".into(), or("pattern", "solo"));
             out.insert("rigor".into(), or("rigor", "standard"));
             out.insert("tableRigor".into(), or("rigor", "standard"));
@@ -1899,7 +1949,7 @@ pub fn propose_from_request(
     request: &str,
     writes: &[String],
     verify: Option<&str>,
-    role_run: bool,
+    guide: Option<&Value>,
     worktree: Option<&str>,
     table: &SliceTable,
     ports: &dyn ProposePorts,
@@ -2015,8 +2065,11 @@ pub fn propose_from_request(
         );
         return answered(proposal, q);
     }
+    // With no guide to read, nothing says the run needs no check of its own.
+    let role_run = guide.is_some_and(run_by_role);
+    let needs_verify = guide.is_none_or(slices_need_verify);
     let verify = verify.filter(|v| !role_run && has_text(v) && argument_safe(v));
-    if !role_run && verify.is_none() {
+    if needs_verify && verify.is_none() {
         return refused(
             proposal,
             "slice-verify-missing",
