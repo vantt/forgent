@@ -60,6 +60,17 @@ chạy tay 3 lần.
 | F5 | Tranh nhau một việc không phải chỗ nghẽn: không thấy ca nào hai máy cùng thắng; nhiều nhất 14 claim còn thấy trong một ngày | `ds-dewrrfsb7k` §3 | đã đo ở đó, là số tối thiểu |
 | F6 | Kế hoạch `261224-2100` (done) đặt tiêu chí khoá `work-item-record` giữ dưới 1 giây; hồ sơ hôm nay có 106 trên 251 lần vượt | hồ sơ khoá | đã đo; chưa rõ bao nhiêu lần thuộc bản trước bản sửa |
 
+### Người gọi đang chờ gì (vòng 3, đọc code, chưa đo từng bước)
+
+| Lệnh | Người gọi chờ | Bằng chứng |
+|---|---|---|
+| Đọc một việc | Dựng lại toàn bộ trạng thái từ sự kiện đầu tiên ở mỗi lệnh, dù chỉ cần một việc | `Door::view` gọi `read_since(0)`, `apps/fgos/src/wiring/backlog_door.rs` |
+| Xem việc sẵn sàng | Như trên, cộng đọc các file kế hoạch, thảo luận và dữ kiện luồng để xếp thứ tự | `lens_inputs` trong `backlog_host.rs` |
+| Đổi trạng thái có kèm trả quyền giữ việc | Chờ khoá `event-seal` và các lượt mạng tới origin, rồi mới có trả lời | F3, F3a, F3b |
+
+Đề xuất đích đo với người gọi, chờ duyệt cùng thiết kế: đọc hoặc ghi một việc p95 dưới 0,3 giây; danh sách việc sẵn sàng p95 dưới 1 giây. Riêng **giành** quyền
+giữ việc phải chờ origin trả lời, nên không nằm trong đích này.
+
 ### Loại dữ liệu nào ghi trước được (đề xuất)
 
 | Loại | Ví dụ | Ghi tại chỗ rồi xuống git sau? | Vì sao |
