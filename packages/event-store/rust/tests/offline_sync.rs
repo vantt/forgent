@@ -7,10 +7,29 @@ fn offline_errors_are_durable_append_and_read_continue_and_setup_repins_url() {
     let w = World::new();
     let a = w.clone("a", "machine-aa");
     a.append(1);
-    assert_eq!(
-        a.sync(false).unwrap_err().code,
-        ErrorCode::EventStoreRefspecMissing
-    );
+    let unrecorded = a.sync(false).unwrap_err();
+    assert_eq!(unrecorded.code, ErrorCode::EventStoreRefspecMissing);
+    for phrase in [
+        "the mirror fetch mappings are not recorded for this remote",
+        "the recorded mappings are missing or differ from the wanted set",
+        "run `fgos doctor --fix`",
+        "the configured Event Store remote (`eventStore.remote`) once that remote exists",
+    ] {
+        assert!(unrecorded.detail.contains(phrase), "{}", unrecorded.detail);
+    }
+    a.setup();
+    a.sync(false).unwrap();
+    // The key has several values, so a plain `--unset` fails.
+    git(&a.root, &["config", "--unset-all", "remote.origin.fetch"]);
+    let unmapped = a.sync(false).unwrap_err();
+    assert_eq!(unmapped.code, ErrorCode::EventStoreRefspecMissing);
+    for phrase in [
+        "the required fetch mapping is missing",
+        "run `fgos doctor --fix` (git-publication-refspecs)",
+        "the configured Event Store remote (`eventStore.remote`) once that remote exists",
+    ] {
+        assert!(unmapped.detail.contains(phrase), "{}", unmapped.detail);
+    }
     a.setup();
     a.sync(false).unwrap();
     std::fs::rename(&w.remote, w.root.join("offline")).unwrap();
@@ -30,9 +49,28 @@ fn offline_errors_are_durable_append_and_read_continue_and_setup_repins_url() {
         &a.root,
         &["remote", "set-url", "origin", next.to_str().unwrap()],
     );
-    assert_eq!(
-        a.sync(false).unwrap_err().code,
-        ErrorCode::EventStoreRemoteChanged
+    let changed = a.sync(false).unwrap_err();
+    assert_eq!(changed.code, ErrorCode::EventStoreRemoteChanged);
+    for phrase in [
+        "the fetch mapping provenance records another remote URL than the remote has now",
+        "`fgos doctor --fix` does not approve a new URL, a person decides",
+        "`fgos events status` shows the recorded URL (`facts.provenance.url`) and the current one (`remoteUrl`)",
+        "`--remote <name>` for a remote other than the configured one",
+        "if the change was not intended, set the remote back to the recorded URL",
+    ] {
+        assert!(changed.detail.contains(phrase), "{}", changed.detail);
+    }
+    for url in [&w.remote, &next] {
+        let url = url.to_str().unwrap();
+        assert!(!changed.detail.contains(url), "{}", changed.detail);
+    }
+    // Setting the remote back to the recorded URL is the way out the text names.
+    let recorded = w.remote.to_str().unwrap();
+    git(&a.root, &["remote", "set-url", "origin", recorded]);
+    a.sync(false).unwrap();
+    git(
+        &a.root,
+        &["remote", "set-url", "origin", next.to_str().unwrap()],
     );
     a.setup();
     a.sync(false).unwrap();
