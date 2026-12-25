@@ -42,6 +42,16 @@ pub use crate::head_request_names::{
 
 /// How long one request may run before its child is killed (the head's own launch waits up to 45 s).
 pub const VERB_TIMEOUT: Duration = Duration::from_millis(60_000);
+
+/// How many times the verb timeout a forwarded `fgos` argv may run. `workflow propose` reads the guides, the plan and
+/// the checkouts and is cut at one verb timeout on a loaded host; every other verb keeps the one.
+pub fn verb_timeout_factor<S: AsRef<str>>(argv: &[S]) -> u32 {
+    let mut words = argv.iter().map(AsRef::as_ref);
+    match (words.next(), words.next()) {
+        (Some("workflow"), Some("propose")) => 3,
+        _ => 1,
+    }
+}
 /// Largest request frame: a `session write` carries the whole new content of a granted file in one. Only a `session write`
 /// may exceed the GO channel's limit ([`MAX_FRAME_BYTES`]), and only one such large request is read or run at a time;
 /// replies stay within the GO limit.
@@ -5239,7 +5249,13 @@ fn run_verb(
     unsafe {
         cmd.pre_exec(fgos_process::control::arm_parent_death_signal);
     }
-    run_bounded_command(cmd, body, cfg.verb_timeout, |_| ())
+    let factor = if routed_policy {
+        1
+    } else {
+        let words: Vec<_> = words.iter().map(|w| w.to_string_lossy()).collect();
+        verb_timeout_factor(&words)
+    };
+    run_bounded_command(cmd, body, cfg.verb_timeout * factor, |_| ())
 }
 
 /// The host route that answers a policy verb: `head-questions` for `questions *`, `head-relay` for every other one
