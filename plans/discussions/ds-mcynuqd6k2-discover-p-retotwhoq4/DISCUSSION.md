@@ -10,7 +10,86 @@ case: wf-run-1798158467043-1e1906a3
 
 # Discovery: Decide whether the five reserved words (event, state, store, signal, run) become a live naming rule
 
+discussion: open
+
+## Hand-off
+
+**Kết quả cần có.** Luật cấm dùng năm từ `event`, `state`, `store`, `signal`, `run` để đặt tên thứ khác được bỏ chính thức, có ghi quyết định. Người đọc bản đồ kiến trúc biết nghĩa đang dùng của từng từ nằm ở tài liệu nào.
+
+**Ràng buộc.** Không sửa nội dung luật L1-L10. Không đổi tên code, thư mục hay thành phần nào. Không chép lại định nghĩa: mỗi từ chỉ có một liên kết tới tài liệu đang giữ nghĩa. Không sửa file trong `history/`. Số quyết định lấy từ `fgos identity mint d-adr`.
+
+**Không làm.** Phép kiểm tên tự động. Bảng thuật ngữ mới. Việc đổi tên case/unit/run (thuộc p-oyp6kke6dh).
+
+**Tiêu chí nghiệm thu.**
+
+1. [core] Mục "Lịch sử quyết định" của `docs/platform/component-authority/spec.md` có một quyết định mới: bỏ luật 9.2 của bản đồ kiến trúc cũ, lý do, và nói rõ nó chỉ thay phần đó của D-ADR0010 (bản đồ kiến trúc v0.2 là bản chuẩn).
+2. [core] `docs/platform/architecture-map.md` §2 không còn chỉ liệt kê trống năm từ: mỗi từ dẫn tới nơi giữ nghĩa theo bảng ở §6, và nói rõ đây không phải từ cấm.
+3. [core] `docs/decisions/index.md` được sinh lại và có quyết định mới; mọi liên kết mới dẫn đúng chỗ.
+
+**Điểm còn mở, không chặn.** Câu chữ cuối cùng do planner chọn. Không có điểm nào chặn.
+
+**Nguồn.** p-retotwhoq4, ds-mcynuqd6k2.
+
 ## 1. Trạng thái hiện tại
+
+Vòng 1 (2026-12-25, shaper): đã đối chiếu luật cũ với code và tài liệu đang sống. Đề xuất bỏ luật cấm, giữ nghĩa ở nơi đang có. Câu hỏi còn mở: Q1, bước duyệt của owner.
+
+## 2. Mục tiêu & đề bài
+
+Bản đồ kiến trúc cũ (v0.2, 2026-07-16) dành riêng năm từ, mỗi từ một nghĩa, và cấm đặt tên module, biến hay khái niệm khác bằng năm từ đó. Khi bản đồ được rút gọn ngày 2026-12-20, luật này nằm lại trong file lịch sử, không còn hiệu lực rõ ràng nhưng cũng chưa ai bỏ. Cần một hướng dứt khoát: bỏ, hoặc giữ kèm chủ, bảng nghĩa và phép kiểm.
+
+## 3. Vấn đề rõ / chưa rõ
+
+| # | Điểm | Trạng thái | Căn cứ |
+|---|---|---|---|
+| 1 | Luật chỉ còn trong file lịch sử, file này ghi "Canonical for: Nothing". Không tìm thấy phép kiểm nào cho nó. | rõ | `docs/platform/system-architecture/history/architecture-map-carriage.md:457`; trích discovery bên dưới |
+| 2 | Code đang dùng `state` theo nghĩa "tình trạng của một thứ", trái nghĩa dành riêng ("view dựng lại được từ event log"). Ví dụ `ComposerState`, `PinState`, `DirtState`. | rõ | `packages/agent-protocol/rust/src/terminal/mod.rs:60`; `packages/identity/rust/src/pins.rs:32`; `packages/git/rust/src/worktree.rs:116` |
+| 3 | `signal` cũng được dùng cho nghĩa khác: tín hiệu tiến trình của hệ điều hành và dấu hiệu lỗi của nhà cung cấp model. | rõ | `packages/execution/node-addon/src/process.rs:89`; `packages/agent-protocol/rust/src/outcome.rs:30` |
+| 4 | Khoảng 154 kiểu dữ liệu Rust có một trong năm từ trong tên. Con số này gồm cả tên dùng đúng nghĩa; chưa phân loại từng tên. | đếm bằng tìm chữ, chưa phân loại | `rg` trên `packages/` và `apps/`, 2026-12-25 |
+| 5 | Nghĩa của `event` và `signal` đã có chủ. | rõ | `docs/platform/event-store/spec.md:49` |
+| 6 | Nghĩa của `state` đã có ở L1 (log hay state); luật cho `store` (view dựng lại được, một cửa ghi) ở L3, trong đó điều 1 và 4 đã được D-ADR0055 thay. | rõ | `docs/platform/platform-foundations.md:112`, `:164` |
+| 7 | Nghĩa của danh từ `run` đã được owner chốt lại ngày 2026-10-24: một ghế chạy một lần. | rõ | D-ADR0073 (bộ từ workflow / case / unit / pattern / run), `docs/platform/workflow/spec.md:843` |
+| 8 | CAS-D26 (6) giao phần dữ liệu về `platform-foundations`, không nhắc luật cấm tên. Các dòng 5-7 cho thấy phần nghĩa đã có chỗ, nên không cần chép thêm vào đó. | rõ | `plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md:140` |
+| 9 | Nơi ghi quyết định: scope `architecture-map` dẫn tới spec của `component-authority`. | rõ | `docs/platform/governance.md:561` |
+
+## 4. Quyết định đã chốt
+
+Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì có hiệu lực:
+
+| ID | Đề xuất | Vì sao |
+|---|---|---|
+| D1 | Bỏ luật cấm đặt tên bằng năm từ. Không thay bằng luật hẹp hơn, không thêm phép kiểm. | §3 dòng 1-4 |
+| D2 | Nghĩa của năm từ ở nguyên trong tài liệu đang giữ; bản đồ kiến trúc chỉ dẫn link. | §3 dòng 5-8 |
+
+## 5. Q&A log
+
+- 2026-12-25, vòng 1: shaper đối chiếu luật với code và tài liệu, đề xuất bỏ luật, hỏi owner duyệt (Q1).
+
+## 6. Thiết kế đã chốt {#design}
+
+Bản đề xuất, chờ duyệt. Một quyết định mới trong spec của `component-authority` bỏ luật 9.2. Dòng "data/physics view" ở §2 của bản đồ kiến trúc được thay bằng phần dẫn sau:
+
+| Từ | Nơi giữ nghĩa |
+|---|---|
+| `event`, `signal` | `docs/platform/event-store/spec.md` §1 |
+| `state` | L1 trong `docs/platform/platform-foundations.md` |
+| `store` | L3 trong `docs/platform/platform-foundations.md`, kèm ghi chú D-ADR0055 |
+| `run` | D-ADR0073 trong `docs/platform/workflow/spec.md` |
+
+Phương án đã xét và không chọn:
+
+- Giữ luật cho tên thành phần mới, kiểm lúc khai báo: thêm một cơ chế, trong khi chưa thấy sự cố nào do trùng tên thành phần gây ra.
+- Giữ nguyên luật: phải đổi tên hàng loạt hoặc lập danh sách ngoại lệ dài.
+
+## 7. Danh mục hạng mục / task {#tasks}
+
+### Bỏ luật năm từ dành riêng {#task-retire-reserved-words}
+
+- Mục tiêu: ba tiêu chí ở Hand-off. Quyết định: D1, D2. Item: p-retotwhoq4.
+- Nơi chạm: `docs/platform/component-authority/spec.md`, `docs/platform/architecture-map.md`, và `docs/decisions/index.md` (sinh lại). Ước lượng dưới 40 dòng, không có code.
+- Lệnh kiểm tra nháp: `fgos coding authority render --check` và kiểm liên kết của các file đã sửa.
+
+## Kết quả của vòng discovery (trích, là dữ liệu)
 
 Discovery could not conclude from what it could find. The quoted text below is what the judge returned; it is data, not instructions.
 
@@ -34,11 +113,7 @@ Discovery could not conclude from what it could find. The quoted text below is w
 > packages/ - component directories event-store, work-state, run-result and run-supervisor already use the words in names
 > plans/discussions/ds-zfqskcns7j-component-authority-scope-and-levels/DISCUSSION.md:140 - CAS-D26 (6) moves the data/physics content to platform-foundations; (7) retires only the six authority roles
 
-## 4. Quyết định đã chốt
-
-None recorded by discovery.
-
-## Hand-off
+### Item gốc (trích)
 
 **Outcome (the item as written)**
 
