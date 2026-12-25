@@ -35,6 +35,9 @@ const WORLD_EVERY: Duration = Duration::from_secs(2);
 const OUTBOX_EVERY: Duration = Duration::from_millis(200);
 const TAILSCALE_EVERY: Duration = Duration::from_secs(30);
 const TURN: Duration = Duration::from_millis(20);
+/// Frames of peers handled in one turn. A peer that never stops sending must not keep the machine from being read
+/// again, which is what cuts off a machine whose confirmation was withdrawn.
+const FRAMES_PER_TURN: usize = 128;
 /// A sender takes `message-bus-open` shared for an instant, so taking it is tried this long.
 const LOCK_WAIT_MS: u64 = 500;
 /// How often the kept port may be found taken before another is chosen; a link just closed may still hold it.
@@ -76,7 +79,7 @@ pub fn run(args: Args) -> u8 {
         Ok(handle) => handle,
         Err(code) => return code,
     };
-    let files = match Files::open(&args.state_root) {
+    let files = match Files::open(&args.home, &args.state_root) {
         Ok(files) => files,
         Err(error) => {
             eprintln!("fgos-message-bus: cannot use the state root: {error}");
@@ -233,7 +236,7 @@ impl Process {
     }
 
     fn receive(&mut self) {
-        loop {
+        for _ in 0..FRAMES_PER_TURN {
             let Some(received) = self.wire.as_mut().and_then(|w| w.inbox.try_recv().ok()) else {
                 return;
             };
@@ -460,5 +463,57 @@ impl Process {
                 port,
             })
             .map_err(|e| format!("cannot write endpoint.json: {e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fgos_message_bus_link::Received;
+    use fgos_process::test_support::Scratch;
+
+    #[test]
+    fn one_turn_takes_a_bounded_number_of_frames_and_leaves_the_rest() {
+        let root = Scratch::new("mbus-turn-");
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let _inside = runtime.enter();
+        let (events, _incoming) = channel();
+        let key = LinkKey::from_pkcs8(&LinkKey::generate().unwrap()).unwrap();
+        let loopback = "127.0.0.1".parse().unwrap();
+        let port = wire::free_port(loopback).unwrap();
+        let mut wire = Wire::open(&key, &[loopback].into(), port, b"{}", events.clone()).unwrap();
+        let waiting = FRAMES_PER_TURN + 3;
+        let (peer, inbox) = tokio::sync::mpsc::channel(waiting);
+        for _ in 0..waiting {
+            peer.try_send(Received {
+                machine: "machine-b".to_owned(),
+                bytes: Vec::new(),
+            })
+            .unwrap();
+        }
+        wire.inbox = inbox;
+        let mut process = Process {
+            machine: Machine::of_home(&root),
+            locks: root.join("locks"),
+            files: Files::open(&root, &root).unwrap(),
+            args: Args {
+                home: root.to_path_buf(),
+                state_root: root.to_path_buf(),
+                publish: None,
+            },
+            events,
+            network: Err(String::new()),
+            bus: Bus::new(),
+            deliverer: Arc::default(),
+            key: None,
+            wire: Some(wire),
+            open: None,
+            projects: Vec::new(),
+            paired_with: Vec::new(),
+            contact: BTreeMap::new(),
+            port_taken: 0,
+        };
+        process.receive();
+        assert_eq!(process.wire.unwrap().inbox.len(), 3);
     }
 }

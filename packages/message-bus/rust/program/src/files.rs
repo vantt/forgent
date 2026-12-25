@@ -1,28 +1,41 @@
-//! The files of the bus under `<state root>/message-bus/`: its own key, the port it chose, the endpoint the host
-//! publishes, and a status that is only a view.
+//! The files of the bus. Its key is under `~/.fgos/private/message-bus/`, which every confined dispatch sees as
+//! empty; the port it chose, the endpoint the host publishes and a status that is only a view are under
+//! `<state root>/message-bus/`.
 
+use fgos_config::machine;
 use fgos_identity::bridge::Endpoint;
 use fgos_message_bus_link::LinkKey;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 pub(crate) struct Files {
+    home: PathBuf,
     dir: PathBuf,
 }
 
 impl Files {
-    pub fn open(state_root: &Path) -> std::io::Result<Self> {
+    pub fn open(home: &Path, state_root: &Path) -> std::io::Result<Self> {
         let dir = state_root.join("message-bus");
         fgos_holder_lock::state_root::create_state_root(&dir)?;
-        Ok(Self { dir })
+        Ok(Self {
+            home: home.to_path_buf(),
+            dir,
+        })
     }
 
     /// The key of this bus, made once and readable by this user alone.
     pub fn key(&self) -> Result<LinkKey, String> {
-        let path = self.dir.join("key");
+        let lossy = self.home.to_string_lossy().into_owned();
+        let global = machine::global_dir(|_| Some(lossy.clone())).ok_or("no global directory")?;
+        std::fs::create_dir_all(&global).map_err(|e| format!("{}: {e}", global.display()))?;
+        machine::ensure_private_dir(&global).map_err(|e| format!("private directory: {e:?}"))?;
+        let dir = global.join("private").join("message-bus");
+        fgos_holder_lock::state_root::create_state_root(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?;
+        let path = dir.join("key");
         if !path.exists() {
             let made = LinkKey::generate().map_err(|e| e.to_string())?;
-            fgos_durable_file::install_once_with_mode(&self.dir, "key", &made, 0o600)
+            fgos_durable_file::install_once_with_mode(&dir, "key", &made, 0o600)
                 .map_err(|e| format!("cannot write the key: {e}"))?;
         }
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;

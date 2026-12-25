@@ -311,7 +311,7 @@ fn a_machine_paired_with_none_opens_no_port_and_a_second_instance_exits() {
     );
     assert_eq!(sockets(a.bus.as_ref().unwrap()), 0);
     assert!(a.read("endpoint.json").is_null());
-    assert!(!a.state().join("message-bus/key").exists());
+    assert!(!a.root.join("home/.fgos/private/message-bus/key").exists());
     assert_eq!(a.send("notice", None, "x"), Err(Word::NotRunning));
 
     let second = a.command().output().unwrap();
@@ -321,6 +321,18 @@ fn a_machine_paired_with_none_opens_no_port_and_a_second_instance_exits() {
     let child = a.bus.as_mut().unwrap();
     drop(child.stdin.take());
     eventually("the bus to end", || child.try_wait().unwrap().is_some());
+}
+
+#[test]
+fn the_key_of_the_bus_is_kept_in_the_private_directory_that_confinement_hides() {
+    let project = project_file();
+    let mut a = Host::new("machine-a", &project);
+    let b = Host::new("machine-b", &project);
+    a.confirm(&b);
+    a.start();
+    eventually("the key to be made", || !a.read("endpoint.json").is_null());
+    assert!(a.root.join("home/.fgos/private/message-bus/key").is_file());
+    assert!(!a.state().join("message-bus/key").exists());
 }
 
 #[test]
