@@ -64,6 +64,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `human-gate` | `human-gate` | The one authority that decides whether a guarded step needs a human, records the question, turns a human answer into a grant and refuses a guarded step without one. | `docs/platform/human-gate/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
 | `land` | `land` | Commits an accepted change to the trunk: a branch merged cleanly onto the current tip, refused when the trunk changed the same paths since the branch's base, or exact main-checkout paths, pushed, published and recovered under the merge slot. It runs no command and reads no plan, backlog or rendered file. | `docs/platform/land/spec.md` |
+| `message-bus` | `message-bus` | The one component that lets the owner's machines learn of each other's work within seconds: it links confirmed machines directly, carries items on declared channels and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that. | `docs/platform/message-bus/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
 | `process` | `process` | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` |
@@ -217,6 +218,10 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the base-overlap refusal | `land` | `docs/platform/land/spec.md` |
 | the land attempt record (`fgos.land.attempt`) | `land` | `docs/platform/land/spec.md` |
 | agent process gate, env scrub application, and hard ceiling enforcement | `launch-gate` | `docs/platform/run-supervisor/spec.md` |
+| the link between two of the owner's machines: its key, connections and bytes | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the channel table and the services over the link | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the item, the outbox and the lock that says a process accepts items | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the message-bus process | `message-bus` | `docs/platform/message-bus/spec.md` |
 | friction repository and metrics collection | `observe` | `docs/platform/observe/spec.md` |
 | case lifecycle journals and telemetry | `observe` | `docs/platform/observe/spec.md` |
 | Measurement and scorecard calculation across substrate entities (run, session, executor, case, work) | `observe` | `docs/platform/observe/spec.md` |

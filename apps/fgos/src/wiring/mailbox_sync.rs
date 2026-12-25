@@ -10,21 +10,23 @@
 //! tries the seal lock and gives up when another process holds it. The child
 //! writes nothing to the mailbox record, prints nothing unless it failed, and
 //! ends with status 0 on every path: nobody waits for it.
-use super::identity_log::StoreLogDoor;
+use super::identity_log::{sync_events, StoreLogDoor};
 use super::mailbox_body::{self, BodyFetch, Retention};
 use super::mailbox_config::{project_mailbox, CrossMachine};
 use super::mailbox_identity::{session_of, state_root};
 use super::mailbox_ingest::{self, Hold};
 use super::mailbox_remote;
 use fgos_event_store::clone as event_store_clone;
-use fgos_event_store::sync::{sync, sync_status, SyncRequest};
+use fgos_event_store::sync::sync_status;
 use fgos_identity::current::machine_info;
 use fgos_identity::directory;
 use fgos_identity::shared::{self, LogDoor};
 use fgos_mailbox::limits::Loaded;
 use fgos_mailbox::record::{Paths, Record, Reported, Wait};
 use fgos_mailbox::verbs;
-use fgos_mailbox_core::{AckStage, Limits, MailId, RemoteAckFacts, Timestamp};
+use fgos_mailbox_core::{
+    AckStage, Limits, MailId, NudgeReport, RemoteAckFacts, RemoteWake, Timestamp,
+};
 use fgos_process::facts::judge_here;
 use fgos_process::mapped::spawn_detached;
 use std::ffi::OsString;
@@ -73,7 +75,7 @@ fn run(args: &[OsString]) {
     }
     // Bodies are fetched only after an event sync that ran to its end: a body fetch that did not
     // follow an event fetch says nothing about whether a body is gone.
-    let events_fetched = match publish(&dir, &remote) {
+    let events_fetched = match sync_events(&dir, &remote, false, true) {
         Ok(ran) => ran,
         Err(why) => {
             eprintln!("mailbox-sync: {why}");
@@ -94,7 +96,7 @@ fn run(args: &[OsString]) {
     match take_mail(&fgos_dir, &loaded, &cross, &bodies) {
         Ok(taken) => {
             if taken.settled {
-                if let Err(why) = publish(&dir, &remote) {
+                if let Err(why) = sync_events(&dir, &remote, false, true) {
                     eprintln!("mailbox-sync: {why}");
                 }
             }
@@ -217,11 +219,7 @@ fn take_mail(
     let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
     // The wake of mail from another machine runs here, after the record's hold is released and
     // never in the hook, through the same nudge as a send on this machine.
-    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
-    let nudge = super::mailbox_verbs::system_nudge(&versions);
-    let wake = |wake: &fgos_mailbox_core::RemoteWake| {
-        fgos_mailbox::verbs::nudge_remote(wake, &versions, &nudge)
-    };
+    let wake = remote_nudge(loaded);
     let hold = Hold {
         record: &record,
         limits: &loaded.limits,
@@ -240,6 +238,15 @@ fn take_mail(
             unread: report.held_machines.into_iter().collect(),
         }
     })
+}
+
+/// The nudge a mail from another machine gets, whichever way it came.
+pub(super) fn remote_nudge(loaded: &Loaded) -> impl Fn(&RemoteWake) -> Option<NudgeReport> {
+    let versions = super::mailbox_verbs::version_sources(loaded.hook.hook.max_read_bytes);
+    move |wake| {
+        let nudge = super::mailbox_verbs::system_nudge(&versions);
+        fgos_mailbox::verbs::nudge_remote(wake, &versions, &nudge)
+    }
 }
 
 /// What taking mail left for the rest of the sync.
@@ -316,30 +323,6 @@ fn publish_heads(main: &Path, fgos_dir: &Path, limits: &Limits) -> Result<(), St
             .map_err(refusal)?;
     }
     Ok(())
-}
-
-/// One opportunistic sync of the clone `dir` is in; nothing for a directory
-/// in no repository. The hook starts this child only for a clone with a store
-/// or a migrated-events fence. Whether the sync ran to its end: false for a
-/// directory in no repository and when another process held the seal.
-fn publish(dir: &Path, remote: &str) -> Result<bool, String> {
-    let Some(clone) =
-        event_store_clone::open(dir).map_err(|f| format!("{}: {}", f.reason, f.detail))?
-    else {
-        return Ok(false);
-    };
-    let request = SyncRequest {
-        layout: &clone.layout,
-        machine: &clone.machine,
-        remote,
-        no_push: false,
-        opportunistic: true,
-        held_ranks: &[],
-        hot_lock_depth: 0,
-    };
-    sync(&clone.driver, &clone.repo, request)
-        .map(|synced| !synced.busy)
-        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

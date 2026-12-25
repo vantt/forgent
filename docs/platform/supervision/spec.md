@@ -168,6 +168,8 @@ A pass does not queue behind the claim-ref lock: the claim sweep waits 500 ms fo
 
 **One thing arrived.** `fgos watcher tick --arrived <record kind>,...` runs only the definitions whose query reads one of those kinds and raises their rows, with no fetch, sweep or pace, and leaves the tick state alone; `fgos keeper run --events` then applies only the event rules. The periodic full tick and run stay the safety net.
 
+**A notice from another machine.** message-bus hands a notice to `fgos internal message-bus deliver --channel notice`. With `watcher.enabled` on, it waits up to 1 s at random, then waits for the lock `watcher` (a tick under way delays it and never drops it), answers `began`, fetches events without pushing, and runs the same tick under that held lock. A land sends `main-moved`; an answered question sends `question-answered`, from a detached child once its event is pushed. The receiver sends nothing, so two machines cannot keep waking each other. A lost notice costs only time: git carries the same facts.
+
 ## 2. Shared entities
 
 | Entity | Meaning | Owner |

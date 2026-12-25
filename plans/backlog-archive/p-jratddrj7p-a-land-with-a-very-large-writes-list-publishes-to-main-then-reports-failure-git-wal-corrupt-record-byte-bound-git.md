@@ -1,7 +1,8 @@
 ---
 id: p-jratddrj7p
 title: "A land with a very large writes list publishes to main, then reports failure git-wal-corrupt: record byte bound (git)"
-status: proposed
+status: done
+statusC: done
 priority: P1
 area: git
 workType: task

@@ -194,6 +194,22 @@ fn status(env: &InstallEnv) -> Value {
             })
         })
         .collect();
+    let parts: Vec<Value> = look
+        .status
+        .iter()
+        .flat_map(|s| &s.parts)
+        .map(|(name, part)| {
+            json!({
+                "name": name,
+                "state": part.state,
+                "pid": part.process.as_ref().map(|p| p.pid),
+                "restarts": part.restarts,
+                "lastDeath": part.last_death,
+                "lastDeathAt": part.last_death_at,
+                "reason": part.reason,
+            })
+        })
+        .collect();
     problems.extend(look.status.iter().flat_map(|s| s.problems.clone()));
     let guard = look.guard.as_ref();
     json!({
@@ -209,6 +225,7 @@ fn status(env: &InstallEnv) -> Value {
         "restarts": guard.map(|g| g.restarts),
         "lastDeath": guard.and_then(|g| g.last_death.as_ref()),
         "lastDeathAt": guard.and_then(|g| g.last_death_at.as_ref()),
+        "parts": parts,
         "projects": projects,
         "problems": problems.iter().map(|p| json!({ "file": p.file, "reason": p.reason })).collect::<Vec<_>>(),
     })

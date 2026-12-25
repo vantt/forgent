@@ -12,6 +12,7 @@ pub mod git;
 pub mod holder_lock;
 pub mod identity;
 pub mod mailbox;
+pub mod message_bus;
 pub mod observe;
 pub mod packaging;
 pub mod run_supervisor;
@@ -254,6 +255,7 @@ const GROUPS: &[&Rows] = &[
     &holder_lock::GROUP,
     &identity::GROUP,
     &mailbox::GROUP,
+    &message_bus::GROUP,
     &observe::GROUP,
     &packaging::GROUP,
     &run_supervisor::GROUP,
@@ -620,7 +622,7 @@ mod tests {
     #[test]
     fn the_registry_the_host_embeds_parses_and_lists_exactly_the_adapters_the_host_has() {
         let registry = registry().unwrap();
-        assert_eq!(registry.rows.len(), 124);
+        assert_eq!(registry.rows.len(), 125);
         assert_eq!(registry.fixes.len(), 34);
     }
 

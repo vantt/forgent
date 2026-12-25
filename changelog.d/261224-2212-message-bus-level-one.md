@@ -1,0 +1,1 @@
+- Added: `message-bus`, a direct link between the machines you have confirmed: mail, "main moved", "question answered" and machine status arrive within seconds, beside git. With no confirmed machine it opens no network port; turn it off with `messageBus.enabled: false`.

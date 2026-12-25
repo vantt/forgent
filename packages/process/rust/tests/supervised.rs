@@ -65,6 +65,7 @@ fn waiting_child(dir: &Path, name: &str, output: Option<&File>) -> SupervisedChi
         cwd: dir.to_path_buf(),
         env: vars,
         output,
+        input: false,
     })
     .expect("spawn")
 }
@@ -212,6 +213,7 @@ fn a_supervised_child_gets_no_handle_beyond_its_three_streams() {
         cwd: dir.clone(),
         env: Vec::new(),
         output: Some(&leaky),
+        input: false,
     })
     .expect("spawn");
     std::thread::sleep(Duration::from_millis(50));

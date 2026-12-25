@@ -139,6 +139,8 @@ Numbers and meaning are those of the discussion's section 6. "On one machine" me
 
 1. [core] Mail sent from one machine is in the other's mailbox and "received" is back at the sender, p99 under 2 s over 100
    mails, on one machine (`apps/fgos/tests/message_bus.rs`).
+   Owner decision, 2026-12-25: on one machine the 2 s bound is judged on a release build and, with `bodyRef` on, from
+   the hand-off to the bus. `send` itself takes about 5 s there (the push of the body to origin) and is `p-5cjrus36wg`.
 2. [core] A notice calls the watcher within 2 s. Many notices during a running watcher cause exactly one more run
    (`apps/fgos/tests/message_bus_notice.rs`; the rule itself with a fake clock in the service crate).
 3. [core] The other machine's status is in Identity's machine register; `message-bus` keeps no copy (same file; Identity tests).
