@@ -3850,8 +3850,8 @@ fn idle_nudge_history(scene: &Scene) -> PathBuf {
 
 // The existing nudge event test starts after escalation and never runs the old-mail tending path.
 #[test]
-fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_history_after_mail_is_read()
-{
+fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_history_after_mail_is_read(
+) {
     let config = WATCHER_CONFIG.replace(
         "  idleIntervalSec: 1",
         "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
@@ -3931,6 +3931,157 @@ fn an_idle_nudge_logs_its_refusal_preserves_it_through_escalation_and_clears_his
     assert!(cleared.get(role).is_none(), "{cleared}");
 }
 
+/// Makes the kept history of `role` claim its last nudge was at `last`, so a later keeper run finds it due.
+fn set_idle_nudge_last(path: &Path, role: &str, last: i64) -> Value {
+    let mut history: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    history[role]["last"] = serde_json::json!(last);
+    fs::write(path, history.to_string()).unwrap();
+    history
+}
+
+/// Edits the one Identity record of the scene's head in place.
+fn edit_head_identity(scene: &Scene, edit: impl Fn(&mut Value)) {
+    let identity = fgos_identity::directory::directory(&scene.root.join("state"));
+    let mut edited = 0;
+    for entry in fs::read_dir(identity).unwrap().flatten() {
+        if entry.path().extension().is_some_and(|e| e == "json") {
+            let mut record: Value =
+                serde_json::from_slice(&fs::read(entry.path()).unwrap()).unwrap();
+            edit(&mut record);
+            fs::write(entry.path(), record.to_string()).unwrap();
+            edited += 1;
+        }
+    }
+    assert_eq!(edited, 1, "one registered holder");
+}
+
+// The test above stops at the raise; no other test runs the keeper after it while no wake ever arrived.
+#[test]
+fn a_head_whose_wakes_were_refused_is_nudged_again_once_per_limit_after_the_raise_until_one_arrives(
+) {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("idle-mail-recovers", &config);
+    let (herdr, _record, now) = old_idle_mail(&scene);
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    let run = || {
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let due = || set_idle_nudge_last(&path, role, now - 61);
+    let nudged = |log: &str| log.contains("idle-nudge at=");
+    let events = || {
+        scene.data(&["supervisor", "queue", "--json"])["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|e| e["ref"].as_str().is_some_and(|s| s.contains(role)))
+            .count()
+    };
+    run();
+    for _ in 0..2 {
+        due();
+        run();
+    }
+    assert_eq!(events(), 1);
+
+    assert!(!nudged(&run()), "not before a full limit has passed");
+    due();
+    assert!(nudged(&run()), "a refused wake is asked again");
+    assert!(!nudged(&run()), "once per limit");
+    for status in ["working", "unknown"] {
+        fs::write(herdr.dir.join("agent-status"), status).unwrap();
+        due();
+        assert!(!nudged(&run()), "{status}: never typed into");
+    }
+    fs::write(herdr.dir.join("agent-status"), "idle").unwrap();
+
+    // The cause of the refusal goes away: the pane becomes routable, shows an empty composer with an agent in
+    // its foreground, and the head runs a CLI version on record.
+    // The fake pane never redraws, so the submitted line is already in the transcript above the composer.
+    let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
+    let line = fgos_mailbox::nudge::NUDGE_LINE;
+    fs::write(
+        herdr.dir.join("screen.txt"),
+        format!("> {line}\n{earlier}❯\n──────\n"),
+    )
+    .unwrap();
+    let exe = scene.root.join("claude-exe/versions/99.0.1");
+    fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    // `install` writes the executed copy in its own process, so no forked child holds it open (ETXTBSY).
+    assert!(std::process::Command::new("install")
+        .args(["-m", "700"])
+        .arg(std::fs::canonicalize("/bin/sh").unwrap())
+        .arg(&exe)
+        .status()
+        .unwrap()
+        .success());
+    let mut foreground = std::process::Command::new(&exe)
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    fs::write(
+        herdr.dir.join("foreground.pid"),
+        foreground.id().to_string(),
+    )
+    .unwrap();
+    edit_head_identity(&scene, |record| {
+        record["ids"]["terminal"]["key"] = serde_json::json!("idle-mail-slot");
+    });
+    let claude = scene.root.join("claude-config");
+    fs::create_dir_all(claude.join("sessions")).unwrap();
+    let pid = std::process::id();
+    fs::write(
+        claude.join(format!("sessions/{pid}.json")),
+        serde_json::json!({"pid": pid, "sessionId": "old-mail", "version": "99.0.1"}).to_string(),
+    )
+    .unwrap();
+    scene.vars.borrow_mut().push((
+        "CLAUDE_CONFIG_DIR".into(),
+        claude.to_string_lossy().into_owned(),
+    ));
+    fs::write(
+        scene.root.join("state/typed-wake-versions.json"),
+        r#"{"claude":["99.0.1"]}"#,
+    )
+    .unwrap();
+    due();
+    let log = run();
+    assert!(log.contains(r#"result={"status":"typed"}"#), "{log}");
+    due();
+    assert!(!nudged(&run()), "a delivered wake ends the retries");
+    assert_eq!(events(), 1, "no second event");
+    let _ = foreground.kill();
+    let _ = foreground.wait();
+}
+
+// Every other history test keeps the same mail pending; none has newer mail than the kept nudge.
+#[test]
+fn mail_that_arrived_after_the_last_nudge_does_not_inherit_the_spent_tries() {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("idle-mail-new", &config);
+    let (_herdr, _record, now) = old_idle_mail(&scene);
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    keep(&scene);
+    // The history an earlier, since read, mail left: spent before the pending mail (120 s old) was recorded.
+    let mut history = set_idle_nudge_last(&path, role, now - 300);
+    history[role]["tries"] = serde_json::json!(3);
+    history[role]["result"] = serde_json::json!({"status": "sent"});
+    fs::write(&path, history.to_string()).unwrap();
+    keep(&scene);
+    let fresh: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(fresh[role]["tries"], 1, "{fresh}");
+}
+
 // No other test replays old unread mail through the keeper's identity, lock and activity skips.
 // These are conservative skips, not evidence that one caused the historical planner's missed wake.
 #[test]
@@ -3940,12 +4091,17 @@ fn old_mail_survives_a_missing_holder_a_busy_record_and_unknown_activity_and_is_
         "  idleIntervalSec: 1",
         "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
     );
-    for case in ["missing-holder", "record-busy", "activity-unknown"] {
+    for case in [
+        "unlisted-head",
+        "holder-without-cli-session",
+        "record-busy",
+        "activity-unknown",
+    ] {
         let scene = Scene::new(case, &config);
         let (herdr, record, now) = old_idle_mail(&scene);
         let identity = fgos_identity::directory::directory(&scene.root.join("state"));
         let mut removed = Vec::new();
-        if case == "missing-holder" {
+        if case == "unlisted-head" {
             for entry in fs::read_dir(&identity).unwrap().flatten() {
                 if entry.path().extension().is_some_and(|e| e == "json") {
                     removed.push((entry.path(), fs::read(entry.path()).unwrap()));
@@ -3953,6 +4109,19 @@ fn old_mail_survives_a_missing_holder_a_busy_record_and_unknown_activity_and_is_
                 }
             }
             assert!(!removed.is_empty(), "the registered holder was removed");
+        }
+        // Identity still lists the head as running, so the keeper reaches its holder and finds no CLI session.
+        if case == "holder-without-cli-session" {
+            for entry in fs::read_dir(&identity).unwrap().flatten() {
+                if entry.path().extension().is_some_and(|e| e == "json") {
+                    removed.push((entry.path(), fs::read(entry.path()).unwrap()));
+                }
+            }
+            edit_head_identity(&scene, |record| {
+                record["ids"].as_object_mut().unwrap().remove("cliSession");
+            });
+            let listed = scene.data(&["session", "list", "--json"]).to_string();
+            assert!(listed.contains("head:planner-old-mail"), "{listed}");
         }
         if case == "activity-unknown" {
             fs::write(herdr.dir.join("agent-status"), "unknown").unwrap();

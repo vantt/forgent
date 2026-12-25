@@ -2764,7 +2764,8 @@ fn idle_limit_sec(root: &Path) -> i64 {
 /// Wakes the live heads whose mail sat unread while their pane is idle, through the mailbox's own nudge: never text
 /// of the watcher's own. Each head's history (nudges asked, when) is kept under `.fgos/runtime/keeper`, and
 /// [`watcher::idle_nudge_step`] decides what one tick does. A head with no mail forgets its history; one whose
-/// two nudges went unanswered raises one event. Best-effort: an unreadable mailbox or identity leaves the heads.
+/// two nudges went unanswered raises one event, and is nudged again only while its last nudge was refused or
+/// failed. Best-effort: an unreadable mailbox or identity leaves the heads.
 #[cfg(unix)]
 fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::Raise) {
     use wake::StopSession;
@@ -2805,12 +2806,6 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         else {
             continue;
         };
-        let kept = history.get(role).and_then(|v| {
-            Some(watcher::IdleNudge {
-                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
-                last: v["last"].as_i64()?,
-            })
-        });
         let Ok(age) = fgos_mailbox::verbs::pending_age_secs(
             &record,
             &key,
@@ -2820,8 +2815,20 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         ) else {
             continue;
         };
+        let age = age.map(|a| i64::try_from(a).unwrap_or(i64::MAX));
+        // Mail that arrived after the kept nudge is not what that history counted: it starts with none.
+        let last = history.get(role).and_then(|entry| entry["last"].as_i64());
+        if last.zip(age).is_some_and(|(last, age)| now - age > last) {
+            history.remove(role);
+        }
+        let kept = history.get(role).and_then(|v| {
+            Some(watcher::IdleNudge {
+                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
+                last: v["last"].as_i64()?,
+            })
+        });
         // The pane is read only for a head with mail old enough to need a wake.
-        let activity = if age.is_some_and(|a| i64::try_from(a).unwrap_or(i64::MAX) >= limit) {
+        let activity = if age.is_some_and(|a| a >= limit) {
             HostStop {
                 root: root.to_path_buf(),
             }
@@ -2829,17 +2836,25 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         } else {
             wake::Activity::Unknown
         };
-        let (step, next) = watcher::idle_nudge_step(
-            kept,
-            activity,
-            age.map(|a| i64::try_from(a).unwrap_or(i64::MAX)),
-            now,
-            limit,
-        );
+        let (mut step, mut next) = watcher::idle_nudge_step(kept, activity, age, now, limit);
         let mut result = history
             .get(role)
             .and_then(|entry| entry.get("result"))
             .cloned();
+        // A refused or failed nudge never reached the session, so spent tries do not end it: after the raise it is
+        // asked again once per limit. The count stays, so no second event is raised.
+        let unreached = result
+            .as_ref()
+            .is_some_and(|r| matches!(r["status"].as_str(), Some("refused" | "error")));
+        if let Some(seen) = kept.filter(|seen| {
+            unreached
+                && activity == wake::Activity::Idle
+                && seen.tries > watcher::IDLE_NUDGE_TRIES
+                && now - seen.last >= limit
+        }) {
+            step = watcher::IdleNudgeStep::Nudge;
+            next = Some(watcher::IdleNudge { last: now, ..seen });
+        }
         match step {
             watcher::IdleNudgeStep::Leave => {}
             watcher::IdleNudgeStep::Nudge => {
