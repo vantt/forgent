@@ -16,6 +16,7 @@ pub mod operation_provider_router;
 pub mod packs;
 pub mod providers;
 pub mod registry;
+pub mod verify_contract;
 
 pub use authority_gate::{AdmissionRefused, CallerAdmission, GrantRefused, ProviderGrant};
 pub use catalog::CATALOG;

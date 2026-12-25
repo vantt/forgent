@@ -494,6 +494,15 @@ test('a test file that exits after its first case fails the run, naming the file
   assert.ok(vanishedCases[0].reported < 3, why);
 });
 
+test('a real run writes the verify report with the cases that ran, skipped ones left out', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-report-'));
+  fs.writeFileSync(path.join(root, 'two.test.mjs'), "import { test } from 'node:test';\ntest('a', () => {});\ntest('b', () => {});\ntest.skip('c', () => {});\n");
+  const report = path.join(root, 'report');
+  const { status } = runTestsRaw({ root, cwd: root, stdio: 'ignore', log: () => {}, env: { ...process.env, FGOS_VERIFY_REPORT: report } });
+  assert.equal(status, 0);
+  assert.equal(fs.readFileSync(report, 'utf8'), '{"testsRun":2}\n');
+});
+
 test('declaredTestCases counts statement-level and describe-level cases and calls a generated one dynamic', () => {
   const head = "import { test, it, describe } from 'node:test';\n";
   assert.deepEqual(declaredTestCases(`${head}test('a', () => {});\ntest.skip('b', () => {});\n// test('c', () => {});\nconst s = "test('d')";\n`), { declared: 2, dynamic: false });

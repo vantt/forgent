@@ -801,6 +801,14 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
   **Giới hạn:** head lead bị giam chỉ ghi được thư mục plan (PS-24, supervision spec) nên vẫn giao worker; quyền này
   không được nới ở đây.
 
+### Giao kèo verify giữa harness và lệnh của dự án (2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Harness đưa:** mọi lệnh verify (của unit, `unitVerify`, `verify`, cổng cuối) nhận `FGOS_VERIFY_BASE` (điểm rẽ nhánh khỏi trunk; rỗng khi git không trả lời được), `FGOS_VERIFY_CHANGED_FILES` (file liệt kê đường dẫn đã đổi, mỗi dòng một đường dẫn) và `FGOS_VERIFY_REPORT`.
+- **Lệnh trả:** exit 0 là đạt; lệnh chạy test nối thêm dòng `{"testsRun": N}` vào report. Tổng bằng 0 hoặc report hỏng thì không bao giờ xanh. Lệnh không ghi gì vẫn xét theo exit code (lệnh cũ của dự án khác không bị phá).
+- **Adapter:** `fgos coding test run` là một người dùng giao kèo: đếm Node qua cùng report mà runner của dự án ghi, đếm cargo qua dòng `test result:`; không chọn test hộ dự án khác ngoài Node và Cargo. Dự án không khai test nào bị từ chối `no-tests-declared`.
+- **Kiến thức test của dự án:** cửa đã có là unit chỉ dẫn của dự án (`core/instructions/` hoặc `domains/<domain>/instructions/`) với `when: {sessionType: [worker]}`, biên dịch vào bộ luật của dự án; ASC ghép vào lời giao worker. Không thêm cửa mới.
+
 ### Unit check là config của dự án, persona là của activity (plan `261225-0948-coding-deliver-uses-the-design`, 2026-12-25)
 
 - **Trạng thái:** Settled.

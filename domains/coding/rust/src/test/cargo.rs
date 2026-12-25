@@ -286,6 +286,28 @@ pub fn rust_reach(
     }
 }
 
+/// How many tests the `test result:` lines of a `cargo test` run say ran (passed and failed; ignored and filtered
+/// out did not); `None` without such a line.
+pub fn cargo_tests_ran(stdout: &str) -> Option<u64> {
+    let mut total = None;
+    for line in stdout.lines() {
+        let Some(result) = line.strip_prefix("test result:") else {
+            continue;
+        };
+        let ran: u64 = result
+            .split([';', '.'])
+            .filter_map(|part| {
+                let part = part.trim();
+                part.strip_suffix(" passed")
+                    .or_else(|| part.strip_suffix(" failed"))
+                    .and_then(|n| n.trim().parse::<u64>().ok())
+            })
+            .sum();
+        total = Some(total.unwrap_or(0) + ran);
+    }
+    total
+}
+
 /// The Rust side of the toolchain port: the workspace's crates, the crates a change reaches, `cargo test`.
 pub struct RustToolchain;
 
@@ -393,6 +415,7 @@ impl Toolchain for RustToolchain {
             env: request.env,
             cwd: request.root.to_path_buf(),
             scrub: true,
+            stdout_copy: None,
             stderr_copy: request.stderr_copy,
             stdout_to_stderr: false,
         }

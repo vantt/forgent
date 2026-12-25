@@ -75,6 +75,7 @@ pub fn gate_record(command: &str, outcome: &str, verified: &Value) -> Value {
         "timedOut": verified.get("infrastructure") == Some(&json!("timeout")),
         "durationMs": verified.get("durationMs").cloned().unwrap_or(Value::Null),
         "outputDigest": verified.get("outputDigest").cloned().unwrap_or(Value::Null),
+        "testsRun": verified.get("testsRun").cloned().unwrap_or(Value::Null),
     })
 }
 
