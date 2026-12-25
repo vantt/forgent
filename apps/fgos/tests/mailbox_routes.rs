@@ -4748,6 +4748,46 @@ fn a_link_mail_that_cannot_or_must_not_be_taken_leaves_the_record_as_it_was() {
     assert_eq!(mail_count(&cross.beta), 1);
 }
 
+#[test]
+fn a_link_mail_naming_a_machine_that_did_not_send_it_pins_no_machine() {
+    let cross = two_machines();
+    let alpha = fgos_identity::machine::read(&cross.alpha_root).unwrap();
+    let from = format!("{alpha}/s1");
+    let now = fgos_identity::text::iso_utc_now();
+    let signed = signed_mail(
+        &cross,
+        "made-up",
+        &from,
+        &Mail::Inline("hi"),
+        &now,
+        &cross.alpha_root,
+    );
+    let pins = || {
+        fgos_identity::pins::list(&cross.beta_root)
+            .unwrap()
+            .into_iter()
+            .map(|pin| pin.machine_id)
+            .collect::<Vec<_>>()
+    };
+    let before = pins();
+
+    // The made-up id in the sender and the signature, then in the signature alone.
+    let mut both = signed.clone();
+    both["from"]["machine"] = "made-up-machine".into();
+    both["from"]["id"] = "made-up-machine/s1".into();
+    both["sig"]["machineId"] = "made-up-machine".into();
+    let mut signature_only = signed.clone();
+    signature_only["sig"]["machineId"] = "made-up-machine".into();
+    for payload in [both, signature_only] {
+        let item = link_item(&payload, &alpha, None);
+        assert_eq!(
+            deliver_mail(&cross.beta, &[item]),
+            [refused("remote-signature")]
+        );
+    }
+    assert_eq!(pins(), before);
+}
+
 /// A machine that holds 1,024 ids is left to Git by the link; at 4,096 its Git mail waits in the
 /// log with the cursor before it. Another machine's ids never count against it.
 #[test]

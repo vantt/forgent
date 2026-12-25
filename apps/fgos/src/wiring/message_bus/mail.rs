@@ -90,14 +90,15 @@ mod unix {
             return Err(NotReady);
         }
         let refused = |reason: CounterReason| Ok(Taken::Refused(reason.code()));
+        // The link proved which machine sent the item; only that machine's own mail is taken. This
+        // comes before the signature check, which pins an unknown machine.
+        if item.from.as_deref() != payload["from"]["machine"].as_str() {
+            return refused(CounterReason::RemoteSignature);
+        }
         let mut mail = match mailbox_ingest::verify(&root, payload, sent_at, now_secs, &cross) {
             Ok(mail) => mail,
             Err((reason, _)) => return refused(reason),
         };
-        // The link proved which machine sent the item; only that machine's own mail is taken.
-        if item.from.as_deref() != Some(mail.machine.as_str()) {
-            return refused(CounterReason::RemoteSignature);
-        }
         let machine = machine_info(&root).map_err(|r| r.reason)?;
         if payload["to"]["machine"].as_str() != Some(machine.id.as_str()) {
             return refused(CounterReason::RemoteMisaddressed);

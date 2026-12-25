@@ -199,13 +199,14 @@ pub(super) fn verify(
         .as_object_mut()
         .and_then(|object| object.remove("sig"))
         .and_then(|sig| serde_json::from_value(sig).ok());
+    // Checked before the signature: verifying pins an unknown machine id.
     let verified = signature
         .as_ref()
+        .filter(|signature| signature.machine_id == machine)
         .and_then(|signature| {
             let bytes = signed_bytes(domain, &unsigned).ok()?;
             signing::verify(root, &bytes, signature).ok()
-        })
-        .filter(|verified| verified.machine_id == machine);
+        });
     let Some(verified) = verified else {
         return Err((CounterReason::RemoteSignature, machine));
     };
