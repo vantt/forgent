@@ -2,14 +2,16 @@
 contract: plan-v1
 title: "Trunk red: two pack_release tests fail for every run a lead starts, because the test host inherits FGOS_HEAD_ROLE"
 lane: fast
-status: ready
+status: running
 blockedBy: []
-base: ab4f977a668cefa26de87dd7e74eed9b8bede300
+base: 0f390640aa149086eae322a4732088305a3d27a6
+lead: head:lead-forgent-261225-2301-fast-p-f8f1a
 host: fg-server-sqs7es
 source:
   - p-dymwc4gqiv
 footprint:
   - plans/261225-2301-fast-p-dymwc4gqiv/**
+  - apps/fgos/tests/pack_release.rs
 created: 2026-12-25
 ---
 
@@ -39,7 +41,7 @@ Trunk red: two pack_release tests fail for every run a lead starts, because the 
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-dymwc4gqiv](phase-01-fast-lane.md) | - | `plans/261225-2301-fast-p-dymwc4gqiv/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-dymwc4gqiv](phase-01-fast-lane.md) | - | `plans/261225-2301-fast-p-dymwc4gqiv/**`, `apps/fgos/tests/pack_release.rs` | 1 | running |
 
 ## Unattended run
 
