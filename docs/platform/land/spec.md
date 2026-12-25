@@ -124,7 +124,7 @@ in its own worktree, re-verifies as its domain doctrine says and lands again (fo
 | `land-conflict-aborted` | The branch does not merge cleanly onto the tip. For a `derived` path the detail names the repair: take the target's copy, regenerate, commit. |
 | `claim-lost` | The branch serves a running plan whose claim ref on origin now names another machine, or a higher epoch than this machine recorded: the claim was taken over (work-state spec, "Claim ref"). Nothing is merged; the branch, its commits and its worktree are untouched and a coordination event names the new holder. Not retryable here: the new holder decides what to do with the branch. |
 | `land-outside-footprint` | The branch changed a path outside the caller's footprint globs. |
-| `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or named by a paths land. |
+| `main-checkout-dirty-overlap` | A dirty or untracked main-checkout path is written by the branch's own diff or by the built candidate, or named by a paths land. |
 | `land-target-unknown` | No trusted trunk (no remote HEAD); run `git remote set-head origin -a` once. |
 | `land-retries-exhausted` | The target kept moving for the whole retry budget. |
 | `land-recovery-required` | A journalled land needs `fgos git recover`. A branch land whose commit origin already holds does not refuse with it for a failed local publish (section 3). |
