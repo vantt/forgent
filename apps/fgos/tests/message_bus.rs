@@ -157,6 +157,8 @@ fn mails_are_answered_fast(body_ref: bool) {
 }
 
 #[test]
+// The bound is a property of the release build; the message-bus workflow runs it there.
+#[cfg_attr(debug_assertions, ignore = "speed bound: judged on a release build")]
 fn a_hundred_mails_are_received_and_answered_in_under_two_seconds() {
     mails_are_answered_fast(false);
 }

@@ -8,6 +8,9 @@ on:
   push:
     paths:
       - 'packages/message-bus/**'
+      - 'apps/fgos/src/wiring/message_bus/**'
+      - 'apps/fgos/tests/message_bus*.rs'
+      - 'apps/fgos/tests/message_bus_world/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/message-bus.yml'
@@ -51,3 +54,7 @@ jobs:
 
       - name: Link tests
         run: cargo test --locked -p fgos-message-bus-link -- --nocapture
+
+      - name: Whole path on one machine, release build
+        if: runner.os == 'Linux'
+        run: cargo test --locked --release -p fgos --test message_bus --test message_bus_notice -- --nocapture
