@@ -2517,6 +2517,60 @@ fn a_land_onto_the_trunk_asks_the_human_gate_door_through_the_real_host_and_no_i
 }
 
 #[test]
+fn a_plan_branch_land_names_the_other_origin_branch_of_its_plan() {
+    // Owns: the host ties branch names to a plan with `land_plan` and hands that to the land's sibling port. What
+    // counts as unlanded is owned by `packages/land/rust/tests/land.rs`; no other test lands beside a second branch.
+    if fgos_identity::confined_by_os() == Some(true) {
+        eprintln!("skip: a_plan_branch_land_names_the_other_origin_branch_of_its_plan: running under the fgOS gate");
+        return;
+    }
+    let scene = Scene::new("land-sibling", WATCHER_CONFIG);
+    let project = scene.project();
+    fs::create_dir_all(project.join(format!("plans/{PLAN}"))).unwrap();
+    commit_plan(&scene, &two_phase_plan("running"));
+    scene.data(&[
+        "backlog",
+        "set",
+        &format!("plan:{PLAN}"),
+        "--status",
+        "running",
+    ]);
+    for branch in ["demo/plan", "demo/plan-2", "scratch/x"] {
+        let path = format!("src/{}.txt", branch.replace('/', "-"));
+        git(&project, &["checkout", "-q", "-b", branch, "main"]);
+        fs::create_dir_all(project.join("src")).unwrap();
+        fs::write(project.join(&path), "topic\n").unwrap();
+        git(&project, &["add", "-f", &path]);
+        git(&project, &["commit", "-qm", branch]);
+        git(&project, &["checkout", "-q", "main"]);
+    }
+    git(
+        &project,
+        &["push", "-q", "origin", "demo/plan-2", "scratch/x"],
+    );
+    let remote_tip = || {
+        git(
+            &scene.root.join("remote.git"),
+            &["rev-parse", "refs/heads/main"],
+        )
+    };
+    let before = remote_tip();
+
+    let refused = scene.run(&["land", "demo/plan", "--json"]);
+    let out = text(&refused);
+    assert!(!refused.status.success(), "{out}");
+    assert!(out.contains("[land-sibling-unlanded]"), "{out}");
+    assert!(out.contains("`demo/plan-2` at "), "{out}");
+    assert!(!out.contains("scratch/x"), "{out}");
+    assert_eq!(remote_tip(), before, "a refused land pushed");
+
+    // The branch of other work alone does not hold the plan's land.
+    git(&project, &["push", "-q", "origin", ":demo/plan-2"]);
+    let landed = scene.data(&["land", "demo/plan", "--json"]);
+    assert_eq!(landed["mainSha"], remote_tip(), "{landed}");
+}
+
+#[test]
 fn a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate() {
     if fgos_identity::confined_by_os() == Some(true) {
         eprintln!("skip: a_land_below_the_disk_floor_is_refused_capacity_held_and_makes_no_candidate: running under the fgOS gate");

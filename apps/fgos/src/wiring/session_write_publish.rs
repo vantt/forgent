@@ -565,6 +565,7 @@ pub(super) fn with_land_ports<T>(
         load_1m: None,
         capacity: None,
         consent: None,
+        sibling: None,
     };
     Ok(run(&ports))
 }
@@ -959,6 +960,7 @@ mod tests {
             load_1m: None,
             capacity: None,
             consent: None,
+            sibling: None,
         };
         let command = LandCommand {
             branch: Some("discussion/topic".to_owned()),
