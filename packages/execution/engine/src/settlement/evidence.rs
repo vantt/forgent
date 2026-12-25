@@ -282,6 +282,11 @@ pub fn classify_evidence_to_outcome_facts(input: &EvidenceInput<'_>) -> Evidence
         if has_external {
             return facts("completed", "verified", verdict, None, allow());
         }
+        // The runner merged the sync base for this round: with the worker's report, having nothing more to change
+        // is a result. A bare "done" without one stays unevidenced.
+        if str_of(input.assignment, "syncMerge").is_some() && has_worker_report {
+            return facts("completed", "reported", verdict, None, allow());
+        }
         return facts("completed", "no-evidence", "inconclusive", None, None);
     }
     // A provider stop on an unclaimed exit-0 run beats any inferred pass or no-report fallback.
