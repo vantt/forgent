@@ -1,0 +1,2 @@
+- Added: the marketing pack has a lead skill (`fgos-marketing-leading`), a `brand-guardian` persona and task-specs for `marketing/content-publish`.
+- Changed: `marketing/content-publish` runs a brand check before the human approval (frame of 4 dispatches), and publish refuses a piece without `source_piece` or one derived from a derived piece.

@@ -216,6 +216,17 @@ export function checkTaskSpecsResolve(root = INSTALL_ROOT) {
       }
     }
   }
+  // A playbook names its task-specs on unit templates instead of step operations.
+  for (const [domainName, domain] of Object.entries(DOMAINS)) {
+    for (const wf of Object.values(domain.workflows ?? {})) {
+      for (const unit of (wf.steps ?? []).flatMap((step) => step.units ?? [])) {
+        const specId = unit.template?.taskSpec;
+        if (specId && !fs.existsSync(resolveTaskSpecPath(domainName, specId, root))) {
+          missing.push(`${wf.id}.units.${unit.id} -> "${specId}"`);
+        }
+      }
+    }
+  }
   const CORE_TASK_SPECS = [
     'fgos-routing',
     'fgos-clarifying',

@@ -8,7 +8,7 @@
       "id": "marketing/content-publish",
       "title": "Marketing content publication workflow",
       "kind": "playbook",
-      "purpose": "Brief, draft and review marketing copy, get it approved by a person, then publish exactly the approved copy.",
+      "purpose": "Brief, draft and review marketing copy, check it against the brand, get it approved by a person, then publish exactly the approved copy.",
       "milestones": [
         {
           "id": "brief-ready",
@@ -23,6 +23,13 @@
           "evidence": "reviewer verdict",
           "acceptedBy": "runner",
           "settledBy": "draft"
+        },
+        {
+          "id": "brand-checked",
+          "subject": "the brand check of the draft",
+          "evidence": "unit report",
+          "acceptedBy": "runner",
+          "settledBy": "brand-check"
         },
         {
           "id": "copy-approved",
@@ -67,10 +74,22 @@
         {
           "id": "published-on-the-channel",
           "note": "the content is live on the external channel; the workflow records its own publish, not what the channel shows"
+        },
+        {
+          "id": "brand-verdict-blocks",
+          "note": "a brand check that says revise does not stop the gate; the person reads it before approving"
+        },
+        {
+          "id": "source-piece-is-honest",
+          "note": "publish refuses a derived source_piece, but a derived piece declared as none is not detected"
+        },
+        {
+          "id": "claims-keep-conditions",
+          "note": "shortening keeps a claim's conditions; only the reviewer and the person check it"
         }
       ],
       "frameDefaults": {
-        "dispatches": 3,
+        "dispatches": 4,
         "mutatingDispatches": 1,
         "fallbackPerSeat": 2,
         "deviationsBeforeAsk": 0,
@@ -89,7 +108,8 @@
               "template": {
                 "capability": "marketing:research",
                 "pattern": "solo",
-                "objective": "Research audience and draft content brief"
+                "taskSpec": "content-brief",
+                "objective": "Write the content brief from the request and the brand record and audience notes in fgos/knowledge/marketing/: audience, goal, one message, channel, call to action, source_piece (none, or the repo path of the original), and a table of usable claims with source and conditions. Invent nothing; list gaps. Report NEEDS_CONTEXT without a brand record, a channel or a goal. Refuse a source_piece that is itself derived."
               }
             }
           ]
@@ -110,8 +130,27 @@
                   "pass",
                   "findings"
                 ],
+                "taskSpec": "draft-copy",
+                "objective": "Write the complete copy from the brief, ready to publish as it stands, with its source_piece. Use only claims in the brief's claim table, and keep every condition of each one. Review it against the brief and those claims."
+              }
+            }
+          ]
+        },
+        {
+          "id": "brand-check",
+          "title": "Brand Check",
+          "dependsOn": [
+            "draft"
+          ],
+          "units": [
+            {
+              "id": "check-brand",
+              "template": {
+                "capability": "marketing:review",
+                "pattern": "solo",
                 "persona": "brand-guardian",
-                "objective": "Draft marketing copy and review against brand voice"
+                "taskSpec": "brand-check",
+                "objective": "Check the drafted copy against the brand record in fgos/knowledge/marketing/. State the verdict (pass or revise) first, then each finding with the quoted words, the record line it breaks, a replacement, and blocking or advisory. Say what the record does not cover instead of ruling on it. Report NEEDS_CONTEXT without a brand record."
               }
             }
           ]
@@ -120,11 +159,12 @@
           "id": "approval",
           "title": "Human Approval Gate",
           "dependsOn": [
-            "draft"
+            "draft",
+            "brand-check"
           ],
           "gate": {
             "kind": "human",
-            "question": "Approve publication of the marketing content?"
+            "question": "Read the brand check verdict, then approve publication of the drafted copy?"
           }
         },
         {
@@ -142,7 +182,9 @@
                 "writes": [
                   "content/published/**"
                 ],
-                "objective": "Publish approved content artifact"
+                "taskSpec": "publish-content",
+                "objective": "Write the approved copy, unchanged, to one Markdown file under content/published/ with frontmatter source_piece (none, or the repo path of the original). Send nothing to any external channel.",
+                "verify": "field() { awk 'NR==1 && $0!=\"---\"{exit} NR>1 && $0==\"---\"{exit} NR>1 && sub(/^source_piece:[ \\t]*/,\"\"){sub(/[ \\t\\r]+$/,\"\"); gsub(/^[\"\\047]|[\"\\047]$/,\"\"); print; exit}' \"$1\"; }\ngit -c core.quotePath=false ls-files --others --modified --exclude-standard -- content/published | while IFS= read -r piece; do\n  [ -f \"$piece\" ] || continue\n  source=$(field \"$piece\")\n  [ -n \"$source\" ] || { echo \"$piece: no source_piece in frontmatter\"; exit 1; }\n  [ \"$source\" = none ] && continue\n  [ -f \"$source\" ] || { echo \"$piece: source_piece $source not found\"; exit 1; }\n  parent=$(field \"$source\")\n  [ -z \"$parent\" ] || [ \"$parent\" = none ] || { echo \"$piece: source_piece $source is itself derived from $parent\"; exit 1; }\ndone\n"
               }
             }
           ]
@@ -153,7 +195,7 @@
   "sources": {
     "content-publish": {
       "path": "domains/marketing/workflows/content-publish.yaml",
-      "sha256": "b522f4d99b496eef11f592f82bd529ca89e94e0dbd53f9ad3bd9cb8dacef1973"
+      "sha256": "4291df39a33a96f5c4956a29f1f44369692f23f44146b9099d1c75759f0c8d8e"
     }
   }
 }
