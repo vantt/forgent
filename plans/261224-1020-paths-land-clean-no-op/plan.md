@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A paths land with nothing to change answers a clean no-op, without holding up other lands"
-status: ready
-base: 3ef8f0ce626d6181e28a061804be6d543bec4a5c
+status: running
+lead: head:lead-forgent-261224-1020-paths-dd1bd
+host: fg-server2-jdp2bv
+base: 4d213ad7cc3964c41cf258721eeda94ed149caeb
 blockedBy: []
 footprint:
   - packages/land/rust/src/land.rs
@@ -132,7 +134,7 @@ files into a new directory, so it does not meet the no-op.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Answer the no-op in the land door](phase-01-answer-the-no-op-in-the-land-door.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, packages/git/contracts/mutation-census.v1.json, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/supervision_verbs.rs, packages/host-runtime/contracts/command-manifest.json, docs/platform/land/spec.md, changelog.d/261224-1020-paths-land-clean-no-op.md | 1 | draft |
+| 1 | [Answer the no-op in the land door](phase-01-answer-the-no-op-in-the-land-door.md) | - | packages/land/rust/src/land.rs, packages/land/rust/tests/land.rs, packages/git/contracts/mutation-census.v1.json, apps/fgos/src/wiring/land.rs, apps/fgos/src/wiring/land/refusal.rs, apps/fgos/src/wiring/backlog_checkpoint.rs, apps/fgos/src/wiring/item_discovery.rs, apps/fgos/tests/backlog_checkpoint.rs, apps/fgos/tests/supervision_verbs.rs, packages/host-runtime/contracts/command-manifest.json, docs/platform/land/spec.md, changelog.d/261224-1020-paths-land-clean-no-op.md | 1 | parked |
 
 ## Unattended run
 
