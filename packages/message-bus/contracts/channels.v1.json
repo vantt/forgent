@@ -46,7 +46,7 @@
     }
   },
   "peerFrame": {
-    "description": "What one link frame carries between two buses, as one JSON object: an item, or the answer to a call item. The project id is the same for every clone of the project on every machine.",
+    "description": "What one link frame carries between two buses, as one JSON object: an item, or the answer to a call item. The project id is the same for every clone of the project on every machine. An empty frame carries nothing: it is sent to a peer that has had nothing for 2 s, so a lost connection is noticed, and a receiver ignores it.",
     "item": { "frame": "item", "project": "required string, the project id", "item": "required object, an item as item declares it" },
     "answer": { "frame": "answer", "project": "required string, the project id", "answer": "required object, an answer as answer declares it" }
   },
