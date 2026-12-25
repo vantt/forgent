@@ -37,7 +37,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): đã đo lại. Còn 12 kế hoạch không đọc được, không phải 89; nguyên nhân từng cái đã rõ và đều sửa được bằng dữ liệu. Các quyết định ở §4 có hiệu lực khi owner duyệt; câu hỏi duyệt là Q1 của thảo luận này trong kho câu hỏi (q-zmuqzqu23y). Q1 đã hết hạn mà owner chưa trả lời, nên thảo luận vẫn mở và D1-D3 chưa được duyệt; owner vẫn trả lời Q1 được.
+Vòng 1 (2026-12-25, shaper): đã đo lại. Còn 12 kế hoạch không đọc được, không phải 89; nguyên nhân từng cái đã rõ và đều sửa được bằng dữ liệu. Các quyết định ở §4 có hiệu lực khi owner duyệt; câu hỏi duyệt là Q1 của thảo luận này trong kho câu hỏi (q-zmuqzqu23y). Q1 từng hết hạn khi chưa có trả lời, sau đó owner đã trả lời; kho câu hỏi giữ câu trả lời.
 
 ## 2. Mục tiêu & đề bài
 
@@ -69,6 +69,7 @@ Có hiệu lực khi owner duyệt.
 
 - 2026-12-25, vòng 1: shaper đo lại, đề xuất D1-D3, rồi xin owner duyệt trong một câu hỏi (kho câu hỏi giữ mã và câu trả lời).
 - 2026-12-25 11:07 (+07), Q1 (q-zmuqzqu23y): hết hạn, áp dụng mặc định "The discussion stays open." Đây không phải là duyệt; không quyết định nào ở §4 thay đổi.
+- 2026-12-25 13:42 (+07), Q1 (q-zmuqzqu23y): owner trả lời, thay cho mặc định ở trên; nội dung trong kho câu hỏi.
 
 ## 6. Thiết kế đã chốt {#design}
 
