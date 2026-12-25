@@ -26,6 +26,8 @@ struct World {
     opened: RefCell<Vec<Value>>,
     /// The launch requests, in order.
     launched: RefCell<Vec<Value>>,
+    /// The rigor each seat was asked at, in order.
+    bound: RefCell<Vec<String>>,
 }
 
 impl World {
@@ -120,7 +122,11 @@ impl StartPorts for World {
     fn runner_config(&self) -> Result<Value, HeadRefusal> {
         Ok(self.w.get("runner").cloned().unwrap_or_else(|| json!({})))
     }
-    fn bind(&self, _: &str, _: &str, _: &Value) -> Result<Value, HeadRefusal> {
+    fn persona_rigor(&self, _: &str) -> Option<String> {
+        self.text("personaRigor").map(str::to_owned)
+    }
+    fn bind(&self, _: &str, _: &str, rigor: &str, _: &Value) -> Result<Value, HeadRefusal> {
+        self.bound.borrow_mut().push(rigor.to_owned());
         self.refuse("bind")
             .map(|()| json!({ "executor": "claude", "cli": "claude" }))
     }
@@ -305,6 +311,7 @@ fn every_recorded_refusal_of_session_start_stop_rotate_and_answered_is_given_und
             ends: RefCell::new(v["world"]["end"].as_array().cloned().unwrap_or_default()),
             opened: RefCell::new(Vec::new()),
             launched: RefCell::new(Vec::new()),
+            bound: RefCell::new(Vec::new()),
         };
         let a = &v["args"];
         let answered = match v["verb"].as_str().unwrap() {
@@ -431,6 +438,7 @@ fn a_waking_head_refused_a_seat_launches_once_and_the_next_start_still_resumes()
         ends: RefCell::new(Vec::new()),
         opened: RefCell::new(Vec::new()),
         launched: RefCell::new(Vec::new()),
+        bound: RefCell::new(Vec::new()),
     };
     let full = world(w.clone());
     let refused = start::start(&root, &args, &full).unwrap_err();
@@ -486,6 +494,7 @@ fn domain_fact_for(answer: Option<&str>) -> Value {
         ends: RefCell::new(Vec::new()),
         opened: RefCell::new(Vec::new()),
         launched: RefCell::new(Vec::new()),
+        bound: RefCell::new(Vec::new()),
     };
     let args = StartArgs {
         persona: "lead".into(),

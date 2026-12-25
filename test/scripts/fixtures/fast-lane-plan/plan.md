@@ -46,7 +46,7 @@ The supervision edge case described in `p-abcdef2345` behaves as specified witho
 ### Host steps
 | step | argv | executor |
 |---|---|---|
-| land the phase branch after the pre-land verification | fgos land <branch> | lead |
+| land the plan branch after the review and the pre-land verification | fgos land <branch> | lead |
 
 ### Cleanup
 Standing rule.

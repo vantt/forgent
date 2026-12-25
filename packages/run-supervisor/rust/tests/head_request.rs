@@ -200,6 +200,7 @@ fn serve_config(
         request_host_bin: None,
         check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::from([("OUT".to_string(), dir.to_string_lossy().into_owned())]),
         lock_root: dir.join("gate-state/locks"),
@@ -5131,6 +5132,7 @@ fn the_bind_verb_moves_the_role_to_the_agent_session_of_the_connecting_process_r
         request_host_bin: None,
         check_records: std::sync::Arc::new(fgos_run_supervisor::route::NoCheckRecords),
         cwd: dir.clone(),
+        worktree: None,
         project_root: dir.clone(),
         env: BTreeMap::new(),
         lock_root: dir.join("locks"),
@@ -6320,6 +6322,41 @@ fn head_save_of_a_path_outside_the_grant_is_refused_and_commits_nothing() {
         assert_eq!(reply["detail"], path);
     }
     assert!(publish.calls.lock().unwrap().is_empty());
+}
+
+#[test]
+fn head_save_of_a_granted_worktree_commits_there_anything_but_its_project_files() {
+    let publish = Publish::default();
+    let tree =
+        fgos_process::test_support::temp_dir().join(format!("save-tree-{}", std::process::id()));
+    fs::create_dir_all(&tree).unwrap();
+    fs::write(tree.join(".git"), "gitdir: /elsewhere/worktrees/plan\n").unwrap();
+    let granted = tree.clone();
+    let served = serve_config(
+        "save-worktree",
+        DONE_LINE,
+        Ok(true),
+        Identity {
+            publish: publish.clone(),
+            ..Identity::default()
+        },
+        &[SAVE_VERB],
+        Duration::from_secs(5),
+        move |mut cfg| {
+            cfg.persona = "lead".into();
+            cfg.writes = vec!["plans/d".into()];
+            cfg.worktree = Some(granted);
+            cfg
+        },
+    );
+    let reply = save_request(&served, json!({"paths": ["src/a.rs"], "message": "m"}));
+    assert_eq!(reply["result"], "done", "{reply}");
+    let reply = save_request(
+        &served,
+        json!({"paths": [".fgos/config.yaml"], "message": "m"}),
+    );
+    assert_eq!(reply["code"], "path-outside-grant", "{reply}");
+    let _ = fs::remove_dir_all(&tree);
 }
 
 #[test]

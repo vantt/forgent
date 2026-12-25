@@ -5355,7 +5355,12 @@ pub(crate) fn seam_items(
     use fgos_supervision::pull_order;
     let ready = plans.iter().filter(|p| p.status == "ready").map(|p| {
         let item = pull_order::plan_items(p, work).into_iter().next();
-        seam_item(&p.dir, "plan", "ready", item)
+        let mut facts = seam_item(&p.dir, "plan", "ready", item);
+        // A plan's lane is read as its work type, so the route table can give a lane its own rows.
+        if p.is_fast() {
+            facts.work_type = "fast".to_owned();
+        }
+        facts
     });
     let prepared = pull_order::preparation(plans, work, pull)
         .into_iter()

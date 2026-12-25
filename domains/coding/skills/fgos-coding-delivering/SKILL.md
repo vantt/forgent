@@ -20,7 +20,7 @@ This skill is the judgment of delivering code. The commands of verification are 
 ## Never
 
 - Implement a phase yourself: a phase goes to a worker. Only the small fix of your decision bound
-  (`core/agents/lead.yaml`) is yours.
+  (`core/agents/lead.yaml`) is yours. The one exception is a `lane: fast` plan, whose workflow gives you the work.
 - Review a fix you wrote yourself.
 - Run a hand-made land script.
 - Resolve a land conflict by hand in the main checkout.
@@ -35,14 +35,16 @@ This skill is the judgment of delivering code. The commands of verification are 
 The case's first activity reads whether the plan is still needed and still true (task-spec `check-plan`). A `blocked`
 claim means nothing is built from this plan: set it back with `fgos backlog set plan:<dir> --status draft` and raise
 `fgos supervisor raise --kind coordination-help --ref plan:<dir> --reason "plan check blocked: <what no longer holds>"`.
-A `lane: fast` plan is `withdrawn` instead, as `references/fast-lane.md` says for an escalation.
+A `lane: fast` plan has no plan check and none of the waves below: its workflow is `coding/fix-fast`
+(`references/fast-lane.md`).
 
 ## Per wave
 
 The plan integrates on one **plan branch**, `<plan slug>/plan`, checked out in one plan-branch worktree
-`<plan dir name>-plan` that you create once, before the first wave, and keep for yourself. **Every phase** works on its
+`<plan dir name>-plan` that is made when you start (create it only when `git worktree list` does not hold it) and that
+you keep for yourself: you may write it and commit there with `fgos session save`. **Every phase** works on its
 own phase branch `<plan slug>/p<NN>` in its own worktree, forked from the plan branch tip: a sequential phase too
-(fork it after the phase before it is back), and the one phase of a single-phase plan (a fast plan included). Pushing
+(fork it after the phase before it is back), and the one phase of a single-phase plan. Pushing
 the plan branch after a phase comes back is what makes the phase durable.
 
 A case is bound to one worktree, so each phase worktree has its own case. A phase worktree branched after a merge
@@ -62,8 +64,8 @@ plan reads run again.
    the brief. Node tests the phase names run outside the unit's sandbox when the unit could not run them.
 3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD`
    in the phase worktree), with the phase file as the spec. Fix blocking findings through another unit in the phase
-   worktree, or yourself when the fix is within your bound (run its tests, commit it, and send that diff to a reviewer
-   on another model). A `lane: fast` plan reviews as `references/fast-lane.md` says, not by this step.
+   worktree, or yourself on the plan branch once the phase is back, when the fix is within your bound (run its tests,
+   commit it with `fgos session save`, and send that diff to a reviewer on another model).
 4. **Bring the phase back** once it passed its review: "Bringing branches together", one phase at a time. Then remove
    its worktree (`fgos worktree remove <path> --delivered-to <plan slug>/plan`).
 5. **Verify the combined tree** after a wave: the integration verification of `../_shared/plan-contract.md` section 4 on

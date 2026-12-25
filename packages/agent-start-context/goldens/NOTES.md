@@ -16,6 +16,9 @@ Worker prompts are not here. Their persona block is owned by the host's `section
 (`apps/fgos/src/wiring/unit_run_host/persona.rs`, the seven cases that owned the Node renderer), and the rest of a
 worker prompt and brief by the execution vectors (`packages/execution/engine/tests/assignment.rs`).
 
+- The `lead` openings and agent file were changed by hand on 2026-12-25 with `core/agents/lead.yaml`: a lead writes
+  its own plan branch, and does the work of a plan whose workflow gives it to the lead.
+
 ## The three changes the composer is allowed to make
 
 Phase 5 must reproduce every golden byte for byte, except:

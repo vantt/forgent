@@ -29,8 +29,8 @@ pub const BWRAP_DRIVER_VERSION: &str = "local-bwrap-v1";
 pub const CONFINED_MARKER_ENV: &str = "FGOS_CONFINED";
 // One definition of each, in the policy module the driver sits above.
 pub use crate::confinement::policy::{
-    DEFAULT_SEAT_TIMEOUT_MS, MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE,
-    PROJECT_TRANSCRIPTS_RESOURCE,
+    BUILD_TARGET_RESOURCE, DEFAULT_SEAT_TIMEOUT_MS, LINKED_WORKTREE_RESOURCE,
+    MAILBOX_RECORD_RESOURCE, PEER_SESSIONS_RESOURCE, PROJECT_TRANSCRIPTS_RESOURCE,
 };
 const DEFAULT_EXECUTABLE: &str = "/usr/bin/bwrap";
 /// The resource name a launch's private `/tmp` carries in its marker and its finalization entry.
@@ -797,6 +797,8 @@ impl BackendDriver for BwrapDriver {
                 MAILBOX_RECORD_RESOURCE,
                 PEER_SESSIONS_RESOURCE,
                 PROJECT_TRANSCRIPTS_RESOURCE,
+                LINKED_WORKTREE_RESOURCE,
+                BUILD_TARGET_RESOURCE,
             ]);
         }
         if js::str_at(request, &["requirement", "policyId"]) == Some("workspace-write") {

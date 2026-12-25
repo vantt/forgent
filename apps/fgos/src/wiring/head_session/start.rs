@@ -52,7 +52,7 @@ pub trait StartPorts {
     fn origin_claim(&self, dir: &str) -> Result<Option<OriginClaim>, String>;
     /// This machine's id and handle.
     fn this_machine(&self) -> Result<(String, String), String>;
-    /// Ensures the shaper's discussion worktree at `path` on `branch`.
+    /// Ensures the linked worktree a persona's row declares at `path` on `branch`.
     fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal>;
     /// Refuses a persona no agent definition names.
     fn pin(&self, persona: &str) -> Result<(), HeadRefusal>;
@@ -60,7 +60,15 @@ pub trait StartPorts {
     /// handed out again.
     fn handoff(&self, persona: &str, name: &str) -> Option<String>;
     fn runner_config(&self) -> Result<Value, HeadRefusal>;
-    fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal>;
+    /// The rigor the persona's definition names, when it names one.
+    fn persona_rigor(&self, persona: &str) -> Option<String>;
+    fn bind(
+        &self,
+        persona: &str,
+        key: &str,
+        rigor: &str,
+        runner: &Value,
+    ) -> Result<Value, HeadRefusal>;
     /// The soft rotation threshold of the persona.
     fn soft(&self, persona: &str) -> Result<f64, HeadRefusal>;
     /// The session folder the attempt in `run_dir` kept, when it holds a transcript.
@@ -100,8 +108,8 @@ pub fn subject_of(name: &str, task: Option<&Task>) -> String {
     }
 }
 
-/// The discussion worktree of a shaper: `<parent of root>/<root name>-worktrees/<dir>`.
-pub fn discussion_worktree_of(root: &Path, dir: &str) -> PathBuf {
+/// A head's declared worktree: `<parent of root>/<root name>-worktrees/<dir>`.
+pub fn head_worktree_of(root: &Path, dir: &str) -> PathBuf {
     let parent = root.parent().unwrap_or(root);
     let base = root
         .file_name()
@@ -443,14 +451,16 @@ fn origin_hold(dir: &str, ports: &dyn StartPorts) -> Result<Option<String>, Head
     ))
 }
 
-/// The workflow the head of `persona` runs for `task`: the row of its domain's route table for the artifact and status
-/// of the bound file, when that row names one workflow and `persona` is its runner. A running plan is still inside the
-/// workflow that took it `ready`. No domain, no readable table or no such row names none: the opening then says nothing
-/// about a workflow and the head's first step finds it.
-fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<String> {
+/// The workflow the head of `persona` runs for `task`, and the rigor that workflow declares for the head's own
+/// operation (the first one whose role is `persona`). The workflow is the row of its domain's route table for the
+/// artifact and status of the bound file, when that row names one workflow and `persona` is its runner; a plan's `lane`
+/// is read as its work type, so a lane can have rows of its own. A running plan is still inside the workflow that took
+/// it `ready`. No domain, no readable table or no such row names none: the opening then says nothing about a workflow
+/// and the head's first step finds it.
+fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<(String, Option<String>)> {
     let domain = task.domain.as_deref()?;
-    let (artifact, status) = if task.kind == "backlog" {
-        ("item", "init".to_owned())
+    let (artifact, status, lane) = if task.kind == "backlog" {
+        ("item", "init".to_owned(), String::new())
     } else {
         let text = std::fs::read_to_string(root.join(&task.path)).ok()?;
         let status = head_relay::frontmatter_status(&text);
@@ -459,22 +469,44 @@ fn workflow_of(root: &Path, persona: &str, task: &Task) -> Option<String> {
         } else {
             status
         };
-        (task.kind, status)
+        (
+            task.kind,
+            status,
+            head_relay::frontmatter_field(&text, "lane"),
+        )
     };
     let (routes, catalog) = supervision::domain_routes(root, domain).ok()?;
-    let row = fgos_workflow::definition::route_for(&routes, "", artifact, &status)?;
+    let row = fgos_workflow::definition::route_for(&routes, &lane, artifact, &status)?;
     let id = match row["should"].as_array()?.as_slice() {
         [one] => one.as_str()?,
         _ => return None,
     };
-    let runner = &catalog.iter().find(|entry| entry.id == id)?.workflow["runner"];
-    (runner["kind"] == "role" && runner["ref"] == persona).then(|| id.to_owned())
+    let workflow = &catalog.iter().find(|entry| entry.id == id)?.workflow;
+    let runner = &workflow["runner"];
+    if runner["kind"] != "role" || runner["ref"] != persona {
+        return None;
+    }
+    let rigor = workflow["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|step| step["operations"].as_array().into_iter().flatten())
+        .find(|operation| operation["role"] == persona)
+        .and_then(|operation| operation["policy"]["rigor"].as_str())
+        .map(str::to_owned);
+    Some((id.to_owned(), rigor))
 }
 
 /// The start request's `grant`: the cage's writes, mailbox and peers, and `transcripts` (the drafts name) only for a
 /// cage that reads the project's transcripts.
-fn grant_of(cage: &permissions::Cage) -> Value {
+fn grant_of(cage: &permissions::Cage, worktree: Option<&Path>) -> Value {
     let mut grant = json!({ "writes": cage.writes, "mailbox": cage.mailbox, "peers": cage.peers });
+    if let Some(worktree) = worktree {
+        grant["worktree"] = json!(worktree.display().to_string());
+    }
+    if cage.build_target {
+        grant["buildTarget"] = json!(true);
+    }
     if let Some(drafts) = &cage.transcripts {
         grant["transcripts"] = json!(drafts);
     }
@@ -524,23 +556,37 @@ pub fn place_head(
             warnings.extend(origin_hold(&task.dir, ports)?);
         }
     }
+    // The worktree the persona's row declares for its task: the head runs in it, or writes it from the project. A head
+    // that only writes it still starts without it, saying why.
     let mut workdir = None;
-    if persona == "shaper" {
-        if let Some(task) = &task {
-            let path = discussion_worktree_of(root, &task.dir);
-            ports.ensure_worktree(&path, &format!("discussion/{}", task.dir))?;
-            workdir = Some(path);
+    let mut written = None;
+    if let (Some(spec), Some(task)) = (&cage.worktree, &task) {
+        let (dir, branch) = spec.for_task(&task.dir);
+        let path = head_worktree_of(root, &dir);
+        match ports.ensure_worktree(&path, &branch) {
+            Ok(()) if spec.session => workdir = Some(path),
+            Ok(()) => written = Some(path),
+            Err(refused) if spec.session => return Err(refused),
+            Err(refused) => warnings.push(format!("{}: {}", refused.code, refused.message)),
         }
     }
     ports.pin(persona)?;
     let handoff = ports.handoff(persona, name);
     let runner = ports.runner_config()?;
-    let binding = ports.bind(persona, &key, &runner)?;
-    let cli = binding["cli"].as_str().map(str::to_owned);
     // An item with no domain gets one only from a sure model answer; any other answer leaves it without.
     if let Some(task) = task.as_mut().filter(|t| t.domain.is_none()) {
         task.domain = ports.choose_domain(task);
     }
+    // The seat's rigor: what the head's workflow declares for it, else what its persona names, else `standard`.
+    let (workflow, declared) = match task.as_ref().and_then(|t| workflow_of(root, persona, t)) {
+        Some((id, rigor)) => (Some(id), rigor),
+        None => (None, None),
+    };
+    let rigor = declared
+        .or_else(|| ports.persona_rigor(persona))
+        .unwrap_or_else(|| "standard".to_owned());
+    let binding = ports.bind(persona, &key, &rigor, &runner)?;
+    let cli = binding["cli"].as_str().map(str::to_owned);
     let start_request = head_start_request(
         persona,
         name,
@@ -550,9 +596,7 @@ pub fn place_head(
         handoff.as_deref(),
         args.for_question.as_deref(),
         task.as_ref(),
-        task.as_ref()
-            .and_then(|t| workflow_of(root, persona, t))
-            .as_deref(),
+        workflow.as_deref(),
     );
     let wake = match wake_from {
         Some(old) => Some(decide_wake(
@@ -583,7 +627,7 @@ pub fn place_head(
         "runnerConfig": with_head_settings(&runner, &binding),
         "key": key,
         "role": role,
-        "grant": grant_of(&cage),
+        "grant": grant_of(&cage, written.as_deref()),
         "opening": opening,
         "ceilingMs": HEAD_HARD_CEILING_MS,
         "env": env,
@@ -779,7 +823,7 @@ impl HostStart<'_> {
                 Ok(())
             }
             Ok(_) => Err(HeadRefusal::new(
-                "shaper-worktree-installation-conflict",
+                "head-worktree-installation-conflict",
                 format!(
                     "{} exists and is not a link to {}; it was not replaced",
                     link.display(),
@@ -792,11 +836,11 @@ impl HostStart<'_> {
                     .map_or(Ok(()), std::fs::create_dir_all)
                     .and_then(|()| make_link(&target, &link));
                 made.map_err(|e| {
-                    HeadRefusal::new("shaper-worktree-failed", format!("{}: {e}", link.display()))
+                    HeadRefusal::new("head-worktree-failed", format!("{}: {e}", link.display()))
                 })
             }
             Err(e) => Err(HeadRefusal::new(
-                "shaper-worktree-failed",
+                "head-worktree-failed",
                 format!("{}: {e}", link.display()),
             )),
         }
@@ -946,7 +990,7 @@ impl StartPorts for HostStart<'_> {
             .map_err(|r| format!("{}: {}", r.reason, r.detail))
     }
     fn ensure_worktree(&self, path: &Path, branch: &str) -> Result<(), HeadRefusal> {
-        let failed = |why: String| HeadRefusal::new("shaper-worktree-failed", why);
+        let failed = |why: String| HeadRefusal::new("head-worktree-failed", why);
         let (driver, repo) = fgos_git::GitDriver::open_at(self.root)
             .ok()
             .flatten()
@@ -966,7 +1010,7 @@ impl StartPorts for HostStart<'_> {
                         .and_then(|b| b.as_str().strip_prefix("refs/heads/").map(str::to_owned));
                     if have.as_deref() != Some(branch) {
                         return Err(HeadRefusal::new(
-                            "shaper-worktree-mismatch",
+                            "head-worktree-mismatch",
                             format!(
                                 "{} is a worktree on {}, not on {branch}",
                                 path.display(),
@@ -982,12 +1026,27 @@ impl StartPorts for HostStart<'_> {
             }
             cursor = page.next_cursor;
         }
-        let trunk = match driver.resolve_trunk(&repo, None) {
-            Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
-            _ => return Err(failed(
-                "the trunk of this project is not known, so the discussion worktree has no base"
-                    .into(),
-            )),
+        // A branch that exists is checked out at its tip; a new one starts at what origin holds of it, else the trunk.
+        let tip = |name: String| match fgos_git::RefName::parse(&name)
+            .ok()
+            .and_then(|name| driver.resolve_ref(&repo, &name).ok())
+        {
+            Some(fgos_git::RefValue::Direct(oid)) => Some(oid.as_str().to_owned()),
+            _ => None,
+        };
+        let held = tip(format!("refs/heads/{branch}"))
+            .or_else(|| tip(format!("refs/remotes/origin/{branch}")));
+        let base = match held {
+            Some(oid) => oid,
+            None => match driver.resolve_trunk(&repo, None) {
+                Ok(fgos_git::TrunkFact::Known { trunk, .. }) => trunk.as_str().to_owned(),
+                _ => {
+                    return Err(failed(
+                        "the trunk of this project is not known, so the worktree has no base"
+                            .into(),
+                    ))
+                }
+            },
         };
         // The worktree door canonicalizes the destination's parent, so it must exist; only that directory is made.
         if let Some(parent) = path.parent() {
@@ -998,7 +1057,7 @@ impl StartPorts for HostStart<'_> {
         let (status, stdout, stderr) = self
             .host(
                 &[
-                    "worktree", "create", &shown, "--branch", branch, "--base", &trunk, "--json",
+                    "worktree", "create", &shown, "--branch", branch, "--base", &base, "--json",
                 ],
                 Duration::from_secs(120),
             )
@@ -1047,9 +1106,19 @@ impl StartPorts for HostStart<'_> {
             )
         })
     }
-    fn bind(&self, persona: &str, key: &str, runner: &Value) -> Result<Value, HeadRefusal> {
+    fn persona_rigor(&self, persona: &str) -> Option<String> {
+        let install = crate::active_payload_root().ok()?;
+        crate::wiring::unit_run_host::persona::persona_rigor(persona, self.root, &install)
+    }
+    fn bind(
+        &self,
+        persona: &str,
+        key: &str,
+        rigor: &str,
+        runner: &Value,
+    ) -> Result<Value, HeadRefusal> {
         let ask = json!({
-            "unit": { "id": key, "capability": "execute", "rigor": "standard", "writes": [] },
+            "unit": { "id": key, "capability": "execute", "rigor": rigor, "writes": [] },
             "seat": "producer", "role": "producer", "persona": persona, "readOnly": true, "raiseAuthorized": false,
         });
         // A head lives in a pane: the seat is asked for with herdr present, its pane invocation, never its headless one.
@@ -1323,7 +1392,7 @@ mod tests {
         );
         assert_eq!(subject_of("miu", None), "miu");
         assert_eq!(
-            discussion_worktree_of(Path::new("/w/proj"), "d"),
+            head_worktree_of(Path::new("/w/proj"), "d"),
             PathBuf::from("/w/proj-worktrees/d")
         );
     }
@@ -1332,7 +1401,7 @@ mod tests {
     // table's proof): a cage with a drafts name puts it in the grant, a cage without one leaves the key out.
     #[test]
     fn the_start_grant_carries_the_cages_transcripts_drafts_only_when_it_has_one() {
-        let grant = |persona: &str| grant_of(&permissions::head_cage(persona, None).unwrap());
+        let grant = |persona: &str| grant_of(&permissions::head_cage(persona, None).unwrap(), None);
         assert_eq!(
             grant("coach"),
             json!({ "writes": ["plans/reports"], "mailbox": false, "peers": false, "transcripts": "coach" })
@@ -1367,8 +1436,9 @@ mod tests {
         };
 
         assert_eq!(
-            workflow_of(&root, "lead", &task).as_deref(),
-            Some("coding/deliver")
+            workflow_of(&root, "lead", &task),
+            Some(("coding/deliver".to_owned(), None)),
+            "a delivery declares no rigor for its lead"
         );
         assert_eq!(
             workflow_of(&root, "planner", &task),
@@ -1387,6 +1457,16 @@ mod tests {
             Some("coding/deliver"),
         );
         assert_eq!(request["payloads"][1]["workflow"], "coding/deliver");
+        std::fs::write(
+            root.join("plans/d/plan.md"),
+            "---\nlane: fast\nstatus: ready\n---\n",
+        )
+        .unwrap();
+        assert_eq!(
+            workflow_of(&root, "lead", &task),
+            Some(("coding/fix-fast".to_owned(), Some("low".to_owned()))),
+            "the fast lane has its own workflow, which declares its lead's rigor"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

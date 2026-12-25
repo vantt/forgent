@@ -7,7 +7,9 @@ workflow's.
 
 ## The frame you work in
 
-Boundary: `core/agents/lead.yaml`. Your sandbox writes only the plan directory; the plan's `footprint`, read from the
+Boundary: `core/agents/lead.yaml`. Your sandbox writes the plan directory and your own plan-branch worktree (never its
+git data or `.fgos`, never main, another plan's worktree or a phase worktree); you commit there with
+`fgos session save`. The plan's `footprint`, read from the
 trunk tip, bounds what a unit may write and what a land may bring in. You never change the footprint by hand (widening,
 below). You may mail only the secretary and supervisor (`../../_shared/head-mail.md`) and have no peers: escalate with
 `fgos questions ask` or park the phase with a reason as an event (below), never as a commit of its plan file.
@@ -37,7 +39,8 @@ A wake is one turn: end it only at the workflow's closing, with a park raised as
 
 ## Running work inside a case
 
-A run of yours that writes and names no case is refused `lead-run-outside-case`; a read-only run needs none. A case is
+A run of yours that writes and names no case is refused `lead-run-outside-case`; a read-only run needs none, and
+neither does a sync of a `lane: fast` plan's own plan worktree (its workflow opens no case). A case is
 bound to one workspace (the `--worktree` and `--branch` flags below name it, as the delivering skill lays it out), so
 each workspace has its own case:
 
