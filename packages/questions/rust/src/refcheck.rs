@@ -125,8 +125,9 @@ fn phase_file_exists(root: &Path, dir: &str, nn: &str) -> bool {
 const HEAD_WINDOW_PREFIX: &str = "head-window-";
 
 /// Whether `origin` is a discussion ref of the discussion whose branch (`discussion/<dir>`) the caller's own checkout
-/// `root` is on, and was recorded on that same branch. A discussion that merely exists in the checkout (landed on
-/// main earlier) is not the caller's own.
+/// `root` is on, and was recorded on that same branch. The ref names it by the branch's directory name or by that
+/// directory's topic. A discussion that merely exists in the checkout (landed on main earlier) is not the caller's
+/// own, and neither is another id with the same topic.
 pub fn is_own_discussion(facts: &dyn Facts, root: &Path, origin: &Ref) -> bool {
     let Ok(Target::Discussion { topic }) = parse(&origin.value) else {
         return false;
@@ -137,7 +138,7 @@ pub fn is_own_discussion(facts: &dyn Facts, root: &Path, origin: &Ref) -> bool {
     origin.branch == branch
         && branch
             .strip_prefix("discussion/")
-            .is_some_and(|dir| topic_of_dir(dir) == topic)
+            .is_some_and(|dir| dir == topic || topic_of_dir(dir) == topic)
 }
 
 /// Checks `value` against the four forms and against the files of the checkout `root`:

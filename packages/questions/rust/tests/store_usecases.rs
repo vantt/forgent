@@ -729,11 +729,17 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
             .answer(id, Some("A"), None, Some("shaper"), None)
             .map(|d| d.value)
     };
+    // A third discussion with the same topic as the branch's own, under another id.
+    let namesake = checkout.root.join("plans/discussions/ds-cccccccccc-d");
+    std::fs::create_dir_all(namesake).unwrap();
     let own = ask("discussion:d#Q1");
+    let own_by_dir = ask("discussion:ds-aaaaaaaaaa-d#Q1");
     let foreign_topic = ask("discussion:other#Q1");
+    let foreign_dir = ask("discussion:ds-bbbbbbbbbb-other#Q1");
+    let same_topic_other_id = ask("discussion:ds-cccccccccc-d#Q1");
     let plan = ask("plan:p");
     // The question of another discussion, even one of this checkout's files, and a plan's question are not its own.
-    for id in [&foreign_topic, &plan] {
+    for id in [&foreign_topic, &foreign_dir, &same_topic_other_id, &plan] {
         assert_eq!(
             answer(shaper.clone(), id).unwrap_err().code,
             "answer-not-owner"
@@ -754,6 +760,7 @@ fn a_shaper_records_the_answer_to_a_question_of_its_own_discussion_and_no_other(
         "answer-not-owner"
     );
     assert!(answer(shaper.clone(), &own).is_ok());
+    assert!(answer(shaper.clone(), &own_by_dir).is_ok());
     let recorded = log.events.borrow().last().unwrap().payload.clone();
     assert_eq!(
         (recorded["by"].as_str(), recorded["via"].as_str()),
