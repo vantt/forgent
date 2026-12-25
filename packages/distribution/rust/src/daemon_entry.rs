@@ -93,6 +93,11 @@ impl EntryEnv<'static> {
     }
 }
 
+/// The name of `project`'s entry: the one its old timer's units carry, so the two are one project.
+pub(crate) fn project_stem(project: &Path) -> String {
+    timer::unit_stem(project, Schedule::SchedulerPulse)
+}
+
 /// `path` with the links of its existing part resolved.
 fn real(path: &Path) -> PathBuf {
     if let Ok(found) = std::fs::canonicalize(path) {
@@ -158,7 +163,9 @@ pub fn render_launchd(program: &str) -> Result<String, String> {
 }
 
 /// The Task Scheduler definition for the account `user`: at log-on, repeated each minute and ignored while it
-/// runs, no time limit, both battery stops off.
+/// runs, no time limit, both battery stops off. A second trigger repeats from a date long past: the log-on
+/// trigger's repetition begins only at a log-on, so a task written in a running session would otherwise never
+/// start a dead guard again.
 pub fn render_task(program: &str, user: &str) -> Result<String, String> {
     timer::refuse_unsafe_unit_values(&[("bin", program), ("account", user)])?;
     let (program, user) = (timer::xml(program), timer::xml(user));
@@ -172,6 +179,11 @@ pub fn render_task(program: &str, user: &str) -> Result<String, String> {
         "      <Enabled>true</Enabled>",
         &format!("      <UserId>{user}</UserId>"),
         "    </LogonTrigger>",
+        "    <TimeTrigger>",
+        "      <Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>",
+        "      <StartBoundary>2020-01-01T00:00:00</StartBoundary>",
+        "      <Enabled>true</Enabled>",
+        "    </TimeTrigger>",
         "  </Triggers>",
         "  <Principals>",
         &format!("    <Principal id=\"Author\"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>"),
@@ -214,8 +226,11 @@ fn task_state(read_back: &str, program: &str) -> State {
         element(read_back, name).as_deref().unwrap_or(default) == want
     };
     let same = is("Description", "", MARKER)
-        && read_back.contains("<LogonTrigger>")
-        && is("Interval", "", "PT1M")
+        && ["LogonTrigger", "TimeTrigger"].iter().all(|trigger| {
+            element(read_back, trigger)
+                .and_then(|inside| element(&inside, "Interval"))
+                .is_some_and(|every| every == "PT1M")
+        })
         && is("Command", "", program)
         && is("Arguments", "", "guard")
         && is("RunLevel", "LeastPrivilege", "LeastPrivilege")
@@ -502,6 +517,10 @@ impl EntryEnv<'_> {
             .or_else(|| {
                 let units = self.host.scheduler()?;
                 timer::installed_vars(&units, &timer::unit_stem(project, old), old)
+            })
+            .or_else(|| {
+                let kept = self.machine().ok()?.read_kept(stem)?;
+                Some(kept.env.into_iter().collect())
             });
         if self.host.platform == "win32" {
             return Ok(self.windows_env(installed));
@@ -570,7 +589,7 @@ impl EntryEnv<'_> {
     /// The entry `project` should have now.
     fn wanted_entry(&self, project: &Path) -> Result<ProjectEntry, String> {
         let directory = timer::absolute(project);
-        let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+        let stem = project_stem(project);
         let vars = self.project_env(project, &stem)?;
         let mut values = vec![("projectRoot", directory.as_str())];
         values.extend(vars.iter().map(|(k, v)| (k.as_str(), v.as_str())));
@@ -611,6 +630,8 @@ impl EntryEnv<'_> {
         self.machine()?
             .write_entry(&wanted)
             .map_err(|e| format!("could not write {}: {e}", wanted.stem))?;
+        // The entry carries the environment from here on.
+        let _ = self.machine()?.forget_kept(&wanted.stem);
         Ok(Done::Changed)
     }
 
@@ -619,13 +640,41 @@ impl EntryEnv<'_> {
         if let Some(reason) = self.skip_reason(None) {
             return Ok(Done::Skipped(reason));
         }
-        let stem = timer::unit_stem(project, Schedule::SchedulerPulse);
+        let stem = project_stem(project);
         let file = self.machine()?.entry_path(&stem);
         match std::fs::remove_file(&file) {
             Ok(()) => Ok(Done::Changed),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Done::Unchanged),
             Err(e) => Err(format!("could not remove {}: {e}", file.display())),
         }
+    }
+
+    /// Whether `project` still has its own timer, or a unit of one of the three timers that one replaced.
+    pub fn has_old_timer(&self, project: &Path) -> bool {
+        timer::installed_units(&self.host, project)
+    }
+
+    /// Removes those units, whatever the project's config says. A shell without a service manager changes
+    /// nothing: a deleted unit file would leave the loaded timer running.
+    pub fn remove_old_timer(&self, project: &Path) -> Result<Done, String> {
+        if let Some(reason) = self.skip_reason(Some(project)) {
+            return Ok(Done::Skipped(reason));
+        }
+        if !self.has_old_timer(project) {
+            return Ok(Done::Unchanged);
+        }
+        self.manager_answers()
+            .map_err(|e| format!("the old timer was left alone: {e}"))?;
+        let run = |program: &str, args: &[String]| (self.call)(program, args).map(drop);
+        let env = timer::TimerEnv {
+            host: self.host.clone(),
+            run: &run,
+        };
+        let fix = timer::remove_managed_timer(Schedule::SchedulerPulse, project, &env);
+        if self.has_old_timer(project) {
+            return Err(format!("the old timer is still there: {}", fix.message));
+        }
+        Ok(Done::Changed)
     }
 
     /// Every project entry of the account, and the files that could not be read. Reads only.
@@ -770,6 +819,7 @@ mod tests {
             ),
             ("PT1M", "PT5M"),
             ("LogonTrigger", "BootTrigger"),
+            ("TimeTrigger", "BootTrigger"),
             ("LeastPrivilege", "HighestAvailable"),
             ("fgosd.exe", "other.exe"),
         ] {
@@ -898,6 +948,8 @@ mod tests {
         });
     }
 
+    // Timer units and launchd entries hold Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_project_entry_carries_the_environment_of_the_projects_old_timer_unit_in_both_formats() {
         for platform in ["linux", "darwin"] {
@@ -911,16 +963,7 @@ mod tests {
                 .service_vars(&installer)
                 .into_iter()
                 .collect();
-            let run = |_: &str, _: &[String]| -> Result<(), String> { Ok(()) };
-            let host_bin = |_: &Path| Some(PathBuf::from("/r/bin/fgos"));
-            let old = timer::TimerEnv {
-                host: installer,
-                jobs_enabled: &|_| Ok(true),
-                host_bin: &host_bin,
-                run: &run,
-            };
-            let fix = timer::fix_managed_timer(Schedule::SchedulerPulse, &project, &old).unwrap();
-            assert!(fix.fixed, "{}", fix.message);
+            crate::timer::old_unit::write(&installer, &project, &of_unit);
             // A caller with nothing of its own: a doctor run from a bare shell.
             w.with(w.host(platform), |env| {
                 assert_eq!(env.write_project(&project), Ok(Done::Changed));
@@ -931,6 +974,8 @@ mod tests {
         }
     }
 
+    // Timer units and launchd entries hold Unix paths.
+    #[cfg(unix)]
     #[test]
     fn an_installed_project_entry_keeps_its_environment_except_for_a_tool_it_cannot_reach() {
         let w = World::new();

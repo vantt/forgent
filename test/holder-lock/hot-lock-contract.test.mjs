@@ -14,7 +14,7 @@ const lockOf = (name) => registry.locks.find((lock) => lock.name === name);
 
 test('every hot resource is a hot-mutex registry row whose v3Path is its reclaim lock', () => {
   assert.deepEqual(hot.contract, { id: 'hot-lock', version: 1 });
-  assert.deepEqual(Object.keys(hot.resources).sort(), ['porting-events', 'state']);
+  assert.deepEqual(Object.keys(hot.resources).sort(), ['state']);
   for (const [name, resource] of Object.entries(hot.resources)) {
     const row = lockOf(resource.registryLock);
     assert.ok(row, `${name}: registry row`);

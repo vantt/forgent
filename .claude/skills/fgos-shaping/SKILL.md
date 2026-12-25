@@ -8,7 +8,7 @@ description: >-
   Socratically round by round. Domain-free: the domain's own doctrine is read
   from domains/<domain>/AGENTS.md. Use when a request needs real back-and-forth
   exploration before anything should be locked, or when an existing design
-  document needs distilling into the same shape. Examples: "let's think this
+  document needs turning into the same shape. Examples: "let's think this
   through before locking anything", "resume yesterday's discussion", "park the
   open questions and carry on".
 ---

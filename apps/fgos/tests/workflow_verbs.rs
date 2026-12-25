@@ -27,7 +27,7 @@ fn repo_root() -> PathBuf {
 
 fn fresh_dir(prefix: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "{prefix}_{}_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -1217,14 +1217,21 @@ fn built_case(p: &Project) -> String {
     id
 }
 
+/// Declare the gate command on the fixture's integrate activity, in the registered (main checkout) definition.
 fn declare_gate(p: &Project, command: &str) {
-    let mut config = project_runner();
-    config["runner"]["capabilities"]["code:implement"] = serde_json::json!({ "verify": command });
-    p.project_config(&config);
+    let mut definition = conductor();
+    let integrate = definition["activities"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["id"] == "integrate")
+        .unwrap();
+    integrate["verify"] = serde_json::json!(command);
+    p.workflow("case-fixture", definition);
 }
 
 fn gate(p: &Project, id: &str, extra: &[&str]) -> Answer {
-    let mut args = vec!["workflow", "gate", id, "--capability", "code:implement"];
+    let mut args = vec!["workflow", "gate", id];
     args.extend_from_slice(extra);
     p.fgos(&args)
 }
@@ -1239,7 +1246,7 @@ fn gate_refuses_by_name_before_touching_the_case() {
     let missing = gate(&p, &id, &["--worktree", ".", "--writes", "README.md"]);
     let text = missing.refused(4);
     assert!(
-        text.contains("gate-command-missing") && text.contains("capabilities.<capability>.verify"),
+        text.contains("gate-command-missing") && text.contains("declares none"),
         "{text}"
     );
     declare_gate(&p, "true");
@@ -2374,49 +2381,6 @@ fn propose_asks_the_covering_packs_plan_check_and_carries_its_broken_rules_or_it
     );
 }
 
-/// The wiring proof that a wide test scan stays readable through the lead socket; what the wide form holds is owned
-/// by `packages/workflow/rust/tests/propose.rs`.
-#[test]
-fn propose_for_a_crate_with_800_matching_tests_answers_whole_to_the_forwarder() {
-    let p = Project::new("fgos_wf_wide");
-    let put = |rel: &str, text: &str| {
-        let file = p.root.join(rel);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, text).unwrap();
-    };
-    put("apps/fgos/Cargo.toml", "[package]\nname = \"fgos\"\n");
-    put("apps/fgos/src/wiring/hook.rs", "");
-    for n in 0..800 {
-        put(
-            &format!(
-                "test/area-{}/a-long-enough-case-name-{n:03}.test.mjs",
-                n % 8
-            ),
-            "// runs fgos\n",
-        );
-    }
-    let mut config = project_runner();
-    config["runner"]["capabilities"]["code:implement"] = serde_json::json!({
-        "prefer": [{ "executor": "test-sh" }], "rigor": "standard", "tier": "standard", "verify": "true",
-    });
-    p.project_config(&config);
-    put(
-        "slices.json",
-        r#"{ "slices": [{ "id": "hook", "objective": "Change the hook.", "writes": ["apps/fgos/src/wiring/hook.rs"], "verify": "true" }] }"#,
-    );
-
-    let out = p.fgos(&["workflow", "propose", "--slices", "slices.json", "--json"]);
-    let data = fgos_session_host::forwarder::read_answer(
-        out.code == 0,
-        &out.stdout,
-        &out.stderr,
-        Some(out.code),
-    )
-    .unwrap_or_else(|(code, message)| panic!("{code}: {message}"));
-    assert_eq!(data["expansions"][0]["count"], 800, "{data}");
-    assert!(out.stdout.len() < 60_000, "{} bytes", out.stdout.len());
-}
-
 /// The wiring of a proposal with no `--guide`: every domain's route table is read, and the plan's source row picks the
 /// domain. Which table and row win is owned by `packages/workflow/rust/tests/propose.rs`.
 #[test]
@@ -3135,4 +3099,134 @@ fn an_investigation_with_no_verdict_writes_nothing_and_leaves_its_case_open() {
     let answer = d.start_of("coding/investigate", &[]).data();
     assert_eq!(answer["caseId"], case.as_str(), "{answer}");
     d.the_discussion("settled");
+}
+
+// A sync-only run that starts no worker gives its frame reservation back; a conflicted one spends it, and
+// `--resume <id> --abort-sync` takes its open merge off the worktree so the next sync runs.
+#[test]
+fn a_sync_only_run_spends_no_frame_without_a_worker_and_an_abort_frees_its_conflicted_merge() {
+    let p = Project::new("wf_sync_only");
+    with_account(&p);
+    let mut guide = conductor();
+    guide["decisions"][0]["mayInstead"] = serde_json::json!(["scout", "rogue-write"]);
+    p.workflow("case-fixture", guide);
+    let commit = |dir: &Path, file: &str, content: Option<&str>| {
+        match content {
+            Some(content) => fs::write(dir.join(file), content).unwrap(),
+            None => fs::remove_file(dir.join(file)).unwrap(),
+        }
+        git_in(dir, &["add", "-A", "--", file]);
+        git_in(dir, &["commit", "-q", "-m", file]);
+    };
+    commit(&p.root, "a.txt", Some("base\n"));
+    commit(&p.root, "gone.txt", Some("base\n"));
+    let linked = p.root.with_extension("linked");
+    let wt = linked.to_str().unwrap();
+    git_in(&p.root, &["worktree", "add", "-q", "-b", "side", wt]);
+    commit(&p.root, "trunk.txt", Some("from main\n"));
+    let id = p
+        .fgos(&[
+            "workflow",
+            "start",
+            "case-fixture",
+            "--frame",
+            "dispatches=3,mutatingDispatches=3",
+            "--worktree",
+            wt,
+        ])
+        .data()["caseId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sync = |reference: &str| {
+        p.fgos(&[
+            "run",
+            "--sync",
+            reference,
+            "--writes",
+            "a.txt",
+            "--capability",
+            "docs:write",
+            "--worktree",
+            wt,
+            "--case",
+            &id,
+            "--activity",
+            "rogue-write",
+            "--route",
+            "may-instead",
+            "--reason",
+            "sync",
+        ])
+    };
+    let left = || {
+        let status = p.fgos(&["workflow", "status", &id]).data();
+        let find = |v: &Value| {
+            v.pointer("/case/frameRemaining")
+                .or_else(|| v.get("frameRemaining"))
+                .cloned()
+                .unwrap_or_else(|| panic!("no frame in {status}"))
+        };
+        let frame = find(&status);
+        [
+            frame["dispatches"].clone(),
+            frame["mutatingDispatches"].clone(),
+        ]
+    };
+
+    let merged = sync("main").data();
+    assert_eq!(merged["outcome"], "pass", "{merged}");
+    assert_eq!(merged["sync"]["status"], "merged", "{merged}");
+    assert_eq!(merged["launches"]["used"], 0, "{merged}");
+    let again = sync("main").data();
+    assert_eq!(again["sync"]["status"], "up-to-date", "{again}");
+    assert_eq!(left(), [serde_json::json!(3), serde_json::json!(3)]);
+
+    commit(&linked, "a.txt", Some("side\n"));
+    commit(&linked, "gone.txt", None);
+    commit(&p.root, "a.txt", Some("main\n"));
+    commit(&p.root, "gone.txt", Some("main\n"));
+    let head = git_in(&linked, &["rev-parse", "HEAD"]);
+    // The stub worker leaves the markers, so the run ends with the merge still open.
+    let answer = sync("main");
+    let conflicted =
+        serde_json::from_str::<Value>(&answer.stdout).unwrap_or_default()["data"].clone();
+    assert_ne!(conflicted["outcome"], "pass", "{conflicted}");
+    assert_eq!(conflicted["sync"]["status"], "conflicted", "{conflicted}");
+    assert_eq!(left(), [serde_json::json!(2), serde_json::json!(2)]);
+    let run = conflicted["unitRunId"].as_str().unwrap();
+
+    git_in(&p.root, &["branch", "clean", "side"]);
+    let stuck = sync("main");
+    let stuck = format!("{}{}", stuck.stdout, stuck.stderr);
+    assert!(stuck.contains("resource-recovery-required"), "{stuck}");
+
+    let elsewhere = p
+        .fgos(&[
+            "run",
+            "--resume",
+            run,
+            "--abort-sync",
+            "--worktree",
+            p.root.to_str().unwrap(),
+        ])
+        .failed()
+        .to_owned();
+    assert!(
+        elsewhere.contains("not in the --worktree named"),
+        "{elsewhere}"
+    );
+    let aborted = p
+        .fgos(&["run", "--resume", run, "--abort-sync", "--worktree", wt])
+        .data();
+    assert_eq!(aborted["sync"]["status"], "aborted", "{aborted}");
+    assert_eq!(git_in(&linked, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_in(&linked, &["status", "--porcelain"]), "");
+    let resumed = p.fgos(&["run", "--resume", run]).failed().to_owned();
+    assert!(resumed.contains("was aborted"), "{resumed}");
+
+    commit(&p.root, "trunk.txt", Some("more\n"));
+    git_in(&p.root, &["branch", "later", "main~3"]);
+    let next = sync("later").data();
+    assert_eq!(next["outcome"], "pass", "{next}");
 }

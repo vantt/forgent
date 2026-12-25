@@ -21,7 +21,8 @@ pub(crate) struct TestDir(std::path::PathBuf);
 #[cfg(test)]
 impl TestDir {
     pub(crate) fn new(prefix: &str, tag: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("{prefix}-{}-{tag}", std::process::id()));
+        let d = fgos_process::test_support::temp_dir()
+            .join(format!("{prefix}-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         Self(d)

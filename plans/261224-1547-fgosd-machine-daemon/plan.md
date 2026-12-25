@@ -1,9 +1,14 @@
 ---
 contract: plan-v1
 title: "fgosd: one always-alive daemon per user account pulses every project, on Linux, macOS and Windows"
-status: draft
+status: done
 blockedBy: []
 footprint:
+  - packages/distribution/rust/src/daemon_control.rs
+  - packages/distribution/rust/src/daemon_move.rs
+  - packages/distribution/rust/src/lib.rs
+  - packages/fgosd/rust/src/files.rs
+  - packages/fgosd/contracts/machine-files.v1.json
   - scripts/lib/git-one-door-declarations.v1.json
   - packages/distribution/rust/src/source_payload.rs
   - packages/distribution/contracts/internal-route.source-payload.v1.json
@@ -80,8 +85,6 @@ source:
 keepOpen:
   - p-kseqejvrjg
 created: 2026-12-24
-lead: lead
-host: fg-server2-jdp2bv
 ---
 
 # fgosd: one always-alive daemon per user account
@@ -256,11 +259,11 @@ then install, verbs, documents, integration. `fgos backlog query top-unblock` ra
 | 5 | [The release ships fgosd and says when it was built](phase-05-release-ships-fgosd.md) | 4 | packages/distribution/rust/src/manifest.rs, packages/distribution/rust/src/canonical.rs, packages/distribution/rust/src/verify.rs, packages/distribution/rust/tests/schema_golden.rs, scripts/build-rust-distribution.mjs, scripts/run-tests.mjs, scripts/lib/test-dep-recorder.mjs, domains/coding/rust/src/test/depmap.rs, test/rust-host/release-tree.test.mjs, .github/workflows/ci.yml, .github/workflows/release-assets.yml, docs/platform/packaging-distribution/contracts/release-manifest.md | 3 | done |
 | 6 | [One OS entry, the project list, and the old timer's removal half](phase-06-os-entry-and-project-list.md) | 2, 4 | packages/distribution/rust/Cargo.toml, packages/distribution/rust/src/lib.rs, packages/distribution/rust/src/daemon_entry.rs, packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model/doors/managed-timer.yaml, test/architecture.test.mjs, Cargo.lock | 3 | done |
 | 7 | [Install, replace and put back fgosd](phase-07-install-door.md) | 5, 6, 12 | packages/distribution/rust, Cargo.lock | 4 | done |
-| 8 | [Move from the old timer, uninstall, the real OS entry in CI](phase-08-move-and-uninstall.md) | 7 | packages/distribution/rust, Cargo.lock, .github/workflows/fgosd.yml | 5 | draft |
-| 9 | [The fgos daemon verbs, doctor rows and project uninstall](phase-09-verbs-and-doctor.md) | 8 | apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/src/wiring, apps/fgos/tests/daemon_verbs.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/doors/managed-timer.yaml, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/rust/src/catalog.rs, test/architecture.test.mjs, test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fixtures/store-declaration-vectors.json, test/rust-host/vectors/envelope/version.json, test/setup/doctor-registry.test.mjs, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, Cargo.lock | 6 | draft |
-| 10 | [Delete the per-project timer writer](phase-10-old-timer-removal.md) | 9 | packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model, packages/scheduler/authority-row.json, packages/scheduler/rust/src/ports.rs, test/architecture.test.mjs, apps/fgos/src/wiring/doctor/mailbox.rs, apps/fgos/src/wiring/scheduler.rs, docs/platform/architecture-map.md, docs/platform/component-boundary.md | 7 | draft |
-| 11 | [Documents, the whole move end to end, closing gate](phase-11-documents-and-integration.md) | 10 | docs/platform/fgosd/spec.md, docs/platform/scheduler/spec.md, docs/platform/supervision/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261224-1547-fgosd-machine-daemon.md, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, packages/distribution/rust/tests, plans/261224-1547-fgosd-machine-daemon/reports | 8 | draft |
-| 12 | [Budget, and the workflow on three systems](phase-12-budget-and-workflow.md) | 4 | packages/fgosd/rust/tests/budget.rs, packages/fgosd/rust/Cargo.toml, .github/workflows/fgosd.yml | 3 | draft |
+| 8 | [Move from the old timer, uninstall, the real OS entry in CI](phase-08-move-and-uninstall.md) | 7 | packages/distribution/rust, Cargo.lock, .github/workflows/fgosd.yml | 5 | done |
+| 9 | [The fgos daemon verbs, doctor rows and project uninstall](phase-09-verbs-and-doctor.md) | 8 | apps/fgos/Cargo.toml, apps/fgos/src/main.rs, apps/fgos/src/routing.rs, apps/fgos/src/cli_projector.rs, apps/fgos/src/wiring, apps/fgos/tests/daemon_verbs.rs, packages/distribution/contracts/doctor-registry.v1.json, packages/component-authority/model/doors/managed-timer.yaml, packages/host-runtime/contracts/command-manifest.json, packages/host-runtime/contracts/command-routes.json, packages/host-runtime/rust/src/catalog.rs, test/architecture.test.mjs, test/rust-host/fgctl-init-fixture.mjs, test/rust-host/fgctl-upgrade.test.mjs, test/rust-host/fixtures/store-declaration-vectors.json, test/rust-host/vectors/envelope/version.json, test/setup/doctor-registry.test.mjs, docs/how-to/install-fgos-in-a-project-and-use-doctor.md, docs/platform/packaging-distribution/contracts/setup-doctor-registry.md, Cargo.lock | 6 | done |
+| 10 | [Delete the per-project timer writer](phase-10-old-timer-removal.md) | 9 | packages/distribution/rust/src/timer.rs, packages/distribution/rust/tests/goldens, packages/component-authority/model, packages/scheduler/authority-row.json, packages/scheduler/rust/src/ports.rs, test/architecture.test.mjs, apps/fgos/src/wiring/doctor/mailbox.rs, apps/fgos/src/wiring/scheduler.rs, docs/platform/architecture-map.md, docs/platform/component-boundary.md | 7 | done |
+| 11 | [Documents, the whole move end to end, closing gate](phase-11-documents-and-integration.md) | 10 | docs/platform/fgosd/spec.md, docs/platform/scheduler/spec.md, docs/platform/supervision/spec.md, docs/platform/packaging-distribution/spec.md, changelog.d/261224-1547-fgosd-machine-daemon.md, packages/git/contracts/mutation-census.v1.json, test/suite-baseline.json, packages/distribution/rust/tests, plans/261224-1547-fgosd-machine-daemon/reports | 8 | done |
+| 12 | [Budget, and the workflow on three systems](phase-12-budget-and-workflow.md) | 4 | packages/fgosd/rust/tests/budget.rs, packages/fgosd/rust/Cargo.toml, .github/workflows/fgosd.yml | 3 | done |
 
 Phase 12 runs in wave 3. The mutation census is a generated file: the lead regenerates it on the plan
 branch after each merge, and phase 11 checks it whole.

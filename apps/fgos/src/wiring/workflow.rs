@@ -14,11 +14,13 @@
 //! case ledgers and config those of its main checkout (`--dir` names one root for both). A `--plan` is judged by the
 //! plan check of the pack covering it before it is sliced.
 
+use crate::wiring::instructions::name_resolves;
 use fgos_host_runtime::{
     CategorisedRefusal, ContractRef, EventSink, HostInvocation, InvocationControl, OperationId,
     OperationProvider, OperationRequest, ProviderDescriptor, ProviderError, ProviderLifecycle,
     ProviderOutcome, VerbAnswer,
 };
+use fgos_workflow::definition::compile::Named;
 use std::borrow::Cow;
 use std::ffi::OsString;
 use std::future::Future;
@@ -150,7 +152,6 @@ pub struct GateAsk {
     pub worktree: PathBuf,
     pub writes: Vec<String>,
     pub activity: Option<String>,
-    pub capability: Option<String>,
     pub timeout: Option<String>,
     pub reason: Option<String>,
 }
@@ -311,9 +312,7 @@ pub fn project_request(
             root,
         }),
         Some("gate") => {
-            let case_id = case_id(
-                "fgos workflow gate <id> --worktree <path> --writes <paths> --capability <capability>",
-            )?;
+            let case_id = case_id("fgos workflow gate <id> --worktree <path> --writes <paths>")?;
             let worktree = required("worktree", "workflow gate requires --worktree <path>")?;
             let worktree = std::path::absolute(&worktree)
                 .map_err(|e| validation(format!("--worktree {worktree}: {e}")))?;
@@ -332,7 +331,6 @@ pub fn project_request(
                 worktree,
                 writes,
                 activity: call.value("activity").map_err(validation)?,
-                capability: call.value("capability").map_err(validation)?,
                 timeout: call.value("timeout").map_err(validation)?,
                 reason: call.value("reason").map_err(validation)?,
                 root,
@@ -716,10 +714,23 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         let domain =
             routed_domain(&route_tables(&main_root, &ports.payload_root)?, &[]).map_err(refused)?;
         let table = ports.slice_table(&domain).map_err(refused)?;
+        // Who would run this: the guide the domain routes a ready plan to. A domain that routes none keeps the
+        // caller's --verify required.
+        let guide = routed_guide(
+            &route_tables(&main_root, &ports.payload_root)?,
+            &domain,
+            "*",
+        )
+        .ok()
+        .and_then(|id| {
+            let entry = load_workflow(&id, Some(&main_root), &ports.payload_root).ok()?;
+            guide_of(&id, &entry.workflow)
+        });
         propose_from_request(
             request,
             &writes,
             ask.verify.as_deref(),
+            guide.as_ref(),
             ask.worktree.as_deref(),
             &table,
             &ports,
@@ -753,17 +764,11 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         let id = id.as_str();
         let entry = load_workflow(id, Some(&main_root), &ports.payload_root)
             .map_err(|e| validation(e.message))?;
-        let mut guide = entry
-            .workflow
-            .get("guide")
-            .filter(|g| g.is_object())
-            .cloned()
-            .ok_or_else(|| {
-                validation(format!(
-                    "\"{id}\" has no guide part: propose needs a conductor guide"
-                ))
-            })?;
-        guide["id"] = Value::String(id.to_string());
+        let guide = guide_of(id, &entry.workflow).ok_or_else(|| {
+            validation(format!(
+                "\"{id}\" has no guide part: propose needs a conductor guide"
+            ))
+        })?;
         let shipped = shipped_catalog();
         let catalog = PatternCatalog {
             runner_config: &runner,
@@ -783,6 +788,14 @@ fn propose(ask: &ProposeAsk) -> Result<VerbAnswer, CategorisedRefusal> {
     let exit = i32::from(data["ok"] != Value::Bool(true));
     let text = (!ask.json).then(|| render_proposal_text(&data));
     Ok(VerbAnswer { data, exit, text })
+}
+
+/// The guide part of the workflow `id`, with its `id` and the `runner` of the definition; `None` without one.
+fn guide_of(id: &str, workflow: &Value) -> Option<Value> {
+    let mut guide = workflow.get("guide").filter(|g| g.is_object())?.clone();
+    guide["id"] = Value::String(id.to_string());
+    guide["runner"] = workflow["runner"].clone();
+    Some(guide)
 }
 
 /// The main checkout of the linked worktree rooted at `root`; any other root is its own.
@@ -876,6 +889,7 @@ fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
         _ => root.clone(),
     };
     let payload = crate::active_payload_root().ok();
+    let resolves = |named: &Named| name_resolves(named, &root, payload.as_deref());
     let done =
         fgos_workflow::definition::compile::compile(&fgos_workflow::definition::compile::Compile {
             root: &root,
@@ -884,6 +898,7 @@ fn compile(ask: &CompileAsk) -> Result<VerbAnswer, CategorisedRefusal> {
             check: ask.check,
             loosened_by: ask.loosened_by.as_deref(),
             approve: &|question, workflow| loosening_approval(&main_root, question, workflow),
+            resolves: &resolves,
             only: None,
         })
         .map_err(|problems| {
@@ -1060,9 +1075,9 @@ impl AdmissionHost for HostAdmission {
     }
 }
 
-/// `workflow gate`: admit the activity under the worktree's custody, run the check the runner config declares for the
-/// capability there, and settle the result through the case port. The command is never one a caller supplies; with
-/// none declared the gate refuses by name, so a gate never passes for want of something to run.
+/// `workflow gate`: admit the activity under the worktree's custody, run the command the registered workflow declares
+/// on it there, and settle the result through the case port. The command is never one a caller or the worktree
+/// supplies; with none declared the gate refuses by name, so a gate never passes for want of something to run.
 fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
     use fgos_execution::admission::{Admission, CaseAdmission};
     use fgos_execution_engine::unit_run::verify as verdicts;
@@ -1079,12 +1094,7 @@ fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
     }
     let root = &ask.root;
     let cfg = load_runner_config(root).map_err(|e| validation(e.message))?;
-    let unit = json!({ "capability": ask.capability });
-    let Some(command) = fgos_execution::loops::verify_command_of(&unit, &cfg)
-        .map(|c| fgos_execution::js::trim(&c).to_string())
-    else {
-        return Err(validation("gate-command-missing: a gate runs the command declared as capabilities.<capability>.verify: declare it and pass --capability <capability>"));
-    };
+    let (activity, command) = gate_command(root, &ask.case_id, ask.activity.as_deref())?;
     let limit = match &ask.timeout {
         Some(text) => {
             json!(fgos_execution::bind::parse_run_timeout(text, "--timeout").map_err(validation)?)
@@ -1096,10 +1106,7 @@ fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
     }
     let worktree = std::fs::canonicalize(&ask.worktree)
         .map_err(|e| validation(format!("{}: {e}", ask.worktree.display())))?;
-    let activity = ask
-        .activity
-        .as_deref()
-        .unwrap_or(fgos_workflow::gate::GATE_ACTIVITY);
+    let activity = activity.as_str();
     let random = fgos_identity::text::random_bytes::<4>().map_err(|e| {
         CategorisedRefusal::unexpected(format!("no random bytes for the gate run: {e}"))
     })?;
@@ -1196,6 +1203,39 @@ fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
         "outcome": outcome,
         "gate": shown,
     }))
+}
+
+/// The activity a gate of the case settles and the command its workflow declares on it, read from the definition
+/// registered in the main checkout (or shipped), never from the worktree under test.
+fn gate_command(
+    root: &Path,
+    case_id: &str,
+    activity: Option<&str>,
+) -> Result<(String, String), CategorisedRefusal> {
+    let unreadable = |why: String| {
+        validation(format!(
+            "gate-command-missing: the gate command is declared as verify on the workflow's integrate activity: {why}"
+        ))
+    };
+    let workflow_id = fgos_workflow::admission::port::workflow_id_of(root, case_id)
+        .map_err(|e| unreadable(format!("{}: {}", e.code, e.message)))?
+        .ok_or_else(|| unreadable(format!("case {case_id} names no workflow")))?;
+    let main_root = main_checkout_of(root.to_path_buf());
+    let payload =
+        crate::active_payload_root().map_err(|e| CategorisedRefusal::new("precondition", e))?;
+    let entry = load_workflow(&workflow_id, Some(&main_root), &payload)
+        .map_err(|e| unreadable(e.message))?;
+    let guide = guide_of(&workflow_id, &entry.workflow)
+        .ok_or_else(|| unreadable(format!("\"{workflow_id}\" has no guide part")))?;
+    let activity = activity
+        .or_else(|| fgos_workflow::gate::integrate_activity(&guide))
+        .unwrap_or(fgos_workflow::gate::GATE_ACTIVITY);
+    let command = fgos_workflow::gate::declared_command(&guide, activity).ok_or_else(|| {
+        unreadable(format!(
+            "workflow \"{workflow_id}\" declares none on activity \"{activity}\""
+        ))
+    })?;
+    Ok((activity.to_string(), command.to_string()))
 }
 
 /// An answer is the owner's consent: no dispatched worker gives one, whatever its views of the ledger allow. The
@@ -1789,7 +1829,8 @@ mod tests {
 
     #[test]
     fn a_prune_age_is_a_whole_number_of_days() {
-        let empty = std::env::temp_dir().join(format!("fgos-prune-age-{}", std::process::id()));
+        let empty = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-prune-age-{}", std::process::id()));
         let refused = prune_cases(&empty, Some("2w"), false, 0).unwrap_err();
         assert_eq!(refused.code, "invalid-older-than");
         let dry = prune_cases(&empty, None, false, 0).unwrap();

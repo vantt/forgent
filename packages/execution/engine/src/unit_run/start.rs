@@ -6,6 +6,7 @@
 //! contract, the collaboration resolution, the persona, the inputs, the custody lease, the unit control) is asked
 //! of [`UnitRunHost`] or called on the door that owns it.
 
+use crate::assignment::builder::InstructionKind;
 use std::path::{Path, PathBuf};
 
 use fgos_execution::admission::{Admission, CaseAdmission, Refusal, PORT_MISSING};
@@ -381,6 +382,72 @@ fn opt<'a>(options: &'a Value, key: &str) -> Option<&'a Value> {
     options.get(key).filter(|v| !v.is_null())
 }
 
+/// The instruction files each side's worker is told to read, by name: `{ producer?, checker? }` of
+/// `{ domain, taskSpec?, guidanceSkills? }`. The unit's own names win for the producer, the activity's review wins for the
+/// checker. Judged before anything is admitted: a named file nothing ships refuses the run, except a task-spec that
+/// validation filled in from the operation's id, which is left out.
+fn instructions_of<H: UnitRunHost>(
+    host: &H,
+    unit: &Value,
+    options: &Value,
+) -> Result<Map<String, Value>, RunUnitError> {
+    let workflow_domain = options
+        .get("workflowId")
+        .and_then(Value::as_str)
+        .and_then(|id| id.split_once('/'))
+        .map_or("core", |(domain, _)| domain);
+    let own = (unit.get("taskSpec").is_some() || unit.get("skill").is_some()).then(|| {
+        json!({
+            "domain": workflow_domain,
+            "taskSpec": unit.get("taskSpec"),
+            "skills": unit.get("skill").map(|s| vec![s]),
+        })
+    });
+    let activity = |key: &str| options.pointer(&format!("/activityUnit/{key}"));
+    let producer = own.as_ref().or_else(|| activity("instructions"));
+    let checker = activity("checkerInstructions").or(own.as_ref());
+    let mut out = Map::new();
+    for (slot, named) in [("producer", producer), ("checker", checker)] {
+        let Some(named) = named else { continue };
+        let domain = named["domain"].as_str().unwrap_or("core");
+        let mut entry = Map::new();
+        let missing = |kind: InstructionKind, name: &str| {
+            pre_admission(
+                format!(
+                    "runUnit: {} \"{name}\" of domain \"{domain}\" is named by the workflow and nothing ships it",
+                    kind.label()
+                ),
+                Some("instruction-file-missing"),
+            )
+        };
+        if let Some(name) = named.get("taskSpec").and_then(Value::as_str) {
+            let kind = InstructionKind::TaskSpec;
+            if host.instruction_file(kind, domain, name).is_some() {
+                entry.insert("taskSpec".into(), json!(name));
+            } else if named.get("taskSpecDefaulted") != Some(&json!(true)) {
+                return Err(missing(kind, name));
+            }
+        }
+        let mut skills = Vec::new();
+        for name in named["skills"].as_array().into_iter().flatten() {
+            let Some(name) = name.as_str() else { continue };
+            let kind = InstructionKind::Skill;
+            if host.instruction_file(kind, domain, name).is_none() {
+                return Err(missing(kind, name));
+            }
+            skills.push(json!(name));
+        }
+        if !skills.is_empty() {
+            entry.insert("guidanceSkills".into(), Value::Array(skills));
+        }
+        if !entry.is_empty() {
+            entry.insert("domain".into(), json!(domain));
+            out.insert(slot.into(), Value::Object(entry));
+        }
+    }
+    Ok(out)
+}
+
 /// A new unit run: checked, admitted and in custody before its directory and first `unit.json` exist.
 pub fn admit_fresh_unit<H: UnitRunHost>(
     host: &H,
@@ -421,7 +488,8 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         "selectors": {
             "callerObject": pattern.filter(|p| p.is_object()),
             "callerString": pattern.and_then(Value::as_str).filter(|p| !p.is_empty()),
-            "activityUnit": options.get("activityUnit"),
+            // An activity that declares only a persona says nothing about the collaboration.
+            "activityUnit": options.get("activityUnit").filter(|a| a.get("pattern").is_some()),
         },
         "request": opt(options, "request"),
         "inCase": base.case_ref.is_some(),
@@ -465,6 +533,7 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
             host.assert_run_timeout(timeout)?;
         }
     }
+    let instructions = instructions_of(host, &unit, options)?;
     let config_snapshot = snapshot_runner_config(base.live_config(host)?);
     let config_snapshot_runner = config_snapshot["runner"].clone();
     host.door_choices(
@@ -579,6 +648,25 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
         }
         None => None,
     };
+    let mut activity_persona = Map::new();
+    for (slot, key) in [("producer", "persona"), ("checker", "checkerPersona")] {
+        let Some(name) = options
+            .get("activityUnit")
+            .and_then(|a| a.get(key))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        // The unit's own persona is more specific than what its activity declares for the producer.
+        if slot == "producer" && unit.get("persona").is_some_and(truthy) {
+            continue;
+        }
+        let mut entry = json!({ "name": name });
+        if let Some(pin) = host.persona_pin(name, &base.main_root, opt(options, "personaScope"))? {
+            entry["pin"] = pin;
+        }
+        activity_persona.insert(slot.into(), entry);
+    }
     let blind = unit.get("blind") == Some(&json!(true));
     let anonymize = unit.get("anonymizeInputs").is_some_and(truthy);
     let mut inputs_ask = json!({ "accept": accepted_reports });
@@ -693,6 +781,12 @@ pub fn admit_fresh_unit<H: UnitRunHost>(
     record.insert("writeScope".into(), write_scope);
     if let Some(p) = persona_pin {
         record.insert("personaPin".into(), p);
+    }
+    if !activity_persona.is_empty() {
+        record.insert("activityPersona".into(), Value::Object(activity_persona));
+    }
+    if !instructions.is_empty() {
+        record.insert("instructions".into(), Value::Object(instructions));
     }
     if let Some(b) = branch_base {
         record.insert("branchBase".into(), b);

@@ -20,6 +20,11 @@ use support::{alive, kill, wait_for, Account, FGOSD};
 const PROJECTS: usize = 20;
 const KIB: f64 = 1024.0;
 const MIB: f64 = 1024.0 * 1024.0;
+/// Idle CPU is the sum over this many stretches, each between two beats. Windows charges CPU in steps of about
+/// 15.6 ms: over four stretches of 40 s a step reads as 0.0059 s/min, a tenth of the limit.
+const IDLE_STRETCHES: usize = 4;
+/// Later beats spread their starts over about 10 s, which leaves under 50 s with nothing to send.
+const IDLE_STRETCH: Duration = Duration::from_secs(40);
 
 #[derive(Default)]
 struct Report {
@@ -78,9 +83,11 @@ fn median(mut values: Vec<f64>) -> f64 {
 struct Window {
     guard_memory: u64,
     worker_memory: u64,
-    /// Seconds of CPU, scaled to a minute.
+    /// Seconds of CPU spent in the stretch.
     guard_cpu: f64,
     worker_cpu: f64,
+    /// How long the stretch was.
+    minutes: f64,
     pulses: usize,
 }
 
@@ -95,52 +102,71 @@ fn watch(account: &Account, guard: u32, worker: u32, length: Duration) -> Window
         guard_memory = guard_memory.max(memory(guard));
         worker_memory = worker_memory.max(memory(worker));
     }
-    let minutes = start.elapsed().as_secs_f64() / 60.0;
     Window {
         guard_memory,
         worker_memory,
-        guard_cpu: (cpu(guard) - guard_cpu) / minutes,
-        worker_cpu: (cpu(worker) - worker_cpu) / minutes,
+        guard_cpu: cpu(guard) - guard_cpu,
+        worker_cpu: cpu(worker) - worker_cpu,
+        minutes: start.elapsed().as_secs_f64() / 60.0,
         pulses: pulses() - pulses_before,
     }
 }
 
-/// Guard and worker in steady state, between two beats and over a minute with one, then the death of the worker.
+/// Wait until every project has sent more pulses than `before` counts and none still runs.
+fn beat_over(account: &Account, before: &[usize]) {
+    wait_for("a beat of every project", Duration::from_secs(90), || {
+        let sent = stems()
+            .iter()
+            .zip(before)
+            .all(|(stem, before)| account.sent(stem).len() > *before);
+        (sent && account.status()?.running.is_empty()).then_some(())
+    });
+}
+
+/// Guard and worker in steady state, in the stretches between beats and over a minute with one, then the death of the worker.
 fn both_roles(report: &mut Report) {
     let mut account = account_with_projects("budget-steady");
     let guard = account.start_guard();
     let worker = account.worker(0);
-    wait_for(
-        "a first pulse of every project",
-        Duration::from_secs(30),
-        || {
-            let sent = stems().iter().all(|stem| !account.sent(stem).is_empty());
-            (sent && account.status()?.running.is_empty()).then_some(())
-        },
-    );
-
-    // The next beat is 60 s after the first: these turns have nothing to send.
-    std::thread::sleep(Duration::from_secs(5));
-    let idle = watch(&account, guard, worker, Duration::from_secs(45));
-    assert_eq!(idle.pulses, 0, "no beat while idle");
-    let beat = watch(&account, guard, worker, Duration::from_secs(60));
+    // A project's next pulse is 60 s after its last: a stretch starts when a beat is over and has nothing to send.
+    let sent = || -> Vec<usize> { stems().iter().map(|s| account.sent(s).len()).collect() };
+    let mut before = vec![0; PROJECTS];
+    let mut idle = Vec::new();
+    let mut beat = None;
+    for _ in 0..IDLE_STRETCHES {
+        beat_over(&account, &before);
+        std::thread::sleep(Duration::from_secs(3));
+        before = sent();
+        let stretch = watch(&account, guard, worker, IDLE_STRETCH);
+        assert_eq!(stretch.pulses, 0, "no beat while idle");
+        idle.push(stretch);
+        if beat.is_none() {
+            beat = Some(watch(&account, guard, worker, Duration::from_secs(60)));
+            before = sent();
+        }
+    }
+    let beat = beat.expect("a minute with a beat");
     assert!(beat.pulses >= PROJECTS, "a whole beat: {}", beat.pulses);
-    assert_eq!(account.worker(0), worker, "one worker through both windows");
+    assert_eq!(account.worker(0), worker, "one worker through every window");
 
+    let idle_minutes: f64 = idle.iter().map(|w| w.minutes).sum();
+    let idle_guard_cpu = idle.iter().map(|w| w.guard_cpu).sum::<f64>() / idle_minutes;
+    let idle_worker_cpu = idle.iter().map(|w| w.worker_cpu).sum::<f64>() / idle_minutes;
     note("guard private memory, MiB", beat.guard_memory as f64 / MIB);
     note(
         "worker private memory, MiB",
         beat.worker_memory as f64 / MIB,
     );
-    note("guard CPU while idle, seconds a minute", idle.guard_cpu);
-    note("worker CPU while idle, seconds a minute", idle.worker_cpu);
+    note("guard CPU while idle, seconds a minute", idle_guard_cpu);
+    note("worker CPU while idle, seconds a minute", idle_worker_cpu);
     note("pulses sent in the minute with a beat", beat.pulses);
     note(
         "CPU of both roles in the minute with a beat (starting the pulses included), seconds",
-        beat.guard_cpu + beat.worker_cpu,
+        (beat.guard_cpu + beat.worker_cpu) / beat.minutes,
     );
-    let private =
-        idle.guard_memory.max(beat.guard_memory) + idle.worker_memory.max(beat.worker_memory);
+    let windows = || idle.iter().chain([&beat]);
+    let private = windows().map(|w| w.guard_memory).max().unwrap_or(0)
+        + windows().map(|w| w.worker_memory).max().unwrap_or(0);
     report.judge(
         "private memory of both roles",
         private as f64 / MIB,
@@ -149,7 +175,7 @@ fn both_roles(report: &mut Report) {
     );
     report.judge(
         "CPU of both roles while idle",
-        idle.guard_cpu + idle.worker_cpu,
+        idle_guard_cpu + idle_worker_cpu,
         0.06,
         "s/min",
     );

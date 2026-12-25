@@ -23,8 +23,8 @@ use std::time::Duration;
 use fgos_git::{GitDriver, Inspect, PathValue, RefName, RefValue, RepoHandle, TrunkFact};
 use fgos_process::spawn::{run_bounded_command, Outcome as BoundedOutcome};
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameCeiling, PlanFileLand, Refusal,
-    RelayPorts,
+    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameApproval, FrameCeiling, PlanFileLand,
+    Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_request_names::{HEAD_TICKET_ENV, HEAD_TICKET_PROGRESS_ENV};
 use fgos_run_supervisor::head_ticket;
@@ -429,9 +429,21 @@ pub(super) fn frame_ceiling(value: &serde_json::Value) -> Option<Option<FrameCei
     if value.is_null() {
         return Some(None);
     }
+    let approval = match value.get("question") {
+        None => None,
+        Some(question) => Some(FrameApproval {
+            question: question.as_str()?.to_owned(),
+            rigor_floors: value["rigorFloors"]
+                .as_array()?
+                .iter()
+                .map(|r| r.as_str().map(str::to_owned))
+                .collect::<Option<_>>()?,
+        }),
+    };
     Some(Some(FrameCeiling {
         dispatches: value["dispatches"].as_u64()?,
         mutating_dispatches: value["mutatingDispatches"].as_u64()?,
+        approval,
     }))
 }
 
@@ -2016,7 +2028,8 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn the_plan_file_port_judges_the_plan_files_a_land_would_change_against_the_trunk_tip() {
-        let root = std::env::temp_dir().join(format!("fgos-plan-file-port-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-plan-file-port-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let root = std::fs::canonicalize(root).unwrap();
@@ -2053,7 +2066,7 @@ mod tests {
         let coding = fgos_host_runtime::packs::parse(
             include_str!("../../../../domains/coding/pack.yaml"),
             "coding",
-            &[],
+            &["head", "lead"],
         )
         .unwrap();
         let models =

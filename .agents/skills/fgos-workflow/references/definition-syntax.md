@@ -3,8 +3,10 @@
 
 What the loader reads (`packages/workflow/rust/src/definition/`). Open for [`fgos-workflow`](../SKILL.md) when writing or
 changing a file, or reading a loader refusal. A refusal names the first field it does not accept.
-An unknown key at the top level, in a step, an operation or a guide is mostly ignored without a refusal, so a misspelled
-key loads; `inputs`, `input`, `runner`, `frameDefaults`, variants and route rows do refuse one.
+An unknown key at the top level, in a step or a guide is mostly ignored without a refusal, so a misspelled key loads;
+`inputs`, `input`, `runner`, `frameDefaults`, variants and route rows do refuse one. In an operation, an activity and
+an activity's `unit`, `fgos workflow compile` (and `--check`) refuses a key nothing reads; loading a compiled file
+does not.
 
 ## Where a definition lives
 
@@ -48,6 +50,14 @@ The guide keys of the next sections sit at the top level, or together under `gui
   defaults to `pass`), `stanceOptions`, `anonymizeInputs`, `blind`, and `inputs` (`{ step, sameSeat?, label? }`, naming
   a step this one depends on).
 
+What a file names is loaded for the worker: the prompt of a producer and of a checker names the operation's (or the
+unit template's) `taskSpec` and skills as files of the running release, the domain's before the core one; a checker
+takes the review activity's. In a guide's case run the skills are the operation's `skills` (which still restrict the
+executor as before): a step's `skill` is the procedure of who conducts the step and no worker is told it. A
+playbook's units are told their step's `skill`. A `taskSpec` the file does not write is the operation's id and is
+named only when such a file ships. `fgos workflow compile` (and `--check`) refuses a written `taskSpec`, `skill`,
+operation `skills` entry or `persona` that does not resolve.
+
 ## Guide
 
 | Key | Value |
@@ -57,7 +67,8 @@ The guide keys of the next sections sit at the top level, or together under `gui
 | `variants` | `{ <workType>: { purpose } }` |
 | `roles` | role id, or `{ id, consults }` |
 | `milestones` | `{ id, subject, evidence, acceptedBy, settledBy? }`; `settledBy` names a playbook step |
-| `activities` | `{ id, entry: [milestone], produces: [milestone], effects: none \| writes, operation?: "<step>/<operation>" \| none, proof?: review-verdict \| gate-verdict \| plan-check \| none, unit? }`. An activity that names an operation needs `proof`, the evidence shape its claim owes; the operation must be one its step holds, and one whose role is `reviewer`, `researcher` or `advisor` cannot have `effects: writes`. `operation: none` needs no `proof` |
+| `activities` | `{ id, entry: [milestone], produces: [milestone], effects: none \| writes, operation?: "<step>/<operation>" \| none, proof?: review-verdict \| gate-verdict \| plan-check \| none, unit?, verify? }`. `verify` on the integrate activity (`unit.kind: integrate`) is the command `workflow gate` runs, read from the registered definition, never from the worktree it tests. An activity that names an operation needs `proof`, the evidence shape its claim owes; the operation must be one its step holds, and one whose role is `reviewer`, `researcher` or `advisor` cannot have `effects: writes`. `operation: none` needs no `proof` |
+| `activities[].unit` | `{ pattern?, params?, persona?, capability?, kind?, step?, units?, seats?, roleTasks? }`. In a case run, `persona` seats the producer (a unit that names its own persona keeps it); a checker seat takes the `persona` of the guide's review activity (`proof: review-verdict`). The unit run records both, so a resume seats the same. `workflow propose` takes the capability of a plan check or review it launches from `capability` and refuses `guide-capability-missing` without one; a writing slice needs its own `verify` only when a `must` `verify-receipt` covers what the implement activity produces and no head role runs the guide |
 | `decisions` | `{ at: milestone, should, mayInstead?, reason, listedRoutesOnly?, gate?: consent \| input, variants? }`; `reason` is required with `should`; `listedRoutesOnly` defaults to true in a playbook |
 | `decisions[].variants` | `{ <workType>: { should, mayInstead, reason } }`, replacing those three fields for that work type. Checked at load; `fgos workflow status` does not apply them, so the reader does |
 | `must` | `{ id, guard, subject?, reason }` |

@@ -1,0 +1,969 @@
+# Lessons whose primary domain is "repo-layout". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: retire-by-tombstone-with-successor-pointer
+    domains:
+      - repo-layout
+      - docs-style
+    layer: enforcement
+    what: >-
+      A retired concept keeps its file with its definition and verification history and gets
+      `status: deprecated`; when a replacement exists `superseded_by` names it. A moved or
+      renamed concept leaves a short deprecated tombstone at the old path pointing to the
+      new one, and keeps its own `generated` and `verified` values. The validator checks
+      that `superseded_by` resolves and is only used with `deprecated`.
+    notable: >-
+      Links and stored references to the old path keep working and consumers that filter to
+      current knowledge follow the pointer. Evidence of the failure it prevents: commit
+      09e88cb says 'some agents treated retiring a concept like a move and replaced it with
+      a short stub', losing the definition and history, so the skill step was made explicit.
+      The shipped example (gross-margin-legacy) keeps the old formula and says why no
+      computation exists. For fgOS this is the retire half of the documentation write door
+      and of L10: the old path is never silently deleted or left as a bare stub.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L337-L356
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L74-L75
+      - >-
+        open-knowledge-format@dfef2d1572ab:bundles/acme_retail/metrics/gross-margin-legacy.md#L1-L31
+      - open-knowledge-format@09e88cb7cce5
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L382-L387
+    contrast: extends
+    host: core/instructions/documentation-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (docs-style, repo-layout). a: a moved or retired document leaves dead
+        references or two drifting copies; b: the documentation door names retiring but I
+        found no tombstone-with-pointer rule there (not exhaustively checked); d: W116/W123
+        check the pointer; e: commit 09e88cb fixed agents that did it wrong. Evidence 2: one
+        source with a measured agent failure and a fix.
+    final_score: 8
+    decision: {state: candidate}
+
+  - key: timings-log-and-scratch-sweep
+    domains:
+      - repo-layout
+    layer: enforcement
+    what: >-
+      New `.bee/logs/timings.jsonl` — per-invocation `{ts,cmd,ms,ok}` fail-open append log,
+      not present at v1.3.9. Separately, feature close (`bee-compounding`) now runs `bee.mjs
+      tmp sweep --feature <feature>` to clear that feature's scratch under `.bee/tmp/` and
+      `.bee/spikes/` (both the `<feature>/` dir and loose `<feature>-*` files) — one of
+      exactly two named sweep moments (the other is session finish).
+    notable: >-
+      A fail-open append-only log records {ts, cmd, ms, ok} per invocation, and feature
+      close runs a sweep that clears that feature's scratch directories at one of two named
+      moments. It adds a small log and a close-time step to expose slow steps and stop
+      scratch growth; for forgent the keeper cleans worktrees but has no per-feature tmp
+      sweep or per-command timing record.
+    where: []
+    legacy_where: >-
+      `AGENTS.md` (Working files), `bee-compounding/SKILL.md` §9 (tree-hygiene D2).;
+      beehive@1.18.3:AGENTS.md; beehive@1.18.3:bee-compounding/SKILL.md
+    contrast: extends
+    host: AGENTS.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: leftover feature scratch grows and the same slow step is hit repeatedly with no
+        timing record; b: host keeper cleans worktrees but has no per-feature tmp sweep at
+        close; d: a script at close. One source.
+    final_score: 6
+    keywords:
+      - timingsjsonl
+      - scratch sweep
+      - tree-hygiene
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tests-vs-evals-two-tier-split
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      `tests/` holds plugin-infrastructure (non-LLM) tests; `evals/` (not vendored in this
+      clone) holds LLM skill-behavior compliance tests via the "Drill" harness. `evals/` was
+      previously a git submodule pointing at `obra/drill`, then fully absorbed ("lifted")
+      into the repo proper via rsync with explicit excludes.
+    notable: >-
+      The Python package internally kept the name `drill` even though the directory is
+      `evals/` — a naming residue from the submodule-to-monorepo lift.
+    where:
+      - superpowers@3dcbd5c:docs/testing.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-05-06-lift-drill-into-evals-design.md
+    contrast: extends
+    host: test
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: LLM-behaviour checks mixed with deterministic tests make green flaky or slow,
+        tempting test-only switches; b: host owns one-proof rules but no stated tests vs
+        evals directory split. One source.
+    final_score: 4
+    keywords:
+      - tests-vs-evals split
+      - submodule lift
+      - drill package residual name
+    decision: {state: candidate}
+
+  - key: per-skill-directory-artifact-convention
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      Dispatch-prompt templates, reference docs, and scripts live inside each skill's own
+      directory (`skills/<name>/{SKILL.md,*-prompt.md,scripts/,references/,examples/}`)
+      rather than in a centralized `templates/`/`lib/` location — the one deliberate
+      exception being `code-reviewer.md`, reused across two skill directories.
+    notable: >-
+      Cross-reference is why co-location works despite the near-duplication: `REQUIRED
+      SUB-SKILL` naming plus lazy (non-`@`) linking means a skill can point at another's
+      artifact without needing it centralized or force-loaded.
+    where: []
+    legacy_where: all 14 `skills/*/` directories.
+    contrast: extends
+    host: core/skills
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: prompt templates scattered in a central dir drift from the skill that uses them
+        and agents load stale text; b: host skill folder convention for per-skill prompts
+        and references is not stated (text has no where entries). One source.
+    final_score: 4
+    keywords:
+      - per-skill co-location
+      - no shared templates dir
+      - one deliberate cross-skill exception
+    decision: {state: candidate}
+    legacy: true
+
+  - key: root-native-multi-target-layout
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      MỘT repo ship native manifest cho ~11 platform dưới các dir peer committed:
+      `.claude-plugin/` `.codex-plugin/` `.cursor-plugin/` `.devin-plugin/` `.grok-plugin/`
+      `.kimi-plugin/` `.agy/` `.agents/` `.cline/` `.opencode/` `.pi/` — mỗi dir giữ
+      marketplace.json/plugin.json/entrypoint native của platform đó. KHÔNG có pattern "một
+      source tree → nhiều bản generated"; native metadata là bản committed. Root
+      `plugin.json` dùng schema Antigravity chung. `CLAUDE.md` là symlink → `AGENTS.md`
+      (thỏa loader Claude mà không phá `plugin validate --strict`); `.agy/` symlink về root.
+    notable: >-
+      đối cực với symphony:product-boundary-non-goals (một product, một runtime): đây là một
+      artifact, N nhà phân phối. So với beehive dual-runtime (2 belt qua projection
+      machinery), CE chọn commit-native mọi belt + converter cho phần còn lại — "native khi
+      platform có surface, convert khi không". Chỉ đáng học khi forgent thật sự đa-platform;
+      hôm nay là YAGNI nhưng là bản đồ đầy đủ nếu tới.
+    where:
+      - compound-engineering-plugin@32fae6c:.claude-plugin/marketplace.json
+      - compound-engineering-plugin@32fae6c:.codex-plugin/plugin.json
+      - compound-engineering-plugin@32fae6c:plugin.json
+      - compound-engineering-plugin@32fae6c:README.md
+    contrast: extends
+    host: docs/platform/claude-plugin/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: one repo shipping to many CLIs without a layout law lets projections drift (two
+        mechanisms, same job); b: host projects agent files (.claude/agents) but has no
+        peer-dir-per-platform layout rule. One source.
+    final_score: 2
+    keywords:
+      - committed native manifests
+      - peer dirs
+      - symlink CLAUDEmd→AGENTSmd
+      - no generated copies
+    decision: {state: candidate}
+
+  - key: four-zone-storage-separation
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      4 zone tách theo audience + tính bền: `.fgOS/` (framework core, read-only,
+      agent-agnostic), `studio/` (user data, git-tracked, human-facing — với
+      `config`/`shared` là reserved names, per-brand `{brand_id}/`), `.workspace/` (machine,
+      gitignored, run state/checkpoint), `.{platform}/` (adapter per nền). Run layout
+      `.workspace/runs/{YYMMDD-workflow-slug}/`; auto-promotion đẩy artifact từ workspace →
+      studio theo rule. ADR 0040 chi phối intra-zone layout.
+    notable: |-
+      mở rộng policy-vs-ops split (beehive/harness) thành 4 zone: thêm trục "framework vs user" (agent-agnostic core tách khỏi brand data) và "adapter per platform" — cần thiết cho multi-runtime + multi-tenant; reserved-names guard chống brand đè config/shared.
+
+      Update @b8ab3db2ea9a: artifacts.yaml no longer carries the run.yaml field list (manifest_schema was replaced by notes and a pointer to .fgOS/schemas/state/run.schema.yaml); the zone/path-template part is unchanged. The .workspace/ layout now has a code owner (workspace_paths.py).
+    where:
+      - marketing-cockpit@588d800:CLAUDE.md
+      - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
+      - marketing-cockpit@588d800:.gitignore
+    contrast: extends
+    host: docs/platform/config/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: framework core, user data and run state mixed in one tree let a run damage
+        tracked user data or commit machine state; b: host has .fgos/runtime vs tracked docs
+        but no stated audience-by-durability zone law. One source.
+    final_score: 2
+    keywords:
+      - storage zones
+      - framework-vs-user
+      - workspace-vs-studio
+      - reserved names
+    decision: {state: candidate}
+
+  - key: dev-main-release-branch-flow
+    domains:
+      - repo-layout
+    layer: enforcement
+    what: >-
+      `branch-protection.yml` enforces PRs into `main` come only from `dev` or `*hotfix*`
+      branches. `release-beta.yml` (push→dev) cuts prereleases; `release.yml` (push→main)
+      runs semantic-release for stable. Two separate post-release-to-main jobs then
+      reconcile `dev` differently: `sync-dev-after-release.yml` force-resets `dev` to `main`
+      (`git reset --hard` + force-push), while `sync-main-to-dev.yml` does a plain merge —
+      both guarded by the identical trigger/commit-message condition.
+    notable: >-
+      flagged by the inventory pass as worth a second look, not asserted as a bug — two
+      workflows reconciling the same branch via two different strategies (destructive reset
+      vs. merge) under the same guard condition could be redundant, conflicting, or an
+      intentional belt-and-suspenders; not verified here.
+    where:
+      - claudekit-engineer@ed8a1fa7:.github/workflows/branch-protection.yml
+      - claudekit-engineer@ed8a1fa7:.github/workflows/release-beta.yml
+      - claudekit-engineer@ed8a1fa7:.github/workflows/release.yml
+      - claudekit-engineer@ed8a1fa7:.github/workflows/sync-dev-after-release.yml
+      - claudekit-engineer@ed8a1fa7:.github/workflows/sync-main-to-dev.yml
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: dev/main branch protection fits a plugin repo's release; fgOS lands
+        through its own land door and merge slot.
+    final_score: 0
+    keywords:
+      - dev/main branch flow
+      - force-reset vs merge reconciliation
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: product-root-repo-divorce
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      Từ 94b4a31 (prt-1): config `product_root` cho topology "repo-divorce" — `.bee/` ngồi
+      TRÊN một product repo lồng bên trong; resolve tài liệu SẢN PHẨM (`plans/backlog.md`,
+      `docs/specs/`) tách khỏi history/state của chính bee. Unset → mặc định bee root;
+      set-mà-thiếu-path → cảnh báo to.
+    notable: >-
+      đúng topology xưởng+repo-lồng của forgent (workshop root chứa `./repo` độc lập). Cho
+      phép một cây bee điều phối một product repo nested mà không trộn hai lịch sử — áp
+      thẳng vào chính cấu trúc forgent đang chạy.
+    where:
+      - beehive@94b4a31:docs/config-reference.md
+      - beehive@94b4a31:docs/specs/onboarding.md
+    legacy_where: >-
+      `docs/config-reference.md` (product_root key), spec `docs/specs/onboarding.md`
+      (product_root coverage)
+    contrast: new
+    host: topology xưởng+repo-lồng của forgent (D4 repo-divorce)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: a product repo nested under the tool's own root solves bee's own
+        topology; fgOS serves other projects through project vs global config instead.
+        Measured in use.
+    final_score: 0
+    keywords:
+      - product_root
+      - repo-divorce
+      - nested repo
+      - product docs separation
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row product-root-repo-divorce-topology
+        (beehive:product-root-repo-divorce): **Từ delta scan beehive 2026-07-18 (prt-1)**:
+        config `product_root` cho `.bee/` ngồi TRÊN product repo nested, resolve docs
+        sản-phẩm tách khỏi history/state harness. forgent ĐANG chạy đúng topology này
+        (workshop root + `./repo` độc lập) nhưng bằng quy ước — beehive có config-key +
+        resolution cơ học. R2 subsystem layout; E2 beehive dogfood + forgent tự dùng chính
+        topology; F1 config-key + resolution nhỏ. Áp thẳng để chính-thức-hóa D4 repo-divorce
+        của forgent
+    legacy: true
+
+  - key: working-files-map
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      A fixed `.bee/` layout: `onboarding.json`, `state.json`, `config.json`, `HANDOFF.json`
+      (exists only while paused), `reservations.json`, append-only `decisions.jsonl` and
+      `backlog.jsonl`, one JSON file per cell under `cells/`, and `logs/hooks.jsonl` for a
+      fail-open hook crash/audit log.
+    notable: >-
+      A fixed .bee/ layout lists the state, config, handoff, reservations, append-only
+      decisions and backlog logs, per-item cell files and a fail-open hook log. A fixed map
+      makes the files easy to find but ties tools to one layout; forgent's reading-map
+      already names its own .fgos paths, so this is peripheral.
+    where: []
+    legacy_where: beehive@1.3.9:AGENTS.md
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: a fixed .bee layout list is bee's own; host's reading-map already names
+        its .fgos paths.
+    final_score: 0
+    keywords:
+      - bee/ layout
+      - statejson
+      - cells directory
+    decision: {state: candidate}
+    legacy: true
+
+  - key: docs-directory-organization
+    domains:
+      - repo-layout
+    layer: history
+    what: >-
+      `docs/` splits into `docs/plans/` (legacy pre-restructure plans, kept as historical
+      artifacts) vs the current `docs/superpowers/plans/` and `docs/superpowers/specs/` — a
+      breaking-change migration (v5.0.0) that deliberately left old files in place rather
+      than moving them.
+    notable: >-
+      Also present: `docs/porting-to-a-new-harness.md`, `docs/testing.md`,
+      `docs/windows/polyglot-hooks.md`, `docs/README.kimi.md`, `docs/README.opencode.md` as
+      standalone per-topic/per-harness guides rather than folded into the main README.
+    where: []
+    legacy_where: '`docs/plans/*.md`, `docs/superpowers/plans/*.md`, `docs/superpowers/specs/*.md`.'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        text too thin to judge: a legacy-docs-left-in-place migration note with no where
+        entries; host keeps docs/history for the same.
+    final_score: 0
+    keywords:
+      - legacy-vs-current plan directory
+      - per-harness standalone install docs
+    decision: {state: candidate}
+    legacy: true
+
+  - key: analysis-inverse-dependency-tree
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      `src/analysis/` tổ chức 23 module theo **cây phụ-thuộc-ngược**: `graph.rs` (metric
+      lõi) ở đáy, các module cao hơn (triage, forecast, drift, whatif, advanced) chỉ phụ
+      thuộc xuống — mỗi module một trách-nhiệm rõ (mục "Analysis Modules" trong AGENTS.md
+      liệt kê). Test đặt cạnh code qua `#[cfg(test)]`; fixture tổ chức theo scenario +
+      scale.
+    notable: >-
+      Một "lõi metric + nhiều lớp phân-tích chỉ-đọc-xuống" là layout sạch cho một
+      intelligence subsystem: thêm phân-tích mới = thêm module tầng trên, không đụng lõi.
+      Mẫu tham chiếu nếu fgOS dựng tầng analytics riêng trên work-graph.
+    where:
+      - beads-viewer-rust@7f96da4:PROPOSED_ARCHITECTURE.md
+      - beads-viewer-rust@7f96da4:src/analysis/mod.rs
+      - beads-viewer-rust@7f96da4:AGENTS.md
+    contrast: already-covered
+    host: docs/platform/component-authority/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already enforces strict bottom-up layering via authority check (design
+        principle 2); recorded as agreement.
+    keywords:
+      - inverse dependency tree
+      - core metrics
+      - single responsibility
+      - cfg-test colocated
+    decision: {state: candidate}
+
+  - key: canonical-scratch-home-rule
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      `.bee/tmp/<feature-or-session>/` is now named as "the one canonical scratch home" for
+      disposable code/evidence that can't go in a cell trace — reinforced across multiple
+      skills (decision 0009): `verification_evidence` is piped into the cell trace directly,
+      never written as a separate `reports/*-evidence.*` file; per-cell reports link to
+      `.bee/cells/<id>.json` for the full trace rather than re-embedding it.
+    notable: >-
+      Names one canonical scratch home for disposable code and evidence, and pipes
+      verification evidence into the cell trace so reports link to it instead of
+      re-embedding it. The trade-off is that evidence lives only in the trace and cannot be
+      browsed as separate report files. Forgent's scratch-artifacts rule already points at
+      one scratch location, so this confirms the design rather than adding to it.
+    where: []
+    legacy_where: >-
+      `bee-executing/SKILL.md` §7 (behavior_change cap flags), `bee-validating/SKILL.md`
+      (Executable code never in docs/history/, GitHub #17).;
+      beehive@1.18.3:bee-executing/SKILL.md; beehive@1.18.3:bee-validating/SKILL.md
+    contrast: already-covered
+    host: AGENTS.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host's scratch-artifacts rule already names one scratch home (.fgos/runtime/tmp);
+        recorded as agreement.
+    keywords:
+      - scratch home
+      - decision 0009
+      - trace as single source
+    decision: {state: candidate}
+    legacy: true
+
+  - key: docs-history-per-feature
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      `docs/history/<feature>/` chứa CONTEXT.md (decisions) + plan.md + reports/;
+      `docs/history/learnings/` + `research/`; tách khỏi `docs/specs/` (state theo area).
+    notable: feature-time artifacts (log) không lẫn với area-state (spec).
+    where: []
+    legacy_where: cấu trúc `docs/history/`; beehive@e70602a:docs/history
+    contrast: already-covered
+    host: docs/reading-map.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already keeps per-plan reports and decision history with specs as state;
+        recorded as agreement.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: docs-vs-machine-backlog-split
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      Two separate backlogs are never merged: `plans/backlog.md` (human-facing product PBI
+      rows, owned by bee-scribing) versus `.bee/backlog.jsonl` (machine-facing
+      friction/grooming items).
+    notable: >-
+      Keeps two backlogs apart: a human-facing product backlog (plans/backlog.md) and a
+      machine-facing friction and grooming backlog (.bee/backlog.jsonl). The cost is two
+      places to look. Forgent already separates backlog rows in the event store from the
+      friction store, so this recorded design agrees with the host.
+    where: []
+    legacy_where: >-
+      beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md;
+      beehive@1.3.9:.claude/skills/bee-grooming/SKILL.md
+    contrast: already-covered
+    host: plans/backlog.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host's backlog rows live in the event store and render to plans/backlog.md while
+        friction goes to its own store; recorded as agreement.
+    keywords:
+      - backlog split
+      - product vs machine backlog
+    decision: {state: candidate}
+    legacy: true
+
+  - key: eol-by-deletion-consumer-bytes-preserved
+    domains:
+      - repo-layout
+      - config-packaging
+      - planning
+    layer: history
+    what: >-
+      Decision 0027 ends protocol v1 and the SQLite control plane by deleting the
+      harness-cli crate, schemas, tracked DB state, changesets, compatibility installers,
+      release automation and ~18k lines in one change (427 files, -63k lines), keeps one
+      published release (harness-cli-v0.1.22) as the pinned historical product, and never
+      touches consumer-held legacy binaries, databases or schemas at install or update.
+    notable: >-
+      States why a legacy/ directory was rejected: old commands would stay searchable,
+      buildable and maintained; Git tags are the archive. It also refuses to let an
+      unpublished version pointer define a supported release, and restricts release claims
+      to behaviour the product reproduces (a consumer runtime loop is not a gate because the
+      consumer owns runtime, credentials, fixtures). The prior staged runway (decisions
+      0022/0023, freeze, inventory, warn) ended with this owner-chosen hard cut. Fits the
+      cost-of-waiting versus cost-of-being-wrong lens and L10 (move all consumers, delete
+      the old path); the new element is the explicit rule that installs never delete
+      consumer-owned legacy files.
+    where:
+      - >-
+        repository-harness@485fd4062be1:docs/decisions/0027-end-protocol-v1-and-focus-repository-protocol.md#L31-L67
+      - >-
+        repository-harness@485fd4062be1:docs/decisions/0027-end-protocol-v1-and-focus-repository-protocol.md#L91-L101
+    contrast: already-covered
+    host: core/instructions/design-principles.md (principle 1, L10)
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (repo-layout, packaging). Fact a does not hold: fgOS already has L10 and
+        the unattended-run doctrine on single-step cuts; b: the explicit
+        consumer-owned-bytes rule at install/update is not stated in fgOS packaging docs I
+        read; e: the repository shows the end state and its removal diff. Also reached the
+        opposite conclusion earlier (staged runway) in this same source, so evidence 2. No
+        concrete present failure in the host was established (fact a unproven), so no fact
+        counts. No concrete present failure in the host was established (fact a unproven),
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
+    keywords:
+      - end of life
+      - legacy directory rejected
+    decision: {state: candidate}
+
+  - key: fork-rebranding-config
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      A fork can rename the product identity (CLI banner, config directory name, environment
+      variable prefixes, bin name) via a single `piConfig: {name, configDir}` block in
+      `package.json`, without touching source. `CONFIG_DIR_NAME` is exported for extension
+      authors to reference instead of hardcoding `.pi`, so rebranded distributions stay
+      compatible with third-party extensions.
+    notable: >-
+      This is a first-class, documented rebranding surface (not an unsupported hack) — the
+      codebase and its extension ecosystem are both designed to route config-dir-name
+      lookups through one exported constant specifically so forks stay drop-in compatible
+      with the extension ecosystem.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/development.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+    legacy_where: >-
+      `docs/development.md` § Forking / Rebranding, `docs/extensions.md` § ctx.cwd
+      (CONFIG_DIR_NAME usage)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        outside goal: renaming product identity for a fork is not about running agents
+        safely.
+    keywords:
+      - piConfig
+      - configDir
+      - CONFIG_DIR_NAME
+      - white-label fork
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: gitattributes-line-endings
+    domains:
+      - repo-layout
+    layer: enforcement
+    what: '`.gitattributes`: *.sh eol=lf, *.ps1 eol=crlf, *.yml eol=lf.'
+    notable: chi tiết nhỏ nhưng cứu cross-platform installer khỏi lỗi CRLF kinh điển.
+    where:
+      - repository-harness@14e6f10:.gitattributes
+    contrast: already-covered
+    host: .gitattributes
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host already has a .gitattributes; trivial line-ending setting, outside the goal.
+    decision: {state: candidate}
+
+  - key: local-ignored-planning-directory
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      `.local/prd/` is a git-ignored, locally-controlled directory explicitly designated for
+      PRDs, planning notes, and exploratory specs that should never be committed.
+    notable: >-
+      A named, documented convention for ephemeral planning artifacts rather than leaving
+      them scattered or requiring `.gitignore` archaeology to discover.
+    where:
+      - herdr@a0678a3:AGENTS.md
+    legacy_where: >-
+      `AGENTS.md` (Docs section: "Put local PRDs, planning notes, and exploratory specs
+      under .local/prd/; .local/ is ignored and locally controlled." — the directory itself
+      is gitignored, so it is not present at HEAD)
+    contrast: already-covered
+    host: .gitignore
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already keeps scratch and local notes in ignored paths; peripheral, recorded as
+        agreement.
+    keywords:
+      - local/prd/
+      - gitignored planning dir
+    decision: {state: candidate}
+    legacy: true
+
+  - key: maintainer-worktree-branch-convention
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      Maintainer workflow prescribes a fixed multi-checkout layout: shared integration
+      checkout at `../herdr`, per-task worktrees at `../herdr-worktrees/<task-slug>`, task
+      branches named `issue/<id>-<slug>`; all edits/tests happen in the task worktree, then
+      the shared checkout is fast-forwarded and pushed — the task branch itself is never the
+      "landing" branch.
+    notable: >-
+      Explicitly designed for concurrent agent sessions: "Read-only investigation can happen
+      in the shared checkout... If you find unrelated implementation changes already in
+      progress in the main worktree, use a dedicated worktree instead."
+    where:
+      - herdr@a0678a3:AGENTS.md
+    legacy_where: '`AGENTS.md` (Maintainer Workflow → Multi-agent isolation)'
+    contrast: already-covered
+    host: docs/platform/git/spec.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already runs per-plan worktrees under fgos worktree with the land door;
+        recorded as agreement.
+    keywords:
+      - /herdr-worktrees/<slug>
+      - issue/<id>-<slug> branches
+      - fast-forward integration
+    decision: {state: candidate}
+    legacy: true
+
+  - key: monorepo-package-boundaries
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      `pi-mono` splits into `packages/ai` (LLM provider abstraction, streaming, cost calc),
+      `packages/agent` (core agent loop + message types, provider-agnostic), `packages/tui`
+      (terminal UI component library, no agent knowledge), `packages/coding-agent` (CLI,
+      interactive mode, tools, sessions — the actual "pi" product). Each is independently
+      importable (`@earendil-works/pi-ai`, `@earendil-works/pi-agent-core`,
+      `@earendil-works/pi-tui`, `@earendil-works/pi-coding-agent`).
+    notable: >-
+      The repo is split into provider-agnostic packages (LLM abstraction, agent loop,
+      terminal UI with no agent knowledge, coding-agent CLI), each importable on its own.
+      The trade-off is more packages and version coordination. For forgent it is one more
+      instance of layering that component-authority already enforces.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/development.md
+    legacy_where: '`docs/development.md` § Project Structure'
+    contrast: already-covered
+    host: docs/platform/component-authority/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already has packages/ with component authority and layering; the pi split is
+        one more instance.
+    keywords:
+      - pi-ai
+      - pi-agent-core
+      - pi-tui
+      - pi-coding-agent
+      - package boundaries
+    decision: {state: candidate}
+    legacy: true
+
+  - key: policy-vs-durable-separation
+    domains:
+      - repo-layout
+    layer: enforcement
+    what: >-
+      Gitignore có chủ đích: harness.db (+wal/shm) ignored, `.harness/*` ignored NHƯNG
+      `.harness/changesets/` committed (negation pattern); `.symphony/` transient; binary
+      tải về ignored.
+    notable: ranh giới "cái gì là truth trong git" được viết thành comment giải thích từng nhóm.
+    where:
+      - repository-harness@14e6f10:.gitignore
+    contrast: already-covered
+    host: .gitignore
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already ignores machine state and tracks durable files with negation patterns;
+        peripheral, recorded as agreement.
+    decision: {state: candidate}
+
+  - key: policy-vs-ops-split
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      Markdown dưới `docs/` = policy/narrative cho người; JSON/JSONL dưới `.bee/` =
+      operational record máy query được. Gitignore tách machine-local runtime (state, logs,
+      cache, HANDOFF, spikes) khỏi team-durable (cells, config, decisions).
+    notable: ranh giới commit/ignore là quyết định thiết kế có spec riêng (onboarding.md R9).
+    where:
+      - beehive@e70602a:docs/02-architecture.md
+      - beehive@e70602a:.gitignore
+      - repository-harness@14e6f10:.gitignore
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Host's L1/L3 split (markdown specs vs event-store JSONL) is the same design, which
+        two sources reached independently; recorded as agreement.
+    decision:
+      state: adapted
+      reason: >-
+        porting-log row policy-vs-ops-split (beehive:policy-vs-ops-split +
+        repository-harness:policy-vs-durable-separation): Đã thành quy ước sống trong
+        distill init; tổng quát hóa khi forgent có state dir riêng
+      local: distillery-layout
+
+  - key: removed-experimental-harness-from-agent-core
+    domains:
+      - repo-layout
+      - harness
+    layer: history
+    what: >-
+      At 1.0.0 pi removed the experimental AgentHarness, session storage, the durable
+      runtime, harness tools, compaction, skills and prompt-template code from
+      `pi-agent-core` and its `./harness/*`, `./node` and pico3 subpath exports. The package
+      is now only `Agent`, the loop, the proxy stream and their types; durable sessions live
+      in a separate `pi-durable` package.
+    notable: >-
+      An experiment that grew inside the core loop package was cut out and re-homed as its
+      own package with a breaking release, keeping the loop small and the durable harness
+      free to change (its README is marked experimental). Supports the existing
+      minimal-core-by-design and monorepo-package-boundaries lessons with a concrete
+      removal.
+    where:
+      - pi@cd9c7cd4bcb9:packages/agent/CHANGELOG.md#L84-L84
+    contrast: already-covered
+    host: docs/platform/component-boundary.md
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 2
+      effort: 1
+      why: >-
+        peripheral-to-goal history: confirms L10 style 'extract, delete old path in one
+        change'. Fact a only: shared experimental code left in a core package makes every
+        consumer carry it.
+    decision: {state: candidate}
+
+  - key: repo-separation-playbook
+    domains:
+      - repo-layout
+    layer: history
+    what: >-
+      Playbook tách product khỏi template (E11, 12 stories): provenance-preserving filtered
+      import (không snapshot mù); bootstrap + validate ở đích TRƯỚC khi xóa nguồn;
+      cross-repo story handoff bằng non-runnable source proxies + checksummed target
+      receipts ("never retire source row to make dependency appear satisfied"); parity suite
+      + recoverable tag/bundle làm điều kiện xóa; boundary tests assert cây sạch hai phía;
+      changesets sống không phải test fixture — thay bằng synthetic fixtures.
+    notable: |-
+      trọn bộ kỷ luật "tách repo mà không mất truth" — hiếm thấy được document + test kỹ thế này.
+      Status (v1): `tests/cutover/` removed @0a79bbe — cutover (Symphony repo-split) đã hoàn tất và ổn định, test tạm thời phục vụ migration bị dọn theo `docs/plans/completed/repository-cleanup.md`; kỷ luật playbook (provenance-preserving import, parity-trước-khi-xoá) vẫn còn giá trị học dù test đã gỡ.
+    where: []
+    legacy_where: >-
+      decision 0009, `docs/stories/epics/E11-*/` (migration-manifest.md), `tests/boundary/`;
+      repository-harness@9cc306d:tests/boundary
+    contrast: new
+    host: quy trình tách module→repo sau này
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        retired (removed) lesson about splitting a product from a template, outside the
+        goal.
+    status: removed
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row repo-separation-playbook
+        (repository-harness:repo-separation-playbook): YAGNI hiện tại nhưng đáng giữ; khi
+        forgent tách sub-product sẽ cần
+    legacy: true
+
+  - key: single-owner-primitives-one-door
+    domains:
+      - repo-layout
+      - tooling
+    layer: craft
+    what: >-
+      The foundation extraction moved scattered copies behind one owner each:
+      `workspace_paths.py` for the `.workspace/` layout (about 90 call sites, with a
+      hand-mirrored Go equivalent), `atomic_write.py` for tmp-then-rename (14 copy-pasted
+      sites with differing tmp names), `run_lock` for the concurrency slot,
+      `resolve_workspace_root()` for the session root, and `path_resolver` under `paths.py`.
+    notable: >-
+      Same 'one door' rule the host states (search before adding, move every consumer,
+      delete the old path); recorded as independent evidence and as a cautionary list: the
+      copies had drifted into differing tmp-suffix conventions and different physical trees.
+    where:
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/workspace_paths.py#L1-L26
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/atomic_write.py#L1-L22
+      - marketing-cockpit@0b0b0a62b03d
+    contrast: already-covered
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host design-principles rule 1 and L10 already state this.
+    keywords:
+      - workspace_paths
+      - atomic_write
+      - one door
+    decision: {state: candidate}
+
+  - key: state-runtime-render-module-split
+    domains:
+      - repo-layout
+    layer: content
+    what: >-
+      Explicit architectural invariants stated as project principles: `AppState` is pure
+      data testable without PTYs/async; `PaneState` (data) is separate from `PaneRuntime`
+      (live process); `render()` only draws from `&AppState` and never mutates; `app/` is
+      split into `state.rs`/`actions.rs`/`input.rs`; OS-specific code is isolated to
+      `src/platform/<os>.rs` with only shared traits in `src/platform/mod.rs`.
+    notable: >-
+      `src/app/mod.rs`'s top comment literally repeats the architectural rule as executable
+      documentation: "`state.rs` — AppState, Mode, and pure data structs / `actions.rs` —
+      state mutations (testable without PTYs/async) / `input.rs` — key/mouse → action
+      translation."
+    where:
+      - herdr@a0678a3:AGENTS.md
+      - herdr@a0678a3:src/app/mod.rs
+      - herdr@a0678a3:src/platform/linux.rs
+      - herdr@a0678a3:src/platform/macos.rs
+      - herdr@a0678a3:src/platform/windows.rs
+      - herdr@a0678a3:src/platform/fallback.rs
+    legacy_where: >-
+      `AGENTS.md` (Principles section), `src/app/mod.rs` (module doc comment restates the
+      same split), `src/platform/` (`linux.rs`, `macos.rs`, `windows.rs`, `fallback.rs`,
+      `mod.rs`); herdr@a0678a3:src/platform; herdr@a0678a3:mod.rs
+    contrast: already-covered
+    host: AGENTS.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host's design principles (hexagonal, pure core with thin drivers) already say it;
+        recorded as agreement.
+    keywords:
+      - AppState/PaneRuntime split
+      - pure render
+      - platform isolation
+      - no god objects
+    decision: {state: candidate}
+    legacy: true

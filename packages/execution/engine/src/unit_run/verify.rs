@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const TAIL_LINES: usize = 20;
+/// Byte bound of one stream's tail: it is stored in `unit-summary.json`, which readers refuse over 1 MiB.
+const TAIL_BYTES: usize = 4096;
 
 /// How a verify run ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +39,23 @@ pub struct Ran {
     pub passed: bool,
     pub status: Option<i32>,
     pub timed_out: bool,
-    pub output: String,
+    pub stdout: String,
+    /// What the command wrote to stderr, or why it did not run.
+    pub stderr: String,
+}
+
+/// The last lines of one stream, at most [`TAIL_BYTES`] of them.
+fn tail_of(stream: &str) -> &str {
+    let text = stream.trim();
+    let from_line = text
+        .rmatch_indices('\n')
+        .nth(TAIL_LINES - 1)
+        .map_or(0, |(at, _)| at + 1);
+    let mut from = from_line.max(text.len().saturating_sub(TAIL_BYTES));
+    while !text.is_char_boundary(from) {
+        from += 1;
+    }
+    &text[from..]
 }
 
 /// Classify a finished command.
@@ -49,9 +67,17 @@ pub fn classify(ran: &Ran, timeout_ms: Option<u64>, duration_ms: u64) -> Verifie
     } else {
         "could not run".to_string()
     };
-    let lines: Vec<&str> = ran.output.trim().split('\n').collect();
-    let tail = lines[lines.len().saturating_sub(TAIL_LINES)..].join("\n");
-    let digest = Sha256::digest(ran.output.as_bytes());
+    // Each stream keeps its own tail: a test runner names its failures at the end of stdout, which a long
+    // stderr would otherwise push out.
+    let tail = [tail_of(&ran.stdout), tail_of(&ran.stderr)]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let digest = Sha256::new()
+        .chain_update(ran.stdout.as_bytes())
+        .chain_update(ran.stderr.as_bytes())
+        .finalize();
     let verdict = if ran.passed {
         Verdict::Pass
     } else if ran.timed_out {
@@ -109,31 +135,28 @@ fn child_env() -> Vec<(String, String)> {
 
 /// A bounded run's end, classified; `started` is when the child was asked for.
 fn classified(started: Instant, outcome: std::io::Result<Outcome>, timeout: Duration) -> Verified {
-    let text = |stdout: &[u8], stderr: &[u8]| {
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(stdout),
-            String::from_utf8_lossy(stderr)
-        )
-    };
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     let ran = match outcome {
         Ok(Outcome::Exited(out)) => Ran {
             passed: out.status.success(),
             status: out.status.code(),
             timed_out: false,
-            output: text(&out.stdout, &out.stderr),
+            stdout: text(&out.stdout),
+            stderr: text(&out.stderr),
         },
         Ok(Outcome::TimedOut { stdout, stderr }) => Ran {
             passed: false,
             status: None,
             timed_out: true,
-            output: text(&stdout, &stderr),
+            stdout: text(&stdout),
+            stderr: text(&stderr),
         },
         Err(error) => Ran {
             passed: false,
             status: None,
             timed_out: false,
-            output: error.to_string(),
+            stdout: String::new(),
+            stderr: error.to_string(),
         },
     };
     classify(

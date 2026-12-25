@@ -154,6 +154,7 @@ pub(crate) fn allowed(path: &str) -> bool {
         && (path == "events.jsonl"
             || path == "seal.json"
             || (p.len() == 2 && p[0] == "events" && p[1].strip_suffix(".jsonl").is_some_and(safe))
+            // Porting events are read by nothing, but a sealed legacy tree may still hold them.
             || (p.len() >= 2 && p[0] == "porting" && p.last() == Some(&"events.jsonl")))
 }
 
@@ -164,16 +165,17 @@ mod tests {
     #[test]
     fn export_paths_are_portable_to_windows() {
         for p in [
+            "events/CON.jsonl",
+            "events/a:b.jsonl",
+            "events/Lpt1.jsonl",
+            "events/trailing..jsonl",
+            "events/NUL.jsonl",
             "porting/CON/events.jsonl",
             "porting/a:b/events.jsonl",
-            "porting/Lpt1.txt/events.jsonl",
-            "porting/trailing./events.jsonl",
-            "events/NUL.jsonl",
         ] {
             assert!(!allowed(p), "{p}");
         }
-        assert!(allowed(
-            "porting/docs/distillery/state/porting/events.jsonl"
-        ));
+        assert!(allowed("events/work.jsonl"));
+        assert!(allowed("porting/docs/state/events.jsonl"));
     }
 }

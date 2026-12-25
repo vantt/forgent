@@ -430,6 +430,36 @@ fn an_unclaimed_provider_stop_beats_an_inferred_pass_on_exit_zero() {
     );
 }
 
+#[test]
+fn an_unchanged_round_passes_only_on_a_runner_sync_merge_with_a_report() {
+    let claim = json!({"status": "done"});
+    let report = vec!["run/outbox/report-1.md".to_string()];
+    let classify = |assignment: &Value, artifacts: &[String]| {
+        let facts = classify_evidence_to_outcome_facts(&EvidenceInput {
+            exit_code: Some(0),
+            signal: None,
+            is_timeout: false,
+            agent_claim: Some(&claim),
+            claim_invalid: false,
+            worker_artifacts: artifacts,
+            changed_files: &[],
+            edited_sync_conflicts: &[],
+            is_read_only: false,
+            attribution_refusal_code: None,
+            role: Some("producer"),
+            assignment,
+            adapter_outcome: None,
+        });
+        (facts.confidence_level, facts.verdict)
+    };
+    let merged = json!({"role": "producer", "syncMerge": "3ae9093786"});
+    let plain = json!({"role": "producer"});
+
+    assert_eq!(classify(&merged, &report), ("reported", "pass"));
+    assert_eq!(classify(&merged, &[]), ("no-evidence", "inconclusive"));
+    assert_eq!(classify(&plain, &report), ("no-evidence", "inconclusive"));
+}
+
 // ---- settlement ----------------------------------------------------------------------------------------------
 
 fn run_settle(

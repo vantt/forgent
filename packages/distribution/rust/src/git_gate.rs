@@ -544,8 +544,8 @@ mod tests {
     }
     #[test]
     fn non_git_non_wal_admission_needs_no_git_or_state_root() {
-        let root =
-            std::env::temp_dir().join(format!("fgos-nongit-admission-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-nongit-admission-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let mut manifest: ReleaseManifest = serde_json::from_str(include_str!(
             "../tests/goldens/release-manifest-minimal.json"
@@ -571,7 +571,7 @@ mod tests {
     #[test]
     fn rollback_refuses_pending_or_corrupt_wal_and_accepts_terminal_records() {
         use std::os::unix::fs::PermissionsExt;
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-git-gate-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -630,7 +630,8 @@ mod windows_tests {
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-windows-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-windows-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".fgos/locks")).unwrap();
         root

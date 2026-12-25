@@ -335,13 +335,10 @@ fn tips(port: &dyn Inspect, repo: &RepoHandle, req: &ReadRequest<'_>) -> Result<
     }
     Ok(listed)
 }
-/// The streams the legacy history holds events of: the Work files for `project`, the porting logs for
-/// `project:porting`. A read of no such stream reads no legacy file, so it observes no fence either.
-fn reads_legacy(streams: &[StreamId]) -> (bool, bool) {
-    (
-        streams.iter().any(|s| s.as_str() == "project"),
-        streams.iter().any(|s| s.as_str() == "project:porting"),
-    )
+/// The legacy history holds events of one stream, the Work files of `project`. A read of no such stream reads no
+/// legacy file, so it observes no fence either.
+fn reads_legacy(streams: &[StreamId]) -> bool {
+    streams.iter().any(|s| s.as_str() == "project")
 }
 fn legacy_files(
     port: &dyn Inspect,
@@ -349,7 +346,7 @@ fn legacy_files(
     oid: &Oid,
     streams: &[StreamId],
 ) -> Result<Vec<LegacyEvent>, Error> {
-    let (reads_work, reads_porting) = reads_legacy(streams);
+    let reads_work = reads_legacy(streams);
     let mut selected = Vec::new();
     for entry in crate::legacy_import::all_entries(port, repo, oid)? {
         let file =
@@ -358,28 +355,24 @@ fn legacy_files(
             || file
                 .strip_prefix("events/")
                 .is_some_and(|p| !p.contains('/') && p.ends_with(".jsonl"));
-        let porting = file.starts_with("porting/") && file.ends_with("/events.jsonl");
-        if !(work && reads_work || porting && reads_porting) {
+        if !(work && reads_work) {
             continue;
         }
         if entry.kind != ObjectType::Blob || entry.mode != 0o100644 {
             return Err(invalid("unsafe legacy event entry"));
         }
-        selected.push((entry.path.clone(), work));
+        selected.push(entry.path.clone());
     }
     // One Git process reads every legacy file of the commit, however many.
-    let paths: Vec<Vec<u8>> = selected.iter().map(|(path, _)| path.clone()).collect();
-    let contents = blobs(port, repo, oid, &paths)?;
+    let contents = blobs(port, repo, oid, &selected)?;
     let mut events = Vec::new();
-    for ((path, work), bytes) in selected.into_iter().zip(contents) {
+    for (path, bytes) in selected.into_iter().zip(contents) {
         let file = std::str::from_utf8(&path).map_err(|_| invalid("legacy provenance UTF8"))?;
         let bytes = bytes.ok_or_else(|| invalid("listed legacy path missing"))?;
         let tag = if file == "events.jsonl" {
             ""
-        } else if work {
-            file.rsplit('/').next().unwrap()
         } else {
-            file
+            file.rsplit('/').next().unwrap()
         };
         let mut parsed = legacy::parse_file(
             tag,
@@ -435,7 +428,7 @@ fn legacy_view(
     streams: &[StreamId],
     listed_head: Option<HeadFact>,
 ) -> Result<Arc<LegacyView>, Error> {
-    if reads_legacy(streams) == (false, false) {
+    if !reads_legacy(streams) {
         return Ok(Arc::new(LegacyView {
             events: Vec::new(),
             digest: None,
@@ -448,12 +441,7 @@ fn legacy_view(
         _ => port.resolve_head(&authority).map_err(git_error)?,
     };
     let compute = || {
-        let (work, porting): (Vec<_>, Vec<_>) =
-            read_legacy(port, repo, &authority, &head, refs, streams)?
-                .into_iter()
-                .partition(|e| !e.provenance.file.starts_with("porting/"));
-        let mut events = legacy::order(work);
-        events.extend(porting);
+        let events = legacy::order(read_legacy(port, repo, &authority, &head, refs, streams)?);
         let digest = if events.is_empty() {
             None
         } else {

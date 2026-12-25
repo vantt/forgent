@@ -566,7 +566,8 @@ mod windows_resolution_tests {
     #[test]
     fn on_windows_claude_resolves_to_its_batch_file_through_pathext_and_a_named_command_is_taken_as_given(
     ) {
-        let dir = std::env::temp_dir().join(format!("fgos-claude-cmd-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-claude-cmd-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("claude.CMD"), "@exit /b 0\r\n").unwrap();

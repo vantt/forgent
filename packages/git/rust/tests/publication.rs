@@ -10,7 +10,7 @@ static NEXT: AtomicU64 = AtomicU64::new(0);
 struct Temp(PathBuf);
 impl Temp {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-publication-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -565,6 +565,7 @@ fn sigkill_on_both_sides_of_target_effect_has_conservative_recovery() {
                 let root = t.0.join("repo");
                 init(&root, format, backend);
                 let mut child = Command::new(std::env::current_exe().unwrap())
+                    .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
                     .args(["--exact", "crash_child", "--ignored", "--nocapture"])
                     .stdin(Stdio::piped())
                     .stdout(Stdio::null())
@@ -2155,6 +2156,7 @@ fn sigkill_before_target_allows_a_new_nonidentical_operation_and_terminal_supers
     let root = t.0.join("repo");
     init(&root, "sha1", "files");
     let mut child = Command::new(std::env::current_exe().unwrap())
+        .envs([("TMPDIR", fgos_process::test_support::temp_dir())])
         .args(["--exact", "crash_child", "--ignored", "--nocapture"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

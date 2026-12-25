@@ -2,6 +2,7 @@
 //! host's doors read one flag table), the verb a call names and the flags that verb's sub-command declares. The host
 //! refuses a call outside the table before the pack runs; the pack checks again for a direct run.
 
+use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
 use std::ffi::OsString;
@@ -12,10 +13,13 @@ pub const PACK: &str = "coding";
 /// The manifest text, as shipped beside the binary.
 const MANIFEST: &str = include_str!("../../pack.yaml");
 
-/// The embedded manifest. It ships no permission rows (the host judges rows; a row here would be refused), so no
-/// persona is named.
+/// The personas the pack's permission rows name. The host judges the rows; the pack only parses past them.
+const ROW_PERSONAS: [&str; 2] = ["head", "lead"];
+
+/// The embedded manifest.
 pub fn manifest() -> PackManifest {
-    packs::parse(MANIFEST, PACK, &[]).expect("the embedded pack.yaml is a valid domain pack")
+    packs::parse(MANIFEST, PACK, &ROW_PERSONAS)
+        .expect("the embedded pack.yaml is a valid domain pack")
 }
 
 /// Why a call is not one the manifest declares: the usage line printed with exit `validation`.
@@ -282,7 +286,14 @@ fn test_verb(
             "--only takes node or rust, got \"{only}\""
         )));
     }
+    // Read once and removed, so no test this run starts narrows its own nested runs.
+    let only_tests = std::env::var(ONLY_TESTS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default();
+    std::env::remove_var(ONLY_TESTS_VAR);
     let args = run::RunArgs {
+        only_tests,
         base,
         only,
         record: call.switch("record").map_err(Failure::Usage)?,
@@ -319,6 +330,7 @@ fn verify_verb(
             spawn: &crate::test::run::spawn_child,
             now: &now,
             nested: std::env::var_os(DEPTH_ENV).is_some(),
+            checks_to_stderr: json,
         },
     )
     .map_err(Failure::Refused)?;
@@ -326,6 +338,8 @@ fn verify_verb(
     if !verified.proposals.is_empty() {
         data["proposals"] = serde_json::json!(verified.proposals);
     }
+    // The answer names the file; the evidence file itself does not.
+    data["evidencePath"] = serde_json::json!(verified.path);
     print_answer(json, &data, &render_text(&verified))?;
     Ok(if verified.evidence["passed"] == true {
         0

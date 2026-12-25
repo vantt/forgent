@@ -32,8 +32,8 @@ struct Scene {
 
 impl Scene {
     fn new(tag: usize) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("fgos-knowledge-verbs-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-knowledge-verbs-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         for dir in ["home", "state", "inputs"] {
             fs::create_dir_all(root.join(dir)).unwrap();

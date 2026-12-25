@@ -63,21 +63,29 @@ fn failed(host: &Path, verb: &str, refusal: &Refusal) -> RowOutcome {
 }
 
 /// Read-only pointer: a machine that holds claims must publish its presence, which only the scheduler pulse's
-/// presence job does. Without the pulse, peers read it as never seen and never take its claims over.
-pub fn claims_presence_row(held: usize, timer_on: bool) -> RowOutcome {
-    if held == 0 || timer_on {
-        return row(
+/// presence job does. Without a pulse, peers read it as never seen and never take its claims over. `pulses` is
+/// `None` where that cannot be told.
+pub fn claims_presence_row(held: usize, pulses: Option<bool>) -> RowOutcome {
+    if held == 0 {
+        return row(true, "no claims held on this machine");
+    }
+    match pulses {
+        Some(true) => row(
             true,
             format!("{held} claim(s) held on this machine; its presence is published by the scheduler pulse"),
-        );
+        ),
+        None => row(
+            true,
+            format!("{held} claim(s) held on this machine; whether fgosd pulses this project cannot be told here"),
+        ),
+        Some(false) => warn(format!(
+            "this machine holds {held} claim(s) and fgosd does not pulse this project, so the presence job never publishes its presence and peers cannot tell it from a machine never seen; run `fgos doctor --fix` (see the machine-daemon row)"
+        )),
     }
-    warn(format!(
-        "this machine holds {held} claim(s) and runs no scheduler pulse timer, so the presence job never publishes its presence and peers cannot tell it from a machine never seen; run `fgos doctor --fix` (see the scheduler-timer row)"
-    ))
 }
 
-/// The claims of the record held by this machine, and whether the scheduler pulse (which runs the presence job) is configured for the
-/// project; a record or config that cannot be read counts as no claims, since the pointer only warns.
+/// The claims of the record held by this machine, and whether `fgosd` pulses the project (which runs the presence
+/// job); a record that cannot be read counts as no claims, since the pointer only warns.
 fn claims_presence(state_root: &Path, root: &Path) -> RowOutcome {
     let Ok(me) = machine::read(state_root) else {
         return row(true, "no machine id yet, so no claims held here");
@@ -90,9 +98,9 @@ fn claims_presence(state_root: &Path, root: &Path) -> RowOutcome {
                 .count()
         })
         .unwrap_or(0);
-    // The presence job has no switch, so a table with any enabled job names it; the pulse unit is its clock.
-    let timer_on = crate::wiring::scheduler::jobs_enabled(root).unwrap_or(false);
-    claims_presence_row(held, timer_on)
+    let pulses =
+        crate::wiring::daemon::install_env().and_then(|env| super::daemon::pulses(&env, root));
+    claims_presence_row(held, pulses)
 }
 
 /// pass when the machine id is minted and valid, warn when it is absent, fail when it is unreadable.
@@ -448,8 +456,8 @@ mod tests {
     use std::fs;
 
     fn temp(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-doctor-identity-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-identity-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -468,14 +476,14 @@ mod tests {
     }
 
     #[test]
-    fn the_claims_presence_pointer_warns_only_for_a_machine_with_claims_and_no_presence_timer() {
-        let (passed, text) = message(claims_presence_row(2, false));
+    fn the_claims_presence_pointer_warns_only_for_a_machine_with_claims_and_no_pulse() {
+        let (passed, text) = message(claims_presence_row(2, Some(false)));
         assert!(
             passed && text.starts_with("warning: this machine holds 2 claim(s)"),
             "{text}"
         );
-        for (held, timer) in [(0, false), (2, true), (0, true)] {
-            let (passed, text) = message(claims_presence_row(held, timer));
+        for (held, pulses) in [(0, Some(false)), (2, Some(true)), (0, None), (2, None)] {
+            let (passed, text) = message(claims_presence_row(held, pulses));
             assert!(passed && !text.starts_with("warning:"), "{text}");
         }
     }

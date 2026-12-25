@@ -34,8 +34,11 @@ permissions:
 ";
 
 fn scene(text: &str) -> std::path::PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("fgos-packs-{}-{}", std::process::id(), text.len()));
+    let root = fgos_process::test_support::temp_dir().join(format!(
+        "fgos-packs-{}-{}",
+        std::process::id(),
+        text.len()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("domains/demo")).unwrap();
     std::fs::write(root.join("domains/demo/pack.yaml"), text).unwrap();
@@ -176,6 +179,59 @@ fn a_pack_manifest_loads_its_verbs_and_rows_and_each_malformed_one_is_refused_by
 }
 
 #[test]
+fn a_ticket_key_stands_only_on_an_allow_row_as_a_list_of_flag_names() {
+    // New shape rule of a row; no other test reads `ticket`.
+    let ticketed = |decision: &str, ticket: &str| {
+        GOOD.replace(
+            "      decision: allow\n",
+            &format!("      decision: {decision}\n      ticket: {ticket}\n"),
+        )
+    };
+    for good in ["{flags: [base, target-dir]}", "{flags: []}"] {
+        let manifest = packs::parse(&ticketed("allow", good), "demo", PERSONAS).unwrap();
+        assert!(manifest.permissions["planner"][0]["ticket"]["flags"].is_array());
+    }
+    for decision in ["deny", "ask"] {
+        assert_eq!(
+            refused(&ticketed(decision, "{flags: [base]}")),
+            "pack-manifest-invalid",
+            "{decision}"
+        );
+    }
+    for bad in [
+        "true",
+        "[base]",
+        "{}",
+        "{flags: base}",
+        "{flags: [--base]}",
+        "{flags: [Base]}",
+        "{flags: [7]}",
+        "{flags: [worktree]}",
+        "{flags: [json]}",
+        "{flags: [base], wait: 1}",
+    ] {
+        assert_eq!(
+            refused(&ticketed("allow", bad)),
+            "pack-manifest-invalid",
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn the_shipped_coding_pack_gives_a_lead_a_ticketed_verify_and_denies_every_other_head() {
+    let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let coding = packs::load(&checkout, "coding", &["head", "lead"]).unwrap();
+    assert_eq!(
+        serde_json::to_value(&coding.permissions).unwrap(),
+        serde_json::json!({
+            "head": [{"prefix": "coding verify", "decision": "deny"}],
+            "lead": [{"prefix": "coding verify", "decision": "allow", "ticket": {"flags": ["base"]}}],
+        })
+    );
+}
+
+#[test]
 fn a_leaf_is_a_read_only_when_it_says_so_and_every_leaf_of_the_coding_pack_says_which_it_is() {
     // No other test reads `effect`: the manifest reader owns it.
     let marked = GOOD.replace(
@@ -191,7 +247,7 @@ fn a_leaf_is_a_read_only_when_it_says_so_and_every_leaf_of_the_coding_pack_says_
     }
 
     let checkout = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-    let coding = packs::load(&checkout, "coding", &[]).unwrap();
+    let coding = packs::load(&checkout, "coding", &["head", "lead"]).unwrap();
     for entry in &coding.verbs {
         let leaves: Vec<_> = match entry["subcommands"].as_object() {
             Some(subs) => subs.values().collect(),

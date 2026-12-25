@@ -1,4 +1,6 @@
-//! Installs, replaces and puts back `fgosd`, the machine daemon a release ships.
+//! Installs, replaces and puts back `fgosd`, the machine daemon a release ships. Moving a project from its
+//! old timer is in [`crate::daemon_move`], removing the daemon in [`crate::daemon_uninstall`], the owner's
+//! start, stop and restart and the look at what runs in [`crate::daemon_control`].
 //!
 //! [`InstallEnv::ensure`] is the door a release activation reaches; [`InstallEnv::replace`] is what its
 //! detached process runs. Both serialise on the `fgosd-install` lock. A binary is recorded in `installed.json`
@@ -9,6 +11,7 @@
 //! Nothing here touches the OS or a file when the environment is not the account's own
 //! ([`EntryEnv::skip_reason`]).
 
+use crate::daemon_bus;
 use crate::daemon_entry::{Done, EntryEnv, State};
 use crate::machine_binary::{self, sha256_hex, Shipped, ShippedError};
 use fgos_fgosd::files::{previous_of, InstalledBinary, Machine, PreviousBinary, ProcessRef, Wish};
@@ -29,15 +32,10 @@ const UP_WITHIN: Duration = Duration::from_secs(30);
 const BACK_WITHIN: Duration = Duration::from_secs(if cfg!(windows) { 90 } else { 30 });
 /// How long a new binary has to say what it is.
 const VERSION_WITHIN: Duration = Duration::from_secs(15);
-const LOOK: Duration = Duration::from_millis(200);
-const BINARY: &str = if cfg!(windows) { "fgosd.exe" } else { "fgosd" };
-/// Where a new binary is tried before it is put in place.
-const CANDIDATE: &str = if cfg!(windows) {
-    "fgosd.new.exe"
-} else {
-    "fgosd.new"
-};
-
+/// How long the move helper waits for the first good pulse.
+const MOVE_WITHIN: Duration = Duration::from_secs(15 * 60);
+pub(crate) const LOOK: Duration = Duration::from_millis(200);
+pub(crate) const BINARY: &str = if cfg!(windows) { "fgosd.exe" } else { "fgosd" };
 /// The activated release the door installs from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
@@ -71,6 +69,11 @@ pub enum Step {
     ProjectWritten,
     Started,
     HandedOver,
+    /// An uninstall has said so in `wanted.json`.
+    UninstallWished,
+    EntryRemoved,
+    Ended,
+    BinaryRemoved,
 }
 
 /// The machine, the account and what the caller supplies.
@@ -84,19 +87,22 @@ pub struct InstallEnv<'a> {
     pub jobs_enabled: &'a dyn Fn(&Path) -> Result<bool, String>,
     /// The command that runs [`Self::replace`]; the release directory and its digest are appended.
     pub replacer: Vec<OsString>,
-    /// Starts that command so that it outlives the caller.
-    pub detach: &'a dyn Fn(&[OsString]) -> Result<(), String>,
+    /// The command that runs [`Self::await_move`]; the project directory is appended.
+    pub mover: Vec<OsString>,
+    /// Starts a command so that it outlives the caller, and answers its process id.
+    pub detach: &'a dyn Fn(&[OsString]) -> Result<u32, String>,
+    /// How long [`Self::await_move`] waits for the first good pulse.
+    pub move_within: Duration,
     pub up_within: Duration,
     pub back_within: Duration,
     /// Called after each [`Step`].
     pub step: &'a dyn Fn(Step),
 }
 
-fn detach(argv: &[OsString]) -> Result<(), String> {
+fn detach(argv: &[OsString]) -> Result<u32, String> {
     let cwd = std::env::temp_dir();
     fgos_process::spawn_detached(argv, &cwd, &[], &[], None)
-        .map(drop)
-        .map_err(|e| format!("could not start the replacement: {e}"))
+        .map_err(|e| format!("could not start a detached process: {e}"))
 }
 
 impl<'a> InstallEnv<'a> {
@@ -104,6 +110,7 @@ impl<'a> InstallEnv<'a> {
     pub fn system(
         jobs_enabled: &'a dyn Fn(&Path) -> Result<bool, String>,
         replacer: Vec<OsString>,
+        mover: Vec<OsString>,
     ) -> Option<InstallEnv<'a>> {
         Some(InstallEnv {
             entry: EntryEnv::system()?,
@@ -111,7 +118,9 @@ impl<'a> InstallEnv<'a> {
             store_root: crate::store::resolve_machine_release_store_root(),
             jobs_enabled,
             replacer,
+            mover,
             detach: &detach,
+            move_within: MOVE_WITHIN,
             up_within: UP_WITHIN,
             back_within: BACK_WITHIN,
             step: &|_| {},
@@ -119,13 +128,17 @@ impl<'a> InstallEnv<'a> {
     }
 
     /// Makes `fgosd` installed, running and listing `project`. A newer binary of `release` is handed to the
-    /// detached replacement; this call does not wait for it.
+    /// detached replacement; this call does not wait for it. An uninstall cut short is finished first, and a
+    /// project that still has its old timer gets a detached helper that removes it after the first good pulse.
     pub fn ensure(&self, project: &Path, release: &Release) -> Result<Outcome, String> {
         if let Some(reason) = self.entry.skip_reason(Some(project)) {
             return Ok(Outcome::Skipped(reason));
         }
         let machine = self.machine()?;
         let lock = lock(&machine)?;
+        if machine.read_wanted().0.wish == Wish::Uninstall {
+            self.remove_all(&machine)?;
+        }
         self.settle(&machine)?;
         if !(self.jobs_enabled)(project)? {
             self.entry.remove_project(project)?;
@@ -135,13 +148,22 @@ impl<'a> InstallEnv<'a> {
             return Ok(Outcome::NotShipped);
         };
         let Some(mut record) = read_record(&machine)? else {
-            return self.first_install(&machine, project, &shipped);
+            let done = self.first_install(&machine, project, release, &shipped)?;
+            self.open_move(&machine, project)?;
+            return Ok(done);
         };
         let binary = self.binary(Some(&record))?;
         self.entry.write_project(project)?;
         (self.step)(Step::ProjectWritten);
         self.keep_started(&machine, &binary)?;
-        match wanted(&record, &shipped) {
+        self.open_move(&machine, project)?;
+        let change = wanted(&record, &shipped);
+        // Where `fgosd` is replaced too, the replacement puts the bus in place; a release whose `fgosd` did not
+        // come up brings no bus.
+        if change != Change::Binary && !record.rejected.contains(&shipped.digest) {
+            self.bus(&machine, &binary, release, false);
+        }
+        match change {
             Change::None => Ok(Outcome::Unchanged),
             Change::Time => {
                 record.source_time = shipped.created_at;
@@ -167,6 +189,9 @@ impl<'a> InstallEnv<'a> {
         }
         let machine = self.machine()?;
         let _lock = lock(&machine)?;
+        if machine.read_wanted().0.wish == Wish::Uninstall {
+            return Ok(Outcome::Unchanged);
+        }
         self.settle(&machine)?;
         let Some(shipped) = shipped(release)? else {
             return Ok(Outcome::NotShipped);
@@ -180,7 +205,7 @@ impl<'a> InstallEnv<'a> {
         let binary = self.binary(Some(&record))?;
         // Best effort: where none comes up, the installed file may be the broken part.
         self.have_guard(&machine, &binary);
-        if let Err(why) = runs(&binary, &shipped) {
+        if let Err(why) = runs(&binary, "fgosd", &shipped) {
             // Only a machine on which the installed binary works says something against the new one.
             if file_digest(&binary).is_some_and(|installed| up(&machine, &installed)) {
                 record.rejected.push(shipped.digest.clone());
@@ -220,6 +245,7 @@ impl<'a> InstallEnv<'a> {
         };
         write_record(&machine, &trying)?;
         (self.step)(Step::Recorded);
+        self.bus(&machine, &binary, release, true);
         place(&binary, &shipped.bytes)?;
         (self.step)(Step::Placed);
         self.have_guard(&machine, &binary);
@@ -231,6 +257,7 @@ impl<'a> InstallEnv<'a> {
         &self,
         machine: &Machine,
         project: &Path,
+        release: &Release,
         shipped: &Shipped,
     ) -> Result<Outcome, String> {
         self.entry.manager_answers().map_err(|e| {
@@ -241,7 +268,8 @@ impl<'a> InstallEnv<'a> {
             std::fs::create_dir_all(dir)
                 .map_err(|e| format!("could not create {}: {e}", dir.display()))?;
         }
-        runs(&binary, shipped).map_err(|why| format!("the release's fgosd does not run: {why}"))?;
+        runs(&binary, "fgosd", shipped)
+            .map_err(|why| format!("the release's fgosd does not run: {why}"))?;
         let trying = InstalledBinary {
             digest: shipped.digest.clone(),
             source_time: shipped.created_at.clone(),
@@ -254,6 +282,7 @@ impl<'a> InstallEnv<'a> {
         (self.step)(Step::Recorded);
         place(&binary, &shipped.bytes)?;
         (self.step)(Step::Placed);
+        self.bus(machine, &binary, release, false);
         self.entry.write_project(project)?;
         (self.step)(Step::ProjectWritten);
         if let Err(why) = self.start(machine, &binary) {
@@ -288,6 +317,7 @@ impl<'a> InstallEnv<'a> {
             record.digest = previous.digest;
             record.source_time = previous.source_time;
             record.good = true;
+            daemon_bus::put_back(machine, &binary)?;
             return write_record(machine, &record);
         }
         record.digest = installed;
@@ -307,6 +337,7 @@ impl<'a> InstallEnv<'a> {
         if within(self.up_within, || up(machine, &trying.digest)) {
             trying.good = true;
             trying.previous = None;
+            daemon_bus::keep(machine)?;
             return write_record(machine, &trying);
         }
         let new = named(&trying.digest, trying.source_time.as_deref());
@@ -334,6 +365,10 @@ impl<'a> InstallEnv<'a> {
                 "neither fgosd {new} nor {old} came up, so the machine is at fault; {new} stays installed and is not rejected"
             ));
         }
+        // A bus that cannot go back is left where it is: the record of `fgosd` must still be settled.
+        if let Err(why) = daemon_bus::put_back(machine, &binary) {
+            eprintln!("fgosd: {why}");
+        }
         trying.rejected.push(trying.digest.clone());
         trying.digest = previous.digest;
         trying.source_time = previous.source_time;
@@ -343,6 +378,13 @@ impl<'a> InstallEnv<'a> {
         Err(format!("fgosd {new} did not come up; {old} is back"))
     }
 
+    /// The bus beside `binary`. What fails here is said and left to the next call: it never fails `fgosd`.
+    fn bus(&self, machine: &Machine, binary: &Path, release: &Release, with_daemon: bool) {
+        if let Err(why) = daemon_bus::install(machine, binary, release, with_daemon) {
+            eprintln!("fgosd: {why}");
+        }
+    }
+
     /// Takes back a first install: the file first, so that a guard that runs ends its worker and itself.
     fn discard(&self, machine: &Machine, binary: &Path) -> Result<(), String> {
         #[cfg(windows)]
@@ -350,13 +392,14 @@ impl<'a> InstallEnv<'a> {
         #[cfg(not(windows))]
         let gone = std::fs::remove_file(binary);
         gone.map_err(|e| format!("could not remove {}: {e}", binary.display()))?;
+        daemon_bus::remove(machine, binary)?;
         within(self.up_within, || !held(machine, "fgosd-guard"));
         self.entry.remove()?;
         remove_record(machine)
     }
 
     /// Writes the OS entry, or starts a current one whose guard does not run.
-    fn start(&self, machine: &Machine, binary: &Path) -> Result<(), String> {
+    pub(crate) fn start(&self, machine: &Machine, binary: &Path) -> Result<(), String> {
         match self.entry.write(binary)? {
             Done::Skipped(reason) => Err(reason),
             Done::Unchanged if !held(machine, "fgosd-guard") => self.entry.start(),
@@ -385,7 +428,7 @@ impl<'a> InstallEnv<'a> {
         }
     }
 
-    fn machine(&self) -> Result<Machine, String> {
+    pub(crate) fn machine(&self) -> Result<Machine, String> {
         self.entry
             .account_home
             .as_deref()
@@ -394,7 +437,7 @@ impl<'a> InstallEnv<'a> {
     }
 
     /// The recorded path, else the installers' folder; never inside the release store.
-    fn binary(&self, record: Option<&InstalledBinary>) -> Result<PathBuf, String> {
+    pub(crate) fn binary(&self, record: Option<&InstalledBinary>) -> Result<PathBuf, String> {
         let binary = record
             .and_then(|r| r.path.clone())
             .unwrap_or_else(|| self.install_dir.join(BINARY));
@@ -422,20 +465,22 @@ enum Change {
 /// What `shipped` asks of the recorded binary: only a strictly newer one replaces it, never a rejected one, and
 /// a release that says no time only installs where nothing is. A record with no time is older than any time.
 fn wanted(record: &InstalledBinary, shipped: &Shipped) -> Change {
-    let millis = |time: Option<&str>| time.and_then(parse_rfc3339_millis);
-    let newer = match (
-        millis(shipped.created_at.as_deref()),
-        millis(record.source_time.as_deref()),
-    ) {
-        (Some(new), Some(old)) => new > old,
-        (new, _) => new.is_some(),
-    };
+    let newer = newer(shipped.created_at.as_deref(), record.source_time.as_deref());
     if !newer || record.rejected.contains(&shipped.digest) {
         Change::None
     } else if shipped.digest == record.digest {
         Change::Time
     } else {
         Change::Binary
+    }
+}
+
+/// Whether the commit time `new` is strictly after `old`; no time is older than any time.
+pub(crate) fn newer(new: Option<&str>, old: Option<&str>) -> bool {
+    let millis = |time: Option<&str>| time.and_then(parse_rfc3339_millis);
+    match (millis(new), millis(old)) {
+        (Some(new), Some(old)) => new > old,
+        (new, _) => new.is_some(),
     }
 }
 
@@ -449,9 +494,15 @@ fn shipped(release: &Release) -> Result<Option<Shipped>, String> {
     })
 }
 
-/// Runs the new binary from a name of its own, beside where it will be.
-fn runs(binary: &Path, shipped: &Shipped) -> Result<(), String> {
-    let candidate = binary.with_file_name(CANDIDATE);
+/// Where a new `binary` is tried: beside it, `.new` before the platform's suffix.
+pub(crate) fn candidate_of(binary: &Path) -> PathBuf {
+    let stem = binary.file_stem().unwrap_or_default().to_string_lossy();
+    binary.with_file_name(format!("{stem}.new{}", std::env::consts::EXE_SUFFIX))
+}
+
+/// Runs the new binary from a name of its own, beside where it will be, and checks that it says it is `name`.
+pub(crate) fn runs(binary: &Path, name: &str, shipped: &Shipped) -> Result<(), String> {
+    let candidate = candidate_of(binary);
     place(&candidate, &shipped.bytes)?;
     let vars: Vec<(String, String)> = std::env::var("SystemRoot")
         .map(|root| vec![("SystemRoot".to_string(), root)])
@@ -467,8 +518,8 @@ fn runs(binary: &Path, shipped: &Shipped) -> Result<(), String> {
     };
     let answer: serde_json::Value =
         serde_json::from_slice(&answer).map_err(|e| format!("its version is not JSON: {e}"))?;
-    if answer["name"] != "fgosd" {
-        return Err("it does not say it is fgosd".to_string());
+    if answer["name"] != name {
+        return Err(format!("it does not say it is {name}"));
     }
     Ok(())
 }
@@ -495,7 +546,7 @@ fn named(digest: &str, time: Option<&str>) -> String {
     }
 }
 
-fn read_record(machine: &Machine) -> Result<Option<InstalledBinary>, String> {
+pub(crate) fn read_record(machine: &Machine) -> Result<Option<InstalledBinary>, String> {
     machine
         .read_installed()
         .map_err(|p| format!("{}: {}", p.file.display(), p.reason))
@@ -517,7 +568,7 @@ fn remove_record(machine: &Machine) -> Result<(), String> {
 }
 
 /// The `fgosd-install` lock, waited for.
-fn lock(machine: &Machine) -> Result<Handle, String> {
+pub(crate) fn lock(machine: &Machine) -> Result<Handle, String> {
     let root = machine.lock_root();
     fgos_holder_lock::state_root::create_state_root(&root).map_err(|e| e.to_string())?;
     let resource = Resource::new("fgosd-install", root.join("fgosd-install.lock"));
@@ -528,13 +579,13 @@ fn lock(machine: &Machine) -> Result<Handle, String> {
     }
 }
 
-fn held(machine: &Machine, name: &str) -> bool {
+pub(crate) fn held(machine: &Machine, name: &str) -> bool {
     let path = machine.lock_root().join(format!("{name}.lock"));
     matches!(probe(&Resource::new(name, path)), Ok(Probe::Held))
 }
 
 /// Whether what a view names is that live process of this boot.
-fn alive(process: &ProcessRef, boot_id: Option<&str>) -> bool {
+pub(crate) fn alive(process: &ProcessRef, boot_id: Option<&str>) -> bool {
     boot_id == facts::boot_id().as_deref()
         && facts::identity_of(ProcId(process.pid))
             .is_some_and(|found| found.start_time == process.start_time)
@@ -560,7 +611,7 @@ fn up(machine: &Machine, digest: &str) -> bool {
 }
 
 /// Looks until `done` or until `limit` has passed.
-fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+pub(crate) fn within(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let start = Instant::now();
     loop {
         if done() {

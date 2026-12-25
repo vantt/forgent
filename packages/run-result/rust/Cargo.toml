@@ -18,6 +18,10 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
+
 # One integration-test binary per crate (tests/all.rs, loaded from the files next to it) instead of one binary
 # per file: 5 targets became 1 aggregate plus the files that must keep their own process.
 # `autotests = false` turns off discovery, so every file is declared here or named by `#[path]` in

@@ -16,6 +16,7 @@
 //! A discussion set `settled` by a planner or a shaper needs the owner's approval, so a start for an item refuses
 //! such a caller before it writes anything.
 
+use fgos_execution_engine::assignment::builder::InstructionKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -937,14 +938,20 @@ fn instructions_of(
         .workflow_id
         .split_once('/')
         .map_or("", |(domain, _)| domain);
-    let root = payload.join("domains").join(domain);
+    let file = |kind, name| {
+        crate::wiring::instructions::instruction_file(payload, kind, domain, name).ok_or_else(|| {
+            validation(format!(
+                "item-workflow-not-startable: \"{name}\", named by \"{}\", is not in the running release",
+                r.workflow_id
+            ))
+        })
+    };
     Ok((
-        root.join("task-specs").join(format!("{task_spec}.md")),
-        root.join("skills").join(skill).join("SKILL.md"),
+        file(InstructionKind::TaskSpec, task_spec)?,
+        file(InstructionKind::Skill, skill)?,
     ))
 }
 
-/// What the worker is asked. The item's text is data between markers.
 fn prompt(item: &str, request: &str, task_spec: &Path, skill: &Path) -> String {
     format!(
         "Do the task spec at {} for backlog item {item}, following the skill at {}. \
@@ -1158,11 +1165,9 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
     // A shaper may have opened a discussion while the worker ran: the verdict then stays in the case.
     let dir = match (unfinished_write, discussion_naming(&root, item)) {
         (Some(dir), _) => {
-            match land_discussion(&root, &discussion_path(&dir), item) {
-                // Nothing left to land: the cut came after the land.
-                Err(e) if e.message.ends_with("[land-paths-empty]") => {}
-                landed => landed.map_err(|e| unfinished(&case_id, e.message))?,
-            }
+            // Nothing left to land (the cut came after the land) is a success of the land door.
+            land_discussion(&root, &discussion_path(&dir), item)
+                .map_err(|e| unfinished(&case_id, e.message))?;
             let stated = front_field(&root, &dir, "status").unwrap_or_else(|| status.to_owned());
             door.set_discussion(&dir, &stated)?;
             dir

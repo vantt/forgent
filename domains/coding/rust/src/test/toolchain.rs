@@ -57,7 +57,7 @@ pub trait Toolchain {
     fn runs(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> bool;
 
     /// The arguments this side's child gets for `plan`.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs) -> Vec<String>;
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> Vec<String>;
 
     /// The child that runs this side.
     fn child_spec(&self, request: ChildRequest<'_>) -> ChildSpec;
@@ -171,7 +171,8 @@ mod tests {
 
     #[test]
     fn a_project_without_languages_declared_reads_them_from_its_markers() {
-        let dir = std::env::temp_dir().join(format!("fgos-coding-langs-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-langs-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
         assert_eq!(project_languages(&dir).unwrap(), ["rust"]);

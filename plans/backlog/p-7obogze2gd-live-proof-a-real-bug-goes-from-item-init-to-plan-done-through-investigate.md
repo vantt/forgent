@@ -4,7 +4,7 @@ title: "Live proof: a real bug goes from item:init to plan:done through investig
 status: proposed
 area: workflow
 workType: task
-notBefore: 2026-12-25T03:00:00Z
+notBefore: 2026-12-28T03:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-24
 createdBy: agent:claude-z3j3@fg-server2

@@ -365,7 +365,7 @@ mod tests {
     #[test]
     fn admission_over_a_member_that_outlives_the_kill_returns_within_the_kill_wait() {
         let kill_wait = Duration::from_millis(300);
-        let path = std::env::temp_dir().join(format!(
+        let path = fgos_process::test_support::temp_dir().join(format!(
             "fgos-stuck-member-{}.predecessor.json",
             std::process::id()
         ));
@@ -387,7 +387,8 @@ mod tests {
 
     #[test]
     fn the_contender_view_names_an_absent_and_an_unknown_record_without_editing_it() {
-        let dir = std::env::temp_dir().join(format!("fgos-contender-view-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-contender-view-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let lock = dir.join("x.lock");
         assert_eq!(contender_view(&lock)["state"], "absent");

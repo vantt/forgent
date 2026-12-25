@@ -20,17 +20,14 @@ names:
   - unit_stem
 allowed:
   - path: packages/distribution/rust/src/timer.rs
-    count: 23
+    count: 13
   - path: packages/distribution/rust/src/daemon_entry.rs
     count: 28
     reason: renders, writes, starts and removes the machine daemon's one OS entry; its calls go through the caller in timer.rs
-  - path: apps/fgos/src/wiring/doctor/mailbox.rs
-    count: 4
-    reason: calls the door
   - path: apps/fgos/src/wiring/uninstall.rs
     count: 2
     reason: calls the door
   - path: packages/run-supervisor/rust/src/controller/scope.rs
     reason: "end-dead-attempt stops and kills the attempt's own fgos-run-<attemptId> scope for an explicit session stop through the process door's bounded runner; not a timer"
 debt: []
-reason: the OS timers fgOS writes (systemd user units, launchd plists) and the one OS entry of the machine daemon (a systemd service, a launchd agent, a Task Scheduler task) are rendered, checked, enabled and removed in two Rust modules of packaging-distribution; every service manager call goes through the one caller in the timer module, on the process door's bounded runner
+reason: the per-project OS timers older releases wrote (systemd user units, launchd plists) are recognised, read and removed, and the one OS entry of the machine daemon (a systemd service, a launchd agent, a Task Scheduler task) is rendered, checked, enabled and removed, in two Rust modules of packaging-distribution; every service manager call goes through the one caller in the timer module, on the process door's bounded runner

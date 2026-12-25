@@ -175,8 +175,8 @@ fn machine_state(base: &Path, machine: &str) -> PathBuf {
 }
 
 fn scratch(label: &str) -> PathBuf {
-    let dir =
-        std::env::temp_dir().join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-backlog-door-{label}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -2708,9 +2708,14 @@ struct Approval<'a> {
     id: &'a str,
     reference: &'a str,
     asked_at: &'a str,
+    /// The question's `scope.allows`: what `Approve` allows.
+    allows: &'a str,
     /// (option label, free text, route)
     answer: Option<(Option<&'a str>, Option<&'a str>, Option<&'a str>)>,
 }
+
+/// What an approval of a plan allows: the frame line the door and the footprint read.
+const FRAMED: &str = "ready. Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=standard.";
 
 /// Appends the question (and its answer) to the clone's owner-question stream, as the questions verbs would.
 fn ask(scene: &Scene, question: Approval<'_>) {
@@ -2757,7 +2762,7 @@ fn ask(scene: &Scene, question: Approval<'_>) {
             recommendation: "Approve".into(),
             default: Some("nothing happens".into()),
             scope: Scope {
-                allows: "a".into(),
+                allows: question.allows.into(),
                 forbids: "f".into(),
             },
         },
@@ -2835,6 +2840,7 @@ fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_
                 id,
                 reference,
                 asked_at,
+                allows: FRAMED,
                 answer,
             },
         )
@@ -2890,6 +2896,84 @@ fn a_planner_sets_a_plan_ready_only_on_the_owners_newest_approve_asked_since_it_
     set_status(&scene, "supervisor", PLAN, "ready").unwrap();
 }
 
+// The plan approval is the frame approval. The test above proves who may approve; none of it reads what was approved.
+#[test]
+fn a_plan_goes_ready_only_on_an_approve_that_states_its_run_frame_and_only_the_owners_approve_raises_it(
+) {
+    const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVED_FRAME";
+    if in_child_process(
+        "a_plan_goes_ready_only_on_an_approve_that_states_its_run_frame_and_only_the_owners_approve_raises_it",
+        CHILD,
+    ) {
+        return;
+    }
+    std::env::remove_var("FGOS_HEAD_ROLE");
+    let scene = Scene::with_store("approve-frame");
+    let dir = PLAN.strip_prefix("plan:").unwrap();
+    set_status(&scene, "lead", PLAN, "draft").unwrap();
+    let approve = Some((Some("Approve"), None, None));
+    let question = |id, asked_at, allows, answer| {
+        ask(
+            &scene,
+            Approval {
+                id,
+                reference: PLAN,
+                asked_at,
+                allows,
+                answer,
+            },
+        )
+    };
+    let frame = || backlog_host::approved_frame(&scene.project, dir, "m1/sam").unwrap();
+
+    for (id, asked_at, allows) in [
+        ("q-none", "2100-01-01T00:00:00Z", "ready"),
+        (
+            "q-partial",
+            "2100-01-02T00:00:00Z",
+            "Run frame: dispatches=6, rigorFloor=standard",
+        ),
+        (
+            "q-twice",
+            "2100-01-03T00:00:00Z",
+            "Run frame: dispatches=6, mutatingDispatches=2, rigorFloor=standard. Run frame: dispatches=60, mutatingDispatches=20, rigorFloor=light",
+        ),
+    ] {
+        question(id, asked_at, allows, approve);
+        let detail = refused_unapproved(&scene, "planner", PLAN, "ready");
+        assert!(detail.contains("Run frame:"), "{id}: {detail}");
+        assert_eq!(frame(), None, "{id}");
+    }
+
+    question("q-frame", "2100-01-04T00:00:00Z", FRAMED, approve);
+    set_status(&scene, "planner", PLAN, "ready").unwrap();
+    let approved = |id: &str, dispatches, floors: &[&str]| {
+        Some((
+            id.to_owned(),
+            backlog_host::RunFrame {
+                dispatches,
+                mutating_dispatches: 2,
+                rigor_floors: floors.iter().map(|f| (*f).to_owned()).collect(),
+            },
+        ))
+    };
+    let first = approved("q-frame", 6, &["standard", "high", "critical"]);
+    assert_eq!(frame(), first);
+
+    // A head asking for more holds nothing until the owner approves in person.
+    let more = "Run frame: dispatches=40, mutatingDispatches=2, rigorFloor=high";
+    question("q-more-open", "2100-01-05T00:00:00Z", more, None);
+    question(
+        "q-more-agent",
+        "2100-01-06T00:00:00Z",
+        more,
+        Some((Some("Approve"), None, Some("agent"))),
+    );
+    assert_eq!(frame(), first);
+    question("q-more", "2100-01-07T00:00:00Z", more, approve);
+    assert_eq!(frame(), approved("q-more", 40, &["high", "critical"]));
+}
+
 #[test]
 fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_directory() {
     const CHILD: &str = "FGOS_TEST_BACKLOG_APPROVE_DISCUSSION";
@@ -2921,6 +3005,7 @@ fn a_shaper_settles_a_discussion_only_after_an_approve_asked_by_its_topic_or_dir
                 id,
                 reference,
                 asked_at: "2100-01-01T00:00:00Z",
+                allows: "settled",
                 answer: Some((Some("Approve"), None, Some("hook:claude"))),
             },
         );

@@ -3,7 +3,7 @@ topic: fgos-harness-architecture
 date: 2026-07-15
 based_on: []
 external_source: fgos-harness-audit@2026-07-14 (+progress 2026-07-15) — ~/projects/fgos/fgos-dev/plans/reports/harness-architecture-audit-260714-1848-layers-components-contracts-report.md
-entries: [fgos-audit:add-through-not-alongside, fgos-audit:schema-per-artifact-boundary, fgos-audit:doctor-enforced-invariants, fgos-audit:fsm-single-status-writer, fgos-audit:provider-agnostic-core, verify-enforced-close, state-vs-log-two-physics]
+entries: [fgos-audit:add-through-not-alongside, fgos-audit:schema-per-artifact-boundary, fgos-audit:doctor-invariant-in-verify, fgos-audit:fsm-single-status-writer, beehive:verify-scoping-cap-vs-close, repository-harness:story-complete-atomic, state-vs-log-two-physics]
 source_note: >
   Nguồn KHÔNG phải một reference ngoài trong pipeline distill mà là bản
   audit kiến trúc NỘI BỘ của harness fgOS tiền nhiệm (~40k LOC Python + 57k

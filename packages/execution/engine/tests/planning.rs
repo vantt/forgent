@@ -644,29 +644,34 @@ fn bind_facade_simulates_the_seats_a_pattern_would_bind_without_running_them() {
     let now = v["now"].as_u64().unwrap();
     for case in list(&v, "dryBind") {
         let options = &case["options"];
-        let result = simulate_unit_bindings(
-            &case["unit"],
-            &v["runner"],
-            &case["effective"],
-            &DryBindOptions {
-                session: Some(BindSession {
-                    headless: true,
-                    posture_at_launch: true,
-                    ..BindSession::default()
-                }),
-                overrides: options["overrides"].as_array().cloned().unwrap_or_default(),
-                raise_authorized: false,
-                workflow_id: options["workflowId"].as_str(),
-            },
-            &machine,
-            now,
-        );
-        expect(
-            case["name"].as_str().unwrap(),
-            result,
-            bind_error,
-            &case["result"],
-        );
+        // A unit that declares a verify command binds the same seats: nothing runs the command.
+        let mut verified = case["unit"].clone();
+        verified["verify"] = json!("exit 1");
+        for unit in [&case["unit"], &verified] {
+            let result = simulate_unit_bindings(
+                unit,
+                &v["runner"],
+                &case["effective"],
+                &DryBindOptions {
+                    session: Some(BindSession {
+                        headless: true,
+                        posture_at_launch: true,
+                        ..BindSession::default()
+                    }),
+                    overrides: options["overrides"].as_array().cloned().unwrap_or_default(),
+                    raise_authorized: false,
+                    workflow_id: options["workflowId"].as_str(),
+                },
+                &machine,
+                now,
+            );
+            expect(
+                case["name"].as_str().unwrap(),
+                result,
+                bind_error,
+                &case["result"],
+            );
+        }
     }
 }
 
@@ -765,7 +770,7 @@ fn admission_error(e: &AdmissionError) -> Value {
 fn scratch(label: &str) -> PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static COUNTER: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "planning-admission-{label}-{}-{}",
         std::process::id(),
         COUNTER.fetch_add(1, Ordering::SeqCst)

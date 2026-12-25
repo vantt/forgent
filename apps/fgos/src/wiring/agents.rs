@@ -284,7 +284,8 @@ mod tests {
     use super::*;
 
     fn world(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-agents-{name}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-agents-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         root

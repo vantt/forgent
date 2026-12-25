@@ -658,6 +658,28 @@ pub const CATALOG: &[OperationDescriptor] = &[
         streaming_mode: StreamingMode::None,
     },
     OperationDescriptor {
+        operation_id: OperationId::from_static("daemon.status"),
+        owning_component_id: Cow::Borrowed("fgosd"),
+        request_contract: ContractRef::from_static("daemon.status.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("daemon.status.outcome", "1.0.0"),
+        effect: OperationEffect::Read,
+        idempotency: OperationIdempotency::Safe,
+        authority_policy_id: Cow::Borrowed("fgosd.read"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
+        operation_id: OperationId::from_static("daemon.run"),
+        owning_component_id: Cow::Borrowed("fgosd"),
+        request_contract: ContractRef::from_static("daemon.run.request", "1.0.0"),
+        outcome_contract: ContractRef::from_static("daemon.run.outcome", "1.0.0"),
+        effect: OperationEffect::External,
+        idempotency: OperationIdempotency::None,
+        authority_policy_id: Cow::Borrowed("fgosd.write"),
+        allowed_host_kinds: &["cli"],
+        streaming_mode: StreamingMode::None,
+    },
+    OperationDescriptor {
         operation_id: OperationId::from_static("supervisor.read"),
         owning_component_id: Cow::Borrowed("supervision"),
         request_contract: ContractRef::from_static("supervisor.read.request", "1.0.0"),
@@ -819,8 +841,8 @@ mod tests {
     #[test]
     fn catalog_contains_required_operations() {
         // Eleven operations, plus the gate door's read and write, the mailbox's send, inbox, inbox claim, list
-        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the plan-branch push, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the doc locate and index, the knowledge write, read and index, the workflow read, the backlog read and write, the request result, the choose run, and the scheduler run.
-        assert_eq!(CATALOG.len(), 71);
+        // and status, the gateway start, stop and status, the git status, recover and compact, the main-checkout reset, the plan-branch push, the lock status, the lock fence, the doctor run, the wire-agents run, the uninstall run, the init run, the migrate portfolio run, the plan lint, the dispatch decide and explain, the dispatch Run show, watch and recover, the dispatch runtime inspect and reconcile, the dispatch account and session probes, the unit run, the agents list, the supervision tick, supervisor read and write, land and slots, the resource-check run, the doc locate and index, the knowledge write, read and index, the workflow read, the backlog read and write, the request result, the choose run, the scheduler run, and the daemon status and run.
+        assert_eq!(CATALOG.len(), 73);
         let ids: Vec<&str> = CATALOG.iter().map(|op| op.operation_id.as_str()).collect();
         assert!(ids.contains(&"distribution.build.show"));
         assert!(ids.contains(&"gate.level.show"));
@@ -858,6 +880,8 @@ mod tests {
         assert!(ids.contains(&"holder-lock.status"));
         assert!(ids.contains(&"choose.run"));
         assert!(ids.contains(&"scheduler.run"));
+        assert!(ids.contains(&"daemon.status"));
+        assert!(ids.contains(&"daemon.run"));
         assert!(ids.contains(&"run-supervisor.request-result"));
         assert!(ids.contains(&"holder-lock.fence"));
         assert!(ids.contains(&"doctor.run"));

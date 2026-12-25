@@ -318,15 +318,20 @@ impl Toolchain for RustToolchain {
     }
 
     /// `-p <crate>` for each crate with tests the plan reached, else `--workspace`.
-    fn job_args(&self, plan: &PlanOutcome, _args: &RunArgs) -> Vec<String> {
-        match (&plan.crates, plan.full || plan.crates.is_none()) {
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, _root: &Path) -> Vec<String> {
+        let mut out: Vec<String> = match (&plan.crates, plan.full || plan.crates.is_none()) {
             (Some(crates), false) => crates
                 .tests
                 .iter()
                 .flat_map(|name| ["-p".to_owned(), name.clone()])
                 .collect(),
             _ => vec!["--workspace".to_owned()],
+        };
+        if !args.only_tests.is_empty() {
+            out.extend(["--".to_owned(), "--exact".to_owned()]);
+            out.extend(args.only_tests.iter().map(|name| libtest_name(name)));
         }
+        out
     }
 
     /// The ladder CI runs for Rust: check, clippy as CI runs it, build, then the affected tests.
@@ -389,8 +394,18 @@ impl Toolchain for RustToolchain {
             cwd: request.root.to_path_buf(),
             scrub: true,
             stderr_copy: request.stderr_copy,
+            stdout_to_stderr: false,
         }
     }
+}
+
+/// The name libtest filters on, out of the name its result line prints.
+fn libtest_name(printed: &str) -> String {
+    [" - should panic", " - compile fail", " - compile"]
+        .iter()
+        .find_map(|suffix| printed.strip_suffix(suffix))
+        .unwrap_or(printed)
+        .to_owned()
 }
 
 #[cfg(test)]
@@ -539,7 +554,8 @@ mod tests {
 
     #[test]
     fn a_project_without_a_workspace_reaches_no_crate_and_never_reads_the_graph() {
-        let dir = std::env::temp_dir().join(format!("fgos-coding-no-ws-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-no-ws-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let reach = rust_reach(&paths(&["Cargo.toml"]), &dir, &|_| {
             panic!("the graph was read without a workspace")

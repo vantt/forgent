@@ -231,6 +231,7 @@ fn compile_of<'a>(
         check,
         loosened_by: None,
         approve: &|_, _| Err("the doctor approves nothing".to_string()),
+        resolves: &|named| crate::wiring::instructions::name_resolves(named, root, payload),
         only,
     })
 }
@@ -1204,7 +1205,7 @@ pub(crate) mod tests {
     impl Scratch {
         pub(crate) fn new(label: &str) -> Self {
             static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let dir = std::env::temp_dir().join(format!(
+            let dir = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-doctor-{label}-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)

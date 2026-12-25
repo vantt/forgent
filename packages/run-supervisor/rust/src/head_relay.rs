@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use fgos_host_runtime::cli_args::reads_as_flag;
 use serde_json::{json, Map, Value};
 
 /// A refused request: a stable code and a plain message.
@@ -54,15 +55,26 @@ pub struct Caller<'a> {
 pub struct CallerPlan {
     pub dir: String,
     pub footprint: Vec<String>,
-    /// The most a case of this plan may be opened with; `None` for a plan with no approved frame (a normal plan).
+    /// The most a case of this plan may be opened with; `None` for a plan with no approved frame on record.
     pub frame_ceiling: Option<FrameCeiling>,
 }
 
-/// The two frame counts a `lane: fast` plan's admission approved, as `supervisor footprint` answers them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The case frame approved for a plan, as `supervisor footprint` answers it: by admission for a `lane: fast` plan,
+/// by the owner's approval question for any other.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameCeiling {
     pub dispatches: u64,
     pub mutating_dispatches: u64,
+    /// The owner's approval of a normal plan; `None` for the fast lane's frame.
+    pub approval: Option<FrameApproval>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FrameApproval {
+    /// The approval question.
+    pub question: String,
+    /// The rigor floors a case may name.
+    pub rigor_floors: Vec<String>,
 }
 
 /// The ceilings of a secretary or supervisor run (`secretary.run.*`).
@@ -328,7 +340,7 @@ fn land(
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["branch", "paths", "message"])?;
+    exact_keys(args, &["branch", "paths", "message", "note"])?;
     let (branch, paths, message) = (args.get("branch"), args.get("paths"), args.get("message"));
     if branch.is_none() == paths.is_none() {
         return Err(bad_args("exactly one of branch and paths"));
@@ -338,6 +350,20 @@ fn land(
     }
     no_dash("branch", branch)?;
     no_dash("message", message)?;
+    // A note is prose and may open with a list dash; only `--` would be read as a flag instead of the value.
+    let note = match args.get("note") {
+        None => None,
+        Some(note) => Some(
+            non_empty_str(Some(note))
+                .filter(|n| !reads_as_flag(n) && !n.contains('\0'))
+                .ok_or_else(|| {
+                    bad_args("note must be a non-empty string that does not start with \"--\"")
+                })?,
+        ),
+    };
+    if note.is_some() && branch.is_none() {
+        return Err(bad_args("note goes with a branch"));
+    }
     for p in paths.and_then(Value::as_array).into_iter().flatten() {
         no_dash("paths", Some(p))?;
     }
@@ -377,6 +403,9 @@ fn land(
             "--footprint".into(),
             footprint,
         ]);
+        if let Some(note) = note {
+            argv.extend(["--note".into(), note.into()]);
+        }
     } else {
         let paths = paths
             .and_then(string_array)
@@ -682,6 +711,9 @@ fn run(
     if COORDINATORS.contains(&caller.persona) {
         return ports.start_ticket("run", coordinator_run_argv(args, ports)?);
     }
+    if caller.persona == "lead" && args.contains_key("abortSync") {
+        return abort_sync(args, caller, ports);
+    }
     let mut allowed = vec!["prompt", "writes", "input"];
     allowed.extend(LEAD_RUN_TEXT_KEYS);
     allowed.extend(RUN_PASSTHROUGH_KEYS);
@@ -692,8 +724,9 @@ fn run(
             "only a lead, the secretary or the supervisor runs",
         ));
     }
-    if !args.contains_key("prompt") {
-        return Err(bad_args("prompt is required"));
+    // A run with a `sync` and no prompt is sync-only; one with neither has nothing to do.
+    if !args.contains_key("prompt") && !args.contains_key("sync") {
+        return Err(bad_args("prompt is required unless the run only syncs"));
     }
     for key in std::iter::once("prompt").chain(LEAD_RUN_TEXT_KEYS) {
         if args.contains_key(key) && non_empty_str(args.get(key)).is_none() {
@@ -738,7 +771,8 @@ fn run(
     }
     // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
-    let mut argv: Vec<String> = vec!["run".into(), text("prompt").unwrap_or_default()];
+    let mut argv: Vec<String> = vec!["run".into()];
+    argv.extend(text("prompt"));
     let mut plan_dir = None;
     if !writes.is_empty() {
         let plan = ports.plan_of_caller()?;
@@ -773,6 +807,33 @@ fn run(
     }
     argv.push("--json".into());
     ports.start_ticket("run", argv)
+}
+
+/// `run --resume <id> --abort-sync --worktree <w>`: aborts the merge one unit run left open in the lead's own plan
+/// worktree. The host refuses a unit run of another worktree. A plain resume is not this door's.
+fn abort_sync(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["abortSync", "resume", "worktree"])?;
+    if args.get("abortSync") != Some(&Value::Bool(true)) {
+        return Err(bad_args("abortSync is true or absent"));
+    }
+    let id = non_empty_str(args.get("resume"))
+        .ok_or_else(|| bad_args("resume is required: the unit run that left the merge open"))?;
+    no_dash("resume", args.get("resume"))?;
+    let (worktree, _) = own_plan_worktree(args, caller, ports)?;
+    let argv = [
+        "run",
+        "--resume",
+        id,
+        "--abort-sync",
+        "--worktree",
+        worktree,
+        "--json",
+    ];
+    ports.start_ticket("run", argv.map(str::to_owned).to_vec())
 }
 
 /// The worktree a lead's case runs in: a linked worktree of the project whose last segment is the lead's plan
@@ -832,7 +893,7 @@ fn workflow_start(
     let (worktree, plan) = own_plan_worktree(args, caller, ports)?;
     let text = |key: &str| args[key].as_str().unwrap_or_default().to_string();
     if let Some(ceiling) = plan.frame_ceiling {
-        within_ceiling(&text("frame"), ceiling)?;
+        within_ceiling(&text("frame"), &ceiling)?;
     }
     let mut argv: Vec<String> = vec![
         "workflow".into(),
@@ -850,19 +911,32 @@ fn workflow_start(
     ports.host_call(&argv, None)
 }
 
-/// The frame of a fast-lane case, read strictly: each of the two counts exactly once, a plain integer not above the
-/// ceiling. The workflow parser trims its keys and lets the last duplicate win, so a text with any other character, a
+/// The frame of a case under an approved ceiling, read strictly: each of the two counts exactly once, a plain integer
+/// not above the ceiling, and under an owner's approval one `rigorFloor` not below the approved one. The workflow parser trims its keys and lets the last duplicate win, so a text with any other character, a
 /// repeated key or a form this cannot read is refused with the same code as a count over the ceiling.
-fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
+fn within_ceiling(frame: &str, ceiling: &FrameCeiling) -> Result<(), Refusal> {
     let refused = |why: String| {
-        Refusal::new(
+        match &ceiling.approval {
+        None => Refusal::new(
             "frame-over-fast-lane",
             format!(
                 "a fast-lane plan opens its case with dispatches={} or less and mutatingDispatches={} or less, \
                  each named once: {why}",
                 ceiling.dispatches, ceiling.mutating_dispatches
             ),
-        )
+        ),
+        Some(approval) => Refusal::new(
+            "frame-over-approved",
+            format!(
+                "the owner approved ({}) cases of dispatches={} or less and mutatingDispatches={} or less at \
+                 rigorFloor {}, each named once; a case that needs more is a new approval question: {why}",
+                approval.question,
+                ceiling.dispatches,
+                ceiling.mutating_dispatches,
+                approval.rigor_floors.join("|")
+            ),
+        ),
+    }
     };
     if !frame
         .chars()
@@ -872,19 +946,29 @@ fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
             "the frame holds a space or another character".into(),
         ));
     }
-    for (key, most) in [
-        ("dispatches", ceiling.dispatches),
-        ("mutatingDispatches", ceiling.mutating_dispatches),
-    ] {
+    let once = |key: &str| {
         let values: Vec<&str> = frame
             .split(',')
             .filter_map(|pair| pair.split_once('='))
             .filter(|(k, _)| *k == key)
             .map(|(_, v)| v)
             .collect();
-        let [value] = values.as_slice() else {
-            return Err(refused(format!("{key} is named {} times", values.len())));
-        };
+        match values.as_slice() {
+            [value] => Ok(*value),
+            _ => Err(refused(format!("{key} is named {} times", values.len()))),
+        }
+    };
+    if let Some(approval) = &ceiling.approval {
+        let floor = once("rigorFloor")?;
+        if !approval.rigor_floors.iter().any(|r| r == floor) {
+            return Err(refused(format!("rigorFloor={floor}")));
+        }
+    }
+    for (key, most) in [
+        ("dispatches", ceiling.dispatches),
+        ("mutatingDispatches", ceiling.mutating_dispatches),
+    ] {
+        let value = once(key)?;
         let count = value
             .bytes()
             .all(|b| b.is_ascii_digit())
@@ -897,20 +981,18 @@ fn within_ceiling(frame: &str, ceiling: FrameCeiling) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
+/// `workflow gate <case> --worktree <w> --writes <paths>`: the runner's whole-worktree check of a case
 /// in the lead's own plan worktree, settled as a receipt. The check may run long, so it is a ticket.
 fn workflow_gate(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["case", "worktree", "writes", "capability"])?;
-    for key in ["case", "capability"] {
-        if non_empty_str(args.get(key)).is_none() {
-            return Err(bad_args(format!("{key} must be a non-empty string")));
-        }
-        no_dash(key, args.get(key))?;
+    exact_keys(args, &["case", "worktree", "writes"])?;
+    if non_empty_str(args.get("case")).is_none() {
+        return Err(bad_args("case must be a non-empty string"));
     }
+    no_dash("case", args.get("case"))?;
     let writes = args
         .get("writes")
         .and_then(string_array)
@@ -935,8 +1017,6 @@ fn workflow_gate(
         worktree.into(),
         "--writes".into(),
         writes.join(","),
-        "--capability".into(),
-        text("capability"),
         "--json".into(),
     ];
     ports.start_ticket("workflow gate", argv)

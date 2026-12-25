@@ -237,6 +237,78 @@ pub fn import_edge_new_since(read_at: Option<ReadAt>) -> EdgeIsNew {
 }
 
 /// The Node side of the toolchain port: test files by glob, importers of changed JavaScript, the declared runner.
+/// A test name as the TAP reporter prints it, with its `\#` and `\\` escapes undone.
+fn tap_name(printed: &str) -> String {
+    let mut out = String::new();
+    let mut chars = printed.chars().peekable();
+    while let Some(c) = chars.next() {
+        match chars.peek() {
+            Some(&next @ ('#' | '\\')) if c == '\\' => {
+                out.push(next);
+                chars.next();
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// The `--test-name-pattern` arguments that keep the runner to `names`; none (run everything) when there are no
+/// names or one of them is a test file, which the runner reports when a file fails as a whole.
+pub fn name_filters(names: &[String]) -> Vec<String> {
+    if names.iter().any(|name| is_js(name)) {
+        return Vec::new();
+    }
+    names
+        .iter()
+        .map(|name| {
+            let mut pattern = String::from("--test-name-pattern=^");
+            for c in tap_name(name).chars() {
+                if "\\^$.*+?()[]{}|".contains(c) {
+                    pattern.push('\\');
+                }
+                pattern.push(c);
+            }
+            pattern.push('$');
+            pattern
+        })
+        .collect()
+}
+
+/// The test files of `all` whose source quotes one of `names`. Empty (give the runner no files, so it loads every
+/// one) when some name is quoted by none: it is built at run time, or the test is not here.
+fn files_declaring(root: &Path, all: &[String], names: &[String]) -> Vec<String> {
+    let quoted: Vec<[String; 3]> = names
+        .iter()
+        .map(|name| {
+            let name = tap_name(name);
+            ['\'', '"', '`'].map(|q| format!("{q}{name}{q}"))
+        })
+        .collect();
+    let mut found = vec![false; names.len()];
+    let mut files = Vec::new();
+    for file in all {
+        let Ok(source) = std::fs::read_to_string(root.join(file)) else {
+            continue;
+        };
+        let mut holds = false;
+        for (i, forms) in quoted.iter().enumerate() {
+            if forms.iter().any(|form| source.contains(form)) {
+                found[i] = true;
+                holds = true;
+            }
+        }
+        if holds {
+            files.push(file.clone());
+        }
+    }
+    if found.iter().all(|&f| f) {
+        files
+    } else {
+        Vec::new()
+    }
+}
+
 pub struct NodeToolchain;
 
 /// The language id of the Node adapter.
@@ -281,12 +353,20 @@ impl Toolchain for NodeToolchain {
     }
 
     /// The chosen files (a whole run gives the runner none: it runs its whole suite) then the runner arguments.
-    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs) -> Vec<String> {
-        if plan.full {
-            args.rest.clone()
+    fn job_args(&self, plan: &PlanOutcome, args: &RunArgs, root: &Path) -> Vec<String> {
+        let filters = name_filters(&args.only_tests);
+        let files = if !plan.full {
+            plan.run.clone()
+        } else if filters.is_empty() {
+            Vec::new()
         } else {
-            plan.run.iter().chain(&args.rest).cloned().collect()
-        }
+            files_declaring(root, &plan.all_tests, &args.only_tests)
+        };
+        filters
+            .into_iter()
+            .chain(files)
+            .chain(args.rest.iter().cloned())
+            .collect()
     }
 
     /// The runner over `args`.
@@ -299,6 +379,7 @@ impl Toolchain for NodeToolchain {
             cwd: request.root.to_path_buf(),
             scrub: true,
             stderr_copy: request.stderr_copy,
+            stdout_to_stderr: false,
         }
     }
 }
@@ -373,8 +454,8 @@ mod tests {
 
     #[test]
     fn discovery_skips_symlinked_dirs_and_sorts() {
-        let root =
-            std::env::temp_dir().join(format!("fgos-coding-discover-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-discover-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for file in [
             "test/b.test.mjs",

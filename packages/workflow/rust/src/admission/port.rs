@@ -161,6 +161,24 @@ pub fn confined_write_refusal(
     None
 }
 
+/// The id of the workflow a case was started with; `None` for an unknown case or one that records none.
+pub fn workflow_id_of(main_root: &Path, case_id: &str) -> Result<Option<String>, PortError> {
+    if main_root.as_os_str().is_empty() || !case_paths::is_case_id(case_id) {
+        return Ok(None);
+    }
+    if !run_dir_of(main_root, case_id).is_some_and(|d| d.exists()) {
+        return Ok(None);
+    }
+    let read = read_case_projection(main_root, case_id, true)?;
+    Ok(read
+        .events
+        .iter()
+        .find(|e| e.get("type").and_then(Value::as_str) == Some("workflow.start"))
+        .and_then(|e| e.pointer("/payload/workflowId"))
+        .and_then(Value::as_str)
+        .map(str::to_string))
+}
+
 /// What a case's pinned workflow says about an activity's Unit pattern and params, read without `advance`; `None`
 /// when the case or the activity has no Unit pattern.
 pub fn activity_unit_of(
@@ -175,28 +193,87 @@ pub fn activity_unit_of(
         return Ok(None);
     }
     let read = read_case_projection(main_root, case_id, true)?;
-    let found = items(read.projection["guide"].get("activities"))
+    let activities = items(read.projection["guide"].get("activities"));
+    let Some(found) = activities
         .iter()
-        .find(|a| a.get("id").and_then(Value::as_str) == Some(activity));
-    let Some(unit) = found.and_then(|a| a.get("unit")).filter(|u| u.is_object()) else {
-        return Ok(None);
-    };
-    if unit.get("step").is_some() && unit.get("units").is_some() {
-        return Ok(None);
-    }
-    let Some(pattern) = unit
-        .get("pattern")
-        .and_then(Value::as_str)
-        .filter(|p| !js::trim(p).is_empty())
+        .find(|a| a.get("id").and_then(Value::as_str) == Some(activity))
     else {
         return Ok(None);
     };
-    let params = unit
-        .get("params")
-        .filter(|p| !p.is_null())
-        .cloned()
-        .unwrap_or_else(|| json!({}));
-    Ok(Some(json!({ "pattern": pattern, "params": params })))
+    let unit = found.get("unit").filter(|u| u.is_object());
+    if unit.is_some_and(|u| u.get("step").is_some() && u.get("units").is_some()) {
+        return Ok(None);
+    }
+    let text_of_unit = |unit: Option<&Value>, key: &str| {
+        unit.and_then(|u| u.get(key))
+            .and_then(Value::as_str)
+            .filter(|t| !js::trim(t).is_empty())
+            .map(str::to_string)
+    };
+    let mut out = Map::new();
+    if let Some(pattern) = text_of_unit(unit, "pattern") {
+        let params = unit
+            .and_then(|u| u.get("params"))
+            .filter(|p| !p.is_null())
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        out.insert("pattern".into(), json!(pattern));
+        out.insert("params".into(), params);
+    }
+    if let Some(persona) = text_of_unit(unit, "persona") {
+        out.insert("persona".into(), json!(persona));
+    }
+    // A checker seat of any activity's run takes the stance of the guide's review activity.
+    let review = activities
+        .iter()
+        .find(|a| a.get("proof").and_then(Value::as_str) == Some(REVIEW_VERDICT));
+    if let Some(persona) = text_of_unit(review.and_then(|a| a.get("unit")), "persona") {
+        out.insert("checkerPersona".into(), json!(persona));
+    }
+    let pinned = read
+        .events
+        .iter()
+        .find(|e| e.get("type").and_then(Value::as_str) == Some("workflow.start"))
+        .and_then(|e| e.pointer("/payload/workflow"));
+    if let Some(workflow) = pinned {
+        if let Some(named) = instructions_of(workflow, Some(found)) {
+            out.insert("instructions".into(), named);
+        }
+        if let Some(named) = instructions_of(workflow, review) {
+            out.insert("checkerInstructions".into(), named);
+        }
+    }
+    Ok((!out.is_empty()).then_some(Value::Object(out)))
+}
+
+/// What the step operation of `activity` names for its worker: `{ domain, taskSpec, taskSpecDefaulted, skills }`.
+/// The step's own `skill` is the procedure of who conducts the step, so a worker is not told it.
+/// A task-spec named as the operation itself is what validation fills in when the file names none, so it is marked
+/// and may name no file.
+fn instructions_of(workflow: &Value, activity: Option<&Value>) -> Option<Value> {
+    let (step_id, operation_id) = activity?.get("operation")?.as_str()?.split_once('/')?;
+    let step = items(workflow.get("steps"))
+        .iter()
+        .find(|s| s.get("id").and_then(Value::as_str) == Some(step_id))?;
+    let operation = items(step.get("operations"))
+        .iter()
+        .find(|o| o.get("id").and_then(Value::as_str) == Some(operation_id))?;
+    let task_spec = operation.get("taskSpec").and_then(Value::as_str);
+    let skills = items(operation.get("skills"));
+    if task_spec.is_none() && skills.is_empty() {
+        return None;
+    }
+    let domain = workflow
+        .get("id")
+        .and_then(Value::as_str)
+        .and_then(|id| id.split_once('/'))
+        .map_or("core", |(domain, _)| domain);
+    Some(json!({
+        "domain": domain,
+        "taskSpec": task_spec,
+        "taskSpecDefaulted": task_spec == Some(operation_id),
+        "skills": skills,
+    }))
 }
 
 /// Receipts of a Unit run's evaluations: a passing verify, and every verdict.

@@ -1,0 +1,1337 @@
+# Lessons whose primary domain is "docs-style". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: a-pattern-doc-headline-is-rewritten-on-recurrence-not-appended-below
+    domains:
+      - docs-style
+      - context-memory
+    layer: history
+    what: >-
+      compaction-hardening failed independent review three times at the shape stage on five
+      instances of one defect class (a guard's scope asserted, not measured). The root cause
+      of two of them: a critical pattern's headline said the regen is owned by the feature's
+      last cell and was scoped to one directory, while its corrective ('any lib-touching
+      cell's verify carries the checks') sat three paragraphs down in an append-only
+      recurrence log; two plan revisions cited the pattern by name and followed the
+      headline. The pattern now carries a SUPERSEDED block at its top.
+    notable: >-
+      An append-only learning artifact whose summary is written once and whose corrections
+      are appended transmits its own obsolete advice with the authority of a critical
+      pattern, and under compaction or skim-reading an agent loads the headline and the
+      citation, not the tail. Rule: when a recurrence changes the fix direction, rewrite the
+      headline, and when citing a pattern in a plan quote its current headline verbatim
+      instead of paraphrasing from memory. The companion rule: a shape review that has not
+      executed a command has not started. For fgOS: spec decision-history sections and
+      decision records are append-style narrative, so the entry sentence a reader skims must
+      be kept current.
+    where:
+      - beehive@ec0bf319dd83:docs/history/learnings/20260723-compaction-hardening.md#L16-L65
+    contrast: new
+    host: docs/platform/governance.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: an agent follows a retired instruction because the headline outranks the buried
+        correction; b: the host's decision-history sections are append narrative with no
+        headline-currency rule; c: the pattern had recorded its own fix direction twice
+        before revision 1 was planned; e: the stale advice reads as authoritative. One
+        source, with two plan revisions as its evidence.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: agents-md-tree-contract-test
+    domains:
+      - docs-style
+      - testing-evals
+    layer: validation
+    what: >-
+      `tests/agents_md_contract.rs` pins AGENTS.md's structural sections to the repository:
+      every path in the Project Structure tree must exist, every direct child of `src/` must
+      be listed, every crate in the Key Dependencies table must be a real dependency.
+    notable: >-
+      Born from a reality check that found AGENTS.md listing a directory that did not exist,
+      omitting eleven modules and naming a lint level the crate did not use. The mechanical
+      part of an agent-facing map is made a failing test, the prose parts are left alone,
+      and the file says so (`fails when a module is added without a row`). For fgOS the
+      reading-map and AGENTS.md carry the same risk (code and its documentation agree at one
+      source, principle 7); a contract test on the structural list is cheap and removes a
+      whole class of stale-map findings. Trade-off: the test parses box-drawing text, which
+      is brittle, so a generated block is the better target.
+    where:
+      - beads-rust@e69db8ba203f:tests/agents_md_contract.rs#L1-L22
+      - beads-rust@e69db8ba203f:tests/agents_md_contract.rs#L35-L61
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an agent starting from a stale map (failures_it_prevents #1); b: reading-map has
+        no listed check in the summary of AGENTS.md; c: the same drift was found on several
+        modules; d: it is a test. Effort 1: one check. One source.
+    final_score: 8
+    keywords:
+      - map drift
+      - AGENTS.md contract
+    decision: {state: candidate}
+
+  - key: one-line-cite-plus-local-delta
+    domains:
+      - docs-style
+    layer: enforcement
+    what: >-
+      New since v1.18.3, `docs/knowledge/areas/doctrine-layer/prompt-writing-standard.md` —
+      the standard every edit to bee's own instruction text is judged by. **R3 — "One rule,
+      one home":** a boundary rule is stated in full exactly once (its canonical home
+      document); everywhere else it appears **only as a one-line cite plus the local delta
+      that document actually adds** — never a near-verbatim restatement, and never a bare id
+      with no gloss. Paired with a mechanical **pointer-integrity check**
+      (`docs/knowledge/areas/verify-pipeline/skill-reference-pointer-integrity.md`, Rust
+      test `pointer_integrity.rs`): every citation from an instruction document to a
+      reference document must resolve to a real file AND a real heading inside it, checked
+      on every verify run with negative-control fixtures proving the check can still detect
+      a broken pointer — three real broken pointers were found the first time the check ran,
+      in documents that had "passed" every prior check for their whole existence.
+      Separately, **R5 (deterministic-backstop preference):** an absolute rule that is
+      structurally reachable belongs in a hook/permission, not prose — "markdown carries
+      only what enforcement cannot reach."
+    notable: >-
+      This is bee's most direct answer to "a citation should never be a bare id" — but it
+      splits the fix into two different-strength mechanisms on purpose: the *structural*
+      half (does the pointer even resolve to a real file/heading) is machine-enforced and
+      fails the build; the *content* half (is the one-line gloss actually accurate/complete)
+      stays prose discipline enforced by review, because — per this same standard's
+      four-question line filter — whether a gloss is *faithful* is a judgment call no grep
+      can make, only whether it *exists and resolves* can be checked mechanically.
+    where: []
+    legacy_where: |-
+      `docs/knowledge/areas/doctrine-layer/prompt-writing-standard.md`, `docs/knowledge/areas/verify-pipeline/skill-reference-pointer-integrity.md`, `packages/bee-rs/crates/bee/tests/pointer_integrity.rs` (upstream/main only — not yet in the tracked fork branch).
+      `docs/knowledge/areas/doctrine-layer/placement-and-anchoring.md` (B4 — every rule that must never disappear carries a suite-enforced anchor; a rule without one may vanish with no signal) is the same "verify reachability mechanically, verify content by discipline" split applied to whole rules instead of individual citations.; beehive@v2.7.0:docs/knowledge/areas/doctrine-layer/prompt-writing-standard.md; beehive@v2.7.0:docs/knowledge/areas/verify-pipeline/skill-reference-pointer-integrity.md; beehive@v2.7.0:packages/bee-rs/crates/bee/tests/pointer_integrity.rs; beehive@v2.7.0:docs/knowledge/areas/doctrine-layer/placement-and-anchoring.md
+    contrast: extends
+    host: docs/platform/documentation/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a rule restated in many places drifts apart; b: host principle 7 says one source
+        but nothing forces cite-only; d: lintable as cite-plus-delta.
+    final_score: 6
+    keywords:
+      - one-rule-one-home
+      - cite-plus-delta
+      - pointer integrity
+      - four-question line filter
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row one-line-cite-plus-local-delta
+        (beehive:one-line-cite-plus-local-delta): **Từ scoped delta scan beehive v2.7.0
+        (2026-08-17, tsk-37i).** "One rule, one home": một luật chỉ phát biểu đầy đủ đúng 1
+        lần ở nhà gốc; mọi nơi khác trích nó BẮT BUỘC kèm 1 dòng tóm tắt + phần khác biệt
+        cục bộ, không bao giờ chỉ id trần — trả lời trực tiếp ví dụ vi phạm người dùng nêu
+        (`0026, 0028-0031, 0033` không tóm tắt). Đi kèm mechanical pointer-integrity check
+        (`pointer_integrity.rs`, chạy mọi lần verify, có negative-control fixture) xác nhận
+        mọi trích dẫn trỏ đúng file+heading thật — bắt được 3 pointer gãy thật ngay lần đầu
+        chạy dù các file đó trước giờ vẫn "pass" mọi check khác. Chia rõ ranh giới: cấu trúc
+        trích dẫn (trỏ đúng chỗ không) máy kiểm được → build check; nội dung gloss (đúng/đủ
+        không) chỉ người phán được → giữ kỷ luật văn xuôi + review. R3: chạm toàn bộ
+        skills/specs/CONTEXT.md; E2: dogfood thật, bắt lỗi thật ngay lần chạy đầu; F2:
+        convention + 1 script kiểm cấu trúc (rẻ hơn hẳn candidate trên vì không cần đổi id
+        scheme)
+    legacy: true
+
+  - key: layered-agents-md-scoping
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      `AGENTS.md` (symlinked as `CLAUDE.md`) is explicitly divided into scope-tagged
+      sections — Universal, Maintainer-only (gated on GitHub account `ogulcancelik`),
+      Local-machine-only (gated on specific paths/env/SSH alias),
+      External-contributor-guardrail (default for everyone else) — with an upfront rule
+      telling any agent how to determine which sections apply to it.
+    notable: |-
+      The gating conditions are concrete and checkable by an agent, not just prose: "Local Can machine workflow applies only on Can's own workstation or Windows VM setup, for example when `/home/can/Projects/herdr`, `HERDR_ENV=1`, or the `windows-wirt` SSH alias exists. If those facts are not true, skip local machine workflow."
+
+      Update @fc0f99a5c54e: Changed. At fc0f99a5c54e maintainer authority is no longer the hard-coded account `ogulcancelik`: it needs the username in .github/MAINTAINERS plus the canonical remote plus write access (AGENTS.md L10-L16), and the CLAUDE.md symlink was removed (b796ca60), so AGENTS.md stands alone. The layering itself still holds; refresh `what` and add the new where. See new lesson verified-maintainer-default-deny-for-agents.
+    where:
+      - herdr@a0678a3:AGENTS.md
+    legacy_where: '`AGENTS.md` (Scope and Audience section)'
+    contrast: extends
+    host: AGENTS.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: unscoped always-loaded instructions grow large and mix maintainer, local and
+        contributor rules; b: host AGENTS.md has law/boundary/procedure sections but no
+        audience scope tag.
+    final_score: 4
+    keywords:
+      - scoped AGENTSmd
+      - audience gating
+      - maintainer vs contributor sections
+    decision: {state: candidate}
+    legacy: true
+
+  - key: settlement-triggers-mandatory-capture
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      Certain phrases ("chốt", "final", "ok ship it") are treated as settlement triggers
+      that mandate same-turn spec capture — the agent is expected to detect settlement
+      itself, unprompted, rather than waiting to be told to document something.
+    notable: |-
+      Certain phrases ('chốt', 'final', 'ok ship it') are settlement triggers that require same-turn spec capture, so the agent detects settlement itself rather than waiting to be told to document. It risks false triggers and extra writes in exchange for no settled decision going unrecorded; for forgent it supports the owner-attention goal because a settled decision not written down gets re-asked.
+
+      Update @ec0bf319dd83: STRENGTHENED in 1.12.0 (7fd3e29): AGENTS.md#L51 rule 9 'zero exceptions' now says every flow shape (docs lane and non-cell quick work included) closes through a capture line or an explicit 'nothing settled' statement, and a close with neither is not a close. Host question 6 of the definition of done covers the same.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md; beehive@1.3.9:AGENTS.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a settled decision never written down is met again and re-asked, wasting owner
+        attention; b: host DoD asks for learning but has no settlement-trigger rule.
+    final_score: 4
+    keywords:
+      - settlement trigger
+      - same-turn capture
+      - unprompted documentation
+    decision: {state: candidate}
+    legacy: true
+
+  - key: anti-fork-gate-three-layer
+    domains:
+      - docs-style
+    layer: enforcement
+    what: >-
+      New in bundle-mode scribing: a subject already claimed by an existing concept
+      (`bee.authoritative_for`) can NEVER be claimed by a second concept — ownership checked
+      bundle-wide, not per-area. Hardened to 3 layers after an independent judge broke a
+      single-layer version 4 ways: (1) subjects compared as a skeleton — NFKC + lowercase +
+      accent-strip + confusable-fold + punctuation collapse, so a trailing period or a
+      Cyrillic lookalike character can't buy a rival concept; (2) malformed authority (a
+      list, boolean, blank string) fails closed rather than being silently ignored; (3) a
+      bundle-wide `duplicate_authoritative_for` check in `bee knowledge check` catches
+      genuine paraphrase collisions (e.g. "refunds and reversals" vs "reversals and
+      refunds") that the skeleton match alone can't.
+    notable: |-
+      Framed explicitly as "the `-v2` failure in a new costume" — the same one-area-one-file-forever discipline the no-bundle mode already had, re-derived for a concept-graph topology where forking is a different, subtler failure mode (silent duplicate authority, not an obviously-named `-v2` file).
+
+      Update @ec0bf319dd83: Predates by shape: the bundle authoring gate and anti-fork gate landed as f3-2/f3-3 (03d7fce, a073eb4) in the 1.12.0 line; judge broke the first version four ways. No change to the lesson.
+    where: []
+    legacy_where: '`bee-scribing/SKILL.md` §2 (Anti-fork gate).; beehive@1.18.3:bee-scribing/SKILL.md'
+    contrast: extends
+    host: docs/platform/documentation/subcomponents/admission/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a second doc claiming a subject another owns is two mechanisms drifting apart; d:
+        a bundle-wide ownership check; e: an independent judge broke the one-layer version
+        four ways.
+    final_score: 3
+    keywords:
+      - anti-fork gate
+      - authoritative_for
+      - duplicate detection
+    decision: {state: candidate}
+    legacy: true
+
+  - key: docs-pinned-to-release-not-main
+    domains:
+      - docs-style
+      - config-packaging
+    layer: history
+    what: >-
+      Quyết định: docs công bố mô tả bản RELEASE mới nhất chứ không phải main;
+      `docs/cli-docs.pin` ghim tag release mà CLI reference sinh/kiểm drift từ đó; không
+      viết 'coming soon'; escape hatch ẩn không được ghi vào docs; có shim cho phát hành cũ.
+    notable: >-
+      Nguồn lỗi cụ thể: site publish từ main nhưng người dùng chạy release, nên doc sinh từ
+      source main mô tả tính năng chưa ai chạy được (storage backends, pool claiming... giữa
+      v1.1.0 và quyết định). Cổng drift vẫn giữ nhưng nay thực thi chính sách 'docs =
+      release' thay vì 'docs = main'; pin được nâng trong quy trình release. Với fgOS:
+      `fgos` chạy release đã kích hoạt chứ không phải source đang sửa; tài liệu hướng người
+      dùng/agent trong repo mô tả main có thể lệch bản đã cài — cần một chính sách nói rõ
+      tài liệu nào mô tả activated release.
+    where:
+      - beads@d021f43ba033:engdocs/decisions/2026-07-17-docs-release-pin.md#L10-L41
+    contrast: new
+    host: docs/platform/packaging-distribution/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (instructions stay correct). a: agent đọc doc mô tả tính năng bản cài chưa
+        có (fgOS: activated release khác working tree); b: chưa thấy chính sách pin; d: pin
+        + drift check. Một nguồn; effort 2.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: migration-coverage-gate-content-addressed-pin-and-unparsed-report
+    domains:
+      - docs-style
+      - quality-gates
+    layer: validation
+    what: >-
+      okf_migrate.mjs gates a doc-area migration by anchor coverage against a
+      content-addressed pin {commit, path, blob_sha, scheme, expected_counts}: the blob is
+      resolved and its sha verified, the declared scheme applied and the derived counts
+      compared to expected_counts, an area with no declared scheme is refused (never passed
+      0/0), a shallow-clone fallback copy is verified by hash-object (missing both is exit
+      1, never a skip), every inventory reports the block-starting lines it could not
+      classify, and a per-anchor fidelity floor measures whether content was migrated or
+      summarised away.
+    notable: >-
+      Each part closes a way a migration can read green while losing content: a pin that is
+      a path (the file may move), an extractor blind to a format (reports 0 anchors and 0
+      lost), a migrated concept that is only a summary. The unparsed report is the
+      visibility that makes format-blindness detectable, and it was used to measure the
+      blindness instead of forcing a scheme around it (476 anchors migrated, 0 lost). The
+      source stays alive as a pointer stub with an anchor map so existing citations resolve.
+      fgOS has done atomic cutovers with provenance headers, so this is a stronger,
+      machine-checked form; relevant only to a future doc-system migration.
+    where:
+      - beehive@ec0bf319dd83:scripts/okf_migrate.mjs#L26-L63
+      - beehive@ec0bf319dd83:scripts/okf_migrate.mjs#L88-L92
+      - beehive@cd9273c81bf3
+      - beehive@ec0bf319dd83:docs/specs/okf-profile.md#L5-L28
+    contrast: extends
+    host: docs/platform/decision-citation-drift/spec.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a doc migration drops or summarises content and the check still passes; b: the
+        host records provenance but no coverage proof; d: a verify-chain gate; e:
+        format-blind extraction reads clean. One source; the host's cutovers are done, so
+        relevance is adjacent. Relevance: adjacent: only matters for a future doc-system
+        migration
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: usecase-layer-proves-conventions-before-core-spec
+    domains:
+      - docs-style
+      - integration-contract
+    layer: craft
+    what: >-
+      OKF keeps the core spec minimal and refers to other standards instead of absorbing
+      them; pairings go in `usecases/<name>/` guides (boundary, how to link, what an agent
+      does, a worked example). They are layered on the core, a bundle that ignores them
+      stays conformant, and a convention that proves itself across several use cases can be
+      proposed for the core.
+    notable: >-
+      A promotion path (use case first, core after repeated use) avoids freezing a
+      convention before it has evidence, and keeps the conformance floor unchanged. The
+      Ossie guide even states where it goes one step past the spec (fragments). Maps to
+      fgOS's rule that a new product area gets a spec before code and to L10 (extend through
+      the door).
+    where:
+      - open-knowledge-format@dfef2d1572ab:README.md#L93-L123
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L39-L44
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L127-L131
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        Adjacent: process for growing a spec. a: absorbing every standard into the core
+        bloats the contract; b: the promotion rule is not written in fgOS design principles.
+        Not d or e. One source.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: docs-next-staging-mirror
+    domains:
+      - docs-style
+    layer: enforcement
+    what: >-
+      Unreleased user-facing doc changes are staged under `docs/next/` (mirroring root
+      `README.md`/`CHANGELOG.md` and the entire `website/src/content/docs/` tree) and only
+      copied into the real stable docs during release review; a `just release-docs-check`
+      recipe mechanically diffs stable vs staged copies, English vs `ja`/`zh-cn`
+      translations, and refuses to release on any mismatch.
+    notable: |-
+      `justfile`'s `release-docs-check` recipe is unusually exhaustive: it diffs config-reference JSON, root README/CHANGELOG, every stable `.mdx` against its staged counterpart, checks every staged `.mdx` has a matching released doc, and confirms `ja`/`zh-cn` translations exist for every English doc (and vice versa) — turning "did we forget to update docs" into a hard CI-style gate rather than a checklist.
+
+      Update @fc0f99a5c54e: Extended. docs/next is still the draft mirror, but there are now docs/preview/website (mutable snapshot written only by preview CI, committed atomically with distribution/preview.json) and docs/versions/<x.y.z> (seeded from the tagged docs/next by release CI). Feature work must not edit docs/next/CHANGELOG.md, to avoid conflicts between long-lived branches.
+    where:
+      - herdr@a0678a3:docs/next/README.md
+      - herdr@a0678a3:docs/next/CHANGELOG.md
+      - herdr@a0678a3:scripts/docs_translation_parity.py
+    legacy_where: >-
+      `docs/next/README.md`, `docs/next/CHANGELOG.md`, `docs/next/website/src/content/docs/`
+      (mirrors `website/src/content/docs/`), `justfile` (`release-docs-check` recipe),
+      `scripts/docs_translation_parity.py`;
+      herdr@a0678a3:docs/next/website/src/content/docs;
+      herdr@a0678a3:website/src/content/docs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Staging unreleased docs keeps stable docs true to the released build, but the host
+        has one activated release and no stated doc drift failure.
+    final_score: 0
+    keywords:
+      - docs/next staging
+      - release-docs-check
+      - translation parity
+      - mirrored doc tree
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+    legacy: true
+
+  - key: numbered-docs-progression
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      docs đánh số 00-vision → 07-contracts theo trục why → what → how → contract; adoption
+      audits (08–11) ghi lại việc học từ project khác thành tài liệu chính thức (keep
+      wholesale / change / reject + lý do từng mục).
+    notable: >-
+      01/08/09 chính là thể loại "reference learning" forgent đang xây — có trước, đáng học
+      format.
+    where:
+      - beehive@e70602a:docs/01-distillation.md
+    legacy_where: '`docs/00..11-*.md`, đặc biệt `01-distillation.md`, `08/09-*-adoption.md`'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Numbered why-what-how-contract ordering is a navigation style; host navigates by
+        reading map.
+    final_score: 0
+    decision: {state: candidate}
+    legacy: true
+
+  - key: bootstrap-vs-harvest-distinction
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      Bootstrap (no-bundle repos only, offer-only never auto-run) writes ONLY what
+      code/tree/README mechanically prove, marks every meaning as an Open Gap, asks no
+      interview questions: "bootstrap is inventory, harvest is meaning." A bundle repo has
+      no bootstrap-equivalent — its indexes are pure functions regenerated via `bee.mjs
+      knowledge index`, never skeletoned.
+    notable: >-
+      Separate a mechanical inventory pass (writes only what code and tree prove, marks
+      every meaning as an Open Gap, asks no questions) from a meaning-bearing harvest, and
+      regenerate indexes as pure functions instead of skeletoning them. It accepts that a
+      bootstrap output is shallow by design. For forgent it is a doc-capture nuance, not a
+      harness/orchestration mechanism.
+    where: []
+    legacy_where: '`bee-scribing/SKILL.md` §Modes (bootstrap).; beehive@1.18.3:bee-scribing/SKILL.md'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Inventory-only bootstrap versus meaning-bearing harvest is a spec-capture nuance,
+        not core to running agents.
+    final_score: 0
+    keywords:
+      - bootstrap
+      - harvest
+      - offer-only
+    decision: {state: candidate}
+    legacy: true
+
+  - key: agent-facing-docs-contract
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      Docs có "hệ điều hành cho agent": `docs/_agents/` chứa QUICK-START (30s onboarding),
+      AGENT-GUIDE ("where to start" theo task type), `change-protocols/` (protocol sửa theo
+      loại), `doc-contract.md` (schema bắt buộc), `do-not-touch.md` (hard invariants). Kỷ
+      luật ADR: never edit `status: ACCEPTED` (chỉ supersede bằng ADR mới), never rename
+      per-flow file, never đổi stage-id production không có ADR. Backstop: post-commit
+      `validate-doc.py` ghi vi phạm vào `docs/_violations.md` (no-friction), pre-commit
+      opt-in.
+    notable: >-
+      docs được thiết kế NHƯ giao diện cho agent (không chỉ cho người) — có onboarding path,
+      change-protocol theo task, contract schema, immutable-ADR; vượt spec-reading-map của
+      beehive ở chỗ có protocol sửa + backstop validate. Đối chiếu trực tiếp với hệ thống
+      distill này của forgent.
+    where:
+      - marketing-cockpit@588d800:docs/_agents/doc-contract.md
+      - marketing-cockpit@588d800:docs/_agents/QUICK-START.md
+      - marketing-cockpit@588d800:docs/_agents/AGENT-GUIDE.md
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Agent onboarding docs and do-not-touch list resemble host reading map and AGENTS.md;
+        no host gap quoted.
+    final_score: 0
+    keywords:
+      - docs-for-agents
+      - change-protocols
+      - immutable ADR
+      - doc-contract
+    decision: {state: candidate}
+
+  - key: evidence-gated-parity-ledger
+    domains:
+      - docs-style
+    layer: validation
+    what: >-
+      `FEATURE_PARITY.md` là **sổ cái** 126+ flag: mỗi flag đánh trạng thái
+      (complete/partial/missing/excluded/bvr-only) và CHỈ được `complete` khi có conformance
+      test chống lưng; kèm bảng tóm tắt máy-đọc để coverage audit-được.
+      `TUI_GAP_ANALYSIS.md` là tài-liệu-lỗ-hổng: audit phát hiện parity-claim TUI không có
+      chứng cứ → đánh dấu partial để chuyển hướng effort về việc thật. Luật: "parity claims
+      require evidence not aspiration".
+    notable: >-
+      Doc-as-ledger + audit-as-gap-doc: tuyên bố "xong" phải trỏ chứng cứ, không phải "hầu
+      hết đã chạy". Cùng tinh thần verify-enforced-close của beehive/harness nhưng áp cho
+      DOC coverage. Mẫu tốt cho roadmap fgOS tránh over-claim.
+    where:
+      - beads-viewer-rust@7f96da4:FEATURE_PARITY.md
+      - beads-viewer-rust@7f96da4:TUI_GAP_ANALYSIS.md
+      - beads-viewer-rust@7f96da4:PLAN_TO_PORT_BEADS_VIEWER_TO_RUST.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        A flag is complete only with a conformance test fits porting parity, not fgOS's own
+        flow.
+    final_score: 0
+    keywords:
+      - parity ledger
+      - evidence-gated
+      - gap analysis doc
+      - complete-only-when-tested
+      - coverage audit
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: tech-agnostic-rebuild-bar
+    domains:
+      - docs-style
+    layer: validation
+    what: >-
+      bee-scribing's acceptance test for a functional spec: a competent agent given ONLY the
+      spec (with the final `Pointers` section covered) must be able to rebuild the same
+      behavior on a different tech stack. Specs may name no
+      language/framework/library/class/table/component/file outside that final Pointers
+      section.
+    notable: >-
+      Converts an abstract "is this doc good" question into a concrete, repeatable litmus
+      test (cover the Pointers section, ask "could you rebuild this"), with a worked
+      contrast example: "The React hook debounces and PATCHes /api/jobs" (fails) vs. "edits
+      are saved automatically shortly after typing stops" (passes).
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md
+    contrast: extends
+    host: docs/platform/documentation/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Spec acceptance by rebuilding on another stack extends host tech-agnostic specs; no
+        failure quoted.
+    final_score: 0
+    keywords:
+      - rebuild bar
+      - tech-agnostic rule
+      - Pointers section
+    decision: {state: candidate}
+    legacy: true
+
+  - key: graph-links-with-soft-resolution
+    domains:
+      - docs-style
+    layer: craft
+    what: >-
+      Standard Markdown links express directed relationships beyond the directory tree;
+      bundle-relative absolute links are recommended, but broken links are tolerated.
+    notable: |-
+      Tree layout is only organization; the knowledge model is graph-shaped. Broken links are visible/incomplete knowledge, not automatic parse failure.
+
+      Update @dfef2d1572ab: The v0.2 recommendation of bundle-absolute links is gone: v0.3 6 gives one resolution rule for links and path fields, both in-bundle forms are valid, and the spec no longer recommends one (skills advise relative links in bodies, leading / in path fields). Path fields that resolve to a concept are now graph edges (6.4). Broken links are still accepted.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/viewer/generator.py
+      - okf@ad30107:src/reference_agent/viewer/static/viz.js
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Tolerating broken links is a format choice for a knowledge bundle; host checks links
+        in doc-checks.
+    final_score: 0
+    keywords:
+      - cross-linking
+      - bundle-relative links
+      - backlinks
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: minimal-permissive-knowledge-document
+    domains:
+      - docs-style
+    layer: craft
+    what: >-
+      A concept is a UTF-8 Markdown file with YAML frontmatter; `type` is the only required
+      key. Unknown types and extra keys are allowed, and the body has no required sections.
+    notable: >-
+      Interoperability comes from a tiny structural floor, not a closed taxonomy. Domain
+      governance can add stricter rules without making the exchange format reject unknown
+      documents.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/bundle/document.py
+      - okf@ad30107:tests/test_document.py
+    contrast: new
+    host: docs constitution/import boundary and `fgos doc check`
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Only-type-required frontmatter format for an open knowledge bundle; fgOS has its own
+        document identity.
+    final_score: 0
+    keywords:
+      - concept
+      - frontmatter
+      - extensions
+      - permissive conformance
+    also_fits:
+      - upstream
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row permissive-doc-conformance-floor
+        (okf:minimal-permissive-knowledge-document +
+        okf:conformance-softness-with-hard-floor): Small interchange floor with stricter
+        profile-specific governance.
+
+  - key: area-is-domain-general
+    domains:
+      - docs-style
+    layer: wording
+    what: >-
+      An "area" (the unit bee-scribing owns) is explicitly domain-general — "a screen or
+      form, an API, a background job, an integration, a data pipeline, a CLI command, a
+      business process: any unit with observable behavior that outlives features." Restates
+      the rebuild bar with two worked contrast examples: "The React hook debounces and
+      PATCHes /api/jobs" (fails — names tech) vs "edits are saved automatically shortly
+      after typing stops" (passes).
+    notable: >-
+      Defines the unit of documentation by observable behavior, not technology, and tests
+      wording with a pass/fail pair (a hook that debounces and PATCHes fails; 'edits are
+      saved shortly after typing stops' passes). The cost is that a spec cannot name
+      implementation, so readers lose quick technical pointers. For forgent it is a small
+      wording check for area specs, not a mechanism the platform lacks.
+    where: []
+    legacy_where: >-
+      `bee-scribing/SKILL.md` (Role and area definition, §Tech-agnostic rule).;
+      beehive@1.18.3:bee-scribing/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Defines an area as any unit with observable behavior; wording tweak for the area
+        concept with no failure named.
+    final_score: 0
+    keywords:
+      - area definition
+      - rebuild bar
+      - worked examples
+    decision: {state: candidate}
+    legacy: true
+
+  - key: platform-neutral-prose-phased-campaign
+    domains:
+      - docs-style
+    layer: wording
+    what: >-
+      A phased campaign (Phases A-C, referenced through E) removing Claude-Code-centric
+      language from skill prose (generic "Claude" → "your agent"/"agents"), executed as
+      separate specs/PRs per phase, with explicit carve-outs that stay unchanged: model
+      names, filenames/URLs (`CLAUDE.md`), the branded platform name "Claude Code," and
+      **historical artifacts** ("these are dated, point-in-time documents; rewriting them
+      rewrites history").
+    notable: >-
+      Motivation cited directly: "OpenAI's vendored fork attempted a wholesale rewrite that
+      was actively wrong in places... we want to avoid that mistake" — the phased,
+      carve-out-aware approach is a reaction to a real bad outcome elsewhere. Phase A's spec
+      notes a deferred "Phase E" (tool-name references) later actually happened.
+    where:
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-05-05-platform-neutral-prose-design.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-05-05-platform-neutral-config-refs-design.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-05-05-platform-neutral-readme-design.md
+    legacy_where: >-
+      `docs/superpowers/specs/2026-05-05-platform-neutral-prose-design.md` (A),
+      `docs/superpowers/specs/2026-05-05-platform-neutral-config-refs-design.md` (B),
+      `docs/superpowers/specs/2026-05-05-platform-neutral-readme-design.md` (C).
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Removing Claude-specific wording from skills is adjacent; fgOS skills serve several
+        agent CLIs but no failure is evidenced.
+    final_score: 0
+    keywords:
+      - platform-neutral prose
+      - carve-out list
+      - phased PR campaign
+      - CSO→SDO rename (see skills/skill-discovery-optimization)
+    also_fits:
+      - skill:skill-hub
+    decision: {state: candidate}
+    legacy: true
+
+  - key: agent-friendliness-self-audit
+    domains:
+      - docs-style
+    layer: validation
+    what: >-
+      `docs/agent/AGENT_FRIENDLINESS_REPORT.md` — dự án tự audit độ thân-thiện-agent thành
+      artifact hạng-nhất có ngày + tác giả ("Auditor: WildAnchor (Codex / GPT-5)") +
+      scorecard 1-5 across Documentation/CLI ergonomics/Robot
+      mode/Schemas/Errors/Consistency + mục "Gaps / Next Improvements" tự nhận điểm yếu
+      (chưa có dynamic `--help-json`, envelope shape chưa nhất quán, `generated_at` không
+      tất định). Có changelog riêng (`AGENT_FRIENDLY_CHANGELOG.md`) cho đúng bề mặt này. Kèm
+      quyết-định-modality tường minh: "CLI-only (no MCP surface)… MCP would add distribution
+      + auth + permission surface area not required" (dù sau đó `br serve` MCP feature-gated
+      có landing — hai doc hơi lệch thời điểm).
+    notable: >-
+      đo chất-lượng-agent-UX như một chiều chất lượng ĐO ĐƯỢC + versioned (scorecard + gap
+      tự khai + changelog riêng) — thứ chưa nguồn nào trong distillery làm tường minh. Hợp
+      fgOS vì định vị platform-cho-agent: "agent dùng thứ này dễ tới đâu" nên là metric có
+      điểm + gap, không phải cảm tính. Đi cặp agent-baseline-golden-snapshots (audit = định
+      tính, baseline = regression tự động).
+    where:
+      - beads-rust@ab0288cb:docs/agent/AGENT_FRIENDLINESS_REPORT.md
+      - beads-rust@ab0288cb:docs/AGENT_INTEGRATION.md
+    contrast: already-covered
+    host: core/skills/instruction-audit
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Periodic dated self-audit of agent-facing surface is what the host instruction-audit
+        skill does.
+    keywords:
+      - agent-friendliness audit
+      - scorecard
+      - gap self-disclosure
+      - agent-facing changelog
+      - CLI-only decision
+      - modality tradeoff
+    decision: {state: candidate}
+
+  - key: annotate-dont-rewrite-historical-docs
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      A recurring, named documentation-maintenance rule: once a doc describes work later
+      superseded, later work **annotates** it with a note pointing at the new state rather
+      than rewriting/deleting the original content — with a prescribed exact annotation
+      blockquote template.
+    notable: >-
+      Example template: "> Note: this section references `tests/skill-triggering/run-all.sh`
+      ... lifted into drill scenarios on 2026-05-06 ... preserved as dated artifacts of the
+      work this doc describes." Reused across ≥3 unrelated docs, not a one-off.
+    where:
+      - superpowers@3dcbd5c:RELEASE-NOTES.md
+      - superpowers@3dcbd5c:docs/superpowers/plans/2026-05-06-lift-drill-into-evals.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-06-11-visual-companion-final-hardening-fixup-design.md
+    legacy_where: >-
+      `RELEASE-NOTES.md` (v6.0.0 entry),
+      `docs/superpowers/plans/2026-05-06-lift-drill-into-evals.md` (Task 11 gives the
+      template),
+      `docs/superpowers/specs/2026-06-11-visual-companion-final-hardening-fixup-design.md`.
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host law: supersede a decision ID, never edit in place; decision history sections
+        keep old narrative.
+    keywords:
+      - dated artifact
+      - annotate-don't-rewrite
+      - doc provenance
+    decision: {state: candidate}
+    legacy: true
+
+  - key: claude-md-import-shim
+    domains:
+      - docs-style
+    layer: enforcement
+    what: >-
+      CLAUDE.md chỉ là shim import; từ 9cc306d tối giản hơn nữa: đúng 1 dòng `@AGENTS.md`
+      (bỏ import FEATURE_INTAKE — chuyển vào nhánh change-request của AGENTS.md); cảnh báo
+      "never wrap @ lines in backticks"; lane-dependent context cố ý KHÔNG auto-import.
+    notable: entry point tối giản + progressive disclosure theo request class và phase.
+    where:
+      - repository-harness@9cc306d:CLAUDE.md
+      - repository-harness@9cc306d:AGENTS.md
+    contrast: already-covered
+    host: CLAUDE.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host CLAUDE.md is a bare import of AGENTS.md with the same no-backticks warning.
+    decision: {state: candidate}
+
+  - key: component-taxonomy-coverage
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      HARNESS_COMPONENTS.md map mọi file/capability vào 11 responsibilities (task spec,
+      context selection, tool access, memory, state, observability, failure attribution,
+      verification, permissions, entropy, intervention) + cross-reference NexAU 7 components
+      kèm trạng thái Covered/Partial/Missing.
+    notable: |-
+      taxonomy 11-responsibility là khung phân loại harness tổng quát tốt — đối chiếu được với taxonomy của forgent.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/HARNESS_COMPONENTS.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Mapping every file to 11 harness responsibilities with covered/partial/missing is a
+        coverage view; host has an architecture map but no failure named.
+    also_fits:
+      - project:forgent
+    status: removed
+    decision: {state: candidate}
+
+  - key: contributor-guidelines-pr-rejection-bar
+    domains:
+      - docs-style
+    layer: wording
+    what: >-
+      Contributor guidelines open with "Stop. Read this section before doing anything,"
+      citing a "94% PR rejection rate" from agent-submitted slop PRs, with a 6-point pre-PR
+      checklist (read the PR template in full; search open+closed PRs for duplicates; verify
+      the problem is real; confirm core-vs-plugin scope; disclose
+      model/harness/version/installed-plugins; show the human the full diff before
+      submitting).
+    notable: |-
+      Explicit "What We Will Not Accept" list: third-party dependencies (zero-dependency by design), Anthropic-guidance "compliance" rewrites of skill content (their internal philosophy deliberately differs and requires eval evidence to change), speculative fixes ("my review agent flagged this" explicitly rejected as a problem statement), bulk/spray-and-pray PRs. New-harness PRs require a session-transcript acceptance test; skill-content changes require adversarial pressure testing plus before/after eval results.
+
+      Update @522986dabe61: Extended: AGENTS.md#L9-L56 now says PRs without a human-written summary under 200 words are closed, agent-written PRs for others' issues are refused, and skill-behavior changes require before/after eval results.
+    where:
+      - superpowers@3dcbd5c:AGENTS.md
+      - superpowers@3dcbd5c:CLAUDE.md
+    legacy_where: '`AGENTS.md` / `CLAUDE.md`.'
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: PR slop gate for an open-source contribution flow; not fgOS's purpose.
+    keywords:
+      - slop-PR rejection rate
+      - pre-PR checklist
+      - eval-evidence bar for skill changes
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: doctrine-layer-always-loaded
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      Tầng "doctrine" tách tường minh khỏi procedure references: standing instruction sheet
+      (AGENTS.md block) nạp MỌI turn kể cả turn hội thoại thường; placement rule một câu —
+      "rule này có cần hold khi không stage nào chạy không?" yes → standing sheet, no →
+      reference. Mỗi doctrine rule có **anchor** (cụm từ đặc trưng) được suite assert theo
+      tên — rule biến mất khỏi sheet là suite đỏ. Doctrine đến mọi project bằng COPY
+      (onboard/upgrade thay block tại chỗ), không bằng reference.
+    notable: >-
+      hai bài học failure-driven đắt giá: (1) "promote an order and its transport must ride
+      along" — rule 13 (fan-out) lên doctrine nhưng CÁCH dispatch (tier marker) còn nằm ở
+      reference chỉ nạp khi invoke skill → mọi dispatch đầu phiên bị model-guard deny, học
+      transport lúc bị từ chối; standing sheet phải mang lệnh KÈM mức tối thiểu để tuân thủ
+      ngay lần đầu. (2) Rule đặt sai nhà "behaves exactly like no rule at all" — vô hình từ
+      chính text của rule. Anchor-suite là cơ chế chống doctrine tự rỗng dần duy nhất thấy
+      trong 4 nguồn.
+    where:
+      - beehive@af4840c:docs/specs/doctrine-layer.md
+      - beehive@af4840c:skills/bee-hive/templates/AGENTS.block.md
+      - beehive@af4840c:docs/history/learnings/critical-patterns.md
+    contrast: already-covered
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Always-loaded doctrine versus on-demand procedure with a placement test is host law
+        L8.
+    keywords:
+      - doctrine
+      - standing sheet
+      - anchor
+      - always-applies
+      - transport
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row doctrine-placement-rule (beehive:doctrine-layer-always-loaded):
+        Placement test một câu ("cần hold khi không stage nào chạy?") + anchor-suite chống
+        doctrine tự rỗng + "transport rides with the order" (lệnh trên standing sheet mang
+        kèm mức tối thiểu để tuân thủ). R3: cross-cutting mọi doc luật của forgent; E2:
+        beehive failure-driven, 2 bài học critical-patterns từ lỗi thật; F1: convention +
+        test nhỏ. Áp thẳng vào Phase 0 khi viết luật nền
+
+  - key: error-why-fix-refusals
+    domains:
+      - docs-style
+    layer: wording
+    what: >-
+      Mọi refusal user-facing phải nêu: rule bị chạm, lý do, hành động kế tiếp cụ thể; test
+      assert phần FIX.
+    notable: đối xử error message như contract có test.
+    where:
+      - beehive@e70602a:docs/07-contracts.md
+    contrast: already-covered
+    host: core/skills/_shared/fgos-cli-fallback.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Refusals that name the rule, the reason and the next step are already adopted by the
+        host.
+    decision:
+      state: adapted
+      reason: >-
+        porting-log row error-why-fix-refusals (beehive:error-why-fix-refusals): Mọi refusal
+        theo ERROR/WHY/FIX; nâng chuẩn chung khi có CLI thứ hai
+      local: error-why-fix
+
+  - key: glossary-driven-vocab
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      GLOSSARY.md định nghĩa mọi thuật ngữ harness (agent, lane, trace tier, entropy score,
+      harness delta...); các doc khác cite về đây.
+    notable: |-
+      một nguồn vocabulary duy nhất — chống drift ngữ nghĩa giữa docs.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/GLOSSARY.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: One glossary that other docs cite helps term drift but no host failure is named.
+    status: removed
+    decision: {state: candidate}
+
+  - key: llm-md-agent-front-door
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      Từ 94b4a31: `LLM.md` (~130 dòng) — hợp đồng vận hành HƯỚNG-AGENT + cửa trước cài đặt:
+      khai AGENTS.md là canonical (conflict → AGENTS.md thắng), một luật ràng buộc (route
+      qua bee-hive trước khi chạm source), các luật bất-khả-thương-lượng (gate không
+      tự-approve, evidence-before-claims, cap đòi proof, reserve file, privacy), checklist
+      khởi động (đọc AGENTS.md, `bee status`, baseline verify, handoff check,
+      critical-patterns.md), litmus tuân thủ. Nhắm thẳng Claude Code/Codex/Cursor/Aider.
+    notable: >-
+      cửa trước NGẮN & trung thành cho agent lạ (khác `entry-point-shim` hướng loader) — hội
+      tụ với repository-harness CLAUDE.md import-shim nhưng là README-cho-AI đứng riêng; kỷ
+      luật data-vs-instructions nhắc lại. Mẫu "một trang agent đọc trước tiên" cho forgent.
+    where:
+      - beehive@94b4a31:LLM.md
+    contrast: already-covered
+    host: AGENTS.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: One canonical agent front door that wins on conflict is host AGENTS.md.
+    keywords:
+      - LLMmd
+      - agent-facing contract
+      - one binding rule
+      - startup checklist
+      - AGENTSmd canonical
+    decision: {state: candidate}
+
+  - key: one-area-one-file-forever
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      Each functional area gets exactly one spec file that is updated in place forever —
+      never `-v2`, `-new`, or date-suffixed variants.
+    notable: >-
+      Each functional area gets exactly one spec file updated in place forever, never a -v2,
+      -new or date-suffixed variant. It trades history-in-filenames for a single
+      authoritative document; forgent's documentation write door already enforces one unit
+      per claim grown in place, so this only confirms it.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md
+    contrast: already-covered
+    host: docs/platform/documentation/subcomponents/write-door/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: One unit per claim grown in place is the host documentation write door.
+    keywords:
+      - one file forever
+      - no versioned spec files
+    decision: {state: candidate}
+    legacy: true
+
+  - key: progressive-disclosure-index-files
+    domains:
+      - docs-style
+    layer: craft
+    what: >-
+      Optional `index.md` files enumerate one directory level, grouped by concept type and
+      carrying title/description links; consumers may generate missing indexes.
+    notable: >-
+      Navigation is a derived projection for progressive disclosure, not another source of
+      truth and not a requirement for validity.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/bundle/index.py
+      - okf@ad30107:src/reference_agent/viewer/generator.py
+      - okf@ad30107:src/reference_agent/viewer/static/viz.js
+    contrast: already-covered
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: One-level index per directory is the host reading map.
+    keywords:
+      - indexmd
+      - directory listing
+      - progressive disclosure
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row progressive-disclosure-doc-index
+        (okf:progressive-disclosure-index-files + okf:graph-links-with-soft-resolution):
+        Generated directory indexes and graph links without creating a second authority.
+
+  - key: progressive-disclosure-skill-format
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      A 3-level loading model for skill content: YAML frontmatter always loaded → SKILL.md
+      body loaded when the skill is relevant → linked reference/script files loaded only on
+      demand.
+    notable: >-
+      the structural reason SKILL.md files stay short while `references/` directories can be
+      arbitrarily deep — this is the same shape this host's own skill system already
+      follows, worth confirming as intentional rather than incidental.
+    where:
+      - >-
+        claudekit-engineer@ed8a1fa7:docs/research/complete-guide-to-building-skills-for-claude.md
+    legacy_where: >-
+      `docs/research/complete-guide-to-building-skills-for-claude.md` (Ch.1, adapted from
+      Anthropic's official skill-authoring guide)
+    contrast: already-covered
+    host: core/skills/instruction-audit
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Frontmatter, body and on-demand references are how host skills are already laid out.
+    keywords:
+      - progressive disclosure
+      - 3-level loading
+    decision: {state: candidate}
+    legacy: true
+
+  - key: release-notes-single-source-of-truth
+    domains:
+      - docs-style
+    layer: wording
+    what: >-
+      `RELEASE-NOTES.md` (1361 lines, 41 version headers v4.0.0→v6.2.0) is the single
+      semver-tagged changelog, having explicitly removed a vestigial `CHANGELOG.md`.
+    notable: >-
+      Prose is dense/narrative rather than terse bullets — entries often explain root cause
+      and fix mechanism in the same sentence, cite issue/PR numbers and contributor handles
+      inline.
+    where:
+      - superpowers@3dcbd5c:RELEASE-NOTES.md
+    contrast: already-covered
+    host: changelog.d/README.md
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already has one changelog scheme (changelog.d rendering CHANGELOG.md); only a
+        file-naming detail.
+    keywords:
+      - semver changelog
+      - single source of truth
+      - issue/PR citation
+    decision: {state: candidate}
+
+  - key: routing-files-identical-except-gemini
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      `AGENTS.md` and `CLAUDE.md` are byte-identical (both the full "Contributor Guidelines"
+      doc); `GEMINI.md` is a 2-line `@`-include stub pulling in the bootstrap skill and its
+      tools reference — because Gemini has no hook/plugin system, so its always-loaded
+      context file *is* the bootstrap mechanism (Shape C), whereas Claude Code/Codex get
+      their bootstrap through hooks/native discovery and use their instructions files for
+      pure contributor prose instead.
+    notable: |-
+      Two unrelated things share the "instructions file" concept across harnesses — contributor-facing prose (Claude/Codex) vs bootstrap delivery (Gemini) — and the file's role changes depending on whether the harness has an independent hook system.
+
+      Update @522986dabe61: Stale: CLAUDE.md was deleted and AGENTS.md is now a type-change (symlink) at HEAD; AGENTS.md also grew an agent-contribution policy (human-authored PR summary, no batch issue trawling, evals required for skill changes).
+    where:
+      - superpowers@3dcbd5c:AGENTS.md
+      - superpowers@3dcbd5c:CLAUDE.md
+      - superpowers@3dcbd5c:GEMINI.md
+    contrast: already-covered
+    host: CLAUDE.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Per-CLI stub that imports one canonical file is how host CLAUDE.md works.
+    keywords:
+      - multi-agent routing file divergence
+      - Shape C
+      - '@-include'
+    decision: {state: candidate}
+
+  - key: scoped-update-log
+    domains:
+      - docs-style
+    layer: craft
+    what: >-
+      Optional `log.md` records newest-first, date-grouped updates for a directory scope,
+      while reserved filenames are explicitly excluded from concept documents.
+    notable: >-
+      Local history can travel with a bundle without being confused with concept content or
+      a central registry.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:bundles/acme_retail/log.md
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Per-directory newest-first log is a format detail for an external knowledge bundle.
+    keywords:
+      - logmd
+      - reserved filenames
+      - update log
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: spec-reading-map
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      `docs/reading-map.md#documentation-reading-map` = index 1 dòng/vị trí "cái gì sống ở
+      đâu", kèm mục "chưa specced" và "elsewhere" — bản đồ điều hướng cho agent lạ.
+    notable: trả lời Fresh Session Test câu "how is it organized".
+    where: []
+    legacy_where: beehive@e70602a:docs/reading-map.md
+    contrast: already-covered
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: A one-line-per-location map for a stranger agent is host docs/reading-map.md.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: templates-first
+    domains:
+      - docs-style
+    layer: content
+    what: >-
+      `docs/platform/documentation/history/templates/`: story, decision
+      (Context/Decision/Reasoning/Alternatives/Implications), spec-intake,
+      validation-report, high-risk-story 4 file.
+    notable: mọi artifact loại đều có khuôn — agent điền form thay vì sáng tác cấu trúc.
+    where: []
+    legacy_where: repository-harness@14e6f10:docs/platform/documentation/history/templates
+    contrast: already-covered
+    host: docs/platform/documentation/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host documentation area owns templates and a write door; confirms the choice.
+    decision: {state: candidate}
+    legacy: true

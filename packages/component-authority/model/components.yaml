@@ -1570,7 +1570,7 @@
     - run records and one-off due entries
   mustNotOwn:
     - any job's work (watcher detects, keeper keeps)
-    - the OS timer unit (managed-timer door)
+    - the sender of the pulse (fgosd) and its OS entry (managed-timer door)
     - lock semantics (holder-lock)
   spec: docs/platform/scheduler/spec.md
   status: live
@@ -1639,3 +1639,30 @@
   spec: docs/platform/fgosd/spec.md
   status: live
   reason: The crate packages/fgosd/rust holds the decisions and the machine files; the binary and its install follow in plan 261224-1547-fgosd-machine-daemon.
+- id: message-bus
+  canonical: message-bus
+  aliases:
+    - machine link
+    - machine bridge
+    - cầu nối giữa các máy
+  meaning: "The one component that lets the owner's machines learn of each other's work within seconds: it links confirmed machines directly, carries items on declared channels and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that."
+  summary: Direct link between the owner's machines and the channels over it; keeps no mail and no truth.
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/message-bus/
+    - core/config-standard/messageBus.yaml
+    - core/config-schema/messageBus.schema.yaml
+  owns:
+    - "the link between two of the owner's machines: its key, connections and bytes"
+    - the channel table and the services over the link
+    - the item, the outbox and the lock that says a process accepts items
+    - the message-bus process
+  mustNotOwn:
+    - mail and its records (agent-mailbox)
+    - the machine key, pins and who is who (identity)
+    - what a receiver does with an item
+    - truth about work (git and the event store)
+  spec: docs/platform/message-bus/spec.md
+  status: live

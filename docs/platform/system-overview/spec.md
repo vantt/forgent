@@ -64,6 +64,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `human-gate` | `human-gate` | The one authority that decides whether a guarded step needs a human, records the question, turns a human answer into a grant and refuses a guarded step without one. | `docs/platform/human-gate/spec.md` |
 | `identity` | `identity` | Foundation authority for writer, machine, and project identities. | `docs/platform/identity/spec.md` |
 | `land` | `land` | Commits an accepted change to the trunk: a branch merged cleanly onto the current tip, refused when the trunk changed the same paths since the branch's base, or exact main-checkout paths, pushed, published and recovered under the merge slot. It runs no command and reads no plan, backlog or rendered file. | `docs/platform/land/spec.md` |
+| `message-bus` | `message-bus` | The one component that lets the owner's machines learn of each other's work within seconds: it links confirmed machines directly, carries items on declared channels and hands each to the component that owns that kind of goods. It keeps nothing that must not be lost; git carries that. | `docs/platform/message-bus/spec.md` |
 | `observe` | `observe` | Measurement and scorecard calculation across substrate entities, metrics, friction repository, and shards. In agent-harness terms it is the feedback and observation loop: it observes agent runs, scores results and feeds signals back. | `docs/platform/observe/spec.md` |
 | `packaging-distribution` | `packaging-distribution` | Packaging, distribution, installation, upgrade, and doctor readiness. | `docs/platform/packaging-distribution/spec.md` |
 | `process` | `process` | Process liveness, signalling by identity, and native process facts door. | `docs/platform/process/spec.md` |
@@ -87,7 +88,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 
 Hand-written area notes the model does not hold:
 
-- distill-skill — skill portable vận hành vòng học (init/add/delta/seal/check); spec: chưa có (harvest sẽ viết)
+- distill-skill — skill vận hành vòng học, phục vụ từ skillstation (skill id `distill-repo`), không còn nằm trong repo này
 - platform-foundations — orientation and non-law rules/decision narratives: `docs/platform/platform-foundations.md`; exclusive binding L1–L10 wording, rationale and thresholds: `docs/platform/platform-foundations.md` (also listed under `(cross-area)` in the generated map when present in the model).
 
 ## Shared Entities
@@ -217,6 +218,10 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | the base-overlap refusal | `land` | `docs/platform/land/spec.md` |
 | the land attempt record (`fgos.land.attempt`) | `land` | `docs/platform/land/spec.md` |
 | agent process gate, env scrub application, and hard ceiling enforcement | `launch-gate` | `docs/platform/run-supervisor/spec.md` |
+| the link between two of the owner's machines: its key, connections and bytes | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the channel table and the services over the link | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the item, the outbox and the lock that says a process accepts items | `message-bus` | `docs/platform/message-bus/spec.md` |
+| the message-bus process | `message-bus` | `docs/platform/message-bus/spec.md` |
 | friction repository and metrics collection | `observe` | `docs/platform/observe/spec.md` |
 | case lifecycle journals and telemetry | `observe` | `docs/platform/observe/spec.md` |
 | Measurement and scorecard calculation across substrate entities (run, session, executor, case, work) | `observe` | `docs/platform/observe/spec.md` |
@@ -329,16 +334,14 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Open Gaps
 
-- distillery: porting lifecycle thuộc skill distill (core/skills/distill/references/porting-lifecycle.md; docs/platform/distillery/spec.md chỉ còn là con trỏ) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
-- distill-skill: chưa có area spec — harvest từ SKILL.md + lệnh thực chạy (`init/add/delta/seal/check`).
+- distillery: vùng học `docs/distillery/` là dữ liệu của project; skill distill do skillstation phục vụ (docs/platform/distillery/spec.md chỉ còn là con trỏ và lịch sử quyết định) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
 - Shared entities ngoài 2 dòng đã liệt kê: cần harvest interview.
 - Cross-area flow học→port→luật: các bước và actor quan sát gì ở mỗi bước — cần harvest.
 
 ## Pointers (implementation)
 
 - `README.md` — mô tả sản phẩm + mục lục tài liệu
-- `.agents/skills/distill/SKILL.md` — định nghĩa skill distill (Node zero-dep)
-- `node .agents/skills/distill/scripts/distill.mjs check` — lệnh verify hiện hành (ghi tại `.bee/config.json`)
+- skill distill: do skillstation phục vụ (skill id `distill-repo`); không còn bản trong repo này
 
 ## Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 

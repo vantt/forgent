@@ -50,9 +50,13 @@ Status meanings: `draft` being written or blocked on an owner answer; `ready` pa
 check and may be picked up; `running` a leader holds it; `done` delivered; `withdrawn`
 dropped (kept for history).
 
-A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. Its phase file
-carries one line `Parked: <reason>; lifts: <q-id | plan dir | persona>` directly under its H1, and the check fails a
-`parked` row whose file lacks it. A running plan whose phases not `done`/`withdrawn` are all `parked` is reported
+A phase row (never the plan's `status`) may also be `parked`: the phase waits on another party. The reason and the
+lifter are facts of the record (`fgos backlog set ... --status parked --reason --lifts`, both required); the phase
+file carries no line for them and nothing is landed for a park. `lifts` names only what the keeper can check: owner
+question ids, plan directories and backlog rows (`p-`, `tsk-`), joined by `,` or `and`; remarks go in parentheses or
+after the first sentence. The door refuses a persona or a sentence (`lifts-not-checkable`); a wait with no such
+condition asks the owner (`fgos questions ask`) and names that question. A running plan whose phases not
+`done`/`withdrawn` are all `parked` is reported
 parked by `fgos supervisor plans` (reason and lifter per phase) and is not restarted; lifting is
 `fgos backlog set plan:<dir>#phase-<id> --status ready`, which the lead (or, with no live lead, the supervisor) writes
 when the lifter is satisfied.
@@ -210,6 +214,10 @@ The phase table has these columns (order free); `wave` is optional, all or none 
 - A normal plan reaches `ready` in this order: the text lands as `draft`; the reality check, by a reader that did
   not write the plan, whose findings each get a disposition in the plan; the owner's approval; `ready`. A
   `lane: fast` plan takes neither the reality check nor the approval.
+- The owner's approval also approves the plan's run frame, one line of the question's `scope.allows`:
+  `Run frame: dispatches=<n>, mutatingDispatches=<n>, rigorFloor=<rigor>`, the ceiling of each phase case. `ready` is
+  refused without it, the lead opens cases inside it with no further question, and only a case that needs more is
+  asked again.
 - `ready` is set last, and only after the check passes with no error; `fgos backlog set ... --status ready` asks the
   check itself and refuses a plan that fails it. It is a fact, so it is written through the door —
   `fgos backlog set plan:<dir> --status ready` — after the plan text has landed as `draft`: never a second land of the

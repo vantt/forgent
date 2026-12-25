@@ -47,6 +47,15 @@ pub struct ProjectEntry {
     pub env: BTreeMap<String, String>,
 }
 
+/// The helper that waits to remove one project's old timer (`move/<stem>.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mover {
+    /// The helper process.
+    pub process: ProcessRef,
+    /// Its boot.
+    pub boot_id: Option<String>,
+}
+
 /// What the owner wants of `fgosd`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Wish {
@@ -129,6 +138,23 @@ pub struct RunningPulse {
     pub started_ms: u64,
 }
 
+/// One part as the worker last saw it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PartStatus {
+    /// `missing`, `off`, `starting`, `ready`, `stopping`, `waiting` or `cannot-stop`.
+    pub state: String,
+    /// The part's process, while there is one.
+    pub process: Option<ProcessRef>,
+    /// Starts after the first one of this worker.
+    pub restarts: u64,
+    /// Wall-clock text of the last end a worker saw.
+    pub last_death_at: Option<String>,
+    /// How that process ended.
+    pub last_death: Option<String>,
+    /// Why it is not up: the missing file, or the last line it printed before it ended.
+    pub reason: Option<String>,
+}
+
 /// `status.json`: a view written by the worker. The lock `fgosd.lock` is the truth of whether it runs.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -154,6 +180,8 @@ pub struct Status {
     pub projects: BTreeMap<String, ProjectStatus>,
     /// Pulses running at the write.
     pub running: Vec<RunningPulse>,
+    /// Per part name.
+    pub parts: BTreeMap<String, PartStatus>,
     /// Files the worker skipped.
     pub problems: Vec<Problem>,
 }
@@ -208,49 +236,71 @@ impl Machine {
 
     /// Every usable project entry, ordered by stem.
     pub fn read_entries(&self) -> (Vec<ProjectEntry>, Vec<Problem>) {
-        let dir = self.dir().join("projects");
-        let mut entries = Vec::new();
-        let mut problems = Vec::new();
-        let listing = match std::fs::read_dir(&dir) {
-            Ok(listing) => listing,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return (entries, problems),
-            Err(error) => {
-                problems.push(problem(&dir, error.to_string()));
-                return (entries, problems);
-            }
-        };
-        let mut files: Vec<PathBuf> = listing
-            .filter_map(|item| item.ok().map(|item| item.path()))
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .collect();
-        files.sort();
-        for extra in files.split_off(files.len().min(PROJECT_CAP)) {
-            problems.push(problem(&extra, format!("more than {PROJECT_CAP} projects")));
+        entries_in(self.dir().join("projects"))
+    }
+
+    /// The copy of the entries an uninstall leaves beside the folder it deletes.
+    fn kept_dir(&self) -> PathBuf {
+        self.state_root.join("fgosd-kept")
+    }
+
+    /// Copy every project entry beside the folder of the files; an earlier copy of another project stays.
+    pub fn keep_entries(&self) -> io::Result<()> {
+        for entry in self.read_entries().0 {
+            write_entry_at(&self.kept_path(&entry.stem), &entry)?;
         }
-        for file in files {
-            match read_value(&file) {
-                Ok(Some(value)) => match entry_of(&file, &value) {
-                    Ok(entry) => entries.push(entry),
-                    Err(reason) => problems.push(problem(&file, reason)),
-                },
-                // Removed between the listing and the read.
-                Ok(None) => {}
-                Err(reason) => problems.push(problem(&file, reason)),
-            }
+        Ok(())
+    }
+
+    fn kept_path(&self, stem: &str) -> PathBuf {
+        self.kept_dir().join(format!("{stem}.json"))
+    }
+
+    /// Every usable kept entry.
+    pub fn kept_entries(&self) -> Vec<ProjectEntry> {
+        entries_in(self.kept_dir()).0
+    }
+
+    /// The kept entry `stem`, when there is a usable one.
+    pub fn read_kept(&self, stem: &str) -> Option<ProjectEntry> {
+        let file = self.kept_path(stem);
+        entry_of(&file, &read_value(&file).ok()??).ok()
+    }
+
+    /// Delete the kept entry `stem`, if any.
+    pub fn forget_kept(&self, stem: &str) -> io::Result<()> {
+        match std::fs::remove_file(self.kept_path(stem)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
         }
-        (entries, problems)
+    }
+
+    fn mover_path(&self, stem: &str) -> PathBuf {
+        self.dir().join("move").join(format!("{stem}.json"))
+    }
+
+    /// The recorded move helper of the project `stem`; an unusable record reads as none.
+    pub fn read_mover(&self, stem: &str) -> Option<Mover> {
+        read_file(&self.mover_path(stem), |value| {
+            Ok(Mover {
+                process: process_of(value)?,
+                boot_id: optional_text(value, "bootId")?,
+            })
+        })
+        .ok()?
+    }
+
+    /// Record the move helper of the project `stem`; a view, so no disk flush.
+    pub fn write_mover(&self, stem: &str, mover: &Mover) -> io::Result<()> {
+        let mut value = process_value(&mover.process);
+        value["v"] = json!(VERSION);
+        put(&mut value, "bootId", mover.boot_id.as_deref());
+        swap(&self.mover_path(stem), value.to_string().as_bytes())
     }
 
     /// Replace one project's entry durably.
     pub fn write_entry(&self, entry: &ProjectEntry) -> io::Result<()> {
-        let value = json!({
-            "v": VERSION,
-            "directory": entry.directory.to_str().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "project directory is not UTF-8")
-            })?,
-            "env": entry.env,
-        });
-        replace(&self.entry_path(&entry.stem), &value)
+        write_entry_at(&self.entry_path(&entry.stem), entry)
     }
 
     /// The owner's wish. An unreadable file is reported and reads as absent.
@@ -362,6 +412,50 @@ impl StatusWriter {
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()
     }
+}
+
+fn write_entry_at(file: &Path, entry: &ProjectEntry) -> io::Result<()> {
+    let value = json!({
+        "v": VERSION,
+        "directory": entry.directory.to_str().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "project directory is not UTF-8")
+        })?,
+        "env": entry.env,
+    });
+    replace(file, &value)
+}
+
+fn entries_in(dir: PathBuf) -> (Vec<ProjectEntry>, Vec<Problem>) {
+    let mut entries = Vec::new();
+    let mut problems = Vec::new();
+    let listing = match std::fs::read_dir(&dir) {
+        Ok(listing) => listing,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return (entries, problems),
+        Err(error) => {
+            problems.push(problem(&dir, error.to_string()));
+            return (entries, problems);
+        }
+    };
+    let mut files: Vec<PathBuf> = listing
+        .filter_map(|item| item.ok().map(|item| item.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    for extra in files.split_off(files.len().min(PROJECT_CAP)) {
+        problems.push(problem(&extra, format!("more than {PROJECT_CAP} projects")));
+    }
+    for file in files {
+        match read_value(&file) {
+            Ok(Some(value)) => match entry_of(&file, &value) {
+                Ok(entry) => entries.push(entry),
+                Err(reason) => problems.push(problem(&file, reason)),
+            },
+            // Removed between the listing and the read.
+            Ok(None) => {}
+            Err(reason) => problems.push(problem(&file, reason)),
+        }
+    }
+    (entries, problems)
 }
 
 fn problem(file: &Path, reason: impl Into<String>) -> Problem {
@@ -537,6 +631,22 @@ fn status_value(status: &Status) -> Value {
             row
         })
         .collect();
+    let parts: Map<String, Value> = status
+        .parts
+        .iter()
+        .map(|(name, part)| {
+            let mut row = part
+                .process
+                .as_ref()
+                .map_or_else(|| json!({}), process_value);
+            row["state"] = json!(part.state);
+            row["restarts"] = json!(part.restarts);
+            put(&mut row, "lastDeathAt", part.last_death_at.as_deref());
+            put(&mut row, "lastDeath", part.last_death.as_deref());
+            put(&mut row, "reason", part.reason.as_deref());
+            (name.clone(), row)
+        })
+        .collect();
     let problems: Vec<Value> = status
         .problems
         .iter()
@@ -552,6 +662,7 @@ fn status_value(status: &Status) -> Value {
         "turns": status.turns,
         "projects": projects,
         "running": running,
+        "parts": parts,
         "problems": problems,
     });
     put(&mut value, "bootId", status.boot_id.as_deref());
@@ -599,6 +710,28 @@ fn status_of(value: &Value) -> Result<Status, String> {
             })
         })
         .collect::<Result<_, String>>()?;
+    // A status written before there were parts has none.
+    let parts = value["parts"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, row)| {
+            Ok((
+                name.clone(),
+                PartStatus {
+                    state: text(row, "state")?,
+                    process: match &row["pid"] {
+                        Value::Null => None,
+                        _ => Some(process_of(row)?),
+                    },
+                    restarts: number(row, "restarts")?,
+                    last_death_at: optional_text(row, "lastDeathAt")?,
+                    last_death: optional_text(row, "lastDeath")?,
+                    reason: optional_text(row, "reason")?,
+                },
+            ))
+        })
+        .collect::<Result<_, String>>()?;
     let problems = value["problems"]
         .as_array()
         .ok_or("`problems` must be a list")?
@@ -626,6 +759,7 @@ fn status_of(value: &Value) -> Result<Status, String> {
         memory_bytes: value["memoryBytes"].as_u64(),
         projects,
         running,
+        parts,
         problems,
     })
 }
@@ -739,6 +873,18 @@ mod tests {
                 process: process.clone(),
                 started_ms: 5,
             }],
+            parts: [(
+                "a".to_owned(),
+                PartStatus {
+                    state: "ready".into(),
+                    process: Some(process.clone()),
+                    restarts: 1,
+                    last_death_at: Some("noon".into()),
+                    last_death: Some("exit status: 1".into()),
+                    reason: Some("why".into()),
+                },
+            )]
+            .into(),
             problems: vec![problem(Path::new("/x"), "broken")],
         };
         StatusWriter::default().write(&machine, &status).unwrap();

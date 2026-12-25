@@ -187,7 +187,8 @@ fn a_verify_command_never_sees_the_parent_tickets_progress_path_and_keeps_the_re
 #[test]
 fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject() {
     use fgos_execution_engine::unit_run::verify::tested_tree_digest;
-    let root = std::env::temp_dir().join(format!("fgos-tested-digest-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-tested-digest-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("src/a/sub")).unwrap();
     std::fs::create_dir_all(root.join("src/a/.fgos")).unwrap();
@@ -219,20 +220,32 @@ fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject(
 }
 
 #[test]
-fn a_verify_tail_keeps_the_last_twenty_lines() {
-    let output: String = (1..=30).map(|i| format!("l{i}\n")).collect();
-    let verified = classify(
-        &Ran {
-            passed: false,
-            status: Some(1),
-            timed_out: false,
-            output,
-        },
-        Some(5),
-        1,
+fn a_verify_tail_keeps_the_last_twenty_lines_of_each_stream_within_its_byte_bound() {
+    let tail = |stdout: String, stderr: String| {
+        classify(
+            &Ran {
+                passed: false,
+                status: Some(1),
+                timed_out: false,
+                stdout,
+                stderr,
+            },
+            Some(5),
+            1,
+        )
+        .tail
+    };
+    let numbered = |name: &str| (1..=30).map(|i| format!("{name}{i}\n")).collect::<String>();
+    // A noisy stderr does not push out the failure names at the end of stdout.
+    let both = tail(numbered("o"), numbered("e"));
+    let lines: Vec<&str> = both.lines().collect();
+    assert_eq!(lines.len(), 40);
+    assert_eq!(
+        (lines[0], lines[19], lines[20], lines[39]),
+        ("o11", "o30", "e11", "e30")
     );
-    assert_eq!(verified.tail.lines().count(), 20);
-    assert!(verified.tail.starts_with("l11") && verified.tail.ends_with("l30"));
+    let long = tail("é".repeat(10_000), String::new());
+    assert!(long.len() <= 4096 && long.ends_with('é'));
 }
 
 fn snapshot(head: &str, files: &[(&str, Option<&str>)]) -> WorktreeSnapshot {
@@ -709,7 +722,7 @@ mod git_backed {
     impl Fixture {
         fn new() -> Self {
             use std::os::unix::fs::{MetadataExt, PermissionsExt};
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1478,7 +1491,8 @@ mod run_loop_vectors {
     #[test]
     fn corpus_unit_records_read_back_and_publish_as_the_same_bytes_and_their_history_matches_node()
     {
-        let temp = std::env::temp_dir().join(format!("fgos-p18-corpus-{}", std::process::id()));
+        let temp = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-p18-corpus-{}", std::process::id()));
         for case in v()["corpusHistory"].as_array().unwrap() {
             let sample = case["sample"].as_str().unwrap();
             let dir = corpus().join(sample);
@@ -1561,7 +1575,7 @@ mod run_loop {
     impl Repo {
         fn new() -> Self {
             use std::os::unix::fs::PermissionsExt;
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-run-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -1678,6 +1692,10 @@ mod run_loop {
 
     type Agent = dyn Fn(&SeatDispatch<'_>) -> Value + Send + Sync;
 
+    use fgos_execution_engine::assignment::builder::{
+        build_unit_run_assignment, InstructionKind, SeatAttempt,
+    };
+
     type Binder = dyn Fn(&Value, &Value) -> Value + Send + Sync;
 
     /// The machine around the run: a repository, a port, an effective loop and the agent each seat stands for.
@@ -1744,6 +1762,10 @@ mod run_loop {
     }
 
     impl<A: CaseAdmission> UnitRunHost for Host<'_, A> {
+        /// Every instruction file ships, except one whose name says it does not.
+        fn instruction_file(&self, _: InstructionKind, _: &str, name: &str) -> Option<PathBuf> {
+            (!name.starts_with("absent")).then(|| PathBuf::from(name))
+        }
         type Admission = A;
         fn admission(&self) -> Option<&A> {
             self.port.as_ref()
@@ -1802,7 +1824,10 @@ mod run_loop {
             }
         }
         fn read_unit_source(&self, options: &Value) -> Result<Value, RunUnitError> {
-            Ok(options["unitData"].clone())
+            Ok(match options["unitPath"].as_str() {
+                Some(path) => serde_json::from_slice(&fs::read(path).unwrap()).unwrap(),
+                None => options["unitData"].clone(),
+            })
         }
         fn check_unit_file(&self, _: &Value) -> Result<(), RunUnitError> {
             Ok(())
@@ -1840,11 +1865,13 @@ mod run_loop {
         }
         fn persona_pin(
             &self,
-            _: &str,
+            name: &str,
             _: &Path,
             _: Option<&Value>,
         ) -> Result<Option<Value>, RunUnitError> {
-            Ok(None)
+            Ok(name
+                .starts_with("pinned-")
+                .then(|| json!({ "name": name, "text": "stance" })))
         }
         fn resolve_inputs(&self, _: &Value, _: &Path, _: &Value) -> Result<Value, RunUnitError> {
             Ok(json!({ "refs": [], "inputMap": [] }))
@@ -2512,6 +2539,173 @@ mod run_loop {
             },
             ..Port::free()
         }
+    }
+
+    /// Each bind's seat role with the persona of the unit it was bound from.
+    type SeenPersonas = std::sync::Arc<Mutex<Vec<(String, Value)>>>;
+
+    fn record_personas(seen: &SeenPersonas) -> Option<Box<Binder>> {
+        let seen = seen.clone();
+        Some(Box::new(move |ask: &Value, _: &Value| {
+            let seat = ask["seat"].as_str().unwrap().to_string();
+            seen.lock()
+                .unwrap()
+                .push((seat.clone(), ask["unit"]["persona"].clone()));
+            json!({ "executor": format!("exec-{seat}"), "invocation": "cli", "transport": "process" })
+        }))
+    }
+
+    #[test]
+    fn an_activity_persona_seats_the_producer_and_the_review_persona_the_checker_also_after_a_resume(
+    ) {
+        let repo = Repo::new();
+        let seen = SeenPersonas::default();
+        let died = std::sync::atomic::AtomicBool::new(false);
+        let mut host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(move |seat: &SeatDispatch<'_>| {
+                if seat.read_only {
+                    return passed(&[]);
+                }
+                if !died.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                    panic!("the controller dies here");
+                }
+                producer_writes_only_b(seat)
+            }),
+        );
+        host.bind_fn = record_personas(&seen);
+        let mut options = case_options(&host);
+        options["activityUnit"] = json!({
+            "persona": "maker",
+            "checkerPersona": "pinned-critic",
+            "instructions": { "domain": "coding", "taskSpec": "make-it", "skills": ["making"] },
+            "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skills": ["judging"] },
+        });
+        let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_unit(&options, &host).map_err(Box::new)
+        }));
+        assert!(first.is_err(), "{first:?}");
+        let id = fs::read_dir(repo.main.join(".fgos/assignments"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .find(|name| {
+                repo.main
+                    .join(".fgos/assignments")
+                    .join(name)
+                    .join("unit.json")
+                    .exists()
+            })
+            .unwrap();
+        // The resume names no activity: what it seats comes from the record.
+        options.as_object_mut().unwrap().remove("activityUnit");
+        options["resumeUnitRunId"] = json!(id);
+        let resumed = run_unit(&options, &host).unwrap();
+        assert_eq!(resumed["outcome"], "pass", "{resumed:#}");
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.iter().any(|(seat, _)| seat == "reviewer"), "{seen:?}");
+        for (seat, persona) in &seen {
+            let expected = if seat == "producer" {
+                "maker"
+            } else {
+                "pinned-critic"
+            };
+            assert_eq!(persona, expected, "{seat}: {seen:?}");
+        }
+        let record = record_of(&repo, &resumed);
+        assert!(record["unit"].get("persona").is_none(), "{record:#}");
+
+        // The pinned text of the checker's persona reaches its assignment.
+        let assignment = build_unit_run_assignment(
+            &record,
+            &id,
+            &record["unit"],
+            &SeatAttempt {
+                seat: &json!({ "seat": "reviewer", "role": "reviewer" }),
+                round: &json!(1),
+                read_only: true,
+                bound: &json!({ "persona": "pinned-critic" }),
+                assignment_id: "a",
+                objective: "o",
+                context_refs: &json!([]),
+                writes: &json!([]),
+            },
+        );
+        assert_eq!(assignment["policy"]["personaPin"]["text"], "stance");
+        // Each side is told its own files, from the record; the task-spec validation filled in and nothing ships
+        // is left out.
+        assert_eq!(
+            assignment["guidanceSkills"],
+            json!(["judging"]),
+            "{assignment:#}"
+        );
+        assert!(assignment.get("taskSpec").is_none(), "{assignment:#}");
+        assert_eq!(
+            record["instructions"]["producer"],
+            json!({ "taskSpec": "make-it", "guidanceSkills": ["making"], "domain": "coding" })
+        );
+    }
+
+    #[test]
+    fn a_unit_file_that_names_its_persona_keeps_it_over_the_activity_s_for_the_producer() {
+        let repo = Repo::new();
+        let seen = SeenPersonas::default();
+        let mut host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(producer_writes_only_b),
+        );
+        host.bind_fn = record_personas(&seen);
+        let mut unit = writing_unit();
+        unit["persona"] = json!("own");
+        let path = repo.temp.join("unit.json");
+        fs::write(&path, unit.to_string()).unwrap();
+        let mut options = case_options(&host);
+        options.as_object_mut().unwrap().remove("unitData");
+        options["unitPath"] = json!(path);
+        options["activityUnit"] = json!({ "persona": "maker", "checkerPersona": "critic" });
+        run_unit(&options, &host).unwrap();
+
+        let seen = seen.lock().unwrap().clone();
+        assert!(seen.len() > 1, "{seen:?}");
+        for (seat, persona) in &seen {
+            let expected = if seat == "producer" { "own" } else { "critic" };
+            assert_eq!(persona, expected, "{seat}: {seen:?}");
+        }
+    }
+
+    #[test]
+    fn a_task_spec_a_unit_names_reaches_both_sides_and_one_nothing_ships_refuses_the_run() {
+        let repo = Repo::new();
+        let host = Host::new(
+            &repo,
+            Some(admitted_port()),
+            json!({ "loop": "reviewed", "params": { "maxRounds": 1 } }),
+            Box::new(producer_writes_only_b),
+        );
+        let mut options = case_options(&host);
+        options["workflowId"] = json!("coding/deliver");
+        options["unitData"]["taskSpec"] = json!("build-it");
+        let done = run_unit(&options, &host).unwrap();
+        let record = record_of(&repo, &done);
+        for side in ["producer", "checker"] {
+            assert_eq!(
+                record["instructions"][side],
+                json!({ "taskSpec": "build-it", "domain": "coding" }),
+                "{record:#}"
+            );
+        }
+
+        options["unitData"]["taskSpec"] = json!("absent-spec");
+        let refused = run_unit(&options, &host).unwrap_err();
+        assert_eq!(
+            refused.code.as_deref(),
+            Some("instruction-file-missing"),
+            "{refused:?}"
+        );
     }
 
     fn case_options(host: &Host<'_, Port>) -> Value {
@@ -4759,6 +4953,14 @@ mod run_unit_runs {
     }
 
     impl UnitRunHost for Replay {
+        fn instruction_file(
+            &self,
+            _: fgos_execution_engine::assignment::builder::InstructionKind,
+            _: &str,
+            name: &str,
+        ) -> Option<std::path::PathBuf> {
+            Some(name.into())
+        }
         type Admission = Port;
         fn admission(&self) -> Option<&Port> {
             self.port.as_ref()
@@ -4984,7 +5186,7 @@ mod run_unit_runs {
         let v = super::vectors("run-unit-runs.json");
         for case in v["runs"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-p18-replay-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -5072,7 +5274,8 @@ mod run_unit_runs {
 fn a_report_ref_stays_hidden_from_a_blind_seat_under_a_read_only_or_odd_fgos() {
     use fgos_execution_engine::unit_run::handoff::hidden_from_blind;
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("fgos-blind-ref-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-blind-ref-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let fgos = root.join(".fgos");
     std::fs::create_dir_all(fgos.join("assignments")).unwrap();

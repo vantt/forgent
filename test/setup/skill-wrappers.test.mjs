@@ -338,7 +338,7 @@ test('mirrorDevSkillsIntoPlugin mirrors _shared and fgos-* dev-skills into plugi
   writeSkill(agentsSkillsRoot, '_shared', '', 'shared fragment\n');
   writeSkill(agentsSkillsRoot, 'fgos-routing', SAMPLE_FRONTMATTER, '# Routing\n');
   writeSkill(agentsSkillsRoot, 'fgos-coding-implement', SAMPLE_FRONTMATTER, '# Implement\n');
-  writeSkill(agentsSkillsRoot, 'distill', SAMPLE_FRONTMATTER, '# Distill\n');
+  writeSkill(agentsSkillsRoot, 'handoff', SAMPLE_FRONTMATTER, '# Handoff\n');
 
   const mirrored = mirrorDevSkillsIntoPlugin(agentsSkillsRoot, pluginSkillsRoot, everyNameIn(agentsSkillsRoot));
 
@@ -346,7 +346,7 @@ test('mirrorDevSkillsIntoPlugin mirrors _shared and fgos-* dev-skills into plugi
   assert.ok(fs.existsSync(path.join(pluginSkillsRoot, '_shared', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(pluginSkillsRoot, 'fgos-routing', 'SKILL.md')));
   assert.ok(fs.existsSync(path.join(pluginSkillsRoot, 'fgos-coding-implement', 'SKILL.md')));
-  assert.equal(fs.existsSync(path.join(pluginSkillsRoot, 'distill')), false, 'non-fgos skills like distill must not be mirrored into plugins/fgOS/skills');
+  assert.equal(fs.existsSync(path.join(pluginSkillsRoot, 'handoff')), false, 'non-fgos skills like handoff must not be mirrored into plugins/fgOS/skills');
 });
 
 test('mirrorDevSkillsIntoPlugin is a safe no-op returning [] when agentsSkillsRoot does not exist', () => {
