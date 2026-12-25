@@ -1,5 +1,6 @@
 //! Installs, replaces and puts back `fgosd`, the machine daemon a release ships. Moving a project from its
-//! old timer is in [`crate::daemon_move`], removing the daemon in [`crate::daemon_uninstall`].
+//! old timer is in [`crate::daemon_move`], removing the daemon in [`crate::daemon_uninstall`], the owner's
+//! start, stop and restart and the look at what runs in [`crate::daemon_control`].
 //!
 //! [`InstallEnv::ensure`] is the door a release activation reaches; [`InstallEnv::replace`] is what its
 //! detached process runs. Both serialise on the `fgosd-install` lock. A binary is recorded in `installed.json`
@@ -380,7 +381,7 @@ impl<'a> InstallEnv<'a> {
     }
 
     /// Writes the OS entry, or starts a current one whose guard does not run.
-    fn start(&self, machine: &Machine, binary: &Path) -> Result<(), String> {
+    pub(crate) fn start(&self, machine: &Machine, binary: &Path) -> Result<(), String> {
         match self.entry.write(binary)? {
             Done::Skipped(reason) => Err(reason),
             Done::Unchanged if !held(machine, "fgosd-guard") => self.entry.start(),

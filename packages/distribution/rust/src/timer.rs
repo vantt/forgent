@@ -612,9 +612,9 @@ pub fn run_scheduler_call(program: &str, args: &[String]) -> Result<(), String> 
 
 /// The one place that calls the OS service manager: a cleared environment plus the few variables a per-user
 /// service manager needs, bounded by [`SCHEDULER_TIMEOUT`]. The only programs started are the three scheduler
-/// front ends. The answer is what the call printed.
+/// front ends and `loginctl`, which says whether lingering is on. The answer is what the call printed.
 pub(crate) fn call_scheduler(program: &str, args: &[String]) -> Result<String, String> {
-    if !["systemctl", "launchctl", "schtasks"].contains(&program) {
+    if !["systemctl", "launchctl", "schtasks", "loginctl"].contains(&program) {
         return Err(format!("a managed timer does not start {program}"));
     }
     let var = |key: &str| std::env::var(key).ok().filter(|v| !v.is_empty());
@@ -927,6 +927,32 @@ pub(crate) fn installed_units(host: &Host, project_root: &Path) -> bool {
     let stem = stem_of(project_root, pulse.stem_prefix());
     !chosen.owned_units(&stem, pulse, pulse.marker()).is_empty()
         || !chosen.retired_units(project_root).is_empty()
+}
+
+/// The project directories of every scheduler pulse unit installed for this account, whatever their state.
+pub(crate) fn projects_with_timer(host: &Host) -> Vec<PathBuf> {
+    let Some(chosen) = host.scheduler() else {
+        return Vec::new();
+    };
+    let Ok(entries) = std::fs::read_dir(&chosen.dir) else {
+        return Vec::new();
+    };
+    let found: std::collections::BTreeSet<PathBuf> = entries
+        .filter_map(|entry| {
+            let path = entry.ok()?.path();
+            let wanted = match chosen.kind {
+                Kind::Systemd => "service",
+                Kind::Launchd => "plist",
+            };
+            if path.extension()? != wanted {
+                return None;
+            }
+            let text = std::fs::read_to_string(path).ok()?;
+            Schedule::SchedulerPulse.marker_in(&text)?;
+            unit_targets(&text, chosen.kind).1.map(PathBuf::from)
+        })
+        .collect();
+    found.into_iter().collect()
 }
 
 fn unit_targets(text: &str, kind: Kind) -> (Option<String>, Option<String>) {

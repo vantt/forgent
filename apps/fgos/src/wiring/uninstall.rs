@@ -18,6 +18,7 @@ use fgos_distribution::agent_config::{
     CLAUDE_PLUGIN_MARKETPLACE_NAME, CLAUDE_PLUGIN_REF, WIRE_AGENTS_COMMAND,
 };
 use fgos_distribution::agent_hooks::{uninstall_agent_hooks, UninstallResult, UninstallState};
+use fgos_distribution::daemon_install::InstallEnv;
 use fgos_distribution::rc_lines::{checkout_integration_script, rc_files_sourcing};
 use fgos_distribution::skill_stamp::{
     cut_frontmatter, first_symlink_under, generated_skill_dirs, owned_skill_names, Foreign,
@@ -111,6 +112,8 @@ pub struct Machine<'a> {
     pub git_state_root: &'a Path,
     /// The scheduler front ends; `None` when no home directory is known.
     pub timers: Option<&'a TimerEnv<'a>>,
+    /// The machine daemon's install door; `None` when no home directory is known.
+    pub daemon: Option<&'a InstallEnv<'a>>,
     /// The time part of a backup's name: the ISO instant without `-`, `:` and `.`.
     pub stamp: &'a str,
 }
@@ -764,6 +767,14 @@ pub fn uninstall_project(root: &Path, apply: bool, machine: &Machine) -> Reversa
         }
     }
 
+    let daemon_messages = match machine.daemon {
+        Some(env) => leave_daemon(env, root, apply).unwrap_or_else(|error| {
+            failed.push(failed_step("fgosd", error));
+            Vec::new()
+        }),
+        None => Vec::new(),
+    };
+
     let script = machine
         .payload
         .as_ref()
@@ -812,6 +823,7 @@ pub fn uninstall_project(root: &Path, apply: bool, machine: &Machine) -> Reversa
         );
     }
     changes.extend(timer_messages);
+    changes.extend(daemon_messages);
 
     let mut keeps: Vec<String> = KEPT_PATHS
         .iter()
@@ -888,6 +900,32 @@ pub fn uninstall_project(root: &Path, apply: bool, machine: &Machine) -> Reversa
     Reversal { data, notes }
 }
 
+/// Takes the project off the machine daemon's list through the install door, which removes `fgosd` with its
+/// last project; answers what was or would be done.
+fn leave_daemon(env: &InstallEnv, root: &Path, apply: bool) -> Result<Vec<String>, String> {
+    if env.entry.skip_reason(None).is_some() {
+        return Ok(Vec::new());
+    }
+    let listed = env.entry.projects().0.into_iter().any(|entry| {
+        std::fs::canonicalize(&entry.directory).ok() == std::fs::canonicalize(root).ok()
+    });
+    if !listed {
+        return Ok(Vec::new());
+    }
+    if !apply {
+        return Ok(vec![
+            "fgosd: take this project off the machine daemon's list".to_owned(),
+        ]);
+    }
+    let removal = env.remove_project(root)?;
+    let mut said = vec!["fgosd: took this project off the machine daemon's list".to_owned()];
+    if removal.removed {
+        said.push("fgosd: removed the machine daemon with its last project".to_owned());
+    }
+    said.extend(removal.lines());
+    Ok(said)
+}
+
 fn no_skills() -> Skills {
     Skills {
         removed: Vec::new(),
@@ -929,6 +967,7 @@ fn run(
             platform: if cfg!(windows) { "win32" } else { "linux" },
             git_state_root: &state_root,
             timers: timers.as_ref(),
+            daemon: crate::wiring::daemon::install_env().as_ref(),
             stamp: &stamp,
         },
     ))
@@ -1113,6 +1152,7 @@ mod tests {
                 platform: "linux",
                 git_state_root: &self.state,
                 timers,
+                daemon: None,
                 stamp: "20261115T000000000Z",
             }
         }
@@ -1624,6 +1664,73 @@ mod tests {
             .map(|f| f["id"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(ids, vec!["scheduler-timer"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_uninstall_takes_the_project_off_the_daemons_list_and_keeps_the_others() {
+        use fgos_distribution::daemon_entry::{EntryEnv, WindowsFacts};
+
+        let world = World::new("daemon");
+        let other = world.base.join("other");
+        std::fs::create_dir_all(&other).unwrap();
+        let call = |_: &str, _: &[String]| Ok(String::new());
+        let jobs = |_: &Path| Ok(true);
+        let detach = |_: &[OsString]| Ok(0);
+        let env = InstallEnv {
+            entry: EntryEnv {
+                host: Host {
+                    platform: "linux".into(),
+                    home: world.home.clone(),
+                    uid: 501,
+                    xdg_config_home: None,
+                    state_root: world.home.join(".local").join("state").join("fgos"),
+                    tool_dirs: Vec::new(),
+                    herdr_env: Vec::new(),
+                    scratch_roots: Vec::new(),
+                },
+                account_home: Some(world.home.clone()),
+                windows: WindowsFacts::default(),
+                call: &call,
+            },
+            install_dir: world.home.join("bin"),
+            store_root: world.state.clone(),
+            jobs_enabled: &jobs,
+            replacer: Vec::new(),
+            mover: Vec::new(),
+            detach: &detach,
+            move_within: std::time::Duration::ZERO,
+            up_within: std::time::Duration::ZERO,
+            back_within: std::time::Duration::ZERO,
+            step: &|_| {},
+        };
+        env.entry.write_project(&world.project).unwrap();
+        env.entry.write_project(&other).unwrap();
+        let machine = Machine {
+            daemon: Some(&env),
+            ..world.machine(None)
+        };
+        let planned = uninstall_project(&world.project, false, &machine).data;
+        assert!(strings(&planned["changes"])
+            .iter()
+            .any(|c| c.starts_with("fgosd: take")));
+        assert_eq!(env.entry.projects().0.len(), 2);
+
+        let data = uninstall_project(&world.project, true, &machine).data;
+        assert!(
+            strings(&data["changes"])
+                .iter()
+                .any(|c| c.starts_with("fgosd: took")),
+            "{data}"
+        );
+        let left: Vec<PathBuf> = env
+            .entry
+            .projects()
+            .0
+            .into_iter()
+            .map(|e| e.directory)
+            .collect();
+        assert_eq!(left, [other]);
     }
 
     // ----- the version rule and the Git rule of the skill guard -----

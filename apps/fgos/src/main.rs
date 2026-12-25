@@ -173,6 +173,8 @@ static COMPOSITION_PROVIDERS: &[ProviderDescriptor] = &[
     wiring::lock_status::DESCRIPTOR,
     wiring::choose::DESCRIPTOR,
     wiring::scheduler::DESCRIPTOR,
+    wiring::daemon::STATUS_DESCRIPTOR,
+    wiring::daemon::RUN_DESCRIPTOR,
     wiring::head_relay::DESCRIPTOR,
     wiring::resource_check::DESCRIPTOR,
     wiring::lock_fence::DESCRIPTOR,
@@ -312,6 +314,17 @@ fn main() {
             let (code, answer) = fgos_run_supervisor::head_request::restart_required(&rest);
             println!("{answer}");
             std::process::exit(code);
+        }
+        // `daemon-move --dir <project>` and `daemon-replace <release dir> <digest>`: the detached processes of the
+        // machine daemon's install door (see `wiring::daemon`).
+        if let Some(route @ ("daemon-move" | "daemon-replace")) =
+            args.get(2).and_then(|a| a.to_str())
+        {
+            let rest: Vec<String> = args[3..]
+                .iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect();
+            std::process::exit(wiring::daemon::internal(route, &rest));
         }
         // `source-payload <root>`: the one source-payload rule, for the release builder (see
         // `fgos_distribution::source_payload`).
@@ -588,6 +601,14 @@ fn main() {
     service.register_provider(Arc::new(wiring::lock_status::LockStatusProvider::new()));
     service.register_provider(Arc::new(wiring::choose::ChooseProvider::new()));
     service.register_provider(Arc::new(wiring::scheduler::SchedulerProvider::new()));
+    for descriptor in [
+        wiring::daemon::STATUS_DESCRIPTOR,
+        wiring::daemon::RUN_DESCRIPTOR,
+    ] {
+        service.register_provider(Arc::new(wiring::daemon::DaemonProvider::for_descriptor(
+            descriptor,
+        )));
+    }
     service.register_provider(Arc::new(wiring::head_relay::RequestResultProvider::new()));
     service.register_provider(Arc::new(
         wiring::resource_check::ResourceCheckProvider::new(),

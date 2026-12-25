@@ -179,6 +179,15 @@ fn the_real_os_entry_keeps_one_daemon_alive_and_removes_it_without_a_trace() {
     session_lives(session);
     another_pulse(&project, PULSE);
 
+    // The owner's wishes, as `fgos daemon` makes them.
+    let before = wait_for("a worker", LONG, || worker(&machine)).0;
+    env.stop_daemon().unwrap();
+    assert!(!held(&machine, "fgosd") && held(&machine, "fgosd-guard"));
+    env.start_daemon().unwrap();
+    env.restart_daemon().unwrap();
+    assert_ne!(wait_for("a worker", LONG, || worker(&machine)).0, before);
+    session_lives(session);
+
     // One daemon throughout: two would have pulsed the project twice within the interval.
     let sent = pulses(&project);
     for pair in sent.windows(2) {

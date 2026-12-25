@@ -115,7 +115,7 @@ impl InstallEnv<'_> {
             .map_err(|e| format!("could not record the move helper: {e}"))
     }
 
-    fn ships_daemon(&self, project: &Path) -> bool {
+    pub(crate) fn ships_daemon(&self, project: &Path) -> bool {
         activated_host_bin(project, &self.store_root.join("releases"))
             .and_then(|host| Some(host.parent()?.parent()?.to_path_buf()))
             .and_then(|release| read_manifest_from_dir(&release).ok())

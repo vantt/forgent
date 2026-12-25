@@ -540,6 +540,7 @@ dependencies = [
  "fgos-event-store",
  "fgos-execution",
  "fgos-execution-engine",
+ "fgos-fgosd",
  "fgos-git",
  "fgos-graph",
  "fgos-holder-lock",

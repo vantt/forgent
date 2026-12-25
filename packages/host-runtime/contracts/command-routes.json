@@ -1781,6 +1781,38 @@
     "store": "open",
     "mutates_store": true
   },
+  "daemon": {
+    "selector": "daemon",
+    "operation_id": "daemon.status",
+    "owner_path": "apps/fgos",
+    "compatibility_tests": [
+      "test/rust-host/command-routes.test.mjs"
+    ],
+    "subcommands": true,
+    "subcommand_flags": {
+      "start": [
+        "json",
+        "help"
+      ],
+      "stop": [
+        "json",
+        "help"
+      ],
+      "restart": [
+        "json",
+        "help"
+      ],
+      "status": [
+        "json",
+        "help"
+      ],
+      "uninstall": [
+        "json",
+        "help"
+      ]
+    },
+    "store": "none"
+  },
   "scheduler": {
     "selector": "scheduler",
     "operation_id": "scheduler.run",

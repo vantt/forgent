@@ -41,6 +41,8 @@ fgos-durable-file = { path = "../../packages/durable-file/rust" }
 fgos-questions = { path = "../../packages/questions/rust" }
 # The paths land a head's `session write` is published through.
 fgos-supervision = { path = "../../packages/supervision/rust" }
+# `fgos daemon` and the machine-daemon doctor rows read its files.
+fgos-fgosd = { path = "../../packages/fgosd/rust" }
 # The scheduler core: `fgos scheduler pulse|jobs` give it its ports.
 fgos-scheduler = { path = "../../packages/scheduler/rust" }
 # The land door: the trunk transaction alone, behind `fgos land`, `fgos backlog checkpoint` and a head's `session write`.
@@ -92,6 +94,10 @@ windows-sys = { workspace = true }
 [[test]]
 name = "all"
 path = "tests/all.rs"
+
+# It starts the binary under a `HOME` of its own.
+[[test]]
+name = "daemon_verbs"
 
 # sets process-global env (`std::env::set_var`)
 [[test]]

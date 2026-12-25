@@ -791,3 +791,39 @@ fn an_uninstall_that_dies_after_any_step_is_finished_by_the_next_call() {
         assert_eq!(env_of(&world), before, "{step:?}");
     }
 }
+
+#[test]
+fn stop_start_and_restart_answer_only_once_the_lock_shows_the_wish() {
+    let _turn = turn();
+    let world = World::new("wishes");
+    let refused = world.with(|env| env.start_daemon()).unwrap_err();
+    assert!(refused.contains("not installed"), "{refused}");
+    world.install(&build("a"));
+    let worker = |world: &World| world.machine.read_status().unwrap().unwrap().worker;
+
+    assert_eq!(world.with(|env| env.stop_daemon()), Ok(()));
+    assert!(!held(&world.machine, "fgosd"));
+    assert!(held(&world.machine, "fgosd-guard"), "the guard waits");
+
+    world.os.borrow_mut().calls.clear();
+    assert_eq!(world.with(|env| env.start_daemon()), Ok(()));
+    assert!(held(&world.machine, "fgosd"));
+    assert!(!world.machine.dir().join("wanted.json").exists());
+    assert!(
+        world.os.borrow().calls.is_empty(),
+        "a live guard needs no OS call"
+    );
+    world.assert_runs(&build("a"));
+
+    let before = worker(&world);
+    assert_eq!(world.with(|env| env.restart_daemon()), Ok(()));
+    assert!(held(&world.machine, "fgosd"));
+    assert_ne!(worker(&world), before);
+    assert_eq!(world.machine.read_wanted().0.wish, Wish::Run);
+
+    // Without a guard the OS entry starts one.
+    world.end_guard();
+    assert_eq!(world.with(|env| env.stop_daemon()), Ok(()));
+    assert_eq!(world.with(|env| env.start_daemon()), Ok(()));
+    assert!(held(&world.machine, "fgosd-guard"));
+}

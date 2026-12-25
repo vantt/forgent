@@ -172,8 +172,8 @@ impl Jobs for ConfigJobs<'_> {
     }
 }
 
-/// Whether any job of the project's table is enabled: the one fact the OS timer's pulse unit is installed
-/// for (`fgos doctor`'s `scheduler-timer` row). A table that cannot be read turns no pulse on.
+/// Whether any job of the project's table is enabled: exactly then `fgosd` lists the project (`fgos doctor`'s
+/// `machine-daemon` row). A table that cannot be read turns no pulse on.
 pub fn jobs_enabled(root: &Path) -> Result<bool, String> {
     Ok(ConfigJobs { root }
         .list()
