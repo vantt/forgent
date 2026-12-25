@@ -1,7 +1,8 @@
 ---
 id: p-zkqi6v7h45
 title: "The bridge between machines: a content-neutral link and the local bus on top of it, split from the gateway cluster"
-status: proposed
+status: done
+statusC: done
 area: connector
 workType: task
 source:

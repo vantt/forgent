@@ -2883,7 +2883,8 @@ fn idle_limit_sec(root: &Path) -> i64 {
 /// Wakes the live heads whose mail sat unread while their pane is idle, through the mailbox's own nudge: never text
 /// of the watcher's own. Each head's history (nudges asked, when) is kept under `.fgos/runtime/keeper`, and
 /// [`watcher::idle_nudge_step`] decides what one tick does. A head with no mail forgets its history; one whose
-/// two nudges went unanswered raises one event. Best-effort: an unreadable mailbox or identity leaves the heads.
+/// two nudges went unanswered raises one event, and is nudged again only while its last nudge was refused or
+/// failed. Best-effort: an unreadable mailbox or identity leaves the heads.
 #[cfg(unix)]
 fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::Raise) {
     use wake::StopSession;
@@ -2924,12 +2925,6 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         else {
             continue;
         };
-        let kept = history.get(role).and_then(|v| {
-            Some(watcher::IdleNudge {
-                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
-                last: v["last"].as_i64()?,
-            })
-        });
         let Ok(age) = fgos_mailbox::verbs::pending_age_secs(
             &record,
             &key,
@@ -2939,8 +2934,20 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         ) else {
             continue;
         };
+        let age = age.map(|a| i64::try_from(a).unwrap_or(i64::MAX));
+        // Mail that arrived after the kept nudge is not what that history counted: it starts with none.
+        let last = history.get(role).and_then(|entry| entry["last"].as_i64());
+        if last.zip(age).is_some_and(|(last, age)| now - age > last) {
+            history.remove(role);
+        }
+        let kept = history.get(role).and_then(|v| {
+            Some(watcher::IdleNudge {
+                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
+                last: v["last"].as_i64()?,
+            })
+        });
         // The pane is read only for a head with mail old enough to need a wake.
-        let activity = if age.is_some_and(|a| i64::try_from(a).unwrap_or(i64::MAX) >= limit) {
+        let activity = if age.is_some_and(|a| a >= limit) {
             HostStop {
                 root: root.to_path_buf(),
             }
@@ -2948,18 +2955,29 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         } else {
             wake::Activity::Unknown
         };
-        let (step, next) = watcher::idle_nudge_step(
-            kept,
-            activity,
-            age.map(|a| i64::try_from(a).unwrap_or(i64::MAX)),
-            now,
-            limit,
-        );
+        let (mut step, mut next) = watcher::idle_nudge_step(kept, activity, age, now, limit);
+        let mut result = history
+            .get(role)
+            .and_then(|entry| entry.get("result"))
+            .cloned();
+        // A refused or failed nudge never reached the session, so spent tries do not end it: after the raise it is
+        // asked again once per limit. The count stays, so no second event is raised.
+        let unreached = result
+            .as_ref()
+            .is_some_and(|r| matches!(r["status"].as_str(), Some("refused" | "error")));
+        if let Some(seen) = kept.filter(|seen| {
+            unreached
+                && activity == wake::Activity::Idle
+                && seen.tries > watcher::IDLE_NUDGE_TRIES
+                && now - seen.last >= limit
+        }) {
+            step = watcher::IdleNudgeStep::Nudge;
+            next = Some(watcher::IdleNudge { last: now, ..seen });
+        }
         match step {
             watcher::IdleNudgeStep::Leave => {}
             watcher::IdleNudgeStep::Nudge => {
-                // What the nudge came to is not read: an unanswered nudge is what the next step handles.
-                let _ = fgos_mailbox::verbs::renudge(
+                let answer = fgos_mailbox::verbs::renudge(
                     &record,
                     &key,
                     fgos_mailbox::record::Wait::Try,
@@ -2968,13 +2986,46 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
                     &versions,
                     &nudge,
                 );
+                use fgos_mailbox_core::NudgeReport;
+                let outcome = match answer {
+                    Ok(Some(NudgeReport::Sent)) => json!({"status": "sent"}),
+                    Ok(Some(NudgeReport::Typed)) => json!({"status": "typed"}),
+                    Ok(Some(NudgeReport::Pending)) => json!({"status": "pending"}),
+                    Ok(Some(NudgeReport::Refused(reason))) => {
+                        json!({"status": "refused", "reason": reason})
+                    }
+                    Ok(None) => json!({"status": "not-needed"}),
+                    Err(reason) => json!({"status": "error", "reason": reason}),
+                };
+                // The history is forgotten when mail is read; the scheduler's job output keeps the result.
+                eprintln!(
+                    "idle-nudge at={} role={} result={outcome}",
+                    iso_of(now),
+                    json!(role)
+                );
+                result = Some(outcome);
             }
             watcher::IdleNudgeStep::Raise => {
-                raise_tending_failure(raise, "idle-nudge", role, &format!("unread-mail-{now}"))
+                let detail = result
+                    .as_ref()
+                    .map(|result| format!("last nudge: {result}"));
+                raise_tending_failure_with_detail(
+                    raise,
+                    "idle-nudge",
+                    role,
+                    &format!("unread-mail-{now}"),
+                    detail.as_deref(),
+                );
             }
         }
         match next {
-            Some(n) => history.insert(role.clone(), json!({"tries": n.tries, "last": n.last})),
+            Some(n) => {
+                let mut entry = json!({"tries": n.tries, "last": n.last});
+                if let Some(result) = result {
+                    entry["result"] = result;
+                }
+                history.insert(role.clone(), entry)
+            }
             None => history.remove(role),
         };
     }
@@ -3724,21 +3775,28 @@ struct RepoLock {
 
 impl watcher::TickLock for RepoLock {
     fn try_take(&self) -> Result<Option<Box<dyn std::any::Any>>, String> {
-        use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait};
-        let dir = self.root.join(".fgos").join("locks");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        match acquire(
-            &Resource::new(self.name, dir.join(format!("{}.lock", self.name))),
-            Mode::Ex,
-            Wait::Try,
-            0,
-        ) {
-            Acquire::Acquired(handle) => Ok(Some(Box::new(handle))),
-            Acquire::Held { .. } | Acquire::Timeout { .. } => Ok(None),
-            Acquire::Unavailable { reason, detail } => {
-                Err(format!("{}: {detail}", reason.as_str()))
-            }
-        }
+        take_repo_lock(&self.root, self.name, fgos_holder_lock::Wait::Try)
+    }
+}
+
+/// Takes the repo lock `name` of `root`; `None` when another holds it past `wait`.
+pub(super) fn take_repo_lock(
+    root: &Path,
+    name: &'static str,
+    wait: fgos_holder_lock::Wait,
+) -> Result<Option<Box<dyn std::any::Any>>, String> {
+    use fgos_holder_lock::{acquire, Acquire, Mode, Resource};
+    let dir = root.join(".fgos").join("locks");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    match acquire(
+        &Resource::new(name, dir.join(format!("{name}.lock"))),
+        Mode::Ex,
+        wait,
+        0,
+    ) {
+        Acquire::Acquired(handle) => Ok(Some(Box::new(handle))),
+        Acquire::Held { .. } | Acquire::Timeout { .. } => Ok(None),
+        Acquire::Unavailable { reason, detail } => Err(format!("{}: {detail}", reason.as_str())),
     }
 }
 
@@ -6202,10 +6260,12 @@ impl keep::Claims for HostClaimWatch {
     }
 }
 
-fn run_tick(
+/// The watcher tick under `lock`: the verb's own, or the one a notice waits for.
+pub(super) fn run_tick(
     root: &Path,
     payload_root: PayloadRoot,
     arrived: &[String],
+    lock: &dyn watcher::TickLock,
 ) -> Result<watcher::TickReport, CategorisedRefusal> {
     // The sealed history of one tip is immutable, so each is walked once however many steps read the store.
     let _walks = fgos_event_store::walk::WalkMemo::begin();
@@ -6230,10 +6290,6 @@ fn run_tick(
         root: root.to_path_buf(),
         payload_root,
     };
-    let lock = RepoLock {
-        root: root.to_path_buf(),
-        name: "watcher",
-    };
     let ports = watcher::Ports {
         fetch: &fetch,
         definitions: &definitions,
@@ -6242,7 +6298,7 @@ fn run_tick(
         clock: &Clock,
         state: &state,
         telemetry: &telemetry,
-        lock: &lock,
+        lock,
         queue: &queue,
         claims: &HostClaimWatch {
             root: root.to_path_buf(),
@@ -8684,7 +8740,11 @@ pub fn answer(
     };
     match &request.verb {
         Verb::Tick { arrived } => {
-            let report = run_tick(root, payload_root, arrived)?;
+            let lock = RepoLock {
+                root: root.to_path_buf(),
+                name: "watcher",
+            };
+            let report = run_tick(root, payload_root, arrived, &lock)?;
             let mut text = format!(
                 "watcher tick: {} ({})",
                 report.outcome.as_str(),
@@ -8710,8 +8770,10 @@ pub fn answer(
                 &fgos_holder_lock::state_root().0,
                 0,
                 &|| free_leads(root),
-            )
-            .map_err(|r| refused(r.reason, r.detail))?;
+            );
+            // Every run, due or not, whatever the publish above answered.
+            super::message_bus::send::on_heartbeat(root);
+            let published = published.map_err(|r| refused(r.reason, r.detail))?;
             Ok(done(
                 json!({ "published": published }),
                 format!(

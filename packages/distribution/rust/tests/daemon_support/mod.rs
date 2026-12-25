@@ -59,8 +59,12 @@ pub fn at(hour: u8) -> String {
     format!("2026-01-01T{hour:02}:00:00.000Z")
 }
 
-/// The manifest of a release whose `fgosd` has the digest `daemon`, or that ships none.
-fn manifest(daemon: Option<&str>, created: Option<&str>) -> (serde_json::Value, String) {
+/// The manifest of a release whose `fgosd` has the digest `daemon`, or that ships none, with `message-bus` at `bus`.
+fn manifest(
+    daemon: Option<&str>,
+    bus: Option<&str>,
+    created: Option<&str>,
+) -> (serde_json::Value, String) {
     let mut manifest = serde_json::json!({
         "schemaVersion": 1,
         "target": { "os": "linux", "arch": "x64" },
@@ -78,6 +82,16 @@ fn manifest(daemon: Option<&str>, created: Option<&str>) -> (serde_json::Value, 
             "mode": "755", "class": "immutable-entry"
         }]);
     }
+    if let Some(bus) = bus {
+        manifest["entries"]["messageBus"] = "bin/fgos-message-bus".into();
+        manifest["files"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "path": "bin/fgos-message-bus", "kind": "file", "digest": bus,
+                "mode": "755", "class": "immutable-entry"
+            }));
+    }
     if let Some(created) = created {
         manifest["createdAt"] = created.into();
     }
@@ -88,12 +102,27 @@ fn manifest(daemon: Option<&str>, created: Option<&str>) -> (serde_json::Value, 
 
 /// A release under `under` shipping `bytes` as its `fgosd`, built at `created`.
 pub fn release(under: &Path, bytes: &[u8], created: Option<&str>) -> Release {
+    release_with(under, bytes, None, created)
+}
+
+/// The same, shipping `bus` as its `fgos-message-bus` too.
+pub fn release_with(
+    under: &Path,
+    bytes: &[u8],
+    bus: Option<&[u8]>,
+    created: Option<&str>,
+) -> Release {
     let digest_of = sha256(bytes);
+    let bus_digest = bus.map(sha256);
+    let tag = bus_digest.as_deref().map_or("", |d| &d[7..19]);
     let time = created.unwrap_or("none").replace(':', "-");
-    let dir = under.join(format!("{}-{time}", &digest_of[7..19]));
+    let dir = under.join(format!("{}-{tag}{time}", &digest_of[7..19]));
     std::fs::create_dir_all(dir.join("bin")).unwrap();
     std::fs::write(dir.join("bin/fgosd"), bytes).unwrap();
-    let (manifest, artifact_digest) = manifest(Some(&digest_of), created);
+    if let Some(bus) = bus {
+        std::fs::write(dir.join("bin/fgos-message-bus"), bus).unwrap();
+    }
+    let (manifest, artifact_digest) = manifest(Some(&digest_of), bus_digest.as_deref(), created);
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
     Release {
         dir,
@@ -133,7 +162,7 @@ fn activate_release(releases: &Path, project: &Path, hex: &str, daemon: Option<&
     if !host.exists() {
         install(&host, &built().1);
     }
-    let (manifest, _) = manifest(daemon.map(sha256).as_deref(), None);
+    let (manifest, _) = manifest(daemon.map(sha256).as_deref(), None, None);
     std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
     std::fs::create_dir_all(project.join(".fgos/installation")).unwrap();
     let activation =

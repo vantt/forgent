@@ -1,6 +1,6 @@
 //! The composition root of the `land` component: `fgos land [<branch>|--paths ...]` and `fgos land --catch-up`. It
 //! reads the verb, builds the ports of the `fgos-land` crate (the Git door, the writer identity, the human gate's merge
-//! consent, the worktree removal, the machine's capacity floor) and calls it, then shapes the answer and records the
+//! consent, the machine's capacity floor) and calls it, then shapes the answer and records the
 //! attempt in Observe.
 //!
 //! Land is a trunk transaction only: it runs no command and reads no rendered file. At its consent step it reads the
@@ -368,6 +368,11 @@ pub(crate) fn run_land(
         reached.refusal = Some(why);
         answer
     })?;
+    // The owner's other machines hear that main moved; git carries it to them either way. A land with nothing to
+    // land delivered nothing, so it sends no notice.
+    if !landed.nothing_to_land {
+        super::message_bus::send::notify(&main, "main-moved");
+    }
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = Instant::now();
     let mut answer = json!({
@@ -654,6 +659,7 @@ fn record_land_attempt(
 ) {
     let outcome = match result {
         Ok(data) if data["landed"] == json!(false) => "nothing-to-land".to_owned(),
+        Ok(data) if data.get("checkoutWarning").is_some() => "landed-checkout-warning".to_owned(),
         Ok(_) => "landed".to_owned(),
         Err(refusal) => refusal::code_of(refusal),
     };
@@ -726,8 +732,8 @@ fn record_land_attempt(
     }
 }
 
-/// The root the land's records are kept under: the project's main checkout, found before the land runs because a
-/// delivered branch land removes the worktree it was called from, and a record kept there would go with it.
+/// The root the land's records are kept under: the project's main checkout, so records from a land called in a
+/// linked worktree stay with the main checkout alongside every other attempt.
 fn record_root(root: &Path) -> PathBuf {
     fgos_git::main_checkout_root(root)
         .ok()
@@ -1025,6 +1031,19 @@ mod tests {
         assert_eq!(ok.measures["fgos.land.retries"].as_u64(), Some(1));
         assert_eq!(ok.measures["fgos.land.slot_wait"].as_u64(), Some(250));
         assert_eq!(ok.measures["fgos.land.tail"].as_u64(), Some(90));
+        record_land_attempt(
+            &root,
+            no_payload,
+            &command,
+            &Ok(json!({ "checkoutWarning": "the local branch did not move" })),
+            std::time::Duration::from_millis(2),
+        );
+        let warned = fgos_observe::record::store::RecordStoreSource
+            .records(&root, &fgos_observe::Window::default())
+            .unwrap();
+        assert!(warned.iter().any(|r| r.kind == "fgos.land.attempt"
+            && r.attrs["fgos.land.outcome"]
+                == AttrValue::Str("landed-checkout-warning".to_owned())));
         record_land_attempt(
             &root,
             no_payload,

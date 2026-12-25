@@ -1402,6 +1402,37 @@
           "additionalProperties": false,
           "properties": {
             "phase": {
+              "const": "sync-state-stored"
+            },
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "blob": {
+                  "type": "string",
+                  "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+                },
+                "index_digest": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              },
+              "required": [
+                "blob",
+                "index_digest"
+              ]
+            }
+          },
+          "required": [
+            "phase",
+            "data"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "phase": {
               "const": "sync-state"
             },
             "data": {

@@ -108,7 +108,7 @@ can be wrong. Only waiting for the drain plan leaves the repeated reading, and t
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Profile the status, then read the journal once](phase-01-profile-and-read-once.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/recovery.rs, packages/git/rust/src/incidents.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/incidents.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0746-git-status-reads-the-journal-once.md | 1 | running |
+| 1 | [Profile the status, then read the journal once](phase-01-profile-and-read-once.md) | - | packages/git/rust/src/wal.rs, packages/git/rust/src/recovery.rs, packages/git/rust/src/incidents.rs, packages/git/rust/src/worktree.rs, packages/git/rust/tests/incidents.rs, packages/git/contracts/mutation-census.v1.json, docs/platform/git/spec.md, changelog.d/261224-0746-git-status-reads-the-journal-once.md | 1 | parked |
 
 ## Unattended run
 
