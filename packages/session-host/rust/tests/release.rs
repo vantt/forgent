@@ -786,6 +786,8 @@ struct CheckFixture {
     base_unrunnable: Vec<&'static str>,
     /// The text an argv line writes to the shared log when it runs at the branch point.
     base_writes: Vec<(&'static str, &'static str)>,
+    /// Every run that was narrowed to test names: argv, directory, names.
+    narrowed: RefCell<Vec<(String, PathBuf, Vec<String>)>>,
 }
 
 impl CheckFixture {
@@ -808,6 +810,7 @@ impl CheckFixture {
             base_failing: vec![],
             base_unrunnable: vec![],
             base_writes: vec![],
+            narrowed: RefCell::new(vec![]),
         }
     }
 
@@ -866,8 +869,13 @@ impl CheckPorts for CheckFixture {
     fn recipe(&self) -> Result<Value, String> {
         Ok(self.recipe.clone())
     }
-    fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
+    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
         let line = argv.join(" ");
+        if !only_tests.is_empty() {
+            self.narrowed
+                .borrow_mut()
+                .push((line.clone(), dir.to_path_buf(), only_tests.to_vec()));
+        }
         self.ran
             .borrow_mut()
             .push((line.clone(), dir.to_path_buf()));
@@ -890,11 +898,19 @@ impl CheckPorts for CheckFixture {
         }
         Ok(i32::from(failing.contains(&line.as_str())))
     }
-    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        only_tests: &[String],
+    ) -> Vec<Result<i32, String>> {
         self.events
             .borrow_mut()
             .push(format!("side by side {}", checks.len()));
-        checks.iter().map(|argv| self.run(argv, dir)).collect()
+        checks
+            .iter()
+            .map(|argv| self.run(argv, dir, only_tests))
+            .collect()
     }
     fn environment(&self) -> Option<String> {
         self.env.clone()
@@ -1084,6 +1100,15 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
         "the tip's own names"
     );
     assert_eq!(
+        *fixture.narrowed.borrow(),
+        [(
+            "check one".to_string(),
+            PathBuf::from(BASE_CHECKOUT),
+            vec!["parses a frame".to_string()]
+        )],
+        "only the branch point's run is narrowed, to the tip's failing names"
+    );
+    assert_eq!(
         *fixture.events.borrow(),
         [
             "tip of /work/wt".to_string(),
@@ -1114,6 +1139,32 @@ fn a_red_check_is_introduced_inherited_environment_or_incomplete_by_a_rerun_of_o
     );
     assert_eq!(at_base(&fixture), ["check one", "check two"]);
     assert_eq!(report.to_value()["noNewRed"], false);
+
+    // No name, or a list that reached the cap and so may be cut short: the branch point runs everything. With no
+    // name at all two reds are not compared, so the red is never the trunk's.
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.failing = vec!["check one"];
+    fixture.base_failing = vec!["check one"];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert!(!report.no_new_red);
+    assert_eq!(origins(&report), [Some(Origin::Incomplete), None, None]);
+    assert!(fixture.narrowed.borrow().is_empty());
+    assert!(report.note.unwrap().contains("names no failing test"));
+
+    let many: &'static str = (0..20)
+        .map(|i| format!("not ok {i} - case {i}\n"))
+        .collect::<String>()
+        .leak();
+    let mut fixture = CheckFixture::with(three());
+    fixture.base = Some(BASE);
+    fixture.failing = vec!["check one"];
+    fixture.writes = vec![("check one", many)];
+    fixture.base_failing = vec!["check one"];
+    fixture.base_writes = vec![("check one", many)];
+    let report = run_checks_in(&fixture, Path::new("/work/wt"), RunOptions::default()).unwrap();
+    assert_eq!(origins(&report), [Some(Origin::Inherited), None, None]);
+    assert!(fixture.narrowed.borrow().is_empty());
 
     // Environment: a check that cannot run on the tip is not rerun, and it is never no-new-red.
     let mut fixture = CheckFixture::with(three());

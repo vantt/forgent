@@ -303,6 +303,7 @@ fn args(record: bool, rest: &[&str]) -> RunArgs {
         only: None,
         record,
         rest: strings(rest),
+        only_tests: Vec::new(),
     }
 }
 
@@ -1169,4 +1170,84 @@ fn the_compile_cache_needs_sccache_0_21_and_starts_a_user_only_server_without_ba
              --show-stats basedirs=unset idle={idle}\n"
         )
     );
+}
+
+/// Owns the narrowed run of a whole plan: the files that quote a failing name, a name pattern for the runner (on the
+/// rerun too) and exact filters for libtest; every file when a name is quoted nowhere, no narrowing when the failing
+/// name is a test file.
+#[test]
+fn a_whole_run_given_failing_names_runs_only_those_tests() {
+    let root = temp("only");
+    write(&root, "Cargo.toml", "");
+    write(&root, "test/t0.test.mjs", "test('parses (x) # one', f);\n");
+    write(&root, "test/t1.test.mjs", "test('unrelated', f);\n");
+    let calls: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+    let spawn = |spec: &ChildSpec| {
+        calls.borrow_mut().push(spec.clone());
+        match env_of(spec, FAILED_FILES_ENV) {
+            Some(log) => {
+                let failed = root.join("test/t0.test.mjs");
+                fs::write(log, format!("{}\n", failed.display())).unwrap();
+                1
+            }
+            None => 0,
+        }
+    };
+    let queue = |_: Seat| -> Result<Hold, String> { Ok(Box::new(())) };
+    let ports = RunPorts {
+        spawn: &spawn,
+        queue: &queue,
+        pressure: &no_pressure,
+        agents: &|| None,
+        root: root.clone(),
+        main: root.clone(),
+        compile_cache: &|| None,
+        toolchains: &both(),
+    };
+    let mut plan = full_plan(2);
+    plan.crates = None;
+    let narrowed = |names: &[&str]| {
+        calls.borrow_mut().clear();
+        let asked = RunArgs {
+            only_tests: strings(names),
+            ..args(false, &[])
+        };
+        run(&plan, &asked, &settings(), &ports).unwrap();
+        calls
+            .borrow()
+            .iter()
+            .map(|spec| spec.args.clone())
+            .collect::<Vec<_>>()
+    };
+
+    let pattern = r"--test-name-pattern=^parses \(x\) # one$";
+    let ran = narrowed(&[r"parses (x) \# one"]);
+    assert_eq!(ran[0], ["--flag", pattern, "test/t0.test.mjs"]);
+    assert_eq!(ran[1], ["--flag", pattern, "test/t0.test.mjs"], "rerun");
+    assert_eq!(
+        ran[2],
+        [
+            "test",
+            "--no-fail-fast",
+            "--workspace",
+            "--",
+            "--exact",
+            r"parses (x) \# one"
+        ]
+    );
+
+    let ran = narrowed(&["m::tests::panics - should panic"]);
+    assert_eq!(
+        ran[0],
+        [
+            "--flag",
+            "--test-name-pattern=^m::tests::panics - should panic$"
+        ],
+        "quoted by no file: every file is loaded"
+    );
+    assert_eq!(ran[2].last().unwrap(), "m::tests::panics");
+
+    let ran = narrowed(&["/x/test/t1.test.mjs"]);
+    assert_eq!(ran[0], ["--flag"]);
+    let _ = fs::remove_dir_all(&root);
 }

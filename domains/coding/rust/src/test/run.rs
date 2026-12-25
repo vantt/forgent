@@ -60,6 +60,8 @@ pub struct RunArgs {
     pub record: bool,
     /// The runner arguments after `--`.
     pub rest: Vec<String>,
+    /// Run only the tests of these names (`FGOS_TEST_ONLY_NAMES`); empty: no narrowing.
+    pub only_tests: Vec<String>,
 }
 
 /// One child process: no shell, the caller's environment plus `env`, without what the host set when `scrub`.
@@ -674,11 +676,15 @@ pub fn job_shape(
             (true, true) => Some(None),
             (true, false) => Some(plan.crates.as_ref().map(|c| c.tests.len())),
         },
-        node_args: node.map(|t| t.job_args(plan, args)).unwrap_or_default(),
+        node_args: node
+            .map(|t| t.job_args(plan, args, root))
+            .unwrap_or_default(),
         ran_files,
         runs_node,
         runs_cargo,
-        cargo_args: cargo.map(|t| t.job_args(plan, args)).unwrap_or_default(),
+        cargo_args: cargo
+            .map(|t| t.job_args(plan, args, root))
+            .unwrap_or_default(),
     }
 }
 
@@ -1041,7 +1047,11 @@ fn rerun_failed(
     let started = Instant::now();
     let status = (ports.spawn)(&runner_spec(
         settings,
-        failed.iter().chain(&args.rest).cloned().collect(),
+        super::node::name_filters(&args.only_tests)
+            .into_iter()
+            .chain(failed.iter().cloned())
+            .chain(args.rest.iter().cloned())
+            .collect(),
         env,
         ports,
     ));
