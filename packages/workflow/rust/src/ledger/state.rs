@@ -164,6 +164,8 @@ impl Fold {
                 let step_id = p.get("stepId").cloned();
                 if let Some(step) = self.step(p) {
                     step.insert("status".into(), json!("parked"));
+                    // A park for a worker's wrong-brief claim names its own answer mode.
+                    assign(step, "parkMode", p.get("mode").cloned());
                     let asked = self
                         .questions
                         .iter()
@@ -295,7 +297,10 @@ impl Fold {
         let mut leaves = false;
         let mut parks = false;
         if let Some(step) = self.step(p) {
-            let mode = step.get("gate").and_then(|g| g.get("mode"));
+            let mode = step
+                .get("parkMode")
+                .filter(|m| !m.is_null())
+                .or_else(|| step.get("gate").and_then(|g| g.get("mode")));
             let consent = !truthy(mode) || mode == Some(&json!("consent"));
             let approved = p.get("approved") == Some(&Value::Bool(true));
             assign(step, "answer", p.get("answer").cloned());

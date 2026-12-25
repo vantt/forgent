@@ -42,6 +42,13 @@ your failure. Someone else doing it wrong, dying halfway or crossing a fence is 
   must not be touched.
 - Sending it back for a fix, give exactly what is wrong and the evidence. "The review has comments" is not a brief.
 
+## When a worker says the brief is wrong
+
+- It is not a failure of the worker: do not retry it, swap the worker or count it against them.
+- You owe an answer before that work goes on. Check the evidence yourself, then correct the brief or say why it stands:
+  `fgos run --resume <unitRunId> --reason "<answer>"`, or `fgos workflow answer` for a parked step.
+- A claim about the goal or the approved frame is not yours to settle: ask, with your proposal.
+
 ## Choose who
 
 - Weigh the **cost of waiting** against the **cost of being wrong**. Where it is clear and reversible, someone cheap and

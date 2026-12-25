@@ -306,6 +306,62 @@ fn a_playbook_runs_its_units_in_order_records_each_once_and_a_passed_case_closes
 }
 
 #[test]
+fn a_wrong_brief_parks_its_step_and_the_lead_s_answer_resumes_the_same_unit_run() {
+    let wf = definition(
+        json!({ "id": "t/wrong", "steps": [{ "id": "s", "dependsOn": [], "units": [unit("a")] }] }),
+    );
+    let (root, hold) = recorded(&wf, "wf-run-wrong");
+    let dir = root.path().join(".fgos/assignments/ur-a");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("unit.json"),
+        json!({ "worktree": root.path() }).to_string(),
+    )
+    .unwrap();
+    let host = Fake::new(vec![
+        (
+            "a",
+            Ok(
+                json!({ "unitRunId": "ur-a", "outcome": "blocked", "results": [],
+                "wrongBrief": [{ "problem": "no such file", "evidence": ["ls"] }] }),
+            ),
+        ),
+        ("a", passed("ur-a")),
+    ]);
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("parked"), "{state:#}");
+    assert!(state["questions"][0]["question"]
+        .as_str()
+        .unwrap()
+        .contains("no such file"));
+
+    let hold = Arc::new(acquire_advance(root.path(), "wf-run-wrong", None).unwrap());
+    let events = read_events(root.path(), "wf-run-wrong", false).unwrap();
+    let answer = fgos_workflow::runtime::GateAnswer {
+        step_id: "s",
+        answer: "use b.txt",
+        approved: false,
+        grant: None,
+        question: state["questions"][0]["question"].clone(),
+        subject_digest: None,
+        mode: "input",
+    };
+    fgos_workflow::runtime::record_gate_answer_round(
+        root.path(),
+        "wf-run-wrong",
+        &events,
+        &answer,
+        &Consent,
+    )
+    .unwrap();
+    let state = advance_workflow_run(&host, hold, root.path(), root.path()).unwrap();
+    assert_eq!(state["status"], json!("completed"), "{state:#}");
+    let ran = host.ran.borrow();
+    assert_eq!(ran[1]["resumeUnitRunId"], json!("ur-a"));
+    assert_eq!(ran[1]["briefAnswer"], json!("use b.txt"));
+}
+
+#[test]
 fn a_human_gate_parks_and_the_steps_after_it_wait() {
     let wf = definition(json!({ "id": "t/gate", "steps": [
         { "id": "ask", "dependsOn": [], "gate": { "kind": "human", "question": "Ready to proceed?" } },

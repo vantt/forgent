@@ -62,6 +62,54 @@ use super::verify::{answer_of_verify, tested_tree_digest, Verdict};
 use crate::accounts::rotation::{credential_fault_pools, failed_accounts_of, kept_binding_of};
 use crate::planning::bind_facade::{ask_for, AskOptions, SeatRequest};
 
+/// The claims of a wrong brief in a unit record that the lead has not answered.
+fn unanswered_wrong_briefs(record: &Value) -> Vec<Value> {
+    record["wrongBriefs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["answer"].is_null())
+        .cloned()
+        .collect()
+}
+
+/// The answered claims as facts for the seats of a resumed run.
+fn answered_brief(record: &Value) -> String {
+    record["wrongBriefs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|w| {
+            Some(format!(
+                "\n\nA worker said the brief was wrong: {}\nThe lead answered: {}",
+                w["problem"].as_str()?,
+                w["answer"].as_str()?
+            ))
+        })
+        .collect()
+}
+
+/// A resume goes on past a claim of a wrong brief only with the lead's answer, which this records on it.
+fn answer_wrong_briefs(record: &mut Value, answer: Option<&str>, id: &str) -> Res<()> {
+    if unanswered_wrong_briefs(record).is_empty() {
+        return Ok(());
+    }
+    let Some(answer) = answer.filter(|a| !a.trim().is_empty()) else {
+        return Err(RunUnitError::other(
+            "wrong-brief-unanswered",
+            format!(
+                "cannot resume unit run \"{id}\": a worker said its brief or a premise is wrong (unit.json wrongBriefs); answer it: fgos run --resume {id} --reason \"<answer>\""
+            ),
+        ));
+    };
+    for wrong in record["wrongBriefs"].as_array_mut().into_iter().flatten() {
+        if wrong["answer"].is_null() {
+            wrong["answer"] = json!(answer);
+        }
+    }
+    Ok(())
+}
+
 /// The error class of a cancelled run: never settled, the resume carries on.
 pub const RUN_CANCELLED: &str = "run-cancelled";
 
@@ -383,6 +431,9 @@ fn settle_admission<H: UnitRunHost>(
     {
         settle["outcome"] = json!(NOT_STARTED_OUTCOME);
     }
+    if unit.get("wrongBrief").is_some() {
+        settle["wrongBrief"] = json!(true);
+    }
     match port.settle(&held.reservation_id, &settle) {
         Ok(()) => scope.settled_case = Some(true),
         Err(error) => {
@@ -540,6 +591,19 @@ fn run_unit_body<H: UnitRunHost + Sync>(
     };
     if options.get("abortSync") == Some(&json!(true)) {
         return abort_open_sync(host, &base, scope, started);
+    }
+    let mut started = started;
+    if resuming {
+        let answered = answer_wrong_briefs(
+            &mut started.unit_record,
+            text(options.get("briefAnswer")),
+            &started.unit_run_id,
+        );
+        if answered.is_err() {
+            // Nothing ran: the case keeps the settle that waits for the answer.
+            scope.admission = None;
+        }
+        answered?;
     }
     // The custody of a writing run is held here, outside the run's shared state, so seats that run together
     // borrow it while the record is locked by one of them at a time.
@@ -1425,6 +1489,10 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
         if let Some(message) = hook_message {
             out.insert("message".into(), json!(message));
         }
+        let unanswered = unanswered_wrong_briefs(&self.record);
+        if !unanswered.is_empty() {
+            out.insert("wrongBrief".into(), json!(unanswered));
+        }
         out.insert("outOfScope".into(), json!(out_of_scope));
         out.insert("outOfScopeOnBranch".into(), json!(out_of_scope_on_branch));
         if let Some(widened) = self_widened {
@@ -2277,7 +2345,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
             String::new()
         };
         let objective = format!(
-            "{}{}{}",
+            "{}{}{}{}",
             text(role.unit.get("objective")).unwrap_or_default(),
             if role.read_only {
                 String::new()
@@ -2285,6 +2353,7 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 sync_brief(self.record.get("sync"))
             },
             prior_hook_feedback,
+            answered_brief(&self.record),
         );
         // Recorded before the dispatch: a controller that dies from here on is resumed from this id.
         let admission = self.admission_identity(&self.attempts(&role.key)[n], &assignment_id)?;
@@ -2448,9 +2517,32 @@ impl<'h, 'c, H: UnitRunHost> Ctx<'h, 'c, H> {
                 attempt["leaseConflict"] = json!(true);
             }
         }
+        if let Some(wrong) = run_result
+            .pointer("/agentClaim/wrongBrief")
+            .filter(|w| w.is_object() && outcome == "blocked")
+        {
+            self.note_wrong_brief(role, wrong);
+        }
         self.persist(scope)?;
         self.host.drop_assignment_record(&assignment_id);
         Ok(Value::Object(result))
+    }
+
+    /// Keeps a worker's claim that the brief or a premise is wrong: the run waits on the lead's answer to it.
+    fn note_wrong_brief(&mut self, role: &Role, wrong: &Value) {
+        let entry = json!({
+            "seat": role.seat_id,
+            "round": role.round,
+            "problem": wrong.get("problem"),
+            "evidence": wrong.get("evidence"),
+            "answer": Value::Null,
+        });
+        if !self.record["wrongBriefs"].is_array() {
+            self.record["wrongBriefs"] = json!([]);
+        }
+        if let Some(all) = self.record["wrongBriefs"].as_array_mut() {
+            all.push(entry);
+        }
     }
 
     /// The agent already did this round's work and only the runner commit failed: commit again, never spawn the

@@ -265,6 +265,32 @@ fn a_writing_unit_is_admitted_once_binds_its_worktree_and_its_settle_releases_it
 }
 
 #[test]
+fn an_unanswered_wrong_brief_holds_its_activity_until_the_answered_run_settles() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let worktree = tempfile::tempdir().unwrap();
+    write_case(root, "wf-c", "guide");
+    let port = CasePort::new(root, Machine::default());
+    let first = admit_reservation(&port, "wf-c", "look", "u1", worktree.path());
+    let mut settle = json!({ "caseId": "wf-c", "outcome": "blocked", "unitRunId": "ur-1", "results": [],
+        "evaluations": [], "wrongBrief": true });
+    port.settle(&first, &settle).unwrap();
+    let next = proposal("wf-c", "look", "u2", &[], worktree.path());
+    assert_eq!(
+        refused_code(port.admit(&next).unwrap()),
+        "wrong-brief-unanswered"
+    );
+    // The answered resume hands the same reservation back.
+    settle["outcome"] = json!("pass");
+    settle.as_object_mut().unwrap().remove("wrongBrief");
+    port.settle(&first, &settle).unwrap();
+    assert!(matches!(
+        port.admit(&next).unwrap(),
+        Admission::Admitted { .. }
+    ));
+}
+
+#[test]
 fn a_settle_that_cannot_take_advance_is_left_pending_and_an_admit_is_told_to_ask_again() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path();

@@ -80,6 +80,12 @@ dir=$(dirname "$target")
 [ -d "$dir/worker-output/outbox" ] && dir="$dir/worker-output/outbox"
 mkdir -p "$dir"
 printf '# Report\nThe assigned work was carried out and checked in full detail here.\n' > "$dir/report-1.md"
+case "$prompt" in
+  *'The lead answered:'*) ;;
+  *MISSING-PREMISE*)
+    printf '{"status":"blocked","summary":"Stopped","blocker":"premise","wrongBrief":{"problem":"the named file is not there","evidence":["ls found nothing"]}}' > "$dir/result-1.json"
+    exit 0 ;;
+esac
 printf '{"status":"done","summary":"Done","assessment":{"verdict":"pass"}%s}' "$stance" > "$dir/result-1.json"
 "#;
 
@@ -3229,4 +3235,77 @@ fn a_sync_only_run_spends_no_frame_without_a_worker_and_an_abort_frees_its_confl
     git_in(&p.root, &["branch", "later", "main~3"]);
     let next = sync("later").data();
     assert_eq!(next["outcome"], "pass", "{next}");
+}
+
+/// The real binary over the stub worker: a wrong brief parks a playbook step for the lead's answer, and stops a
+/// direct run that only an answered resume takes up again.
+#[test]
+fn a_wrong_brief_waits_for_the_lead_s_answer_through_the_park_and_resume_doors() {
+    let p = Project::new("wf_wrong_brief");
+    let file = p.root.join(".fgos/units.json");
+    fs::write(
+        &file,
+        serde_json::json!({ "units": [
+            { "id": "u", "objective": "Read MISSING-PREMISE", "capability": "docs:write" },
+        ] })
+        .to_string(),
+    )
+    .unwrap();
+    let state = p
+        .fgos(&[
+            "workflow",
+            "start",
+            "--units",
+            file.to_str().unwrap(),
+            "--foreground",
+        ])
+        .data();
+    assert_eq!(state["status"], "parked", "{state}");
+    let question = state["questions"][0]["question"].as_str().unwrap();
+    assert!(
+        question.contains("the named file is not there"),
+        "{question}"
+    );
+    assert_eq!(p.unit_runs().len(), 1, "no retry and no other executor");
+    let id = run_id_of(&state);
+    let state = p
+        .fgos(&[
+            "workflow",
+            "answer",
+            &id,
+            "--step",
+            "u",
+            "--answer",
+            "read README.md",
+            "--foreground",
+        ])
+        .data();
+    assert_eq!(state["status"], "completed", "{state}");
+    assert_eq!(p.unit_runs().len(), 1, "the same unit run went on");
+
+    let first = p.fgos(&[
+        "run",
+        "Read MISSING-PREMISE",
+        "--capability",
+        "docs:write",
+        "--json",
+    ]);
+    assert_eq!(first.code, 13, "{}\n{}", first.stdout, first.stderr);
+    let run = p
+        .unit_runs()
+        .into_iter()
+        .find(|run| p.unit_record(run)["settlement"]["outcome"] == "blocked")
+        .unwrap_or_else(|| panic!("{}", first.stdout));
+    let refused = p.fgos(&["run", "--resume", &run]);
+    assert_ne!(refused.code, 0);
+    assert!(refused.stderr.contains("--reason"), "{}", refused.stderr);
+    let resumed = p.fgos(&[
+        "run",
+        "--resume",
+        &run,
+        "--reason",
+        "read README.md",
+        "--json",
+    ]);
+    assert_eq!(resumed.code, 0, "{}\n{}", resumed.stdout, resumed.stderr);
 }

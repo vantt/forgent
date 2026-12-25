@@ -266,6 +266,11 @@ impl Ctx<'_> {
                 .cloned()
                 .unwrap_or(Value::Null);
             r.insert("unitRunId".into(), unit_run);
+            if truthy(p.get("wrongBrief")) {
+                r.insert("wrongBrief".into(), json!(true));
+            } else {
+                r.shift_remove("wrongBrief");
+            }
             activity = r.get("activity").cloned();
         }
         if truthy(p.get("frameExhausted")) {
