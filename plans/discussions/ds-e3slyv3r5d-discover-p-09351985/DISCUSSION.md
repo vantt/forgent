@@ -17,6 +17,10 @@ discussion: open
 **Vòng 1 (2026-12-25).** Việc này viết ngày 2026-07-27, khi logic của các lệnh còn nằm trong CLI viết bằng Node. CLI đó đã
 bị xoá ngày 2026-12-16, nên "Done when" không còn đối tượng. Shaper khuyến nghị đóng việc và hỏi owner ở Q1. Còn mở: Q1 (`q-wwiaiyp6c2`).
 
+**Thảo luận trùng.** `ds-67qlij47q7` trên main cũng mở cho việc này, do discovery chạy hai lần (lỗi đã biết
+`p-cqzv55d2w6`). Supervisor báo qua mailbox. Khi owner trả lời Q1, đóng thảo luận đó với cùng kết quả, để không planner
+nào khởi động từ nó. Trước đó không làm gì.
+
 ### Bằng chứng của vòng 1 (đọc trên worktree này, 2026-12-25)
 
 - **Đối tượng đã mất.** `git ls-files 'bin/*' 'src/*'` trả về 0 file; `package.json` có `"exports": {}`.
