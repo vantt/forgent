@@ -72,7 +72,9 @@ discussion: open
     with no step that names a machine.
   - AC16 `[core]` The board shows the wait graph of the running items: which running item waits for which running item, and why (a
     result, or its turn at a heavy step). An item that has not started is never in it; the item list keeps its own graph
-    (`dependsOn`), which this plan neither copies nor changes.
+    (`dependsOn`), which this plan neither copies nor changes. A wait for a result is a `waitsFor` edge on the work-item
+    record, written through `fgos backlog link` when the wait starts and removed when it ends; the graph is the query of those
+    edges between running items. A wait for a heavy step is read from that step's queue and is not written.
   - AC17 `[core]` When the machine is out of room, a running item that waits gives its room to the running item it waits for. Two
     running items that reach the closing gate or a land on one machine run it one after the other: the later one waits,
     shows in the graph and gives up its room. A running item that waits for nothing is never stopped, a heavy step already
@@ -120,6 +122,8 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
+| F19 | Work-item đã trả lời được "đang vận hành việc nào, ở máy nào" | chạy `fgos backlog show plan:...` 2026-12-25 | trả `status: running`, `claim.holder`, `claim.host` |
+| F20 | Work-item đã có loại cạnh cho "đang chờ" | đọc `fgos backlog --help`, `checks.rs` | `--waits-for`: "An item it waits for without owning it"; cửa ghi từ chối vòng lặp; ghi vào kho sự kiện, không tạo commit trên main. Không file việc nào in ra cạnh này, chưa thấy nó được dùng. Thiếu: chờ xong cái gì (`--evidence` có ô một dòng), gỡ cạnh khi chờ xong, và một câu hỏi "việc đang chạy nào chờ việc nào" |
 | U4 | `fgos supervisor plans` thành góc nhìn của bảng chung | chờ owner; đề xuất: có | bảng dưới; AC19 nháp |
 | F18 | Bước nặng nào đã có hàng đợi | đọc spec, config | cổng kiểm tra cuối (`fgos release check`) chạy một cái một lúc trên mỗi máy, có dấu ghi ai đang chờ (`release.gate.ceiling: 1`; `docs/platform/run-supervisor/spec.md` 5.4). Land có merge slot. Kiểm tra trước land (`fgos coding verify`) chưa có chỗ xếp hàng |
 
@@ -243,6 +247,10 @@ chọn `Approve`.
 - 2026-12-25 Vòng 9. Owner: "anh đang hiểu là chỉ keepr mới nắm lệnh chạy gì cho sự kiện của watcher, wathcer chỉ ghi kind và chi tiết của kind
   đó." Shaper: đúng; chỗ lệch là trường `nextCommand` trên sự kiện. Ngoài phạm vi, mở việc `p-jgqcjwkgi3`.
 
+- 2026-12-25 Vòng 9. Owner: "ở đây có bảng giao việc (có phải work-items?), bộ chia việc (chưa làm), vậy chia xong thì làm sao biết đang vận
+  hành việc nào và việc nào đang chặn việc nào (query work-items)?" Shaper kiểm (F19, F20): đúng, hỏi work-item. Sửa thiết kế: chờ kết quả ghi
+  bằng cạnh `waitsFor` có sẵn, thay cho ý trước là không ghi vào hồ sơ việc.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và trả lời mỗi máy nên lấy việc
@@ -289,16 +297,17 @@ Không phải backlog, không có file hay kho riêng. Backlog trả lời "có 
 | Cột | Nguồn |
 |---|---|
 | Thứ tự, việc, ghim hay gợi ý máy | hồ sơ của việc (`work-item`), kho mà `plans/backlog.md` được in ra từ đó |
-| Bước, máy đang giữ, việc đang chạy chờ việc nào | claim trên origin; bản ghi chờ của phiên đang chạy |
+| Bước, máy đang giữ, việc đang chạy chờ kết quả của việc nào | hồ sơ của việc: `status`, claim, cạnh `waitsFor` (F19, F20) |
+| Việc đang chờ lượt ở bước nặng | hàng đợi của cổng kiểm tra cuối và của land (F18) |
 | Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
 
-Điều lâu dài (ghim, gợi ý máy) ghi vào hồ sơ việc. Điều đổi từng phút (đang chạy, đang chờ, còn chỗ) không ghi vào backlog và không
-tạo commit trên main.
+Ghim, gợi ý, đang chạy ở máy nào và chờ kết quả của việc nào đều là sự thật ghi trên hồ sơ việc; ghi vào kho sự kiện nên không tạo commit trên
+main. Chỉ hai thứ đọc từ nơi khác: chỗ trống từng máy, và lượt chờ ở bước nặng (tính bằng phút, đọc từ hàng đợi của bước đó).
 
 ### Tự nhường khi cạn chỗ {#yield}
 
 - **Đồ thị chỉ gồm việc đang chạy.** Mỗi cạnh nói A chờ B và vì sao: chờ một kết quả của B, hoặc chờ tới lượt ở một bước nặng B đang làm. Loại
-  đầu do phiên đang chờ tự ghi (hôm nay chưa ghi ở đâu, F14); loại sau đọc từ hàng đợi có sẵn (F18). Cạnh mất đi khi chờ xong hoặc khi một
+  đầu do phiên đang chờ ghi thành cạnh `waitsFor` trên hồ sơ việc (F20); loại sau đọc từ hàng đợi có sẵn (F18). Cạnh mất đi khi chờ xong hoặc khi một
   trong hai việc kết thúc.
 - **Bước nặng.** Hai việc cùng land hay cùng chạy cổng kiểm tra cuối trên một máy thì cả hai cùng chậm. Việc tới sau chờ và nhường; việc đã bắt
   đầu bước nặng thì làm cho xong.
