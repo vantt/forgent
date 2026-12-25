@@ -43,6 +43,10 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
 (disjoint footprints) each run in their own worktree and branch, forked from the plan branch tip. A plan with one phase
 (a fast plan included) needs no separate plan branch: that phase's branch is the plan branch.
 
+A case is bound to one worktree, so each phase worktree has its own case. A phase worktree branched after a merge
+moved the plan branch starts on another commit, so `workflow start` offers no `--inherit` from an earlier case and the
+plan reads run again.
+
 1. **Worktree.** Before creating one, look for it in `git worktree list` and reuse it (a lead that slept, or a restarted
    one, finds its unmerged work in it); create it only when absent. Nothing stores a copy of the path. The plan-branch
    worktree is `<plan dir name>-plan` on `<plan slug>/plan`
@@ -65,7 +69,8 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
    refusal means the remote moved: fetch, rebase, push again).
 5. **Verify the combined tree** after a wave: the integration verification of `../_shared/plan-contract.md` section 4 on
    the plan branch.
-6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress").
+6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress"): `done` once the phase
+   is merged into the plan branch and verified there.
 
 ## Land point
 
