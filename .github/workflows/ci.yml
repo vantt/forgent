@@ -345,7 +345,7 @@ jobs:
         run: cargo build --locked --release --workspace
 
       - name: Check glibc ceiling of the shipped binaries
-        run: scripts/check-glibc-ceiling.sh target/release/fgos target/release/fgctl
+        run: scripts/check-glibc-ceiling.sh target/release/fgos target/release/fgctl target/release/fgosd
 
       - name: Build and package distribution assets
         run: node scripts/package-release-assets.mjs --version "v$(node -pe "require('./package.json').version")" --out dist

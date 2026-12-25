@@ -219,7 +219,7 @@ pub(super) fn scanned_kept(main: &Path) -> Vec<Kept> {
 
 /// A fgOS timer unit (of the pulse or a retired timer) whose project or binary is gone: nothing can turn it off.
 fn timer_findings() -> Vec<CleanupFinding> {
-    let Some(env) = crate::wiring::scheduler::timer_env() else {
+    let Some(env) = fgos_distribution::timer::TimerEnv::system() else {
         return Vec::new();
     };
     fgos_distribution::timer::stranded_units(&env)

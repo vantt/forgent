@@ -153,8 +153,7 @@ pub(crate) fn allowed(path: &str) -> bool {
     p.iter().all(|s| safe(s))
         && (path == "events.jsonl"
             || path == "seal.json"
-            || (p.len() == 2 && p[0] == "events" && p[1].strip_suffix(".jsonl").is_some_and(safe))
-            || (p.len() >= 2 && p[0] == "porting" && p.last() == Some(&"events.jsonl")))
+            || (p.len() == 2 && p[0] == "events" && p[1].strip_suffix(".jsonl").is_some_and(safe)))
 }
 
 #[cfg(test)]
@@ -164,16 +163,15 @@ mod tests {
     #[test]
     fn export_paths_are_portable_to_windows() {
         for p in [
-            "porting/CON/events.jsonl",
-            "porting/a:b/events.jsonl",
-            "porting/Lpt1.txt/events.jsonl",
-            "porting/trailing./events.jsonl",
+            "events/CON.jsonl",
+            "events/a:b.jsonl",
+            "events/Lpt1.jsonl",
+            "events/trailing..jsonl",
             "events/NUL.jsonl",
+            "porting/events.jsonl",
         ] {
             assert!(!allowed(p), "{p}");
         }
-        assert!(allowed(
-            "porting/docs/distillery/state/porting/events.jsonl"
-        ));
+        assert!(allowed("events/work.jsonl"));
     }
 }

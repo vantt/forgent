@@ -182,7 +182,6 @@
     "test/setup/packaged-definitions.test.mjs": 0.8,
     "test/setup/skill-wrappers.test.mjs": 10.8,
     "test/setup/yaml-parse-failures.test.mjs": 6.7,
-    "test/skills/distill-porting.test.mjs": 0.6,
     "test/skills/fgos-clarifying.test.mjs": 0.1,
     "test/skills/fgos-coding-knowledge.test.mjs": 2,
     "test/skills/fgos-mirror.test.mjs": 1.3,

@@ -10,6 +10,7 @@ pub mod broad_root;
 pub mod can_i;
 pub mod choose;
 pub mod context_engine;
+pub mod daemon;
 pub mod decision_question_hook;
 pub mod delete_guard_hook;
 pub mod discovered_work;

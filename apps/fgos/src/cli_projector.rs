@@ -179,6 +179,10 @@ pub fn project_cli_invocation(
             ContractRef::from_static("choose.run.request", "1.0.0"),
             Box::new(crate::wiring::choose::project_choose_request(args)),
         ),
+        crate::wiring::daemon::STATUS_OPERATION_ID | crate::wiring::daemon::RUN_OPERATION_ID => (
+            ContractRef::new(format!("{operation_id_str}.request"), "1.0.0"),
+            Box::new(crate::wiring::daemon::project_request(args)?),
+        ),
         crate::wiring::scheduler::OPERATION_ID => (
             ContractRef::from_static("scheduler.run.request", "1.0.0"),
             Box::new(crate::wiring::scheduler::project_request(args)),
@@ -369,6 +373,10 @@ pub fn native_operation_id(
         let request =
             crate::wiring::gateway_control::project_gateway_request(args, Err(String::new()))?;
         return Ok(request.sub.operation_id().to_string());
+    }
+    if route_operation == crate::wiring::daemon::STATUS_OPERATION_ID {
+        let request = crate::wiring::daemon::project_request(args)?;
+        return Ok(request.verb.operation_id().to_string());
     }
     if route_operation == crate::wiring::events::STATUS_OPERATION_ID {
         let request = project_events_request(args, std::path::PathBuf::new())?;

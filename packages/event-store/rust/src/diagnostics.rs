@@ -120,9 +120,6 @@ pub fn status(
     if !streams.iter().any(|s| s.as_str() == "project") {
         streams.push(StreamId::parse("project")?);
     }
-    if !streams.iter().any(|s| s.as_str() == "project:porting") {
-        streams.push(StreamId::parse("project:porting")?);
-    }
     let mut rows = Vec::new();
     let mut integrity_errors = Vec::new();
     for stream in &streams {

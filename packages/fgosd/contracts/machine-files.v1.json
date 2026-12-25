@@ -13,6 +13,17 @@
         "env": "required object of string values, laid over the environment a pulse inherits"
       }
     },
+    "../fgosd-kept/<stem>.json": {
+      "writer": "an uninstall; the install door deletes one once that project has an entry again",
+      "write": "durable replace",
+      "meaning": "The entries as they were when fgosd was removed, beside the deleted folder; a later install takes a project's environment from it. Same fields as projects/<stem>.json."
+    },
+    "move/<stem>.json": {
+      "writer": "the install door",
+      "write": "atomic replace without a disk flush",
+      "meaning": "The detached helper that waits to remove one project's old timer; no second one starts while it lives.",
+      "fields": { "pid": "required number", "startTime": "required string", "bootId": "optional string" }
+    },
     "wanted.json": {
       "writer": "fgos daemon start, stop and restart, and an uninstall",
       "write": "durable replace",
@@ -30,7 +41,9 @@
         "digest": "required string",
         "sourceTime": "optional string, time of the source commit",
         "state": "required: trying or good",
-        "rejected": "required list of digests that failed to come up, newest last, at most 8"
+        "rejected": "required list of digests that failed to come up, newest last, at most 8",
+        "path": "optional string, where the installed binary is; reused by every later replace",
+        "previous": "optional {digest, sourceTime}: while trying, the proved binary kept at <path>.prev"
       }
     },
     "status.json": {

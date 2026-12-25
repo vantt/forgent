@@ -1,8 +1,10 @@
 ---
 contract: plan-v1
 title: "A doctor row scope change meets its proof before it lands"
-status: ready
-base: 778d3f3682216d5fa23f14db1434bd59f15d8748
+status: running
+lead: head:lead-forgent-261224-0737-doctor-9b011
+host: fg-server-sqs7es
+base: a5a29a8b1d6d36d14ae1e442b445bff7edc00ed1
 blockedBy: []
 footprint:
   - apps/fgos/src/wiring/doctor/mod.rs

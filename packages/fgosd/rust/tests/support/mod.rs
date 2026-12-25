@@ -36,6 +36,12 @@ pub fn put(from: &Path, to: &Path) {
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::copy(from, &staged).unwrap();
     }
+    // Windows refuses to rename over an executable that runs; it lets it be renamed away.
+    #[cfg(windows)]
+    if to.exists() {
+        let since = std::time::UNIX_EPOCH.elapsed().unwrap().as_nanos();
+        std::fs::rename(to, to.with_extension(format!("old-{since}"))).unwrap();
+    }
     std::fs::rename(staged, to).unwrap();
 }
 

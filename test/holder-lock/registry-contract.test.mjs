@@ -103,7 +103,6 @@ test('ranks follow the documented ordering of the locks', () => {
     );
   }
   assert.equal(rankOf.runner, rankOf.gateway);
-  assert.equal(rankOf['porting-events'], rankOf.state);
 });
 
 test('machine and run locks keep the scope the plan gives them', () => {

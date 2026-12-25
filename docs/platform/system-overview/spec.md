@@ -87,7 +87,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 
 Hand-written area notes the model does not hold:
 
-- distill-skill — skill portable vận hành vòng học (init/add/delta/seal/check); spec: chưa có (harvest sẽ viết)
+- distill-skill — skill vận hành vòng học, phục vụ từ skillstation (skill id `distill-repo`), không còn nằm trong repo này
 - platform-foundations — orientation and non-law rules/decision narratives: `docs/platform/platform-foundations.md`; exclusive binding L1–L10 wording, rationale and thresholds: `docs/platform/platform-foundations.md` (also listed under `(cross-area)` in the generated map when present in the model).
 
 ## Shared Entities
@@ -329,16 +329,14 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Open Gaps
 
-- distillery: porting lifecycle thuộc skill distill (core/skills/distill/references/porting-lifecycle.md; docs/platform/distillery/spec.md chỉ còn là con trỏ) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
-- distill-skill: chưa có area spec — harvest từ SKILL.md + lệnh thực chạy (`init/add/delta/seal/check`).
+- distillery: vùng học `docs/distillery/` là dữ liệu của project; skill distill do skillstation phục vụ (docs/platform/distillery/spec.md chỉ còn là con trỏ và lịch sử quyết định) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
 - Shared entities ngoài 2 dòng đã liệt kê: cần harvest interview.
 - Cross-area flow học→port→luật: các bước và actor quan sát gì ở mỗi bước — cần harvest.
 
 ## Pointers (implementation)
 
 - `README.md` — mô tả sản phẩm + mục lục tài liệu
-- `.agents/skills/distill/SKILL.md` — định nghĩa skill distill (Node zero-dep)
-- `node .agents/skills/distill/scripts/distill.mjs check` — lệnh verify hiện hành (ghi tại `.bee/config.json`)
+- skill distill: do skillstation phục vụ (skill id `distill-repo`); không còn bản trong repo này
 
 ## Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 

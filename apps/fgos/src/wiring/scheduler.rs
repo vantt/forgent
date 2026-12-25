@@ -172,17 +172,12 @@ impl Jobs for ConfigJobs<'_> {
     }
 }
 
-/// Whether any job of the project's table is enabled: the one fact the OS timer's pulse unit is installed
-/// for (`fgos doctor`'s `scheduler-timer` row). A table that cannot be read turns no pulse on.
+/// Whether any job of the project's table is enabled: exactly then `fgosd` lists the project (`fgos doctor`'s
+/// `machine-daemon` row). A table that cannot be read turns no pulse on.
 pub fn jobs_enabled(root: &Path) -> Result<bool, String> {
     Ok(ConfigJobs { root }
         .list()
         .is_ok_and(|jobs| jobs.iter().any(|job| job.enabled)))
-}
-
-/// The real machine's timer environment, reading each project's job table through [`jobs_enabled`].
-pub fn timer_env() -> Option<fgos_distribution::timer::TimerEnv<'static>> {
-    fgos_distribution::timer::TimerEnv::system(&jobs_enabled)
 }
 
 /// Starts the job's argv detached with the host binary for `fgos`, output to the job's log.

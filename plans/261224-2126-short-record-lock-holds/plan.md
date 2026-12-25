@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A backlog write waits for a short append, never for a git land, a push or a search"
-status: draft
+status: withdrawn
 blockedBy: []
 base: a8ee012430f5b4c919ba992c329a5af011cd8df4
 footprint:
@@ -37,6 +37,24 @@ created: 2026-12-24
 ---
 
 # A backlog write waits for a short append, never for a git land, a push or a search
+
+## Withdrawn
+
+Withdrawn on 2026-12-25 before any code was written: plan `261224-2100-work-item-record-lock-short-holds` landed the same
+change first (`fadc582c82`, `bd2f8ea3d6`) and closed `p-ieeze5slnl`. The rest of this file is the old scope, kept as history.
+
+`p-ln6kvsltgm` needs no further code. That change moved the search of an add out of `work-item-record`; adds queue among
+themselves on `work-item-effect--add`, for up to 30 s instead of 10 s. Measured on fg-server at `69501eef8f`, debug build,
+`TMPDIR` on ext4, assertions unchanged, the test
+`two_adds_of_one_idea_at_once_record_one_row_and_refuse_the_other_as_a_near_duplicate`:
+
+| run | passed | whole test |
+|---|---|---|
+| 20 runs, one at a time | 20 of 20 | 14.2 to 32.0 s |
+| 20 runs, four at a time | 20 of 20 | 16.6 to 38.3 s |
+
+Limit that stays: the wait is bounded, so an add whose turn does not come within 30 s is still refused `lock-busy` with
+nothing written. Not measured: fg-server2, where the row was first seen, and a slower disk.
 
 Mode: high-risk (flags: concurrency, existing covered behaviour, public contract, data written by every project). Not
 smaller: the lock's holders share one rule, and fixing only the checkpoint leaves the claim and the add.

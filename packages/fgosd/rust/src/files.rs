@@ -47,6 +47,15 @@ pub struct ProjectEntry {
     pub env: BTreeMap<String, String>,
 }
 
+/// The helper that waits to remove one project's old timer (`move/<stem>.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mover {
+    /// The helper process.
+    pub process: ProcessRef,
+    /// Its boot.
+    pub boot_id: Option<String>,
+}
+
 /// What the owner wants of `fgosd`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Wish {
@@ -79,6 +88,19 @@ pub struct InstalledBinary {
     pub good: bool,
     /// Digests that failed to come up.
     pub rejected: Vec<String>,
+    /// Where the binary is; `None` in a record that does not say.
+    pub path: Option<PathBuf>,
+    /// While `trying`: the proved binary kept beside it.
+    pub previous: Option<PreviousBinary>,
+}
+
+/// The binary a replacement can go back to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviousBinary {
+    /// Digest of the kept file.
+    pub digest: String,
+    /// Time of its source commit, when known.
+    pub source_time: Option<String>,
 }
 
 /// A process named so that a reused pid is not taken for it. The boot id is kept beside it by the file.
@@ -195,49 +217,71 @@ impl Machine {
 
     /// Every usable project entry, ordered by stem.
     pub fn read_entries(&self) -> (Vec<ProjectEntry>, Vec<Problem>) {
-        let dir = self.dir().join("projects");
-        let mut entries = Vec::new();
-        let mut problems = Vec::new();
-        let listing = match std::fs::read_dir(&dir) {
-            Ok(listing) => listing,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return (entries, problems),
-            Err(error) => {
-                problems.push(problem(&dir, error.to_string()));
-                return (entries, problems);
-            }
-        };
-        let mut files: Vec<PathBuf> = listing
-            .filter_map(|item| item.ok().map(|item| item.path()))
-            .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-            .collect();
-        files.sort();
-        for extra in files.split_off(files.len().min(PROJECT_CAP)) {
-            problems.push(problem(&extra, format!("more than {PROJECT_CAP} projects")));
+        entries_in(self.dir().join("projects"))
+    }
+
+    /// The copy of the entries an uninstall leaves beside the folder it deletes.
+    fn kept_dir(&self) -> PathBuf {
+        self.state_root.join("fgosd-kept")
+    }
+
+    /// Copy every project entry beside the folder of the files; an earlier copy of another project stays.
+    pub fn keep_entries(&self) -> io::Result<()> {
+        for entry in self.read_entries().0 {
+            write_entry_at(&self.kept_path(&entry.stem), &entry)?;
         }
-        for file in files {
-            match read_value(&file) {
-                Ok(Some(value)) => match entry_of(&file, &value) {
-                    Ok(entry) => entries.push(entry),
-                    Err(reason) => problems.push(problem(&file, reason)),
-                },
-                // Removed between the listing and the read.
-                Ok(None) => {}
-                Err(reason) => problems.push(problem(&file, reason)),
-            }
+        Ok(())
+    }
+
+    fn kept_path(&self, stem: &str) -> PathBuf {
+        self.kept_dir().join(format!("{stem}.json"))
+    }
+
+    /// Every usable kept entry.
+    pub fn kept_entries(&self) -> Vec<ProjectEntry> {
+        entries_in(self.kept_dir()).0
+    }
+
+    /// The kept entry `stem`, when there is a usable one.
+    pub fn read_kept(&self, stem: &str) -> Option<ProjectEntry> {
+        let file = self.kept_path(stem);
+        entry_of(&file, &read_value(&file).ok()??).ok()
+    }
+
+    /// Delete the kept entry `stem`, if any.
+    pub fn forget_kept(&self, stem: &str) -> io::Result<()> {
+        match std::fs::remove_file(self.kept_path(stem)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
         }
-        (entries, problems)
+    }
+
+    fn mover_path(&self, stem: &str) -> PathBuf {
+        self.dir().join("move").join(format!("{stem}.json"))
+    }
+
+    /// The recorded move helper of the project `stem`; an unusable record reads as none.
+    pub fn read_mover(&self, stem: &str) -> Option<Mover> {
+        read_file(&self.mover_path(stem), |value| {
+            Ok(Mover {
+                process: process_of(value)?,
+                boot_id: optional_text(value, "bootId")?,
+            })
+        })
+        .ok()?
+    }
+
+    /// Record the move helper of the project `stem`; a view, so no disk flush.
+    pub fn write_mover(&self, stem: &str, mover: &Mover) -> io::Result<()> {
+        let mut value = process_value(&mover.process);
+        value["v"] = json!(VERSION);
+        put(&mut value, "bootId", mover.boot_id.as_deref());
+        swap(&self.mover_path(stem), value.to_string().as_bytes())
     }
 
     /// Replace one project's entry durably.
     pub fn write_entry(&self, entry: &ProjectEntry) -> io::Result<()> {
-        let value = json!({
-            "v": VERSION,
-            "directory": entry.directory.to_str().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "project directory is not UTF-8")
-            })?,
-            "env": entry.env,
-        });
-        replace(&self.entry_path(&entry.stem), &value)
+        write_entry_at(&self.entry_path(&entry.stem), entry)
     }
 
     /// The owner's wish. An unreadable file is reported and reads as absent.
@@ -276,6 +320,16 @@ impl Machine {
             "rejected": installed.rejected[skip..],
         });
         put(&mut value, "sourceTime", installed.source_time.as_deref());
+        put(
+            &mut value,
+            "path",
+            installed.path.as_deref().and_then(Path::to_str),
+        );
+        if let Some(previous) = &installed.previous {
+            let mut kept = json!({ "digest": previous.digest });
+            put(&mut kept, "sourceTime", previous.source_time.as_deref());
+            value["previous"] = kept;
+        }
         replace(&self.dir().join("installed.json"), &value)
     }
 
@@ -339,6 +393,50 @@ impl StatusWriter {
     pub fn is_pending(&self) -> bool {
         self.pending.is_some()
     }
+}
+
+fn write_entry_at(file: &Path, entry: &ProjectEntry) -> io::Result<()> {
+    let value = json!({
+        "v": VERSION,
+        "directory": entry.directory.to_str().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "project directory is not UTF-8")
+        })?,
+        "env": entry.env,
+    });
+    replace(file, &value)
+}
+
+fn entries_in(dir: PathBuf) -> (Vec<ProjectEntry>, Vec<Problem>) {
+    let mut entries = Vec::new();
+    let mut problems = Vec::new();
+    let listing = match std::fs::read_dir(&dir) {
+        Ok(listing) => listing,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return (entries, problems),
+        Err(error) => {
+            problems.push(problem(&dir, error.to_string()));
+            return (entries, problems);
+        }
+    };
+    let mut files: Vec<PathBuf> = listing
+        .filter_map(|item| item.ok().map(|item| item.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+        .collect();
+    files.sort();
+    for extra in files.split_off(files.len().min(PROJECT_CAP)) {
+        problems.push(problem(&extra, format!("more than {PROJECT_CAP} projects")));
+    }
+    for file in files {
+        match read_value(&file) {
+            Ok(Some(value)) => match entry_of(&file, &value) {
+                Ok(entry) => entries.push(entry),
+                Err(reason) => problems.push(problem(&file, reason)),
+            },
+            // Removed between the listing and the read.
+            Ok(None) => {}
+            Err(reason) => problems.push(problem(&file, reason)),
+        }
+    }
+    (entries, problems)
 }
 
 fn problem(file: &Path, reason: impl Into<String>) -> Problem {
@@ -464,6 +562,14 @@ fn installed_of(value: &Value) -> Result<InstalledBinary, String> {
         source_time: optional_text(value, "sourceTime")?,
         good,
         rejected,
+        path: optional_text(value, "path")?.map(PathBuf::from),
+        previous: match &value["previous"] {
+            Value::Null => None,
+            kept => Some(PreviousBinary {
+                digest: text(kept, "digest")?,
+                source_time: optional_text(kept, "sourceTime")?,
+            }),
+        },
     })
 }
 
@@ -663,11 +769,20 @@ mod tests {
             source_time: Some("2026-01-01T00:00:00Z".into()),
             good: false,
             rejected: (0..REJECTED_CAP + 2).map(|n| n.to_string()).collect(),
+            path: Some(home.join("bin").join("fgosd")),
+            previous: Some(PreviousBinary {
+                digest: "c".into(),
+                source_time: None,
+            }),
         };
         machine.write_installed(&installed).unwrap();
         let read = machine.read_installed().unwrap().unwrap();
         assert_eq!(read.rejected, installed.rejected[2..]);
         assert!(!read.good);
+        assert_eq!(
+            (read.path, read.previous),
+            (installed.path.clone(), installed.previous.clone())
+        );
 
         let process = ProcessRef {
             pid: 7,

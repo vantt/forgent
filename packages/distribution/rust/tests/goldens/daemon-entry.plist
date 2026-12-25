@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- fgos-managed: fgosd -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>dev.fgos.fgosd</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/home/u/.local/bin/fgosd</string>
+    <string>guard</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>AbandonProcessGroup</key><true/>
+  <key>ThrottleInterval</key><integer>1</integer>
+</dict>
+</plist>

@@ -6,7 +6,7 @@
 //! is free. Holders come from the platform listing; where it cannot list them, `attest_stopped` lets the caller
 //! say the holders are already stopped, and the answer is then only a probe, never a signal.
 //!
-//! A hot mutex (`state`, `porting-events`) is held by the record file `<fgosDir>/locks/<name>.hot` instead: the
+//! A hot mutex (`state`) is held by the record file `<fgosDir>/locks/<name>.hot` instead: the
 //! holder is the process the record names. A record whose holder is provably alive is signalled like any other
 //! holder; one that does not parse, or whose holder cannot be judged here, needs `attest_stopped`. The record is
 //! then removed under the reclaim lock (`hot_record::clear`).

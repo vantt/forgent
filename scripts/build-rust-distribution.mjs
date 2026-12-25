@@ -7,6 +7,7 @@
  * (docs/platform/packaging-distribution/contracts/release-manifest.md section 10):
  * - bin/fgos (copied from the release build output)
  * - bin/fgctl (bin/fgctl.exe on Windows), copied from the same place; `fgctl upgrade` installs it
+ * - bin/fgosd (bin/fgosd.exe on Windows), the machine daemon (entries.fgosd)
  * - bin/fgos-<pack> for each domain pack (entries.packs), copied from the same place
  * - share/fgos/ (the content payload: the files package.json declares)
  * - manifest.json (canonical release manifest with artifactDigest)
@@ -75,8 +76,9 @@ export function classifyReleasePath(relPath) {
 /** The source payload of the checkout at `repoRoot`: the files `package.json` declares plus `package.json`,
  * inside a repository only the tracked and untracked non-ignored ones, as forward-slash paths relative to the
  * root. The one rule lives in the host (`fgos internal source-payload`, packages/distribution/rust/src/source_payload.rs);
- * this asks the host binary at `hostBin` (the one this build just compiled, or the suite's staged host). */
-export function listPayloadSourceFiles(repoRoot, hostBin = process.env.FGOS_HOST_BIN) {
+ * this asks the host binary at `hostBin` (the one this build just compiled, or the suite's staged host). The same
+ * answer names the HEAD commit of a checkout (null outside one), which `onHead` receives. */
+export function listPayloadSourceFiles(repoRoot, hostBin = process.env.FGOS_HOST_BIN, onHead = () => {}) {
   if (!hostBin) throw new Error('listPayloadSourceFiles needs a host binary (FGOS_HOST_BIN)');
   const result = spawnSync(hostBin, ['internal', 'source-payload', path.resolve(repoRoot), '--protocol', '1'], {
     encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'],
@@ -87,6 +89,7 @@ export function listPayloadSourceFiles(repoRoot, hostBin = process.env.FGOS_HOST
   if (result.status !== 0 || answer?.result !== 'ok') {
     throw new Error(answer?.message ?? `the host could not list the source payload (exit ${result.status}): ${result.stderr.trim()}`);
   }
+  onHead(answer.head);
   return answer.files;
 }
 
@@ -153,6 +156,10 @@ function stageReleaseTree({
   if (!fs.existsSync(fgctlBin)) {
     throw new Error(`Compiled fgctl not found at ${fgctlBin}. Run "cargo build --release --workspace" first.`);
   }
+  const fgosdBin = releaseBinaryPath(outputDir, 'fgosd');
+  if (!fs.existsSync(fgosdBin)) {
+    throw new Error(`Compiled fgosd not found at ${fgosdBin}. Run "cargo build --release --workspace" first.`);
+  }
   // The domain packs this release ships: each binary the host runs for `fgos <pack> ...` (domains/<pack>/pack.yaml).
   const packBins = Object.fromEntries(DOMAIN_PACKS.map((pack) => [pack, releaseBinaryPath(outputDir, `fgos-${pack}`)]));
   for (const [pack, bin] of Object.entries(packBins)) {
@@ -188,7 +195,13 @@ function stageReleaseTree({
   fs.copyFileSync(fgctlBin, stagedFgctl);
   fs.chmodSync(stagedFgctl, 0o755);
 
-  // 1c. Stage each domain pack binary beside fgos, under its real basename (`fgos-coding.exe` on Windows).
+  // 1c. Stage the machine daemon.
+  const fgosdEntry = `bin/${path.basename(fgosdBin)}`;
+  const stagedFgosd = path.join(resolvedOut, fgosdEntry);
+  fs.copyFileSync(fgosdBin, stagedFgosd);
+  fs.chmodSync(stagedFgosd, 0o755);
+
+  // 1d. Stage each domain pack binary beside fgos, under its real basename (`fgos-coding.exe` on Windows).
   const packEntries = {};
   for (const [pack, bin] of Object.entries(packBins)) {
     packEntries[pack] = `bin/${path.basename(bin)}`;
@@ -200,7 +213,8 @@ function stageReleaseTree({
   // 2. Stage the content payload: the checkout's files package.json declares, listed by the host just built.
   const payloadRoot = path.join(resolvedOut, ...PAYLOAD_ROOT.split('/'));
   fs.mkdirSync(payloadRoot, { recursive: true });
-  for (const rel of listPayloadSourceFiles(resolvedRepo, releaseBin)) {
+  let head = null;
+  for (const rel of listPayloadSourceFiles(resolvedRepo, releaseBin, (commit) => { head = commit; })) {
     const srcFull = path.join(resolvedRepo, rel);
     const dstFull = path.join(payloadRoot, rel);
     const stat = refuseSymlink(srcFull, 'release payload');
@@ -272,6 +286,7 @@ function stageReleaseTree({
     entries: {
       fgos: 'bin/fgos',
       fgctl: fgctlEntry,
+      fgosd: fgosdEntry,
       packs: packEntries,
     },
     capabilities: gitCapabilitiesForHost(),
@@ -289,6 +304,9 @@ function stageReleaseTree({
   if (releaseVersion) {
     manifestWithoutDigest.releaseVersion = releaseVersion;
   }
+  // The commit packaged, at the commit's own time, so one commit always gives the same manifest.
+  const source = head ? { sourceRevision: head.revision, createdAt: new Date(head.committedAt * 1000).toISOString() } : {};
+  Object.assign(manifestWithoutDigest, source);
 
   const artifactDigest = computeArtifactDigest(manifestWithoutDigest);
 
@@ -298,6 +316,7 @@ function stageReleaseTree({
     ...(manifestWithoutDigest.releaseVersion
       ? { releaseVersion: manifestWithoutDigest.releaseVersion }
       : {}),
+    ...source,
     entries: manifestWithoutDigest.entries,
     components: manifestWithoutDigest.components,
     capabilities: manifestWithoutDigest.capabilities,

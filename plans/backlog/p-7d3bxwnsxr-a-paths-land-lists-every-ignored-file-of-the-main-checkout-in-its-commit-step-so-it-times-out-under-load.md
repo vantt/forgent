@@ -5,7 +5,7 @@ status: proposed
 area: git
 workType: task
 discoveredFrom: p-szbeke5db4
-notBefore: 2026-12-25T02:00:00Z
+notBefore: 2026-12-26T02:00:00Z
 waitingOn: owner:supervisor
 created: 2026-12-22
 createdBy: lead:fgos-2gy3@fg-server

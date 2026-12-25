@@ -80,11 +80,7 @@ pub fn verify_legacy_tree(driver: &GitDriver, repo: &RepoHandle, oid: &Oid) -> R
         if p == "seal.json" {
             continue;
         }
-        let directory = e.mode == 0o040000
-            && e.kind == ObjectType::Tree
-            && (p == "events"
-                || p == "porting"
-                || crate::export::allowed(&format!("{p}/events.jsonl")));
+        let directory = e.mode == 0o040000 && e.kind == ObjectType::Tree && p == "events";
         if directory {
             continue;
         }
