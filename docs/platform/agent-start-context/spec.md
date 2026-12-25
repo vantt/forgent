@@ -84,12 +84,18 @@ text is ASC.
 | Caller | Facts it supplies | Delivery |
 |---|---|---|
 | Head launch (`launch-session`, session-host) | `sessionType: head`, `persona`, `project`, `agentCli`, `agentLifecycle`, and `domain` when the bound item carries one | `opening` |
-| Engine `PromptPort` host adapter (`run-unit`, every worker trigger) | `sessionType: worker`, `role`, `project`, `agentCli`, and `domain`, `workflow`, `stage`, `workType` when the unit carries them | `prompt-arg` or `opening` |
+| Engine `render_prompt` host adapter (`apps/fgos/src/wiring/start_context/worker.rs`; every seat and worker trigger, a resume included) | `sessionType: worker`, `role`, `project`, `agentCli`, `seatWrites`, and `persona`, `domain`, `workflow`, `stage`, `language` when the unit carries them | `prompt-arg`, or `opening` for a pane |
 | Agent-file projection (`.claude/agents`) | `persona`, `project` | `agent-file` |
 | Setup projection (the AGENTS.md block) | `project` (the standing facts only) | `agent-file` |
 | SessionStart hook for hand-opened sessions | `sessionType: hand-opened`, `agentCli`, `project`, and `persona`, defaulting to the project's entry persona | `hook-context` |
 
 `start-request.v1.json` states, per start kind, which keys a caller must supply (`requiredFacts`).
+
+Worker facts are read from what is about to run, so no worker is refused for a value the project's own lists do not
+hold: `agentCli` is the adapter id of the launched invocation (its interactive-mode kind or command name), `generic`
+for a program with no adapter; a worker's own `role`, `persona`, `agentCli`, `domain`, `stage` and `workflow` count
+as values of their keys for its start, and the engine's seat names are `role` values in every project. `seatWrites`
+is `read-only`, `runner-committed` (a unit run's mutating seat) or `open`.
 
 A rule with no `when:` is standing: it is in AGENTS.md, which every agent CLI loads. Only the setup projection,
 which writes AGENTS.md, places it; every other start places only the rules whose `when:` its facts match, so a start
@@ -127,6 +133,40 @@ written into `AGENTS.md` are counted together. The `setup` start does not look f
 **Setup answer.** A setup start also answers `outsideBlocks[]` (start-context contract): the units the projection
 places, inline text or the one skill line, rendered by `compose` and nowhere else, so the Node projection splices what
 it gets and owns no second format.
+
+### 3.2 The shipped core rules
+
+The release carries the core rules of fgOS itself, so a project's agents get them whether or not it compiled a set.
+The set is [core-rules.json](../../../packages/agent-context-engine/shipped/core-rules.json), in the effective-rules
+contract: the `owner: core`, non-outside rules of this tree's compiled set, written by `npm run build:skills` and
+built into the host binary. A test holds it equal to `core/instructions`. A session start (head, worker,
+hand-opened) composes over the project's set with the shipped one merged under it:
+
+- a project with no compiled set has an empty one; a set that is there and does not verify still refuses the start;
+- an id in one set only is placed by its `when:`; an identical pair is placed once;
+- where the two copies differ, the project's replaces the shipped text only as the platform's own (owner `core`, not
+  outside text) with the same kind and `when:`; otherwise the shipped rule stays and the project's is left out. A
+  narrower owner, a weaker kind or a narrower `when:` never drops a shipped rule.
+
+The result is in kind order. The record carries both digests and the ids replaced or left out. The `setup` and
+`agent-file` projections write files from the project's own set only and merge nothing.
+
+### 3.3 The worker brief
+
+A worker's brief is the composer's answer: the matching rules, then its persona, then the `assignment` payload, which
+Execution renders from the assignment's data alone (ids, objective, task-spec and skill paths, the write-scope list,
+result paths, the claim shape, the effective execution contract). Conduct is rule units
+(`core/instructions/worker-*.md`), never engine text. What stays in the engine is the machine contract: the claim
+schema and the discovered-work field, "the first line of `summary` is the commit subject", the report a read-only run
+needs to count as done, and the terminal file protocol.
+
+That file protocol (`packages/execution/engine/src/assignment/brief.rs`: the acknowledge file, `.tmp` then rename,
+the report before the result file, the outbox, the deadline) is transport, not part of the composed brief: the pane
+round wraps the brief in it each round, after composition, so the per-start record does not count its bytes.
+
+The first start of a unit run (or of a lone assignment) pins the project's set and the shipped one in
+`start-rules.json` beside it; every later start, a resume included, composes over the pinned sets, as a persona is
+composed from its pinned text. A brief that cannot be composed starts no worker.
 
 ## 4. Ports
 
@@ -178,7 +218,7 @@ fails closed:
 | `start-fact-value-invalid` | A fact value has the wrong type, or is not among the values its live source allows now. |
 | `start-fact-missing` | A key the start kind requires (`requiredFacts`) is absent. |
 | `start-payload-invalid` | A payload is not one of the four variants or does not match its variant's schema. |
-| `start-rule-set-invalid` | The effective rule set is missing, has an unsupported `schemaVersion` or `whenKeysVersion`, or its digest does not match its rules. It replaces `start-unit-invalid` of the first draft: a bad rule is refused by ACE when it is written. |
+| `start-rule-set-invalid` | The effective rule set is missing (a `setup` or `agent-file` start; a session start reads a missing one as empty), has an unsupported `schemaVersion` or `whenKeysVersion`, or its digest does not match its rules. It replaces `start-unit-invalid` of the first draft: a bad rule is refused by ACE when it is written. |
 | `start-delivery-unsupported` | The delivery is not one of the four, or the caller's CLI cannot take it. |
 
 ## 6. Fail closed, fail open
@@ -196,7 +236,8 @@ broken component cannot stop every start.
 
 Each delivery has a byte budget. Rule blocks come in ACE's composition order (kind order, then scope breadth, then
 specificity, then authority, then source path, then id). ASC then places payloads and contributor blocks after the
-rules they serve: the matching rules first, then the payloads in request order, then the contributor blocks in
+rules they serve: the matching rules first, then a worker's persona block (required, never dropped), then the payloads in
+request order, then the contributor blocks in
 registration order. Payloads and rules of kind `law` are required; other rules and contributor blocks are optional.
 Optional blocks beyond the budget are dropped lowest priority first, contributors before rules and later before
 earlier, and every dropped block is listed in the answer and the record, so growth shows as numbers rather than
@@ -206,7 +247,7 @@ silent bloat. A contributor's own block larger than its registered `budgetBytes`
 
 Each `compose` call writes one Observe v2 record of a declared `start-context` kind through Observe's record door
 (kinds declared at the place of use, `apps/fgos/src/wiring/observe_declarations.rs`). It carries the facts, the rule
-set digest, the matched rule ids, the bytes per block and the dropped blocks with their reasons. The record makes the
+set digest, the shipped set's digest and the ids replaced or left out in the merge, the matched rule ids, the bytes per block and the dropped blocks with their reasons. The record makes the
 token cost of every start measurable.
 
 The record is an Observe record (`apps/fgos/src/wiring/start_context.rs`), not a field of `start-context.v1`. Its outside
@@ -232,8 +273,10 @@ A persona the host cannot resolve (`fgos-placeholder`) is skipped with a named r
 
 ## 9. One producer
 
-ASC is the only producer of persona, ritual, on-wake and opening text. Execution keeps rendering its assignment block
-and passes it as a payload. An architecture test (`test/architecture.test.mjs`) fails when a second producer appears.
+ASC is the only producer of persona, ritual, on-wake and opening text, and the one composer of a worker's brief.
+Execution keeps rendering its assignment block and passes it as a payload. The door row
+`packages/component-authority/model/doors/compose-start-text.yaml`, run by `test/architecture.test.mjs`, fails when a
+second producer appears.
 
 ## 10. Lịch sử quyết định
 
@@ -250,6 +293,8 @@ and passes it as a payload. An architecture test (`test/architecture.test.mjs`) 
 | The key registry belongs to the agent context engine | Amends the compose contract: the fact key registry belongs to the Agent Context Engine; ASC fills values from live data, matches, and reads one checked effective rule set with a digest. | 2026-11-25 | ACE discussion, owner 16:35 |
 | Outside text selected by the composer | ASC selects the outside units ACE holds like an fgOS rule: inline, as one skill line, or not at all (clash units only for a hand-opened start without persona; a held unit is not placed where the CLI already reads a twin); a setup start answers `outsideBlocks[]`; the per-start outside summary is Observe attributes; op `table` shows before and after per persona and CLI. Supersedes "fgOS-owned text only" (2026-11-22). | 2026-12-01 | [ds-2la64d7syu](../../../plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md); owner answer `q-ih7l4xeldo` = A |
 | Setup projection ignores twins above the project (D-ADR0084 (the tracked AGENTS.md is the same on every machine)) | The generated `AGENTS.md` is tracked, so it must be identical on every machine: the `setup` start never looks for a twin already read from a folder above the project or in the account folder, and always prints the one-line pointer for those outside-tool blocks (commit `2b190ea547`, included in `aa5fdaea`). Before it, the assembler omitted a block when the same rule file sat above the project, so `AGENTS.md` differed by five "Outside tools" lines between a developer machine and a clean CI checkout and the projection comparison failed. Consequence: the principle "no CLI loads a unit twice" has one small exception at setup, a one-line pointer, traded for a tracked file that is the same everywhere; every other start keeps the twin check. The outside text itself is unchanged and the scope of `q-ih7l4xeldo` still holds. Rejected: untracking the outside part of `AGENTS.md` (a much larger change to how the file is generated). Reversible by reverting `2b190ea547`. | 2026-12-11 | owner approval 2026-12-11; refines the 2026-12-01 row "Outside text selected by the composer" |
+| Worker briefs through the composer | Every worker brief is composed by ASC: rules, persona, then Execution's data-only assignment block; worker conduct is rule units; the engine's own persona and conduct text is removed. The terminal file protocol stays transport. | 2026-12-25 | owner decision 2026-12-25 (analysis-261225-0824 §6.5c K2, K4; §6.5e X1) |
+| Shipped core rules | The release ships the compiled core rules and ASC merges them with the project's set; a missing project set is empty, an invalid one refuses; a project never drops a shipped rule; both digests are recorded; a unit run pins both sets. | 2026-12-25 | owner decision A, 2026-12-25 |
 
 The owner approval of 2026-11-22 that called ASC "the first slice of ACE"
 ([owner-approval-ace-boundary.md](../../../plans/261122-1946-agent-start-context/reports/owner-approval-ace-boundary.md))

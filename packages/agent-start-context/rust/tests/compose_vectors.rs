@@ -1,10 +1,11 @@
 //! compose against the golden vectors of contracts/vectors/, the agent context engine's when-keys registry and its
 //! effective-set vector, through test adapters of the four ports. Production adapters are the host's.
 
+use fgos_agent_context_engine::set::{EffectiveRule, EffectiveSet};
 use fgos_agent_context_engine::when_keys::ValueSource;
 use fgos_agent_start_context::{
-    compose, AceFacts, AceRules, Contributor, ContributorError, ContributorRow, DropReason, Ports,
-    RecordSink, Rule, RuleSet, StartRecord, StartRequest,
+    compose, AceFacts, AceRules, Contributor, ContributorError, ContributorRow, DropReason,
+    PersonaLookup, Personas, Ports, RecordSink, Rule, RuleSet, StartRecord, StartRequest,
 };
 use serde_json::Value;
 use std::cell::RefCell;
@@ -431,4 +432,91 @@ fn a_request_names_its_launch_only_as_a_non_empty_string_and_without_one_it_has_
     );
     assert!(raw(serde_json::json!("")).is_err());
     assert!(raw(serde_json::json!(7)).is_err());
+}
+
+struct Lead;
+impl Personas for Lead {
+    fn lookup(&self, _: &str) -> PersonaLookup {
+        PersonaLookup::NotFound
+    }
+}
+
+/// A worker's persona stands between its rules and its assignment, and like the assignment no budget cuts it.
+#[test]
+fn a_workers_persona_stands_between_rules_and_assignment_and_no_budget_cuts_the_task_part() {
+    let rules = Rules {
+        digest: "d".repeat(64),
+        rules: vec![rule("proc-b", "procedure", "PROCEDURE-B")],
+    };
+    let live_values = Live::new(&live());
+    let registry = AceFacts::new(&live_values);
+    let records = Records::default();
+    let mut request = head_request();
+    request.facts.insert("persona".into(), "lead".into());
+    let compose_with = |budget_bytes| {
+        let ports = Ports {
+            rules: &rules,
+            facts: &registry,
+            record: &records,
+            personas: Some(&Lead),
+            contributors: Vec::new(),
+            budget_bytes,
+            tools: None,
+            twins: None,
+        };
+        compose(&request, &ports)
+            .unwrap()
+            .blocks
+            .into_iter()
+            .map(|b| b.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(compose_with(None), ["proc-b", "lead", "assignment"]);
+    assert_eq!(compose_with(Some(1)), ["lead", "assignment"]);
+}
+
+fn effective(id: &str, owner: &str, kind: &str, body: &str) -> EffectiveRule {
+    EffectiveRule {
+        id: id.into(),
+        owner: owner.into(),
+        kind: kind.into(),
+        scope: "repo".into(),
+        specificity: 10,
+        title: None,
+        body: body.into(),
+        sources: vec![format!("core/instructions/{id}.md")],
+        when: BTreeMap::new(),
+        origin: None,
+    }
+}
+
+fn read_set(rules: Vec<EffectiveRule>) -> AceRules {
+    AceRules::read(&EffectiveSet::new(rules).to_bytes()).unwrap()
+}
+
+/// The shipped set under a project's: only the platform's own copy with the same kind replaces a shipped rule; a
+/// narrower owner or a weaker kind never does, and both cases are listed.
+#[test]
+fn a_project_never_drops_a_shipped_rule_and_only_a_core_copy_of_the_same_kind_replaces_its_text() {
+    let shipped = read_set(vec![
+        effective("same", "core", "boundary", "SAME"),
+        effective("newer", "core", "boundary", "OLD"),
+        effective("weakened", "core", "boundary", "SHIPPED-W"),
+        effective("narrower", "core", "law", "SHIPPED-N"),
+    ]);
+    let merged = read_set(vec![
+        effective("own", "coding", "preference", "OWN"),
+        effective("same", "core", "boundary", "SAME"),
+        effective("newer", "core", "boundary", "NEW"),
+        effective("weakened", "core", "preference", "PROJECT-W"),
+        effective("narrower", "coding", "law", "PROJECT-N"),
+    ])
+    .with_shipped(shipped);
+
+    let bodies: Vec<&str> = merged.rules().iter().map(|r| r.body.as_str()).collect();
+    assert_eq!(bodies, ["SHIPPED-N", "SAME", "NEW", "SHIPPED-W", "OWN"]);
+    let shipped = merged.shipped().unwrap();
+    assert_eq!(shipped.replaced, ["newer"]);
+    assert_eq!(shipped.refused, ["weakened", "narrower"]);
+    assert_ne!(shipped.digest, merged.digest());
 }

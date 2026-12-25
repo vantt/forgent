@@ -25,17 +25,18 @@ Holds for every instruction, not only for a workflow file. Each kind answers one
 | Kind | Answers | Read by | Reaches the reader | Lives in |
 |---|---|---|---|---|
 | general rule (instruction unit) | what everyone must follow | every session | rendered into `AGENTS.md` | `core/instructions`, `domains/<d>/instructions` |
-| worker conduct (instruction unit) | how one behaves as a worker: what to decide, what to send back | workers | copied by the engine into the brief (not built yet: the engine writes these sentences itself) | the same instruction units |
+| worker conduct (instruction unit) | how one behaves as a worker: what to decide, what to send back | workers | the start-context composer places the units whose `when:` match into the brief | the same instruction units |
 | workflow | which paths exist, which fences | the lead, the engine | the lead loads it; the engine enforces it | `workflows/` |
 | task-spec | what this kind of task takes, produces and the standard it meets | the worker who does and the one who judges | the engine points to it | `task-specs/` |
-| persona | where one stands, what one may decide | workers | the engine copies it | `agents/` |
+| persona | where one stands, what one may decide | workers | the start-context composer places it in the brief | `agents/` |
 | craft skill | how to do the work well | workers | the workflow names it; the engine points to it | `skills/` |
 | lead skill | how to lead the work well | whoever leads | the leader loads it at the start | `skills/` |
 | objective | what is particular to this once, and what may be written | the worker | part of the unit | the unit |
 | project knowledge | facts of one project | whoever needs them | read when the work touches them; never shipped in a domain pack | the project |
 
-For the engine: a name that does not resolve is refused. Short text that must be read is copied; long or
-on-demand text is pointed to. The engine adds no sentence of its own.
+For the engine: a name that does not resolve is refused. It renders the data of an assignment and points to long or
+on-demand text; the start-context composer builds the brief from that block, the rules and the persona
+(`docs/platform/agent-start-context/spec.md`, section 3.3). The engine adds no sentence of conduct.
 
 To place a new sentence, ask from the top and stop at the first yes. A sentence in the wrong place is deleted and
 replaced by a pointer.

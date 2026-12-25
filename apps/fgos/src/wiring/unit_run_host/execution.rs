@@ -15,7 +15,7 @@ use fgos_execution_engine::accounts::credential_probe::{probe_credential, DEFAUL
 use fgos_execution_engine::accounts::{AccountLock, ProbeRequest};
 use fgos_execution_engine::accounts::{Accounts, SystemHost};
 use fgos_execution_engine::assignment::builder::{
-    render_assignment_prompt, InstructionKind, PromptOptions, PromptPort,
+    render_assignment_block, InstructionKind, PromptOptions, PromptPort,
 };
 use fgos_execution_engine::assignment::Refusal;
 use fgos_execution_engine::assignment_runner::attempt::{Attempt, GiveBack, MachineGiveBack};
@@ -433,7 +433,7 @@ fn drivers() -> DriverRegistry {
     registry
 }
 
-/// The prompt seams of a worker brief: the operation prompt template the assignment names and the persona block.
+/// The seams of a worker's assignment block: the operation prompt template and the instruction files it names.
 struct HostPrompt<'a> {
     payload_root: &'a Path,
 }
@@ -474,14 +474,6 @@ impl PromptPort for HostPrompt<'_> {
                     kind.label()
                 ))
             })
-    }
-    fn persona_section(
-        &self,
-        persona: &str,
-        pinned_text: Option<&str>,
-        project_root: &Path,
-    ) -> Vec<String> {
-        super::persona::persona_section(persona, pinned_text, project_root, self.payload_root)
     }
 }
 
@@ -573,12 +565,13 @@ impl ExecutePorts for HostExecution {
     fn resolve_template(&self, assignment: &Value, cwd: &Path) -> Result<Value, RunnerConfigError> {
         render_template(assignment, cwd, &self.payload_root)
     }
+    /// The worker's brief: the assignment block, composed with the rules and persona by the start-context composer.
     fn render_prompt(
         &self,
         assignment: &Value,
         options: &PromptOptions,
     ) -> Result<String, RunnerConfigError> {
-        render_assignment_prompt(
+        let block = render_assignment_block(
             assignment,
             options,
             &HostPrompt {
@@ -588,7 +581,15 @@ impl ExecutePorts for HostExecution {
         .map_err(|r| match r.code {
             Some(code) => RunnerConfigError::coded(r.message, &code),
             None => RunnerConfigError::new(r.message),
-        })
+        })?;
+        crate::wiring::start_context::worker::brief(assignment, &block, options).map_err(
+            |refusal| {
+                RunnerConfigError::coded(
+                    format!("the worker is not started: {refusal}"),
+                    refusal.code.as_str(),
+                )
+            },
+        )
     }
     fn attempt_host(&self) -> Result<AttemptHost, RunnerConfigError> {
         Ok(self.attempt_host.clone())

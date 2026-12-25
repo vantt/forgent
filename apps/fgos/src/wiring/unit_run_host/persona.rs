@@ -365,19 +365,6 @@ pub fn persona_lookup(
     })
 }
 
-/// The persona section of a worker prompt, as lines, rendered by the start-context composer.
-pub fn persona_section(
-    persona: &str,
-    pinned_text: Option<&str>,
-    project: &Path,
-    install: &Path,
-) -> Vec<String> {
-    fgos_agent_start_context::persona_section(
-        persona,
-        &persona_lookup(persona, pinned_text, project, install, None),
-    )
-}
-
 #[cfg(test)]
 mod section_tests {
     //! The persona block a head and a worker share: what the host finds and reads (`persona_lookup`) and what the
@@ -386,6 +373,13 @@ mod section_tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     static N: AtomicUsize = AtomicUsize::new(0);
+
+    fn persona_section(persona: &str, pinned: Option<&str>, root: &Path) -> Vec<String> {
+        fgos_agent_start_context::persona_section(
+            persona,
+            &persona_lookup(persona, pinned, root, root, None),
+        )
+    }
 
     fn section(files: &[(&str, &str)], persona: &str, pinned: Option<&str>) -> String {
         let root = std::env::temp_dir().join(format!(
@@ -400,7 +394,7 @@ mod section_tests {
             std::fs::write(path, text).unwrap();
         }
         std::fs::create_dir_all(&root).unwrap();
-        let out = persona_section(persona, pinned, &root, &root).join("\n");
+        let out = persona_section(persona, pinned, &root).join("\n");
         let _ = std::fs::remove_dir_all(&root);
         out
     }

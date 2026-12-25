@@ -1,0 +1,347 @@
+//! The brief of one worker start: the start request of the assignment the engine is about to launch, composed over
+//! the rule set pinned for its unit run. The engine renders the assignment block (data only) and passes it here as the
+//! `assignment` payload; a start that cannot be composed is refused, and the worker is not launched.
+
+use std::io::Write;
+use std::path::Path;
+
+use fgos_agent_context_engine::when_keys::ValueSource;
+use fgos_agent_start_context::{Refusal, RefusalCode, StartRequest};
+use fgos_execution_engine::assignment::builder::{
+    is_read_only_assignment, is_runner_committed, PromptOptions,
+};
+use serde_json::{json, Map, Value};
+
+use super::{
+    compose_start, fill_language, outside_adapters, project_rule_bytes, session_rules, Failure,
+    LiveValues, ObserveSink, SHIPPED_RULES,
+};
+
+/// The file of a unit run (or of a lone assignment) that holds the rule sets its workers are composed over.
+pub(crate) const PIN_FILE: &str = "start-rules.json";
+
+/// The live values, plus the worker's own: a role hint, persona, CLI or workflow the assignment already carries is a
+/// value of its key for this start, so no list of the project's tree refuses the worker that has it.
+struct WorkerValues<'a> {
+    live: &'a LiveValues,
+    own: &'a Map<String, Value>,
+}
+
+impl ValueSource for WorkerValues<'_> {
+    fn values(&self, key: &str) -> Option<Vec<String>> {
+        let mut values = self.live.values(key)?;
+        values.extend(self.own.get(key).and_then(Value::as_str).map(str::to_owned));
+        Some(values)
+    }
+}
+
+fn invalid(why: &str) -> Refusal {
+    Refusal::new(RefusalCode::StartRuleSetInvalid, why)
+}
+
+fn json_of(bytes: &[u8]) -> Result<Value, Refusal> {
+    serde_json::from_slice(bytes).map_err(|e| invalid(&format!("the rule set is not JSON: {e}")))
+}
+
+/// The project's set (absent for a project that compiled none) and the shipped set of every worker of `pin_dir`:
+/// written by the first start, read unchanged by every later one, a resume included.
+fn pinned_sets(root: &Path, pin_dir: &Path) -> Result<(Option<Vec<u8>>, Vec<u8>), Refusal> {
+    let pin = pin_dir.join(PIN_FILE);
+    if !pin.exists() {
+        let project = project_rule_bytes(root);
+        // Only sets that verify are pinned.
+        session_rules(project.as_deref(), SHIPPED_RULES)?;
+        let sets = json!({
+            "project": project.as_deref().map(json_of).transpose()?,
+            "shipped": json_of(SHIPPED_RULES)?,
+        });
+        let temp = pin_dir.join(format!(".{PIN_FILE}.{}", std::process::id()));
+        let written = std::fs::create_dir_all(pin_dir)
+            .and_then(|()| std::fs::File::create(&temp))
+            .and_then(|mut file| file.write_all(sets.to_string().as_bytes()))
+            // A link never replaces: of two seats starting at once, the first pin is the one both read.
+            .and_then(|()| match std::fs::hard_link(&temp, &pin) {
+                Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(e),
+                _ => Ok(()),
+            });
+        let _ = std::fs::remove_file(&temp);
+        written.map_err(|e| {
+            invalid(&format!(
+                "cannot pin the rule sets at {}: {e}",
+                pin.display()
+            ))
+        })?;
+    }
+    let bytes =
+        std::fs::read(&pin).map_err(|e| invalid(&format!("cannot read {}: {e}", pin.display())))?;
+    let mut sets = json_of(&bytes)?;
+    let of = |v: Value| v.to_string().into_bytes();
+    let project = Some(sets["project"].take())
+        .filter(|v| !v.is_null())
+        .map(of);
+    Ok((project, of(sets["shipped"].take())))
+}
+
+/// The workflow the unit run of `pin_dir` belongs to: its own, else that of the case it runs for.
+fn workflow_of(root: &Path, pin_dir: &Path) -> Option<String> {
+    let record: Value =
+        serde_json::from_slice(&std::fs::read(pin_dir.join("unit.json")).ok()?).ok()?;
+    if let Some(id) = record["workflowId"].as_str() {
+        return Some(id.to_owned());
+    }
+    let case = record["workflow"]["caseId"].as_str()?;
+    let events = fgos_workflow::ledger::read_events(root, case, true).ok()?;
+    let start = events.iter().find(|e| e["type"] == "workflow.start")?;
+    start["payload"]["workflowId"].as_str().map(str::to_owned)
+}
+
+/// The facts of the worker `assignment` starts as.
+fn facts_of(root: &Path, assignment: &Value, options: &PromptOptions) -> Map<String, Value> {
+    let text = |value: Option<&Value>| {
+        value
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+    };
+    let writes = if is_read_only_assignment(assignment) {
+        "read-only"
+    } else if is_runner_committed(assignment) {
+        "runner-committed"
+    } else {
+        "open"
+    };
+    let project = root.file_name().map(|n| n.to_string_lossy().into_owned());
+    let mut facts = Map::new();
+    for (key, value) in [
+        ("sessionType", Some("worker".to_owned())),
+        ("role", text(assignment.get("role"))),
+        ("project", project),
+        (
+            "agentCli",
+            Some(
+                options
+                    .agent_cli
+                    .clone()
+                    .unwrap_or_else(|| "generic".into()),
+            ),
+        ),
+        ("seatWrites", Some(writes.to_owned())),
+        (
+            "persona",
+            text(options.persona.as_ref().and_then(|p| p.get("value"))),
+        ),
+        ("domain", text(assignment.get("domain"))),
+        ("stage", text(assignment.get("stage"))),
+        (
+            "workflow",
+            options
+                .pin_dir
+                .as_deref()
+                .and_then(|dir| workflow_of(root, dir)),
+        ),
+    ] {
+        if let Some(value) = value {
+            facts.insert(key.to_owned(), Value::String(value));
+        }
+    }
+    facts
+}
+
+/// The brief of the worker: the matched rules, its persona, then `block`.
+pub(crate) fn brief(
+    assignment: &Value,
+    block: &str,
+    options: &PromptOptions,
+) -> Result<String, Refusal> {
+    let root = options
+        .repo_root
+        .as_deref()
+        .or(options.cwd.as_deref())
+        .ok_or_else(|| invalid("the worker has no project root"))?;
+    let pin_dir = options
+        .pin_dir
+        .as_deref()
+        .ok_or_else(|| invalid("the worker has no directory to pin its rule sets in"))?;
+    let facts = facts_of(root, assignment, options);
+    let mut request = StartRequest::from_json(&json!({
+        "facts": facts,
+        "payloads": [{ "kind": "assignment", "text": block }],
+        "delivery": if options.terminal { "opening" } else { "prompt-arg" },
+        "launch": assignment.get("assignmentId"),
+    }))?;
+    fill_language(root, &mut request);
+    let (project, shipped) = pinned_sets(root, pin_dir)?;
+    let rules = session_rules(project.as_deref(), &shipped)?;
+    let live = LiveValues::read(root).map_err(|e| invalid(&e))?;
+    let values = WorkerValues {
+        live: &live,
+        own: &facts,
+    };
+    let sink = ObserveSink {
+        root: root.to_path_buf(),
+        start: "worker",
+        launch: request.launch.clone(),
+    };
+    let outside = outside_adapters(root, &rules);
+    let pinned = options
+        .persona
+        .as_ref()
+        .and_then(|p| p.get("pinnedText"))
+        .and_then(Value::as_str);
+    match compose_start(
+        root,
+        &request,
+        &rules,
+        &values,
+        &sink,
+        outside.as_ref(),
+        true,
+        pinned,
+    ) {
+        Ok(context) => Ok(context.text()),
+        Err(Failure::Refused(refusal)) => Err(refusal),
+        Err(Failure::Unwired(message)) => Err(invalid(&message)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn project(name: &str) -> (PathBuf, PathBuf) {
+        let root =
+            std::env::temp_dir().join(format!("fgos-worker-brief-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let run = root.join(".fgos/assignments/unit_1");
+        std::fs::create_dir_all(&run).unwrap();
+        (root, run)
+    }
+
+    fn options(root: &Path, run: &Path) -> PromptOptions {
+        PromptOptions {
+            repo_root: Some(root.to_path_buf()),
+            pin_dir: Some(run.to_path_buf()),
+            persona: Some(
+                json!({ "value": "gone", "pinnedText": "name: gone\ndescription: Pinned one.\n" }),
+            ),
+            // A wrapper program: no adapter, so no list of the project's knows the CLI.
+            agent_cli: Some("generic".into()),
+            ..PromptOptions::default()
+        }
+    }
+
+    fn seat(mutation: &str) -> Value {
+        json!({
+            "assignmentId": "asgn_x_001", "role": "producer", "mutation": mutation,
+            "provenance": { "kind": "unit-run" },
+        })
+    }
+
+    /// A project that compiled no rule set still starts its workers with the release's worker rules, before the
+    /// persona and the assignment block, and the start leaves its record.
+    #[test]
+    fn a_project_with_no_compiled_set_gets_the_shipped_worker_rules() {
+        let (root, run) = project("shipped");
+        let text = brief(&seat("mutating"), "THE BLOCK", &options(&root, &run)).unwrap();
+
+        let at = |needle: &str| {
+            text.find(needle)
+                .unwrap_or_else(|| panic!("{needle}: {text}"))
+        };
+        assert!(
+            at("Do not call Work lifecycle verbs") < at("# Persona"),
+            "{text}"
+        );
+        assert!(at("Do not run `git add`") < at("# Persona"), "{text}");
+        assert!(at("Description: Pinned one.") < at("THE BLOCK"), "{text}");
+        assert!(text.ends_with("THE BLOCK"), "{text}");
+        assert!(!text.contains("This operation is read-only"), "{text}");
+
+        let read_only = brief(&seat("read-only"), "B", &options(&root, &run)).unwrap();
+        assert!(
+            read_only.contains("This operation is read-only"),
+            "{read_only}"
+        );
+        assert!(!read_only.contains("Do not run `git add`"), "{read_only}");
+
+        let mut recorded = String::new();
+        let mut dirs = vec![root.join(".fgos/observe")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+                if entry.path().is_dir() {
+                    dirs.push(entry.path());
+                } else {
+                    recorded += &std::fs::read_to_string(entry.path()).unwrap_or_default();
+                }
+            }
+        }
+        assert!(recorded.contains("worker-lifecycle-verbs"), "{recorded}");
+        assert!(
+            recorded.contains("fgos.start.context.shipped_ruleset"),
+            "{recorded}"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The first start of a unit run pins the rule sets: a later one, a resume, gets the same brief although the
+    /// project compiled other rules meanwhile.
+    #[test]
+    fn a_later_start_of_a_unit_run_composes_over_the_sets_pinned_by_the_first() {
+        let (root, run) = project("pin");
+        let first = brief(&seat("mutating"), "B", &options(&root, &run)).unwrap();
+        let rules = super::super::fgos_dir(&root).join(super::super::RULES);
+        std::fs::create_dir_all(rules.parent().unwrap()).unwrap();
+        std::fs::write(&rules, "not a set").unwrap();
+
+        assert_eq!(
+            brief(&seat("mutating"), "B", &options(&root, &run)).unwrap(),
+            first
+        );
+        // A unit run with no pin reads the project's set now, and an invalid one starts no worker.
+        let other = root.join(".fgos/assignments/unit_2");
+        let refused = brief(&seat("mutating"), "B", &options(&root, &other)).unwrap_err();
+        assert_eq!(refused.code, RefusalCode::StartRuleSetInvalid);
+        assert!(!other.join(PIN_FILE).exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The shipped set built into the binary is this tree's core rule units, no more and no less.
+    #[test]
+    fn the_shipped_set_is_the_core_rule_units_of_this_tree() {
+        use fgos_agent_context_engine::rule::RuleFile;
+        use fgos_agent_context_engine::set::{EffectiveRule, EffectiveSet};
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut units: Vec<EffectiveRule> = std::fs::read_dir(repo.join("core/instructions"))
+            .unwrap()
+            .flatten()
+            .map(|entry| {
+                let source = format!("core/instructions/{}", entry.file_name().to_string_lossy());
+                let text = std::fs::read_to_string(entry.path()).unwrap();
+                let mut parts = text.splitn(3, "---\n").skip(1);
+                let yaml = parts.next().unwrap();
+                let body = parts.next().unwrap().trim();
+                let frontmatter =
+                    fgos_yaml_doc::parse(yaml.as_bytes(), fgos_yaml_doc::Profile::Tool, &source)
+                        .unwrap()
+                        .to_json()
+                        .unwrap();
+                let mut unit =
+                    EffectiveRule::from_file(&RuleFile::read(&frontmatter, body, &source).unwrap());
+                unit.body = unit.body.trim().to_owned();
+                unit
+            })
+            .collect();
+        units.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut shipped = EffectiveSet::read(SHIPPED_RULES).unwrap().rules;
+        shipped.sort_by(|a, b| a.id.cmp(&b.id));
+        for rule in &mut shipped {
+            rule.body = rule.body.trim().to_owned();
+        }
+        assert!(
+            shipped == units,
+            "packages/agent-context-engine/shipped/core-rules.json is stale: run `npm run build:skills`"
+        );
+    }
+}

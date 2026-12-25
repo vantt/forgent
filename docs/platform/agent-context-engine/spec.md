@@ -194,6 +194,12 @@ A reader (ASC) opens one JSON file. It needs no pkm and no embedding model. It r
 `rule-set-digest-mismatch`, or with `rule-set-version-unsupported` when `schemaVersion` or `whenKeysVersion` is not
 supported. A reader never re-checks rules; checking is the writer's job.
 
+**Shipped core rules.** `npm run build:skills` also writes
+[core-rules.json](../../../packages/agent-context-engine/shipped/core-rules.json): the `owner: core`, non-outside
+rules of the set just compiled, with their own digest, built into the release's host binary. A project compiles only
+its own tree, so this is how fgOS's core rules reach other projects. How they merge with a project's set is ASC's
+([agent-start-context spec](../agent-start-context/spec.md), section 3.2).
+
 ## 9. Outside units
 
 An outside unit is text in a file an agent CLI reads whole that fgOS did not render: a marker block another tool
@@ -262,3 +268,5 @@ ASC applies the placement rules (its spec, section 3.1); ACE only compiles.
 | Outside text held and labelled by ACE | ACE holds the text other tools write into files a CLI reads whole, unchanged and with tool, version and digest, labels it once per digest and compiles it into the effective set beside the fgOS rules; it still never edits that text. Supersedes "fgOS-owned text only" (2026-11-22). | 2026-12-01 | [ds-2la64d7syu](../../../plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md); owner answer `q-ih7l4xeldo` = A |
 | when-key registry v2 | The registry has three groups. `workType`, `sessionType`, `agentFamily`, `agentCli` and `agentLifecycle` are added; `kind` and `cli` are removed (`setup` and `hook` are deliveries, not moments). `role` narrows to the part in a workflow step, from the domain `roleGraph`. `agentCli` values are the agent-protocol adapter ids, `agentFamily` is a static list extended by editing data. A set compiled with registry v1 is refused until recompiled. | 2026-11-26 | [ds-k435vz65l2](../../../plans/discussions/ds-k435vz65l2-when-key-rename/DISCUSSION.md) |
 | `language` key added to registry v2 without a bump | The `language` key joins `when-keys.v2.json` and the version stays 2. The v1 -> v2 bump removed and renamed keys; this adds one. `EffectiveSet::read` checks only the versions, never a rule's keys, so an older release reading a set that holds a `language` rule fails safe: the fact is absent and the rule is never placed. A bump would refuse every project's compiled set until recompiled, for no safety gain. | 2026-12-19 | [plan 261219-2224-coding-toolchain-port-rust-first](../../../plans/261219-2224-coding-toolchain-port-rust-first/plan.md); D-ADR0100 (one language marker table; a language when-key added to registry v2 with no bump) |
+| `seatWrites` key added to registry v2 without a bump | Values `read-only`, `runner-committed`, `open`: what a worker may write, so worker conduct can be a rule unit. Additive, as `language` was. | 2026-12-25 | owner decision 2026-12-25 |
+| Core rules ship with the release | The compiled core rules are built into the host binary and merged under the set of a project at start. | 2026-12-25 | owner decision A, 2026-12-25 |
