@@ -219,20 +219,32 @@ fn the_tested_tree_digest_is_the_one_the_workflow_computes_for_the_same_subject(
 }
 
 #[test]
-fn a_verify_tail_keeps_the_last_twenty_lines() {
-    let output: String = (1..=30).map(|i| format!("l{i}\n")).collect();
-    let verified = classify(
-        &Ran {
-            passed: false,
-            status: Some(1),
-            timed_out: false,
-            output,
-        },
-        Some(5),
-        1,
+fn a_verify_tail_keeps_the_last_twenty_lines_of_each_stream_within_its_byte_bound() {
+    let tail = |stdout: String, stderr: String| {
+        classify(
+            &Ran {
+                passed: false,
+                status: Some(1),
+                timed_out: false,
+                stdout,
+                stderr,
+            },
+            Some(5),
+            1,
+        )
+        .tail
+    };
+    let numbered = |name: &str| (1..=30).map(|i| format!("{name}{i}\n")).collect::<String>();
+    // A noisy stderr does not push out the failure names at the end of stdout.
+    let both = tail(numbered("o"), numbered("e"));
+    let lines: Vec<&str> = both.lines().collect();
+    assert_eq!(lines.len(), 40);
+    assert_eq!(
+        (lines[0], lines[19], lines[20], lines[39]),
+        ("o11", "o30", "e11", "e30")
     );
-    assert_eq!(verified.tail.lines().count(), 20);
-    assert!(verified.tail.starts_with("l11") && verified.tail.ends_with("l30"));
+    let long = tail("é".repeat(10_000), String::new());
+    assert!(long.len() <= 4096 && long.ends_with('é'));
 }
 
 fn snapshot(head: &str, files: &[(&str, Option<&str>)]) -> WorktreeSnapshot {

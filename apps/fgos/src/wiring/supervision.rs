@@ -7822,6 +7822,14 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
     let session = call.verb.starts_with("session ");
     let commits = matches!(call.verb, "session write" | "session save");
     let finishes = call.verb == "session finish";
+    // A forwarded verb the supervisor gives longer than one verb timeout is waited for as much longer.
+    let factor = match call.args["argv"].as_array() {
+        Some(argv) if call.verb == fgos_run_supervisor::head_request::FGOS_VERB => {
+            let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+            fgos_run_supervisor::head_request::verb_timeout_factor(&words)
+        }
+        _ => 1,
+    };
     // A rotation that started nothing is the caller's refusal, by the reason the request answered.
     let rotates = call.verb == "session rotate";
     let rotated = format!(
@@ -7837,7 +7845,8 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
             if verb == "session write" {
                 confined_request_within(verb, args, prefix, SESSION_WRITE_TIMEOUT)
             } else {
-                confined_request(verb, args, prefix)
+                let timeout = fgos_run_supervisor::head_client::REPLY_TIMEOUT * factor;
+                confined_request_within(verb, args, prefix, timeout)
             }
         },
         std::time::Instant::now,

@@ -313,6 +313,7 @@
   "run": {
     "child": "started with exactly the step environment of the envelope, an absolute session.projectRoot (otherwise envelope.cwd), its own process group, and the parent-death signal on Linux; stdout is its one JSON line, stderr goes to supervisor.log",
     "verbTimeoutMs": 60000,
+    "slowVerbs": "a forwarded `fgos workflow propose` may run 3 times verbTimeoutMs, and its caller waits 3 times its reply timeout; every other request keeps one",
     "onTimeout": "the child's process group is killed and the reply is refused verb-timeout (the head's own launch waits up to 45 s for its binding)",
     "childLine": "{\"v\":1,\"protocol\":1,\"result\":\"done\",\"data\":{...}} or {\"result\":\"error\",\"code\":\"<the entry's code>\",\"message\":\"...\"}; an exit with no such line is detail `the route ended with exit N`",
     "never": "the tick of the supervisor never waits on a request: every connection is served on its own thread, at most 8 at once (a further one is closed unanswered)"

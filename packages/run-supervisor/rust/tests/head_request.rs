@@ -827,6 +827,26 @@ fn a_verb_that_outlives_its_limit_is_killed_and_refused_verb_timeout() {
     let reply = ask(&served.socket, "session start");
     assert_eq!(reply["code"], "verb-timeout");
     assert!(started.elapsed() < Duration::from_secs(10));
+    // Only `workflow propose` is given longer than one verb timeout.
+    use fgos_run_supervisor::head_request::verb_timeout_factor;
+    assert_eq!(verb_timeout_factor(&["workflow", "propose", "--json"]), 3);
+    assert_eq!(verb_timeout_factor(&["workflow", "status"]), 1);
+    assert_eq!(verb_timeout_factor(&["backlog", "add"]), 1);
+    // And the supervisor waits that long for it: a host slower than one timeout still answers.
+    let slow = serve_config(
+        "slow-propose",
+        "sleep 1; echo '{\"data\":{}}'",
+        Ok(true),
+        Identity::default(),
+        &[],
+        Duration::from_millis(600),
+        |mut cfg| {
+            cfg.persona = "lead".to_string();
+            cfg
+        },
+    );
+    let reply = ask_argv(&slow.socket, &["workflow", "propose"]);
+    assert_eq!(reply["result"], "done", "{reply}");
 }
 
 #[test]
