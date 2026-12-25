@@ -1,2 +1,3 @@
 - Added: the marketing pack has a lead skill (`fgos-marketing-leading`), a `brand-guardian` persona and task-specs for `marketing/content-publish`.
 - Changed: `marketing/content-publish` runs a brand check before the human approval (frame of 4 dispatches), and publish refuses a piece without `source_piece` or one derived from a derived piece.
+- Fixed: the doctor's trial seat binding no longer refuses a unit that declares a verify command; the step is answered as passed and nothing is run.
