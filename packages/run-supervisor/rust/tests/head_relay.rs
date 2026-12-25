@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use fgos_run_supervisor::head_relay::{
-    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameCeiling, PlanFileLand, Refusal,
-    RelayPorts,
+    relay, Caller, CallerPlan, Ceilings, FinishFacts, FrameApproval, FrameCeiling, PlanFileLand,
+    Refusal, RelayPorts,
 };
 use fgos_run_supervisor::head_ticket;
 use serde_json::{json, Value};
@@ -36,6 +36,12 @@ impl RelayPorts for Fake {
                 frame_ceiling: plan["frameCeiling"].as_object().map(|c| FrameCeiling {
                     dispatches: c["dispatches"].as_u64().unwrap(),
                     mutating_dispatches: c["mutatingDispatches"].as_u64().unwrap(),
+                    approval: c.get("question").and_then(Value::as_str).map(|question| {
+                        FrameApproval {
+                            question: question.into(),
+                            rigor_floors: serde_json::from_value(c["rigorFloors"].clone()).unwrap(),
+                        }
+                    }),
                 }),
                 dir: plan["dir"].as_str().unwrap().into(),
                 footprint: serde_json::from_value(plan["footprint"].clone()).unwrap(),
