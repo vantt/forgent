@@ -2113,18 +2113,18 @@ impl Lander<'_> {
         let branch = self.checked_out_target(command.target.as_deref()).ok()?;
         let dest = format!("refs/heads/{branch}");
         let tip = self.resolve(&dest).ok()??;
-        // A paths land leaves the tracking ref behind what it pushed, so a difference asks origin itself.
-        let tracking = format!("refs/remotes/{}/{branch}", p.remote.name);
-        if self.resolve(&tracking).ok()?.as_ref() != Some(&tip)
-            && self.origin_tip(&ref_name(&dest).ok()?).ok()?.as_ref() != Some(&tip)
-        {
-            return None;
-        }
         let dirty = p
             .git
             .main_checkout_overlap(p.repo, &[], Some(&scope), None)
             .ok()?;
         if dirty.is_some() || !self.unmatched_entries(paths).ok()?.is_empty() {
+            return None;
+        }
+        // A paths land leaves the tracking ref behind what it pushed, so a difference asks origin itself.
+        let tracking = format!("refs/remotes/{}/{branch}", p.remote.name);
+        if self.resolve(&tracking).ok()?.as_ref() != Some(&tip)
+            && self.origin_tip(&ref_name(&dest).ok()?).ok()?.as_ref() != Some(&tip)
+        {
             return None;
         }
         (self.resolve(&dest).ok()?.as_ref() == Some(&tip)).then(|| nothing_to_land(tip.as_str(), 0))

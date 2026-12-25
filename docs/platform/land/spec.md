@@ -95,16 +95,19 @@ that must hold the slot across its own work (the work-item checkpoint) uses `wit
 a plain paths land is the same two calls, one code path.
 
 **Nothing to land.** A paths land whose named files the trunk already holds succeeds. A plain paths land first looks,
-without the slot, and answers at once when all of these hold: the local target is what origin holds (equal to its
-tracking ref, or else to one read of origin's tip, which a previous paths land leaves necessary); no named path is dirty;
-every named entry matches a tracked file; the local target did not move meanwhile. It then commits, fetches and pushes
+without the slot, and answers at once when all of these hold, read in this order so that a land with a real edit never
+reads origin here: no named path is dirty; every named entry matches a tracked file; the local target is what origin
+holds (equal to its tracking ref, or else to one read of origin's tip, which a previous paths land leaves necessary); the
+local target did not move from before the first of these reads to after the last. It then commits, fetches and pushes
 nothing and does no closing work, so earlier candidates wait for the next land that takes the slot. The look only answers
 this no-op: any failed or disagreeing read goes on to the slot path, and an entry that is `.fgos` or under it always does,
 because the overlap read does not report untracked files there while the commit takes them. The look does not fetch, so
 it does not catch the main checkout up when origin moved since the last fetch (`fgos land --catch-up` and the keeper do).
 On the slot path, a commit that selects nothing gives the same answer, except that a plain paths land still refuses
 `land-paths-empty` when a named entry matches no tracked file. A client holding the slot (`land_paths_held`) is not
-asked that: its list may name a file it has just removed.
+asked that: its list may name a file it has just removed. Unchanged means unchanged as Git reports it: a file marked
+assume-unchanged or skip-worktree, or an ignored file inside a named directory, is not reported, so the answer can still
+be nothing to land.
 
 **Catch-up.** `catch_up` takes the target's merge slot and then fetches and fast-forwards the main checkout, so it waits
 behind a land in flight; a head's `session write` and `fgos land --catch-up` rely on that wait. The keeper uses
