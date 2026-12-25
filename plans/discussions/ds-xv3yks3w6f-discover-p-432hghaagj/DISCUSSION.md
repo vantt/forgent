@@ -34,7 +34,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): đã tái hiện lỗi bằng `ak` thật trong project tạm và tìm ra nguyên nhân nằm ở cách viết dòng hook của chính repo này. Ba điểm discovery để mở đều có đề xuất kèm căn cứ. Còn chờ: Q1 (`q-icksmikuny`), owner duyệt, và đưa nhánh lên main (máy đang từ chối vì đĩa trống dưới 20 GB).
+Vòng 1 (2026-12-25, shaper): đã tái hiện lỗi bằng `ak` thật trong project tạm và tìm ra nguyên nhân nằm ở cách viết dòng hook của chính repo này. Ba điểm discovery để mở đều có đề xuất kèm căn cứ. Owner đã chọn `Approve` ở Q1 (`q-icksmikuny`) ngày 2026-12-25, nên D1-D4 có hiệu lực. Không còn câu hỏi nào mở; bước tiếp theo là lập kế hoạch theo Hand-off.
 
 ## 2. Mục tiêu & đề bài
 
@@ -59,9 +59,9 @@ Các phép đo chạy trong project và HOME tạm, bằng lệnh `ak kit instal
 
 ## 4. Quyết định đã chốt
 
-Chưa có. Đề xuất chờ owner duyệt ở Q1 (`q-icksmikuny`); khi được duyệt thì có hiệu lực:
+Owner duyệt cả bốn ở Q1 (`q-icksmikuny`, `Approve`, 2026-12-25):
 
-| ID | Đề xuất | Vì sao |
+| ID | Quyết định | Vì sao |
 |---|---|---|
 | D1 | Sửa cách viết dòng hook trong repo này, không nhờ `ak` sửa và không đổi luật sở hữu. | §3 dòng 1-5 |
 | D2 | Doctor nhận ra bản trùng theo script, không theo nguyên văn; vẫn chỉ cảnh báo. | §3 dòng 7 |
@@ -71,10 +71,11 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1 (`q-icksmikuny`); khi đượ
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper tái hiện lỗi, tìm nguyên nhân, đề xuất D1-D4, hỏi owner duyệt (Q1).
+- 2026-12-25, trả lời Q1 (`q-icksmikuny`): owner chọn `Approve`, qua secretary. Phạm vi và năm tiêu chí giữ nguyên.
 
 ## 6. Thiết kế đã chốt {#design}
 
-Bản đề xuất, chờ duyệt.
+Bản đã duyệt ở Q1.
 
 ```sh
 # cũ: ak không nhận ra, nên thêm bản thứ hai
