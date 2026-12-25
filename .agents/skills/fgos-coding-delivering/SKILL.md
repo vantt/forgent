@@ -3,7 +3,7 @@ name: fgos-coding-delivering
 user-invocable: false
 description: >-
   Deliver a ready coding plan as its lead: worktrees per phase, review of each
-  diff, merges into the plan branch, land, refresh, closing gate. Use when a
+  diff, syncs into the plan branch, land, closing gate. Use when a
   lead runs the delivery of a coding plan. Examples: "the lead started for a
   plan", "run the next wave", "land the plan branch".
 ---
@@ -26,7 +26,9 @@ This skill is the judgment of delivering code. The commands of verification are 
 - Run a hand-made land script.
 - Resolve a land conflict by hand in the main checkout.
 - Land a phase on the target by itself: only the plan branch lands.
-- Refresh the plan branch while a parallel phase worktree of this plan is live.
+- Rebase a plan or phase branch: branches come together by merge, through `fgos run --sync` ("Bringing branches
+  together").
+- Run a phase in the plan-branch worktree.
 - SIGKILL a test run; stage paths you did not name.
 
 ## The plan check comes first
@@ -39,11 +41,10 @@ A `lane: fast` plan is `withdrawn` instead, as `references/fast-lane.md` says fo
 ## Per wave
 
 The plan integrates on one **plan branch**, `<plan slug>/plan`, checked out in one plan-branch worktree
-`<plan dir name>-plan` that you create once, before the first wave. Pushing the plan branch after each merge into it is
-what makes a finished phase durable. A **sequential** phase (one that cannot start before the previous one ends) runs in
-the plan-branch worktree, one commit per phase, with no worktree of its own. The **parallel** phases of one wave
-(disjoint footprints) each run in their own worktree and branch, forked from the plan branch tip. A plan with one phase
-(a fast plan included) needs no separate plan branch: that phase's branch is the plan branch.
+`<plan dir name>-plan` that you create once, before the first wave, and keep for yourself. **Every phase** works on its
+own phase branch `<plan slug>/p<NN>` in its own worktree, forked from the plan branch tip: a sequential phase too
+(fork it after the phase before it is back), and the one phase of a single-phase plan (a fast plan included). Pushing
+the plan branch after a phase comes back is what makes the phase durable.
 
 A case is bound to one worktree, so each phase worktree has its own case. A phase worktree branched after a merge
 moved the plan branch starts on another commit, so `workflow start` offers no `--inherit` from an earlier case and the
@@ -52,7 +53,7 @@ plan reads run again.
 1. **Worktree.** Before creating one, look for it in `git worktree list` and reuse it (a lead that slept, or a restarted
    one, finds its unmerged work in it); create it only when absent. Nothing stores a copy of the path. The plan-branch
    worktree is `<plan dir name>-plan` on `<plan slug>/plan`
-   (`fgos worktree create <path> --branch <plan slug>/plan --base <target>`); a parallel phase's is
+   (`fgos worktree create <path> --branch <plan slug>/plan --base <target>`); a phase's is
    `<plan dir name>-p<NN>` on `<plan slug>/p<NN>`
    (`fgos worktree create <path> --branch <plan slug>/p<NN> --base <plan slug>/plan`). The path is absolute, in the
    sibling worktrees directory of the project (`<parent of the project root>/<project directory name>-worktrees/`),
@@ -60,21 +61,50 @@ plan reads run again.
    worktree by it). Reuse one worktree for every unit of the same phase.
 2. **Run** each phase as a unit inside its case (`fgos-workflow`, "Running work inside a case"), with the phase file as
    the brief. Node tests the phase names run outside the unit's sandbox when the unit could not run them.
-3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD` of
-   a parallel phase's branch, the phase's commit on the plan branch for a sequential one), with the phase file as the
-   spec. Fix blocking findings through another unit in the phase worktree, or
-   yourself when the fix is within your bound (run its tests, commit it, and send that diff to a reviewer on another
-   model). A `lane: fast` plan reviews as
-   `references/fast-lane.md` says, not by this step.
-4. **Merge** a parallel phase that passed the phase verification of the domain doctrine and its review into the plan
-   branch (a unit in the plan-branch worktree), remove its worktree at once
-   (`fgos worktree remove <path> --delivered-to <plan slug>/plan`), and push the plan branch
-   (`fgos plan-branch-push`, which sends only your own `<plan slug>/plan`, with a lease on the tip you last saw; a
-   refusal means the remote moved: fetch, rebase, push again).
+3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD`
+   in the phase worktree), with the phase file as the spec. Fix blocking findings through another unit in the phase
+   worktree, or yourself when the fix is within your bound (run its tests, commit it, and send that diff to a reviewer
+   on another model). A `lane: fast` plan reviews as `references/fast-lane.md` says, not by this step.
+4. **Bring the phase back** once it passed its review: "Bringing branches together", one phase at a time. Then remove
+   its worktree (`fgos worktree remove <path> --delivered-to <plan slug>/plan`).
 5. **Verify the combined tree** after a wave: the integration verification of `../_shared/plan-contract.md` section 4 on
    the plan branch.
 6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress"): `done` once the phase
-   is merged into the plan branch and verified there.
+   is back on the plan branch.
+
+## Bringing branches together
+
+A **sync** is a run with no prompt: the runner merges `<ref>` into the worktree's branch and commits. It starts no
+worker and spends nothing of the frame unless the merge conflicts; then a worker edits the conflicted files and that
+run counts as any other. It is a writing run of that worktree's case, so the case needs its plan check passed and one
+writing dispatch left:
+
+    fgos run --sync <ref> --worktree <path> --writes <paths> --case <caseId> --activity scoped-subtask \
+      --route may-instead --reason "sync <ref>"
+
+`--writes` takes paths of the plan's footprint (for a phase worktree, the phase's). It does not limit what the merge
+brings in, and conflicted files join the worker's scope by themselves. The run answers with a ticket
+(`fgos request result <id> --wait 110`) that names the `unitRunId`; `sync.status` in
+`.fgos/assignments/<unitRunId>/unit.json` of the main checkout is `up-to-date`, `merged` or `conflicted`. Your
+plan-branch worktree has its own case, opened as any other (`fgos-workflow`, "Running work inside a case"), with the
+plan check as its first run.
+
+For each finished phase, one at a time:
+
+| Step | Worktree | Do |
+|---|---|---|
+| 1 | plan branch | sync `origin/<target>` |
+| 2 | phase | sync `<plan slug>/plan`; a conflict is fixed here, by the worker this run starts |
+| 3 | phase | only when step 2 answered `merged` or `conflicted`: the phase verification of the domain doctrine; fix a red through another unit here |
+| 4 | plan branch | sync `<plan slug>/p<NN>` (no worker: the phase already holds the plan branch), then `fgos plan-branch-push` |
+
+`fgos plan-branch-push` sends only your own `<plan slug>/plan`. A refusal means the remote moved: sync
+`origin/<plan slug>/plan` in the plan-branch worktree and push again; refused again, raise `coordination-help`.
+
+A sync whose conflict the worker did not finish leaves the merge open, and no other run can write in that worktree.
+Take it off with `fgos run --resume <unitRunId> --abort-sync --worktree <path>` (the branch and its files go back to
+what they were before the merge), then sync again, or give the conflict to a stronger worker: the same sync with
+`--rigor high`.
 
 ## Land point
 
@@ -82,8 +112,8 @@ The plan branch lands with `fgos land <plan slug>/plan` after the pre-land verif
 plan branch: the land door runs no check of its own, so that verification is what proves the branch. The default land
 point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the closing gate
 and leaves the target coherent (no later wave must still change what this wave left half-done); say in your report which
-you chose and why. **Refresh** the plan branch against the target as the doctrine says, between waves and once before a
-land point; a phase branch never refreshes itself. A land removes no worktree: the landed one and its branch stay, and
+you chose and why. Before a land point, sync `origin/<target>` in the plan-branch worktree and verify that
+tree. A land removes no worktree: the landed one and its branch stay, and
 the keeper removes a delivered, clean one once it has been idle for `cleanup.ttlDays` days (a squash land's worktree
 counts as delivered by its content). Ask nobody about a worktree: the `fgos keeper run` output and
 `.fgos/runtime/keeper/cleanup-kept.json` of the main checkout name what stays, with the refusal code.
