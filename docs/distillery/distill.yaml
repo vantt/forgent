@@ -1,7 +1,7 @@
 # distill learning area: goal, domains, sources (cursor + coverage) and intake.
 # Written by distill.mjs; comments are not kept, so put reasons in fields. Lessons live in lessons/<domain>.yaml.
 goal:
-  status: draft
+  status: confirmed
   purpose: >-
     Forgent (fgOS) is the platform layer under agent applications: the infrastructure,
     skills and automation that let developers forge new agents instead of rebuilding
