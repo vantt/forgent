@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "Mailbox: the scheduled cross-machine sync runs again, a send to a session no longer running is refused at once, and status shows delay and loss per route"
-status: draft
+status: ready
 blockedBy: []
 footprint:
   - plans/261225-1225-mailbox-delivery-latency-and-loss/**
