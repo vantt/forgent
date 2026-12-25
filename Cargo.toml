@@ -21,6 +21,7 @@ members = [
     "packages/process/rust",
     "packages/holder-lock/rust",
     "packages/scheduler/rust",
+    "packages/fgosd/rust",
     "packages/run-supervisor/rust",
     "packages/agent-protocol/rust",
     "packages/terminal-control/rust",

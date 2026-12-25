@@ -185,6 +185,33 @@
       "note": "serialises the read, the checks and the append of one work-item write in a repository, so two sessions never both pass the same base-version or key check and writes in unrelated repositories never wait on each other (apps/fgos/src/wiring/backlog_host.rs); never held across git, network or a merge slot; ranks below event-seal"
     },
     {
+      "name": "fgosd",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/fgosd.lock",
+      "owner": "fgosd",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); held by the worker for its whole life and the truth of whether it runs; no process domain is ever declared on it, so a successor never kills what a pulse started"
+    },
+    {
+      "name": "fgosd-guard",
+      "kind": "lease",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/fgosd-guard.lock",
+      "owner": "fgosd",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); held by the guard for its whole life; no process domain is ever declared on it"
+    },
+    {
+      "name": "fgosd-install",
+      "kind": "mutex",
+      "scope": "machine",
+      "rank": 80,
+      "v3Path": "<lockRoot>/fgosd-install.lock",
+      "owner": "fgosd",
+      "note": "new lock, no v1 predecessor; <lockRoot> is always <home>/.local/state/fgos/locks of the account's own home, whatever FGOS_STATE_HOME says, so one account has one fgosd (packages/fgosd/rust/src/files.rs Machine::lock_root); serialises installing, replacing and removing the fgosd binary and its OS entry; no process domain is ever declared on it"
+    },
+    {
       "name": "identity-pins",
       "kind": "mutex",
       "scope": "machine",
@@ -237,15 +264,6 @@
       "v3Path": "<fgosDir>/locks/state.reclaim.lock",
       "owner": "4.3",
       "note": "events and claims merge into one hot mutex; v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/state.hot (contracts/hot-lock.v1.json). No writer takes it since harden 5m deleted the Node Work store; the row stays so a record an older release left is still judged and cleaned"
-    },
-    {
-      "name": "porting-events",
-      "kind": "hot-mutex",
-      "scope": "repo",
-      "rank": 60,
-      "v3Path": "<fgosDir>/locks/porting-events.reclaim.lock",
-      "owner": "4.3",
-      "note": "v3Path is the kernel lock that serialises cleanup of a dead holder, the hot record itself is <fgosDir>/locks/porting-events.hot (contracts/hot-lock.v1.json). No writer takes it since the porting log moved to the distill skill (e12649b6f1); the row stays so a record an older release left is still judged and cleaned"
     },
     {
       "name": "worktree-admin",

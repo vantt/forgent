@@ -1,0 +1,665 @@
+# distill learning area: goal, domains, sources (cursor + coverage) and intake.
+# Written by distill.mjs; comments are not kept, so put reasons in fields. Lessons live in lessons/<domain>.yaml.
+goal:
+  status: confirmed
+  purpose: >-
+    Forgent (fgOS) is the platform layer under agent applications: the infrastructure,
+    skills and automation that let developers forge new agents instead of rebuilding
+    that foundation, and that run business workflows and other projects' development
+    reliably, with the human released from waiting on every answer. Distill exists to
+    learn, from teams that already hit the failures fgOS has not, which mechanisms make
+    that foundation safer, faster to ship on, and cheaper to keep correct.
+  core_domains:
+    - harness
+    - orchestration
+    - skills
+    - routing
+    - workflow
+  in_scope:
+    - >-
+      how agents are started, supervised, routed, handed work and stopped (harness,
+      orchestration, routing)
+    - >-
+      how skills and instructions reach an agent, and stay small and correct (skills,
+      context-memory)
+    - >-
+      plans, gates and proof that make a change done and trustworthy (planning,
+      quality-gates, testing-evals)
+    - >-
+      durable state, contracts and boundaries between components (integration-contract,
+      config-packaging, repo-layout)
+    - 'safety of unattended runs: confinement, untrusted input, reversible steps (safety)'
+    - how the system learns from its own friction and metrics (self-improvement)
+  out_of_scope:
+    - the internals of any single agent application built on fgOS
+    - >-
+      UI polish and end-user product features unrelated to running agents (ux, unless it
+      cuts owner attention)
+    - >-
+      benchmarks and model quality as such; fgOS routes models, it does not train or
+      rank them
+    - porting or implementing a lesson (a separate job, decided by the human)
+  failures_it_prevents:
+    - >-
+      an agent works without the context, rule or contract it needed, because
+      instructions were too large, scattered or stale
+    - two mechanisms do the same job and drift apart (the L10 add-alongside failure)
+    - >-
+      a run is called done before it is merged or durable, or green is faked by a
+      test-only switch (L5, L9)
+    - >-
+      an unattended run exceeds its approved frame, or damages state with no reverse
+      path
+    - >-
+      the owner is asked what the system could decide, or is left waiting on a question
+      that blocks unrelated work
+    - concurrent heads collide on shared files, locks or the main checkout
+    - untrusted text from a document or worker is executed as an instruction
+    - the same obstacle is hit repeatedly because nobody recorded it
+
+domains:
+  - name: harness
+    definition: >-
+      the runtime shell around an agent: launching it, its sandbox, its terminal or
+      pane, its sessions and their lifecycle
+  - name: skills
+    definition: how skills are authored, sized, described, discovered, installed and kept current
+  - name: hooks
+    definition: >-
+      event hooks that run before or after agent actions to enforce rules or record
+      facts
+  - name: workflow
+    definition: >-
+      defined sequences of stages an item moves through, including who may move it and
+      when it stops
+  - name: orchestration
+    definition: >-
+      running several agents or heads together: dispatch, supervision, parallel work,
+      handoff and recovery
+  - name: routing
+    definition: >-
+      choosing which agent, model, executor or skill takes a piece of work, and
+      explaining why
+  - name: integration-contract
+    definition: >-
+      the explicit interfaces, schemas and trust boundaries between components, agents
+      and external tools
+  - name: context-memory
+    definition: >-
+      what an agent knows at the start and over time: always-loaded rules, retrieval,
+      memory layers, compaction
+  - name: planning
+    definition: >-
+      turning intent into plans, phases, acceptance criteria and approvals before
+      building
+  - name: quality-gates
+    definition: >-
+      checks that decide whether work may proceed or land: review, verification,
+      definition of done
+  - name: docs-style
+    definition: >-
+      how documentation and agent-facing text are structured, written, owned and kept in
+      agreement with code
+  - name: tooling
+    definition: >-
+      CLI verbs, scripts and developer tools that agents and people call, and how they
+      are designed
+  - name: config-packaging
+    definition: >-
+      configuration, installation, versioning, release and distribution of the platform
+      and its parts
+  - name: repo-layout
+    definition: >-
+      how files, directories and generated artifacts are organized and who owns each
+      path
+  - name: safety
+    definition: >-
+      confinement, permissions, untrusted input, destructive-action guards and
+      reversibility
+  - name: self-improvement
+    definition: >-
+      capturing friction, metrics and outcomes so the system corrects its own causes
+      over time
+  - name: ux
+    definition: >-
+      the owner-facing experience: what is shown, asked and reported, and how much
+      attention it costs
+  - name: testing-evals
+    definition: 'tests, evals and proof design: what a test preserves, how behavior is verified'
+
+sources:
+  - name: beads-rust
+    type: git-repo
+    url: https://github.com/Dicklesworthstone/beads_rust
+    cursor: ab0288cb
+    analyzed: '2026-07-15'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # beads-rust (br) — Feature Index
+
+      Rust reimplementation của beads (`br`, tác giả Dicklesworthstone — KHÁC người với Go `bd` của Steve Yegge). **Đây là source SIÊU đối chiếu**: br fork Go bd tại kiến trúc "classic" (SQLite + JSONL, PRE-Gastown) rồi **cố ý bỏ đúng những hướng bd đã đi** — Dolt-as-truth, Gastown multi-agent (agent/molecule/gate/rig/convoy), daemon/RPC, federation, Linear/Jira — và thay vào đó tôi-luyện chính cái lõi classic đó bằng độ nghiêm Rust + một tầng safety/reliability/agent-ergonomics dày. LoC ~33k so với ~276k của Go bd (`docs/ARCHITECTURE.md`), `#![forbid(unsafe_code)]`, clippy pedantic+nursery deny. Là bằng chứng "con đường KHÔNG đi" của beads:dolt-as-versioned-truth — sibling giữ nguyên SQLite+JSONL-classic và chứng minh lõi đó vẫn đủ khi single-writer + cần git-diffable. Scope scan: conceptual model + agent-facing surface + storage/sync/reliability mechanics + testing/self-improvement disciplines; KHÔNG quét 273 file Rust cấp dòng (sqlite.rs 24k dòng chỉ đọc cấu trúc). Inventory gốc: `plans/reports/distill-beads-rust-core-model-260715.md`, `plans/reports/distill-beads-rust-agent-surface-260715.md`, `plans/reports/distill-beads-rust-storage-sync-260715.md`, `plans/reports/distill-beads-rust-quality-ecosystem-260715.md`.
+  - name: beads-viewer-rust
+    type: git-repo
+    url: https://github.com/Dicklesworthstone/beads_viewer_rust
+    cursor: 7f96da4
+    analyzed: '2026-07-15'
+    domains_covered:
+      - harness
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - ux
+      - testing-evals
+      - self-improvement
+      - skills
+    notes: |-
+      # beads-viewer-rust (bvr) — Feature Index
+
+      **Tầng phân-tích + trực-quan-hóa + xuất-máy-đọc ĐẶT TRÊN `beads`** (Rust rewrite của beads-viewer gốc, Dicklesworthstone, ~77k dòng Rust + JS/wasm frontend). Nó KHÔNG phải tracker — nó ĐỌC đồ thị issue của `beads` (`sources/beads.md`) rồi sinh ba mặt: **robot** (JSON/TOON máy-đọc cho agent), **TUI** (12 view mode cho người), **static pages** (viewer offline sql.js/wasm). Vì vậy đây là **anh em ruột của `beads`** — chỗ để học "sau khi có đồ thị-việc, làm gì với nó": triage giải-thích-được, forecast, drift, what-if, gợi ý tự-chỉnh. Đồng thời bản thân bvr là một **cuộc port spec-first** (giống repository-harness→beehive) nên có bài học riêng về kỷ luật port + conformance.
+
+      Scope scan: intelligence subsystem (`src/analysis/` 23 module) + core app (robot/tui/loader/model/export) + agent-facing docs (README/AGENTS/FEATURE_PARITY/TUI_GAP_ANALYSIS) + test discipline + frontend fallback. Inventory gốc: `plans/reports/distill-beadsviewerrust-analysis-260715-report.md`, `plans/reports/distill-beadsviewerrust-coreapp-260715-report.md`, `plans/reports/distill-beadsviewerrust-docs-260715-report.md`, `plans/reports/distill-beadsviewerrust-frontend-tests-config-260715-report.md`.
+  - name: beads
+    type: git-repo
+    url: https://github.com/steveyegge/beads
+    cursor: 777d24b87
+    analyzed: '2026-07-14'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # Beads (bd) — Feature Index
+
+      Memory/task-graph **cho coding agents** (Steve Yegge, Go, ~1.6k file — production-grade, dogfood chính nó qua `issues.jsonl` + `.beads/`). Issue là node đồ thị với 10 loại dependency; "ready work" là truy vấn dẫn xuất; agent có memory loop (`bd remember`/`bd prime`) và vòng đời workflow hóa-học (formula→molecule). **Phát hiện quan trọng nhất @303e263: beads đã PIVOT khỏi JSONL-as-truth** — Dolt SQL (`.beads/dolt/`, versioned-DB, gitignored) giờ là canonical source, JSONL chỉ còn là interchange/export. Scope scan: conceptual model + agent-facing docs + storage-truth mechanics + engdocs ADR/design; KHÔNG quét 1.6k file Go hay 18 integration. Inventory gốc: `plans/reports/distill-inventory-260714-0030-beads-*.md`.
+  - name: beehive
+    type: git-repo
+    url: >-
+      https://github.com/vantt/beegog (fork tracked as primary clone here); upstream origin
+      https://github.com/thanhsmind/beegog (project was originally named bee, renamed to
+      beegog, Rust core added)
+    cursor: 05a131f
+    analyzed: '2026-08-17'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      v1 frontmatter kept: last_analyzed_version: v2.7.0
+
+      # Beehive — Feature Index
+
+      > **Merged 2026-08-17** from two independent distillation passes over the same project (bee → renamed → beegog, now tracked here as `beehive`): the **beegog git-repo snapshot pass** (commit-hash versioned, `Seen: <sha>`) and the **bee living-doc pass** (semver-tag versioned, `Seen: <version>`). The two passes used the same 18-domain taxonomy in the same order and, on inspection, produced zero overlapping entry slugs — every `###` entry below is unique, so domain sections concatenate both passes' entries (beegog-pass entries first, then bee-pass entries) with nothing dropped or deduplicated.
+
+      ## Provenance: beegog snapshot pass (commit 05a131f, 2026-07-21)
+
+      Plugin suite "validate-first agentic development" cho Claude Code + Codex. Chưng cất từ 7 upstream (khuym, gsd-core, superpowers, claudekit, repository-harness, gstack, compound-engineering — xem `docs/01-distillation.md` của repo). Inventory gốc: `plans/reports/ref-scan-inventory-260713-1224-beegog-*.md`.
+
+      > **Delta @05a131f (2026-07-21, bee 1.4.0→1.7.10-rc):** đợt **hardening đa-phiên** — ~120 commit, 1112 file. Chủ đề xuyên suốt: mọi thứ trước đây đúng-nhờ-quy-ước nay đúng-nhờ-khoá. 23 cơ chế mới: named store-lock 2-tầng-stale + pid-liveness (`store-lock-named-mutex`), ledger hold chéo-worktree (`cross-worktree-holds-ledger`), merge-back staged gate bằng verify (`worktree-merge-staged-verify-gate`), vòng tự-sửa judge/budget/revision-ledger (`semantic-judge-verdict-loop`, `cell-lifetime-budgets-anti-loop`, `judge-standard-change-class-matrix`, `frozen-judge-file-scope`), advisor là tiền-điều-kiện CƠ-HỌC của Gate 3 (`advisor-consult-gate-precondition`), payload dispatch sinh-bằng-code + đòi claim ownership (`dispatch-prepare-payload-builder`, `pinned-tier-agent-types`), khai quật transcript sau crash (`crash-transcript-recovery-mining`), verify song song + discovery theo quy ước + manifest floor + conformance hộp-đen + env hermetic + tách monolith test + CI Windows tự-khai-giới-hạn (6 entry `testing-evals`), archive cell có journal (`cell-archiving-transaction`), plugin preflight chứng-bằng-hash (`plugin-distribution-preflight-proof`), overlay config máy-cục-bộ, plan đóng băng tại Gate 2 (`plan-freeze-at-gate`), gate gộp tiny/small (`merged-gate-tiny-small`), small-lane serial 1 execution worker (`small-lane-serial-execution`). UPDATE: claims (session auto-adopt + sweep reset cell), reservations (RMW dưới lock), worktree (grant/bootstrap/new/admin-lock), model tier (economics + channel + native/cli branch), lane ceremony v3 (flag hẹp lại, cap chỉ đếm file sản phẩm), installer PS1 rollback, Codex `commandWindows` bootstrap.
+      >
+      > **Delta @94b4a31 (2026-07-18, bee 0.1.44→1.4.0):** đợt lớn nhất từ trước — thêm 10 cơ chế mới: parallel scheduler (`computed-parallel-schedule`), worktree isolation (`independent-feature-worktrees`), fan-out read-only capability (`read-only-analyst-fanout`), native-Codex wait discipline (`native-codex-wait-discipline`), Codex parity (`codex-runtime-parity`), performance-log chéo-dự-án (`performance-log-cross-project-matrix`), release manifest+tuple (`release-tuple-manifest-integrity`), source-identity classifier, product-root repo-divorce, LLM.md front-door. UPDATE: gate-bypass 4 mức + stop-net, model-tier gather-only external, write-guard +2 nhánh (docs/history code, AskUserQuestion), installer fail-closed parity, dispatcher `config` group.
+
+      ## Provenance: bee living-doc pass (v1.3.9 → v2.7.0, 2026-07-18 → 2026-08-17)
+
+      > Re-extracted at bee v1.18.3 on 2026-07-28 (prior cursor: v1.3.9,
+      > 2026-07-18 — a 15-version gap with no changelog available, so this pass
+      > treats the current snapshot as accumulated truth per distill's delta
+      > discipline rather than replaying history). Source: a cloned snapshot of
+      > the 18 `bee-*` skill dirs + the `AGENTS.md` bee operating block, taken
+      > from the forgent-workshop project (`upstreams/bee/`, gitignored, re-clone
+      > to refresh). bee grew substantially in this window: 3 entirely new skills
+      > (`bee-herding`, `bee-qualifying`, `bee-context-locking`), a new
+      > `docs/knowledge/` bundle state-layer superseding `docs/specs/` as primary
+      > truth, a model-tier system with pinned agent types, and a proof-tier/
+      > test-economy system replacing the old blanket red-first rule. Full
+      > mechanical inventory (much deeper than this curated index): 3 group
+      > reports at `docs/distillery/reports/distill-bee-inventory-2026-07-28-group-{a,b,c}.md`,
+      > plus the original `docs/distillery/reports/distill-bee-inventory-2026-07-18.md`.
+      > **Domain-taxonomy proposal — resolved 2026-07-28 (user):** `bee-herding`
+      > (autonomous multi-pane/worktree dispatch+merge loop) genuinely spans
+      > several facets at once — orchestration, TUI/pane automation, fleet
+      > automation, unattended-ops — user confirmed all of these read as correct
+      > simultaneously, none wins as *the* single domain. Left filed under
+      > `orchestration` below (no `taxonomy.txt` edit); a one-kebab-case-domain-
+      > per-line taxonomy doesn't fit a concern this multi-faceted anyway. It's a
+      > different shape of concern (cross-session/cross-process automation) than in-session
+      > fan-out tiering.
+
+      > **SCOPED delta pass at v2.7.0 on 2026-08-17 (tsk-37i, triggered by a
+      > citation-discipline discussion, not a scheduled full re-scan) — NOT a
+      > full re-inventory.** Version-check correction: the request that triggered
+      > this pass assumed bee had "released to 0.2.x" — real state per
+      > `git tag`/`git log` on the live upstream (`/home/vantt/projects/beegog`,
+      > remote `https://github.com/thanhsmind/beegog`) is tag `v2.7.0`, and the
+      > local `upstreams/bee/` snapshot this file describes was **1213 commits**
+      > behind origin/main at check time (last synced 2026-07-28; this session
+      > pulled the `beegog` checkout fresh to close that gap for research
+      > purposes, `upstreams/bee/` itself is untouched). No `v0.2.x` tag exists
+      > anywhere in the project's history. Between v1.18.3 and v2.7.0 the project
+      > changed shape, not just version: renamed bee → beegog, gained a Rust core
+      > (`packages/bee-rs/`, `crates/`) alongside the original Node package, and
+      > `docs/knowledge/` (announced as new at v1.18.3) is now the primary,
+      > heavily-populated state layer with dozens of `areas/*.md` concept files —
+      > a 1213-commit gap is not safely treated as "accumulated truth" the way
+      > distill's delta discipline handled the 15-version gap above; this pass
+      > deliberately reads only the two `docs/knowledge/areas/` concepts directly
+      > relevant to the triggering question (decision citation/reversal
+      > discipline, instruction-text citation discipline) rather than claiming
+      > the same accumulated-truth coverage the 1.18.3 pass claimed. **A full
+      > re-distill of beegog v2.7.0 is a separate, larger task this pass does not
+      > attempt** — flagged as an open gap below, not silently skipped.
+  - name: claudekit-engineer
+    type: git-repo
+    url: https://github.com/claudekit/claudekit-engineer
+    cursor: ed8a1fa7
+    analyzed: '2026-08-25'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # claudekit-engineer — Feature Index
+
+      Note on scope: this is the exact upstream this machine's global `~/.claude/`
+      config is built from (rules/agents match near-verbatim). Curated by
+      architectural relevance to fgOS, not exhaustive per-skill — most
+      content-capability skills (mobile-development, shopify, payment-integration,
+      threejs, shader, remotion, media-processing, etc: ~50 of the 87 shipped
+      skills) carry no platform-architecture lesson and are intentionally omitted.
+      Full mechanical facts for every skill live in
+      `plans/reports/distill-inventory-claudekit-engineer-*-260825-1721-report.md`
+      if a future pass wants to revisit an omitted one.
+  - name: compound-engineering-plugin
+    type: git-repo
+    url: https://github.com/EveryInc/compound-engineering-plugin
+    cursor: 32fae6c
+    analyzed: '2026-07-17'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # compound-engineering-plugin — Feature Index
+
+      Plugin "compound engineering" của EveryInc (Kieran Klaassen & Trevin Chow): một bộ **31 skill `ce-*`** (brainstorm→plan→work→review→compound) đóng gói thành plugin phân phối **native tới ~11 coding-agent platform cùng lúc** qua một converter engine TypeScript (~10.9K LOC). Đây là source ĐÚNG-CHỦ-ĐỀ nhất của distillery này: nó LÀ triết lý "compounding" mà `bee-compounding` hiện thân — nhưng giải nó bằng document-set gardening + grounding validation thay vì append-only. Hai đóng góp không nguồn nào khác có: (1) **multi-target converter/writer engine** — câu trả lời built-out nhất cho bài dual-runtime (đối lại beehive `.codex`/`.agents` projection); (2) **learning-as-gardened-document-set** — learnings được Keep/Update/Consolidate/Replace/Delete, không chỉ tích lũy. Inventory gốc: `plans/reports/distill-ce-plugin-skills-core-260717.md`, `plans/reports/distill-ce-plugin-skills-compound-260717.md`, `plans/reports/distill-ce-plugin-converter-engine-260717.md`, `plans/reports/distill-ce-plugin-packaging-docs-260717.md`.
+  - name: council-of-high-intelligence
+    type: git-repo
+    url: https://github.com/0xnyk/council-of-high-intelligence
+    cursor: fd9f4e5
+    analyzed: '2026-10-04'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # council-of-high-intelligence (0xNyk) — Feature Index
+
+      > Extracted from HEAD `fd9f4e5` on 2026-10-04. Clone: `upstreams/council-of-high-intelligence`. Phạm vi: một skill `/council` (không phải thư viện) — một coordinator protocol dài (`SKILL.md`, ~950 dòng, bốn bản mirror theo host) điều phối 18 persona "lăng kính" qua vòng thảo luận cố định, trả verdict có đo được. Bản chất: **deliberation protocol là prose cho LLM coordinator**, không có code runtime; phần code duy nhất là script kiểm tra/cài đặt.
+
+      Nguồn chỉ làm một việc: đưa một quyết định khó cho nhiều persona khác hẳn nhau, giữ vị trí đầu độc lập, ép bất đồng trực diện, rồi trả verdict giữ nguyên điều chưa giải quyết, dissent, kill criteria và bước tiếp theo cụ thể.
+  - name: herdr
+    type: git-repo
+    url: https://github.com/ogulcancelik/herdr
+    cursor: a0678a3
+    analyzed: '2026-07-17'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+      - routing
+      - integration-contract
+    notes: |-
+      # herdr — Feature Index
+
+      > Extracted from HEAD `a0678a3` on 2026-07-15. Clone: `upstreams/herdr`. Full inventory report: `docs/distillery/reports/distill-herdr-inventory-2026-07-15.md`.
+
+      > Backfilled 2026-07-18 for the two domains this host's taxonomy adds beyond the
+      > original scan (`routing`, `integration-contract`). These sit one layer below the
+      > doc-level entries above — raw implementation, verified at HEAD `a0678a3`.
+  - name: learn-harness-engineering
+    type: living-doc
+    url: https://walkinglabs.github.io/learn-harness-engineering/en/
+    cursor: null
+    analyzed: null
+    domains_covered: []
+  - name: marketing-cockpit
+    type: git-repo
+    url: https://github.com/vantt/marketing-cockpit
+    cursor: 588d800
+    analyzed: '2026-07-13'
+    domains_covered:
+      - integration-contract
+      - config-packaging
+      - skills
+      - orchestration
+      - routing
+      - workflow
+      - quality-gates
+      - testing-evals
+      - hooks
+      - context-memory
+      - harness
+      - planning
+      - docs-style
+      - tooling
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+    notes: |-
+      # Marketing Cockpit (fgOS) — Feature Index
+
+      Framework marketing-ops **agent-agnostic**: một core `.fgOS/` (39 skill, 20 agent, 32 workflow — thuần Markdown/YAML, không code runtime) projected sang nhiều nền tảng AI (Claude deployed, Gemini/Codex/OpenAI planned) qua **adapter mỏng**. Triết lý: "You bring the brand. The framework brings the expertise." Điểm học cho forgent là **META-kiến trúc framework** (cách giữ agent-agnostic, structure skill/agent/workflow/eval/hook/memory), KHÔNG phải nội dung marketing. Bỏ qua (ngoài phạm vi): 130+ file flow catalog, kho ADR `docs/07-decisions` (61 file), `docs/08-research` (31 file), nội dung marketing domain. Inventory gốc: `plans/reports/distill-inventory-260713-2201-fgos-*.md`.
+  - name: okf
+    type: git-repo
+    url: https://github.com/GoogleCloudPlatform/open-knowledge-format.git
+    cursor: ad30107
+    analyzed: '2026-09-21'
+    domains_covered:
+      - docs-style
+      - context-memory
+      - integration-contract
+      - quality-gates
+      - safety
+      - tooling
+      - repo-layout
+      - testing-evals
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - planning
+      - config-packaging
+      - self-improvement
+      - ux
+    notes: |-
+      # Open Knowledge Format (OKF) — Feature Index
+
+      > Full scan of OKF v0.2 at `ad30107`. The important improvement over v0.1 is not a larger schema; it is making provenance, trust, freshness, lifecycle, and attestation queryable while keeping the base format permissive.
+
+      ## v0.2-delta
+  - name: pi
+    type: git-repo
+    url: https://github.com/earendil-works/pi
+    cursor: e5dde9a
+    analyzed: '2026-08-18'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - routing
+      - integration-contract
+      - context-memory
+      - quality-gates
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - ux
+      - testing-evals
+      - orchestration
+      - planning
+      - docs-style
+      - self-improvement
+    notes: |-
+      # pi — Feature Index
+
+      > Extracted from HEAD `e5dde9a` on 2026-08-18. Clone: `upstreams/pi` (monorepo; scope this round: `packages/coding-agent`). Round 1 covers `packages/coding-agent/docs/*.md` (30 files, curated feature docs), targeted reads of `AGENTS.md`/`README.md`, plus a full mechanical file-by-file inventory of `src/core/` (73 files) and `src/modes/` (55 files, incl. `interactive/`+`rpc/` subdirs) — every undocumented mechanism the inventory surfaced (cache-miss cost accounting, remote model-catalog merge, raw-stdout takeover, resumed-session-cwd guard, resource-provenance/collision tracking, the fuzzy-match edit engine, install-telemetry attribution headers) is folded in above under its taxonomy domain. `orchestration`, `planning`, `docs-style`, `self-improvement` intentionally left unpopulated — see Notable absences below, not a gap; nothing in the src/ inventory surfaced a distinct mechanism for them either. `src/cli/` (19 files), `src/client/` (3), `src/server/` (1), `src/bun/` (3), `src/utils/` (33), and `examples/extensions/*.ts` (78 sample extensions) were not inventoried this round — real backfill candidates, not urgent (docs already cover their documented surface: CLI flags, extension API, providers).
+
+      Pi is a minimal terminal coding harness (earendil-works / badlogicgames), TypeScript, npm-distributed as `@earendil-works/pi-coding-agent`. Deliberately small core; everything else is TypeScript extensions, Agent-Skills-standard skills, prompt templates, themes, and "pi packages" bundling all four.
+
+      ## Notable absences (design decisions, not gaps)
+
+      - **No built-in sub-agents / orchestration.** `docs/usage.md` § Design Principles names this explicitly alongside no-MCP/no-permission-popups/no-plan-mode/no-todos/no-background-bash. Nothing to index under `orchestration` or `planning` this round — these are stated non-goals, cross-reference if the host project is evaluating whether to build sub-agent orchestration on TOP of a pi-like minimal core vs inside it.
+      - **`docs-style`/`self-improvement`** — no distinct mechanism surfaced in this round's docs-only pass; not ruled out, just unexamined. A `src/` code-level backfill (see the parallel inventory report cited below) may surface something under `self-improvement` (e.g. the `/changelog`/telemetry/update-check machinery) worth a second look.
+
+      ## Round 1 supplementary inventory
+
+      Full mechanical file-by-file inventory report (73 files under `src/core/`, 55 under `src/modes/`, every file covered, one-line description + notable exports each): `plans/reports/from-general-purpose-to-coordinator-260818-pi-core-modes-inventory-report.md`. Its most-notable findings are folded into the domain sections above; the report itself remains the fuller per-file reference (e.g. exact line counts, every component in `src/modes/interactive/components/` including the two easter eggs `armin.ts`/`daxnuts.ts`, the full RPC-mode file breakdown).
+  - name: reason-network
+    type: git-repo
+    url: https://github.com/reason-machines/reason-network
+    cursor: 19b1fbf
+    analyzed: '2026-10-19'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # reason-network — Feature Index
+
+      > Extracted from HEAD `19b1fbf` on 2026-10-19 (full scan, driven by the mailbox research question in `plans/reports/research-261015-1502-agent-messaging-mailbox-design.md`). Clone: `upstreams/reason-network`. Rust daemon + MCP server + per-CLI hooks/plugins that let coding agents on a team's machines message each other. Not read in depth: `src/wizard.rs`, `src/tray.rs`, `src/migrate.rs`, `src/daemon/update.rs`, `src/daemon/teamops.rs`, `src/daemon/reason.rs`, install scripts, CI. Claims taken from `DESIGN.md` prose that no code or test backs are marked "(doc only)".
+  - name: repository-harness
+    type: git-repo
+    url: https://github.com/hoangnb24/repository-harness
+    cursor: 0a79bbe
+    analyzed: '2026-08-07'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+      - routing
+      - integration-contract
+    notes: |-
+      # Repository Harness — Feature Index
+
+      "Repo-level operating system" cho AI-assisted development: policy docs (markdown) + durable layer (SQLite qua Rust CLI). Triết lý: "Coding agents do not only need better prompts. They need better repositories." Maturity: H3–H4 partial, Phase 5 (self-improvement) đang chạy. Inventory gốc: `plans/reports/ref-scan-inventory-260713-1224-harness-*.md`; delta 94 commits (`14e6f10..9cc306d`, 2026-07-13): `plans/reports/ref-scan-delta-260713-1311-harness-*.md`; delta 60 commits (`9cc306d..0a79bbe`, 2026-08-07, chủ đề: crate `harness` Rust clean-architecture thay bash installer, 4 skill mới onboarding/audit/wisdom, Phase 1-5 repository-centered workflow, reproducible core-state): `plans/reports/distill-repository-harness-260807-0935-*.md`.
+
+      > **Biến cố lớn @9cc306d (E11, decision 0009):** Symphony (isolated runner, auto mode, PR automation, web board) tách sang repo riêng **github.com/hoangnb24/symphony**; impeccable + intake-griller skills bị gỡ khỏi template (commit b4c3c89). Repo này trở lại thuần "reusable harness template + CLI". Các entry bị ảnh hưởng đánh dấu `Status: moved-to-symphony` / `removed` — giữ lại vì giá trị học vẫn nguyên, và symphony đã vào intake queue làm nguồn mới.
+  - name: superpowers
+    type: git-repo
+    url: https://github.com/obra/superpowers
+    cursor: 3dcbd5c
+    analyzed: '2026-07-28'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    notes: |-
+      # superpowers (obra) — Feature Index
+
+      > Extracted from HEAD `3dcbd5c` on 2026-07-28. Clone: `upstreams/superpowers`. Full inventory reports: `plans/reports/distill-superpowers-{skills,hooks,packaging,docs,tooling-tests}-inventory-260728-1653-report.md`.
+
+      A skill library for coding agents (obra), 14 process/discipline skills + a
+      meta-dispatch skill, shipped as ONE plugin across 8 harnesses (Claude Code,
+      Codex, Cursor, Copilot CLI, Gemini CLI, Kimi Code, OpenCode, Pi) via 6
+      independently hand-maintained manifest formats. Core thesis: skills are
+      harness-agnostic prose naming *actions*, never tool names; a per-harness
+      "bootstrap" (hook, plugin lifecycle, or context-file) injects the meta-skill
+      at session start so skills auto-trigger without per-session opt-in. Ships its
+      own eval methodology (pressure-tested skill authoring, a tmux-driven LLM
+      actor/verifier harness called Drill, and a cheap micro-test harness for
+      instruction-wording decisions) and treats its own skill text as versioned,
+      eval-gated product — 6 major SDD redesigns and 4 visual-companion hardening
+      passes are documented with dated specs, real gate outcomes, and reversals.
+  - name: symphony
+    type: git-repo
+    url: https://github.com/hoangnb24/symphony
+    cursor: 2f0b257
+    analyzed: '2026-07-13'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+      - integration-contract
+    notes: |-
+      # Symphony — Feature Index
+
+      Local orchestrator chạy Harness stories: discover runnable work qua public Harness CLI protocol → chuẩn bị workspace cô lập → giao agent một run contract → validate kết quả → giữ product changes + durable changeset reviewable. **Standalone product** — KHÔNG cần checkout Harness, KHÔNG link source, KHÔNG đọc DB tables, KHÔNG copy SQLite; chỉ nói chuyện qua typed protocol. Tách khỏi repository-harness (E11, decision 0009 phía harness); các entry `moved-to-symphony` trong `sources/repository-harness.md` là ảnh chụp phía harness lúc tách — index này là symphony HIỆN TẠI (2f0b257), đã tiến hóa. ~11K LOC Rust (crate `harness-symphony`) + React/Electron web-ui. Inventory gốc: `plans/reports/distill-inventory-260713-2122-symphony-*.md`.
+
+intake: []

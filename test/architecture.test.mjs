@@ -1937,6 +1937,8 @@ test('the machine-service door rows catch each of their patterns outside the own
     'managed timer': [
       ['src/x.mjs', "execFileSync('systemctl', ['--user', 'enable', unit]);\n"],
       ['src/x.mjs', "execFileSync('launchctl', ['bootout', domain]);\n"],
+      ['src/x.mjs', "execFileSync('schtasks', ['/Delete', '/TN', name]);\n"],
+      ['packages/p/rust/src/x.rs', 'const MARKER: &str = "fgos-managed: fgosd";\n'],
       ['src/x.mjs', "const header = '# fgos-managed: scheduler-timer';\n"],
       ['src/x.mjs', "const header = '# fgos-managed: mailbox-sync-timer';\n"],
       ['src/x.mjs', 'const label = `dev.fgos.${stem}`;\n'],

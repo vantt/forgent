@@ -611,7 +611,31 @@ pub fn memory_available_bytes() -> Option<u64> {
     meminfo_available_bytes(&fs::read_to_string("/proc/meminfo").ok()?)
 }
 
+pub(crate) fn running_image() -> std::path::PathBuf {
+    "/proc/self/exe".into()
+}
+
 /// The 1-minute load average of the machine (`/proc/loadavg`).
+pub fn private_bytes(pid: ProcId) -> Option<u64> {
+    rollup_private_bytes(&fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?)
+}
+
+/// The `Private_*` lines of a `smaps_rollup` text, summed; `None` without one.
+fn rollup_private_bytes(text: &str) -> Option<u64> {
+    text.lines()
+        .filter(|line| line.starts_with("Private_"))
+        .filter_map(|line| line.split_whitespace().nth(1)?.parse::<u64>().ok())
+        .map(|kib| kib.saturating_mul(1024))
+        .reduce(u64::saturating_add)
+}
+
+pub fn cpu_seconds(pid: ProcId) -> Option<f64> {
+    let ticks = read_stat(pid.0).ok()?.cpu_ticks;
+    // SAFETY: sysconf only reads a system constant.
+    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    (hz > 0).then(|| ticks as f64 / hz as f64)
+}
+
 pub fn load_average_1m() -> Option<f64> {
     loadavg_first(&fs::read_to_string("/proc/loadavg").ok()?)
 }

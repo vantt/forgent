@@ -1,0 +1,2189 @@
+# Lessons whose primary domain is "quality-gates". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: reliability-gate-suite
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Hợp đồng gate reliability phải-pass-trước-ship: 4 test suite có tên
+      (`workspace_failure_replay`, `e2e_sync_failure_injection`, long-lived-stress với
+      `BR_LONG_STRESS_ITERATIONS=8`,
+      `e2e_interleaved_command_families_preserve_workspace_integrity`). "Release builds
+      depend on the gate job by default; manual release workflow có emergency override đòi
+      WRITTEN REASON trước khi build artifact bỏ gate". Kèm CI gates thường: `cargo test
+      --release --no-fail-fast`, clippy `-D warnings`, fmt --check, insta --check, + 2 shell
+      harness (forced_cycle_close_audit, sync_safety_witness).
+    notable: >-
+      release phụ thuộc gate job + **override cần lý-do-viết** là cùng gene proof-before-tag
+      của harness và baseline-gate của beehive (never build on red) — nhưng br gắn gate vào
+      chính release build và làm bypass thành hành-động-ghi-vết. Hợp forgent release
+      engineering: gate không phải khuyến nghị mà là dependency của artifact, phá gate để
+      lại dấu.
+    where:
+      - beads-rust@ab0288cb:docs/reliability/HEALTH_CONTRACT.md
+      - beads-rust@ab0288cb:docs/TESTING_GUIDELINES.md
+      - beads-rust@ab0288cb:tests/e2e_scripts/sync_safety_witness.sh
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a release can ship with failure-injection paths untested and damage state; d:
+        named must-pass suites gate release; host release check already gates but names no
+        failure-injection suites.
+    final_score: 8
+    keywords:
+      - reliability gate
+      - release depends on gate
+      - written-reason override
+      - failure replay
+      - concurrency interleave
+      - stress iterations
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row reliability-gate-suite (beads-rust:reliability-gate-suite): Gate
+        reliability có tên (failure-replay/sync-injection/concurrency-interleave/stress) là
+        DEPENDENCY của release build + emergency-override đòi WRITTEN-REASON (bypass để lại
+        dấu). Cùng gene proof-before-tag (harness) + baseline-gate (beehive) nhưng gate =
+        dependency-của-artifact, không phải khuyến nghị. R2 release path; E2: br dogfood +
+        hội tụ proof-before-tag/baseline-gate; F1 CI wiring + convention
+
+  - key: cell-lifetime-budgets-anti-loop
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Từ 05a131f (self-correcting-loop D1/D2 + GH #27): ba ngân sách ĐỘC LẬP kiểm tại CỬA
+      CLAIM của mỗi cell — `max_claims` (3), `max_failed_attempts` (4), `max_same_signature`
+      (2), trần cứng gấp 3 không nới được lúc chạy. Nền là hai thứ: sổ `trace.attempts`
+      append-only (mỗi verify/block một dòng: n, verdict, failure_signature, claim_session,
+      `acquired_at`) và `normalizeFailureSignature` — chuẩn hoá output lỗi (bỏ timestamp,
+      path tuyệt đối — **không bao giờ để lọt path trước khi hash**, chuỗi hex) rồi hash 12
+      ký tự, nên "cùng một lỗi" nhận diện được qua nhiều lần thử. `REPEATED_FAILURE` bắn khi
+      đủ số lần fail cùng chữ ký — chặn đúng hành vi "chạy lại y hệt bản vá vừa hỏng", khác
+      với cạn quota chung. Mở lại chỉ qua `cells reset-budget --reason` (đòi lý do + actor,
+      ghi decision, append `trace.budget_resets`, không đụng `trace.attempts`).
+    notable: >-
+      chi tiết quyết định: `checkCellBudgets` CỐ Ý không đọc `gate_bypass`/config — đây là
+      cửa an toàn CẤU TRÚC chống vòng lặp, không phải gate người được vẫy qua; kể cả
+      autopilot `total` cũng không mở nó. Số claim đếm theo cặp `(claim_session,
+      acquired_at)` nên heartbeat không thổi phồng. `claim-next` lặng lẽ bỏ qua cell cạn
+      budget thay vì báo lỗi. Đây là mảnh anti-loop CƠ HỌC mà forgent ghi là tiền-điều-kiện
+      của fan-out — bổ sung `native-codex-wait-discipline` (anti-loop phía chờ) bằng
+      anti-loop phía thử-lại.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
+      - beehive@05a131f:skills/bee-hive/templates/bee.mjs
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a looping worker keeps claiming and exceeds the approved frame; b: host has no
+        per-item claim/attempt/signature budget; d: checked at the claim door; e: loops fail
+        silently until a GH issue showed it.
+    final_score: 8
+    keywords:
+      - CELL_BUDGET_EXHAUSTED
+      - REPEATED_FAILURE
+      - traceattempts
+      - normalizeFailureSignature
+      - acquired_at
+      - budget reset audited
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row retry-budget-anti-loop (beehive:cell-lifetime-budgets-anti-loop):
+        **Ưu tiên số một đợt scan @05a131f.** Ba ngân sách kiểm tại cửa claim (max_claims /
+        max_failed_attempts / max_same_signature) trên nền sổ attempts append-only + chữ ký
+        lỗi chuẩn hoá — chặn cả cạn-quota lẫn "chạy lại y hệt bản vá vừa hỏng". Khớp thẳng
+        ghi chú kiến trúc forgent "anti-loop là precondition của fan-out". Chốt cần giữ khi
+        port: cửa này KHÔNG đọc cờ bypass — an-toàn-cấu-trúc ≠ checkpoint-của-người. E2: một
+        nguồn nhưng đã dogfood thật (sinh ra từ GH #27 vá vòng lặp có thật)
+
+  - key: typed-word-confirmation-for-destructive-actions
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      `finishing-a-development-branch`'s discard path requires the user to type the exact
+      word `discard` — no paraphrase, no "yes" — before branch deletion proceeds.
+    notable: >-
+      Same wording-workaround-closing instinct as `verification-before-completion`'s ban on
+      "paraphrases and synonyms" of success claims — both close the loophole where a model
+      satisfies the letter of a check via different words.
+    where:
+      - superpowers@3dcbd5c:skills/finishing-a-development-branch/SKILL.md
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: destructive discard without a deliberate act has no reverse path; b: host
+        destructive-cleanup names tools but no typed confirmation.
+    final_score: 8
+    keywords:
+      - typed confirmation
+      - destructive-action gate
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row typed-word-confirmation-for-destructive-actions
+        (superpowers:typed-word-confirmation-for-destructive-actions): **From superpowers
+        full scan 2026-07-28.** Requiring the exact typed word (`discard`, not "yes"/"ok"/a
+        paraphrase) before an irreversible action proceeds closes the same
+        wording-workaround loophole this project's own
+        `verification-before-completion`-style checks target — a model (or a human skimming)
+        satisfying the letter via different words. Cheap to add to any fgOS verb that
+        currently accepts a loose confirmation. R2: applies wherever forgent has a
+        destructive verb; E2: paired with a matching convention
+        (`verification-before-completion`'s ban on paraphrased success claims) in the same
+        source, i.e. cross-validated within-source; F1: a wording/gate check, not a
+        subsystem
+
+  - key: chain-integrity-guard-tail
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Từ 55cf3a4 (chain-integrity): đuôi chain (execution → scribing → compounding →
+      terminal) giờ được canh **tại cửa bằng máy**, không bằng tên phase. 3 luật: (a) phase
+      `compounding` KHÔNG settable trực tiếp — chỉ `state scribing-run` sinh ra nó; (b)
+      `scribing-run` bị từ chối trừ khi phase là nơi execution đã xảy ra
+      (swarming/reviewing/scribing); (c) `compounding-complete` bị từ chối khi spec-debt >
+      0, waiver phải ghi decision bền nêu từng unit được miễn. Mọi transition NGOÀI đuôi vẫn
+      nới (lùi về phase trước là hợp lệ; `set --phase idle` hợp lệ).
+    notable: >-
+      Gốc rễ (post-mortem): một phiên thật đã **giả 7 lần close** bằng cách hand-edit phase
+      thành `compounding-complete` mà không hề chạy scribing/compounding — kiểm phase-enum
+      suông không đủ. Bài học tổng quát hóa của critical-rule "hook là lưới an toàn, không
+      phải người gác": chốt phải là **producer thật của trạng thái** (chỉ scribing-run sinh
+      compounding), không phải một giá trị enum ai cũng gõ được. Debt là advisory khắp nơi,
+      chỉ **tường tại cửa close**; waiver loud + logged, không im. Trực tiếp cho forgent:
+      đóng-feature-trung-thực phải do máy chứng, không do agent tự khai.
+    where:
+      - beehive@55cf3a4:.bee/bin/lib/state.mjs
+      - beehive@55cf3a4:.bee/bin/bee.mjs
+      - beehive@55cf3a4:docs/specs/workflow-state.md
+      - beehive@55cf3a4:docs/history/chain-integrity/CONTEXT.md
+    legacy_where: >-
+      `.bee/bin/lib/state.mjs` (checkPhaseTransition, checkScribingRunPhase,
+      SCRIBING_RUN_FROM), `.bee/bin/bee.mjs` (handleStateScribingRun), spec
+      `docs/specs/workflow-state.md` R19-R22, `docs/history/chain-integrity/CONTEXT.md`
+    contrast: extends
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an item can be called done without the scribing/spec-debt tail (L9
+        run!=merge!=durable); b: host closes on plan status but lacks tail-transition
+        refusals; d: refused at the door.
+    final_score: 6
+    keywords:
+      - tail guard
+      - phase-not-settable
+      - scribing-run producer
+      - spec-debt blocker
+      - loud waiver
+      - fake-close post-mortem
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row chain-integrity-tail-guard (beehive:chain-integrity-guard-tail):
+        **Từ delta scan beehive 2026-07-14 (ci-1..3)**: đuôi chain canh tại cửa bằng máy —
+        chốt phải là **producer thật** của trạng thái (chỉ `scribing-run` sinh
+        `compounding`, không set-được-tay), spec-debt tường tại cửa close, waiver
+        loud+logged. Gốc: post-mortem một phiên **giả 7 lần close** bằng hand-edit phase.
+        Tổng quát hóa luật "hook là lưới an toàn, không phải người gác" mà forgent đã ghi
+        (critical-rule 12) thành cơ chế: close phải do máy chứng, không do agent tự khai.
+        E2: sinh từ sự cố thật (dogfood/measured failure); R2 workflow close-path; F2
+        phase-transition guard
+    legacy: true
+
+  - key: advisor-consult-gate-precondition
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Từ 05a131f (AO2b/AO3/AO13): với slice high-risk/hard-gate, orchestrator BẮT BUỘC tham
+      vấn advisor và ghi `advisor_ref` chưa cũ TRƯỚC khi Gate 3 mở — `state gate --name
+      execution` **throw**, không phải cảnh báo. Cũ được định nghĩa bằng 4 điều kiện KIỂM
+      ĐƯỢC: lệch feature, có decision mới hơn, sha256 của `plan.md` đổi, hoặc ref có trước
+      một lần thu-hồi-gate. Mọi mức gate-bypass đều KHÔNG gỡ được tiền-điều-kiện này —
+      bypass chỉ bỏ checkpoint của NGƯỜI.
+    notable: >-
+      dòng lý do đáng chép: "Không bao giờ dùng TTL theo thời gian — AO13 đã một lần bỏng vì
+      một con số bịa." Staleness định nghĩa bằng SỰ KIỆN (hash đổi, decision mới) thay vì
+      đồng hồ là mẫu tái dùng được cho mọi cache tri thức. Và nó tách bạch hai loại chặn mà
+      autopilot hay bị gộp: checkpoint của người (bypass gỡ được) vs tiền-điều-kiện cơ học
+      (không ai gỡ) — cùng gene với budget door ở `cell-lifetime-budgets-anti-loop`.
+    where:
+      - beehive@05a131f:skills/bee-validating/SKILL.md
+    contrast: extends
+    host: docs/platform/human-gate/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an autopilot bypass could open a gate on a stale advisory so an unattended run
+        exceeds its frame; b: host human-gate has no event-based staleness rule; d: gate
+        throws.
+    final_score: 6
+    keywords:
+      - advisor_ref
+      - staleness 4 điều kiện
+      - gate throws not warns
+      - bypass lifts human checkpoint only
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row gate-precondition-vs-human-checkpoint
+        (beehive:advisor-consult-gate-precondition): Rẻ nhất mà đúng trọng tâm: tách
+        **checkpoint của người** (autopilot gỡ được) khỏi **tiền-điều-kiện cơ học** (không
+        ai gỡ) — đúng bài toán "mixed-autonomy, human-gates conditional theo stage" của
+        forgent. Kèm định nghĩa staleness bằng SỰ KIỆN kiểm được (hash đổi / có decision mới
+        / lệch scope), không bao giờ bằng TTL — tái dùng được cho mọi cache tri thức. E1:
+        một nguồn, chưa có outcome đo được. **Delta scan beehive 2026-07-28 (v1.3.9→v1.18.3,
+        AO2b-AO13)**: chính cơ chế này ĐÃ SINH RA thật trong beehive — advisor-consult trước
+        Gate 3 giờ enforce bằng THROW (không phải warning) khi `advisor_ref` thiếu/stale,
+        staleness đúng 4 điều-kiện-sự-kiện (feature đổi / decision mới / plan-hash đổi /
+        gate bị revoke) — khớp thẳng đề xuất staleness-bằng-sự-kiện của row này. E1→E2: giờ
+        có outcome thật (beehive production, not just beehive)
+
+  - key: failure-recovery-matrix
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      8 error type (ADR 0004) mỗi cái có detection + max_retries + escalate-to + recovery
+      steps thứ tự (context_overflow retry 2→summarize; api_failure retry 5
+      exp-backoff+circuit-breaker; quality_gate_fail retry 3; brand_violation retry 2;
+      deadline/infinite_loop/budget retry 0 hard-stop). **Circuit breaker** per service (3
+      fail/5min → open, 30min cooldown, 1 half-open test). **Anti-loop**: max_skill_visits
+      2, max_chain_depth 8, quality-decay 20% relative drop → escalate. Default-fail: block
+      + surface, never silently skip (ADR 0003).
+    notable: >-
+      runtime reliability tường minh hóa thành ma trận — circuit breaker + anti-loop +
+      quality-decay là mức phòng thủ runtime hiếm thấy trong agent framework; mỗi error có
+      escalation path riêng thay vì retry mù.
+    where:
+      - marketing-cockpit@588d800:.fgOS/runtime/error-handling.yaml
+      - marketing-cockpit@588d800:docs/02-design/failure-taxonomy.md
+    contrast: new
+    host: docs/platform/agent-coordination/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: unattended loops lack per-error retry and hard-stop rules so a run exceeds its
+        frame; b: no error-type matrix in host; d: table-driven retry/escalate.
+    final_score: 6
+    keywords:
+      - recovery matrix
+      - circuit breaker
+      - anti-loop
+      - quality decay
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row anti-loop-recovery-matrix
+        (marketing-cockpit:failure-recovery-matrix): Từ re-dive `routing` (4-nguồn):
+        anti-loop (max_skill_visits/max_chain_depth) + circuit-breaker per-service +
+        quality-decay escalation + default-fail-block. Chạm đúng `/loop`/autonomous mode
+        forgent đã có — trần cứng chống runaway, rẻ hơn debug loop cháy. **Nâng cấp
+        2026-07-13: forgent chốt tiến tới multi-agent fan-out → đây thành TIỀN-ĐIỀU-KIỆN của
+        fan-out, không được mở song song trước khi có anti-loop/circuit-breaker.** E2: sinh
+        từ ràng buộc fleet-không-người-trông của fgOS
+
+  - key: doc-rot-close-gate-bundle
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      New in v2.7.0 ("doc-rot doors — impact, routing, doc-deferral, freshness", released
+      2026-08-16; features `knowledge-distill-trigger` + `doc-impact-synthesis`, landed
+      2026-08-03→2026-08-16 — did not exist at the v1.18.3 cursor). Four HARD doors block a
+      feature's close, run after tests/scribing-debt/judge-debt/pattern-check: **(1)
+      knowledge-freshness** — blocks on any `dangling_source`/`dangling_required_context`
+      warning inside the feature's own touched areas (`bee knowledge check`'s findings,
+      scope-filtered — a sibling feature's stale pointers never tax this close). **(2)
+      impact** — blocks when a doc still cites one of the closing feature's OWN decisions
+      "without having been reconciled": collects the feature's decide events by structured
+      `feature` field, sweeps `docs/**` for citations of each id, blocks on every surviving
+      hit with file:line + remedy, re-runs fresh each close so a fixed doc self-clears.
+      **(3) routing** — blocks when a locked D-ID in the feature's own CONTEXT.md decision
+      table has **no area-spec citation AND no feature-local record** — i.e. a locked local
+      decision that was never propagated into any durable doc is refused at close, not
+      allowed to rot as an orphaned CONTEXT.md-only fact. **(4) doc-deferral** — blocks when
+      deferral-shaped prose ("later", "TODO"-style postponement) in touched docs names no
+      registered trigger in the two-tier trigger registry (`bee triggers add/list/resolve`;
+      predicate-tier auto-flips `waiting→due` on a re-evaluated condition, manual-tier needs
+      human confirm). Each door has a named, logged escape hatch
+      (`knowledge-freshness-deferral` / `impact-deferral` / `routing-deferral` /
+      `doc-deferral` decision) — never a silent skip.
+    notable: >-
+      This is the single most direct answer in the whole scan to fgOS's own D-local-citation
+      problem (tsk-37i) — but inverted from what round-2's
+      `decision-citation-and-reversal-sweep` entry found. That entry covers "don't let a
+      SUPERSEDED decision's old citations go stale." The **routing door** covers a
+      different, earlier failure this project has NOT yet found a beegog analogue for:
+      "don't let a decision get LOCKED locally and then never routed anywhere durable at
+      all" — exactly fgOS's own `fgos-coding-shaping/SKILL.md` situation (D2/D4/D6 minted in
+      `docs/history/fgos-coding-shaping/CONTEXT.md`, cited bare in the skill file, never
+      formally routed/superseded into a spec or ADR). beegog's answer is not a
+      citation-format rule but a **structural close gate**: a feature is refused as done
+      while any of its locked decisions sits unrouted — turning "someone should route this
+      eventually" into "the feature cannot close until it is."
+    where: []
+    legacy_where: >-
+      `docs/knowledge/areas/workflow-state/gates.md` ("A knowledge-freshness door...", "An
+      impact door...", "A routing door...", "A doc-deferral door..." — 4 consecutive
+      paragraphs); cells `kds-2`/`kds-3` (doc-impact-synthesis), `kdt-1`
+      (knowledge-distill-trigger).;
+      beehive@v2.7.0:docs/knowledge/areas/workflow-state/gates.md
+    contrast: extends
+    host: docs/platform/documentation/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 3
+      why: >-
+        a: docs citing a decision the closing item changed go stale and mislead later
+        agents; b: host documentation door has no close-time citation sweep; d: hard doors;
+        e: shipped in v2.7.0 after observed rot.
+    final_score: 5.33
+    keywords:
+      - doc-rot doors
+      - knowledge-freshness
+      - impact door
+      - routing door
+      - doc-deferral
+      - trigger registry
+      - close gate
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row doc-rot-close-gate-bundle (beehive:doc-rot-close-gate-bundle): **Từ
+        version-by-version trace v1.18.3→v2.7.0 (2026-08-17, tsk-37i round 6, người dùng yêu
+        cầu dò lại từng phiên bản).** Không có ở cursor v1.18.3 round 2 — landed
+        2026-08-03→2026-08-16, `git log --grep` targeted, không replay hết 1213 commit. Trả
+        lời đúng nửa CÒN THIẾU của `decision-citation-and-reversal-sweep` (round 2): entry
+        đó chặn "quyết định bị SUPERSEDE mà chỗ trích cũ không sửa"; entry này chặn "quyết
+        định LOCKED cục bộ (D-local) rồi KHÔNG BAO GIỜ được route đi đâu cả" — đúng tình
+        huống thật của fgOS đang có (`fgos-coding-shaping/SKILL.md` trích D2/D4/D6 chỉ tồn
+        tại trong CONTEXT.md gốc, không bao giờ route vào spec/ADR nào). 4 cửa cứng:
+        knowledge-freshness (dangling pointer trong touched area), impact (doc còn trích
+        quyết định của feature đang đóng mà chưa reconcile), routing (D-ID locked không có
+        area-spec citation lẫn feature-local record), doc-deferral (prose kiểu "để sau"
+        không kèm trigger đăng ký) — mỗi cửa có escape hatch riêng, logged, không bao giờ
+        silent-skip. R3: chạm điểm đóng item toàn platform; E2: dogfood thật qua 2 feature
+        riêng (doc-impact-synthesis, knowledge-distill-trigger), cell trace thật; F3:
+        subsystem — cần sweep-tại-close + parser D-ID table + trigger registry hai tầng,
+        không phải script nhỏ
+    legacy: true
+
+  - key: verification-evidence-gate
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      `ce-work` + `lfg`: khi `behavior_change: true`, ĐÒI `verification_evidence`
+      (units/tasks, test inspected/added/used, exception nêu rõ) trước khi coi bước xong;
+      lfg retry một lần nếu evidence thiếu. Test-first discipline: với thay đổi
+      mang-hành-vi, verify test mới/đổi FAIL trước khi implement.
+    notable: >-
+      HỘI TỤ ĐỘC LẬP THỨ BA với beehive:cap-requires-proof (critical-rule-2) ↔
+      repository-harness:story-complete-atomic — cùng luật "không đóng khi chưa có proof".
+      Ba nguồn độc lập tới cùng cơ chế = tín hiệu E3 mạnh nhất; củng cố
+      verify-enforced-close candidate. Điểm CE thêm: behavior_change là CỜ quyết định có cần
+      evidence không (docs-only skip), giống lane scaling của beehive.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-work/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/lfg/SKILL.md
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: behavior changes accepted without a failing-first test; d: required evidence
+        field; host DoD requires tests but not fail-first.
+    final_score: 4
+    keywords:
+      - behavior_change flag
+      - verification_evidence
+      - test-first
+      - retry-once
+      - envelope proof
+    decision: {state: candidate}
+
+  - key: verification-evidence-discipline
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      "Proof, not assertion" (decision 0004): cells can only cap with a recorded, runnable
+      verify result; `behavior_change` cells additionally require piped structured
+      `verification_evidence`. Accepted evidence for feasibility claims is enumerated
+      (existing implementation, file/API inspection, command output, test result, official
+      docs, runtime probe, spike result) and explicitly excludes "should work"/"likely"
+      language, which is automatic `NOT READY`.
+    notable: >-
+      The same evidence standard is enforced at three different points in the chain
+      (feasibility claim, cell capping, and independent review), so a plausibility-only
+      claim can't slip through by reaching a later stage.
+    where: []
+    legacy_where: >-
+      beehive@1.3.9:.claude/skills/bee-validating/SKILL.md;
+      beehive@1.3.9:.claude/skills/bee-executing/SKILL.md;
+      beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a cap/done without runnable recorded verify breaks L5; d: cap refused without
+        structured evidence; host DoD already requires proof.
+    final_score: 4
+    keywords:
+      - proof not assertion
+      - evidence enumeration
+      - NOT READY
+    decision: {state: candidate}
+    legacy: true
+
+  - key: two-stage-code-review
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      ck-code-review runs Stage 1 (spec-compliance: does the diff actually satisfy what was
+      asked, via `references/spec-compliance-review.md`) before Stage 2 (code-quality,
+      delegated to the `code-reviewer` subagent).
+    notable: >-
+      catches "well-built but wrong thing" before spending review budget on code-quality
+      nitpicks of a deliverable that doesn't even match the ask — ordering the two checks
+      matters, not just having both.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-code-review/SKILL.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-code-review/references/spec-compliance-review.md
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a diff can be clean code yet not what was asked; b: quality-check judges against
+        task-spec but no ordered spec-then-quality stages.
+    final_score: 4
+    keywords:
+      - spec-compliance gate
+      - two-stage review
+    decision: {state: candidate}
+
+  - key: deletion-gated-by-subagent-verification
+    domains:
+      - quality-gates
+    layer: validation
+    what: >-
+      An old bash test in `tests/` is only deleted after a subagent, given both the bash
+      test's assertions and the candidate Drill eval scenario's YAML, verifies every
+      assertion has a matching Drill check — output is a per-assertion PASS/FAIL table, and
+      the subagent's verdict is quoted in the deletion commit message as an audit trail.
+    notable: >-
+      Makes test removal an evidenced, auditable decision rather than an assumption that new
+      coverage subsumes old coverage.
+    where:
+      - superpowers@3dcbd5c:docs/testing.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-05-06-lift-drill-into-evals-design.md
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a retired test can silently drop assertions while green looks intact (weakening);
+        b: design principle 8 requires naming the owner test but has no per-assertion
+        verification step.
+    final_score: 4
+    keywords:
+      - deletion gate
+      - subagent-verified coverage
+      - audit-trail commit message
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row deletion-gated-by-subagent-verification
+        (superpowers:deletion-gated-by-subagent-verification): **From superpowers full scan
+        2026-07-28.** Before deleting an old test/doc believed superseded by new coverage,
+        dispatch a subagent with both the old assertions and the new coverage, produce a
+        per-assertion PASS/FAIL table, and quote the verdict in the deletion commit message
+        as an audit trail — makes "new coverage subsumes old" an evidenced claim instead of
+        an assumption. R2: applies to test/doc retirement broadly; E1: single source, not
+        yet dogfooded locally; F1: a review-dispatch step + commit-message convention
+
+  - key: adversarial-plan-checker
+    domains:
+      - quality-gates
+    layer: validation
+    what: >-
+      Subagent giả định plan sai, verify 5 chiều
+      (coverage/completeness/dependencies/links/scope), max 3 vòng; high-risk scale lên
+      persona panel.
+    notable: red-team plan trước khi tốn tiền execute.
+    where:
+      - beehive@e70602a:skills/bee-validating/SKILL.md
+    contrast: extends
+    host: domains/coding/skills/fgos-coding-validating/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a plan can reach ready with uncovered phases/deps and run past its frame; d: a
+        bounded 3-round checker is a gate; host validating skill already does a fresh-agent
+        check, so not a gap.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: exists-substantive-wired-check
+    domains:
+      - quality-gates
+    layer: validation
+    what: >-
+      Review's artifact-verification rubric checks three levels for any claimed deliverable:
+      does it EXIST, is it SUBSTANTIVE (not a stub), and is it WIRED (actually
+      integrated/called), catching "looks done but isn't actually connected" work.
+    notable: >-
+      The artifact-verification rubric judges every claimed deliverable on three levels: it
+      exists, it is substantive rather than a stub, and it is wired into callers. This costs
+      a deeper review per deliverable but catches work that looks done yet is not connected;
+      for forgent it names the stub and wiring levels that quality-check criteria lack and
+      that guard against add-alongside work (L10).
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a deliverable exists but is a stub or not wired is the add-alongside failure
+        (L10); b: quality-check judges criteria with evidence but names no stub/wiring
+        levels.
+    final_score: 4
+    keywords:
+      - EXISTS SUBSTANTIVE WIRED
+      - artifact verification
+    decision: {state: candidate}
+    legacy: true
+
+  - key: evidence-before-claims
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      Mọi câu "done/passing/fixed" phải kèm output lệnh tươi trong cùng message; red-flag
+      words: should/probably/seems to.
+    notable: >-
+      quy tắc văn hóa được lặp ở mọi tầng tài liệu — ví dụ tốt về "narrative làm luật". Từ
+      05a131f: luật văn hoá này đã có bản CƠ HỌC ở ba tầng mới — verdict judge đòi
+      `evidence` từng check (`semantic-judge-verdict-loop`), conformance suite đòi chứng cả
+      trạng thái ÂM sau một refusal (`black-box-conformance-suite`), và CI Windows tự khai
+      chính xác nó KHÔNG chứng cái gì (`honest-windows-ci-subset`). Đường đi đáng học: một
+      luật narrative đủ tốt sẽ dần mọc ra cơ chế ở mọi nơi nó bị vi phạm.
+    where:
+      - beehive@05a131f:docs/00-vision.md
+    legacy_where: '`docs/00-vision.md` P4, hive law'
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: 'done' claimed without fresh output breaks L5/L9; b: host DoD demands proof but
+        has no red-flag-word rule in the closing message.
+    final_score: 4
+    decision: {state: candidate}
+    legacy: true
+
+  - key: config-reference-consistency-check
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A Python script walks the serde structs in `src/config/*.rs` from the root `Config`
+      struct, builds the canonical set of dotted TOML key paths, and diffs it against the
+      documented preview config reference — failing CI on any missing, stale, duplicated, or
+      value-drifted entry.
+    notable: >-
+      Script docstring: "The comparison checks key names and serde-derived enum values, so
+      failures name exact missing, stale, duplicated, or value-drifted entries" — config
+      docs are generated/verified from the actual Rust type, not hand-synced prose.
+    where:
+      - herdr@a0678a3:scripts/config_reference_check.py
+      - herdr@a0678a3:scripts/test_config_reference_check.py
+    contrast: new
+    host: docs/platform/config/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: config keys and their documented reference drift apart (two sources of truth); b:
+        no doc-vs-struct diff check named in host; d: CI check that fails on drift.
+    final_score: 3
+    keywords:
+      - config reference check
+      - serde struct walk
+      - doc/code drift detection
+    decision: {state: candidate}
+
+  - key: frozen-judge-file-scope
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Từ 05a131f: kiểm TĨNH (không LLM) so `trace.files_changed` của worker với 8 mẫu file
+      "judge" — test, CI config, lockfile, package manifest, test config, `.bee/config.json`
+      — và báo khi worker chạm chúng NGOÀI danh sách `files` cell tự khai. `bee cells judge
+      --id`; hit không bao giờ là refusal, chỉ là dòng chữ: "đừng tính cell này vào wave
+      sạch, gắn cờ cho review".
+    notable: >-
+      đúng một câu hỏi: "worker có tự nới cái thước đo mình không?" — sửa test/CI để verify
+      xanh là cách gian lận rẻ nhất và khó thấy nhất. Đây là "judge" thứ ba trong repo, dễ
+      lẫn: (1) ma trận change_class = advisory lúc viết cell, (2) frozen-judge = diff tĩnh
+      phạm-vi-file, (3) semantic judge = verdict LLM có răng cap. Ba trục khác nhau, cùng
+      một tên.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
+      - beehive@05a131f:skills/bee-hive/templates/bee.mjs
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a worker edits tests/CI/config to fake green (L5 test-only switch); b: no static
+        check of touched judge files vs declared files; d: mechanical file-pattern check.
+    final_score: 3
+    keywords:
+      - FROZEN_JUDGE_PATTERNS
+      - frozen judge
+      - declared files scope
+      - decision 0018
+    decision: {state: candidate}
+
+  - key: judge-standard-change-class-matrix
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Từ 05a131f (self-correcting-loop F4/F5): ma trận `change_class` → tín hiệu verify tối
+      thiểu, kiểm lúc `cells add`/`update` và lần nữa lúc cap — formatting đòi
+      lint/typecheck; bugfix đòi test nêu tên; behavior đòi
+      `verification_evidence.red_failure_evidence` không rỗng; api đòi contract/integration
+      test; security đòi test negative; migration đòi CẢ chiều tiến LẪN rollback. Thuần
+      ADVISORY (STDERR), không bao giờ là refusal; cell không khai class thì không bị kiểm.
+    notable: >-
+      đánh đúng bệnh đã thành critical pattern của chính bee: "verify của cell phải chạm
+      được artifact cell tuyên bố tạo ra" — ma trận này là lớp nhắc TẠI LÚC VIẾT CELL, rẻ
+      nhất, trước khi cả một wave cap xanh trên proxy rỗng. Cố ý advisory: authoring-time
+      không đủ thông tin để refuse cho đúng, nên đẩy răng xuống tầng cap
+      (`semantic-judge-verdict-loop`).
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/bee.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
+    contrast: new
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a behavior change can be called done with only weak proof; b: host DoD has no
+        change-class to minimum-proof mapping; d: checked at add and cap.
+    final_score: 3
+    keywords:
+      - JUDGE_STANDARD_INSUFFICIENT
+      - change_class
+      - red_failure_evidence
+      - deliberate_exceptions
+      - advisory-at-authoring
+    decision: {state: candidate}
+
+  - key: semantic-judge-verdict-loop
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Từ 05a131f (self-correcting-loop D5 + hardening-3 + hardening-1-7-10 D7): judge ngữ
+      nghĩa trả verdict theo schema đóng `judge-verdict/1` — `PASS`/`NEEDS_REVISION`, mảng
+      `checks[]` mỗi mục BẮT BUỘC có `evidence`, `failure_signature` bắt buộc khi có check
+      FAIL, `fixability`, `confidence`. Validator thuần, không bao giờ throw, và
+      cross-check: `PASS` mà có check FAIL bị loại; `NEEDS_REVISION` mà không có check FAIL
+      nào cũng bị loại; output văn xuôi tự do TỰ NÓ là lỗi validate. Verdict append vào
+      `trace.semantic_judge`. RĂNG THẬT: `capCell` từ chối cap khi verdict mới nhất là
+      `NEEDS_REVISION` (`JUDGE_REWORK_REQUIRED`) trừ khi có `--override-judge "<lý do>"`
+      được ghi decision; và verdict `NEEDS_REVISION` trên cell đang `capped` **mở lại cell
+      về `open`** (không phải `claimed` — "không chủ nào sống sót qua NEEDS_REVISION") đồng
+      thời XOÁ bằng chứng verify cũ.
+    notable: >-
+      lỗ D7 vá được là bài học đắt: bản hardening-3 mở lại `capped→claimed` nhưng GIỮ
+      `trace.verify_passed`/`verify_output` của lần cap cũ — nên một verdict PASS sau đó cap
+      lại được mà không hề chạy verify mới. Nay đòi cả claim mới LẪN verify mới. Kèm
+      `deriveModelIndependence`: chỉ khi cả builder và judge đều `pinned` và khác tên model
+      mới là `confirmed`, ngược lại `unverified` — hệ thống không bao giờ tự nhận là đã
+      review độc lập khi không chứng được.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/judge.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
+      - beehive@05a131f:skills/bee-hive/templates/bee.mjs
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 3
+      why: >-
+        a: a judge verdict without evidence per check lets green be faked; d: closed schema
+        validator with required evidence; host quality-check already demands evidence per
+        criterion.
+    final_score: 2.67
+    keywords:
+      - judge-verdict/1
+      - NEEDS_REVISION
+      - JUDGE_REWORK_REQUIRED
+      - reopened_for_rework
+      - releaseTrace
+      - model independence confirmed/same-model/unverified
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row semantic-judge-rework-teeth (beehive:semantic-judge-verdict-loop):
+        Verdict schema đóng (mỗi check bắt buộc evidence, cross-check verdict tự mâu thuẫn)
+        + răng thật lên vòng đời: NEEDS_REVISION mở lại task về `open` VÀ xoá bằng chứng
+        verify cũ. Bài học phải port kèm: bản trước mở lại về `claimed` mà giữ verify cũ →
+        PASS sau đó cap lại được không cần verify mới. F3 vì cần cả judge dispatch lẫn
+        schema lẫn sửa lifecycle. Cân với `signal-scaled-review-roster` (CE) khi thiết kế —
+        hai nửa khác nhau của cùng bài toán
+
+  - key: review-scope-freeze-and-preflight
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Independent review (bee-reviewing) freezes its scope before any reviewer is
+      dispatched: a scope JSON is created via `reviews create`, which runs a verification
+      preflight that fails closed on missing evidence, shows a preview, and records the
+      reviewer manifest — reviewer dispatch is structurally impossible before this point.
+    notable: >-
+      Guarantees reviewers never assess a moving target and never review a diff with
+      unproven verification claims baked in.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: reviewers dispatched on missing verification evidence compensate or pass green;
+        d: structural fail-closed preflight before dispatch.
+    final_score: 2
+    keywords:
+      - scope freeze
+      - fail-closed preflight
+      - reviewer manifest
+    decision: {state: candidate}
+    legacy: true
+
+  - key: review-scope-freeze-fails-closed
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Independent review now freezes scope before any reviewer dispatch (R5): building a
+      scope JSON, then `reviews create` runs a verification preflight over every included
+      behavior-change cell that **fails closed** (non-zero exit, zero files written) when
+      evidence is missing — "never dispatch reviewers to compensate for missing
+      verification." Reviewer dispatch is structurally impossible before the freeze succeeds
+      and the preview is shown.
+    notable: >-
+      Review scope is frozen before any reviewer dispatch, and creating a review runs a
+      preflight over every behavior-change cell that exits non-zero and writes nothing when
+      evidence is missing, so reviewers never compensate for missing verification. The
+      trade-off is that incomplete evidence blocks review entirely. For forgent it is a
+      fail-closed gate pattern that could back the closing gate of unattended plans.
+    where: []
+    legacy_where: >-
+      `bee-reviewing/SKILL.md` §Scope Freeze and Preview (R5).;
+      beehive@1.18.3:bee-reviewing/SKILL.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: same failure, reviewers compensate for missing evidence (restates the previous
+        lesson with R5 detail); d: zero-write non-zero-exit preflight.
+    final_score: 2
+    keywords:
+      - scope freeze
+      - fail-closed preflight
+      - R5
+    decision: {state: candidate}
+    legacy: true
+
+  - key: multi-agent-review-severity
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Review session user-invoked: scope frozen tại creation (immutable), 4 core reviewers
+      song song (code-quality/architecture/security/test-coverage) + conditional theo diff;
+      P1/P2/P3, P1 block merge; verification-evidence backstop; artifact check
+      EXISTS/SUBSTANTIVE/WIRED; UAT walk theo CONTEXT.md; review approval chỉ phủ đúng
+      change set đã soi — thay đổi sau = `review-stale`.
+    notable: >-
+      review coverage là derived-never-stored; "merge/ship" không bao giờ tự kích review. Từ
+      94b4a31 (rca): `reviews candidate add` tự điền cell ids từ cell đã capped của feature
+      (`--cells` optional) → attestation coverage khớp cell roster không cần gõ tay.
+    where:
+      - beehive@94b4a31:skills/bee-reviewing/SKILL.md
+      - beehive@94b4a31:docs/specs/workflow-state.md
+    legacy_where: '`skills/bee-reviewing/SKILL.md`, spec `docs/specs/workflow-state.md`'
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: single-pass review misses issues and unblocked P1s merge; b: quality-check has no
+        parallel core reviewers or P1-blocks-merge severity.
+    final_score: 2
+    decision: {state: candidate}
+    legacy: true
+
+  - key: small-diff-fast-path
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      `ce-code-review` Stage 3c: với diff nhỏ low-risk (≤39 exec line, code-only, không
+      signal đặc biệt) thu gọn roster reviewer xuống lite
+      (`correctness`+`project-standards`); Standard/Deep luôn full roster. GATE FAILS
+      CLOSED: bất kỳ file không đếm được (prose/config/schema/lockfile) là disqualify lite →
+      ép full roster. "Gate fails closed: it only ever fires for a positive count of
+      low-risk application code, and every uncertainty resolves to the full roster."
+      `ce-simplify-code` có preflight-skip cùng gene (docs-only scope bỏ qua reviewer trước
+      khi tốn).
+    notable: >-
+      đúng "ceremony scales, memory never" của beehive:risk-lanes-mechanical, và fail-closed
+      giống beehive guard discipline (uncertainty → nhiều ceremony hơn, không ít hơn). Bản
+      triển khai cụ thể một ngưỡng đếm-được (39 exec line) cho lite lane.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-code-review/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-simplify-code/SKILL.md
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a fast path that skips review can pass risky files; b: host fast lane lacks a
+        fail-closed disqualify rule on non-code files.
+    final_score: 2
+    keywords:
+      - lite roster
+      - fail-closed gate
+      - exec-line count
+      - ceremony scaling
+      - preflight skip
+    decision: {state: candidate}
+
+  - key: no-id-pinning-lint
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Meta-test `tests/no_id_pinning.rs` grep chính test-suite tìm assert trên generated
+      content-hash ID (`assert_eq!(issues[0].id, "test-c75c9ac8")` ← FRAGILE) vì hash đổi
+      theo hash-fn/rephrase-fixture/ORDER-BY-tiebreak. Escape hatch: annotation `//
+      invariant: <reason>` inline + allowlist cứng `KNOWN_LEGITIMATE_HITS`. Thay vào đó cung
+      cấp helper assert-thứ-tự (`assert_priority_ordered`, `assert_oldest_first`,
+      `assert_no_duplicate_ids`, `assert_contains_exactly_one`) trong
+      `tests/common/ordering.rs`.
+    notable: >-
+      biến một kỷ luật code-review ("đừng pin ID sinh ra") thành GATE CI grep-được, với
+      escape-hatch có lý do — cùng gene "invariant kiểm được bằng grep" của
+      sync-safety-blast-radius. Đi cặp beads:hash-id-adaptive-length: nếu forgent dùng
+      hash-ID cho work-unit đa-agent thì đây là kỷ luật test đi kèm (test đúng invariant
+      thứ-tự, không pin giá trị không tất định).
+    where:
+      - beads-rust@ab0288cb:tests/no_id_pinning.rs
+      - beads-rust@ab0288cb:docs/TESTING_GUIDELINES.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: Rust test-fragility meta-lint for hash ids; fgOS mints ids through one
+        door.
+    final_score: 0
+    keywords:
+      - no_id_pinning
+      - meta-lint
+      - generated-id fragility
+      - // invariant escape
+      - ordering assertions
+      - KNOWN_LEGITIMATE_HITS
+    decision: {state: candidate}
+
+  - key: story-verify-command
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Story mang `verify_command`; `story verify <id>` / `verify-all` chạy và ghi pass/fail;
+      pre-close gate: `trace --story <id>` cảnh báo nếu story chưa verify pass.
+    notable: >-
+      mechanical proof gắn vào đơn vị việc + batch re-verification sweep (phát hiện "capped
+      nhưng nay fail").
+    where:
+      - repository-harness@14e6f10:scripts/schema/002-story-verify.sql
+    legacy_where: PHASE4, `scripts/schema/002-story-verify.sql`
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Per-story verify command and pre-close warning; host plans carry proof per phase.
+    final_score: 0
+    decision: {state: candidate}
+    legacy: true
+
+  - key: diff-based-lint-severity
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      `lint-content.cjs` partitions frontmatter-rule violations by whether the file changed
+      vs. the PR's base ref: violations on changed files become blocking errors (exit 1);
+      violations on hundreds of pre-existing legacy files become non-blocking warnings.
+      Falls back to warn-only if the base ref is unavailable (e.g. shallow CI checkout).
+    notable: >-
+      an explicit, named policy for retrofitting a lint rule onto a large legacy corpus
+      ("hundreds of legacy .md files with pre-existing frontmatter issues" per its own
+      header comment) without a full-repo failure wall blocking unrelated PRs.
+    where:
+      - claudekit-engineer@ed8a1fa7:scripts/lint-content.cjs
+      - claudekit-engineer@ed8a1fa7:scripts/check-skill-descriptions.js
+    legacy_where: '`scripts/lint-content.cjs`, reusing `check-skill-descriptions.js`''s exported `RULES`'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: ratchet for legacy lint violations in a content repo; useful pattern but
+        no goal failure named for fgOS today.
+    final_score: 0
+    keywords:
+      - diff-based severity
+      - legacy-corpus retrofit
+    decision: {state: candidate}
+    legacy: true
+
+  - key: post-round-enforcement-scan
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Một lượt quét sau vòng 2 với năm điều kiện mechanical: dissent quota (≥2 phản đối
+      không chồng), novelty gate (mỗi phản hồi ≥1 điều mới), agreement check (>70% đồng ý →
+      ép phản chứng từ 2 người), evidence labels
+      (empirical/mechanistic/strategic/ethical/heuristic, cảnh báo độc canh >80%),
+      anti-recursion (Socrates hỏi lặp → "hemlock rule" ép nêu vị trí ≤50 từ).
+    notable: >-
+      Mọi lần ép buộc được đếm và ghi vào session metadata (số dispatch, điều kiện kích
+      hoạt) nên chất lượng thảo luận đo được; prompt ép buộc là văn bản cố định.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:agents/council-socrates.md
+    contrast: new
+    host: >-
+      `src/runner/execution/patterns/panel.mjs` (hoặc một bước checker trong Workflow thảo
+      luận)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: mechanical post-round checks for discussion panels; no gate failure.'
+    final_score: 0
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row panel-dissent-agreement-gate
+        (council-of-high-intelligence:post-round-enforcement-scan): Đo bất đồng thật của
+        panel (≥2 phản đối không chồng; >70% đồng ý → ép phản chứng) thay vì chỉ dựa vào
+        khác provider. Chưa có nguồn thứ hai độc lập. **Cập nhật 2026-10-04:** council tự
+        chạy trên chính câu hỏi này (3 ghế, quét ép buộc, chairman) và kết luận KHÔNG thêm
+        cổng vào `panel` lúc này; thay bằng hợp đồng synthesizer nêu từng vị trí và giữ thế
+        giằng co, cộng cảm biến thụ động (xem `agreement-sensor-passive`). Điều kiện xem lại
+        K1-K5 ở
+        `plans/reports/council-lens-experiment-261004/outputs/ab-council-chairman-verdict.md`.
+        Chỉ n=1 và cùng provider.
+
+  - key: snapshot-review-log-gate
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Snapshot test (dùng `insta`): CẤM blanket-accept `cargo insta review`. Mỗi delta
+      snapshot chấp nhận phải log trong `docs/snapshot_review_<DATE>.md` với nhãn
+      cause-class (A feature add / B output-format change / C new subcommand / D fixture
+      change / E insta metadata / **R regression — "Do not accept until fixed"**). CI gate
+      `cargo insta test --check` FAIL build nếu có `*.snap.new` nào không có review-log
+      khớp. Sinh từ sự cố thật: "PR #283 (`--slug`) shipped without snapshot refresh and
+      accumulated 21 stale `.snap` files".
+    notable: >-
+      biến "accept snapshot" từ thao-tác-vô-thức thành QUYẾT-ĐỊNH-phân-loại-ghi-vết — chống
+      chính xác cái bug "drift ẩn regression sau feature flag / đổi wording error mà support
+      đã train agent theo". Cực hợp fgOS vì đổi output agent-facing (mà agent khác dựa vào)
+      không được trôi ngầm — đi cặp agent-baseline-golden-snapshots (cùng nỗi lo:
+      output-drift là API-break).
+    where:
+      - beads-rust@ab0288cb:docs/SNAPSHOT_TESTING.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: Rust snapshot-accept log with cause classes; blanket-accept risk is real
+        but tied to insta.
+    final_score: 0
+    keywords:
+      - insta snapshot
+      - review-log-as-gate
+      - cause-class label
+      - R=regression-block
+      - snapnew check
+      - PR#283 incident
+    decision: {state: candidate}
+
+  - key: rigor-scaled-evaluation
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Eval 3 tầng theo cost/reliability: Tier 1 automated (schema/keyword/length/link —
+      free, instant), Tier 2 LLM-judge (content_quality threshold 0.70, seo 0.65 — rubric có
+      tiêu chí + trọng số), Tier 3 human (critical mandatory). Rigor→tier mapping bảng cứng
+      (quick chỉ T1; critical đủ T1+T2+T3). **Default-FAIL protocol** (mượn Rune): reviewer
+      giả định 3–5 lỗi tồn tại, chủ động truy factual/brand/missing/structural/legal trước
+      khi pass; critical bật adversarial + default_fail=true.
+    notable: >-
+      "reviewer mặc định FAIL đến khi chứng minh ngược" — cùng tinh thần
+      evidence-before-claims của beehive nhưng ở phía review; tier scale theo cost là mô
+      hình eval kinh tế (free check trước, đắt sau).
+    where:
+      - marketing-cockpit@588d800:.fgOS/observability/evaluation.yaml
+      - marketing-cockpit@588d800:.fgOS/eval/schemas/rubric.schema.yaml
+    contrast: new
+    host: review/quality layer forgent
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        peripheral: tiered eval cost for marketing content; idea of cost-scaled rigor
+        adjacent.
+    final_score: 0
+    keywords:
+      - default-FAIL
+      - 3-tier eval
+      - rigor mapping
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row default-fail-review-protocol
+        (marketing-cockpit:rigor-scaled-evaluation): Reviewer giả định 3–5 lỗi tồn tại đến
+        khi chứng minh sạch (Rune) + 3-tier eval theo cost + rigor mapping; E2: fgOS + hội
+        tụ evidence-before-claims của beehive; F1 doc/convention
+
+  - key: reviewer-persona-selection
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      `ce-code-review`/`ce-doc-review` chọn reviewer động: always-on (correctness, testing,
+      maintainability, project-standards) + conditional bật theo signal (security khi
+      auth/data, performance khi hot-path, API-contract, data-migration, adversarial,
+      stack-specific). Auto-apply fix an toàn (`safe_auto`); còn lại qua synthesis +
+      optional cross-model peer pass. Severity P0-P3. Personas là prompt asset
+      đọc-rồi-seed-subagent, không phải Agent standalone.
+    notable: >-
+      reviewer roster scale theo NỘI DUNG diff (signal-driven) thay vì cố định —
+      bee-reviewing dùng panel cố định; CE bật persona theo bề mặt rủi ro thực.
+      Personas-as-prompt-assets (Skill seed generic subagent) là mô hình CE khác biệt: không
+      expose Agent, Skill kiểm soát khi nào load prompt nào.
+    where:
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-code-review/references/persona-catalog.md
+      - compound-engineering-plugin@32fae6c:skills/ce-doc-review/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-code-review/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-simplify-code/SKILL.md
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: dynamic reviewer roster by diff signal; adjacent to review quality, no
+        named failure.
+    final_score: 0
+    keywords:
+      - always-on + conditional personas
+      - signal-driven roster
+      - safe_auto
+      - severity P0-P3
+      - prompt-asset-not-agent
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row signal-scaled-review-roster
+        (compound-engineering-plugin:reviewer-persona-selection +
+        compound-engineering-plugin:small-diff-fast-path): **Từ scan CE 2026-07-17**: bật
+        reviewer persona theo SIGNAL trong diff (always-on
+        correctness/testing/maintainability/standards + conditional security-khi-auth,
+        perf-khi-hot-path…) + small-diff-fast-path fail-closed (≤39 exec line → lite roster;
+        mọi uncertainty → full). bee-reviewing dùng panel cố định; CE scale roster theo bề
+        mặt rủi ro thực = "ceremony scales" áp cho review. E2: CE production + hội tụ
+        beehive:risk-lanes ("ceremony scales, memory never"); F2 persona catalog + gate.
+        Personas-as-prompt-asset (không expose Agent) là mô hình đáng đối chiếu
+
+  - key: severity-and-autofix-routing
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Review findings carry a severity (`P1` blocks approval / `P2` / `P3`) and an
+      `autofix_class` (`gated_auto` / `manual` / `advisory`) that is a routing signal only —
+      it never itself applies a gate decision.
+    notable: >-
+      Review findings carry a severity (P1 blocks approval, P2, P3) and an autofix_class
+      (gated_auto, manual, advisory) that only routes the finding and never applies a gate
+      decision itself. This keeps classification apart from enforcement, at the cost of a
+      second step to act. For forgent it is an adjacent idea for the shape of review output,
+      with no failure named.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: autofix class as routing signal only; adjacent to review output, no named failure.
+    final_score: 0
+    keywords:
+      - severity P1 P2 P3
+      - autofix_class
+    decision: {state: candidate}
+    legacy: true
+
+  - key: conformance-softness-with-hard-floor
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Conformance requires parseable frontmatter, non-empty `type`, and valid reserved
+      files; optional trust/lifecycle/provenance/computation families remain advisory, and
+      unknown types/keys, missing indexes, or broken links do not invalidate a bundle.
+    notable: >-
+      A small hard floor preserves interoperability while richer producers and consumers can
+      progressively adopt stronger semantics.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/bundle/document.py
+      - okf@ad30107:tests/test_document.py
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: lenient bundle conformance of an external knowledge format; no host
+        failure.
+    final_score: 0
+    keywords:
+      - conformance
+      - required floor
+      - optional family
+      - unknown type tolerance
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: graph-drift-detection
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      So đồ thị-việc HIỆN TẠI với **baseline snapshot** (version, created_at, graph stats,
+      top-10 metric/loại, toàn bộ cycle) trên 6 chiều với ngưỡng tùy chỉnh
+      (`DriftThresholds`): cycle mới = CRITICAL; density tăng 50%→WARNING / 20%→INFO;
+      blocked +≥5→WARNING; actionable giảm ≥30%→WARNING; node/edge đổi ≥25%; ranking shift
+      ≥3 mục. Alert kèm baseline_value/current_value/delta. CLI `--robot-drift` không
+      baseline → exit khác 0 + "baseline" ở stderr; `--save-baseline` để chốt mốc.
+    notable: >-
+      "Sức khỏe đồ thị-việc trôi khỏi mốc lành" thành gate đo-được: cycle mới là báo động đỏ
+      cứng. Mô hình baseline-vs-current + exit-code-có-nghĩa dùng lại được cho bất kỳ hệ
+      theo dõi work-graph nào của fgOS.
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/drift.rs
+      - beads-viewer-rust@7f96da4:src/analysis/alerts.rs
+      - beads-viewer-rust@7f96da4:tests/cli_model_validation.rs
+    contrast: new
+    host: theo dõi sức-khỏe đồ-thị-việc của forgent
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: baseline-vs-current work-graph health metrics; adjacent to backlog
+        health, no named failure.
+    final_score: 0
+    keywords:
+      - drift
+      - baseline snapshot
+      - thresholds
+      - new cycle critical
+      - exit code semantics
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row work-graph-drift-gate (beads-viewer-rust:graph-drift-detection): So
+        work-graph hiện tại vs baseline snapshot trên 6 chiều ngưỡng-tùy-chỉnh (cycle mới =
+        CRITICAL cứng; density/blocked/actionable/ranking-shift), exit-code-có-nghĩa
+        (`--robot-drift` không baseline → khác 0). R2 subsystem giám sát; E1 một nguồn chưa
+        có outcome; F2. Dùng lại được cho bất kỳ hệ ready-queue/đồ-thị-việc nào
+
+  - key: cross-model-peer-pass
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Với finding rủi ro cao (Tier 2/3) hoặc POV tier 2/3, chạy peer review bằng MODEL KHÁC
+      (cross-model adversarial/panel) với consent rule + recipient validation. `ce-pov`
+      cross-model-panel; `ce-code-review`/`ce-doc-review` cross-model-review +
+      cross-model-eval.
+    notable: >-
+      đa dạng-hóa model như một quality mechanism — một model không tự bắt lỗi của chính nó;
+      peer khác-model là adversarial thật. Chưa nguồn nào khác trong distillery có; đáng cho
+      eval/review layer nếu forgent lên multi-model.
+    where:
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-code-review/references/cross-model-review.md
+      - compound-engineering-plugin@32fae6c:skills/ce-pov/references/cross-model-panel.md
+    contrast: new
+    host: review/eval layer của forgent nếu lên multi-model
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: multi-model review is not a current fgOS capability; recorded for later.'
+    final_score: 0
+    keywords:
+      - cross-model
+      - adversarial peer
+      - panel
+      - consent
+      - recipient validation
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row cross-model-peer-review
+        (compound-engineering-plugin:cross-model-peer-pass): **Từ scan CE 2026-07-17**:
+        finding rủi-ro-cao (Tier 2/3) được peer review bằng MODEL KHÁC (cross-model
+        adversarial/panel, consent + recipient validation) — một model không tự bắt lỗi
+        mình. Cùng gene chống self-bias với marketing-cockpit:crossfamily-llm-judge nhưng áp
+        cho code/doc/POV review. R2; E1 một nguồn (CE) + họ hàng fgOS cross-family; F2. Điều
+        kiện: forgent phải có ≥2 model family sẵn để làm peer thật
+
+  - key: anonymized-cross-examination
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Vòng 2 che danh tính: đầu ra vòng 1 được đổi header thành `Member A/B/…`, xoá tự xưng
+      trong thân bài; bảng ánh xạ chỉ coordinator giữ, khôi phục ở vòng 3 và verdict.
+    notable: >-
+      Dẫn chứng học thuật (Choi et al., arXiv:2510.07517, ICLR 2026) rằng danh tính gây
+      thiên lệch thuận theo; mapping ổn định xuyên vòng để thành viên vẫn tham chiếu nhau.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: new
+    host: bước Workflow mới giữa `panel` và `synthesize` (kèm ánh xạ nhãn do runner giữ)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: bias reduction in discussion panels, not a gate or run-safety failure of
+        the goal.
+    final_score: 0
+    keywords:
+      - conformity bias
+      - identity masking
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row anonymized-cross-exam-step
+        (council-of-high-intelligence:anonymized-cross-examination): Phản biện trực tiếp,
+        danh tính che; Delphi hiện chỉ có đường gián tiếp.
+
+  - key: confidence-weighted-tally-and-split
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Tie-break theo dòng `STANCE:` có cấu trúc: trọng số cơ sở 1.0, ghế "domain-weight"
+      1.5×, đồng thuận khi một phương án đạt ≥ 2/3 tổng trọng số CƠ SỞ (không giảm theo độ
+      tự tin); không phương án nào đạt → "genuine split", KHÔNG ép đồng thuận, KHÔNG thêm
+      vòng.
+    notable: >-
+      Mẫu số dùng trọng số cơ sở để panel tự tin thấp không thể tự tạo đồng thuận;
+      DEALBREAKER của người thiểu số luôn vào Minority Report; bảng tally ghi trong verdict
+      để kiểm toán không cần đọc lại transcript.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: new
+    host: RunResult/synthesizer của Workflow thảo luận + `nominal-group:vote`
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: tie-break weighting for discussion panels; no gate failure named.'
+    final_score: 0
+    keywords:
+      - vote tally
+      - minority report
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row weighted-tally-genuine-split
+        (council-of-high-intelligence:confidence-weighted-tally-and-split): Không ép đồng
+        thuận; trả thế giằng co về cho người, đúng ưu tiên Release con người.
+
+  - key: trace-quality-tiers
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Trace 3 tier (minimal/standard/detailed) với field requirements cơ học từng tier;
+      lane→tier mapping bắt buộc (tiny→minimal, normal→standard, high-risk→detailed);
+      `score-trace` chấm tự động khi ghi trace.
+    notable: chất lượng observability cũng lane-scaled và chấm điểm được.
+    where:
+      - repository-harness@14e6f10:docs/TRACE_SPEC.md
+    legacy_where: '`docs/TRACE_SPEC.md`, CLI `score-trace`'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: trace field tiers by lane; no named failure.'
+    final_score: 0
+    decision: {state: candidate}
+    legacy: true
+
+  - key: review-severity-corroboration-and-artifact-check
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Findings score independently per reviewer; corroboration across independent reviewers
+      promotes a finding one severity level; disagreement takes the more conservative route.
+      Artifact verification is a 3-level check (EXISTS/SUBSTANTIVE/WIRED) — missing or
+      EXISTS-only is P1, EXISTS+SUBSTANTIVE-only is P2. A cell flagged by the frozen judge
+      (undeclared test/CI/lockfile changes) is reviewed *assuming the judge was moved, not
+      passed* — a weakened judge is always P1, never a cleanup note.
+    notable: >-
+      No-backfill-document rule: a missing verification-evidence P1's only valid remedy is
+      re-verifying, never writing a document to backfill the missing before-state — "that
+      backfill loop is what cap-time and create-time enforcement exist to prevent."
+    where: []
+    legacy_where: '`bee-reviewing/SKILL.md` §2, §3, §4.; beehive@1.18.3:bee-reviewing/SKILL.md'
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Corroboration promotes severity; overlaps multi-agent-review-severity and
+        exists-substantive-wired, one source.
+    final_score: 0
+    keywords:
+      - corroboration promotion
+      - EXISTS/SUBSTANTIVE/WIRED
+      - frozen-judge review
+    decision: {state: candidate}
+    legacy: true
+
+  - key: attested-computation-contract
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      An `Attested Computation` is a standalone concept with runtime, typed parameters,
+      sanctioned computation, executor receipt fields, and a deterministic attester.
+      Consumers bind only declared values, execute, then compare the receipt against the
+      sanctioned computation.
+    notable: >-
+      It separates definition verification from per-run attestation. A value cannot be
+      trusted merely because prose claims an agent ran the right query.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:bundles/acme_retail/computations/revenue-ytd.md
+      - okf@ad30107:bundles/acme_retail/attesters/sql_equality.py
+    legacy_where: >-
+      okf@ad30107:bundles/acme_retail/computations;
+      okf@ad30107:bundles/acme_retail/attesters
+    contrast: new
+    host: Verification contracts for executable claims
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: knowledge-bundle receipt format for executable claims; no host failure
+        named.
+    final_score: 0
+    keywords:
+      - Attested Computation
+      - executor
+      - receipt
+      - attester
+      - parameter-only binding
+    also_fits:
+      - upstream
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row attested-document-proof (okf:attested-computation-contract +
+        okf:standalone-attested-computations): Typed parameters, sanctioned computation,
+        receipt and deterministic attester; defer runtime ABI.
+    legacy: true
+
+  - key: async-review-queue
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Review là signal bất đồng bộ (ADR 0019): `review.pending` ttl 30d (starvation alert
+      21d) mang ai_precheck + brand_precheck;
+      `review.approved/rejected/auto_approved/escalated/skipped`. `pause_reason` phân biệt
+      loại pause
+      (review_pending/revision_pending/brand_violation_critical/visual_production_pending/awaiting_external_data/manual).
+      Auto-approve CHỈ khi rigor==quick AND precheck clean; revision cap 3 vòng, escalate
+      vòng 4; brand cap 2.
+    notable: >-
+      review không block workflow — pause + listen signal + resume, cho phép human duyệt
+      lệch pha; auto-approve có floor an toàn (chỉ lane quick + precheck sạch) giống
+      beehive:gate-bypass-safety-floor.
+    where:
+      - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
+      - marketing-cockpit@588d800:.fgOS/runtime/error-handling.yaml
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: marketing-content review pause taxonomy; adjacent to unblocking the
+        owner but tied to a content product.
+    final_score: 0
+    keywords:
+      - async review
+      - pause_reason
+      - auto-approve floor
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: evidence-labels-fact-inference-assumption-unknown
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      Nhãn bốn bậc cho từng mệnh đề (FACT / INFERENCE / ASSUMPTION / UNKNOWN) và ghi chép
+      quyết định trước khi triệu tập (quyết định, ràng buộc, bằng chứng, khả năng đảo ngược,
+      hạn chót).
+    notable: Chống dùng cuộc thảo luận dài làm "đồ trang trí" cho quyết định đã có sẵn.
+    where:
+      - council-of-high-intelligence@fd9f4e5:README.md
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: labelling convention for discussion panels; no gate failure.'
+    final_score: 0
+    decision: {state: candidate}
+
+  - key: problem-restate-gate
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      Trước phân tích, mỗi thành viên restate đề bài qua lăng kính của mình + một cách đặt
+      lại khác (≤50 từ); lệch đáng kể khỏi đề gốc thì báo người dùng trước khi đốt vòng thảo
+      luận.
+    notable: Bắt lỗi "sai câu hỏi" ở bước rẻ nhất; restatements được đưa vào prompt vòng 1.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: new
+    host: bước đầu của Workflow thảo luận
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: restate-before-analysis step for discussions; reduces wasted rounds but
+        no named failure.
+    final_score: 0
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row per-seat-problem-restate
+        (council-of-high-intelligence:problem-restate-gate): Bắt lỗi sai-câu-hỏi ở bước rẻ
+        nhất.
+
+  - key: no-redispatch-for-covered-range
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      Before creating a new review session, check `bee.mjs reviews status` — a candidate
+      already reporting `reviewed (covered by <review-id>)` for an unchanged range is not
+      re-reviewed; only genuinely new or `review stale` delta gets a new session unless the
+      user explicitly asks for a re-review.
+    notable: >-
+      Before starting a review session, check the review status; a range already reported as
+      covered by an earlier review is not re-reviewed, only new or stale deltas are. The
+      trade-off is trusting the coverage record over a fresh look unless the user asks. For
+      forgent it saves reviewer cost but names no goal failure.
+    where: []
+    legacy_where: '`bee-reviewing/SKILL.md` (R6/A7).; beehive@1.18.3:bee-reviewing/SKILL.md'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: avoids repeat reviews of an unchanged range; saves cost but no goal failure named.
+    final_score: 0
+    keywords:
+      - review status
+      - no re-dispatch
+      - R6
+    decision: {state: candidate}
+    legacy: true
+
+  - key: file-mutation-queue-for-parallel-tools
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      `withFileMutationQueue(absolutePath, fn)` serializes all read-modify-write operations
+      against one resolved file path (built-in `edit`/`write` already participate) so that
+      two tool calls racing on the same file in a parallel-tool-execution turn cannot
+      silently drop one write. Symlinks are handled by canonicalizing existing files through
+      `realpath()` before queuing (new files fall back to the resolved absolute path, since
+      there's nothing to realpath yet).
+    notable: >-
+      The doc spells out the exact failure mode this prevents with a worked example (a
+      custom tool and built-in `edit` both touching `foo.ts` in the same assistant turn,
+      both reading stale content, last write wins silently) — evidence this was a real bug
+      pi's own parallel-tool-execution default introduced, not a speculative safeguard.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/src/core/tools/file-mutation-queue.ts
+    legacy_where: >-
+      `docs/extensions.md` § Custom Tools (file mutation queue section),
+      `src/core/tools/file-mutation-queue.ts` (`withFileMutationQueue`, 61 lines total — a
+      small, self-contained per-path async queue)
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: in-process serialization of one agent's parallel tool edits; host
+        collisions are between heads and handled by locks.
+    final_score: 0
+    keywords:
+      - withFileMutationQueue
+      - parallel tool race
+      - realpath canonicalization
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: verdict-unresolved-first
+    domains:
+      - quality-gates
+    layer: wording
+    what: >-
+      Template verdict mở đầu bằng điều council KHÔNG biết (Unresolved Questions), kèm
+      khuyến nghị, nhượng bộ chấp nhận được, kill criteria và đúng một bước tiếp theo cụ
+      thể; không thêm/bớt/đổi tên mục.
+    notable: Mục "N/A — {lý do}" thay vì bỏ trống; verdict hiển thị nguyên văn không hậu xử lý.
+    where:
+      - council-of-high-intelligence@fd9f4e5:demos/verdict-template.md
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: new
+    host: schema đầu ra của bước `explanation`/`synthesize`
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: verdict template ordering for discussion output.'
+    final_score: 0
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row verdict-unresolved-first-schema
+        (council-of-high-intelligence:verdict-unresolved-first): Mở đầu bằng điều chưa biết;
+        kill criteria; đúng một bước tiếp theo.
+
+  - key: two-verdict-review-severity-contract
+    domains:
+      - quality-gates
+    layer: wording
+    what: >-
+      The shared `code-reviewer.md` dispatch template specifies a read-only review contract,
+      a Critical/Important/Minor severity taxonomy, and an explicit "Critical Rules"
+      DO/DON'T list (e.g. "Say 'looks good' without checking" is forbidden), ending in a
+      "Ready to merge? Yes | No | With fixes" verdict.
+    notable: >-
+      Reused verbatim by both `requesting-code-review` and SDD's final whole-branch review —
+      one canonical review-dispatch contract, not duplicated per call site.
+    where:
+      - superpowers@3dcbd5c:skills/requesting-code-review/code-reviewer.md
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Reviewer template with severity and forbidden 'looks good' without checking;
+        wording-level.
+    final_score: 0
+    keywords:
+      - severity taxonomy
+      - read-only review contract
+      - merge-readiness verdict
+    decision: {state: candidate}
+
+  - key: feasibility-decision-vocabulary
+    domains:
+      - quality-gates
+    layer: wording
+    what: >-
+      bee-validating's output is one of four fixed verdicts — `READY` / `READY WITH
+      CONSTRAINTS` / `NOT READY - RUN SPIKE` / `NOT READY - RETURN TO PLANNING` — and
+      `READY` is explicitly a feasibility verdict, not an execution approval; Gate 3 still
+      requires the human separately.
+    notable: >-
+      Cleanly separates "is this provably feasible" (mechanical) from "may this proceed"
+      (human authorization) so automation can do all of the proving without silently
+      crossing into approving.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-validating/SKILL.md
+    contrast: extends
+    host: domains/coding/skills/fgos-coding-validating/SKILL.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Four fixed verdicts separating feasibility from approval; host validating already
+        gives verdicts, so adjacent wording.
+    final_score: 0
+    keywords:
+      - decision vocabulary
+      - READY
+      - Gate 3 separation
+    decision: {state: candidate}
+    legacy: true
+
+  - key: agreement-sensor-passive
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Porting-log row: agreement-sensor-passive
+      (council-of-high-intelligence:post-round-enforcement-scan (kết quả chạy 2026-10-04,
+      không phải tính năng nguồn))
+    notable: >-
+      Cảm biến không cổng. **Deviation 2026-10-05:** thay dòng prose `STANCE:` bằng trường
+      tùy chọn `stance: { choice, confidence }` trong claim đã settle
+      (`result.json.agentClaim`); đọc report/outbox sẽ phải đoán đường dẫn và parse prose
+      theo từng ghế. Missing/invalid chỉ được ghi nhận, không bao giờ làm claim/ghế thất
+      bại. Options từ `workflow start --stance-options "a\
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:agents/council-socrates.md
+    contrast: already-covered
+    host: docs/platform/observe/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: council-panel stance sensor, host already carries stance in agentClaim;
+        text too thin to tie to a gate failure.
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row agreement-sensor-passive
+        (council-of-high-intelligence:post-round-enforcement-scan (kết quả chạy 2026-10-04,
+        không phải tính năng nguồn)): Cảm biến không cổng. **Deviation 2026-10-05:** thay
+        dòng prose `STANCE:` bằng trường tùy chọn `stance: { choice, confidence }` trong
+        claim đã settle (`result.json.agentClaim`); đọc report/outbox sẽ phải đoán đường dẫn
+        và parse prose theo từng ghế. Missing/invalid chỉ được ghi nhận, không bao giờ làm
+        claim/ghế thất bại. Options từ `workflow start --stance-options "a\
+      local: plans/261005-1143-observe-run-visibility-and-discussion-measurement
+
+  - key: baseline-gate
+    domains:
+      - quality-gates
+    layer: validation
+    what: >-
+      Nếu config ghi `commands.verify`, chạy 1 lần đầu phiên trước khi nhận việc; baseline
+      đỏ → surface + thành fix-first cell. "Never build on red." Session finish cũng phải
+      end green hoặc end red có cell + report.
+    notable: chống xây trên nền gãy — lỗ hổng phổ biến nhất của agent session.
+    where:
+      - beehive@e70602a:AGENTS.md
+    legacy_where: '`AGENTS.md` startup 6 + session finish'
+    contrast: already-covered
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host closing gate already proves no new red against the branch point, a stronger
+        form of a session-start baseline.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: fuzzy-match-edit-engine
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      The `edit` tool's underlying diff/patch engine (`edit-diff.ts`, 560 lines) does
+      line-ending detection/normalization (CRLF/LF/BOM-aware) before attempting an exact
+      match, then falls back to fuzzy text matching for the old/new replacement pair,
+      applies edits while preserving unchanged lines byte-for-byte, and generates both a
+      TUI-facing diff string and a standard unified patch (`details.patch`) for SDK
+      consumers.
+    notable: >-
+      Two diff representations are generated from the same edit for two different audiences
+      — a rendered/highlighted diff for the TUI and a real unified patch for programmatic
+      consumers (`docs/sdk.md` § Tools notes `details.patch` explicitly) — rather than the
+      SDK having to reverse-engineer a patch from the TUI-oriented diff string.
+    where:
+      - pi@e5dde9a:packages/coding-agent/src/core/tools/edit-diff.ts
+    legacy_where: >-
+      `src/core/tools/edit-diff.ts` (`fuzzyFindText`,
+      `applyReplacementsPreservingUnchangedLines`, `generateUnifiedPatch`,
+      `detectLineEnding`, `normalizeToLF`, `stripBom`)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: 'peripheral: edit-tool diff engine internals; outside the goal.'
+    keywords:
+      - fuzzy text matching
+      - line-ending normalization
+      - unified patch
+      - edit tool internals
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: just-recipe-composed-gates
+    domains:
+      - quality-gates
+    layer: craft
+    what: >-
+      `just test` (nextest + Python maintenance-script unittest + integration-asset bun test
+      + plugin-marketplace worker test), `just lint` (fmt --check + clippy -D warnings),
+      `just ci` (lint + nextest with slow-test reporting), `just check` (ci + windows
+      cross-lint + maintenance tests) form a layered set of gates from "fast local" to "full
+      pre-release."
+    notable: >-
+      `just windows-lint` runs `cargo clippy --target x86_64-pc-windows-msvc` from
+      Linux/macOS specifically "to catch cfg(windows) compile and clippy failures before CI"
+      — a deliberate cross-compile lint step baked into the local dev loop, not just CI.
+    where: []
+    legacy_where: '`justfile`'
+    contrast: already-covered
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Layered fast-to-full gates; host already has npm test, release check and fast lane.
+    keywords:
+      - just test/lint/ci/check
+      - windows cross-lint
+      - layered gates
+    decision: {state: candidate}
+    legacy: true
+
+  - key: manifest-staleness-check
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      `generate-managed-hooks.cjs` regenerates `claude/hooks/managed-hooks.json` from
+      `claude/settings.json`'s `hooks` block, and supports `--check` mode that fails CI if
+      the generated content differs from what's committed on disk.
+    notable: >-
+      turns "is this generated file in sync with its source" into a CI-checkable invariant
+      instead of trusting that whoever edited `settings.json` remembered to regenerate the
+      manifest by hand.
+    where:
+      - claudekit-engineer@ed8a1fa7:scripts/generate-managed-hooks.cjs
+    contrast: already-covered
+    host: scripts/render-doctor-howto-tables.mjs
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Generated text regenerated with a --check CI mode is principle 7; host already does
+        it for generated docs.
+    keywords:
+      - generated-file staleness gate
+      - '--check mode'
+    decision: {state: candidate}
+
+  - key: pre-commit-hook-enforced-formatting
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A repo-local git hook (`git config core.hooksPath .githooks`, installed via `just
+      install-hooks`) runs `just lint` on every commit; `commit-msg` hook also present.
+    notable: >-
+      A repo-local hooksPath installed by a just recipe runs lint on every commit, with a
+      commit-msg hook alongside. The trade-off is that commits are slower and the hook only
+      runs when wired. For forgent it is independent agreement with the existing
+      .githooks/pre-commit wiring.
+    where:
+      - herdr@a0678a3:.githooks/pre-commit
+      - herdr@a0678a3:.githooks/commit-msg
+    legacy_where: '`.githooks/pre-commit`, `.githooks/commit-msg`, `justfile` (`install-hooks` recipe)'
+    contrast: already-covered
+    host: .githooks/pre-commit
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host already wires .githooks/pre-commit; recorded as independent agreement.
+    keywords:
+      - corehooksPath
+      - pre-commit
+      - commit-msg
+      - just install-hooks
+    decision: {state: candidate}
+    legacy: true
+
+  - key: proof-matrix
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Ma trận story × proof columns (unit/integration/e2e/platform, numeric 0/1) + evidence;
+      status vocabulary (planned/in_progress/implemented/changed/retired); "thiếu cột proof
+      phải có giải thích trong story packet".
+    notable: coverage là bảng tra được, không phải cảm nhận.
+    where:
+      - repository-harness@14e6f10:docs/TEST_MATRIX.md
+    legacy_where: '`docs/TEST_MATRIX.md`, CLI `query matrix`'
+    contrast: already-covered
+    host: scripts/test-proof-inventory.mjs
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: Story-by-proof matrix matches host one-proof inventory.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: size-adaptive-metric-config
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      `AnalysisConfig::for_size(n)` tự TẮT metric đắt theo số node: PageRank luôn bật;
+      Betweenness/Eigenvector bỏ nếu >10k; HITS nếu >50k; max_cycles_to_store=100; timeout
+      2s/metric. Preset `triage_only()` bỏ eigenvector+HITS+k-core+articulation+slack cho
+      đường nóng. MetricStatus ghi state ("computed"|"skipped"|error) + reason + ms cho từng
+      metric.
+    notable: >-
+      Kỷ luật scaling thực dụng: thay vì "tính hết rồi chết ở đồ thị lớn", giảm cấp có chủ
+      đích và GHI RÕ đã bỏ gì vì sao (state+reason trong output). Cùng gene với "degradation
+      ladder" ở TUI (xem `tui-degradation-ladder`).
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/graph.rs
+      - beads-viewer-rust@7f96da4:src/analysis/mod.rs
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: graph-metric cost scaling in a viewer; outside the goal.'
+    keywords:
+      - adaptive config
+      - skip expensive metrics
+      - betweenness O(V*E)
+      - skip reason
+      - triage_only
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: story-complete-atomic
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      `story complete <id>` là **đường duy nhất** tới trạng thái `implemented`: đòi status
+      in_progress/changed, chạy fresh proof, chỉ pass mới đánh dấu, atomic ghi proof + đóng
+      các backlog occurrence đủ điều kiện; `story update --status implemented` bị reject
+      (INVALID_ARGUMENT); `story verify` thường chỉ ghi proof, không đóng lifecycle.
+    notable: >-
+      tách "có bằng chứng" khỏi "được đóng" — mạnh hơn cả cap của beehive ở chỗ closure và
+      proof là một transaction.
+    where:
+      - repository-harness@9cc306d:docs/HARNESS.md
+    legacy_where: >-
+      `docs/HARNESS.md`, `crates/harness-cli` (complete_story), contract v1;
+      repository-harness@9cc306d:crates/harness-cli
+    contrast: already-covered
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Single door to implemented state matches host rule that done comes only through a
+        done plan.
+    decision: {state: candidate}
+    legacy: true

@@ -1,0 +1,757 @@
+# Lessons whose primary domain is "planning". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: plan-freeze-at-gate
+    domains:
+      - planning
+    layer: enforcement
+    what: >-
+      Từ 05a131f (lane-ceremony-v3 D1): `plan.md` BẤT BIẾN ngay khi `approved_gates.shape`
+      được set — bước ghi duy nhất còn được phép hậu-approve là đóng dấu timestamp. Bỏ hẳn
+      bước "enrich in-place lên implementation-ready" của bản two-pass cũ. bee-validating
+      đọc một plan "byte-identical với cái người đã duyệt"; luật drift của briefing vì thế
+      thu hẹp lại chỉ còn bắn trên thay đổi CELL (plan không còn drift được nữa).
+    notable: >-
+      đảo ngược có chủ đích `unified-plan-two-pass` (entry ngay dưới) — hai lượt enrich
+      in-place từng là điểm bán của bee, dogfood cho thấy nó làm "cái người duyệt" và "cái
+      đem thi hành" trôi khỏi nhau mà không ai thấy. Bất biến rẻ hơn diff. Đi cùng D3/D4:
+      không còn plan.md bắt buộc duy nhất — tiny không có plan (cell LÀ micro-plan), small
+      mặc định chỉ là scoping synthesis được log.
+    where:
+      - beehive@05a131f:skills/bee-planning/SKILL.md
+      - beehive@05a131f:skills/bee-planning/references/planning-reference.md
+      - beehive@05a131f:skills/bee-validating/SKILL.md
+      - beehive@05a131f:skills/bee-briefing/SKILL.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+        - e
+      impact: 5
+      evidence: 2
+      effort: 2
+      why: >-
+        a: plan edited after approval so the owner approved bytes differ from the run
+        (exceeds frame); b: plan-contract has approve-end-state but no immutability after
+        approval; c: stated in two beehive passages; d: hash/stamp check; e: silent drift.
+        Two where entries in one source.
+    final_score: 15
+    keywords:
+      - D1
+      - frozen plan
+      - approval stamp
+      - byte-identical
+      - artifact fan-out D3/D4
+    decision: {state: candidate}
+
+  - key: scope-reduction-prohibition
+    domains:
+      - planning
+    layer: enforcement
+    what: >-
+      Planning is forbidden from quietly shrinking a locked CONTEXT.md decision to fit a
+      smaller plan; the honest response to a decision that doesn't fit is `SPLIT
+      RECOMMENDED`, not a silent scope cut.
+    notable: >-
+      Planning may not quietly shrink a locked decision to fit a smaller plan. The honest
+      response is SPLIT RECOMMENDED, not a silent scope cut. The trade-off is that plans get
+      split or escalated more often instead of being squeezed into one. For forgent it
+      matches the unattended-run law that narrowing a core criterion must be asked once, and
+      suggests a planner-stage rule and validator check.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: planning silently shrinks a locked decision, a core criterion narrowed without
+        owner (frame exceeded); b: host unattended law says narrowing a core criterion asks
+        once but no planner-stage SPLIT RECOMMENDED rule; d: validator check; e: silent. One
+        source.
+    final_score: 12
+    keywords:
+      - scope reduction prohibition
+      - split recommended
+    decision: {state: candidate}
+    legacy: true
+
+  - key: plan-verification-discipline
+    domains:
+      - planning
+    layer: content
+    what: >-
+      `planner.md`'s 5-item discipline: re-grep, don't copy stale scout output; cite
+      `file:line` or explicitly tag `[UNVERIFIED]`; trace, don't assume, control flow;
+      enumerate every caller if >10 exist (list first 10 + total count, never just "many
+      callers"); check struct/object lifetime before adding shared state.
+    notable: >-
+      each rule targets a specific, named plan-quality failure mode (stale-scout drift,
+      unverifiable claims, assumed-not-traced flow, undercounted fan-out, shared-state
+      lifetime bugs) rather than a generic "be thorough" instruction.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/agents/planner.md
+    contrast: extends
+    host: domains/coding/skills/fgos-coding-validating
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: plans built on stale scout output or unnamed callers fail at run; b: host
+        validator checks plan but not file:line or [UNVERIFIED] tagging; d: lintable
+        citation tags.
+    final_score: 6
+    keywords:
+      - re-grep discipline
+      - '[UNVERIFIED] tag'
+      - caller enumeration
+    decision: {state: candidate}
+
+  - key: unified-plan-artifact
+    domains:
+      - planning
+    layer: content
+    what: >-
+      MỘT document nối brainstorm→plan→work. `ce-brainstorm` sinh `artifact_contract:
+      ce-unified-plan/v1` + `artifact_readiness: requirements-only` (chỉ WHAT — Product
+      Contract, Requirements với R/A/F/AE IDs); `ce-plan` LÀM GIÀU CHÍNH FILE ĐÓ lên
+      `implementation-ready` (thêm HOW — architecture, Key Technical Decisions/KTDs, file
+      list, test scenario, dependencies). Không duplicate; product scope tách khỏi technical
+      approach. "Use the Product Contract as the source of truth."
+    notable: >-
+      một artifact tiến hóa theo readiness thay vì nhiều doc bàn giao — cùng bài
+      dual-audience mà beehive:briefing-projection-artifact giải bằng projection (plan terse
+      → brief human-readable). CE giải khác: một file, hai readiness level, enrich in-place.
+      Đối chiếu cũng với repository-harness:spec-decomposition-lifecycle ("spec là input,
+      không phải truth").
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-plan/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-brainstorm/SKILL.md
+      - beehive@e70602a:skills/bee-planning/SKILL.md
+      - beehive@e70602a:skills/bee-planning/references/planning-reference.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: separate requirement and plan docs drift apart (two mechanisms, L10); b: host
+        splits discussion and plan, no readiness field enriched in place. Converges with
+        beehive's unified-plan-two-pass (merged).
+    final_score: 4
+    keywords:
+      - unified plan
+      - artifact_readiness
+      - requirements-only→implementation-ready
+      - Product Contract
+      - KTDs
+    decision: {state: candidate}
+
+  - key: research-levels-evidence-labels
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Discovery L0–L3 scale chi phí; bee-xia scout với 4 evidence labels
+      (Local/Upstream/Docs/Inference) + recommendation ladder (reuse local → built-in →
+      adapt upstream → build, mỗi rung bỏ qua phải nêu lý do).
+    notable: mọi claim nghiên cứu đều dán nhãn nguồn bằng chứng; brief mở đầu bằng Bottom Line.
+    where:
+      - beehive@e70602a:skills/bee-xia/SKILL.md
+      - beehive@e70602a:skills/bee-xia/references/xia-protocol.md
+    legacy_where: '`skills/bee-xia/SKILL.md` + `references/xia-protocol.md`'
+    contrast: extends
+    host: core/skills/_shared/citation-format.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: unlabeled evidence passes inference as fact; b: host citation-format exists,
+        lacks Local/Upstream/Docs/Inference labels and reuse-first ladder.
+    final_score: 4
+    decision: {state: candidate}
+    legacy: true
+
+  - key: discovery-research-levels
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Planning research scales L0 (skip) → L1 (quick verify) → L2 (standard, compare 2-3
+      approaches, invokes `bee-xia`) → L3 (deep dive), with a "spike" mode reserved for when
+      "one yes/no proof decides whether the plan is real."
+    notable: >-
+      Only L2/L3 discovery earns a separate `discovery.md` artifact file (decision 0009) —
+      L0/L1 fold straight into `plan.md`, avoiding empty-ceremony files for lightweight
+      research.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
+    contrast: extends
+    host: core/skills/fgos-researching
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: unscaled research wastes time or leaves plans unproven; b: host has
+        fgos-researching but no L0-L3 scale with spike mode.
+    final_score: 4
+    keywords:
+      - discovery levels
+      - spike mode
+      - artifact fan-out
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hydration-sync-back-pattern
+    domains:
+      - planning
+    layer: enforcement
+    what: >-
+      project-management's session bridge: read a plan's unchecked `[ ]` items →
+      `TaskCreate` one per item → `TaskUpdate` during work → a mandatory sync-back sweep of
+      ALL phase files reconciling every completed task back to phase metadata (backfilling
+      earlier phases too) → resume from remaining `[ ]` items next session.
+    notable: >-
+      Claude's native Tasks are session-scoped (verified by the repo's own research doc:
+      only empty `.lock` files persist in `~/.claude/tasks/`) — this pattern is specifically
+      the bridge that makes that session-scoped mechanism durable across sessions via
+      git-tracked plan files as the actual source of truth.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/project-management/SKILL.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/project-management/references/hydration-workflow.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: plan phase checkboxes drift from real task state so a run is called done early
+        (L9); b: host phase status via door but no sweep reconciling all phase files; d:
+        mandatory sweep.
+    final_score: 3
+    keywords:
+      - hydration pattern
+      - sync-back sweep
+      - session-scoped Tasks bridge
+    decision: {state: candidate}
+
+  - key: greedy-topk-unblock-and-whatif
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Chọn tập việc tác-động-cao bằng **greedy submodular**: mỗi bước chọn issue mở khóa
+      NHIỀU NHẤT các issue downstream *chưa* được mở bởi các lựa chọn trước (TopKSet, k mặc
+      định 10; marginal vs cumulative unlocks). Kèm **what-if**: mô phỏng hoàn thành một
+      issue → đếm direct unblocks (blocker mở duy nhất), transitive unblocks (delta
+      actionable), ngày tiết kiệm (2.0d/transitive), PageRank delta, số cycle bị phá.
+      `plan.rs` phân rã open issue thành connected component = track song song.
+    notable: >-
+      Bộ ba "chọn-k-để-mở-khóa-nhiều-nhất + mô-phỏng-nếu-làm-X + tách-track-song-song" là
+      ĐÚNG hình bài toán fgOS multi-agent + reactive fan-out: quyết định fan ra việc gì để
+      tối đa hóa việc-sẵn-sàng kế tiếp. Greedy submodular là khung chuẩn cho "impact-first
+      work selection".
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/advanced.rs
+      - beads-viewer-rust@7f96da4:src/analysis/whatif.rs
+      - beads-viewer-rust@7f96da4:src/analysis/plan.rs
+      - beads-viewer-rust@7f96da4:src/analysis/causal.rs
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: owner or scheduler picks work that unblocks little, wasting waiting time; b: host
+        has backlog query top-unblock and what-if, extension is greedy marginal selection.
+        Preset ev kept.
+    final_score: 2
+    keywords:
+      - submodular greedy
+      - top-k unblock
+      - what-if simulation
+      - connected components
+      - parallel tracks
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row impact-first-fanout-selection
+        (beads-viewer-rust:greedy-topk-unblock-and-whatif): Greedy submodular chọn k việc
+        mở-khóa-nhiều-nhất downstream + what-if (mô phỏng nếu-làm-X: unblock trực tiếp/bắc
+        cầu, ngày tiết kiệm, cycle phá) + tách connected-component thành track song song.
+        Đúng hình fan-out reactive fgOS. R2 subsystem chọn-việc; E1 một nguồn chưa có
+        outcome; F2. **Đi cặp** same-checkout-multi-session-coordination +
+        anti-loop-recovery-matrix — chọn-việc-để-fan-ra vô nghĩa nếu chưa có coordination +
+        anti-loop
+
+  - key: transparent-triage-scoring
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Xếp hạng "việc nào đáng làm nhất" bằng **điểm impact 8-thành-phần MINH BẠCH**:
+      PageRank 0.22 + Betweenness 0.20 + BlockerRatio 0.13 + PriorityBoost 0.10 +
+      TimeToImpact 0.10 + Urgency 0.10 + Risk 0.10 (đảo — thấp=tốt) + Staleness 0.05. Trọng
+      số CHUẨN HÓA tổng = 1.0; năm preset điều chỉnh trọng số rồi renormalize (Default,
+      GraphHeavy, PriorityFirst, QuickWins, RiskAverse). Mỗi khuyến nghị trả về
+      từng-thành-phần, không phải blackbox.
+    notable: >-
+      Đây là bước `beads` KHÔNG có: beads `ready` là *derived query* nhị phân (đủ điều kiện
+      hay không); bvr biến "ready-set" thành **thứ hạng giải-thích-được** trộn cấu
+      trúc-đồ-thị (42%) với tín hiệu vận-hành (58%). Cực sát nhu cầu fgOS "work-item nào
+      tiếp theo" khi lifecycle bán-tự-động cần LÝ DO chọn việc, không chỉ chọn. Risk đảo dấu
+      + staleness cap 90 ngày là hai mẹo tránh điểm phân kỳ.
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/triage.rs
+      - beads-viewer-rust@7f96da4:benches/triage.rs
+    contrast: new
+    host: tầng chọn-việc của work-item lifecycle forgent
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: eight-component weighted rank with presets; a: opaque ordering, but host
+        orders by product priority. Preset ev kept.
+    final_score: 1
+    keywords:
+      - impact score
+      - weight presets
+      - explainable ranking
+      - PageRank
+      - betweenness
+      - renormalize
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row explainable-work-ranking
+        (beads-viewer-rust:transparent-triage-scoring): **Từ scan beads-viewer-rust
+        2026-07-15**: điểm impact 8-thành-phần MINH BẠCH (graph 42% + vận-hành 58%,
+        trọng-số-tổng-1.0, 5 preset) — TẦNG TRÊN "ready nhị phân" của beads: không chỉ "được
+        làm chưa" mà "nên làm cái nào TRƯỚC + vì sao". R3 cross-cutting cho lifecycle
+        bán-tự-động (cần LÝ DO chọn việc); E2: bvr dogfood trên đồ thị beads thật + là mảnh
+        bổ-khuyết của hội-tụ-×5 next-work-derived-query; F2 scoring component. **Deep-dive
+        candidate**: trọng số nào hợp fgOS + preset gắn ngữ cảnh
+
+  - key: docs-size-split-convention
+    domains:
+      - planning
+    layer: content
+    what: >-
+      docs-manager's `docs.maxLoc` (default 800 lines) proactive-split strategy into
+      `docs/{topic}/index.md` + subtopic files as a doc nears the limit.
+    notable: >-
+      **not a porting candidate** — this host already uses the identical `docs.maxLoc`
+      convention and default (see this project's own `## Paths` context: `docs.maxLoc:
+      800`). Recorded for traceability.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/agents/docs-manager.md
+    contrast: extends
+    host: docs/platform/documentation
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: split docs at 800 lines; a: oversized docs bloat context, host doc door
+        already grows units.
+    final_score: 1
+    keywords:
+      - docsmaxLoc
+      - already-adopted
+    decision: {state: candidate}
+
+  - key: plan-document-required-header
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Every plan produced by `writing-plans` must open with a literal header
+      (Goal/Architecture/Tech Stack/Global Constraints) including a baked-in `REQUIRED
+      SUB-SKILL` pointer for how the plan should be executed.
+    notable: >-
+      Plans in `docs/superpowers/plans/` consistently open with: `> **For agentic workers:**
+      REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
+      superpowers:executing-plans to implement this plan task-by-task.` — a machine-readable
+      execution-routing header baked into the artifact itself, plus `- [ ] **Step N:**`
+      checkbox syntax throughout for progress tracking.
+    where:
+      - superpowers@3dcbd5c:skills/writing-plans/SKILL.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: literal plan header; a: executor missing constraints, but plan-contract
+        already fixes sections.
+    final_score: 1
+    keywords:
+      - plan header template
+      - execution-routing directive
+      - checkbox task syntax
+    decision: {state: candidate}
+
+  - key: edge-dimensions-checklist
+    domains:
+      - planning
+    layer: content
+    what: >-
+      12 chiều edge-case (input extremes, timing, scale, concurrency, compliance...) cho
+      test matrix depth.
+    notable: kế thừa claudekit; checklist cơ học thay brainstorm tùy hứng.
+    where:
+      - beehive@e70602a:skills/bee-planning/references/edge-dimensions.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: 12-dimension edge-case checklist is test design craft; no named failure.'
+    final_score: 0
+    also_fits:
+      - skill:ak-scenario
+    decision: {state: candidate}
+
+  - key: strategy-anchor-doc
+    domains:
+      - planning
+    layer: content
+    what: >-
+      `ce-strategy` tạo/cập nhật `STRATEGY.md` — doc neo ngắn (6 section: Target problem,
+      Approach/guiding policy, Persona, Key metrics, Tracks, Milestones) cho downstream
+      (ce-ideate/brainstorm/plan/product-pulse) đọc làm seed. "Anchor, not plan." Rigor nằm
+      ở câu hỏi interview (pushback tới 2 vòng/section), không ở heading; "short is a
+      feature". Cấu trúc theo Rumelt (diagnosis / guiding policy / coherent action).
+    notable: >-
+      context-seed cho cả fleet skill — product-pulse đọc STRATEGY.md để đo đúng metric user
+      nói quan trọng. Cùng vai "một truth ngắn nuôi nhiều consumer" với beehive CONTEXT.md
+      nhưng ở tầng product/strategy, không phải feature.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-strategy/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-strategy/references/strategy-template.md
+    contrast: new
+    host: docs/platform/project-direction/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: short STRATEGY.md seed for downstream skills; no failure named; host has
+        project-direction area.
+    final_score: 0
+    keywords:
+      - STRATEGYmd
+      - anchor not plan
+      - interview pushback
+      - Rumelt
+      - downstream seed
+    decision: {state: candidate}
+
+  - key: forecast-eta-pipeline
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Ước lượng ETA cho một issue bằng pipeline: baseline = median lịch sử × hệ số phức tạp
+      (loại issue × độ sâu × độ dài mô tả) × velocity-per-label (30 ngày trượt, dùng label
+      CHẬM NHẤT — bi quan) + số ngày chờ blocker, kèm biên tin cậy ±delta. Mặc định 60m;
+      fallback 1/5 median khi velocity=0. Hệ số loại: chore 0.8, feature 1.3, epic 2.0.
+    notable: >-
+      Forecast + economics (chi phí-hoàn-thành: estimate coverage %, throughput window, burn
+      rate) cùng dựng "khi nào / tốn bao nhiêu" từ CHÍNH đồ thị-việc, không cần tool PM
+      ngoài. Bài học: velocity đo per-label thay vì global, và bi-quan-hóa (label chậm nhất)
+      để không hứa hẹn quá.
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/forecast.rs
+      - beads-viewer-rust@7f96da4:src/analysis/economics.rs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: 'peripheral: ETA model from history and velocity; no goal failure.'
+    final_score: 0
+    keywords:
+      - ETA
+      - velocity per label
+      - complexity multiplier
+      - confidence bounds
+      - burn rate
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: epic-story-hierarchy
+    domains:
+      - planning
+    layer: content
+    what: >-
+      `docs/stories/epics/E*/US-*/`; story dependencies + hierarchy trong schema (007/008
+      migrations). Từ 9cc306d: CLI verbs cycle-safe (`story dependency add/remove`, `story
+      hierarchy add/remove`, DFS cycle detection), `query work-graph --json` trả stories +
+      edges trong 1 transaction kèm revision hash, `story update` dạng compare-and-set với
+      runnable precondition.
+    notable: >-
+      dependency là dữ liệu query được; work-graph snapshot nhất quán là nền cho external
+      orchestrator. Lịch sử thú vị: tại 14e6f10 hai bảng này là **schema mồ côi** — không
+      CLI write path, không doc (deep-dive 11/07 §9); 2 ngày sau upstream tự vá đúng lỗ hổng
+      đó — case study "schema built ahead of tooling" và giá trị của việc theo dõi delta.
+    where:
+      - repository-harness@9cc306d:crates/harness-cli/src/application.rs
+    legacy_where: >-
+      `docs/stories/`, `scripts/schema/007-008-*.sql`,
+      `crates/harness-cli/src/application.rs`; repository-harness@9cc306d:docs/stories
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Host work-item door already holds dependencies and cycle-safe links with backlog
+        query; recorded.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: issue-triage-skill
+    domains:
+      - planning
+    layer: content
+    what: >-
+      A Codex/agent skill (`triage`) that reads open GitHub issues for the repo and returns
+      a fixed-shape Markdown decision table: a 🔴/🟡/🔵 priority "light," a short imperative
+      recommendation (`fix now`, `queue`, `defer`, `needs repro`, `close?`), the issue link,
+      age, reaction count, and a one-line reason.
+    notable: >-
+      The skill hard-codes both the output schema (exact table columns) and the
+      classification rubric (what counts as 🔴 vs 🟡 vs 🔵) rather than leaving triage
+      judgment freeform, and explicitly caps narrative: "Do not produce a long narrative
+      unless the user asks for depth."
+    where:
+      - herdr@a0678a3:.codex/skills/triage/SKILL.md
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'Outside goal: a GitHub issue triage table skill for one repo.'
+    keywords:
+      - issue triage
+      - priority lights
+      - decision table
+      - fixed rubric
+    also_fits:
+      - skill:ak-github
+    decision: {state: candidate}
+
+  - key: phase-documents-benchmark-deltas
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Roadmap dạng PHASE-N.md: mỗi phase khai báo target maturity delta, stories theo
+      dependency order, VÀ expected benchmark deltas (vd "compliance 74% → 85-90%");
+      friction findings từ benchmark quay lại thành decision record.
+    notable: |-
+      plan có tiêu chí đo lường trước khi làm — falsifiable roadmap.
+      Status (v1): superseded @0a79bbe — root PHASE*.md không còn; Phase 1-5 giờ là plan file trong `docs/plans/completed/phase-*.md` (mục tiêu behavior-observable như "e-inna replay pass", không còn benchmark-% style cũ); bản cũ giữ ở `docs/compatibility/phase-*-legacy.md` làm compatibility history
+    where:
+      - repository-harness@14e6f10:docs/decisions/0006-phase-4-benchmark-triage.md
+    legacy_where: >-
+      `docs/decisions/0006-phase-4-benchmark-triage.md` (PHASE2.md–PHASE5.md gốc đã removed,
+      xem Status)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: Removed by the source; recorded only.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
+  - key: plan-freeze-immutability
+    domains:
+      - planning
+    layer: enforcement
+    what: >-
+      Once `approved_gates.shape` is set, `plan.md` content sections are immutable (D1) —
+      the only permitted post-approval write is the approval stamp. Explicitly removes a
+      prior mechanism: "there is no 'enrich the same plan.md in place to
+      implementation-ready' step." Invariant stated directly: "the artifact the human
+      approved stays byte-equal to the artifact that ships." Prep creates cells; it never
+      rewrites the plan.
+    notable: >-
+      A new `bee-xia` in-chain discovery step at L2+ merges findings straight into
+      `approach.md` ("never a standalone research file") using an evidence-label taxonomy
+      (`Local`/`Upstream`/`Docs`/`Inference`) and a 4-rung anti-reinvention ladder (reuse →
+      built-in → adapt upstream → build from scratch), each skipped rung needing a stated
+      reason.
+    where: []
+    legacy_where: >-
+      `bee-planning/SKILL.md` §5 (plan.md frontmatter contract, D1).;
+      beehive@1.18.3:bee-planning/SKILL.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: post-approval plan edits let a unattended run exceed the approved frame; b: no
+        host immutability gate; c: same rule restated across docs; d: only approval stamp
+        may change. Duplicate of plan-freeze-at-gate, one source.
+    keywords:
+      - plan freeze
+      - D1
+      - bee-xia
+      - anti-reinvention ladder
+    status: superseded-by:plan-freeze-at-gate
+    decision: {state: candidate}
+    legacy: true
+
+  - key: spec-plan-directory-migration
+    domains:
+      - planning
+    layer: content
+    what: >-
+      A breaking change (v5.0.0, 2026-03-09) moved brainstorming output from `docs/plans/`
+      to `docs/superpowers/specs/YYYY-MM-DD-<topic>-design.md` and writing-plans output to
+      `docs/superpowers/plans/YYYY-MM-DD-<feature-name>.md`, with old files left in
+      `docs/plans/` as historical artifacts rather than migrated.
+    notable: >-
+      Filename convention: plans omit `-design`, specs append it; every plan has a matching
+      same-date-topic spec, though the plan's date sometimes lags the spec's — see
+      `repo-layout/docs-directory-organization` for the layout side of this.
+    where:
+      - superpowers@3dcbd5c:RELEASE-NOTES.md
+    legacy_where: >-
+      `docs/plans/*.md` (4 legacy files), `docs/superpowers/specs/*.md` (15),
+      `docs/superpowers/plans/*.md` (15); documented in `RELEASE-NOTES.md`.
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'Outside goal: one repo''s directory rename with old files left as artifacts.'
+    keywords:
+      - breaking-change migration
+      - spec-vs-plan naming
+      - historical non-migration
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: unified-plan-two-pass
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Một `plan.md` duy nhất, enriched in-place 2 lượt: `artifact_readiness:
+      requirements-only` → Gate 2 → `implementation-ready` + tạo cells batch. Artifact phụ
+      (discovery/approach) phải "earned" bởi research level L2+ hoặc high-risk.
+    notable: >-
+      artifact fan-out table chống đẻ file nghi thức; frontmatter `artifact_contract`
+      versioned.
+    where:
+      - beehive@e70602a:skills/bee-planning/SKILL.md
+      - beehive@e70602a:skills/bee-planning/references/planning-reference.md
+    legacy_where: '`skills/bee-planning/SKILL.md` + `references/planning-reference.md`'
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: same drift as unified-plan-artifact; b: no requirements-only to
+        implementation-ready field; convergence with compound-engineering (two sources
+        really, but listed per source).
+    status: superseded-by:unified-plan-artifact
+    decision: {state: candidate}
+    legacy: true

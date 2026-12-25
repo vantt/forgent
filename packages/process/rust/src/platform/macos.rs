@@ -312,6 +312,41 @@ struct VnodeFdInfoWithPath {
 /// Every pid the kernel lists, or `None` when the list cannot be read.
 /// Memory the machine can hand out without swapping, in bytes: free, inactive, speculative and purgeable pages
 /// of the host's VM statistics. `None` when the kernel does not answer.
+fn resource_usage(pid: ProcId) -> Option<libc::rusage_info_v2> {
+    let raw = as_pid_t(pid)?;
+    // SAFETY: plain data; zero is its empty value.
+    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` is the structure the flavor names, and the call fills no more than it.
+    let code = unsafe {
+        libc::proc_pid_rusage(
+            raw,
+            libc::RUSAGE_INFO_V2,
+            &mut info as *mut _ as *mut libc::rusage_info_t,
+        )
+    };
+    (code == 0).then_some(info)
+}
+
+pub fn private_bytes(pid: ProcId) -> Option<u64> {
+    resource_usage(pid).map(|info| info.ri_phys_footprint)
+}
+
+pub fn cpu_seconds(pid: ProcId) -> Option<f64> {
+    let info = resource_usage(pid)?;
+    // The two times are in Mach absolute time units.
+    #[allow(deprecated)]
+    let (numer, denom) = {
+        let mut base = libc::mach_timebase_info { numer: 0, denom: 0 };
+        // SAFETY: one writable structure.
+        if unsafe { libc::mach_timebase_info(&mut base) } != 0 || base.denom == 0 {
+            return None;
+        }
+        (base.numer, base.denom)
+    };
+    let ticks = info.ri_user_time.saturating_add(info.ri_system_time) as f64;
+    Some(ticks * f64::from(numer) / f64::from(denom) / 1e9)
+}
+
 pub fn memory_available_bytes() -> Option<u64> {
     // SAFETY: host_statistics64 fills one vm_statistics64 of `count` words and nothing else.
     let stats = unsafe {

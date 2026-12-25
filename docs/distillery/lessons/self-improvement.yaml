@@ -1,0 +1,1246 @@
+# Lessons whose primary domain is "self-improvement". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: grounding-validation-claims
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Trước khi một doc thành trusted knowledge, chạy check cơ học các claim: path tồn tại,
+      SHA hợp lệ, link resolve (`validate-doc-claims.py`); optional validator ngữ nghĩa xác
+      minh claim về hành vi code bằng cách QUOTE source. `validate-frontmatter.py` guard
+      YAML parser-safe trước khi ghi.
+    notable: >-
+      "một assertion không phải bằng chứng" ở tầng DOC — cùng gene với beehive
+      critical-rule-2 (cap-requires-proof cho code) nhưng áp cho tri thức: learning phải
+      grounding-validated trước khi được tin. Rẻ, cực hợp forgent (specs/learnings hiện chưa
+      có mechanical claim-check → path/anchor lệch âm thầm, đúng lỗi distill `check` đang
+      bắt).
+    where:
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/validate-doc-claims.py
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/validate-frontmatter.py
+    contrast: extends
+    host: docs/platform/decision-citation-drift/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: docs claim paths and SHAs that no longer exist (stale context); b: citation-drift
+        covers decisions, not file/SHA claims in knowledge docs; d: script check.
+    final_score: 12
+    keywords:
+      - mechanical claims check
+      - path/SHA/link
+      - semantic validator
+      - quote-source
+      - frontmatter safety
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row grounding-validation-claims
+        (compound-engineering-plugin:grounding-validation-claims): **Từ scan CE
+        2026-07-17**: check cơ học path tồn tại / SHA hợp lệ / link resolve trước khi doc
+        thành trusted knowledge (+ optional semantic validator quote-source). Cùng gene
+        "assertion ≠ evidence" của beehive:cap-requires-proof nhưng cho TRI THỨC. Chạm thẳng
+        lỗi distill `check` đang bắt (Where-path lệch âm thầm) — port nhẹ nhất, giá trị rõ
+        nhất; F1 script + verify hook. E2: CE production + distill check đã chứng cần
+
+  - key: proposal-lifecycle-explicit
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Vòng đời cải tiến event-sourced (decision 0008): `propose` read-only; người
+      accept/reject **từng proposal key** (`--accept KEY --outcome-after-traces N` /
+      `--reject KEY --reason`); proposal_key = SHA-256 unicode-normalized versioned theo
+      rule; evidence links (trace/intervention/audit/legacy) gắn cấu trúc vào occurrence;
+      evidence mới sau implement = **regression**, sau reject = **reconsideration** — đều
+      cần acceptance mới; outcome observation ghi confirmed/ineffective/reverted theo lịch;
+      legacy backfill conservative, hàng mơ hồ báo người chọn chứ không tự rewrite.
+    notable: >-
+      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving
+      nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per
+      item".
+    where:
+      - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
+      - beehive@e70602a:docs/09-harness-course-adoption.md
+    legacy_where: >-
+      decision 0008, migrations 009–012, CLI `propose`/`backlog outcome record`/`query
+      improvement-health`
+    contrast: extends
+    host: docs/platform/observe/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: bulk-accepted improvements act without a human per-item decision; d: per-key
+        accept/reject with evidence links; e: decision 0008 backs it; preset evidence 3
+        lowered, one source.
+    final_score: 12
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row porting-outcome-lifecycle
+        (repository-harness:proposal-lifecycle-explicit +
+        beehive:friction-backlog-outcome-loop): Từ deep-dive `compound-engineering`: nâng
+        `/distill outcome` thành lifecycle đầy đủ — `check` nhắc row ported chưa có Outcome
+        (như harness backlog-without-outcome), reconsideration khi delta mang evidence mới
+        cho row rejected. **E3 hội tụ độc lập** beehive+harness về explicit-per-item +
+        harness dogfood đo confirmed/ineffective/reverted. F1: convention + nhắc trong
+        `check`, distill đã có mầm `outcome`. BỎ proposal_key SHA-256/SQLite (quá nặng cho
+        markdown)
+    legacy: true
+
+  - key: evolving-loop-two-gates
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      Vòng tự cải tiến: digest tự sinh khi feature close (zero-effort dogfood) → rank
+      pain×frequency×corroboration → Gate A (người chọn cluster) → fix qua Iron Law
+      (bee-writing-skills, không inline) → suites green → Gate B (người duyệt diff) → push
+      là bước tay có tên. Chỉ chạy trong repo bee, guard cơ học, không bao giờ
+      auto/schedule.
+    notable: >-
+      self-modification = lane cao nhất + kỷ luật chặt nhất; "push never automatic"
+      RED-tested 4 kịch bản.
+    where:
+      - beehive@e70602a:skills/bee-evolving/SKILL.md
+    legacy_where: '`skills/bee-evolving/SKILL.md`, decision 0022'
+    contrast: extends
+    host: docs/platform/human-gate/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: self-modification could exceed approved frame; b: host coach has no two-gate
+        pick-then-diff loop; d: mechanical guard, never scheduled.
+    final_score: 12
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row seal-digest-zero-effort (beehive:evolving-loop-two-gates): Từ
+        deep-dive `compound-engineering`: `seal` (bước bắt buộc cuối phiên) emit 1 dòng
+        "compounded: +N entry/±M changed/+K candidate" → chuỗi digest = harness học được gì
+        theo thời gian, zero-effort. Lấy pattern digest-on-close của bee-evolving. E2:
+        beehive dogfood. F1: một dòng append tại seal
+    legacy: true
+
+  - key: document-review-loop-reversed-by-eval
+    domains:
+      - self-improvement
+    layer: history
+    what: >-
+      An early (Jan 2026) subagent-dispatched spec/plan document-review loop (5-iteration
+      escalation cap) was measured and reversed in v5.0.6: regression testing "across 5
+      versions with 5 trials each" showed identical quality scores whether or not the review
+      loop ran, at ~25 minutes overhead versus an inline self-review checklist catching "3-5
+      real bugs per run in ~30s."
+    notable: >-
+      A shipped feature reverted purely on eval evidence — the same evidentiary standard the
+      contributor guidelines demand of external PRs, applied to the maintainers' own prior
+      work.
+    where:
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-01-22-document-review-system-design.md
+      - superpowers@3dcbd5c:RELEASE-NOTES.md
+    legacy_where: >-
+      `docs/superpowers/specs/2026-01-22-document-review-system-design.md`; reversal in
+      `RELEASE-NOTES.md` v5.0.6.
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: review loops add overhead with no quality gain; b: host has no measured-removal
+        rule for gates; e: measured over 5 versions x 5 trials and reversed.
+    final_score: 12
+    keywords:
+      - eval-driven feature reversal
+      - before/after regression test
+      - cost-vs-quality measurement
+    decision: {state: candidate}
+    legacy: true
+
+  - key: worktree-skill-tdd-validation-failure
+    domains:
+      - self-improvement
+    layer: history
+    what: >-
+      The first draft of the worktree-rototill skill text (prefer native tools, phrased
+      abstractly as "you know your own toolkit") scored only 2/6 pass rate in testing —
+      agents anchored on the concrete git commands in the fallback path instead. After
+      naming the exact tools explicitly, 3 REFACTOR iterations reached 50/50 pass across
+      GREEN+PRESSURE tests.
+    notable: >-
+      A documented instance of the skill-authoring TDD methodology
+      (`skills/tdd-for-skill-authoring`) catching a real regression before ship — concrete
+      evidence for "vague guidance loses to concrete guidance" as a general authoring rule.
+    where:
+      - superpowers@3dcbd5c:docs/superpowers/specs/2026-04-06-worktree-rototill-design.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: skill text with abstract wording was anchored on concrete commands and failed 4
+        of 6; b: no host rule to test skill text; e: 2/6 to 50/50 measured.
+    final_score: 12
+    keywords:
+      - RED/GREEN/PRESSURE pass-rate measurement
+      - concrete-vs-vague guidance
+      - REFACTOR iteration count
+    decision: {state: candidate}
+
+  - key: entropy-score-trend
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Điểm entropy = tổng có trọng số (orphaned cells ×10, unverified ×5, stale specs ×5,
+      backlog-without-outcome ×2, broken tools ×8...), cap 100, band 4 mức; grooming bắt
+      buộc báo score KÈM trend so lần audit trước.
+    notable: debt là số đo được + xu hướng, không phải cảm giác.
+    where:
+      - beehive@e70602a:skills/bee-grooming/references/grooming-reference.md
+    contrast: extends
+    host: plugins/fgOS/skills/metrics/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: unnoticed drift of orphans and stale specs; d: weighted score with trend is a
+        script; host has metrics but no such score.
+    final_score: 8
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row distillery-entropy-trend (beehive:entropy-score-trend): Từ deep-dive
+        `compound-engineering`: weighted score (unsealed ×8, stale deep-dive ×5,
+        candidate-without-outcome ×2, backfill-pending ×5, broken Where ×10) + trend so
+        audit trước → debt của hệ học đo được. Dogfood beehive lên chính distillery. E2:
+        beehive có công thức + trend, đã dogfood. F1: `check` đã đi qua các invariant này
+
+  - key: learning-refresh-as-gardening
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      `ce-compound-refresh` AUDIT `docs/solutions/` định kỳ như một document-SET, không phải
+      kho append. Classification 5 nhánh: Keep (không sửa), Update (sửa cosmetic/ref lệch),
+      Consolidate (gộp overlap), Replace (viết lại misleading), Delete (obsolete). "Two docs
+      covering the same ground will eventually drift apart — prefer consolidation."
+      Retrieval-value test: doc riêng chỉ đáng giữ khi phủ sub-problem khác hoặc audience
+      khác. Headless đánh dấu ambiguous là `status: stale`+reason; interactive hỏi.
+    notable: >-
+      THỨ FORGENT CHƯA CÓ. bee-compounding chỉ tích lũy (critical-patterns "keep it short
+      and current" là chỉ dẫn tay); CE biến bảo trì learning thành skill có kỷ luật
+      document-set-design — chống chính căn bệnh mọi memory layer mắc: drift + trùng lặp +
+      guidance lỗi thời thành nhiễu. Cặp bổ sung với compound-capture-grounded (capture) —
+      đây là garden.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-compound-refresh/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-compound-refresh/references/per-action-flows.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/validate-doc-claims.py
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/validate-frontmatter.py
+    contrast: extends
+    host: docs/platform/documentation/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: knowledge docs on the same ground drift apart; b: documentation door grows units
+        but names no periodic keep/update/consolidate/replace/delete audit.
+    final_score: 8
+    keywords:
+      - Keep/Update/Consolidate/Replace/Delete
+      - document-set design
+      - retrieval-value
+      - staleness
+      - trajectory convergence
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row learning-refresh-gardening
+        (compound-engineering-plugin:learning-refresh-as-gardening +
+        compound-engineering-plugin:grounding-validation-claims): **Từ scan CE 2026-07-17**:
+        audit learning-SET định kỳ Keep/Update/Consolidate/Replace/Delete với
+        retrieval-value test ("two docs on same ground drift apart — prefer consolidation")
+        + grounding-validate claim (path/SHA/link, quote-source) trước khi doc thành
+        trusted. THỨ KHÔNG NGUỒN NÀO KHÁC CÓ: bee-compounding chỉ APPEND critical-patterns;
+        đây là GARDEN chống drift/trùng/lỗi-thời — đúng bệnh mọi memory layer mắc. R3 chạm
+        chính hạ tầng học của xưởng; E2: CE production + đối chiếu bee-compounding thiếu
+        đúng nhánh này; F1 skill + convention. Ưu tiên cao: cải thiện chính cơ chế
+        distillery+beehive dùng để học
+
+  - key: fresh-eyes-reviewer-pattern
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      A recurring pattern across 3+ skills (bee-exploring, bee-context-locking,
+      bee-planning's plan-checker): spawn one reviewer with NO conversation history on the
+      `review` model slot (default opus, generation fallback), run it in the background
+      where supported so it never blocks the interactive flow, cap fix-and-re-review loops
+      at 2, then hand any remaining doubt to the human/caller rather than looping further.
+    notable: >-
+      Spawn a reviewer with no conversation history on a dedicated review model slot, run it
+      in the background so it does not block the interactive flow, cap fix-and-re-review
+      loops at two, and hand any remaining doubt to the human. It trades an extra model call
+      for a review not anchored on the author's context; for forgent it is a concrete,
+      capped history-free reviewer rule for quality-check.
+    where: []
+    legacy_where: >-
+      `bee-exploring/SKILL.md` (Step 5), `bee-context-locking/SKILL.md` (Lock flow step 3),
+      `bee-validating/SKILL.md` (Plan Checker).; beehive@1.18.3:bee-exploring/SKILL.md;
+      beehive@1.18.3:bee-context-locking/SKILL.md; beehive@1.18.3:bee-validating/SKILL.md
+    contrast: extends
+    host: core/skills/fgos-quality-check/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: reviewers anchored by session history miss gaps; b: host quality-check has no
+        history-free reviewer rule with capped loops; used across 3 skills.
+    final_score: 8
+    keywords:
+      - fresh-eyes review
+      - review slot
+      - background dispatch
+    decision: {state: candidate}
+    legacy: true
+
+  - key: promote-criticals-check-first-prose-second
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      When compounding a recurring lesson into `critical-patterns.md`, the first-choice
+      promotion target is an executable check (a grep/lint line, a hook denial) rather than
+      more prose — because "a bloated file gets skipped, and then nothing compounds."
+    notable: >-
+      An explicit anti-entropy design: it de-prioritizes writing more rules (which tax every
+      session's reading budget) in favor of converting lessons into something mechanically
+      enforced that never needs to be re-read to matter.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
+    contrast: extends
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: recurring lessons promoted to prose bloat always-loaded instructions and get
+        skipped; b: L8 placement has no check-before-prose rule; d: the target is an
+        executable check.
+    final_score: 6
+    keywords:
+      - check first prose second
+      - anti-entropy
+      - critical-patternsmd
+    decision: {state: candidate}
+    legacy: true
+
+  - key: loop-stuck-detection
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      (see `atomic-iteration-loop` under workflow) — ck-loop names its own
+      failure-to-improve condition: 5 consecutive discarded iterations triggers pattern
+      analysis + a strategy shift; 10 consecutive triggers a hard stop.
+    notable: >-
+      cross-referenced under `workflow`; listed here because the specific idea (a
+      self-improvement loop must define its own "this isn't working" exit condition, with an
+      intermediate escalation before the hard stop) generalizes beyond this one skill.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/autonomous-loop-protocol.md
+    contrast: extends
+    host: core/config-schema/watcher.schema.yaml
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a loop spins on repeated failures and holds the owner waiting; d: counts (5
+        discards, 10 hard stop) are checkable; host watcher has stuck detection.
+    final_score: 4
+    keywords:
+      - stuck detection
+      - escalation before hard stop
+    decision: {state: candidate}
+
+  - key: scribing-debt-gate
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      `state set --phase compounding-complete` is refused while any capped `behavior_change`
+      cell remains unscribed; the only sanctioned override is `--waive-scribing-debt`, which
+      itself logs a decision rather than silently bypassing the check.
+    notable: >-
+      A phase transition to compounding-complete is refused while behavior-change cells
+      remain undocumented, and the only override (--waive-scribing-debt) logs a decision
+      instead of bypassing silently. The trade-off is friction at close, relieved by an
+      auditable waiver. For forgent it matches the debt-ok model of plan-contract but adds a
+      refusal at the state door, supporting L5/L9.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a plan is closed done with undocumented debt (L5/L9); d: state set refused with a
+        logged waive path; host plan-contract has debt-ok but no refusal.
+    final_score: 4
+    keywords:
+      - scribing debt
+      - waive-scribing-debt
+      - chain-integrity guard
+    decision: {state: candidate}
+    legacy: true
+
+  - key: two-gate-self-modification-loop
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      bee-evolving's self-improvement loop over its own feedback digest requires two
+      separate human gates: Gate A (pick one ranked item to fix) and Gate B (review the
+      complete diff — cannot be pre-granted by any size threshold or standing rule), with
+      the fix itself handed to bee-writing-skills under the full Iron Law (RED test first).
+      A push to any remote ref, including scratch branches, is a named manual step, never
+      automatic.
+    notable: >-
+      Rank formula `pain × frequency × corroboration` turns a fuzzy "what should we fix"
+      question into a reproducible ranking, while still routing the actual choice and diff
+      review through two distinct human decision points rather than one.
+    where: []
+    legacy_where: beehive@1.3.9.:.claude/skills/bee-evolving/SKILL.md
+    contrast: extends
+    host: docs/platform/human-gate/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: self-improvement edits could pass without review; d: Gate B cannot be
+        pre-granted; overlaps evolving-loop-two-gates from the same source.
+    final_score: 4
+    keywords:
+      - Gate A
+      - Gate B
+      - rank formula
+      - manual push
+    decision: {state: candidate}
+    legacy: true
+
+  - key: friction-backlog-outcome-loop
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      Friction ghi lúc gặp (kèm layer attribution: task
+      spec/context/environment/verification/state); backlog item ghi predicted impact lúc
+      tạo, actual outcome lúc đóng; grooming so dự đoán với thực tế.
+    notable: '"prediction wrong is signal, not embarrassment" — học từ chính sai số dự đoán.'
+    where:
+      - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
+      - beehive@e70602a:docs/09-harness-course-adoption.md
+    contrast: extends
+    host: core/skills/_shared/friction-capture.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: obstacles repeat without outcome comparison; b: host friction capture lacks
+        predicted-vs-actual at close; d: field required at close.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: audit-propose-pipeline
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Phase 5 pipeline 3 nhánh: validate (`score-context` + `audit` entropy/drift) → check
+      (`verify-all`) → improve (`propose` sinh improvement proposals từ pattern friction +
+      intervention). Từ 9cc306d: `propose` là read-only, bulk `--commit` bị cấm — xem
+      proposal-lifecycle-explicit.
+    notable: >-
+      self-improvement là pipeline cơ học audit được, không phải "agent tự nghĩ cách tốt
+      hơn".
+    where:
+      - repository-harness@9cc306d:docs/decisions/0007-improvement-proposal-rules.md
+    legacy_where: >-
+      `docs/decisions/0007-improvement-proposal-rules.md`, decision 0008, CLI
+      `audit`/`propose` (PHASE5.md gốc đã removed, xem `maturity-ladder-h0-h5`.Status)
+    contrast: extends
+    host: docs/platform/observe/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: friction patterns are recorded but turned into fixes by hand; d: read-only
+        propose then explicit accept as a gate.
+    final_score: 2
+    decision: {state: candidate}
+    legacy: true
+
+  - key: compound-capture-grounded
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      `ce-compound` document một problem vừa giải vào `docs/solutions/` với YAML frontmatter
+      (problem_type, category, track bug-vs-knowledge) + optional vocabulary vào
+      `CONCEPTS.md`. Phase 1 dispatch subagent song song (Context Analyzer / Solution
+      Extractor / Related Docs Finder) viết scratch; probe session-history đồng bộ, chỉ
+      graduate sang extraction khi cheap probe vượt relevance gate. MỘT deliverable (file
+      doc cuối); các write khác là side-effect (CONCEPTS.md, edit nhỏ instruction file khi
+      có consent — headless không edit).
+    notable: >-
+      đây là đối chiếu trực tiếp với `bee-compounding` của forgent (append
+      critical-patterns.md). Điểm khác cốt lõi: CE bơm vocabulary vào một GLOSSARY sống
+      (CONCEPTS.md) để term không lửng lơ, và mọi doc grounding-validated trước khi thành
+      "trusted knowledge". "This maximizes value-per-token by bringing in prior sessions'
+      failed attempts only when they're demonstrably on point."
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-compound/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-compound/references/schema.yaml
+    contrast: extends
+    host: core/skills/fgos-coach/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        a: solved problems are not captured as reusable knowledge so obstacles repeat; host
+        has knowledge/coach stages already.
+    final_score: 1
+    keywords:
+      - docs/solutions
+      - frontmatter track
+      - session-history probe
+      - one-deliverable
+      - vocabulary seeding
+    decision: {state: candidate}
+
+  - key: performance-log-cross-project-matrix
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      Từ 94b4a31 (perf-log/report/jsonl): store toàn-máy `performance.jsonl` append-only
+      (XDG: `BEEHIVE_PERF_DIR`→`XDG_CONFIG_HOME/beehive`→`~/.config/beehive`). Section
+      schema `bee-perf/v1`: running_time_ms là THỜI GIAN CHẠY THỰC (tổng turn_duration
+      harness phát, loại idle; fallback tổng gap < ngưỡng 300s — không bao giờ wall-clock),
+      cờ parallel (2+ subagent chồng span hoặc 1 turn dispatch 2+ Agent), token per-model
+      tri-phân new/cached/total (dedupe theo requestId, giữ bản output lớn nhất), token
+      subagent ATTRIBUTED riêng (`subagents/agent-*.jsonl` + `.meta.json`, lọc theo overlap
+      window). Matrix chéo-dự-án gom theo `project_name` = folder cuối (giữ full path, hover
+      mới hiện); rollup cache theo mtime+size; report HTML self-contained theme-aware. 7
+      verb start/stop/section/log/render/report/sync. Fail-open toàn tuyến (measurement
+      thiếu không bao giờ làm hỏng thao tác).
+    notable: >-
+      "helper cost is attributed, not hidden" + "active time, never 'alive' time" (decision
+      D2/D3). Nối vòng đo chi phí: `statusline-subagent-cost` (per-session, thời-gian-thực)
+      → performance-log (chéo-dự-án, bền). Cho forgent một tầng đo model-tier economy trên
+      NHIỀU dự án — bằng chứng đo được cho kỷ luật cost-tier fan-out.
+    where:
+      - beehive@94b4a31:.bee/bin/lib/perf.mjs
+      - beehive@94b4a31:docs/specs/performance-log.md
+    legacy_where: >-
+      `.bee/bin/lib/perf.mjs` (aggregateUsage L119-159, runningTimeMs/detectParallel
+      L165-201, walkSubagents L205-255, globalPerfDir/matrix L286-294/L565-650,
+      renderMatrixHtml L682-790), spec `docs/specs/performance-log.md`
+    contrast: extends
+    host: plugins/fgOS/skills/metrics/SKILL.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        Adjacent: real running time versus wall-clock cost log; host metrics exist, no
+        failure named.
+    final_score: 0
+    keywords:
+      - performancejsonl
+      - bee-perf/v1
+      - running_time_ms active
+      - requestId dedup
+      - subagent attribution
+      - project_name last-folder
+      - self-contained HTML
+      - fail-open
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row cross-project-perf-measurement
+        (beehive:performance-log-cross-project-matrix): **Từ delta scan beehive 2026-07-18
+        (perf-log)**: `performance.jsonl` toàn-máy (XDG) schema `bee-perf/v1` — active-time
+        (không wall-clock), token new/cached/total per-model dedupe-requestId, subagent cost
+        ATTRIBUTED riêng, matrix gom theo folder + cache%, HTML self-contained, fail-open.
+        Cho forgent bằng-chứng-ĐO-ĐƯỢC cho kỷ luật cost-tier fan-out (đối chiếu
+        cost-tiered-delegation memory). R2 subsystem đo lường; E2 beehive dogfood; F2
+        component perf.mjs
+    legacy: true
+
+  - key: feedback-source-sweep
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      `ce-sweep` quét source feedback cấu hình (Slack, GitHub Issues; email experimental):
+      ack tại nguồn → phân tích recording → verify fix đã merge main → emit plan
+      `/lfg`-ready. State engine (`sweep-state.py`) là WRITER DUY NHẤT của state, serialize
+      mọi write bằng OS advisory lock (single-writer lease; stale lease reclaim kèm note).
+      Fix-verification gate close-out: chỉ đóng item khi ref shape hợp lệ (bare `#\d+`/SHA)
+      VÀ verify merge tới default branch (`gh pr view`/`git merge-base`). Circuit breaker
+      khi unacked vượt cap (default 25).
+    notable: >-
+      vòng feedback ngoài→trong có kỷ luật state như một mini work-queue: single-writer
+      lease giống bài lost-update mà repository-harness:story-status-single-door /
+      cas-expected-status-transitions candidate chạm. Cùng họ "durable state, single door"
+      nhưng cho feedback intake.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-sweep/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-sweep/scripts/sweep-state.py
+    contrast: new
+    host: intake feedback ngoài→work của forgent (nối work-item lifecycle)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: sweeping Slack/Issues feedback; single-writer lock idea is already host
+        practice.
+    final_score: 0
+    keywords:
+      - feedback sweep
+      - single-writer lease
+      - advisory lock
+      - fix-verification gate
+      - circuit breaker
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row feedback-source-sweep
+        (compound-engineering-plugin:feedback-source-sweep): **Từ scan CE 2026-07-17**:
+        ce-sweep quét source feedback (Slack/GH Issues) → ack tại nguồn → verify fix đã
+        merge → emit plan; state engine single-writer-lease (OS advisory lock, stale
+        reclaim) + fix-verification gate (chỉ đóng khi verify merge tới default branch) +
+        circuit breaker. Mini work-queue có kỷ luật state; cùng họ "durable state, single
+        door" với repository-harness:story-status-single-door. R2; E1 một nguồn; F2. Hợp
+        lifecycle bán-tự-động của fgOS khi feedback ngoài thành nguồn việc
+
+  - key: verdict-outcome-ledger
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      Verdict chỉ có ích nếu kiểm lại được: trước khi hành động ghi dự đoán, chủ sở hữu,
+      ngày xem lại, bằng chứng sẽ đổi khuyến nghị; tại mốc đánh dấu confirmed / revised /
+      reversed / inconclusive thay vì viết lại lý do gốc. Mỗi phiên còn ghi Session Metadata
+      (số dispatch ép buộc, điều kiện kích hoạt).
+    notable: >-
+      Cùng ý "đo dự đoán so với thực tế" với outcome half của fgOS nhưng áp cho QUYẾT ĐỊNH
+      chứ không cho run.
+    where:
+      - council-of-high-intelligence@fd9f4e5:README.md
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: extends
+    host: docs/platform/intent-preservation-ledger.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'Adjacent: predictions with review dates for verdicts; no listed failure named.'
+    final_score: 0
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row decision-outcome-ledger
+        (council-of-high-intelligence:verdict-outcome-ledger): Dự đoán + ngày xem lại + bằng
+        chứng đổi khuyến nghị; xác nhận/đảo/chưa kết luận.
+
+  - key: procedural-memory-reinforcement
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      Procedural memory học pattern qua thời gian:
+      user_preferences/successful_patterns/failed_approaches/skill_calibrations, cập nhật
+      lúc consolidation với confidence có **reinforcement boost +0.1/episode xác nhận** và
+      **contradiction penalty −0.2/episode mâu thuẫn**; xóa chỉ khi confidence<0.2 sau mâu
+      thuẫn HOẶC human đánh dấu invalid HOẶC agent role bị gỡ. Newer-wins cần confidence>0.7
+      + evidence≥2. Staleness flag 365d (báo người, không tự xóa).
+    notable: >-
+      agent tự cải thiện bằng pattern học được có trọng số bằng chứng (reinforce/contradict)
+      — self-improvement ở tầng runtime/agent, khác friction-backlog của beehive (tầng
+      harness/human). Cặp với four-memory-types (context-memory).
+    where:
+      - marketing-cockpit@588d800:.fgOS/memory/schema.yaml
+      - marketing-cockpit@588d800:.fgOS/memory/retention-policy.yaml
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        Adjacent: confidence reinforcement and penalty for learned patterns; no failure
+        named and heavy to adopt.
+    final_score: 0
+    keywords:
+      - procedural memory
+      - reinforcement
+      - confidence
+      - learned patterns
+    decision: {state: candidate}
+
+  - key: suggestion-feedback-loop
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      Engine gợi ý 5-tín-hiệu (duplicate Jaccard ≥0.7, missing dep keyword-overlap ≥2, label
+      mapping ≥0.5 conf, cycle warning, stale cleanup >90d + PageRank ≤ percentile 25) với
+      ngưỡng confidence (>0.7 cao, <0.4 thấp) + cap 20-50/loại + stop-word filter + 36-80
+      builtin label mapping. Người CHẤP NHẬN/bỏ gợi ý → tín hiệu tự-chỉnh (đi kèm
+      correlation feedback store).
+    notable: >-
+      Gợi ý có ngưỡng minh-bạch + vòng người-duyệt để hiệu chỉnh — cùng khung
+      predicted→actual với distill outcome loop và fgOS compound-learning. Đáng học: gợi ý
+      luôn cap + kèm confidence, không xả danh sách vô hạn.
+    where:
+      - beads-viewer-rust@7f96da4:src/analysis/suggest.rs
+      - beads-viewer-rust@7f96da4:src/analysis/correlation.rs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: >-
+        peripheral: duplicate/dependency suggestion engine for an issue tracker; heavy and
+        no goal failure named.
+    final_score: 0
+    keywords:
+      - suggestion engine
+      - confidence threshold
+      - Jaccard
+      - acceptance feedback
+      - self-tuning
+      - capped output
+    decision: {state: candidate}
+
+  - key: rollout-ladder-design-before-code
+    domains:
+      - self-improvement
+    layer: history
+    what: >-
+      Kỷ luật "thiết-kế-trước-code có proof gate", thể hiện ở 2 chỗ: (1)
+      `WRITE_COMBINING_QUEUE_DESIGN.md` là "**design artifact only**" —
+      `src/write_combining.rs` ship CHỈ pure classifier/envelope types, ZERO runtime wiring
+      — nhưng doc cực nghiêm: idempotency key là điều-kiện-tiên-quyết trước mọi
+      crash-recovery story, direct-path parity bắt buộc ("queued mutation phải behave như
+      chạy trực tiếp"), honesty "committed-but-flush-failed" phải sống qua combining,
+      "Candidate After Proof" chỉ mở SAU khi có parity + failure-injection test; (2) rollout
+      ladder chung trong `SWARM_SCALE_TUNING.md`: mọi feature adaptive đi 5 nấc —
+      direct-only baseline → shadow → advisory → opt-in serve → default-on CHỈ sau
+      perf-bundle proof + parity test, và "mọi đường adaptive phải có direct serial
+      fallback". Evidence discipline: mọi claim perf cần golden-behavior + resource
+      (timing/RSS/syscall/lock-wait) + reproduction metadata.
+    notable: >-
+      "ghi hợp đồng chặt TRƯỚC khi có một dòng runtime, ship type thuần cho tới khi proof
+      gate qua" là bản trưởng thành của beehive:validate-before-execute áp cho
+      tối-ưu-hiệu-năng: tối ưu chỉ được bật khi có golden+resource+repro evidence, luôn có
+      fallback tắt-về-đường-thẳng. Cực hợp forgent khi thêm bất kỳ tầng
+      adaptive/cache/fan-out nào — nấc thang shadow→advisory→opt-in→default-on + fallback
+      bắt buộc là khung chống "bật tối ưu chưa chứng minh". Đối chiếu
+      anti-loop-recovery-matrix (fan-out cần tiền-điều-kiện) — cùng tinh thần "không mở
+      trước khi an toàn".
+    where:
+      - beads-rust@ab0288cb:docs/WRITE_COMBINING_QUEUE_DESIGN.md
+      - beads-rust@ab0288cb:src/write_combining.rs
+      - beads-rust@ab0288cb:docs/SWARM_SCALE_TUNING.md
+    contrast: new
+    host: kỷ luật thêm tầng adaptive/cache/fan-out của forgent
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: 'Adjacent: design-only artifacts before wiring; no failure named.'
+    final_score: 0
+    keywords:
+      - design artifact only
+      - idempotency key prerequisite
+      - direct-path parity
+      - rollout ladder shadow→default-on
+      - direct serial fallback
+      - perf evidence triad
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row rollout-ladder-design-before-code
+        (beads-rust:rollout-ladder-design-before-code): Ship pure types cho tới khi proof
+        gate qua: write-combining là "design artifact only" (zero runtime wiring) +
+        **rollout ladder 5 nấc** (direct-only→shadow→advisory→opt-in→default-on CHỈ sau
+        perf-bundle+parity) + fallback-đường-thẳng bắt buộc + evidence triad
+        (golden+resource+repro). Bản trưởng thành beehive:validate-before-execute cho
+        tối-ưu. **Đi cặp** anti-loop-recovery-matrix +
+        same-checkout-multi-session-coordination — khung "không bật tối ưu/fan-out chưa
+        chứng minh". R3 cross-cutting engineering discipline; E2: br dogfood + hội tụ
+        validate-before-execute của beehive; F1 convention/doc
+
+  - key: sdd-strict-cost-experiment-ladder
+    domains:
+      - self-improvement
+    layer: history
+    what: >-
+      An explicit L1-L5 experiment ladder targeting dollars-per-run cost for
+      subagent-driven-development, with a stated "Hard invariant: quality" and "Judgment
+      guardrail: cheapen mechanics, never judgment." Two rungs **died at the gates** with
+      measured evidence: L2 (cheap controller model) — a planted defect shipped in 4/5 runs
+      because the per-task quality gate "collapsed into plan-compliance advocacy" under a
+      cheaper controller; L3 (cheap reviewer model) — haiku reviewers "cleanly flagged 0 of
+      10 planted defects at correct severity."
+    notable: >-
+      Final adopted config cut cost from ~$16/run baseline to ~$12-14/run (~20-25% savings)
+      via mechanical changes only (merged reviewers, required explicit `model:` line,
+      task-brief/report files, progress ledger, one omnibus fix dispatch) — none of the
+      savings came from cheapening judgment, matching the stated invariant. This is a rare
+      case of a spec being updated **in place** with dated "Status" results (L2/L3 marked
+      "DIED AT THE GATES") rather than superseded by a separate results file.
+    where:
+      - superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-strict-cost-sdd-design.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        Adjacent: measured cost experiments (cheap controller shipped a defect 4/5); model
+        quality is out of scope.
+    final_score: 0
+    keywords:
+      - experiment ladder
+      - hard invariant vs judgment guardrail
+      - died-at-the-gates
+      - in-place spec status updates
+    decision: {state: candidate}
+
+  - key: isomorphism-refactor-ledger
+    domains:
+      - self-improvement
+    layer: history
+    what: >-
+      `refactor/artifacts/2026-04-24-shrink-pass-1/` là vết bằng chứng một lần chạy skill
+      refactor agent-driven **gated bằng proof-đẳng-cấu**: agent quét candidate
+      duplication/simplification, chấm điểm `(LOC_saved × Confidence) / Risk >= 2.0`, và CHỈ
+      được apply nếu chứng minh behavior-preservation — nếu không thì viết card rejected,
+      không chạm source. Ba cơ chế đắt: (a) **red-baseline-repair-first** — pass thấy suite
+      đỏ 6 target thì SỬA baseline trước (ghi `Order 0` trong `LEDGER.md`) rồi mới refactor;
+      (b) mỗi card (`cards/D1.md`) có **"Equivalence contract" 10 trục** (input coverage,
+      ordering, tie-break, error semantics, laziness, short-circuit, float, RNG/hash order,
+      side effects, public API) — mỗi trục bị buộc-cân-nhắc chứ không bỏ qua; (c) candidate
+      đụng file đang bị agent khác reserve (Agent Mail) → REJECT ghi lý do
+      (`REJECTIONS.md`), không im lặng bỏ. Rejection broad-scope G1 vì "active peer edits +
+      broken baseline → broad refactor làm attribution tệ đi".
+    notable: >-
+      hội tụ với beehive:evolving-loop-two-gates + grooming-project-first nhưng đẩy tới
+      **proof-per-candidate + refuse-on-red + honor-cross-agent-reservation**: refactor
+      không phải "làm cho gọn" mà là "chứng minh đẳng-cấu hoặc từ chối, ghi vết cả hai
+      đường". 10-trục equivalence contract là checklist chống "refactor đổi hành vi ngầm"
+      đáng bê thẳng. Red-baseline-repair-first = cùng luật never-build-on-red của beehive
+      nhưng áp cho self-modification. Đi cặp reliability-gate-suite.
+    where:
+      - beads-rust@ab0288cb:refactor/artifacts/2026-04-24-shrink-pass-1/LEDGER.md
+      - beads-rust@ab0288cb:refactor/artifacts/2026-04-24-shrink-pass-1/cards/D1.md
+    contrast: extends
+    host: core/instructions/rul104-better-not-bigger.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 2
+      why: >-
+        Adjacent: proof-gated refactors; host RUL104 already limits refactor to
+        better-not-bigger.
+    final_score: 0
+    keywords:
+      - shrink-pass
+      - isomorphism proof
+      - equivalence contract 10-axis
+      - red-baseline-repair-first
+      - reservation-conflict reject
+      - LEDGER
+      - scored candidates
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row isomorphism-refactor-ledger
+        (beads-rust:isomorphism-refactor-ledger): Refactor agent-driven gated
+        proof-đẳng-cấu: score `(LOC×Conf)/Risk` + **equivalence-contract 10 trục** per
+        candidate + **red-baseline-repair-first** (sửa baseline đỏ trước = Order 0) + honor
+        cross-agent reservation (reject ghi lý do, không im lặng bỏ). Cùng luật
+        never-build-on-red của beehive áp cho SELF-MODIFICATION; 10-trục contract chống
+        "refactor đổi hành vi ngầm" đáng bê thẳng. R2; E2: br dogfood + gene
+        beehive:evolving-loop/grooming; F2 card template + ledger convention
+
+  - key: visual-companion-four-iteration-hardening-arc
+    domains:
+      - self-improvement
+    layer: history
+    what: >-
+      The visual companion moved through 4 major redesigns: blocking Express/ws/chokidar
+      prototype → non-blocking browser-display/terminal-channel split → zero-dependency
+      rewrite → auth hardening + fixup, each triggered by a concrete measured or reported
+      problem (turn-model mismatch, supply-chain exposure, real GitHub issues triaged
+      file:line against actual code).
+    notable: >-
+      The Jun 9 issue-triage document is itself a reusable pattern: every open GitHub
+      issue/PR distilled into "the underlying problem and the change we'd make," grounded
+      against actual code with file:line references, including explicit **rejections** with
+      stated reasoning (Host-allowlist fix, vendored Alpine.js).
+    where:
+      - superpowers@3dcbd5c:docs/plans/2026-01-17-visual-brainstorming.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-02-19-visual-brainstorming-refactor-design.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/plans/2026-02-19-visual-brainstorming-refactor.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-03-11-zero-dep-brainstorm-server-design.md
+      - superpowers@3dcbd5c:docs/superpowers/plans/2026-03-11-zero-dep-brainstorm-server.md
+      - superpowers@3dcbd5c:docs/superpowers/plans/2026-06-09-visual-companion-issues.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-visual-companion-auth-hardening-design.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/plans/2026-06-10-visual-companion-auth-hardening.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/specs/2026-06-11-visual-companion-final-hardening-fixup-design.md
+      - >-
+        superpowers@3dcbd5c:docs/superpowers/plans/2026-06-11-visual-companion-final-hardening-fixup.md
+    legacy_where: >-
+      `docs/plans/2026-01-17-visual-brainstorming.md`,
+      `docs/superpowers/specs/2026-02-19-visual-brainstorming-refactor-design.md`,
+      `docs/superpowers/plans/2026-02-19-visual-brainstorming-refactor.md`,
+      `docs/superpowers/specs/2026-03-11-zero-dep-brainstorm-server-design.md`,
+      `docs/superpowers/plans/2026-03-11-zero-dep-brainstorm-server.md`,
+      `docs/superpowers/plans/2026-06-09-visual-companion-issues.md` (issue-triage catalog),
+      `docs/superpowers/specs/2026-06-10-visual-companion-auth-hardening-design.md`,
+      `docs/superpowers/plans/2026-06-10-visual-companion-auth-hardening.md`,
+      `docs/superpowers/specs/2026-06-11-visual-companion-final-hardening-fixup-design.md`,
+      `docs/superpowers/plans/2026-06-11-visual-companion-final-hardening-fixup.md`.
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: history of a visual companion tool.'
+    final_score: 0
+    keywords:
+      - iterative hardening arc
+      - issue-triage-as-doc pattern
+      - grounded rejection reasoning
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: vendor-patch-lifecycle-discipline
+    domains:
+      - self-improvement
+    layer: craft
+    what: >-
+      The same self-checking pattern as the release audit, applied to vendored native code:
+      every local patch against `libghostty-vt` must name its own removal condition, and
+      updating the vendored source requires re-checking each patch against the new upstream
+      to decide keep-vs-drop.
+    notable: >-
+      This is a repo-encoded process for the project to shed its own technical debt
+      automatically as upstream catches up, verified mechanically by `just check` rather
+      than left to memory.
+    where:
+      - herdr@a0678a3:AGENTS.md
+      - herdr@a0678a3:scripts/test_vendor_libghostty_vt.py
+    legacy_where: '`AGENTS.md` (Vendored libghostty-vt section), `scripts/test_vendor_libghostty_vt.py`'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: vendored-code patch removal conditions; fits another project.'
+    final_score: 0
+    keywords:
+      - patch removal condition
+      - vendor drift
+      - mechanically checked debt
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: grooming-project-first
+    domains:
+      - self-improvement
+    layer: craft
+    what: >-
+      Debt hunt báo cáo bằng ngôn ngữ project (không bee-jargon); `.bee/`, `.claude/` không
+      bao giờ là project debt; chứng minh non-use trước khi gọi dead; approval từng kill,
+      không batch; ghi outcome sau kill.
+    notable: tách "dọn nhà mình" khỏi "dọn nhà chủ" — tránh harness tự soi rốn.
+    where:
+      - beehive@e70602a:skills/bee-grooming/SKILL.md
+    legacy_where: '`skills/bee-grooming/SKILL.md`, decision 0014'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'Adjacent: grooming report style; no goal failure named.'
+    final_score: 0
+    decision: {state: candidate}
+    legacy: true
+
+  - key: diff-scoped-dogfood
+    domains:
+      - self-improvement
+    layer: craft
+    what: >-
+      `ce-dogfood` QA browser tự động, chỉ scope theo DIFF của branch (không phải cả app):
+      map user journey thành Mermaid flowchart → chạy test matrix → tự fix breakage nhỏ kèm
+      regression test+commit → chấm trải nghiệm theo product persona → viết dogfood report
+      durable (checkpoint, resume được từ Pass/Fixed/Skipped). Ba luồng fix loop: autonomous
+      (bug rõ, fix hiển nhiên, contained) vs human decision (lớn/mơ hồ/product intent) vs
+      paper cut (ghi theo persona+severity). Không auto-merge.
+    notable: >-
+      dogfood-as-skill với report durable resume-được — cùng gene
+      checkpoint-survives-compaction với disk-as-source-of-truth (ce-optimize) và beehive
+      HANDOFF. "Diff-scoped" là chìa: test cái branch này đổi, không phí sức cả app.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-dogfood/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-dogfood/references/test-matrix-taxonomy.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: browser QA of a diff is out of the goal''s agent-infrastructure focus.'
+    final_score: 0
+    keywords:
+      - diff-scoped
+      - Mermaid journey
+      - three-stream fix loop
+      - persona paper cuts
+      - durable report
+      - resume
+    also_fits:
+      - skill:ak-dogfood
+    decision: {state: candidate}
+
+  - key: concepts-living-glossary
+    domains:
+      - self-improvement
+    layer: wording
+    what: >-
+      `CONCEPTS.md` — glossary vocabulary project-riêng (entity/process/status concept),
+      seed lõi rồi accretes khi ce-compound/ce-compound-refresh xử learning. "Glossary only,
+      not a spec or catch-all." Vocabulary reconciliation có scope discipline: refresh chỉ
+      thêm term trong area đang xử, bootstrap repo-wide là bước riêng.
+    notable: >-
+      cầu nối naming↔learning: khi capture một learning, term mới được seed vào glossary
+      chung để không "dangle against undefined siblings". Cùng vai docs/naming.md của
+      forgent nhưng SỐNG (skill tự accrete), không phải doc tĩnh biên tay.
+    where:
+      - compound-engineering-plugin@32fae6c:CONCEPTS.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-compound/references/concepts-vocabulary.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'Adjacent: a project glossary; no goal failure named.'
+    final_score: 0
+    keywords:
+      - glossary
+      - vocabulary accretion
+      - seed rules
+      - scope discipline
+    decision: {state: candidate}
+
+  - key: growth-rule-friction
+    domains:
+      - self-improvement
+    layer: content
+    what: >-
+      "The harness grows from friction" — gặp confusion/lặp tay/thiếu rule → sửa harness
+      ngay HOẶC `backlog add` với predicted impact; đóng với actual outcome; `query backlog
+      --closed` để đối chiếu.
+    notable: nguồn gốc của backlog-outcome-loop mà beehive thừa kế.
+    where:
+      - repository-harness@14e6f10:docs/HARNESS.md
+    legacy_where: '`docs/HARNESS.md` §Growth Rule'
+    contrast: already-covered
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Host instruction already says record friction when met.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pre-release-audit-skill
+    domains:
+      - self-improvement
+    layer: craft
+    what: >-
+      A maintainer-only Codex/agent skill (`herdr-pre-release-audit`) that audits release
+      readiness by diffing commits since the base release against the staged
+      `docs/next/CHANGELOG.md` and `docs/next/README.md`, checking issue-reference lines,
+      and deciding when to run `just release-docs-check`.
+    notable: >-
+      The skill explicitly scopes itself to read-only analysis by default: "Do not edit
+      files during the audit unless the user explicitly asks to apply fixes." This is the
+      project using its own agent-skill mechanism to enforce its own release-doc-sync
+      process (`docs/next` staging → stable docs) rather than relying on a human remembering
+      the checklist.
+    where:
+      - herdr@a0678a3:.codex/skills/herdr-pre-release-audit/SKILL.md
+      - herdr@a0678a3:.codex/skills/herdr-pre-release-audit/references/pre-release-audit.md
+    contrast: already-covered
+    host: docs/platform/packaging-distribution/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already has a closing release check; this is one maintainer skill for another
+        product.
+    keywords:
+      - pre-release audit
+      - docs/next diffing
+      - release-docs-check
+      - maintainer-only skill
+    decision: {state: candidate}

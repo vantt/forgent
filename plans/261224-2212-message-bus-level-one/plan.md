@@ -1,9 +1,8 @@
 ---
 contract: plan-v1
 title: "message-bus, level 1: the owner's machines hear about mail, main and each other within seconds, over a direct link beside git"
-status: ready
+status: draft
 blockedBy: []
-base: 54accdf5506aa3a58bc7a8fd5d51e72f58054d0a
 footprint:
   - plans/261224-2212-message-bus-level-one/**
   - Cargo.toml
@@ -77,6 +76,8 @@ source:
   - plans/discussions/ds-tavwapf4xk-machine-bridge-and-local-bus/DISCUSSION.md
   - p-zkqi6v7h45
 created: 2026-12-24
+lead: lead
+host: fg-server2-jdp2bv
 ---
 
 # message-bus, level 1

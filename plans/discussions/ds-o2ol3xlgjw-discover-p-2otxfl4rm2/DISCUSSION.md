@@ -1,7 +1,7 @@
 ---
 id: ds-o2ol3xlgjw
 title: "Discovery: Agents' own cargo calls outside the fgOS commands are not capped on the machine"
-status: open
+status: settled
 source:
   - p-2otxfl4rm2
 created: 2026-12-24

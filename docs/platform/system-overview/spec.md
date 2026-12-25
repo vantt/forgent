@@ -55,6 +55,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 | `convention` | `convention` | Deterministic artifact names, repository-relative placement, path classification, and conformance checking. | `docs/platform/convention/spec.md` |
 | `documentation` | `documentation` | Platform documentation umbrella, architecture docs, and maintained doc tree. | `docs/platform/documentation/spec.md` |
 | `event-store` | `event-store` | Authority for how an fgOS event becomes durable, is sealed into git objects on refs/fgos/*, and is read back. | `docs/platform/event-store/spec.md` |
+| `fgosd` | `fgosd` | The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started. | `docs/platform/fgosd/spec.md` |
 | `git` | `git` | Repository facts, typed Git operations, index, refs, worktrees, and WAL recovery. | `docs/platform/git/spec.md` |
 | `graph` | `graph` | Deterministic facts about directed graphs with typed edges and exclusion pairs. | `docs/platform/graph/spec.md` |
 | `herdr-web-dashboard` | `fgos-gateway`, `herdr-transport` | Detached gateway daemon serving REST API, MCP search/execute, and embedded web dashboard.; The work-dashboard reader shared by the herdr dashboard plugin and the gateway: it reads the owner questions by running fgos JSON verbs and reads the dashboard's own toggles from effective config. | `docs/platform/herdr-web-dashboard/spec.md` |
@@ -86,7 +87,7 @@ Area rows from the model: one row per area listing its top-level components. Spe
 
 Hand-written area notes the model does not hold:
 
-- distill-skill — skill portable vận hành vòng học (init/add/delta/seal/check); spec: chưa có (harvest sẽ viết)
+- distill-skill — skill vận hành vòng học, phục vụ từ skillstation (skill id `distill-repo`), không còn nằm trong repo này
 - platform-foundations — orientation and non-law rules/decision narratives: `docs/platform/platform-foundations.md`; exclusive binding L1–L10 wording, rationale and thresholds: `docs/platform/platform-foundations.md` (also listed under `(cross-area)` in the generated map when present in the model).
 
 ## Shared Entities
@@ -181,6 +182,9 @@ Ownership rows across every area: each thing a component declares it owns, with 
 | executor model and derived facts | `executor-model` | `docs/platform/runner/contracts/executor-model.md` |
 | executor doctor judgments | `executor-model` | `docs/platform/runner/contracts/executor-model.md` |
 | REST API, MCP gateway, embedded web dashboard bundle | `fgos-gateway` | `docs/platform/herdr-web-dashboard/spec.md` |
+| the guard and worker of the machine daemon and their restart and hang rules | `fgosd` | `docs/platform/fgosd/spec.md` |
+| the pulse source of every project: which project is pulsed when, and its limits | `fgosd` | `docs/platform/fgosd/spec.md` |
+| the machine files: project entries, wish, installed record and status | `fgosd` | `docs/platform/fgosd/spec.md` |
 | git repository operations | `git` | `docs/platform/git/spec.md` |
 | worktree allocation and removal | `git` | `docs/platform/git/spec.md` |
 | refs management and publication | `git` | `docs/platform/git/spec.md` |
@@ -325,16 +329,14 @@ Ownership rows across every area: each thing a component declares it owns, with 
 
 ## Open Gaps
 
-- distillery: porting lifecycle thuộc skill distill (core/skills/distill/references/porting-lifecycle.md; docs/platform/distillery/spec.md chỉ còn là con trỏ) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
-- distill-skill: chưa có area spec — harvest từ SKILL.md + lệnh thực chạy (`init/add/delta/seal/check`).
+- distillery: vùng học `docs/distillery/` là dữ liệu của project; skill distill do skillstation phục vụ (docs/platform/distillery/spec.md chỉ còn là con trỏ và lịch sử quyết định) — các khả năng khác (tìm nguồn mới, so sánh chéo, xếp hạng candidate) chưa có spec.
 - Shared entities ngoài 2 dòng đã liệt kê: cần harvest interview.
 - Cross-area flow học→port→luật: các bước và actor quan sát gì ở mỗi bước — cần harvest.
 
 ## Pointers (implementation)
 
 - `README.md` — mô tả sản phẩm + mục lục tài liệu
-- `.agents/skills/distill/SKILL.md` — định nghĩa skill distill (Node zero-dep)
-- `node .agents/skills/distill/scripts/distill.mjs check` — lệnh verify hiện hành (ghi tại `.bee/config.json`)
+- skill distill: do skillstation phục vụ (skill id `distill-repo`); không còn bản trong repo này
 
 ## Lịch sử quyết định retired từ docs/decisions/ (tsk-1lv-4)
 

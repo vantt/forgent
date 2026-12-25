@@ -37,7 +37,7 @@ import { readStagedManifest } from './lib/dev-host-manifest.mjs';
 export { REPO_ROOT };
 export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
 /**
- * Builds the release-profile artifacts the release-tree tests stage from (`fgos`, `fgctl` and the
+ * Builds the release-profile artifacts the release-tree tests stage from (`fgos`, `fgctl`, `fgosd` and the
  * native addon under `releaseOutputDir()`), as CI does before `npm test`. Incremental: a no-op when
  * they are current. Runs inside the full-suite queue, so worktrees sharing a cargo target never
  * rebuild under one another's run.
@@ -45,7 +45,7 @@ export const DEFAULT_TEST_ROOT = path.join(REPO_ROOT, 'test');
 export function ensureReleaseArtifacts(env = process.env, cwd = REPO_ROOT, exec = execFileSync) {
   const targetDir = path.resolve(cwd, env.CARGO_TARGET_DIR || 'target');
   // The compiler's scratch files (`cc*.o`) go to the TMPDIR the caller gives: the per-run root of `withRunRoot`.
-  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-coding', '-p', 'fgos-node-addon'], {
+  exec('cargo', ['build', '--locked', '--release', '-p', 'fgos', '-p', 'fgctl', '-p', 'fgos-fgosd', '-p', 'fgos-coding', '-p', 'fgos-node-addon'], {
     cwd,
     env: { ...cargoToolchainEnv(env), ...env, CARGO_TARGET_DIR: targetDir, ...ensureOrtStatic(env) },
     stdio: 'inherit',

@@ -540,6 +540,7 @@ dependencies = [
  "fgos-event-store",
  "fgos-execution",
  "fgos-execution-engine",
+ "fgos-fgosd",
  "fgos-git",
  "fgos-graph",
  "fgos-holder-lock",
@@ -723,6 +724,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-config",
  "fgos-durable-file",
+ "fgos-fgosd",
  "fgos-git",
  "fgos-holder-lock",
  "fgos-host-runtime",
@@ -831,6 +833,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "thiserror",
+]
+
+[[package]]
+name = "fgos-fgosd"
+version = "0.2.0"
+dependencies = [
+ "fgos-durable-file",
+ "fgos-holder-lock",
+ "fgos-host-runtime",
+ "fgos-process",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

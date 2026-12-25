@@ -34,7 +34,7 @@ pub const UNKNOWN_JUDGE_GRACE_MS: f64 = 5.0 * 60.0 * 1000.0;
 const ATTEMPT_ROW: &str = "attempt";
 
 /// The hot mutexes of the state store, by registry name.
-const HOT_RESOURCES: [&str; 2] = hot_record::RESOURCES;
+const HOT_RESOURCES: [&str; 1] = hot_record::RESOURCES;
 
 /// Values for the placeholders of one row's template, one set per run directory.
 pub type Params = BTreeMap<String, String>;

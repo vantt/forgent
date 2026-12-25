@@ -19,3 +19,5 @@ A head that is refused a read with `read-not-granted` gets the refusal and no co
 # Notes
 
 Events 73b074948a49b0ea, f8ea81dced4f667d, d81d3beaeab6cacf, 25246fde23b0e9d5, c638fd29ff2a355a. A separate question for whoever plans this: whether shaper should hold slots, supervisor plans and config explain as reads; config explain is refused to the supervisor too. That widens a grant, so it is the owner's.
+
+Same cost for a second refusal class, 2026-12-24: head:shaper-ds-qnop6dswnm mistyped two `fgos friction record` arguments (`--ref discussion:<id>`, `--layer cli`). Each `friction-invalid-input` answer, which already names the accepted values, raised a coordination-help event (9c75742a1e5aec9c, c0565b9699515b40) with nothing for the supervisor to do. The fix should cover argument refusals the caller corrects itself, not only `read-not-granted`.

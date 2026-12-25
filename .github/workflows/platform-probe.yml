@@ -1,15 +1,19 @@
 name: platform-probe
 
-# Manual only: measures the OS lock / process-containment mechanisms on real
-# macOS, Windows and Linux runners and uploads probe-report-<os>.json.
+# Measures OS mechanisms on real runners and uploads the JSON. `probe` (lock and process containment, manual
+# only) and `windows-logon-task` (Task Scheduler for a standard user, also on a push that changes its script).
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'tools/platform-probe/windows-logon-task.ps1'
 
 permissions:
   contents: read
 
 jobs:
   probe:
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
@@ -34,4 +38,19 @@ jobs:
         with:
           name: probe-report-${{ matrix.os }}
           path: ${{ runner.temp }}/probe-out/probe-report-*.json
+          if-no-files-found: warn
+
+  windows-logon-task:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Measure the log-on task
+        shell: powershell
+        run: ./tools/platform-probe/windows-logon-task.ps1 -Out "$env:RUNNER_TEMP\windows-logon-task"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-logon-task
+          path: ${{ runner.temp }}/windows-logon-task/*.jsonl
           if-no-files-found: warn

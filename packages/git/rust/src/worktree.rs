@@ -8,9 +8,9 @@ use crate::{
 use fgos_holder_lock::{BorrowedHandle, LockScope};
 use serde::Serialize;
 use std::{
-    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::Duration,
 };
 
@@ -670,8 +670,11 @@ impl GitDriver {
         }
         Ok(())
     }
-    fn worktree_not_live(&self, path: &Path, warned: &mut BTreeSet<u32>) -> Result<()> {
+    fn worktree_not_live(&self, path: &Path) -> Result<()> {
         use fgos_process::facts::{scan, Scan, ScanFilter};
+        // One warning line per process, however many operations it performs.
+        static WARNED: AtomicBool = AtomicBool::new(false);
+        let mut unreadable = Vec::new();
         match scan(&ScanFilter {
             include_self: true,
             ..Default::default()
@@ -681,29 +684,27 @@ impl GitDriver {
                     if row.cwd.as_ref().is_some_and(|p| p.starts_with(path)) {
                         return Err(failure("worktree-live-cwd-preserved"));
                     }
-                    if row.cwd.is_none()
+                    if !WARNED.load(Ordering::Relaxed)
+                        && row.cwd.is_none()
                         && row.unreadable.iter().any(|s| s.starts_with("cwd:"))
                         && cwd_owner_requires_judgment(row.effective_uid, current_euid())
                     {
                         use fgos_process::facts::{observe, Observed};
-                        if !matches!(observe(row.pid), Observed::Absent | Observed::Zombie)
-                            && warned.insert(row.pid.0)
-                        {
+                        if !matches!(observe(row.pid), Observed::Absent | Observed::Zombie) {
                             let comm = fgos_process::facts::command_name_of(row.pid)
                                 .or_else(|| {
                                     row.cmdline.as_ref().and_then(|args| args.first()).cloned()
                                 })
                                 .unwrap_or_else(|| "unknown".into());
-                            eprintln!(
-                                "warning: worktree-cwd-unreadable pid={} comm={:?}",
-                                row.pid,
-                                comm.trim()
-                            );
+                            unreadable.push(format!("pid={} comm={:?}", row.pid, comm.trim()));
                         }
                     }
                 }
             }
             Scan::Unsupported => return Err(recovery("worktree-cwd-unknown")),
+        }
+        if !unreadable.is_empty() && !WARNED.swap(true, Ordering::Relaxed) {
+            eprintln!("warning: worktree-cwd-unreadable {}", unreadable.join(", "));
         }
         Ok(())
     }
@@ -1274,8 +1275,7 @@ impl GitDriver {
             return Err(failure("worktree-root-refused"));
         }
         let handle = self.worktree_handle(repo, &path)?;
-        let mut warned = BTreeSet::new();
-        self.worktree_not_live(&path, &mut warned)?;
+        self.worktree_not_live(&path)?;
         self.worktree_custody(repo, &scope, &path)?;
         self.worktree_clean_with(repo, &path, ignored)?;
         let discarded = if let Some(land_id) = discarded_land {
@@ -1350,7 +1350,7 @@ impl GitDriver {
             Tip::Absent,
         )?;
         self.worktree_custody(repo, &scope, &path)?;
-        self.worktree_not_live(&path, &mut warned)?;
+        self.worktree_not_live(&path)?;
         let attempted = wal.append(
             &chain,
             Phase::TargetAttempt {
@@ -1360,7 +1360,7 @@ impl GitDriver {
             },
         )?;
         self.worktree_custody(repo, &scope, &path)?;
-        self.worktree_not_live(&path, &mut warned)?;
+        self.worktree_not_live(&path)?;
         // Git refuses a checkout holding an untracked entry, so the link goes first; only the link is removed.
         if let Some(link) = installation_link(repo.trusted_main_root(), &path) {
             fs::remove_file(link).map_err(failure)?;
@@ -1520,9 +1520,8 @@ impl GitDriver {
         // settling, all under the worktree-admin scope (dropped before the removal door takes its own).
         {
             let scope = self.worktree_scope(repo, slot.lend()?)?;
-            let mut warned = BTreeSet::new();
             let idle = self
-                .worktree_not_live(&path, &mut warned)
+                .worktree_not_live(&path)
                 .and_then(|()| self.worktree_custody(repo, &scope, &path));
             if let Err(e) = idle {
                 return Ok(CandidateReclaim::Kept(format!(
@@ -1760,8 +1759,7 @@ impl GitDriver {
             return Err(failure("worktree-destination-exists"));
         }
         let handle = self.worktree_handle(repo, &source)?;
-        let mut warned = BTreeSet::new();
-        self.worktree_not_live(&source, &mut warned)?;
+        self.worktree_not_live(&source)?;
         self.worktree_custody(repo, &scope, &source)?;
         self.worktree_clean(repo, &source)?;
         if &handle.tip != expected {
@@ -1790,7 +1788,7 @@ impl GitDriver {
             tip.clone(),
         )?;
         self.worktree_custody(repo, &scope, &source)?;
-        self.worktree_not_live(&source, &mut warned)?;
+        self.worktree_not_live(&source)?;
         let attempted = wal.append(
             &chain,
             Phase::TargetAttempt {
@@ -1800,7 +1798,7 @@ impl GitDriver {
             },
         )?;
         self.worktree_custody(repo, &scope, &source)?;
-        self.worktree_not_live(&source, &mut warned)?;
+        self.worktree_not_live(&source)?;
         self.worktree_call(
             repo,
             &scope,

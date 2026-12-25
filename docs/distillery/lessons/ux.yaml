@@ -1,0 +1,943 @@
+# Lessons whose primary domain is "ux". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: gate-bypass-banner
+    domains:
+      - ux
+    layer: content
+    what: >-
+      Whenever gate-bypass is active, `bee_status` and the session preamble print a loud,
+      level-specific banner (`GATE BYPASS: NORMAL` / `FULL AUTOPILOT` / `TOTAL AUTOPILOT —
+      ZERO STOPS`) so the current automation posture stays visible even though nothing is
+      stopping to ask.
+    notable: >-
+      While gate-bypass is active, the status tool and session preamble print a loud banner
+      naming the level (NORMAL, FULL AUTOPILOT, TOTAL AUTOPILOT), so the automation posture
+      stays visible even though nothing stops to ask. The cost is added noise on every
+      status call. For forgent's unattended runs it is a cheap way to keep the owner aware
+      of how far a run may go without asking.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-bypass-gate/SKILL.md; beehive@1.3.9:AGENTS.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an unattended posture invisible to the owner lets a run exceed its frame
+        unnoticed; b: no host banner of automation level.
+    final_score: 4
+    keywords:
+      - bypass banner
+      - automation posture visibility
+    decision: {state: candidate}
+    legacy: true
+
+  - key: silent-bookkeeping
+    domains:
+      - ux
+    layer: content
+    what: >-
+      Bee mechanics (cells/claims/caps/phases) không bao giờ narrate vào chat; user nghe
+      work language ("fixing X", "done — tests pass"); litmus: bỏ hết bee terms mà không mất
+      gì = đừng dùng.
+    notable: 'UX doctrine hiếm: máy móc càng nặng, giao tiếp càng phải nhẹ.'
+    where:
+      - beehive@e70602a:AGENTS.md
+    legacy_where: '`AGENTS.md` rule 11, decision 1689af1b'
+    contrast: extends
+    host: core/instructions/owner-communication.md
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: machinery narrated into chat spends the owner's scarce attention; host standard
+        says do heavy work before speaking but has no strip-the-jargon litmus.
+    final_score: 2
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row silent-bookkeeping (beehive:silent-bookkeeping): Kèm
+        gate-presentation-contract; UX khác biệt rõ nhất của beehive
+    legacy: true
+
+  - key: silent-bookkeeping-rule
+    domains:
+      - ux
+    layer: content
+    what: >-
+      Bee mechanics (cells, claims, caps, status/state writes, reservations, phase names)
+      are never narrated into chat — they run silently, and the user only hears the work
+      itself in plain terms. Litmus test given: strip every bee term from a chat message; if
+      nothing the user needed is lost, those terms shouldn't have been there.
+    notable: >-
+      A concrete, testable rule for machinery-vs-communication separation in any agent that
+      runs internal bookkeeping alongside user-facing work.
+    where: []
+    legacy_where: beehive@1.3.9:AGENTS.md
+    contrast: extends
+    host: core/instructions/owner-communication.md
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: same rule as silent-bookkeeping from a later beehive version; one source line of
+        descent.
+    final_score: 2
+    keywords:
+      - silent bookkeeping
+      - litmus test
+      - work language
+    decision: {state: candidate}
+    legacy: true
+
+  - key: activity-from-agent-transcripts
+    domains:
+      - ux
+    layer: content
+    what: >-
+      What a session is doing (`↳ …`) is read from what its agent already records — session
+      title plus the in-progress item of its own todo/plan — without the agent reporting it.
+      Transcripts are read incrementally (only the appended bytes), with per-CLI parsers.
+    notable: >-
+      Sources: Claude Code `ai-title` and `~/.claude/tasks/<session>/`, Codex `update_plan`
+      and `session_index.jsonl`, Cursor `todo_write`, Gemini `write_todos`, opencode
+      title/todos via plugin. Tests show the line appearing when a todo is in progress and
+      disappearing when it completes.
+    where:
+      - reason-network@19b1fbf:src/doing.rs
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: supervisor/owner cannot tell what a running head does without asking it; b: no
+        host passive activity line from transcripts.
+    final_score: 2
+    keywords:
+      - doing line
+      - transcript tail
+      - todo in progress
+    decision: {state: candidate}
+
+  - key: never-block-babysit-handoff
+    domains:
+      - ux
+    layer: content
+    what: >-
+      `ce-commit-push-pr` sau khi tạo/update PR TỰ ĐỘNG gọi `ce-babysit-pr` mặc định
+      ("Babysitting toward merge-ready…") — KHÔNG block hỏi yes/no; tắt bằng token
+      `babysit:off` hoặc `auto_babysit:false` config. `ce-babysit-pr` giữ PR chạy tới
+      merge-ready: never wait full CI trước khi xử comment (comment fix push commit mới
+      re-trigger CI anyway → gộp timeline thay vì serialize). Never merge — merge là quyết
+      định cuối của người.
+    notable: >-
+      default-on-không-hỏi là UX doctrine đối lập beehive silent-bookkeeping nhưng cùng đích
+      "đừng bắt người quyết cái máy tự làm được" — CE tự babysit trừ khi bảo đừng; beehive
+      chạy machinery im lặng. "Feedback before CI" là ordering invariant đáng học cho bất kỳ
+      PR loop nào.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-commit-push-pr/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-babysit-pr/references/watch-loop.md
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: owner asked yes/no for what the machine can do (babysit PR to merge-ready, never
+        merge); b: host supervision has no default-on babysit handoff after PR.
+    final_score: 2
+    keywords:
+      - default-on handoff
+      - no yes/no block
+      - feedback-before-CI
+      - never-merge
+      - ordering invariant
+    decision: {state: candidate}
+
+  - key: lane-output-format
+    domains:
+      - ux
+    layer: content
+    what: >-
+      Intake trả kết quả theo format cố định 5 dòng (Lane/Reason/Docs/Story/Validation) —
+      người liếc là hiểu, máy parse được.
+    notable: structured output cho bước giao tiếp người-máy quan trọng nhất.
+    where:
+      - repository-harness@14e6f10:docs/FEATURE_INTAKE.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: fixed 5-line intake output; host owner-communication already sets a
+        one-read standard.
+    final_score: 0
+    decision: {state: candidate}
+
+  - key: unified-pane-placement-model
+    domains:
+      - ux
+    layer: content
+    what: >-
+      One placement vocabulary (`overlay`, `popup`, `split`, `tab`, `zoomed`) is shared
+      across plugin panes and custom command keybindings: `overlay` is a temporary zoomed
+      pane that restores prior focus, `popup` is a session-modal terminal that doesn't touch
+      the tab layout and has no pane ID / doesn't participate in pane or agent APIs, the
+      rest behave as normal tiled panes.
+    notable: >-
+      Popups are deliberately outside the pane model entirely: "A popup has no pane ID,
+      remains outside all `pane.*` and agent APIs, emits no pane lifecycle events... and
+      does not export `HERDR_PANE_ID`." One placement enum serves both first-party
+      keybindings and third-party plugin panes.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/plugins.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+      - herdr@a0678a3:src/app/api/plugins/panes.rs
+      - herdr@a0678a3:src/popup_size.rs
+    legacy_where: >-
+      `docs/next/website/src/content/docs/plugins.mdx`,
+      `docs/next/website/src/content/docs/configuration.mdx` (custom command keybindings),
+      `src/app/api/plugins/panes.rs`, `src/popup_size.rs`
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: overlay/popup/split placement vocabulary for herdr panes; no named
+        failure.
+    final_score: 0
+    keywords:
+      - overlay/popup/split/tab/zoomed
+      - popup non-pane
+      - placement enum
+    decision: {state: candidate}
+    legacy: true
+
+  - key: team-directory-list-team
+    domains:
+      - ux
+    layer: content
+    what: >-
+      `list_team` returns a directory grouped person → machine → session with name, agent,
+      busy/idle and duration, repo@branch, doing line, delivery tier, and a `← you` marker;
+      groups compact for agents, richer for terminals.
+    notable: >-
+      The directory is the recipient-picking aid ("pick the one session on the relevant
+      repo/branch"); its tier column is what makes the receipt notes meaningful.
+    where:
+      - reason-network@19b1fbf:src/render.rs
+      - reason-network@19b1fbf:src/daemon/directory.rs
+      - reason-network@19b1fbf:src/mcp.rs
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: person-machine-session directory for picking a recipient; host mailbox
+        addressing differs.
+    final_score: 0
+    keywords:
+      - roster of live sessions
+      - presence
+    decision: {state: candidate}
+
+  - key: visual-companion-nonblocking-turn-model
+    domains:
+      - ux
+    layer: content
+    what: >-
+      The companion's browser shows an interactive display only; the terminal remains the
+      conversation channel; user clicks are recorded to a JSONL events file the agent reads
+      on its *next* turn — offered "just-in-time," gated by a per-question test ("would the
+      user understand this better by seeing it than reading it?"), never shown upfront by
+      default.
+    notable: >-
+      A UX decision forced by a technical constraint (turn-based execution model) rather
+      than a preference — see
+      `context-memory/visual-companion-events-file-as-turn-boundary-memory` for the
+      mechanism.
+    where:
+      - superpowers@3dcbd5c:skills/brainstorming/SKILL.md
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/server.cjs
+      - superpowers@3dcbd5c:skills/brainstorming/scripts/helper.js
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: browser companion events file read next turn; no goal failure.'
+    final_score: 0
+    keywords:
+      - just-in-time visual aid
+      - per-question display-worth test
+      - turn-based UI constraint
+    also_fits:
+      - skill:ak-preview
+    decision: {state: candidate}
+
+  - key: concept-teaching-artifact
+    domains:
+      - ux
+    layer: content
+    what: >-
+      `ce-explain` tạo artifact dạy học durable (concept/diff/idea/work-window) với check-in
+      optional: **predict-then-reveal** cho diff (hard order: KHÔNG hiện nội dung diễn giải
+      trước khi lượt prediction xong), corrected exercise. `ce-commit-push-pr` có
+      concept-teaching gate: judge novelty, compose `## New Concepts` section + archive sang
+      `docs/explainers/`. Improvement observation route theo type (new-capability→ce-ideate,
+      clarity→ce-simplify-code, UI→user chạy ce-polish).
+    notable: >-
+      dạy-học-như-side-effect-của-ship: mỗi PR có thể sinh explainer archived, mỗi diff có
+      thể thành bài học predict-then-reveal. Thứ forgent không có — learning layer của
+      forgent hướng agent (critical-patterns), CE thêm nhánh hướng NGƯỜI (explainer
+      teaching). Operational-question gate: không phải mọi thứ đáng dạy (chẩn đoán "why X"
+      trả chat trước).
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-explain/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-explain/references/check-in.md
+    contrast: new
+    host: nhánh learning hướng-NGƯỜI của forgent (bổ sung critical-patterns hướng-agent)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: teaching explainers as a ship side effect; no goal failure.'
+    final_score: 0
+    keywords:
+      - predict-then-reveal
+      - hard-order check-in
+      - concept-teaching gate
+      - docs/explainers archive
+      - operational-gate
+    also_fits:
+      - skill:ak-explain
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row concept-teaching-explainer
+        (compound-engineering-plugin:concept-teaching-artifact): **Từ scan CE 2026-07-17**:
+        ce-explain tạo artifact dạy-học durable (predict-then-reveal cho diff, hard-order
+        check-in) + PR concept-teaching gate archive `docs/explainers/`. Learning layer
+        forgent hiện hướng AGENT (critical-patterns); CE thêm nhánh hướng NGƯỜI —
+        dạy-học-như-side-effect-của-ship. Operational-gate: không phải mọi thứ đáng dạy. R2;
+        E1 một nguồn; F2 skill + template. Đáng khi forgent có người-học ngoài agent
+        (onboarding, teammate)
+
+  - key: visual-self-review-pattern
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      The `preview` skill's self-contained HTML output (mandatory theme-toggle button,
+      anti-slop CSS/font rules) is adapted from `tech-graph`'s own SVG visual-self-review
+      loop: generate → render → look at own output → fix. Applied to two different artifact
+      types (diagrams, general HTML explanations) via the same named pattern.
+    notable: >-
+      the pattern is explicitly named and reused across skills rather than reinvented per
+      artifact type — a skill that generates visual output is expected to look at its own
+      result before calling the task done.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/preview/SKILL.md
+    legacy_where: >-
+      `claude/skills/preview/SKILL.md`, `claude/skills/tech-graph/` (origin);
+      claudekit-engineer@ed8a1fa7:claude/skills/tech-graph
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: generate-render-look-fix loop for visual skills.'
+    final_score: 0
+    keywords:
+      - visual self-review
+      - theme-toggle mandatory
+    also_fits:
+      - skill:ak-preview
+    decision: {state: candidate}
+    legacy: true
+
+  - key: forbidden-performative-responses
+    domains:
+      - ux
+    layer: wording
+    what: >-
+      `receiving-code-review` bans specific phrases ("You're absolutely right!", "Great
+      point!") as "performative agreement" — an explicit instruction-file violation, not
+      just a style note — replacing them with a restate → verify → evaluate → respond →
+      implement register.
+    notable: >-
+      Directly parallels `verification-before-completion`'s ban on satisfaction language
+      ("Great!", "Perfect!", "Done!") — the corpus treats specific model-generated stock
+      phrases as a recurring failure signature worth banning by name across multiple skills.
+    where:
+      - superpowers@3dcbd5c:skills/receiving-code-review/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: banning stock agreement phrases; wording, no goal failure.'
+    final_score: 0
+    keywords:
+      - performative-agreement ban
+      - stock-phrase failure signature
+    also_fits:
+      - skill:ak-code-review
+    decision: {state: candidate}
+
+  - key: blindspot-teach-before-asking
+    domains:
+      - ux
+    layer: wording
+    what: >-
+      When a user shows unfamiliarity with a concept during exploring's Socratic-locking
+      questions, the agent explains the concept before asking the question, rather than
+      asking cold and letting the user guess at unstated context.
+    notable: >-
+      When a user shows unfamiliarity during Socratic-locking questions, the agent explains
+      the concept first and then asks, instead of asking cold. This costs extra words per
+      round but avoids answers guessed from unstated context. For forgent it only refines
+      the wording of an owner-facing question and leaves the platform's goal untouched.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-exploring/SKILL.md
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'peripheral: explaining a concept before a question; wording of one skill.'
+    final_score: 0
+    keywords:
+      - blindspot pass
+      - teach before asking
+    also_fits:
+      - skill:ak-brainstorm
+    decision: {state: candidate}
+    legacy: true
+
+  - key: approval-vs-information-question-split
+    domains:
+      - ux
+    layer: content
+    what: >-
+      Under gate-bypass, candidate questions in exploring are split into approval-type (skip
+      if the agent has a confident answer) versus information-type (still asked, because the
+      agent genuinely cannot infer it) — rather than a blunt "skip every question" behavior
+      under autopilot.
+    notable: >-
+      Lets autopilot skip rubber-stamp confirmations while still surfacing anything it
+      cannot actually determine on its own — a refinement worth reusing anywhere bypass
+      logic risks becoming all-or-nothing.
+    where: []
+    legacy_where: beehive@1.3.9:.claude/skills/bee-exploring/SKILL.md
+    contrast: already-covered
+    host: core/instructions/product-priority-order.md
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: owner asked what the system could decide; host product-priority rule already says
+        decide when analysis picked one, so recorded not ranked.
+    keywords:
+      - approval vs information questions
+      - bypass refinement
+    decision: {state: candidate}
+    legacy: true
+
+  - key: calm-reader-mode
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      `markdown-novel-viewer`'s book-like reading UI (auto-hide header, progress bar,
+      keyboard shortcuts, warm light/dark color palettes, mobile FAB) is a distinct "focused
+      reading" mode separate from a general docs site — purpose-built for long-form review
+      (RFCs, plans, specs) rather than reference lookup.
+    notable: >-
+      this host already has an equivalent (`mdview` / the markdown-novel-viewer skill listed
+      in this session's own skill roster) — worth confirming whether it's the same lineage
+      or a convergent build, not treating as a fresh idea.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/markdown-novel-viewer/SKILL.md
+    contrast: already-covered
+    host: .fgos/instructions/outside/mdview/mdview.md
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: long-form reading UI; host already uses mdview.'
+    keywords:
+      - calm reader mode
+      - focused long-form review
+    also_fits:
+      - skill:ak-markdown-novel-viewer
+    decision: {state: candidate}
+
+  - key: human-partner-terminology
+    domains:
+      - ux
+    layer: wording
+    what: >-
+      "your human partner" is used deliberately instead of "the user" throughout
+      `receiving-code-review`, `systematic-debugging`, and elsewhere — the repo's own
+      contributor guidelines flag this as an intentional, tested choice: "'your human
+      partner' is deliberate, not interchangeable with 'the user.'"
+    notable: >-
+      Ties to `examples/CLAUDE_MD_TESTING.md` (writing-skills) — a 4-scenario × 5-variant
+      empirical test campaign that helped choose this and similar wording, up to an
+      XML-tagged "EXTREMELY IMPORTANT" emphatic style used for the dispatch skill itself.
+    where:
+      - superpowers@3dcbd5c:skills/receiving-code-review/SKILL.md
+      - superpowers@3dcbd5c:skills/systematic-debugging/SKILL.md
+      - superpowers@3dcbd5c:AGENTS.md
+      - superpowers@3dcbd5c:CLAUDE.md
+    legacy_where: >-
+      `skills/receiving-code-review/SKILL.md`, `skills/systematic-debugging/SKILL.md`,
+      `AGENTS.md`/`CLAUDE.md`.
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: one wording choice for the user term.'
+    keywords:
+      - deliberate terminology choice
+      - wording-variant empirical testing
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: ime-cursor-anchor-for-cjk
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      macOS-only opt-in (`[experimental] reveal_hidden_cursor_for_cjk_ime = true`, scoped to
+      a `cjk_ime_agents` list) that reveals a cursor anchor so native CJK input-method
+      candidate windows can follow the focused pane even when the agent TUI hides the
+      hardware cursor.
+    notable: >-
+      Scoped per-agent specifically "to avoid showing an extra hardware cursor in unrelated
+      applications" — a narrowly-targeted platform accessibility fix rather than a global
+      toggle.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: macOS CJK IME cursor fix.'
+    keywords:
+      - CJK IME
+      - hidden cursor reveal
+      - macOS-only
+      - per-agent scoping
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: mouse-first-with-optional-prefix-keyboard
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      Every keyboard action (click panes/tabs/workspaces, drag split borders, right-click
+      menus, drag-select text) has a mouse equivalent by design; the tmux-style `prefix`
+      (default `ctrl+b`) keyboard layer is presented as fully optional, not required to use
+      Herdr.
+    notable: >-
+      Keyboard doc opens with: "Herdr is mouse-native... Keyboard control is an optional
+      layer, not a requirement," then still teaches "five keys first" for people who do want
+      them.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/concepts.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/keyboard.mdx
+      - herdr@a0678a3:AGENTS.md
+    legacy_where: >-
+      `docs/next/website/src/content/docs/concepts.mdx`,
+      `docs/next/website/src/content/docs/keyboard.mdx`, `AGENTS.md` ("Herdr is a
+      mouse-first TUI")
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: terminal multiplexer input design.'
+    keywords:
+      - mouse-first
+      - prefix key
+      - optional keyboard layer
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: namespaced-keybindings-with-fullscreen-dual-routing
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      Keybindings use namespaced action ids (e.g. `tui.editor.cursorUp`,
+      `app.session.rename`) editable in `~/.pi/agent/keybindings.json`, with `/reload`
+      applying changes live. In `--tui-mode fullscreen`, a documented dual-routing rule
+      applies: unmodified navigation keys (`home`, `pageUp`, etc.) control the TRANSCRIPT
+      scroll region while their `ctrl`-modified variants keep controlling the editor —
+      configurable per-action via dedicated `tui.altScreen.*` bindings, with an empty-array
+      binding (`"tui.altScreen.pageUp": []`) able to fully disable one side of the routing.
+    notable: >-
+      Migration is handled automatically and silently — "Older configs using pre-namespaced
+      ids such as `cursorUp`... are migrated automatically to the namespaced ids on startup"
+      — a backward-compat detail that avoids breaking every existing user's custom
+      keybindings.json when the naming scheme changed.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/keybindings.md
+    legacy_where: '`docs/keybindings.md` § All Actions, § TUI Fullscreen Viewport'
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: pi keybinding ids.'
+    keywords:
+      - namespaced keybinding ids
+      - keybindingsjson
+      - fullscreen dual routing
+      - auto-migration
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: offline-wasm-viewer-with-fallback-ladder
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      Static pages viewer chạy OFFLINE: sql.js WASM + OPFS cache + chunk reassembly cho DB
+      lớn + FTS5 full-text + materialized view. Thang fallback tường minh: WASM→JS scorer
+      (gate theo dataset ≥5000), OPFS→network→chunks; state machine
+      (`attempted/ready/reason`) chống retry-storm. `DIAGNOSTICS` tập trung trace
+      (wasm/opfs/dbSource/loadTimeMs/queryCount/queryErrors). Service worker chèn COEP/COOP
+      (`credentialless`) để bật SharedArrayBuffer cho WASM; CSP thắt nhưng nới đúng chỗ WASM
+      cần. Theme detect trước paint chống FOUC.
+    notable: >-
+      Mẫu "mỗi tầng năng-lực có fallback + GHI RÕ vì sao tầng này không dùng được (reason
+      field)" lặp lại khắp bvr (metric skip, robot format, wasm). DIAGNOSTICS state =
+      debug-không-cần-log. Phần lớn UI này là product-của-viewer, ít khả năng port thẳng vào
+      fgOS — giá trị học là *mẫu fallback-ladder + diagnostic-state*, không phải bản thân
+      viewer.
+    where:
+      - beads-viewer-rust@7f96da4:viewer_assets/viewer.js
+      - beads-viewer-rust@7f96da4:viewer_assets/wasm_loader.js
+      - beads-viewer-rust@7f96da4:viewer_assets/coi-serviceworker.js
+      - beads-viewer-rust@7f96da4:viewer_assets/index.html
+      - beads-viewer-rust@7f96da4:src/viewer_assets.rs
+      - beads-viewer-rust@7f96da4:build.rs
+      - beads-viewer-rust@7f96da4:Cargo.toml
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 3
+      why: 'outside the goal: offline WASM viewer product; rejected.'
+    keywords:
+      - wasm fallback
+      - OPFS cache
+      - diagnostics state
+      - COEP/COOP
+      - credentialless
+      - no-FOUC
+    also_fits:
+      - upstream
+    decision:
+      state: rejected
+      reason: >-
+        porting-log row bvr-viewer-frontend-stack
+        (beads-viewer-rust:offline-wasm-viewer-with-fallback-ladder +
+        beads-viewer-rust:compile-time-asset-embedding): Toàn bộ tầng viewer web
+        (sql.js/WASM + OPFS cache + force-graph/charts + pages wizard + sqlite chunking +
+        service-worker COEP/COOP) là product-của-một-web-viewer, KHÔNG hợp fgOS (một
+        harness/agent-OS, không phải app xem đồ thị). **Giá trị học đã giữ trong index**
+        dưới dạng *mẫu* (fallback-ladder + reason-field + DIAGNOSTICS state +
+        deterministic-export), không phải bản thân code. Reject để tránh đánh giá lại; nếu
+        fgOS về sau có mặt-web thì mở lại đúng *mẫu*, không port UI
+
+  - key: prefix-free-chord-safety-guidance
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      Docs include a researched table of which direct (no-prefix) key chords are actually
+      safe to bind, based on testing default shortcuts across 10 terminal emulators
+      (Ghostty, iTerm2, Terminal.app, kitty, WezTerm, Alacritty, Warp, Windows Terminal,
+      GNOME Terminal, Konsole) plus GNOME/KDE global shortcuts, concluding `ctrl+alt` is the
+      one nearly-untouched modifier family, with an explicit "avoid these" list of taken
+      `ctrl+alt` combos.
+    notable: >-
+      "A chord has to survive three layers before Herdr sees it: your operating system, your
+      outer terminal..., and the programs running inside the pane." This is unusually
+      thorough, terminal-ecosystem-aware keybinding guidance rather than a generic
+      "customize your keys" page.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/keyboard.mdx
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: terminal chord safety table.'
+    keywords:
+      - ctrl+alt
+      - chord safety
+      - terminal default shortcuts
+      - prefix-free
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: sidebar-token-row-system
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      The sidebar's Agent and Space rows are configured as arrays of token arrays (`rows =
+      [["state_icon","workspace","tab"],["agent"]]`), with a fixed vocabulary of built-in
+      tokens (`state_icon`, `agent`, `terminal_title_stripped`, `branch`, `git_status`,
+      etc.) plus arbitrary custom `$name` tokens fed by
+      `pane.report_metadata`/`workspace.report_metadata`, and per-agent row overrides
+      (`rows_by_agent.claude = [...]`).
+    notable: >-
+      Missing-value handling is spelled out precisely: "Missing values and their separators
+      disappear; a row disappears when none of its tokens have a value" — a declarative
+      row-collapsing rule rather than blank/placeholder cells.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+      - herdr@a0678a3:src/ui/sidebar/tokens.rs
+      - herdr@a0678a3:src/config/sidebar.rs
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'outside the goal: herdr sidebar row config.'
+    keywords:
+      - sidebar rows
+      - token vocabulary
+      - $name custom token
+      - rows_by_agent
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: status-token-protocol
+    domains:
+      - ux
+    layer: content
+    what: >-
+      Worker kết thúc bằng status token chuẩn ([DONE]/[BLOCKED]/NOOP + report); orchestrator
+      parse máy móc; "silence ≠ failure".
+    notable: giao thức máy giữa orchestrator-worker thay vì đọc hiểu văn xuôi.
+    where:
+      - beehive@e70602a:skills/bee-executing/SKILL.md
+      - beehive@e70602a:skills/bee-swarming/references/swarming-reference.md
+    contrast: already-covered
+    host: docs/reference/coding-worker-contract-shape.md
+    score:
+      relevance: 2
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 1
+      why: >-
+        a: parsing prose to learn a worker's result breaks handoff; host worker contract
+        already returns a typed result claim.
+    decision: {state: candidate}
+
+  - key: theme-auto-switching
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      Themes can auto-follow the host terminal's reported light/dark appearance change
+      (`[theme] auto_switch = true` with `light_name`/`dark_name`), falling back to known
+      built-in light/dark sibling pairs (`tokyo-night`/`tokyo-night-day`,
+      `gruvbox`/`gruvbox-light`) when not explicitly configured; manual Settings selection
+      disables auto-switch.
+    notable: >-
+      Following the terminal's reported appearance with a fallback table of sibling themes
+      removes a manual setting at the cost of a hidden default pairing; it is a presentation
+      detail outside the goal unless it lowers owner attention cost.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+      - herdr@a0678a3:src/config/theme.rs
+      - herdr@a0678a3:src/app/theme_sync.rs
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: 'outside the goal: terminal theme switching.'
+    keywords:
+      - auto_switch
+      - light/dark sibling themes
+      - terminal appearance reporting
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
+  - key: theme-system-51-tokens
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      Themes are JSON files with a `vars` (reusable named colors) + `colors` (51 required
+      tokens across core
+      UI/backgrounds/markdown/diffs/syntax/thinking-level-borders/bash-mode, a handful with
+      documented fallbacks like `thinkingMax→thinkingXhigh`) shape, validated by a published
+      JSON schema for editor autocompletion. On first run pi detects terminal background and
+      defaults to built-in `dark`/`light`. Editing the CURRENTLY ACTIVE custom theme file
+      hot-reloads it immediately for visual iteration.
+    notable: >-
+      Themes are JSON with named vars and 51 required color tokens, validated by a published
+      schema, with hot reload of the active theme. The trade-off is a large required token
+      set. It is pi's terminal theming and lies outside forgent's goal.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/themes.md
+      - pi@e5dde9a:packages/coding-agent/src/modes/interactive/theme/theme.ts
+    legacy_where: >-
+      `docs/themes.md`, `src/modes/interactive/theme/theme.ts` (1335 lines —
+      `detectTerminalBackgroundTheme`/`detectTerminalThemeForAuto` do the actual env-based
+      and terminal-query-based probing; `theme` is a live-updating Proxy singleton so every
+      already-rendered component picks up a theme change without re-fetching)
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'outside the goal: pi theme JSON.'
+    keywords:
+      - theme JSON schema
+      - 51 color tokens
+      - hot reload active theme
+      - terminal background detection
+      - theme Proxy singleton
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tui-component-system
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      A small `Component` interface (`render(width)→string[]`, optional `handleInput`,
+      `invalidate()`) underlies the whole TUI. Extensions render custom UI via
+      `ctx.ui.custom()`, which supports full-screen replacement or `{overlay:true}` (drawn
+      on top of existing content, with anchor/percentage/margin positioning and a `handle`
+      for programmatic focus/hide). A `Focusable` interface (with a zero-width
+      `CURSOR_MARKER` APC escape sequence scanned out of rendered output) positions the REAL
+      hardware cursor for IME support while keeping a separate fake/rendered cursor visible
+      — container components with embedded `Input`/`Editor` children must propagate
+      `focused` down manually or IME candidate windows render in the wrong place.
+    notable: >-
+      The IME-cursor-positioning mechanism (separate fake cursor for display vs a real,
+      normally-hidden hardware cursor positioned via a scanned escape-sequence marker) is a
+      genuinely subtle terminal-UI technique most CLI TUI frameworks don't need to solve at
+      all — it exists specifically because CJK IME candidate windows anchor to the OS-level
+      cursor position, not anything the TUI itself draws.
+    where:
+      - pi@e5dde9a:packages/coding-agent/docs/tui.md
+    legacy_where: '`docs/tui.md` § Component Interface, § Focusable Interface, § Overlays'
+    contrast: new
+    score:
+      relevance: 0
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'outside the goal: pi TUI components and IME marker.'
+    keywords:
+      - Component interface
+      - ctxuicustom
+      - overlay
+      - Focusable
+      - CURSOR_MARKER
+      - IME support
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+    legacy: true

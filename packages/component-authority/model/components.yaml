@@ -1570,7 +1570,7 @@
     - run records and one-off due entries
   mustNotOwn:
     - any job's work (watcher detects, keeper keeps)
-    - the OS timer unit (managed-timer door)
+    - the sender of the pulse (fgosd) and its OS entry (managed-timer door)
     - lock semantics (holder-lock)
   spec: docs/platform/scheduler/spec.md
   status: live
@@ -1616,3 +1616,26 @@
     - adapter selection (bind)
   spec: docs/platform/choice/spec.md
   status: live
+- id: fgosd
+  canonical: fgosd
+  aliases:
+    - machine daemon
+    - daemon của máy
+  meaning: "The one daemon of a user account: a guard keeps a worker alive, and the worker pulses the scheduler of every fgOS project on the machine. It does no business work, and stopping it never ends what a pulse started."
+  summary: One always-alive daemon per account that pulses every project; does no business work.
+  hexagon: infra
+  stack: T3-event
+  orchestration-ring: none
+  paths:
+    - packages/fgosd/
+  owns:
+    - the guard and worker of the machine daemon and their restart and hang rules
+    - "the pulse source of every project: which project is pulsed when, and its limits"
+    - "the machine files: project entries, wish, installed record and status"
+  mustNotOwn:
+    - what a pulse does (scheduler)
+    - OS entries and installing its own binary (packaging-distribution)
+    - lock semantics (holder-lock) and process primitives (process)
+  spec: docs/platform/fgosd/spec.md
+  status: live
+  reason: The crate packages/fgosd/rust holds the decisions and the machine files; the binary and its install follow in plan 261224-1547-fgosd-machine-daemon.

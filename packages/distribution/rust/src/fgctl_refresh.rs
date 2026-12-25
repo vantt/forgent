@@ -10,9 +10,7 @@
 //! artifact digest and the bytes about to be installed match the manifest's
 //! digest for `fgctl`.
 
-use crate::manifest::read_manifest_from_dir;
-use crate::verify::{recompute_artifact_digest, verify_release_files};
-use sha2::{Digest, Sha256};
+use crate::machine_binary::{self, sha256_hex, ShippedError};
 use std::path::{Path, PathBuf};
 
 /// Suffix of the kept previous binary, next to the installed one.
@@ -53,10 +51,6 @@ pub enum FgctlRefreshError {
     },
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    format!("sha256:{:x}", Sha256::digest(bytes))
-}
-
 /// The command a person runs to do this replacement by hand.
 fn manual_command(source: &Path, installed: &Path) -> String {
     if cfg!(windows) {
@@ -84,47 +78,23 @@ pub fn refresh_fgctl(
     artifact_digest: &str,
     store_root: &Path,
 ) -> Result<FgctlRefresh, FgctlRefreshError> {
-    let unverified = FgctlRefreshError::Unverified;
-
-    let recomputed = recompute_artifact_digest(&release_dir.join("manifest.json"))
-        .map_err(|e| unverified(format!("release manifest: {e}")))?;
-    if recomputed != artifact_digest {
-        return Err(unverified(format!(
-            "release manifest hashes to {recomputed}, the activated release is {artifact_digest}"
-        )));
-    }
-    let manifest = read_manifest_from_dir(release_dir)
-        .map_err(|e| unverified(format!("release manifest: {e}")))?;
-    let Some(entry) = manifest
-        .fgctl_file()
-        .map_err(|e| unverified(e.to_string()))?
+    let Some(shipped) = machine_binary::shipped(release_dir, artifact_digest, |manifest| {
+        manifest.fgctl_file()
+    })
+    .map_err(|e| match e {
+        ShippedError::Unverified(why) => FgctlRefreshError::Unverified(why),
+        ShippedError::Unreadable { path, source } => FgctlRefreshError::Unreadable { path, source },
+    })?
     else {
         return Ok(FgctlRefresh::NotShipped);
     };
-
-    // The existing file door refuses symlinks and escapes and checks the digest;
-    // the bytes read afterwards are checked again, since they are what gets installed.
-    let mut only_fgctl = manifest.clone();
-    only_fgctl.files.retain(|file| file.path == entry.path);
-    verify_release_files(release_dir, &only_fgctl)
-        .map_err(|e| unverified(format!("release fgctl: {e}")))?;
-    let source = release_dir.join(&entry.path);
-    let new_bytes = std::fs::read(&source).map_err(|source_err| FgctlRefreshError::Unreadable {
-        path: source.clone(),
-        source: source_err,
-    })?;
-    if sha256_hex(&new_bytes) != entry.digest {
-        return Err(unverified(format!(
-            "release fgctl changed while it was read: {}",
-            source.display()
-        )));
-    }
+    let (source, new_bytes) = (shipped.source, shipped.bytes);
 
     let old_bytes = std::fs::read(installed).map_err(|e| FgctlRefreshError::Unreadable {
         path: installed.to_path_buf(),
         source: e,
     })?;
-    if sha256_hex(&old_bytes) == entry.digest {
+    if sha256_hex(&old_bytes) == shipped.digest {
         return Ok(FgctlRefresh::UpToDate {
             release: crate::init::short_digest(artifact_digest),
         });
@@ -157,10 +127,9 @@ pub fn refresh_fgctl(
             manual,
         });
     };
-    let previous_name = format!("{name}{FGCTL_PREVIOUS_SUFFIX}");
-    let previous = dir.join(&previous_name);
+    let previous = dir.join(format!("{name}{FGCTL_PREVIOUS_SUFFIX}"));
 
-    keep_previous(installed, dir, &previous_name, &old_bytes).map_err(|e| {
+    machine_binary::keep_previous(installed, &old_bytes).map_err(|e| {
         if is_write_refusal(&e) {
             FgctlRefreshError::NotWritable {
                 installed: installed.to_path_buf(),
@@ -183,7 +152,7 @@ pub fn refresh_fgctl(
         let detail = if e.installed.is_some() {
             format!("the release fgctl is installed but not confirmed durable: {e}")
         } else {
-            match restore_previous(&previous, installed) {
+            match machine_binary::restore_previous(&previous, installed) {
                 Ok(()) => format!("{} is unchanged: {e}", installed.display()),
                 Err(restore) => format!(
                     "{e}; moving the old fgctl back from {} also failed ({restore}), rename it back to {}",
@@ -196,7 +165,7 @@ pub fn refresh_fgctl(
     }
     Ok(FgctlRefresh::Replaced {
         previous,
-        digest: entry.digest.clone(),
+        digest: shipped.digest,
     })
 }
 
@@ -206,21 +175,7 @@ pub fn refresh_fgctl(
 /// `~/.local/bin`). When no fgctl sits there (a binary run from a build tree or
 /// a custom place), the running binary is the only fgctl there is to refresh.
 pub fn machine_fgctl_path(running: &Path) -> PathBuf {
-    let env_dir = |name: &str| {
-        std::env::var_os(name)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-    };
-    let install_dir = env_dir("FGCTL_INSTALL_DIR").or_else(|| {
-        if cfg!(windows) {
-            if let Some(local) = env_dir("LOCALAPPDATA") {
-                return Some(local.join("fgos").join("bin"));
-            }
-        }
-        env_dir("HOME")
-            .or_else(|| env_dir("USERPROFILE"))
-            .map(|home| home.join(".local").join("bin"))
-    });
+    let install_dir = machine_binary::installers_bin_dir(|name| std::env::var_os(name));
     machine_fgctl_in(install_dir.as_deref(), running)
 }
 
@@ -271,44 +226,6 @@ fn is_write_refusal(error: &std::io::Error) -> bool {
         return true;
     }
     false
-}
-
-/// Keeps the installed bytes as `<name>.prev`. On Unix the bytes are copied
-/// there durably, so `installed` is replaced later by one atomic rename and is
-/// never missing. Windows cannot rename over a running executable but can
-/// rename it away, so there the running binary itself moves to `<name>.prev`.
-#[cfg(not(windows))]
-fn keep_previous(
-    _installed: &Path,
-    dir: &Path,
-    previous_name: &str,
-    old_bytes: &[u8],
-) -> std::io::Result<()> {
-    fgos_durable_file::replace_durably_with_mode(dir, previous_name, old_bytes, 0o755)
-        .map(|_| ())
-        .map_err(|e| e.source)
-}
-
-#[cfg(windows)]
-fn keep_previous(
-    installed: &Path,
-    dir: &Path,
-    previous_name: &str,
-    _old_bytes: &[u8],
-) -> std::io::Result<()> {
-    std::fs::rename(installed, dir.join(previous_name))
-}
-
-/// Undoes the Windows rename-away after a failed install; on Unix `installed`
-/// was never moved, so there is nothing to undo.
-#[cfg(not(windows))]
-fn restore_previous(_previous: &Path, _installed: &Path) -> std::io::Result<()> {
-    Ok(())
-}
-
-#[cfg(windows)]
-fn restore_previous(previous: &Path, installed: &Path) -> std::io::Result<()> {
-    std::fs::rename(previous, installed)
 }
 
 #[cfg(test)]
