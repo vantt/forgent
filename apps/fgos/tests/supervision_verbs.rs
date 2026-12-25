@@ -4232,6 +4232,107 @@ fn a_head_whose_wakes_were_refused_is_nudged_again_once_per_limit_after_the_rais
     let _ = foreground.wait();
 }
 
+// Every other typed wake reaches a slot fgOS allocated; none has a pane Identity names only by pane id.
+#[test]
+fn mail_wakes_and_session_type_reach_a_hand_opened_pane_only_while_the_cli_runs_in_it() {
+    let config = WATCHER_CONFIG.replace(
+        "  idleIntervalSec: 1",
+        "  sessionIdleLimit: 1\n  idleIntervalSec: 60",
+    );
+    let scene = Scene::new("hand-opened-wake", &config);
+    let (herdr, _record, now) = old_idle_mail(&scene);
+    // This process is the head, its parent the shell of the pane a person opened.
+    let me = fgos_process::facts::self_identity().unwrap();
+    let pid = std::process::id();
+    let line = fgos_mailbox::nudge::NUDGE_LINE;
+    let earlier: String = (1..=8).map(|n| format!("tool output line {n}\n")).collect();
+    fs::write(
+        herdr.dir.join("screen.txt"),
+        format!("> {line}\n{earlier}❯\n──────\n"),
+    )
+    .unwrap();
+    let claude = scene.root.join("claude-config");
+    fs::create_dir_all(claude.join("sessions")).unwrap();
+    fs::write(
+        claude.join(format!("sessions/{pid}.json")),
+        serde_json::json!({"pid": pid, "sessionId": "old-mail", "version": "99.0.1"}).to_string(),
+    )
+    .unwrap();
+    scene.vars.borrow_mut().push((
+        "CLAUDE_CONFIG_DIR".into(),
+        claude.to_string_lossy().into_owned(),
+    ));
+    fs::write(
+        scene.root.join("state/typed-wake-versions.json"),
+        r#"{"claude":["99.0.1"]}"#,
+    )
+    .unwrap();
+    edit_head_identity(&scene, |record| {
+        record["ids"]["cliSession"]["pid"] = serde_json::json!(pid);
+        record["ids"]["cliSession"]["startTime"] = serde_json::json!(me.start_time);
+    });
+    let role = "head:planner-old-mail";
+    let path = idle_nudge_history(&scene);
+    let wake = |shell: u32| {
+        fs::write(herdr.dir.join("shell.pid"), shell.to_string()).unwrap();
+        fs::write(herdr.dir.join("foreground.pid"), pid.to_string()).unwrap();
+        if path.exists() {
+            set_idle_nudge_last(&path, role, now - 61);
+        }
+        let out = scene.run(&["keeper", "run", "--json"]);
+        assert!(out.status.success(), "{}", text(&out));
+        String::from_utf8(out.stderr).unwrap()
+    };
+    let type_held = || {
+        scene.run(&[
+            "session",
+            "type",
+            role,
+            "--text",
+            "continue",
+            "--no-enter",
+            "--json",
+        ])
+    };
+    let sent = scene.root.join("herdr/sent.jsonl");
+
+    // A pane whose shell is not an ancestor of the head takes nothing.
+    let mut elsewhere = std::process::Command::new("sh")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let log = wake(elsewhere.id());
+    assert!(log.contains("unknown-pane"), "{log}");
+    scene.data(&[
+        "supervisor",
+        "raise",
+        "--kind",
+        "coordination-help",
+        "--ref",
+        "old-mail",
+        "--reason",
+        "stuck",
+        "--json",
+    ]);
+    let refused = type_held();
+    assert!(!refused.status.success(), "{}", text(&refused));
+    assert!(
+        text(&refused).contains("pane-not-owned"),
+        "{}",
+        text(&refused)
+    );
+    assert!(!sent.exists(), "nothing typed into an unproven pane");
+
+    let log = wake(std::os::unix::process::parent_id());
+    assert!(log.contains(r#"result={"status":"typed"}"#), "{log}");
+    assert!(fs::read_to_string(&sent).unwrap().contains(line));
+    let held = type_held();
+    assert!(held.status.success(), "{}", text(&held));
+    let _ = elsewhere.kill();
+    let _ = elsewhere.wait();
+}
+
 // Every other history test keeps the same mail pending; none has newer mail than the kept nudge.
 #[test]
 fn mail_that_arrived_after_the_last_nudge_does_not_inherit_the_spent_tries() {
