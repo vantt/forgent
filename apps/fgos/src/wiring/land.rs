@@ -351,8 +351,11 @@ pub(crate) fn run_land(
         reached.refusal = Some(why);
         answer
     })?;
-    // The owner's other machines hear that main moved; git carries it to them either way.
-    super::message_bus::send::notify(&main, "main-moved");
+    // The owner's other machines hear that main moved; git carries it to them either way. A land with nothing to
+    // land delivered nothing, so it sends no notice.
+    if !landed.nothing_to_land {
+        super::message_bus::send::notify(&main, "main-moved");
+    }
     // What follows the land call still belongs to its tail: `tail_ms` is the land's own tail plus this.
     let returned = Instant::now();
     let mut answer = json!({
