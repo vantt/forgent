@@ -123,6 +123,17 @@ Cố vấn nhận số đo, không nhận kết luận của shaper. Kết luậ
 | Máy nào nhận việc nào | `ds-v3czqvjstq`, đang chờ owner duyệt |
 | Tiến trình sống lâu của máy | `ds-dewrrfsb7k` (settled) |
 
+Ảnh hưởng tới các việc về tốc độ (vòng 5, trạng thái kiểm 2026-12-26):
+
+| Việc | Ảnh hưởng | Đề xuất |
+|---|---|---|
+| `p-razedv4um5` (backlog query quá 100 ms), kế hoạch nháp `261216-2346` pha 1 | Nhiều nhất: nguyên nhân đầu ghi ở row là dựng lại trạng thái từ khoảng 15 MB sự kiện mỗi lần, đúng phần read view; pha 1 sửa cùng file | Chờ thiết kế này; nhận read view từ đây, giữ phần tiến trình Git và bwrap. Pha 2, 3 không ảnh hưởng |
+| `p-7ixrgeamjh` (sổ không qua git mỗi lần) | Trùng một phần: tiêu chí "trả lời sau khi ghi đĩa, không giữ khoá khi git chạy" | Tiêu chí đó về đây; bên kia giữ kiểm kê, gộp, bỏ và dọn sổ |
+| `p-n6navlplnv` (watcher, keeper), nháp `261224-2247` | Một phần: hưởng lợi khi đọc kho nhanh; footprint có `packages/event-store/rust/**`. Một phần code đã ở main (`e8e62e398d`) | Không cần chờ; tránh sửa kho sự kiện cùng lúc |
+
+Row `p-razedv4um5` ghi 106-114 ms (tải máy dưới 4 là điều kiện đo của kế hoạch), shaper đo 6-10 giây ngày 2026-12-25 (tải khoảng 50, gọi từ phiên bị
+giới hạn). Chưa biết bao nhiêu do tải, bao nhiêu do chậm đi thật.
+
 Còn trống, chưa ai lo: luật chung "không giữ khoá trong lúc chờ git hay mạng" cho mọi cửa ghi, và chữ sinh ra từ dữ kiện không phải lên main theo từng
 lần đổi.
 
@@ -143,6 +154,7 @@ lần đổi.
   đọc. Owner: "đúng mọi thứ qua event store phải nhanh (đổi với người gọi) và dữ liệu an toàn, không mất." → viết lại §1, §2.
 - 2026-12-26 (vòng 4) — Owner: "(1) anh tưởng đã có read view lâu rồi á. event store hoạt động trên 2 máy vậy việc ghi của nó có ảnh hưởng gì không".
   Shaper kiểm code, sửa câu về phần đọc, ghi lỗ hổng khi hai máy cùng sửa một việc (§3).
+- 2026-12-26 (vòng 5) — Owner hỏi bốn việc về tốc độ có bị ảnh hưởng không. Shaper đối chiếu, ghi bảng ở §3.
 
 ## 6. Thiết kế đã chốt {#design}
 
