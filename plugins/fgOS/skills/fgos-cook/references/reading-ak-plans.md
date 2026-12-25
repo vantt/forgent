@@ -53,5 +53,4 @@ narrowed, never widened (`../../_shared/owner-communication.md#when-to-ask`). Yo
 from the slices and prints it in the owner's question (see
 [`propose.md`](propose.md)). Your part is the judgment it cannot make: where to cut
 the slices, what really depends on what, the narrow `verify` of each, the outcome,
-scope and non-goals, and the consent points (the guide requires owner consent before
-merge).
+scope and non-goals, and the consent points (a gate the guide or the land door names).

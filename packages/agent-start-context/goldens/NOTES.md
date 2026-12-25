@@ -29,6 +29,7 @@ Any other difference is a regression. A golden regenerated for one of these thre
 
 ## Recaptured
 
+- 2026-12-25: the `lead` agent file and openings, because `core/agents/lead.yaml` gained the small-fix bound.
 - 2026-12-25: the `researcher` and `lead` agent files and the `lead` openings, because `core/agents/researcher.yaml` no
   longer lists coding skills (the coding workflows name them) and `core/agents/lead.yaml` no longer speaks of git
   worktrees.

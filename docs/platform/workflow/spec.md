@@ -373,7 +373,7 @@ Hôm nay `advance` giữ suốt `advanceWorkflowRun` và kiêm "lease sống" c�
 
 - **RUL-WF-35 (lệnh cổng khai trên workflow; tin cậy nói thẳng).** `fgos workflow gate` không có `--verify` và không có `--capability`, danh sách mảnh không có khoá `gate`; lệnh duy nhất là `verify` khai trên activity `integrate` (activity có `unit.kind: integrate`; `--activity` chọn activity khác thì dùng `verify` của activity đó) của workflow mà case chạy. Cổng đọc định nghĩa đã đăng ký tại checkout chính (workflow của dự án thắng bản đóng gói), không bao giờ đọc từ worktree đang bị kiểm, nên một nhánh không chọn được cách kiểm chính nó. `coding/deliver` khai `fgos coding verify`: dự án vẫn quyết "verify" nghĩa là gì bằng `verify.checks` trong config, đọc từ checkout chính; dự án cần cách khác thì ghi đè workflow. `capabilities.<capability>.verify` chỉ còn là kiểm của một unit. `propose` từ chối `gate-command-missing` khi guide đòi receipt verify cho cây đã ghép mà activity không khai lệnh, và không in dòng `workflow gate` cho guide không khai. Cổng chạy dưới custody worktree (không chạy khi worktree đang bị dispatch khác giữ).
 
-- **RUL-WF-36 (Playbook không có cửa merge thứ hai).** Merge vào trunk chỉ qua approve door (coding) hoặc `landRunnerItem`; xem mục 17 "Playbook không còn bước `integrate`". `consent-before-merge` là dòng `must` do cửa approve thi hành, không phải bước Playbook.
+- **RUL-WF-36 (Playbook không có cửa merge thứ hai).** Merge vào trunk chỉ qua approve door (coding) hoặc `landRunnerItem`; xem mục 17 "Playbook không còn bước `integrate`". Dòng `must` `consent-before-merge` và mốc `approved` của `coding/deliver` đã bỏ (mục 17, 2026-12-25); đồng ý của owner trên merge rủi ro cao vẫn do cửa land hỏi.
 
 - **RUL-WF-37 (reservation được nhả khi im lặng; ghi file custody trước khi case đặt chỗ).** Lần giữ `advance` của một case trả lại reservation ghi file đã được chứng minh chết: worktree còn tồn tại, custody trống, không có bản ghi Unit run còn tiếp tục được, có hay không có inbox. Reservation chỉ đọc, không chứng minh được chết, hay của dispatch không phải Workflow thì không bao giờ bị nhả. Không còn file `reservations/*.json`; settle gỡ binding bằng event `binding` mới nhất của worktree trong ledger; binding sót do crash được case sở hữu nó sửa dưới `advance` của chính nó (`workflow-case-bindings` do Workflow đọc, `doctor --fix` chỉ ghi sentinel). `fgos run` ghi file lấy custody worktree **trước** khi case đặt chỗ nên worktree bận bị từ chối không để lại reservation. Hold đang bị giữ báo `case-advance-busy`. `advance.log` chỉ chứa tiến độ, không chứa kết quả JSON. **Settle thắng:** một settle thật được ghi nối tiếp sau một settle `not-started` đã có trên ledger (do tiến trình khác giữ case lúc nhả); chỉ settle đầu tiên gỡ binding, một `not-started` thứ hai hay một settle thật thứ hai vẫn bị bỏ, và phép chiếu đọc settle sau nên một Unit run đã xong không bao giờ bị đọc là chưa từng chạy.
 
@@ -788,6 +788,18 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 | R1-relay | panelist 2, 3 | relay ghi lồng về host | owner chọn từ chối; relay là F16 |
 
 ## 17. Lịch sử quyết định
+
+### `coding/deliver` không còn mốc `approved`; lead được tự sửa việc nhỏ (owner 2026-12-25)
+
+- **Mốc `approved` bỏ:** mốc, dòng `must` `consent-before-merge` và decision tại đó bị xoá; `closure` là `merged`, case
+  đóng khi nhánh đã merge. **Vì sao:** lead land bằng `fgos land` và case đóng với lý do "plan done", nên mốc không bao
+  giờ đạt; nó cũng trái luật plan `ready` chạy không cần owner. **Không đổi:** owner duyệt đích trước `ready`, và đồng ý
+  của cửa land cho merge rủi ro cao. Thay vào chỗ owner đọc cây ghép: `fgos land --note` đặt ghi chú của lead vào thân
+  commit land ([land/spec.md](../land/spec.md)).
+- **Lead tự sửa việc nhỏ:** tối đa 20 dòng đổi trong một file, trong footprint của plan; vẫn qua test và review của
+  model khác, không tự review (`core/agents/lead.yaml`, can_decide). Thay luật "lead không bao giờ sửa file của phase".
+  **Giới hạn:** head lead bị giam chỉ ghi được thư mục plan (PS-24, supervision spec) nên vẫn giao worker; quyền này
+  không được nới ở đây.
 
 ### Unit check là config của dự án, persona là của activity (plan `261225-0948-coding-deliver-uses-the-design`, 2026-12-25)
 

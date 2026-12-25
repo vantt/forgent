@@ -260,7 +260,7 @@
     },
     "deliver": {
       "id": "coding/deliver",
-      "title": "Deliver a ready coding plan as an approved, integrated change",
+      "title": "Deliver a ready coding plan as a merged, integrated change",
       "input": {
         "artifact": "plan",
         "status": "ready",
@@ -354,7 +354,7 @@
         }
       ],
       "kind": "guide",
-      "purpose": "Take one validated coding plan to an approved, integrated change, with proof at each step that matters.",
+      "purpose": "Take one validated coding plan to a merged, integrated change, with proof at each step that matters.",
       "milestones": [
         {
           "id": "request-received",
@@ -379,12 +379,6 @@
           "subject": "the integrated tree",
           "evidence": "verify receipt on that tree",
           "acceptedBy": "harness"
-        },
-        {
-          "id": "approved",
-          "subject": "the digest of the integrated tree",
-          "evidence": "consent bound to that tree",
-          "acceptedBy": "owner"
         },
         {
           "id": "merged",
@@ -514,10 +508,6 @@
             "scoped-subtask",
             "review-item"
           ]
-        },
-        {
-          "at": "approved",
-          "listedRoutesOnly": true
         }
       ],
       "must": [
@@ -545,12 +535,6 @@
           "reason": "a review verdict that cites no candidate diff and verify result is not a receipt (RUL-WF-43)"
         },
         {
-          "id": "consent-before-merge",
-          "guard": "human-consent",
-          "subject": "approved",
-          "reason": "approving tree A is not approving tree B"
-        },
-        {
           "id": "merge-at-approve-door",
           "guard": "platform:approve-door",
           "subject": "merged",
@@ -573,7 +557,7 @@
         "rigorFloor": "set-at-approval"
       },
       "closure": [
-        "approved"
+        "merged"
       ]
     },
     "discover": {
@@ -1322,7 +1306,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "d806a84fc7c57062ca81546132202d98897e8c871b1dedc163099c8fa029e5bf"
+      "sha256": "d939938d082cf06227ef31fc331e7d9b6afeab79bcc8c06c555ffd722d4a580d"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1355,6 +1339,11 @@
         "activity": "validate-plan",
         "change": "removed",
         "question": "q-boyokgublg"
+      },
+      {
+        "activity": "consent-before-merge",
+        "change": "must-removed",
+        "question": "q-llvzbiqqkg"
       }
     ]
   }

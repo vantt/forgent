@@ -2852,8 +2852,8 @@
     },
     {
       "name": "land",
-      "invoke": "fgos land <branch> | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
-      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land fast-forwards or squashes the branch onto the target, a paths land commits exactly the named paths with --message. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
+      "invoke": "fgos land <branch> [--note <text>] | fgos land --paths <a,b> --message <text> | fgos land --catch-up",
+      "description": "Land work on the target branch, served natively by the Rust host under the merge slot: a branch land adds one commit to the target (a merge commit, or with --squash a single commit), even when the branch could be fast-forwarded, and --note puts its text verbatim in that commit's body (read them with `git log --first-parent main`), a paths land commits exactly the named paths with --message. Land is a trunk transaction only: it runs no gate, test or regenerate command and reads no plan or backlog file, so verify in the branch's own worktree before landing. A branch land is refused `land-base-overlap` when a commit that entered the target since the branch's base changed a path the branch changed to different bytes; bring the branch up to the target and land again. `--test` is retired and refused with a hint. A lead's branch land passes --footprint (from its plan, set by the request route, never by a person). `--catch-up` takes no branch and no other flag: under the target's merge slot it fetches and fast-forwards the checked-out main checkout to origin (nothing committed or pushed) and answers `land-target-ahead` when that checkout is ahead of origin. From inside a confined head the call goes through its request socket, which refuses a plan-file change the head may not make before any land starts, and forwards `--catch-up` for the supervisor persona alone, with no other flag.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -2869,6 +2869,10 @@
             "type": "string",
             "description": "The commit message; required with --paths."
           },
+          "note": {
+            "type": "string",
+            "description": "Branch land only, optional: the body of the landing commit, verbatim."
+          },
           "footprint": {
             "type": "string",
             "description": "The plan footprint a lead's branch land is held to (comma list); set by the request route."
@@ -2879,7 +2883,7 @@
           },
           "squash": {
             "type": "boolean",
-            "description": "Squash a branch into one commit instead of fast-forwarding."
+            "description": "Squash a branch into one commit instead of a merge commit."
           },
           "catch-up": {
             "type": "boolean",

@@ -82,6 +82,13 @@ publish -> release the slot -> delete the merged branch (kept, and named, while 
 removes no worktree, [supervision/spec.md](../supervision/spec.md) "Cleanup at the end of a role"). A lost race loops
 to `sync` inside the 15-minute retry budget.
 
+**The landing commit and its note.** A branch land always adds one commit to the target: a merge commit, or with
+`--squash` a one-parent commit; it never fast-forwards the target to the branch tip, even when it could. Its message is
+`land <branch>` (or `--message`), and with `--note <text>` a blank line and then the text, byte for byte, as the body.
+The note is data: one argv value from the caller, through the head land frame as well, handed to `git commit-tree` on
+stdin; nothing checks or runs it, and it is optional. A head's request socket refuses a note that starts with `--` (it
+would read as a flag) and a note on a paths land. Read them with `git log --first-parent main`.
+
 **Overlap check.** `base = merge_base(target, branch)`; when `base` is not the target tip, `moved = changed_paths(base,
 target)` and `mine = changed_paths(base, branch)`. A path counts when a moved and a branch path overlap (the write-scope
 door, literal prefixes), the blob at the target tip differs from the blob at the branch tip (a squash-landed parent or a
@@ -166,6 +173,9 @@ no scope, and the merge is decided on its diff alone. The plan is never named by
 
 ## 6. Lịch sử quyết định
 
+- 2026-12-25 — A branch land takes an optional `--note` for the body of its commit (owner answer, 2026-12-25; no new
+  D-ADR, no locked law changes). It stands where the owner approval of the integrated tree was: the owner reads why
+  after the fact instead of approving before. **Rejected:** a required or checked note.
 - 2026-12-24 — A pushed branch land answers delivered (owner approval `q-iefh2tz4y7`, discussion
   `ds-accws2xv53`, row `p-jratddrj7p`; no new D-ADR, no locked law changes). A failure of the local publish after
   origin took the commit used to answer as a refusal, so published work read as failed. It is now a delivered answer

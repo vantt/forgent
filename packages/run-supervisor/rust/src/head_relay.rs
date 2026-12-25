@@ -339,7 +339,7 @@ fn land(
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["branch", "paths", "message"])?;
+    exact_keys(args, &["branch", "paths", "message", "note"])?;
     let (branch, paths, message) = (args.get("branch"), args.get("paths"), args.get("message"));
     if branch.is_none() == paths.is_none() {
         return Err(bad_args("exactly one of branch and paths"));
@@ -349,6 +349,20 @@ fn land(
     }
     no_dash("branch", branch)?;
     no_dash("message", message)?;
+    // A note is prose and may open with a list dash; only `--` would be read as a flag instead of the value.
+    let note = match args.get("note") {
+        None => None,
+        Some(note) => Some(
+            non_empty_str(Some(note))
+                .filter(|n| !n.starts_with("--") && !n.contains('\0'))
+                .ok_or_else(|| {
+                    bad_args("note must be a non-empty string that does not start with \"--\"")
+                })?,
+        ),
+    };
+    if note.is_some() && branch.is_none() {
+        return Err(bad_args("note goes with a branch"));
+    }
     for p in paths.and_then(Value::as_array).into_iter().flatten() {
         no_dash("paths", Some(p))?;
     }
@@ -388,6 +402,9 @@ fn land(
             "--footprint".into(),
             footprint,
         ]);
+        if let Some(note) = note {
+            argv.extend(["--note".into(), note.into()]);
+        }
     } else {
         let paths = paths
             .and_then(string_array)

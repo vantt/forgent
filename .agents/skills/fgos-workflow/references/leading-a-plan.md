@@ -57,7 +57,9 @@ each workspace has its own case:
    commit, so the reads of the plan are not run again; it carries no owner approval (the frame approval stays your one question
    per plan). The source must be closed (`inherit-source-open`), so a phase case never inherits from a sibling still
    open.
-3. **Every phase goes to a worker; you never implement, test or edit a phase's files yourself.** Its capability is the
+3. **Every phase goes to a worker; you never implement a phase yourself.** The one edit that is yours is the small fix
+   of your decision bound (`core/agents/lead.yaml`): tests, then a review by another model, never your own. A phase's
+   capability is the
    phase file's `Capability:` line: pass it to `fgos dispatch decide --for <capability>` and to `fgos run --capability`.
    The executor is only what `decide` answered (tier and family come from that capability's pool through `bind()`);
    never pin one of your own choosing. Decide first (Rule: dispatch-decide-door, in AGENTS.md; set in

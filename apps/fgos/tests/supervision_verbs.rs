@@ -2237,10 +2237,20 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     fs::write(project.join("src.txt"), "topic\n").unwrap();
     git(&project, &["commit", "-qam", "topic"]);
     git(&project, &["checkout", "-q", "main"]);
-    let landed = scene.data(&["land", "topic", "--json"]);
+    // The note is the landing commit's body, byte for byte: also for a branch the trunk could fast-forward to,
+    // and nothing in it is read by a shell or dropped as a comment.
+    let note = "- why: `$(x)`\n\n# doubt: none";
+    let landed = scene.data(&["land", "topic", "--note", note, "--json"]);
     let remote_tip = git(
         &scene.root.join("remote.git"),
         &["rev-parse", "refs/heads/main"],
+    );
+    assert_eq!(
+        git(
+            &project,
+            &["log", "-1", "--first-parent", "--format=%B", "main"]
+        ),
+        format!("land topic\n\n{note}")
     );
     assert_eq!(landed["mainSha"], remote_tip, "{landed}");
     assert_eq!(landed["landedPaths"], serde_json::json!(["src.txt"]));
@@ -2274,7 +2284,11 @@ fn land_pushes_a_branch_and_fast_forwards_local_main_with_no_gate_or_config() {
     fs::write(project.join("src.txt"), "topic\n").unwrap();
     git(&project, &["commit", "-qam", "topic"]);
     git(&project, &["checkout", "-q", "main"]);
-    let kept = squashed.data(&["land", "topic", "--squash", "--json"]);
+    let kept = squashed.data(&["land", "topic", "--squash", "--note", note, "--json"]);
+    assert_eq!(
+        git(&project, &["log", "-1", "--format=%B", "main"]),
+        format!("land topic\n\n{note}")
+    );
     assert!(kept.get("branchDeleted").is_none(), "{kept}");
     assert!(
         kept["branchKept"]

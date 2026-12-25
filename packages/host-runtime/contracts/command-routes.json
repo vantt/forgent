@@ -967,6 +967,7 @@
       "branch",
       "paths",
       "message",
+      "note",
       "footprint",
       "target",
       "squash",
