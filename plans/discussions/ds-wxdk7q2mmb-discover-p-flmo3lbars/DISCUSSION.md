@@ -1,7 +1,7 @@
 ---
 id: ds-wxdk7q2mmb
 title: "Discovery: Split the work-state mutation door src/state/store.mjs from work-state"
-status: open
+status: paused
 source:
   - p-flmo3lbars
 created: 2026-12-24
