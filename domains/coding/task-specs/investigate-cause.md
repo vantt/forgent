@@ -42,11 +42,4 @@ domain: coding | role: researcher | reason: consult | requires-skill: fgos-codin
 ## Verify-template
 - N/A. The reproduction is the proof the later fix turns green.
 
-## Collaboration
-
-| Trigger | Call | To | Reason | Bóng về mang |
-|---|---|---|---|---|
-| A fact about a library or an outside system the repository cannot answer | consult (sync) | researcher | consult | finding |
-| No trigger matches | — report — | | | |
-
 No file of the repository is changed. A reproduction that needs a file writes it outside the tree.
