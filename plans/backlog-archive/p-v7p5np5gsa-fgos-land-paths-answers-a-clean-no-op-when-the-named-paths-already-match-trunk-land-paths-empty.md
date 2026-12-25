@@ -1,7 +1,8 @@
 ---
 id: p-v7p5np5gsa
 title: fgos land --paths answers a clean no-op when the named paths already match trunk (land-paths-empty)
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: land
 workType: task

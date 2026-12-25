@@ -260,6 +260,11 @@ fn refused(code: &str, detail: impl std::fmt::Display) -> CategorisedRefusal {
         | "foreground-not-agent"
         | "no-cli-profile"
         | "unknown"
+        | "unknown-agent-state"
+        | "unknown-composer"
+        | "unknown-pane"
+        | "unknown-screen"
+        | "unknown-send"
         | "delivery-unknown"
         | "no-pane"
         | "plan-not-widenable"
@@ -2851,7 +2856,8 @@ fn idle_limit_sec(root: &Path) -> i64 {
 /// Wakes the live heads whose mail sat unread while their pane is idle, through the mailbox's own nudge: never text
 /// of the watcher's own. Each head's history (nudges asked, when) is kept under `.fgos/runtime/keeper`, and
 /// [`watcher::idle_nudge_step`] decides what one tick does. A head with no mail forgets its history; one whose
-/// two nudges went unanswered raises one event. Best-effort: an unreadable mailbox or identity leaves the heads.
+/// two nudges went unanswered raises one event, and is nudged again only while its last nudge was refused or
+/// failed. Best-effort: an unreadable mailbox or identity leaves the heads.
 #[cfg(unix)]
 fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::Raise) {
     use wake::StopSession;
@@ -2892,12 +2898,6 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         else {
             continue;
         };
-        let kept = history.get(role).and_then(|v| {
-            Some(watcher::IdleNudge {
-                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
-                last: v["last"].as_i64()?,
-            })
-        });
         let Ok(age) = fgos_mailbox::verbs::pending_age_secs(
             &record,
             &key,
@@ -2907,8 +2907,20 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         ) else {
             continue;
         };
+        let age = age.map(|a| i64::try_from(a).unwrap_or(i64::MAX));
+        // Mail that arrived after the kept nudge is not what that history counted: it starts with none.
+        let last = history.get(role).and_then(|entry| entry["last"].as_i64());
+        if last.zip(age).is_some_and(|(last, age)| now - age > last) {
+            history.remove(role);
+        }
+        let kept = history.get(role).and_then(|v| {
+            Some(watcher::IdleNudge {
+                tries: u32::try_from(v["tries"].as_u64()?).ok()?,
+                last: v["last"].as_i64()?,
+            })
+        });
         // The pane is read only for a head with mail old enough to need a wake.
-        let activity = if age.is_some_and(|a| i64::try_from(a).unwrap_or(i64::MAX) >= limit) {
+        let activity = if age.is_some_and(|a| a >= limit) {
             HostStop {
                 root: root.to_path_buf(),
             }
@@ -2916,18 +2928,29 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
         } else {
             wake::Activity::Unknown
         };
-        let (step, next) = watcher::idle_nudge_step(
-            kept,
-            activity,
-            age.map(|a| i64::try_from(a).unwrap_or(i64::MAX)),
-            now,
-            limit,
-        );
+        let (mut step, mut next) = watcher::idle_nudge_step(kept, activity, age, now, limit);
+        let mut result = history
+            .get(role)
+            .and_then(|entry| entry.get("result"))
+            .cloned();
+        // A refused or failed nudge never reached the session, so spent tries do not end it: after the raise it is
+        // asked again once per limit. The count stays, so no second event is raised.
+        let unreached = result
+            .as_ref()
+            .is_some_and(|r| matches!(r["status"].as_str(), Some("refused" | "error")));
+        if let Some(seen) = kept.filter(|seen| {
+            unreached
+                && activity == wake::Activity::Idle
+                && seen.tries > watcher::IDLE_NUDGE_TRIES
+                && now - seen.last >= limit
+        }) {
+            step = watcher::IdleNudgeStep::Nudge;
+            next = Some(watcher::IdleNudge { last: now, ..seen });
+        }
         match step {
             watcher::IdleNudgeStep::Leave => {}
             watcher::IdleNudgeStep::Nudge => {
-                // What the nudge came to is not read: an unanswered nudge is what the next step handles.
-                let _ = fgos_mailbox::verbs::renudge(
+                let answer = fgos_mailbox::verbs::renudge(
                     &record,
                     &key,
                     fgos_mailbox::record::Wait::Try,
@@ -2936,13 +2959,46 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
                     &versions,
                     &nudge,
                 );
+                use fgos_mailbox_core::NudgeReport;
+                let outcome = match answer {
+                    Ok(Some(NudgeReport::Sent)) => json!({"status": "sent"}),
+                    Ok(Some(NudgeReport::Typed)) => json!({"status": "typed"}),
+                    Ok(Some(NudgeReport::Pending)) => json!({"status": "pending"}),
+                    Ok(Some(NudgeReport::Refused(reason))) => {
+                        json!({"status": "refused", "reason": reason})
+                    }
+                    Ok(None) => json!({"status": "not-needed"}),
+                    Err(reason) => json!({"status": "error", "reason": reason}),
+                };
+                // The history is forgotten when mail is read; the scheduler's job output keeps the result.
+                eprintln!(
+                    "idle-nudge at={} role={} result={outcome}",
+                    iso_of(now),
+                    json!(role)
+                );
+                result = Some(outcome);
             }
             watcher::IdleNudgeStep::Raise => {
-                raise_tending_failure(raise, "idle-nudge", role, &format!("unread-mail-{now}"))
+                let detail = result
+                    .as_ref()
+                    .map(|result| format!("last nudge: {result}"));
+                raise_tending_failure_with_detail(
+                    raise,
+                    "idle-nudge",
+                    role,
+                    &format!("unread-mail-{now}"),
+                    detail.as_deref(),
+                );
             }
         }
         match next {
-            Some(n) => history.insert(role.clone(), json!({"tries": n.tries, "last": n.last})),
+            Some(n) => {
+                let mut entry = json!({"tries": n.tries, "last": n.last});
+                if let Some(result) = result {
+                    entry["result"] = result;
+                }
+                history.insert(role.clone(), entry)
+            }
             None => history.remove(role),
         };
     }

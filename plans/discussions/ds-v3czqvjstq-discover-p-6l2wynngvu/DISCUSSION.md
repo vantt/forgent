@@ -23,7 +23,10 @@ discussion: open
     its rule anywhere else. The keeper is its first caller; the gateway can be the next without changing it.
   - `fgosd` only pulses; it decides nothing. No machine is elected to hand out work. Origin decides who holds an item.
   - Reuse the item door, the claim door, the claim ref, the pin, the hint and the published room. The board is a view computed
-    from them, never a second store. No config key places work by machine.
+    from them and from the running table below, never a second store. No config key places work by machine.
+  - `work-item` stays independent of orchestration: it keeps what is true without any orchestrator (the item, its status, order,
+    `dependsOn`, pin, and the claim). `supervision` keeps its own running table for what only orchestration knows (what a running
+    item waits for, that it gave up its room); a turn at a heavy step is read from that step's queue. The table copies neither status nor claim (§3 F21).
   - The heavy steps reuse the queues they have (the gate seat pool and its waiting markers, the land's merge slot); no second queue.
     The order inside the gate's queue stays with `p-2luzfkxkgd` and `p-mqlopr4wm2`.
   - AC17 changes a rule that has tests today: a waiting plan holds its `maxLeads` slot (§3 F15, F16). The plan moves that rule and
@@ -72,25 +75,34 @@ discussion: open
     with no step that names a machine.
   - AC16 `[core]` The board shows the wait graph of the running items: which running item waits for which running item, and why (a
     result, or its turn at a heavy step). An item that has not started is never in it; the item list keeps its own graph
-    (`dependsOn`), which this plan neither copies nor changes.
+    (`dependsOn`), which this plan neither copies nor changes. A wait for a result is written to the running table of
+    `supervision` when the wait starts and closed when it ends; nothing about it is written to the work-item record. A wait for a
+    heavy step is read from that step's queue and is not written.
   - AC17 `[core]` When the machine is out of room, a running item that waits gives its room to the running item it waits for. Two
     running items that reach the closing gate or a land on one machine run it one after the other: the later one waits,
     shows in the graph and gives up its room. A running item that waits for nothing is never stopped, a heavy step already
     started is never cut, and with room left nothing is given up.
   - AC18 `[core]` When the wait ends, the item takes the next free room before any item that has not started, on the machine that
     holds its branch. A cycle of waits is raised once, naming the items, and never waits silently.
-- **Open points.** None that block a part. The planner measures whether the pre-land verification (`fgos coding verify`), which has no
-  seat today, also belongs to the heavy steps of AC17.
+  - AC19 `[core]` `fgos supervisor plans` stops being a list of its own: it answers the board filtered to the execute phase and
+    gives the reason a plan is held (today its rows carry only `admissible`, true or false). The keeper's step records stay as the
+    engine's input. The board is built on those records (`collect_records`) and on what `PlansView` reads today; no second
+    collector of the same facts is written.
+  - AC20 `[core]` `fgos-work-item` has no dependency on `fgos-supervision`, and with the running table empty every work-item verb
+    answers the same as before. A row of the running table names the item and the claim epoch it was written under; once the
+    claim is released or has a newer epoch, no reader shows or acts on that row.
+- **Open points.** None blocks the design. The planner measures whether the pre-land verification (`fgos coding verify`), which has
+  no seat today, also belongs to the heavy steps of AC17.
 - **Source.** `p-6l2wynngvu`. The plan also delivers `p-cqzv55d2w6` (AC1, AC2) and `p-pfp2bf5vtp` (AC3) and names all three
   rows under `source`. `p-7mquufufe4` (one discussion, two addresses, two claims) touches the same key: the planner reads
   it first and either includes it or names it as a dependency.
 
 ## 1. Trạng thái hiện tại
 
-Vòng 8 (2026-12-25). Thiết kế đủ để chốt, chờ owner duyệt (Q5). Owner xác nhận đồ thị chờ chỉ gồm việc đang chạy, thêm ví dụ hai việc cùng land
-nặng thì một việc nhường, và nhắc danh sách việc vốn đã có đồ thị riêng. Đã chốt thành D11, D12; AC16 đến AC18 là bắt buộc.
+Vòng 11 (2026-12-25). U5 đã rõ: work-item độc lập, giữ cả quyền làm (claim); hệ điều phối có bảng đang chạy riêng (D13). Cạnh `waitsFor` trên
+work-item không dùng nữa. §6 đã viết lại theo đó.
 
-U1 (làm ở máy X mà X đầy thì chờ X) owner chưa trả lời riêng; nó nằm trong câu duyệt.
+Còn chờ owner: một câu duyệt cho cả thiết kế, gồm D13, U1 (ghim máy X thì chờ X) và U4 (danh sách kế hoạch thành góc nhìn của bảng chung).
 
 ## 2. Mục tiêu & đề bài
 
@@ -116,6 +128,12 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
+| F19 | Work-item đã trả lời được "đang vận hành việc nào, ở máy nào" | chạy `fgos backlog show plan:...` 2026-12-25 | trả `status: running`, `claim.holder`, `claim.host` |
+| F20 | Work-item đã có loại cạnh cho "đang chờ" | đọc `fgos backlog --help`, `checks.rs` | `--waits-for`: "An item it waits for without owning it"; cửa ghi từ chối vòng lặp; ghi vào kho sự kiện, không tạo commit trên main. Không file việc nào in ra cạnh này, chưa thấy nó được dùng. Thiếu: chờ xong cái gì (`--evidence` có ô một dòng), gỡ cạnh khi chờ xong, và một câu hỏi "việc đang chạy nào chờ việc nào" |
+| U5 | Hệ điều phối có bảng riêng, work-item độc lập; claim nằm ở đâu | rõ: claim ở lại work-item; chờ duyệt cùng thiết kế | F21; D13; [phần dưới](#orchestrator-table) |
+| F21 | Work-item và cửa land tự dùng claim, không qua điều phối | đọc code 2026-12-25 | work-item bỏ qua trạng thái do máy đã mất quyền ghi muộn, bằng cách so `epoch` của claim (`packages/work-item/rust/src/model/view.rs:176`); `fgos land` từ chối `claim-lost` khi máy khác đã giành quyền (`check_claim_kept`, `apps/fgos/src/wiring/land.rs:510`) |
+| F22 | Điều phối đã có sẵn hình của "đang chờ" | đọc contract | `waitingOn` trong `packages/supervision/contracts/scheduling-record.v1.json` có `actor`, `time`, `event`, `person`; chưa có loại "chờ một việc khác" |
+| U4 | `fgos supervisor plans` thành góc nhìn của bảng chung | chờ owner, nằm trong câu duyệt; đề xuất: có | bảng dưới; AC19 |
 | F18 | Bước nặng nào đã có hàng đợi | đọc spec, config | cổng kiểm tra cuối (`fgos release check`) chạy một cái một lúc trên mỗi máy, có dấu ghi ai đang chờ (`release.gate.ceiling: 1`; `docs/platform/run-supervisor/spec.md` 5.4). Land có merge slot. Kiểm tra trước land (`fgos coding verify`) chưa có chỗ xếp hàng |
 
 | U2 | Ai gán việc cho máy: bảng chung và máy tự lấy lúc có chỗ, hay một bộ chia gán trước | rõ: owner chọn A (cách 2), thêm bộ chia nằm trên để gateway dùng sau | bảng dưới; D8, D9 |
@@ -127,6 +145,53 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F15 | Kế hoạch đang chờ vẫn giữ suất lead | đọc code, test `a_running_plan_waiting_on_an_owner_question_still_holds_its_slot` | `maxLeads` là 4 theo mặc định. Lead ngủ đã trả ghế của máy (spec 1.3), nhưng kế hoạch vẫn tính vào `maxLeads` |
 | F16 | Luật "việc chờ không giữ suất" từng có rồi bị bỏ | đọc git | owner chọn 2026-11-24 (`q-eoxlvo7i4r`); bỏ 2026-12-02 (`e003b9f21b`, `2220cd616e`), commit không ghi lý do. Bản "yield" sau đó bị loại vì "a lead's yield frees no lane"; ghế máy đo được (F15) làm lý do đó không còn đúng trọn vẹn |
 | F17 | Hết suất là chuyện thường | đo 2026-12-25 bằng `fgos supervisor records` | 177 bản ghi bị giữ `at-cap`. Chưa đo được bao nhiêu suất đang bị việc chờ chiếm, vì F14 |
+
+### Work-item độc lập, điều phối có bảng riêng (vòng 10, U5) {#orchestrator-table}
+
+Sự thật đã kiểm: `fgos-supervision` phụ thuộc `fgos-work-item`, chiều ngược lại không có (hai `Cargo.toml`). Điều phối đã có luồng sự kiện riêng
+trong kho sự kiện (`packages/supervision/contracts/event-streams.v1.json`: `supervision.keeper-start`, `keeper-hold`...). Kho sự kiện đồng bộ giữa
+các máy. Claim ref thuộc `work-item` theo `ds-czb3fvckeo` V18, D1.
+
+Phép thử để chia: bỏ hệ điều phối đi, sự thật này còn nghĩa không? Còn thì ở work-item; không thì ở bảng điều phối.
+
+| Sự thật | Nơi ghi |
+|---|---|
+| việc gì, trạng thái, thứ tự, `dependsOn`, ghim máy (ý owner) | work-item |
+| đang chờ việc nào và chờ xong cái gì, đã nhường | bảng điều phối |
+| đang chờ lượt ở bước nặng; keeper đã thử mấy lượt | nơi điều phối đã ghi sẵn: hàng đợi của bước đó, sự kiện của keeper |
+| ai giữ quyền làm (claim) | work-item; bảng điều phối chỉ đọc |
+
+Vì sao claim không chuyển sang điều phối (vòng 11): bỏ điều phối đi thì claim vẫn còn nghĩa. Work-item cần nó để bỏ qua trạng thái ghi muộn của máy
+đã mất quyền, và land cần nó để chặn máy đó đưa nhánh lên main (F21). Chuyển đi thì work-item phải đọc từ điều phối, tức là mất đúng sự độc lập
+owner muốn. Nói gọn: work-item trả lời "việc này của ai"; bảng điều phối trả lời "nó đang làm gì lúc này".
+
+Rủi ro chính là hai nơi cùng nói về một việc đang chạy rồi lệch nhau. Chặn bằng: bảng điều phối không chép trạng thái hay claim, chỉ dẫn mã việc và
+`epoch` của claim; claim mất hoặc đổi `epoch` thì dòng đó hết hiệu lực (AC20).
+
+### Các bảng đang có (vòng 9) {#existing-lists}
+
+| Bảng | Trả lời câu gì | Ai dùng | Với bảng mới |
+|---|---|---|---|
+| Backlog (kho hồ sơ việc) | có những việc gì, việc nào quan trọng hơn | mọi người | giữ; là nguồn |
+| `fgos supervisor plans` (`supervisor.rs`, `PlansView`) | kế hoạch nào được bắt đầu trên máy này (chỉ có/không, không nêu lý do) | supervisor | cùng bản chất, chỉ là lát "thực thi"; nên thành góc nhìn của bảng mới (U4) |
+| `fgos supervisor records` (`sources.rs`, `keeper.rs`) | bước này cần ai vào làm, và keeper vừa quyết gì: chạy, đánh thức, giữ, báo | keeper, trong máy | khác bản chất: đầu vào của bộ máy, có cả thứ không phải việc (secretary, lệnh định kỳ); giữ, bảng mới đọc từ đó |
+| Hàng đợi sự kiện (`fgos supervisor queue`; watcher ghi `supervision.event-raised`, ghi thêm `event-handled` khi xử lý xong) | có chuyện gì vừa xảy ra cần người hay máy xử lý | watcher và các phiên ghi; keeper, supervisor đọc | sổ sự kiện, không phải danh sách việc; giữ. Bảng mới không ghi vào đó |
+| `plans/261017-1313-fgos-platform-program-board` | giữa tháng 10: luồng nào ai làm, file nào dễ va, quyết định nào treo, luật chung | người và lead, ghi tay | không phải danh sách việc; ngoài phạm vi kế hoạch này |
+
+Bảng giao việc dùng lại cả hai bảng của máy, không viết bộ gom dữ liệu mới (đề xuất, owner hỏi ở vòng 9):
+
+- Từ bản ghi bước của keeper (`collect_records`): mỗi dòng một bước của một việc, đủ mọi bước, có sẵn ô `waitingOn` và lý do giữ. Đây là phần
+  nền. Thiếu: máy, thứ tự, việc đang chạy chờ việc nào (F14). Phải lọc bỏ dòng không phải việc.
+- Từ danh sách kế hoạch (`PlansView`): máy, kế hoạch đang chạy ở máy khác, phase đang treo và ai gỡ, file trùng với kế hoạch đang chạy.
+- Phần mới: ghép hai nguồn theo thứ tự chung, chỗ trống từng máy, và ghi việc đang chạy chờ việc nào.
+
+Đo 2026-12-25 15:22 trên fg-server2: `supervisor records --json` trả 250 dòng (177 `plan` bị giữ `at-cap`, 47 `shaper` và 22 `coding/discover`
+hết lượt thử `round-cap`, 4 `lead`), 110.606 byte. `supervisor plans` bị từ chối với một head: 64.552 byte trên trần 60.000. Bảng mới phải giới
+hạn độ dài như AC14.
+
+Bảng chương trình: `plan.md` sửa lần cuối 2026-12-17; `log.md` vẫn được supervisor ghi, dòng mới nhất 2026-12-25 13:50. Phần lớn nội dung nay đã
+có chỗ riêng: danh bạ máy ở Identity, trạng thái ở hồ sơ kế hoạch, quyết định treo ở kho câu hỏi, file dễ va ở cảnh báo chồng footprint của
+`supervisor plans`. Đây là suy luận từ việc đọc; chưa đối chiếu từng dòng. `AGENTS.md` còn dẫn tới nó.
 
 ### Bảng giao việc chung (vòng 3) {#shared-board}
 
@@ -169,6 +234,7 @@ chọn `Approve`.
 | D10 | "Làm ở máy X" là ghim: X đầy thì chờ X. "Ưu tiên máy X" là gợi ý: X không còn chỗ thì máy khác làm. Nói một lần, theo việc tới hết | 2026-12-25 | đề xuất của shaper, chờ duyệt (U1) |
 | D11 | Đồ thị chờ trên bảng chỉ gồm việc đang chạy: ai chờ ai, vì sao. Việc chưa chạy đi qua triage; đồ thị phụ thuộc của danh sách việc giữ nguyên, không chép lại | 2026-12-25 | owner, vòng 6, 7, 8 |
 | D12 | Máy cạn chỗ thì việc đang chờ nhường chỗ cho việc nó chờ, kể cả khi hai việc cùng tới một bước nặng (land, cổng kiểm tra cuối). Việc không chờ ai không bị dừng | 2026-12-25 | owner, vòng 6, 7, 8 |
+| D13 | Work-item độc lập với điều phối và giữ claim. Điều phối (`supervision`) có bảng đang chạy riêng, chỉ ghi điều riêng nó biết: đang chờ kết quả của việc nào, đã nhường chưa. Lượt ở bước nặng đọc từ hàng đợi có sẵn. Thay ý vòng 9 về cạnh `waitsFor` | 2026-12-25 | owner, vòng 10 (hướng); chỗ của claim là kết luận của shaper từ F21, chờ duyệt |
 
 ## 5. Q&A log
 
@@ -200,6 +266,29 @@ chọn `Approve`.
 - 2026-12-25 Vòng 8. Owner: "đúng rồi ví dụ land nặng mà cả 2 đứa cùng làm có thể chậm hẳn thì có thể nhường. còn bảng danh sách việc
   (work-item) bản chất đã có graph." Shaper tìm ra F18, chốt D11, D12, thêm bước nặng vào AC17.
 
+- 2026-12-25 Vòng 9. Owner: "nói lại, hiện giờ có bao nhiêu bảng ghi việc?" Shaper trả lời bốn, và đề xuất vội là gộp ba bảng vào bảng mới.
+  Owner: "cần phải coi lại bản chất của bảng 2,3, khác gì bảng mới. 4 là bảng gì, cái này hơi đặc biệt?" Shaper đọc code: bảng 2 cùng bản chất,
+  bảng 3 là đầu vào của keeper nên giữ, bảng 4 không phải danh sách việc. Rút đề xuất gộp bảng 3 và 4, rút `q-crkif4nngi`.
+
+- 2026-12-25 Vòng 9. Owner hỏi tiếp: work-item có nằm trong bốn bảng không (có, là bảng 1, giữ nguyên); "bảng mới" có phải cái đang thảo luận
+  không (phải, tên là bảng giao việc); "có đang cân nhắc bảng mới dùng lại 2 hoặc 3 không?" Shaper: có, dùng lại cả hai, bảng 3 làm nền.
+
+- 2026-12-25 Vòng 9. Owner xem hình dạng bảng 2, 3 và hỏi "watcher có tạo sổ không?" Shaper: có, sổ sự kiện trong kho sự kiện; lần đếm bốn bảng
+  trước đó đã bỏ sót nó.
+
+- 2026-12-25 Vòng 9. Owner: "anh đang hiểu là chỉ keepr mới nắm lệnh chạy gì cho sự kiện của watcher, wathcer chỉ ghi kind và chi tiết của kind
+  đó." Shaper: đúng; chỗ lệch là trường `nextCommand` trên sự kiện. Ngoài phạm vi, mở việc `p-jgqcjwkgi3`.
+
+- 2026-12-25 Vòng 9. Owner: "ở đây có bảng giao việc (có phải work-items?), bộ chia việc (chưa làm), vậy chia xong thì làm sao biết đang vận
+  hành việc nào và việc nào đang chặn việc nào (query work-items)?" Shaper kiểm (F19, F20): đúng, hỏi work-item. Sửa thiết kế: chờ kết quả ghi
+  bằng cạnh `waitsFor` có sẵn, thay cho ý trước là không ghi vào hồ sơ việc.
+
+- 2026-12-25 Vòng 10. Owner: "anh thấy về thiết kế. work-item nên độc lập, hệ orchestrator nên có bảng việc đang nắm riêng. debate thêm." Shaper
+  đồng ý hướng, đưa phép thử để chia và hai cách với claim (§3 U5).
+
+- 2026-12-25 Vòng 11. Owner chưa trả lời thêm. Shaper đọc code để trả lời nốt U5: work-item và land đều tự dùng claim (F21), nên claim ở lại
+  work-item. Không hỏi riêng câu này nữa; mint D13, viết lại AC16 và §6, thêm AC20, đưa U1, U4 và D13 vào một câu duyệt.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và trả lời mỗi máy nên lấy việc
@@ -211,6 +300,7 @@ flowchart TD
   G[Gateway, làm sau] -.-> D
   D --> B[Bảng giao việc chung: thứ tự, bước, máy]
   R[Chỗ trống từng máy] --> A
+  T[Bảng đang chạy của điều phối: chờ gì, đã nhường] --> B
   B --> A{{Bộ chia việc: máy này lấy việc nào?}}
   A --> K1[Keeper fg-server]
   A --> K2[Keeper fg-server2]
@@ -222,7 +312,7 @@ flowchart TD
 - **Bộ chia việc.** Một luật, không giữ dữ liệu riêng. Mỗi máy chạy cùng luật trên cùng dữ liệu nên không cần bầu máy chia, và một máy chết
   không làm máy khác dừng. Luật: đi theo thứ tự chung; bỏ việc ghim cho máy khác, việc máy khác đang giữ, việc gợi ý cho máy khác còn chỗ;
   việc đầu tiên còn lại là của máy đang hỏi, nếu máy đó đủ tài nguyên cho đúng loại bước ấy.
-- **Bảng.** Là một cách nhìn, tính ra từ việc, claim, ghim và chỗ trống; không phải kho thứ hai. Dữ liệu của máy khác có thể cũ vài phút;
+- **Bảng.** Là một cách nhìn, tính ra từ việc, claim, ghim, chỗ trống và bảng đang chạy; không phải kho thứ hai. Dữ liệu của máy khác có thể cũ vài phút;
   máy lấy việc luôn tự kiểm lại tài nguyên của mình và giữ chỗ trên origin trước khi chạy.
 - **`fgosd`.** Gõ nhịp cho keeper chạy. Không quyết định gì.
 - **Gateway sau này.** Nhận việc, ghi vào cửa work-item, trả mã việc ngay; đọc bảng để nói việc đang ở đâu. Hết chỗ thì việc xếp hàng, không
@@ -236,26 +326,30 @@ flowchart TD
 - **Máy chết.** Lượt quét có sẵn giành lại claim không ghim. Bước tìm hiểu chạy lại từ đầu. Shaper mới bắt đầu từ bản đã
   land; các vòng chưa land trên máy chết không theo sang (F5), còn câu trả lời của owner nằm trong kho câu hỏi nên không mất.
 - **Không tới được origin.** Không giữ được chỗ thì không bắt đầu bước mới, và lần thử đó không tính vào số vòng của việc.
-- **Chủ của từng phần.** Việc, claim, ghim, gợi ý: `work-item`. Bộ chia, bảng, lượt quét: `supervision`. Không cần component mới.
+- **Chủ của từng phần.** Việc, claim, ghim, gợi ý: `work-item`, và nó không biết gì về điều phối. Bộ chia, bảng giao việc, bảng đang chạy, lượt
+  quét: `supervision`. Không cần component mới.
 
 ### Hình dạng của bảng
 
-Không phải backlog, không có file hay kho riêng. Backlog trả lời "có những việc gì, việc nào quan trọng hơn"; bảng trả lời "lúc này ai làm gì,
+Không phải backlog, cũng không phải một kho mới. Backlog trả lời "có những việc gì, việc nào quan trọng hơn"; bảng trả lời "lúc này ai làm gì,
 ở đâu, đang chờ gì".
 
 | Cột | Nguồn |
 |---|---|
 | Thứ tự, việc, ghim hay gợi ý máy | hồ sơ của việc (`work-item`), kho mà `plans/backlog.md` được in ra từ đó |
-| Bước, máy đang giữ, việc đang chạy chờ việc nào | claim trên origin; bản ghi chờ của phiên đang chạy |
+| Bước, máy đang giữ | hồ sơ của việc: `status`, claim (F19) |
+| Việc đang chạy chờ kết quả của việc nào, đã nhường chưa | bảng đang chạy của điều phối |
+| Việc đang chờ lượt ở bước nặng | hàng đợi của cổng kiểm tra cuối và của land (F18) |
 | Chỗ trống từng máy, kèm tuổi của số đó | presence của từng máy |
 
-Điều lâu dài (ghim, gợi ý máy) ghi vào hồ sơ việc. Điều đổi từng phút (đang chạy, đang chờ, còn chỗ) không ghi vào backlog và không
-tạo commit trên main.
+**Bảng đang chạy.** Mỗi dòng là một việc đang có máy giữ, kèm `epoch` của claim lúc ghi. Nó được dựng từ các sự kiện `supervision` trong kho sự kiện
+(kho này đồng bộ giữa các máy và không tạo commit trên main), và dùng lại hình `waitingOn` có sẵn, thêm loại "chờ một việc khác" (F22). Claim
+nhả hay sang máy khác thì dòng cũ hết hiệu lực, nên không có hai nơi cãi nhau về ai đang làm.
 
 ### Tự nhường khi cạn chỗ {#yield}
 
 - **Đồ thị chỉ gồm việc đang chạy.** Mỗi cạnh nói A chờ B và vì sao: chờ một kết quả của B, hoặc chờ tới lượt ở một bước nặng B đang làm. Loại
-  đầu do phiên đang chờ tự ghi (hôm nay chưa ghi ở đâu, F14); loại sau đọc từ hàng đợi có sẵn (F18). Cạnh mất đi khi chờ xong hoặc khi một
+  đầu do phiên đang chờ ghi vào bảng đang chạy của điều phối; loại sau đọc từ hàng đợi có sẵn (F18). Cạnh mất đi khi chờ xong hoặc khi một
   trong hai việc kết thúc.
 - **Bước nặng.** Hai việc cùng land hay cùng chạy cổng kiểm tra cuối trên một máy thì cả hai cùng chậm. Việc tới sau chờ và nhường; việc đã bắt
   đầu bước nặng thì làm cho xong.
@@ -285,8 +379,8 @@ Tình huống xấu nhất: origin chậm hoặc mất thì việc mới chờ. 
 
 ### One rule for which machine takes an item, in every phase {#task-one-machine-rule}
 
-- **Goal.** AC1 to AC18. One plan; the planner decides the phases.
-- **Design.** §6; D1 to D12.
+- **Goal.** AC1 to AC20. One plan; the planner decides the phases.
+- **Design.** §6; D1 to D13.
 - **Likely files (not a footprint).** `packages/supervision/rust/src/pull_order.rs`, `portfolio.rs`, `watcher.rs`;
   `apps/fgos/src/wiring/supervision.rs`, `item_discovery.rs`, `head_session/start.rs`, `backlog_door.rs`;
   `docs/platform/supervision/spec.md`, `docs/platform/work-state/spec.md`.

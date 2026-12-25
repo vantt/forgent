@@ -1,7 +1,8 @@
 ---
 id: p-br2raf7juf
 title: Split the runner loop src/runner/loop.mjs from runner
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task

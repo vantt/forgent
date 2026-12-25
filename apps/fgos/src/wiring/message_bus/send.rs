@@ -81,7 +81,7 @@ pub fn announce_answer(checkout: &Path) {
         main.clone().into(),
     ];
     // A child that cannot start loses only the notice.
-    let _ = fgos_process::mapped::spawn_detached(&argv, &main, &[], &[], None);
+    let _ = fgos_process::spawn_detached(&argv, &main, &[], &[], None);
 }
 
 /// The child of [`announce_answer`].

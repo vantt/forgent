@@ -1,7 +1,8 @@
 ---
 id: p-whvn2fgyep
 title: "Measure and fix mailbox delivery latency and reliability (mailbox, priority medium; source: owner 2026-11-19, 'anh chưa cảm nhận mailbox reliable và nó đang bị trễ'; `docs/discussions/secretary-supervisor-powers/DISCUSSION.md` §3 row 15)"
-status: proposed
+status: done
+statusC: done
 priority: P2
 area: agent-mailbox
 goal: p-zo3fzdvn5e

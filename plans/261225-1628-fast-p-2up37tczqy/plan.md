@@ -2,7 +2,7 @@
 contract: plan-v1
 title: "Doctor event-store-legacy-layout fails on a sealed legacy history that holds porting/, so no release of main can activate"
 lane: fast
-status: ready
+status: done
 blockedBy: []
 base: 1a2697a61284bbf2cd2f2d6e5b31d4493b64ca72
 host: fg-server2-jdp2bv
