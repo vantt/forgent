@@ -34,7 +34,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): hai điểm discovery để mở đã có căn cứ trả lời. Lớp Work cũ không quay lại, nên không còn gì để chờ. Đề xuất: xoá nguồn Work cùng các lệnh chỉ sống nhờ nó, chuyển hai nguồn còn lại sang v2. Câu hỏi còn mở: Q1, bước duyệt của owner (đây là việc bỏ tính năng).
+Vòng 1 (2026-12-25, shaper): hai điểm discovery để mở đã có căn cứ trả lời. Lớp Work cũ không quay lại, nên không còn gì để chờ. Đề xuất: xoá nguồn Work cùng các lệnh chỉ sống nhờ nó, chuyển hai nguồn còn lại sang v2. Câu hỏi còn mở: Q1 (`q-ur2q5kg3sk`), bước duyệt của owner (đây là việc bỏ tính năng). Q1 đã quá hạn trả lời ngày 2026-12-25 nên mặc định được áp dụng: thảo luận vẫn mở, D1-D3 vẫn chỉ là đề xuất. Owner vẫn trả lời được Q1; khi owner chọn `Approve` thì mới chốt.
 
 ## 2. Mục tiêu & đề bài
 
@@ -67,6 +67,7 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì c�
 ## 5. Q&A log
 
 - 2026-12-25, vòng 1: shaper đo lại các lệnh, tra lịch sử, đề xuất D1-D3, hỏi owner duyệt (Q1).
+- 2026-12-25 09:18 UTC, Q1 (`q-ur2q5kg3sk`): chưa có câu trả lời của owner, mặc định được áp dụng: "The discussion stays open." Đây không phải là duyệt; không quyết định nào được chốt.
 
 ## 6. Thiết kế đã chốt {#design}
 
