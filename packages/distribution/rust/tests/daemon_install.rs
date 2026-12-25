@@ -26,7 +26,7 @@ use fgos_process::test_support::{retry_on_busy, Scratch};
 use fgos_process::ProcId;
 #[cfg(unix)]
 use support::activate_older;
-use support::{activate, at, build, release, sha256, EXE};
+use support::{activate, at, build, release, release_with, sha256, EXE};
 
 const PATIENCE: Duration = Duration::from_secs(40);
 
@@ -215,6 +215,18 @@ impl World {
             project,
             &build("a"),
         );
+    }
+
+    fn bus_release(&self, daemon: &[u8], bus: &[u8], created: &str) -> Release {
+        release_with(&self.home.join("built"), daemon, Some(bus), Some(created))
+    }
+
+    fn bus(&self) -> PathBuf {
+        self.home.join("bin").join(format!("fgos-message-bus{EXE}"))
+    }
+
+    fn assert_bus(&self, bytes: Option<&[u8]>) {
+        assert_eq!(std::fs::read(self.bus()).ok().as_deref(), bytes);
     }
 
     fn ensure(&self, release: &Release) -> Result<Outcome, String> {
@@ -899,4 +911,83 @@ fn stop_start_and_restart_answer_only_once_the_lock_shows_the_wish() {
     assert_eq!(world.with(|env| env.stop_daemon()), Ok(()));
     assert_eq!(world.with(|env| env.start_daemon()), Ok(()));
     assert!(held(&world.machine, "fgosd-guard"));
+}
+
+/// A stand-in for the message bus: it says what it is, is ready, and ends when its input closes.
+#[cfg(unix)]
+fn bus(tag: &str) -> Vec<u8> {
+    format!("#!/bin/sh\n# {tag}\nif [ \"$1\" = --version ]; then echo '{{\"name\":\"fgos-message-bus\"}}'; exit 0; fi\necho ready\nwhile read -r line; do :; done\n").into_bytes()
+}
+
+#[cfg(unix)]
+#[test]
+fn the_bus_is_installed_with_fgosd_replaced_by_a_newer_release_alone_and_removed_with_it() {
+    let _turn = turn();
+    let world = World::new("bus");
+    let daemon = build("a");
+    let first = world.bus_release(&daemon, &bus("one"), &at(2));
+    assert_eq!(world.ensure(&first), Ok(Outcome::Installed));
+    world.assert_bus(Some(&bus("one")));
+
+    // Only the bus changed, in an older release and then in a newer one.
+    let older = world.bus_release(&daemon, &bus("old"), &at(1));
+    assert_eq!(world.ensure(&older), Ok(Outcome::Unchanged));
+    world.assert_bus(Some(&bus("one")));
+    let newer = world.bus_release(&daemon, &bus("two"), &at(3));
+    assert_eq!(world.ensure(&newer), Ok(Outcome::Unchanged));
+    world.assert_bus(Some(&bus("two")));
+    assert!(world.handed.borrow().is_empty(), "fgosd is not replaced");
+    // The same bytes from a newer commit: a release between the two may not replace them.
+    let same = world.bus_release(&daemon, &bus("two"), &at(5));
+    assert_eq!(world.ensure(&same), Ok(Outcome::Unchanged));
+    let between = world.bus_release(&daemon, &bus("between"), &at(4));
+    assert_eq!(world.ensure(&between), Ok(Outcome::Unchanged));
+    world.assert_bus(Some(&bus("two")));
+
+    world.with(|env| env.uninstall()).unwrap();
+    assert_removed(&world);
+    world.assert_bus(None);
+    assert!(!previous_of(&world.bus()).exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bus_that_cannot_start_or_is_not_shipped_never_fails_fgosd() {
+    let _turn = turn();
+    let world = World::new("bus-broken");
+    let daemon = build("a");
+    // A release from before the bus, then one whose bus does not start.
+    world.install(&daemon);
+    world.assert_bus(None);
+    let broken = world.bus_release(&daemon, b"#!/bin/sh\nexit 1\n", &at(2));
+    assert_eq!(world.ensure(&broken), Ok(Outcome::Unchanged));
+    world.assert_bus(None);
+    let new_daemon = world.bus_release(&build("b"), b"#!/bin/sh\nexit 1\n", &at(3));
+    assert_eq!(world.upgrade(&new_daemon), Ok(Outcome::Replaced));
+    world.assert_runs(&build("b"));
+    assert!(world.record().unwrap().rejected.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_fgosd_that_does_not_come_up_takes_its_bus_back_with_it() {
+    let _turn = turn();
+    for had_one in [true, false] {
+        let world = World::new("bus-back");
+        if had_one {
+            let first = world.bus_release(&build("a"), &bus("one"), &at(1));
+            assert_eq!(world.ensure(&first), Ok(Outcome::Installed));
+        } else {
+            world.install(&build("a"));
+        }
+        world.up_within.set(Duration::from_secs(12));
+        let dies = world.bus_release(DIES, &bus("two"), &at(2));
+        world.upgrade(&dies).unwrap_err();
+        world.assert_runs(&build("a"));
+        let before = had_one.then(|| bus("one"));
+        world.assert_bus(before.as_deref());
+        // The rejected release brings no bus on a later call either.
+        assert_eq!(world.ensure(&dies), Ok(Outcome::Unchanged));
+        world.assert_bus(before.as_deref());
+    }
 }

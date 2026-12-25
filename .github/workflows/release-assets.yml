@@ -139,7 +139,7 @@ jobs:
 
       - name: Check glibc ceiling of the shipped binaries
         if: runner.os == 'Linux'
-        run: scripts/check-glibc-ceiling.sh target/release/fgos target/release/fgctl target/release/fgosd
+        run: scripts/check-glibc-ceiling.sh target/release/fgos target/release/fgctl target/release/fgosd target/release/fgos-message-bus
 
       - name: Package release assets
         run: node scripts/package-release-assets.mjs --version "${{ steps.version.outputs.version }}" --out dist

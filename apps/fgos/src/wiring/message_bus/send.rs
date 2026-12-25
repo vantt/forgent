@@ -25,7 +25,7 @@ fn bus_lock(home: &Path, name: &str) -> PathBuf {
         .join(format!("{name}.lock"))
 }
 
-fn held(home: &Path, name: &str) -> bool {
+pub(crate) fn held(home: &Path, name: &str) -> bool {
     let lock = Resource::new(name, bus_lock(home, name));
     matches!(probe(&lock), Ok(Probe::Held))
 }

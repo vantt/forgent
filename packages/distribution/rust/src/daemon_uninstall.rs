@@ -6,9 +6,10 @@
 //! daemon's folder goes, `wanted.json` last. The project entries are copied beside that folder first, so a
 //! later install finds each project's environment.
 
+use crate::daemon_bus;
 use crate::daemon_entry::{project_stem, State};
 use crate::daemon_install::{
-    alive, held, lock, read_record, within, InstallEnv, Step, BINARY, CANDIDATE,
+    alive, candidate_of, held, lock, read_record, within, InstallEnv, Step,
 };
 use fgos_fgosd::files::{previous_of, Machine, ProcessRef, Wanted, Wish};
 use fgos_process::control::{signal_by_identity, Signal};
@@ -47,7 +48,7 @@ impl Removal {
         }
         if let Some(left) = &self.left {
             lines.push(format!(
-                "fgosd could not be removed: {}; delete it by hand",
+                "{} could not be removed; delete it by hand",
                 left.display()
             ));
         }
@@ -137,15 +138,14 @@ impl InstallEnv<'_> {
         (self.step)(Step::EntryRemoved);
         self.end_daemon(machine)?;
         (self.step)(Step::Ended);
-        let beside = [
-            binary.clone(),
-            previous_of(&binary),
-            binary.with_file_name(CANDIDATE),
-        ];
         let mut left = None;
-        for file in beside {
-            if !delete_binary(&file) && file.file_name().is_some_and(|name| name == BINARY) {
-                left = Some(file);
+        for program in [binary.clone(), daemon_bus::path(&binary)] {
+            let beside = [previous_of(&program), candidate_of(&program)];
+            if !delete_binary(&program) && left.is_none() {
+                left = Some(program.clone());
+            }
+            for file in beside {
+                delete_binary(&file);
             }
         }
         (self.step)(Step::BinaryRemoved);
