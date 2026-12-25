@@ -68,6 +68,11 @@
 
     { "name": "a run from a planner", "persona": "planner", "verb": "run", "args": { "prompt": "x" }, "code": "role-mismatch" },
     { "name": "a lead run without a prompt", "persona": "lead", "verb": "run", "args": { "provider": "p" }, "code": "bad-args" },
+    { "name": "a lead sync-only run carries no prompt", "persona": "lead", "verb": "run", "args": { "case": "wr-1", "activity": "scoped-subtask", "sync": "main", "writes": ["src/a/x"], "worktree": "/w/proj-worktrees/p-p01" }, "argv": ["run", "--writes", "src/a/x", "--worktree", "/w/proj-worktrees/p-p01", "--case", "wr-1", "--activity", "scoped-subtask", "--sync", "main", "--plan", "plans/p", "--json"] },
+    { "name": "a lead aborts the merge a unit run left open", "persona": "lead", "verb": "run", "args": { "abortSync": true, "resume": "unit-run-1-aa", "worktree": "/w/proj-worktrees/p-p01" }, "fixture": { "linkedWorktrees": ["/w/proj-worktrees/p-p01"] }, "argv": ["run", "--resume", "unit-run-1-aa", "--abort-sync", "--worktree", "/w/proj-worktrees/p-p01", "--json"] },
+    { "name": "a lead abort outside its own plan worktree", "persona": "lead", "verb": "run", "args": { "abortSync": true, "resume": "unit-run-1-aa", "worktree": "/w/proj-worktrees/wt" }, "code": "worktree-not-own" },
+    { "name": "a lead abort that names no unit run", "persona": "lead", "verb": "run", "args": { "abortSync": true, "worktree": "/w/proj-worktrees/p-p01" }, "code": "bad-args" },
+    { "name": "a lead plain resume", "persona": "lead", "verb": "run", "args": { "resume": "unit-run-1-aa" }, "code": "bad-args" },
     { "name": "a lead run with a unit file", "persona": "lead", "verb": "run", "args": { "unit": "plans/p/u.json" }, "code": "bad-args" },
     { "name": "a lead run with an override", "persona": "lead", "verb": "run", "args": { "prompt": "x", "override": "{}" }, "code": "bad-args" },
     { "name": "a run prompt that starts with a dash", "persona": "lead", "verb": "run", "args": { "prompt": "--not-a-flag" }, "code": "bad-args" },

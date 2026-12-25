@@ -711,6 +711,9 @@ fn run(
     if COORDINATORS.contains(&caller.persona) {
         return ports.start_ticket("run", coordinator_run_argv(args, ports)?);
     }
+    if caller.persona == "lead" && args.contains_key("abortSync") {
+        return abort_sync(args, caller, ports);
+    }
     let mut allowed = vec!["prompt", "writes", "input"];
     allowed.extend(LEAD_RUN_TEXT_KEYS);
     allowed.extend(RUN_PASSTHROUGH_KEYS);
@@ -721,8 +724,9 @@ fn run(
             "only a lead, the secretary or the supervisor runs",
         ));
     }
-    if !args.contains_key("prompt") {
-        return Err(bad_args("prompt is required"));
+    // A run with a `sync` and no prompt is sync-only; one with neither has nothing to do.
+    if !args.contains_key("prompt") && !args.contains_key("sync") {
+        return Err(bad_args("prompt is required unless the run only syncs"));
     }
     for key in std::iter::once("prompt").chain(LEAD_RUN_TEXT_KEYS) {
         if args.contains_key(key) && non_empty_str(args.get(key)).is_none() {
@@ -767,7 +771,8 @@ fn run(
     }
     // The prompt leads: the CLI parser reads a value after `--flag` as that flag's value, so `--json` goes last.
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::to_string);
-    let mut argv: Vec<String> = vec!["run".into(), text("prompt").unwrap_or_default()];
+    let mut argv: Vec<String> = vec!["run".into()];
+    argv.extend(text("prompt"));
     let mut plan_dir = None;
     if !writes.is_empty() {
         let plan = ports.plan_of_caller()?;
@@ -802,6 +807,33 @@ fn run(
     }
     argv.push("--json".into());
     ports.start_ticket("run", argv)
+}
+
+/// `run --resume <id> --abort-sync --worktree <w>`: aborts the merge one unit run left open in the lead's own plan
+/// worktree. The host refuses a unit run of another worktree. A plain resume is not this door's.
+fn abort_sync(
+    args: &Map<String, Value>,
+    caller: &Caller,
+    ports: &dyn RelayPorts,
+) -> Result<Value, Refusal> {
+    exact_keys(args, &["abortSync", "resume", "worktree"])?;
+    if args.get("abortSync") != Some(&Value::Bool(true)) {
+        return Err(bad_args("abortSync is true or absent"));
+    }
+    let id = non_empty_str(args.get("resume"))
+        .ok_or_else(|| bad_args("resume is required: the unit run that left the merge open"))?;
+    no_dash("resume", args.get("resume"))?;
+    let (worktree, _) = own_plan_worktree(args, caller, ports)?;
+    let argv = [
+        "run",
+        "--resume",
+        id,
+        "--abort-sync",
+        "--worktree",
+        worktree,
+        "--json",
+    ];
+    ports.start_ticket("run", argv.map(str::to_owned).to_vec())
 }
 
 /// The worktree a lead's case runs in: a linked worktree of the project whose last segment is the lead's plan

@@ -1409,6 +1409,7 @@
       "plan",
       "phase",
       "sync",
+      "abort-sync",
       "unit",
       "pattern",
       "params",

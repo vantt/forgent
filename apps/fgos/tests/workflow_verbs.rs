@@ -3100,3 +3100,133 @@ fn an_investigation_with_no_verdict_writes_nothing_and_leaves_its_case_open() {
     assert_eq!(answer["caseId"], case.as_str(), "{answer}");
     d.the_discussion("settled");
 }
+
+// A sync-only run that starts no worker gives its frame reservation back; a conflicted one spends it, and
+// `--resume <id> --abort-sync` takes its open merge off the worktree so the next sync runs.
+#[test]
+fn a_sync_only_run_spends_no_frame_without_a_worker_and_an_abort_frees_its_conflicted_merge() {
+    let p = Project::new("wf_sync_only");
+    with_account(&p);
+    let mut guide = conductor();
+    guide["decisions"][0]["mayInstead"] = serde_json::json!(["scout", "rogue-write"]);
+    p.workflow("case-fixture", guide);
+    let commit = |dir: &Path, file: &str, content: Option<&str>| {
+        match content {
+            Some(content) => fs::write(dir.join(file), content).unwrap(),
+            None => fs::remove_file(dir.join(file)).unwrap(),
+        }
+        git_in(dir, &["add", "-A", "--", file]);
+        git_in(dir, &["commit", "-q", "-m", file]);
+    };
+    commit(&p.root, "a.txt", Some("base\n"));
+    commit(&p.root, "gone.txt", Some("base\n"));
+    let linked = p.root.with_extension("linked");
+    let wt = linked.to_str().unwrap();
+    git_in(&p.root, &["worktree", "add", "-q", "-b", "side", wt]);
+    commit(&p.root, "trunk.txt", Some("from main\n"));
+    let id = p
+        .fgos(&[
+            "workflow",
+            "start",
+            "case-fixture",
+            "--frame",
+            "dispatches=3,mutatingDispatches=3",
+            "--worktree",
+            wt,
+        ])
+        .data()["caseId"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let sync = |reference: &str| {
+        p.fgos(&[
+            "run",
+            "--sync",
+            reference,
+            "--writes",
+            "a.txt",
+            "--capability",
+            "docs:write",
+            "--worktree",
+            wt,
+            "--case",
+            &id,
+            "--activity",
+            "rogue-write",
+            "--route",
+            "may-instead",
+            "--reason",
+            "sync",
+        ])
+    };
+    let left = || {
+        let status = p.fgos(&["workflow", "status", &id]).data();
+        let find = |v: &Value| {
+            v.pointer("/case/frameRemaining")
+                .or_else(|| v.get("frameRemaining"))
+                .cloned()
+                .unwrap_or_else(|| panic!("no frame in {status}"))
+        };
+        let frame = find(&status);
+        [
+            frame["dispatches"].clone(),
+            frame["mutatingDispatches"].clone(),
+        ]
+    };
+
+    let merged = sync("main").data();
+    assert_eq!(merged["outcome"], "pass", "{merged}");
+    assert_eq!(merged["sync"]["status"], "merged", "{merged}");
+    assert_eq!(merged["launches"]["used"], 0, "{merged}");
+    let again = sync("main").data();
+    assert_eq!(again["sync"]["status"], "up-to-date", "{again}");
+    assert_eq!(left(), [serde_json::json!(3), serde_json::json!(3)]);
+
+    commit(&linked, "a.txt", Some("side\n"));
+    commit(&linked, "gone.txt", None);
+    commit(&p.root, "a.txt", Some("main\n"));
+    commit(&p.root, "gone.txt", Some("main\n"));
+    let head = git_in(&linked, &["rev-parse", "HEAD"]);
+    // The stub worker leaves the markers, so the run ends with the merge still open.
+    let answer = sync("main");
+    let conflicted =
+        serde_json::from_str::<Value>(&answer.stdout).unwrap_or_default()["data"].clone();
+    assert_ne!(conflicted["outcome"], "pass", "{conflicted}");
+    assert_eq!(conflicted["sync"]["status"], "conflicted", "{conflicted}");
+    assert_eq!(left(), [serde_json::json!(2), serde_json::json!(2)]);
+    let run = conflicted["unitRunId"].as_str().unwrap();
+
+    git_in(&p.root, &["branch", "clean", "side"]);
+    let stuck = sync("main");
+    let stuck = format!("{}{}", stuck.stdout, stuck.stderr);
+    assert!(stuck.contains("resource-recovery-required"), "{stuck}");
+
+    let elsewhere = p
+        .fgos(&[
+            "run",
+            "--resume",
+            run,
+            "--abort-sync",
+            "--worktree",
+            p.root.to_str().unwrap(),
+        ])
+        .failed()
+        .to_owned();
+    assert!(
+        elsewhere.contains("not in the --worktree named"),
+        "{elsewhere}"
+    );
+    let aborted = p
+        .fgos(&["run", "--resume", run, "--abort-sync", "--worktree", wt])
+        .data();
+    assert_eq!(aborted["sync"]["status"], "aborted", "{aborted}");
+    assert_eq!(git_in(&linked, &["rev-parse", "HEAD"]), head);
+    assert_eq!(git_in(&linked, &["status", "--porcelain"]), "");
+    let resumed = p.fgos(&["run", "--resume", run]).failed().to_owned();
+    assert!(resumed.contains("was aborted"), "{resumed}");
+
+    commit(&p.root, "trunk.txt", Some("more\n"));
+    git_in(&p.root, &["branch", "later", "main~3"]);
+    let next = sync("later").data();
+    assert_eq!(next["outcome"], "pass", "{next}");
+}

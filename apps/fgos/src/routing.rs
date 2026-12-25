@@ -686,6 +686,8 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
             "worktree",
             "writes",
             "sync",
+            "resume",
+            "abort-sync",
             "plan",
             "phase",
             "timeout",
@@ -965,15 +967,24 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 return Ok(Value::Object(args));
             }
             "run" => {
-                let [prompt] = words.as_slice() else {
-                    return Err("bad-args: run takes one prompt".to_owned());
-                };
-                args.insert("prompt".to_owned(), json!(prompt));
+                let aborting = call.flags().flag("abort-sync").is_some();
+                match words.as_slice() {
+                    [prompt] => {
+                        args.insert("prompt".to_owned(), json!(prompt));
+                    }
+                    // A sync-only run and an abort of a merge carry no prompt.
+                    [] if aborting || call.flags().flag("sync").is_some() => {}
+                    _ => return Err("bad-args: run takes one prompt".to_owned()),
+                }
+                if aborting {
+                    args.insert("abortSync".to_owned(), json!(true));
+                }
                 for flag in [
                     "provider",
                     "capability",
                     "worktree",
                     "sync",
+                    "resume",
                     "plan",
                     "phase",
                     "timeout",
@@ -2021,6 +2032,29 @@ mod confined_tests {
             checked += 1;
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn a_heads_run_needs_a_prompt_unless_it_only_syncs_or_aborts_a_merge() {
+        let synced = built(&["run", "--sync", "main", "--writes", "a"]);
+        assert_eq!(
+            synced.args,
+            serde_json::json!({ "sync": "main", "writes": ["a"] })
+        );
+        let aborted = built(&[
+            "run",
+            "--resume",
+            "unit-run-1",
+            "--abort-sync",
+            "--worktree",
+            "/w",
+        ]);
+        assert_eq!(
+            aborted.args,
+            serde_json::json!({ "resume": "unit-run-1", "abortSync": true, "worktree": "/w" })
+        );
+        let neither = confined(&["run", "--writes", "a"]).expect("a framed verb");
+        assert!(neither.is_err(), "{:?}", neither.map(|c| c.args));
     }
 
     #[test]

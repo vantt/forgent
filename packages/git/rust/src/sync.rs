@@ -343,7 +343,7 @@ impl GitDriver {
                 || p.starts_with(".git/")
                 || is_store_path(p)
             {
-                self.abort_sync_scoped(repo, &scope, &wal, &chain)?;
+                self.abort_sync_scoped(repo, &scope, &wal, &chain, true)?;
                 return Err(failure("unscopable-conflict-path"));
             }
         }
@@ -1238,6 +1238,27 @@ impl GitDriver {
         writer: &str,
         id: &str,
     ) -> Result<SyncResult> {
+        self.abort_sync_keeping(repo, held, writer, id, true)
+    }
+    /// [`Self::abort_sync`], but the conflicted files go back to the branch's own instead of keeping the resolver's
+    /// bytes: a caller that will not finish them would otherwise be left with dirt that refuses its next merge.
+    pub fn abort_sync_discarding(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        writer: &str,
+        id: &str,
+    ) -> Result<SyncResult> {
+        self.abort_sync_keeping(repo, held, writer, id, false)
+    }
+    fn abort_sync_keeping(
+        &self,
+        repo: &RepoHandle,
+        held: Vec<BorrowedHandle<'_>>,
+        writer: &str,
+        id: &str,
+        keep_resolutions: bool,
+    ) -> Result<SyncResult> {
         let operation_repo = self.checkout_repository(repo)?;
         let repo = &operation_repo;
         let scope = scope(repo, held)?;
@@ -1253,7 +1274,7 @@ impl GitDriver {
             return Err(failure("sync-merge-lost"));
         }
         let chain = wal.inspect(id)?;
-        let warnings = self.abort_sync_scoped(repo, &scope, &wal, &chain)?;
+        let warnings = self.abort_sync_scoped(repo, &scope, &wal, &chain, keep_resolutions)?;
         let mut receipt = info(
             id,
             &state.head,
@@ -1271,6 +1292,7 @@ impl GitDriver {
         scope: &LockScope<'_>,
         wal: &Wal,
         chain: &wal::Chain,
+        keep_resolutions: bool,
     ) -> Result<Vec<String>> {
         let OperationKind::Sync(payload) = &chain.intent().kind else {
             return Err(failure("not-sync-operation"));
@@ -1334,6 +1356,31 @@ impl GitDriver {
         failed |= self
             .stage_paths(repo, scope, &["reset", "-q", "HEAD"], &conflicts)
             .is_err();
+        if !keep_resolutions {
+            // The index now says what HEAD holds: a tracked path gets HEAD's bytes back, a path the branch does not
+            // have (deleted here, changed by the target) is the file the merge wrote, and goes.
+            for p in &conflicts {
+                let one = std::slice::from_ref(p);
+                if self
+                    .checkout_text(repo, scope, &["ls-files", "--", p])?
+                    .is_empty()
+                {
+                    failed |= match fs::remove_file(root(repo)?.join(p)) {
+                        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+                        Ok(()) => false,
+                    };
+                } else {
+                    failed |= self
+                        .stage_paths(
+                            repo,
+                            scope,
+                            &["restore", "--source=HEAD", "--worktree"],
+                            one,
+                        )
+                        .is_err();
+                }
+            }
+        }
         if failed {
             return Err(recovery("commit-worktree-restore-required"));
         }
