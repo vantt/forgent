@@ -1,10 +1,7 @@
 ---
 contract: plan-v1
 title: "A doctor row scope change meets its proof before it lands"
-status: running
-lead: head:lead-forgent-261224-0737-doctor-9b011
-host: fg-server-sqs7es
-base: a5a29a8b1d6d36d14ae1e442b445bff7edc00ed1
+status: done
 blockedBy: []
 footprint:
   - apps/fgos/src/wiring/doctor/mod.rs
@@ -75,7 +72,7 @@ the limit, so it could be deferred later without anyone noticing.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Check the scope beside the registry](phase-01-check-the-scope-beside-the-registry.md) | - | apps/fgos/src/wiring/doctor/mod.rs, test/rust-host/closing-block.test.mjs, packages/git/contracts/mutation-census.v1.json | 1 | running |
+| 1 | [Check the scope beside the registry](phase-01-check-the-scope-beside-the-registry.md) | - | apps/fgos/src/wiring/doctor/mod.rs, test/rust-host/closing-block.test.mjs, packages/git/contracts/mutation-census.v1.json | 1 | done |
 
 ## Unattended run
 
