@@ -2836,11 +2836,14 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
             now,
             limit,
         );
+        let mut result = history
+            .get(role)
+            .and_then(|entry| entry.get("result"))
+            .cloned();
         match step {
             watcher::IdleNudgeStep::Leave => {}
             watcher::IdleNudgeStep::Nudge => {
-                // What the nudge came to is not read: an unanswered nudge is what the next step handles.
-                let _ = fgos_mailbox::verbs::renudge(
+                let answer = fgos_mailbox::verbs::renudge(
                     &record,
                     &key,
                     fgos_mailbox::record::Wait::Try,
@@ -2849,13 +2852,46 @@ fn nudge_idle_heads(root: &Path, heads: &BTreeSet<String>, raise: &dyn keeper::R
                     &versions,
                     &nudge,
                 );
+                use fgos_mailbox_core::NudgeReport;
+                let outcome = match answer {
+                    Ok(Some(NudgeReport::Sent)) => json!({"status": "sent"}),
+                    Ok(Some(NudgeReport::Typed)) => json!({"status": "typed"}),
+                    Ok(Some(NudgeReport::Pending)) => json!({"status": "pending"}),
+                    Ok(Some(NudgeReport::Refused(reason))) => {
+                        json!({"status": "refused", "reason": reason})
+                    }
+                    Ok(None) => json!({"status": "not-needed"}),
+                    Err(reason) => json!({"status": "error", "reason": reason}),
+                };
+                // The history is forgotten when mail is read; the scheduler's job output keeps the result.
+                eprintln!(
+                    "idle-nudge at={} role={} result={outcome}",
+                    iso_of(now),
+                    json!(role)
+                );
+                result = Some(outcome);
             }
             watcher::IdleNudgeStep::Raise => {
-                raise_tending_failure(raise, "idle-nudge", role, &format!("unread-mail-{now}"))
+                let detail = result
+                    .as_ref()
+                    .map(|result| format!("last nudge: {result}"));
+                raise_tending_failure_with_detail(
+                    raise,
+                    "idle-nudge",
+                    role,
+                    &format!("unread-mail-{now}"),
+                    detail.as_deref(),
+                );
             }
         }
         match next {
-            Some(n) => history.insert(role.clone(), json!({"tries": n.tries, "last": n.last})),
+            Some(n) => {
+                let mut entry = json!({"tries": n.tries, "last": n.last});
+                if let Some(result) = result {
+                    entry["result"] = result;
+                }
+                history.insert(role.clone(), entry)
+            }
             None => history.remove(role),
         };
     }
