@@ -1,0 +1,2 @@
+- Removed: the `distill` skill and its fgOS-side couplings (the `distill` task-spec, its entry in the placeholder agent's skills, the porting test); the skill is now served by skillstation as `distill-repo` (0.3) and `docs/distillery/` uses its YAML layout.
+- Changed: the shaping skill's "distill mode" is now "document-to-discussion mode"; it never used the distill skill.

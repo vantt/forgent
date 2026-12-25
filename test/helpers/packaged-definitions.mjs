@@ -222,7 +222,6 @@ export function checkTaskSpecsResolve(root = INSTALL_ROOT) {
     'fgos-researching',
     'fgos-lock-fence',
     'fgos-indexing',
-    'distill',
   ];
   for (const specId of CORE_TASK_SPECS) {
     const specPath = resolveTaskSpecPath('core', specId, root);

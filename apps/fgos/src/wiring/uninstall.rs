@@ -1051,7 +1051,7 @@ mod tests {
     const GIT_DIR: &str = ".git";
 
     /// A world of its own: a project directory (a repository only where a test makes it one), a HOME, a payload that owns the skill
-    /// `distill` (version 0.1) and a state root for Git's driver that does not exist unless a test makes it.
+    /// `handoff` (version 0.1) and a state root for Git's driver that does not exist unless a test makes it.
     struct World {
         base: PathBuf,
         project: PathBuf,
@@ -1079,12 +1079,12 @@ mod tests {
                 std::fs::create_dir_all(dir).unwrap();
             }
             world.put(
-                &world.payload.join("core/skills/distill/SKILL.md"),
-                "---\nname: distill\n---\nbody\n",
+                &world.payload.join("core/skills/handoff/SKILL.md"),
+                "---\nname: handoff\n---\nbody\n",
             );
             world.put(
-                &world.payload.join(".agents/skills/distill/SKILL.md"),
-                "---\nname: distill\nmetadata:\n  version: \"0.1\"\n---\nbody\n",
+                &world.payload.join(".agents/skills/handoff/SKILL.md"),
+                "---\nname: handoff\nmetadata:\n  version: \"0.1\"\n---\nbody\n",
             );
             world
         }
@@ -1273,7 +1273,7 @@ mod tests {
     fn a_plan_lists_changes_and_keeps_and_changes_nothing() {
         let world = World::new("plan");
         world.hooks();
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         let before = world.tree();
         let reversal = world.run(false);
         assert_eq!(world.tree(), before);
@@ -1289,7 +1289,7 @@ mod tests {
             changes
                 .iter()
                 .any(|c| c
-                    .starts_with(".claude/skills: remove 1 generated skill directory (distill)")),
+                    .starts_with(".claude/skills: remove 1 generated skill directory (handoff)")),
             "{changes:?}"
         );
         let keeps = strings(&data["keeps"]);
@@ -1303,7 +1303,7 @@ mod tests {
     fn an_apply_removes_every_fgos_hook_and_generated_skill_and_keeps_what_is_the_persons() {
         let world = World::new("apply");
         world.hooks();
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         world.in_project(
             ".claude/skills/mine/SKILL.md",
             "---\nname: mine\n---\nmine\n",
@@ -1320,7 +1320,7 @@ mod tests {
         let reversal = world.run(true);
         let data = &reversal.data;
         assert_eq!(data["failed"], serde_json::json!([]), "{data}");
-        assert!(!world.project.join(".claude/skills/distill").exists());
+        assert!(!world.project.join(".claude/skills/handoff").exists());
         assert!(
             world.project.join(".claude/skills/mine/SKILL.md").exists(),
             "not an fgOS name"
@@ -1461,8 +1461,8 @@ mod tests {
         let outside = world.base.join("outside");
         world.put(&outside.join("hooks/settings.json"), "{}\n");
         world.put(
-            &outside.join("skills/distill/SKILL.md"),
-            &format!("---\nname: distill\n---\n{WRAPPER_STAMP}\n"),
+            &outside.join("skills/handoff/SKILL.md"),
+            &format!("---\nname: handoff\n---\n{WRAPPER_STAMP}\n"),
         );
         // A linked agent directory and a linked skills root.
         std::os::unix::fs::symlink(outside.join("hooks"), world.project.join(".claude")).unwrap();
@@ -1471,7 +1471,7 @@ mod tests {
             .unwrap();
         let outside_before: BTreeMap<_, _> = [
             outside.join("hooks/settings.json"),
-            outside.join("skills/distill/SKILL.md"),
+            outside.join("skills/handoff/SKILL.md"),
         ]
         .into_iter()
         .map(|f| (f.clone(), std::fs::read(f).unwrap()))
@@ -1500,21 +1500,21 @@ mod tests {
 
         // A link inside a generated directory stays and keeps the directory.
         let world = World::new("inner-link");
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         std::os::unix::fs::symlink(
             "/etc/hostname",
-            world.project.join(".claude/skills/distill/link.md"),
+            world.project.join(".claude/skills/handoff/link.md"),
         )
         .unwrap();
         let data = world.run(true).data;
         assert!(world
             .project
-            .join(".claude/skills/distill/link.md")
+            .join(".claude/skills/handoff/link.md")
             .is_symlink());
         assert!(
             !world
                 .project
-                .join(".claude/skills/distill/SKILL.md")
+                .join(".claude/skills/handoff/SKILL.md")
                 .exists(),
             "the file beside the link goes"
         );
@@ -1525,7 +1525,7 @@ mod tests {
     #[test]
     fn an_emptied_skills_root_is_removed_and_the_source_checkout_keeps_its_surfaces() {
         let world = World::new("emptied");
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         world.run(true);
         assert!(
             !world.project.join(".claude/skills").exists(),
@@ -1534,7 +1534,7 @@ mod tests {
         assert!(world.project.join(".claude").exists());
 
         let world = World::new("source");
-        world.stamped_skill("distill", "", "x\n");
+        world.stamped_skill("handoff", "", "x\n");
         let machine = Machine {
             payload: Ok(&world.project),
             ..world.machine(None)
@@ -1544,7 +1544,7 @@ mod tests {
         assert!(strings(&reversal.data["keeps"])
             .iter()
             .any(|k| k == &format!("skills: {SOURCE_CHECKOUT_SKIPPED}")));
-        assert!(world.project.join(".claude/skills/distill").exists());
+        assert!(world.project.join(".claude/skills/handoff").exists());
     }
 
     #[test]
@@ -1735,28 +1735,28 @@ mod tests {
     fn a_skill_whose_version_is_newer_than_the_releases_is_kept_and_an_unreadable_version_is_named()
     {
         let world = World::new("version");
-        world.stamped_skill("distill", "metadata:\n  version: \"0.10\"\n", "newer\n");
+        world.stamped_skill("handoff", "metadata:\n  version: \"0.10\"\n", "newer\n");
         let data = world.run(true).data;
         assert!(world
             .project
-            .join(".claude/skills/distill/SKILL.md")
+            .join(".claude/skills/handoff/SKILL.md")
             .exists());
         assert_eq!(data["skills"]["removed"], serde_json::json!([]));
         assert_eq!(data["skills"]["kept"][0]["why"], KEPT_BY_YOU);
 
         let world = World::new("version-equal");
-        world.stamped_skill("distill", "metadata:\n  version: \"0.1\"\n", "same\n");
+        world.stamped_skill("handoff", "metadata:\n  version: \"0.1\"\n", "same\n");
         world.run(true);
         assert!(
-            !world.project.join(".claude/skills/distill").exists(),
+            !world.project.join(".claude/skills/handoff").exists(),
             "the same version is the release's own"
         );
 
         let world = World::new("version-unquoted");
-        world.stamped_skill("distill", "metadata:\n  version: 9.9\n", "x\n");
+        world.stamped_skill("handoff", "metadata:\n  version: 9.9\n", "x\n");
         let reversal = world.run(true);
         assert!(
-            !world.project.join(".claude/skills/distill").exists(),
+            !world.project.join(".claude/skills/handoff").exists(),
             "an unreadable version counts as none"
         );
         assert_eq!(reversal.notes.len(), 1);
@@ -1828,16 +1828,16 @@ mod tests {
     fn a_tracked_skill_file_with_uncommitted_edits_is_kept_and_a_clean_one_goes() {
         let world = World::new("dirty");
         real_repository(&world);
-        world.stamped_skill("distill", "", "x\n");
-        world.in_project(".claude/skills/distill/references/a.md", "ref\n");
+        world.stamped_skill("handoff", "", "x\n");
+        world.in_project(".claude/skills/handoff/references/a.md", "ref\n");
         git(&world.project, &["add", "-f", ".claude"]);
         git(&world.project, &["commit", "-qm", "skills"]);
         std::fs::write(
-            world.project.join(".claude/skills/distill/references/a.md"),
+            world.project.join(".claude/skills/handoff/references/a.md"),
             "ref\nedited\n",
         )
         .unwrap();
-        world.in_project(".claude/skills/distill/untracked.md", "not tracked\n");
+        world.in_project(".claude/skills/handoff/untracked.md", "not tracked\n");
         let data = world.run(true).data;
         assert_eq!(data["failed"], serde_json::json!([]), "{data}");
         let kept: Vec<&str> = data["skills"]["kept"]
@@ -1850,25 +1850,25 @@ mod tests {
             kept,
             vec![world
                 .project
-                .join(".claude/skills/distill/references/a.md")
+                .join(".claude/skills/handoff/references/a.md")
                 .to_str()
                 .unwrap()]
         );
         assert!(world
             .project
-            .join(".claude/skills/distill/references/a.md")
+            .join(".claude/skills/handoff/references/a.md")
             .exists());
         assert!(
             !world
                 .project
-                .join(".claude/skills/distill/SKILL.md")
+                .join(".claude/skills/handoff/SKILL.md")
                 .exists(),
             "a clean tracked file goes"
         );
         assert!(
             !world
                 .project
-                .join(".claude/skills/distill/untracked.md")
+                .join(".claude/skills/handoff/untracked.md")
                 .exists(),
             "an untracked file is not a tracked edit"
         );
