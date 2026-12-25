@@ -1,8 +1,8 @@
 //! Connections: listens on the given addresses only, dials the given addresses, and carries one frame a stream.
 //! Lock order: the registry first, then the trust set.
 
-use std::collections::{BTreeMap, HashMap};
-use std::net::SocketAddr;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use quinn::crypto::rustls::{QuicClientConfig, QuicServerConfig};
@@ -79,6 +79,10 @@ struct Registry {
     dials: HashMap<String, (Peer, AbortHandle)>,
     errors: HashMap<String, String>,
     closed: bool,
+    /// The hosts of every address of the set.
+    callers: HashSet<IpAddr>,
+    /// A machine of the set has no address, so it may call from anywhere.
+    any_caller: bool,
 }
 
 struct Shared {
@@ -202,6 +206,11 @@ impl Link {
         registry
             .errors
             .retain(|machine, _| peers.contains_key(machine));
+        registry.callers = peers
+            .values()
+            .flat_map(|peer| peer.addresses.iter().map(SocketAddr::ip))
+            .collect();
+        registry.any_caller = peers.values().any(|peer| peer.addresses.is_empty());
         for (machine, peer) in peers {
             if !peer.addresses.is_empty() {
                 registry.dials.entry(machine.clone()).or_insert_with(|| {
@@ -293,6 +302,13 @@ impl Shared {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Whether a machine of the set may call from `host`. This only spares handshake slots; the key is still what
+    /// admits.
+    fn awaits(&self, host: IpAddr) -> bool {
+        let registry = self.registry();
+        registry.any_caller || registry.callers.contains(&host)
+    }
+
     /// Takes a connection into use if the set still gives its key to a machine, and serves what the peer sends.
     fn admit(self: &Arc<Self>, connection: Connection, hello: Vec<u8>) {
         let mut registry = self.registry();
@@ -377,6 +393,10 @@ async fn take(
 
 async fn accept(shared: Arc<Shared>, endpoint: Endpoint, handshakes: Arc<Semaphore>) {
     while let Some(incoming) = endpoint.accept().await {
+        if !shared.awaits(incoming.remote_address().ip()) {
+            incoming.ignore();
+            continue;
+        }
         let Ok(permit) = handshakes.clone().try_acquire_owned() else {
             incoming.refuse();
             continue;

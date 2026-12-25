@@ -110,6 +110,24 @@ async fn a_key_withdrawn_while_connected_loses_its_connection_and_stays_out() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_caller_from_a_host_no_listed_machine_has_gets_no_answer_whatever_its_key() {
+    let (a, b) = (Node::new("a"), Node::new("b"));
+    // Nothing listens on either port: only b dials.
+    a.trusts(&[("b", &b.key, Some(SocketAddr::from(([127, 0, 0, 2], 9))))]);
+    b.trusts(&[("a", &a.key, Some(a.address()))]);
+    until("a failed dial", SOON, || b.dial_error("a").is_some()).await;
+    sleep(SEVERAL_DIALS).await;
+    assert!(b.dial_error("a").unwrap().contains("no handshake in time"));
+    assert!(!a.connected_to("b"));
+
+    a.trusts(&[("b", &b.key, Some(loopback(9)))]);
+    until("the same machine at its own host", SOON, || {
+        a.connected_to("b")
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_key_listed_for_two_machines_names_neither() {
     let (a, b) = (Node::new("a"), Node::new("b"));
     a.trusts(&[("b", &b.key, None), ("other", &b.key, None)]);
