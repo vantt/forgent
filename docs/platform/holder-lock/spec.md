@@ -33,7 +33,7 @@ Holder-lock answers one question for every cold lock in fgOS: who holds this res
 
 Every caller (the Node facade, a Rust crate, a git hook) goes through one port with one set of operations. Each operating system has one driver behind the port, and the port reports the guarantee level that driver gives on the filesystem the lock files live on. Nothing in the public interface is POSIX-only: a caller never sees a file descriptor or a handle of the operating system.
 
-The component owns the cold locks, the main checkout mutex, the merge slot and `worktree-admin` (sections 14 and 16). The state store's hot mutex (`state`, `porting-events`) is built on the same facade for its cleanup lock but is implemented by the state store, not by this component (section 15).
+The component owns the cold locks, the main checkout mutex, the merge slot and `worktree-admin` (sections 14 and 16). The state store's hot mutex (`state`) is built on the same facade for its cleanup lock but is implemented by the state store, not by this component (section 15).
 
 ## 2. Ownership boundary
 
@@ -160,7 +160,7 @@ Ranks (a scope may only take a lock of a higher rank than every lock it holds):
 | 50 | `main-checkout` | mutex |
 | 55 | git's own `index.lock`: outside fgOS, no row; the hook tries rank 50 once | — |
 | 58 | `event-seal` | mutex |
-| 60 | `state`, `porting-events` | hot-mutex |
+| 60 | `state` | hot-mutex |
 | 70 | `event-append` | mutex |
 | 75 | `lane-door` | mutex |
 | 80 | leaves: `advance`, `reconcile`, `recovery`, `full-suite`, `provider-account`, `provider-state`, `worker-session`, `agent-trust-store`, `identity-pins`, `identity-directory`, `observe`, `activation`, `install`, `project-config`, `global-config`, `mailbox`, `session-rotation`, `lane`, `head-seat`, `watcher` | mutex, lease |
@@ -307,9 +307,9 @@ The main checkout is written by claim, merge, land and the `.fgos` checkpoint. I
 
 `FGOS_MAIN_LOCK_HOLDER_PID`, the holder record with its `ttlMs`, the recognition of the same identity as a refresh, the `protocol.json` marker and the `ambiguous` state of v1 do not exist in v3. A stuck holder is handled by section 17.
 
-## 15. Hot state mutex and porting events
+## 15. Hot state mutex
 
-No writer takes a hot mutex today. The Node Work state store, which took one transaction at a time per clone through `withStateTx(fgosDir, fn, {resource})` (`src/state/hot-lock.mjs`, deleted in c59e306753; contract [`hot-lock.v1.json`](../../../packages/holder-lock/contracts/hot-lock.v1.json)), was deleted in harden phase 5m, and the porting log left with the distill move. The registry rows `state` and `porting-events` (rank 60, kind `hot-mutex`) stay, so a record an older release left behind is still read, judged and cleaned by the paths below. The writer rules that follow (fast path, release limit, critical section rules, lock order) describe that writer as it stood at 468c61e7a6; the contract's `vectors.read` and `vectors.clear` and the Rust reader and cleaner are current. The mutex replaced `events.lock`, `runtime/claims.lock` and `porting/events.lock`: claims and events were one critical section, so the worker-slot ceiling was checked in the same transaction as the claim.
+No writer takes a hot mutex today. The Node Work state store, which took one transaction at a time per clone through `withStateTx(fgosDir, fn, {resource})` (`src/state/hot-lock.mjs`, deleted in c59e306753; contract [`hot-lock.v1.json`](../../../packages/holder-lock/contracts/hot-lock.v1.json)), was deleted in harden phase 5m, and the porting log left with the distill move. The registry row `state` (rank 60, kind `hot-mutex`) stays, so a record an older release left behind is still read, judged and cleaned by the paths below. The `porting-events` row was retired on 2026-12-25 (section 20). The writer rules that follow (fast path, release limit, critical section rules, lock order) describe that writer as it stood at 468c61e7a6; the contract's `vectors.read` and `vectors.clear` and the Rust reader and cleaner are current. The mutex replaced `events.lock`, `runtime/claims.lock` and `porting/events.lock`: claims and events were one critical section, so the worker-slot ceiling was checked in the same transaction as the claim.
 
 **One reader, one cleaner.** The record's reader and its compare-and-clear are the holder-lock crate's, [`hot_record.rs`](../../../packages/holder-lock/rust/src/hot_record.rs): it reads the file's bytes as an opaque token (a torn record that is not valid UTF-8 equals itself and is `unreadable`, never reclaimed), and removes a record only while it still holds exactly the token it was shown. `fence.rs` (section 17) and `fgos lock-status` call it directly; the addon entry points the deleted Node writer used (`hotRecordRead`, `hotRecordUnlinkIfUnchanged`, `hotRecordReclaim`) went with it in c59e306753. The cases are the rows of `hot-lock.v1.json` (`vectors.read`, `vectors.clear`). A door row (`read and clear a hot mutex record`) admits only `hot_record.rs` and fails any second reader or cleaner.
 
@@ -339,7 +339,7 @@ A hung live holder is never taken over. `fgos lock fence <name>` is the one door
 2. It signals nothing until the person has confirmed with `--yes`. Without `--yes` it prints the holders it found and refuses with `lock-fence-not-confirmed` (exit 2), on a terminal too: there is no `Stop these processes? [y/N]` question, because a verb served by the host never waits for a person.
 3. It sends SIGTERM and then SIGKILL to each by identity ([process spec](../process/spec.md)); the lock releases when they are dead. There is no path that takes a lock from a live holder.
 4. Where holders are `unlistable` (Windows) the person stops the process and runs `fgos lock fence <name> --attest-stopped`, which only re-checks by try-lock.
-5. A hot mutex (`state`, `porting-events`, section 15) is held by its record file, not by a kernel lock the holder keeps. `fgos lock fence state` reads the record: a holder it proves alive is ended like any other holder (once confirmed); a record that does not parse, or whose holder cannot be judged here (a process the Windows host cannot open, a foreign pid namespace), is removed only with `--attest-stopped`. The record is removed under the reclaim lock and only while it still holds the bytes that were read, so a holder that arrived meanwhile is never cleared.
+5. A hot mutex (`state`, section 15) is held by its record file, not by a kernel lock the holder keeps. `fgos lock fence state` reads the record: a holder it proves alive is ended like any other holder (once confirmed); a record that does not parse, or whose holder cannot be judged here (a process the Windows host cannot open, a foreign pid namespace), is removed only with `--attest-stopped`. The record is removed under the reclaim lock and only while it still holds the bytes that were read, so a holder that arrived meanwhile is never cleared.
 
 The fence is a use case of the crate, [`fence.rs`](../../../packages/holder-lock/rust/src/fence.rs), and the host serves `fgos lock fence` natively (no Node process). It resolves the registry row's path (with `--param key=value` for parametric rows, never guessing a missing value), refuses a lock held by the fencing process or one of its parents, signals only through `fgos_process::control` by identity, waits 5000 ms for SIGTERM and 3000 ms after SIGKILL, and probes. Skill: [fgos-lock-fence](../../../core/skills/fgos-lock-fence/SKILL.md).
 
@@ -433,3 +433,5 @@ with `runDir=<common>/fgos/git`, resolving to
 dispatch recovery, not a new lock kind. Git takes it after its resource authority;
 Publication retains event-seal authority without acquiring this leaf, and
 ConfigChange retains repo-config 80 without a peer-rank leaf.
+
+- **2026-12-25 — The `porting-events` hot-mutex row is retired (owner, chat).** No writer has taken it since the porting log moved to the distill skill (e12649b6f1), and the distill skill itself has left the repository for skillstation. The registry row, its `hot-lock.v1.json` resource and its place in `hot_record::RESOURCES` are deleted; `state` stays. Why: the row kept a lock for a state that no release writes any more. Only this checkout and no other workspace held such a record, so no cleanup path is lost.

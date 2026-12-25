@@ -129,7 +129,7 @@ There is one implementation of the core: the Rust crate `fgos-event-store`. Ther
 ## 4. Layering and locks
 
 ```text
-consumers (Work, porting, observe ...)    register streams; own gates, reducers, caches
+consumers (Work, observe ...)    register streams; own gates, reducers, caches
      |  read(cursor) / append(stream, events, cursor) / seal / sync / export
 Event Store (fgos-event-store)            envelope, open logs, seal, reader, order, sharing
      |                 |                    |
@@ -162,7 +162,7 @@ Rank order today (`docs/platform/holder-lock/spec.md:114-126`): `main-checkout` 
 | Machine id | Names the published ref `refs/fgos/events/<machine-id>` | 1. repository-local git config `fgos.machineId` (per clone, never tracked); 2. `<stateRoot>/machine-id`, minted once by the Identity component (`fgos doctor --fix`, fix `identity-machine-id`) as `<hostname-slug>-<6 random base32>`. Format `^[a-z0-9][a-z0-9-]{1,62}$`, checked in one place, `fgos_identity::machine::valid_machine_id`; Event Store reads it through that crate and keeps only this ref-name rule (the per-clone override) and its own error codes. `stateRoot` is holder-lock's (`docs/platform/holder-lock/spec.md:168-178`), so a process with another state root is another machine, as holder-lock already defines |
 | Store id (`origin`) | Ordering identity of one open root; one per clone | Minted at first append, random 128-bit, written once to `<eventOpenRoot>/store.json` with the machine id at creation. Moving the clone moves the file, so the store keeps its id. On Linux a renumbered block device does not change that (section 8) |
 | Stream | One sequence space inside a store: `project`, `local`, or `branch:<branch-key>` | Scope of the registered type; branch key below |
-| Project consumer stream (clarification, 2026-10-20) | `project:<name>`: a `project`-scope sequence space of its own for one consumer, for example `project:porting` (no consumer since 2026-12-15: porting state went back to the distill skill; the stream stays readable for its one-time export) (the plan’s project consumer stream clarification; Work keeps `project`). It has its own `seq` and open log but is sealed onto the same `refs/fgos/events/<machine-id>` and shared exactly like `project`. `<name>` follows the branch-key slug grammar | Declared by the consumer's registry entry; no protocol change |
+| Project consumer stream (clarification, 2026-10-20) | `project:<name>`: a `project`-scope sequence space of its own for one consumer, for example `project:porting` (porting used it until 2026-12-15, when porting state went back to the distill skill; no stream of that name is read from legacy history any more, see the decision entry of 2026-12-25 at the end of this spec) (the plan’s project consumer stream clarification; Work keeps `project`). It has its own `seq` and open log but is sealed onto the same `refs/fgos/events/<machine-id>` and shared exactly like `project`. `<name>` follows the branch-key slug grammar | Declared by the consumer's registry entry; no protocol change |
 | Writer | Who wrote the event (`src`) | Session Identity `{id, source}`; recorded, never used for order or lock authority |
 
 The ref is per machine because that is the unit of sharing; the store id is per clone because two clones on one machine have independent open logs and must not share a sequence space (section 14).
@@ -569,7 +569,7 @@ Stop-everything cutover, one change, on all three machines and every workspace (
 
 1. Stop every fgOS writer on every machine: a procedure the operator carries out on all three machines, not something one scan can see. `fgos events migrate` runs the quiesce scan only for the workspace it migrates; it finds that workspace's writers (cwd in its root or a listed worktree, or a typed `--dir`/`--worktree`/`--cwd`/`-C` root) and is blind to every other machine and to processes of other workspaces on this one, which do not block it. A launcher that serves the workspace from another directory (`fgos-gateway`, a run supervisor) is not found either: its children run inside the workspace and are found while they run, and one started after the scan meets write admission and the fence, but the operator stops such launchers as part of this step. Each machine commits and pushes its tracked event changes to main (they still merge by `merge=union`).
 2. On one machine, pull main. Record the pre-cutover Work view (view and `revision`; the `snapshot` anchor is excluded because the cursor replaces it).
-3. Import once: one commit on `refs/fgos/legacy` whose tree holds the tracked files byte for byte under their current names (`events.jsonl`, `events/<name>.jsonl`), plus `porting/events.jsonl` of any workspace that has one, and `seal.json {kind: "legacy", fromCommit, treeOfFgosEvents}`. Keeping names keeps the legacy order `(ts, file, seq)` of `src/state/replay.mjs:876-880` (deleted in c59e306753) identical.
+3. Import once: one commit on `refs/fgos/legacy` whose tree holds the tracked files byte for byte under their current names (`events.jsonl`, `events/<name>.jsonl`), and `seal.json {kind: "legacy", fromCommit, treeOfFgosEvents}`. Keeping names keeps the legacy order `(ts, file, seq)` of `src/state/replay.mjs:876-880` (deleted in c59e306753) identical.
 4. Rebuild the Work view through the new reader and compare with step 2 byte for byte. Any difference stops the cutover.
 5. In the same commit on main: delete the tracked event files, `state.json` and both backups; delete the `merge=union` line (`.gitattributes:15`); delete the code of section 19. Push main and `refs/fgos/legacy`.
 6. On the other machines: pull main, run setup (refspec, machine id), fetch, rebuild, compare the view.
@@ -606,13 +606,13 @@ Not removed here: stripping `.fgos` from worktrees and the general `fgos-write-r
 
 **Observe and `fgos-work-state`.** They read events through the crate (`work_source.rs:470-480` today reads files). Observe's own stores become `local` streams in a later change.
 
-**Porting store.** Retired (e12649b6f1): porting state left the platform for the distill skill ([distillery spec](../distillery/spec.md)), so no porting consumer or gate remains; events already in the `project:porting` stream are taken over once by the skill's migration script.
+**Porting store.** Retired (e12649b6f1): porting state left the platform for the distill skill ([distillery spec](../distillery/spec.md)), so no porting consumer or gate remains; the one-time takeover of events in the `project:porting` stream ended on 2026-12-25 with that script (decision history).
 
 ## 21. Setup, doctor and configuration
 
 Migration selects its attempt id inside `import_legacy` under event-seal and returns it with the pin as execution metadata; the tracked fence keeps only `legacyRefOid`, `sealDigest` and `fromCommit`. The quiesce gate excludes another running `fgos events migrate` process; the seal is released before ScopedCommit, and Git's known-id refusal remains the final arbiter. A settled committed attempt whose HEAD was subsequently reset by hand retains its id and fails closed into Git recovery; it is not silently retried. This checkout predates Git 05's `Outcome::CommitRejected` variant, so attempt selection decodes the existing serialized outcome tag until integration permits a direct enum match.
 
-Routine consumers use fixed roots (`.fgos/`, `docs/distillery/state/porting/` (deleted in 51bee6b53), `porting/`) plus porting roots discovered by a previous import. There is no configured porting-directory setting. Before cutover, doctor's `event-store-legacy-layout` warning is the guard for a tracked porting log outside those roots; run the full migration before admitting v4 writes on that layout.
+Routine consumers use the fixed root `.fgos/`. A porting log is no longer a legacy root (2026-12-25): the legacy import carries only the Work files, and a `porting/` entry in a legacy tree is refused as an unsafe entry.
 
 Config defaults merged by `fgos setup` (retired in 12f8a187a) (added only when missing, global then project):
 
@@ -1307,3 +1307,5 @@ Dated clarification; no wire format changes (plan `261223-0017-reboot-keeps-repo
 - **A renumbering before the record exists** is refused; nothing is adopted silently. The repair is `fgos doctor --fix --only git-common-dir-identity`, which reads the recorded machine id and identity through `StoreIdentity::recorded`.
 - **Older releases.** They refuse a store that records the `fsid:` form.
 - **Proof.** `packages/event-store/rust/tests/registry_identity_layout.rs` (`a_renumbered_device_is_accepted_only_through_the_record_of_this_directory`, `an_old_store_gains_the_record_at_its_next_append_and_not_on_a_read`).
+
+- **2026-12-25 — Legacy porting reads are retired (owner, chat).** `project:porting` is no longer read from legacy history, `porting/*/events.jsonl` is no longer an allowed export or import path, and diagnostics no longer lists the stream. Why: the one reason to keep them was the one-time takeover of porting events by the distill skill's `migrate-porting-events.mjs`, and the distill skill has left the repository for skillstation, where its 0.3 layout keeps a lesson's decision on the lesson and Git as its history. The owner confirmed no other workspace holds a porting log or a `refs/fgos/legacy` tree with one. The stream name remains a valid project consumer stream name, so tests and hash vectors that use `project:porting` as a sample second stream are unchanged.

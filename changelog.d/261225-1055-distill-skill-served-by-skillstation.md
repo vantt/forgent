@@ -1,2 +1,3 @@
 - Removed: the `distill` skill and its fgOS-side couplings (the `distill` task-spec, its entry in the placeholder agent's skills, the porting test); the skill is now served by skillstation as `distill-repo` (0.3) and `docs/distillery/` uses its YAML layout.
 - Changed: the shaping skill's "distill mode" is now "document-to-discussion mode"; it never used the distill skill.
+- Removed: the Event Store's legacy porting reads (`project:porting` from legacy history, `porting/*/events.jsonl` export and import paths) and the `porting-events` hot-mutex row of the holder-lock registry; both served only the retired porting log.
