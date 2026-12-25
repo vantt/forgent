@@ -35,7 +35,7 @@ The discussion is settled, so its D1 to D4 are in force and are only cited here.
 3. [core] Each of the 39 cases has one recorded result in `bind-case-results.tsv` of this directory: `added` to
    `packages/execution/contracts/bind.v1.json` and green in `golden_bind.rs`; `proven` by a named test; or `retired`,
    with the decision or commit that changed the rule. A case that shows a fault in today's code is recorded as `fault`
-   with its backlog row and is not fixed here. Check: the command in phase 1, Verify, and the reviewer's reading of
+   with its backlog row and is not fixed here. Check: the command in phase 1, Verify (on the phase branch, before it lands), and the reviewer's reading of
    the test each `proven` row names.
 4. [core] None of the 41 branches is left in `refs/heads` on fg-server2, and this work deleted no other branch.
    Check: `bash plans/261225-2105-pick-up-bind-cases-delete-reviewed-branches/delete-branches.sh` (read-only without `--delete`) reports 41 gone; the
@@ -87,7 +87,7 @@ phase to broader cases; phase 1 starts from it. The delete door exists; nothing 
 | Risk | Level | What proves it |
 |---|---|---|
 | A deleted branch held something the comparison missed | medium | not proven: the discussion's section 6 compared added lines, not behaviour. The owner accepts this gap in the approval |
-| Phase 1's test reads another checkout's file and is green for nothing | medium | the red check in phase 1, step 4 |
+| Phase 1's test reads another checkout's file and is green for nothing | medium | its own build directory and the red check in phase 1, step 4 |
 | A branch gained commits after the review | low | the script compares each tip, then the door deletes only that tip; all 41 matched on 2026-12-25 |
 | The branch with the cases is deleted too early | low | the script's check for the results file on `origin/main` |
 | A case is called proven when it is not | low | each `proven` row names a test, and the phase's reviewer reads that test |
@@ -142,20 +142,22 @@ is on main, for the owner to run the script (phase 2).
 
 Reader: a fresh general-purpose agent, 2026-12-25, that did not write the plan and was not given the planner's reasoning.
 Worst case: one of the 39 branches held by nothing else has a behaviour the line comparison missed, and Git's next automatic cleanup removes it soon after the delete. The plan has no formula or threshold.
-Not checked: a real delete; the line comparison itself was not repeated; whether any of the 39 cases is a duplicate; `fgos coding test run` and the release check end to end; the owner's terminal.
+Not checked: a real delete; the line comparison itself was not repeated; whether any of the 39 cases is a duplicate; `fgos coding test run` and the release check end to end; the owner's terminal; copies of these branches on other machines.
 
 | finding | disposition |
 |---|---|
-| 1. The replay test reads the file of the checkout it was compiled in, and a head's checkouts share one build directory, so phase 1 can be green on another tree's file | accepted: phase 1 rebuilds the test and must first see a wrong expectation turn red in the same tree |
+| 1. The replay test reads the file of the checkout it was compiled in, and a head's checkouts share one build directory, so phase 1 can be green on another tree's file | accepted: phase 1 runs it in an empty build directory of its own and must first see a wrong expectation turn red |
 | 2. The verify script misses a changed or removed existing case and accepts any evidence | accepted: it now compares every existing case and looks up the test each `proven` row names |
 | 3. "Cannot be reliably undone" is too mild: 39 tips are held by nothing else and may go at the next cleanup | accepted: the risks say so, and so does the approval question |
 | 4. The five refusals are not absent from today's tests, only as final answers of the bind file | accepted: reworded, and phase 1 reads the two missing files |
 | 5. A third test reads `bind.v1.json` | accepted: named, and phase 1 runs it |
 | 6. One of the two retired cases would still pass | accepted: the evidence says it was removed on purpose |
 | 7. The script reports 41 gone in a repository that never had the branches | accepted: it refuses any machine but fg-server2 and a repository without main |
-| 8. Only the script's own log shows that nothing else was deleted | accepted: it saves the branch list before and after |
+| 8. Only the script's own log shows that nothing else was deleted | accepted: it saves the branch list before the first run and after the last |
 | 9. Smaller gaps: question fields, closing land, footprint, who runs the affected tests, the word for a fault | accepted: each corrected |
 | 10. That the branches hold nothing missed is not proven | accepted: put to the owner under Beyond the rule |
+| Recheck, same reader: findings 2 to 7 and 9 are closed; 1 and 8 were closed only in part | accepted: the separate build directory and the kept first branch list are the rest of the fix |
+| Recheck: phase 1 step 4 named the wrong commands, and the verify script only works before the land | accepted: both corrected |
 
 ## Risks and rollback
 

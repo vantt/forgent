@@ -26,7 +26,8 @@ is on `origin/main`.
 3. When the owner has answered, run the script again without `--delete`. Every branch must be `gone`. A branch that was
    skipped is reported to the owner with the reason the log gives; it is not deleted by other means.
 4. Read the log the script names (`.fgos/runtime/tmp/delete-reviewed-branches.log`). Every `deleted` line must be one
-   of the 41. Compare `branches-before.txt` and `branches-after.txt` beside it: another session may have added or
+   of the 41. Compare `reviewed-branches-before.txt` (from the first run) and
+   `reviewed-branches-after.txt` (from the last) beside it: another session may have added or
    removed a branch meanwhile, so explain any name that is not a `deleted` line.
 5. Write the closing report in `reports/` (name from `fgos convention name`): criteria 1 to 4 with their evidence, the
    comparison of 2026-12-24 with the verdict of each branch, the count of cases per result, and

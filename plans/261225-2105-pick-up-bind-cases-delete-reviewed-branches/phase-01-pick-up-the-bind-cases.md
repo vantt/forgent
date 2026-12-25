@@ -27,10 +27,10 @@ only machine that holds the branch.
    states were broken; the same area or a similar name is not enough. A ranking rule already proven in the seat-binding
    file is proven there, unless the case shows how the bind passes it on. Otherwise it is `added`. When in doubt, add.
 3. Copy each `added` case as it is, byte for byte, next to the cases of its kind in `vectors`. Change no existing case.
-4. Run the replay, red first. The test reads the file of the checkout it was compiled in, and checkouts can share one
-   build directory, so a green can be about another tree. Change one `expect` of an added case, run the first two
-   commands of Verify and see that case named as different; restore it and run them again. No red means the wrong file
-   was read. All 39 passed on 2026-12-25. If one is red now, find the commit that changed the rule: a deliberate
+4. Run the replay, red first. Checkouts can share one build directory, and then the test can read another checkout's
+   file or link its code, so the replay gets an empty build directory of its own. Change one `expect` of an added case,
+   run the `cargo test` command of Verify and see that case named as different; restore it and run the command again. No
+   red means the wrong file was read. All 39 passed on 2026-12-25. If one is red now, find the commit that changed the rule: a deliberate
    change makes the case `retired` with that commit; otherwise it is a fault, so leave the case out, open a backlog row
    (`fgos backlog add`) and record the case as `fault` with the row id.
 5. Write `bind-case-results.tsv`: a header line `name<TAB>result<TAB>evidence`, then one row for each of the 41 names.
@@ -64,8 +64,7 @@ for name, result, evidence in rows:
         assert test and os.path.isfile(path) and test in open(path).read(), name
 print("41 names, one result each")
 PY
-touch packages/execution/rust/tests/all.rs
-cargo test -p fgos-execution --test all golden_
+CARGO_TARGET_DIR="$(mktemp -d)" cargo test -p fgos-execution --test all golden_
 fgos coding test run --base <branch point>
 ```
 
