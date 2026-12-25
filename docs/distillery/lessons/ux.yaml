@@ -46,6 +46,85 @@ lessons:
     final_score: 12
     decision: {state: candidate}
 
+  - key: exhausted-rounds-ask-carries-a-named-recommendation
+    domains:
+      - ux
+      - quality-gates
+    layer: enforcement
+    what: >-
+      When a stage's review or build rounds are used up, its judgment must return exactly
+      one ask (an object, not a list) with a recommendation whose option is one of the
+      stage's declared option ids, or none with a reason. The schema's comment says a list
+      let the judgment return no ask at all and the operator got a question with no
+      recommendation.
+    notable: >-
+      The shape of the output makes "a question with no recommendation" unrepresentable.
+      Each option is tied to a named route, and a recommendation says what would change its
+      mind. The same pattern is used by split (create-branch), drain (approve) and triage.
+    where:
+      - archon-software-factory@97958297ad02:.shared/schemas/exhausted.yaml#L1-L22
+      - archon-software-factory@97958297ad02:split/split.yaml#L226
+      - archon-software-factory@97958297ad02:drain/drain.yaml#L483
+      - archon-software-factory@97958297ad02:.shared/commands/exhausted.md#L1-L38
+      - archon-software-factory@97958297ad02:.shared/ask.md#L33-L35
+    contrast: extends
+    host: core/skills/_shared/owner-communication.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: owner asked with no recommendation; b: the five-part form exists as prose, with
+        no schema forcing it; d: a required field. One source.
+    final_score: 6
+    keywords:
+      - recommendation
+      - ask
+      - one-more-round
+    decision: {state: candidate}
+
+  - key: an-item-ends-only-after-the-comment-that-says-why-exists
+    domains:
+      - ux
+      - workflow
+    layer: enforcement
+    what: >-
+      When a change is dropped or reshaped, the pull request is closed without merging and
+      the branch kept; the explaining comment is upserted against a marker first, and only
+      then does the item end. A failed comment fails the run so it can be resumed, and a
+      change that could not be closed stops the item in attention. The comment is written
+      for a reader who sees only the issue, names no stage or run, and takes its reasons
+      only from the given input.
+    notable: No item disappears without a visible reason, and re-runs replace rather than add.
+    where:
+      - archon-software-factory@97958297ad02:close/close.yaml#L3-L8
+      - archon-software-factory@97958297ad02:close/close.yaml#L113-L127
+      - archon-software-factory@97958297ad02:say-why/commands/explain.md#L23-L30
+      - archon-software-factory@97958297ad02:say-why/say-why.yaml#L35-L54
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an item ends with no reason the owner can read later; b: no host rule linking end
+        to an explanation; d: an ordering in the stage. One source.
+    final_score: 6
+    keywords:
+      - say-why
+      - marker
+    decision: {state: candidate}
+
   - key: gate-bypass-banner
     domains:
       - ux
@@ -81,6 +160,82 @@ lessons:
       - automation posture visibility
     decision: {state: candidate}
     legacy: true
+
+  - key: ask-only-for-decisions-that-are-not-the-stages-own
+    domains:
+      - ux
+      - orchestration
+    layer: wording
+    what: >-
+      A stage hands a decision to an operator only when nobody else could choose it.
+      Excluded: choices the stage can make, answers the project already gave in its rulings
+      file, things it can look up, doubts, and asking for permission. The stage reads the
+      rulings first. Its test: if nobody would choose differently from you, it is not an
+      ask.
+    notable: >-
+      A written bar for what is askable, plus a place where past decisions are kept so the
+      same question is not asked twice. Converges with fgOS owner-communication (ask only to
+      set direction) and with the superpowers ask-only-when-the-answer-changes lesson.
+    where:
+      - archon-software-factory@97958297ad02:.shared/ask.md#L5-L22
+      - archon-software-factory@97958297ad02:policy/rulings.md#L5-L7
+    contrast: extends
+    host: core/skills/_shared/owner-communication.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: the owner is asked what the system could decide; b: fgOS has the rule as doctrine
+        but no rulings file the stage reads before asking. One source here.
+    final_score: 4
+    keywords:
+      - rulings
+      - ask
+    decision: {state: candidate}
+
+  - key: the-operators-agent-brings-every-ask-until-told-which-it-may-answer
+    domains:
+      - ux
+      - orchestration
+    layer: enforcement
+    what: >-
+      An agent operating the factory for a person brings every ask to them until told which
+      kinds it may answer. Landing, public-format changes and previously overruled items
+      stay with the person. Every answer carries a reason, a recommendation flag is refused
+      on an ask that has none, and a policy or ruling is suggested only on repeated
+      patterns, never written from a single answer.
+    notable: >-
+      Delegated answering is opt-in and typed by ask kind, with an audit reason on each
+      answer.
+    where:
+      - archon-software-factory@97958297ad02:skill/archon-software-factory/SKILL.md#L26-L27
+      - archon-software-factory@97958297ad02:skill/archon-software-factory/asks.md#L7-L25
+      - >-
+        archon-software-factory@97958297ad02:skill/archon-software-factory/policies.md#L43-L44
+    contrast: new
+    host: core/instructions/owner-communication.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an agent answers a landing ask on the owner's behalf with no standing permission;
+        b: no host rule for typed delegation; d: a refusal in the answer verb. One source.
+    final_score: 3
+    keywords:
+      - delegation
+      - asks
+    decision: {state: candidate}
 
   - key: silent-bookkeeping
     domains:
@@ -441,6 +596,35 @@ lessons:
         dạy-học-như-side-effect-của-ship. Operational-gate: không phải mọi thứ đáng dạy. R2;
         E1 một nguồn; F2 skill + template. Đáng khi forgent có người-học ngoài agent
         (onboarding, teammate)
+
+  - key: complexity-label-beside-every-ask
+    domains:
+      - ux
+    layer: craft
+    what: >-
+      At triage a separate judge labels an item plain, ordinary or involved from the item
+      alone, with one sentence of why. Every later ask on the item and the attention summary
+      starts with the label. It routes nothing and changes nothing.
+    notable: >-
+      Puts risk beside the question, so the owner decides how much attention to give without
+      reading the whole item. Cheap to adopt because it routes nothing.
+    where:
+      - archon-software-factory@97958297ad02:complexity/complexity.yaml#L1-L10
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: helps owner attention, but no recorded failure of the host depends on
+        it.
+    final_score: 0
+    keywords:
+      - complexity
+      - attention
+    decision: {state: candidate}
 
   - key: visual-self-review-pattern
     domains:

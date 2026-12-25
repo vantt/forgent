@@ -1569,6 +1569,133 @@ lessons:
       - parked-with-ruling
     decision: {state: candidate}
 
+  - key: a-wait-on-checks-releases-the-slot-and-wakes-the-stage
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      A stage that finds checks running ends waiting with a wait on the pull request's
+      checks at its head, which releases its agent and its slot; the same stage restarts
+      when they settle. If the forge cannot name the pull request and commit, it asks
+      instead of waiting on nothing. An open wait is listed as overdue after 90 minutes (a
+      red-branch hold after a day) but stays open, and a second wait at the same commit
+      becomes an ask.
+    notable: >-
+      No agent sits polling CI, and a wait cannot be forgotten silently: overdue shows in
+      attention. fgOS has wake-based waits; the bounded-overdue and one-wait-per-commit rule
+      are additions.
+    where:
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L906-L921
+      - archon-software-factory@97958297ad02:.shared/checks-wait.ts#L1-L31
+      - archon-software-factory@97958297ad02:landed/scripts/verdict.ts#L16-L24
+      - archon-software-factory@97958297ad02:host/commands/host.md#L39
+      - archon-software-factory@97958297ad02:.shared/scripts/landing.ts#L47-L56
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a waiting stage holds a slot or waits for ever on a check that will not finish;
+        b: no overdue marker or one-wait-per-commit bound documented in the host; d: a wait
+        with an overdue threshold. One source.
+    final_score: 4.5
+    keywords:
+      - waiting
+      - overdue_wait
+    decision: {state: candidate}
+
+  - key: one-narrowed-round-before-asking-once-rounds-are-used-up
+    domains:
+      - orchestration
+      - quality-gates
+    layer: enforcement
+    what: >-
+      When rounds are used up, a judge decides whether one self-sent narrowed round can
+      settle what is left: a few named fixes, no decision open, and no earlier narrowed
+      round recorded since planning. In an operator-granted round only a failed check or a
+      real defect returns the change; smaller points are declined as follow-up. The
+      returning kind of finding is asked about in order: can the change handle less, which
+      single place should decide, then replan.
+    notable: >-
+      A bounded alternative to asking: one last cheap attempt, itself limited to once, then
+      the owner. The same text states that a growing change returned for what it grew points
+      to removing what was added.
+    where:
+      - archon-software-factory@97958297ad02:.shared/last-round.md#L1-L22
+      - archon-software-factory@97958297ad02:.shared/scripts/ending.ts#L17-L22
+      - archon-software-factory@97958297ad02:.shared/came-back.md#L1-L9
+      - archon-software-factory@97958297ad02:.shared/commands/exhausted.md#L32-L36
+      - archon-software-factory@97958297ad02:host/commands/host.md#L48-L50
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: the owner is asked about leftovers a single narrowed round would settle, or a
+        change grows each round; b: host has frame budget rows but no narrowed-round rule;
+        d: a once-only check on earlier runs. One source.
+    final_score: 4.5
+    keywords:
+      - last_round
+      - narrowed
+      - growth
+    decision: {state: candidate}
+
+  - key: an-ask-ends-the-run-and-the-rerun-gets-answers-as-decisions
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      An ask ends the run. When answered, the same stage starts again with every answer on
+      the item, oldest first, as decisions already made. Therefore all decisions of a run
+      are collected into one ask, several questions are merged into one, nothing builds on
+      an open decision, and an ending that hands on to nothing always raises an ask with a
+      reason.
+    notable: >-
+      Parking and resuming are the same mechanism. Merging into one ask matters because
+      answers that chose different options start nothing. No silent stop is possible. Close
+      to fgOS parking owner questions and batching them.
+    where:
+      - archon-software-factory@97958297ad02:.shared/ask.md#L37-L49
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L182-L188
+      - archon-software-factory@97958297ad02:.shared/scripts/ending.ts#L83-L120
+      - archon-software-factory@97958297ad02:.shared/scripts/landing.ts#L87-L106
+    contrast: extends
+    host: core/instructions/owner-communication.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a question left open blocks unrelated work, or answers to a split ask start
+        nothing; b: host batches questions but has no rule that a stage rerun receives
+        answers as settled decisions; d: a script merging asks. One source.
+    final_score: 4.5
+    keywords:
+      - ask
+      - rerun
+      - answers as decisions
+    decision: {state: candidate}
+
   - key: pinned-tier-agent-types
     domains:
       - orchestration
@@ -1615,6 +1742,47 @@ lessons:
       - digest contract
     decision: {state: candidate}
 
+  - key: returns-the-change-did-not-cause-cost-no-round
+    domains:
+      - orchestration
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Returns caused by the landing branch moving (behind or conflicting) and by stale
+      generated files carry no start limit, because the change did not fail and costs no
+      round. A real finding beside a stale generated file still returns and still counts. An
+      answer from an operator also counts under no limit.
+    notable: >-
+      The budget measures the builder's failures only. Infrastructure and unrelated movement
+      do not consume the approved frame. Matches the frame-budget row that says infra rounds
+      are not counted.
+    where:
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L679-L712
+      - archon-software-factory@97958297ad02:stage-host/scripts/conflict.ts#L1-L50
+      - archon-software-factory@97958297ad02:stage-host/scripts/regenerate.ts#L11-L13
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L1196-L1197
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: infra rounds eat the budget and a change is stopped for reasons that are not its
+        own; b: host counts fix rounds but states no rule for non-failures; d: a binding
+        without a limit. One source.
+    final_score: 4.5
+    keywords:
+      - behind
+      - no round
+      - limit
+    decision: {state: candidate}
+
   - key: send-idempotency-proven-not-dispatched
     domains:
       - orchestration
@@ -1657,6 +1825,48 @@ lessons:
         dispatched' answer (spec line 409 covers append order only); d: becomes a typed
         refusal code plus a receipt-by-key read. One source.
     final_score: 4.5
+    decision: {state: candidate}
+
+  - key: starts-limit-per-plan-and-show-rounds-left
+    domains:
+      - orchestration
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The pack binding for stage-build after stage-check carries limit starts 2 reset_on
+      plan: the engine counts starts since the item was last planned and refuses a third.
+      The check stage reads that count, so a round that would return the change with none
+      left ends as an ask, and nothing is refused.
+    notable: >-
+      The refusal is the engine's, the count is visible to the stage, and exhaustion becomes
+      a decision for the operator instead of an error. Resetting on a new plan means the
+      budget belongs to the approved frame. It is a single per-binding number, with no new
+      loop construct.
+    where:
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L615-L626
+      - archon-software-factory@97958297ad02:.shared/scripts/limit.ts#L1-L15
+      - archon-software-factory@97958297ad02:.shared/scripts/ending.ts#L40-L55
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a fix loop continues beyond the approved frame; b: fix_per_slice exists, but no
+        count the stage can read and no ask on exhaustion is documented; d: engine-enforced
+        count. One source.
+    final_score: 4.5
+    keywords:
+      - limit
+      - starts
+      - reset_on
+      - one-more-round
     decision: {state: candidate}
 
   - key: claim-next-pull-selection
@@ -2083,6 +2293,43 @@ lessons:
         host allowance across projects; d: allowance file + denial codes. Effort 3: a new
         component. One source.
     final_score: 3
+    decision: {state: candidate}
+
+  - key: a-waiting-item-holds-a-recorded-dependency-and-only-blocking-ones-wait
+    domains:
+      - orchestration
+      - workflow
+    layer: content
+    what: >-
+      A waiting item holds a recorded depends_on that the engine counts as a wait, and the
+      end of the other item restarts the stage. Only a blocking dependency makes an item
+      wait: if it can be built today on the code as it is, it does not wait. A dependency on
+      an item that ended without landing is never waited on silently, it is an ask. An
+      unstated dependency outside the order is only named in would_wait.
+    notable: >-
+      Waiting costs days, so it must be recorded, justified and visible. Members that touch
+      the same files get a deterministic order with no waiting.
+    where:
+      - archon-software-factory@97958297ad02:link/link.yaml#L39-L44
+      - archon-software-factory@97958297ad02:link/commands/link.md#L50-L57
+      - archon-software-factory@97958297ad02:link/commands/link.md#L63-L71
+    contrast: extends
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an item waits silently on work that will never land; b: depends-on exists, the
+        blocking versus nice-to-have test does not. One source.
+    final_score: 3
+    keywords:
+      - depends_on
+      - would_wait
     decision: {state: candidate}
 
   - key: orchestrator-judges-fans-out-fixes
@@ -3092,6 +3339,35 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: a-single-landing-slot-so-the-second-change-sees-the-first
+    domains:
+      - orchestration
+    layer: enforcement
+    what: >-
+      The land stage runs with capacity 1 so a second change is judged against a branch that
+      already has the first; the drain runs one at a time with overlap skip; other stages
+      queue their excess starts.
+    notable: >-
+      Serialising the land step makes the combined-tree check meaningful. The host's merge
+      slot does the same job.
+    where:
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L779-L783
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L233-L242
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L194-L199
+    contrast: already-covered
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 3
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: The host merge slot already does this; recorded as independent convergence.
+    keywords:
+      - capacity
+      - merge slot
+    decision: {state: candidate}
+
   - key: auto-polling-bounded
     domains:
       - orchestration
@@ -3173,6 +3449,38 @@ lessons:
     keywords:
       - orchestration-protocol
       - already-adopted
+    decision: {state: candidate}
+
+  - key: discoveries-verified-before-filing
+    domains:
+      - orchestration
+      - self-improvement
+    layer: enforcement
+    what: >-
+      The discoveries stage reads the whole list of what agents noticed outside their scope,
+      verifies each against the code, and decides what becomes a work item. It files items
+      in the tracker, comments on an open item instead when one already covers it, and
+      changes nothing else.
+    notable: >-
+      A noticed item is a claim, not a work item, until an agent has checked it. That
+      matches the fgOS channel for worker-discovered work (RUL45: once per run, untrusted,
+      capped, deduplicated), and adds the verify step and the comment-on-existing path.
+    where:
+      - archon-software-factory@97958297ad02:discoveries/discoveries.yaml#L1-L8
+    contrast: already-covered
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: RUL45 already covers the channel; only the explicit verify step is
+        added.
+    keywords:
+      - discoveries
+      - noticed
     decision: {state: candidate}
 
   - key: file-ownership-conflict-stop

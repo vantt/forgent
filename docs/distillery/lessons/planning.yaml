@@ -358,6 +358,93 @@ lessons:
       - session-scoped Tasks bridge
     decision: {state: candidate}
 
+  - key: plan-names-owners-readers-and-what-disappears
+    domains:
+      - planning
+    layer: content
+    what: >-
+      A plan must lay out the smallest and the most complete option (a third if one exists),
+      each with what it builds on, a size from xs to xl and a cost, and recommend one. It
+      states who the outcome is for and what would show it arrives, which existing primitive
+      carries it, what the change removes (an add-only plan must say why no smaller shape
+      exists), and what neighbouring things it leaves alone. For each fact it creates or
+      moves it lists one owner and every reader by file and symbol. When two or more paths
+      already decide the same thing, the plan ends in an ask naming them and the one owner
+      that would replace them.
+    notable: >-
+      Gets add-alongside (L10) and second owners into the plan before code. The not-doing
+      list is later checked and reported as noticed.
+    where:
+      - archon-software-factory@97958297ad02:plan/commands/plan.md#L53-L65
+      - archon-software-factory@97958297ad02:plan/plan.yaml#L66-L102
+      - archon-software-factory@97958297ad02:plan/commands/plan.md#L69-L74
+      - archon-software-factory@97958297ad02:plan/commands/plan.md#L47
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a plan adds a local rule beside existing deciders (the L10 failure); b:
+        plan-contract has size and approach but no owners-and-readers table or disappears
+        field; d: required plan fields. One source.
+    final_score: 3
+    keywords:
+      - owners
+      - readers
+      - disappears
+      - not doing
+    decision: {state: candidate}
+
+  - key: split-keeps-whole-unless-a-member-cannot-share-the-change
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Split decides whether an item worth building in full is built whole or as members. The
+      member schema requires an apart field: why this member cannot be part of the same
+      change as the rest. A split that keeps the item whole and still has questions ends
+      whole_ask and starts nothing; cut-review checks per member that it is one usable
+      outcome, that one review can verify it, and that it does not wait for later with no
+      ruling.
+    notable: >-
+      Default is whole; each cut must be justified by a reason that cannot be satisfied
+      inside one change, never by layer or file. This is the opposite of plan-contract's
+      size rule (split by file boundary first), so the two should be compared before either
+      is copied.
+    where:
+      - archon-software-factory@97958297ad02:split/split.yaml#L1-L8
+      - archon-software-factory@97958297ad02:split/split.yaml#L54-L55
+      - archon-software-factory@97958297ad02:split/split.yaml#L84
+      - archon-software-factory@97958297ad02:policy/split.md#L7-L33
+      - archon-software-factory@97958297ad02:split/commands/cut.md#L13
+      - archon-software-factory@97958297ad02:split/commands/cut.md#L34-L43
+    contrast: contradicts
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a plan cut by file leaves members that cannot be verified alone; b: the host's
+        rule says split by file first. One source.
+    final_score: 2
+    keywords:
+      - split
+      - apart
+      - whole
+    decision: {state: candidate}
+
   - key: greedy-topk-unblock-and-whatif
     domains:
       - planning

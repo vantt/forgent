@@ -228,6 +228,43 @@ lessons:
         exploring/planning skill prose, not a new subsystem; E1: one source, not yet
         dogfooded locally; F1: a documentation/prompt addition to existing skills, no code
 
+  - key: remaining-work-is-read-from-the-forge-not-the-change-text
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      After a merge, a script reads the source issue from the forge: closed, absent or a
+      work order means done; otherwise an agent judges what remains, and only the plan or a
+      recorded decision can name the next change. A failed forge read fails the run so it
+      does not show as done. The agent may not ask for something already settled.
+    notable: >-
+      Done is read from the system of record, never parsed from text, and an unknown is a
+      failure, not a pass.
+    where:
+      - archon-software-factory@97958297ad02:remaining/remaining.yaml#L2-L11
+      - archon-software-factory@97958297ad02:remaining/scripts/read.ts#L2-L9
+      - archon-software-factory@97958297ad02:remaining/commands/remaining.md#L33
+    contrast: extends
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an item is marked done while its issue still holds work; b: the host closes a row
+        only through a done plan but has no after-merge remaining-work read; d: a script.
+        One source.
+    final_score: 9
+    keywords:
+      - remaining
+      - issue state
+    decision: {state: candidate}
+
   - key: worktree-isolated-parallel-cook
     domains:
       - workflow

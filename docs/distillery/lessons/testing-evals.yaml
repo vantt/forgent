@@ -647,6 +647,45 @@ lessons:
     final_score: 4
     decision: {state: candidate}
 
+  - key: operator-overrule-log-measures-the-reviewer
+    domains:
+      - testing-evals
+      - self-improvement
+    layer: validation
+    what: >-
+      Every time an operator, or the agent acting for them, does something other than what a
+      stage returned, an entry is logged: the stage's finding, what was done instead, why,
+      and the run, model, round and prompt hash. Each entry is typed scope, wrong, better
+      fix, policy or taste. Review also has recorded eval sets, and a result folder per set
+      holds past runs as baselines.
+    notable: >-
+      A finding that keeps being overruled for the same reason means the stage's prompt or
+      the project policy is missing one sentence, or the stage should have asked. It
+      measures the reviewer from what people did, with no separate labelling work. The log
+      is only evidence; acting on a finding as given is not logged.
+    where:
+      - archon-software-factory@97958297ad02:evals/overrules/README.md#L1-L14
+      - archon-software-factory@97958297ad02:evals/README.md#L1-L12
+      - archon-software-factory@97958297ad02:evals/README.md#L67-L73
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a reviewer that is wrong in the same way repeatedly is never noticed; b: host has
+        no overrule record; d: becomes a recorded entry per overrule. One source.
+    final_score: 3
+    keywords:
+      - overrules
+      - eval-review
+    decision: {state: candidate}
+
   - key: black-box-conformance-suite
     domains:
       - testing-evals
@@ -758,6 +797,51 @@ lessons:
       - table-driven merge
     decision: {state: candidate}
     legacy: true
+
+  - key: measure-a-stage-by-replaying-the-real-stage-on-recorded-cases
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      Review is measured by running the real review stage as a child run in its own worktree
+      per recorded case, applying the stored build as one commit on its base. A keyed-return
+      case passes only if a separate judge finds a finding naming the keyed defect; a
+      keyed-approve case passes on approve; reviewers are scored in both directions. Records
+      carry a hash of the stage prompt and policy, so changing either starts a new baseline.
+      A recorded round can be replayed twice, on a fresh review and on the review as
+      recorded, to isolate a change to the verdict stage. Cases come from changes that our
+      own checks passed and a later check found faulty.
+    notable: >-
+      What is measured is what runs. The instrument hash prevents comparing across prompt
+      changes. Complements the overrule log lesson with the replay machinery.
+    where:
+      - archon-software-factory@97958297ad02:eval-review-case/eval-review-case.yaml#L20-L48
+      - archon-software-factory@97958297ad02:eval-review-case/eval-review-case.yaml#L62-L101
+      - archon-software-factory@97958297ad02:eval-round/eval-round.yaml#L3-L7
+      - archon-software-factory@97958297ad02:eval-round/eval-round.yaml#L37-L81
+      - archon-software-factory@97958297ad02:evals/review/README.md#L9-L11
+      - archon-software-factory@97958297ad02:evals/review/archon/README.md#L3-L12
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 3
+      why: >-
+        a: a reviewer weakened by a prompt change is not noticed; b: no host replay of
+        recorded rounds; d: scripted scoring against a key; e: the source shows a measured
+        bench (20 replayed rounds, 18 of 20 versus 6). One source.
+    final_score: 2.67
+    keywords:
+      - replay
+      - key.json
+      - instrument
+    decision: {state: candidate}
 
   - key: manifest-examples-tested-on-advertised-invoke-surface
     domains:
@@ -1576,6 +1660,41 @@ lessons:
       - skill:ak-skill-creator
     decision: {state: candidate}
     legacy: true
+
+  - key: a-test-earns-its-place-by-failing-on-a-plausible-break
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      A test earns its place when a plausible break of behaviour that matters makes it fail
+      and nothing else does. Tests are judged by breaking the behaviour and by repeated runs
+      for flakiness. A missing test is never a finding by itself; one is requested only for
+      a line whose proof does not prove it. A test that guards nothing that matters is
+      removed, not repaired. On a repeat round an old test fault is a note unless the test
+      fails on its own.
+    notable: >-
+      The same family as fgOS design principle 8 (one owning proof, no weakening), with a
+      mechanical test: break it and see.
+    where:
+      - archon-software-factory@97958297ad02:tests/commands/tests.md#L5
+      - archon-software-factory@97958297ad02:tests/commands/tests.md#L37-L45
+      - archon-software-factory@97958297ad02:policy/tests.md#L9-L20
+    contrast: already-covered
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Covered in spirit by design principle 8; the break-and-repeat judging method is the
+        addition.
+    keywords:
+      - mutation
+      - flaky
+      - earns its place
+    decision: {state: candidate}
 
   - key: dev-test-workflow
     domains:
