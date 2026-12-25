@@ -102,7 +102,9 @@ discussion: open
 Vòng 11 (2026-12-25). U5 đã rõ: work-item độc lập, giữ cả quyền làm (claim); hệ điều phối có bảng đang chạy riêng (D13). Cạnh `waitsFor` trên
 work-item không dùng nữa. §6 đã viết lại theo đó.
 
-Còn chờ owner: một câu duyệt cho cả thiết kế, gồm D13, U1 (ghim máy X thì chờ X) và U4 (danh sách kế hoạch thành góc nhìn của bảng chung).
+Còn chờ owner: một câu duyệt cho cả thiết kế (`q-jbda4owfi5`), gồm D13, U1 (ghim máy X thì chờ X) và U4 (danh sách kế hoạch thành góc nhìn
+của bảng chung). Câu này hết hạn 2026-12-26 05:14 mà owner chưa trả lời, nên áp mặc định: thảo luận để mở, chưa được duyệt. Owner vẫn trả lời
+được câu đó; không hỏi lại câu mới.
 
 ## 2. Mục tiêu & đề bài
 
@@ -124,7 +126,7 @@ bước từ lập kế hoạch tới thực thi và sau đó; cần một quy t
 | F8 | Ghim bằng tên ngắn làm việc kẹt mà không báo | đọc code, chưa chạy thử | `valid_machine_id` (`packages/identity/rust/src/machine.rs:21`) chỉ xét ký tự nên nhận `fg-server2`; `admission_hold` so nguyên chuỗi với id `fg-server2-jdp2bv`, nên không máy nào khớp |
 | F9 | Ghim trên việc đã theo sang kế hoạch, chưa theo sang tìm hiểu và thảo luận | đọc code | `plan_on_record` (`portfolio.rs:641`) lấy ghim của việc trong `source`; `preparation` không đọc (F3) |
 | U1 | "Làm ở máy X" mà X đang đầy: chờ X, hay máy nào trống trước thì làm | chờ owner; đề xuất: chờ X | F6: gợi ý mềm gần như luôn bị bỏ qua |
-| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29 | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`) |
+| Q1 | Duyệt thiết kế | chưa duyệt: owner chọn "Sửa thêm rồi hỏi lại" 2026-12-25 14:29; lần hỏi sau (Q6) hết hạn không có câu trả lời, để mở, vẫn nhận trả lời | `q-aszzd3fd62` (thay `q-6qi3j7gcgn`); `q-jbda4owfi5` |
 | Q3 | Owner muốn sửa điểm nào của thiết kế | rõ: thêm đồ thị phụ thuộc để tự nhường | owner nói trong chat 2026-12-25; `q-yjzg4rq3jy` được Q4 thay |
 | Q4 | Chỉ việc đang chờ nhường, hay cả việc đang làm dở | rút: owner đã nói việc đang chờ thì nhường; việc không chờ ai không bị dừng | `q-idti6u6x6m` (cancelled) |
 | U3 | Đồ thị chờ gồm những việc nào | rõ: chỉ việc đang chạy; danh sách việc đã có đồ thị riêng | owner, vòng 7 và 8; D11 |
@@ -288,6 +290,9 @@ chọn `Approve`.
 
 - 2026-12-25 Vòng 11. Owner chưa trả lời thêm. Shaper đọc code để trả lời nốt U5: work-item và land đều tự dùng claim (F21), nên claim ở lại
   work-item. Không hỏi riêng câu này nữa; mint D13, viết lại AC16 và §6, thêm AC20, đưa U1, U4 và D13 vào một câu duyệt.
+
+- 2026-12-26 05:14. `q-jbda4owfi5` (Q6, duyệt thiết kế) hết hạn, owner chưa trả lời. Mặc định đã áp: "The discussion stays open." Đây không
+  phải lời duyệt: không có quyết định mới, §4 và §6 giữ nguyên, D13, U1, U4 vẫn chờ owner.
 
 ## 6. Thiết kế đã chốt {#design}
 
