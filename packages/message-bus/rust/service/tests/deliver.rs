@@ -1,0 +1,153 @@
+//! Delivery against a stand-in release activated in a temporary project.
+#![cfg(unix)]
+
+use fgos_message_bus::decide::{End, Project, Run};
+use fgos_message_bus::deliver::Deliverer;
+use fgos_message_bus::item::{Answer, Item};
+use fgos_process::test_support::{install_script, retry_on_busy, Scratch};
+use serde_json::json;
+use std::time::{Duration, Instant};
+
+struct Scene {
+    root: Scratch,
+}
+
+impl Scene {
+    fn new() -> Self {
+        let scene = Self {
+            root: Scratch::new("mbus-deliver-"),
+        };
+        std::fs::create_dir_all(scene.root.join("project/.fgos/installation")).unwrap();
+        scene
+    }
+
+    /// Activates a release whose `fgos` is `script`; `digit` names the release.
+    fn activate(&self, digit: char, script: &str) {
+        let hex = digit.to_string().repeat(64);
+        install_script(
+            &self
+                .root
+                .join(format!("state/releases/sha256-{hex}/bin/fgos")),
+            format!("#!/bin/sh\n{script}\n").as_bytes(),
+        );
+        std::fs::write(
+            self.root.join("project/.fgos/installation/activation.json"),
+            json!({ "status": "ready", "artifactDigest": format!("sha256:{hex}") }).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn run(&self, channel: &str) -> Run {
+        let state = self.root.join("state").to_string_lossy().into_owned();
+        Run {
+            id: 1,
+            channel: channel.to_owned(),
+            project: Project {
+                dir: self.root.join("project"),
+                id: "p".to_owned(),
+                env: [
+                    ("FGOS_STATE_ROOT".to_owned(), state),
+                    ("FROM_ENTRY".to_owned(), "entry".to_owned()),
+                ]
+                .into(),
+            },
+            items: vec![Item {
+                v: 1,
+                id: "m".to_owned(),
+                channel: channel.to_owned(),
+                to: None,
+                from: Some("b".to_owned()),
+                created_at_ms: 0,
+                deadline_ms: 1,
+                body: json!({}),
+            }],
+        }
+    }
+
+    fn seen(&self, name: &str) -> String {
+        std::fs::read_to_string(self.root.join("project").join(name)).unwrap_or_default()
+    }
+}
+
+fn deliver(deliverer: &Deliverer, run: &Run, limit: Option<Duration>) -> (End, Vec<String>) {
+    let mut words = Vec::new();
+    // A script just written may still be open in a child another test is starting.
+    let end = retry_on_busy(|| Ok(deliverer.deliver_within(run, limit, |a| words.push(a.answer))))
+        .unwrap();
+    (end, words)
+}
+
+#[test]
+fn the_active_release_gets_the_items_and_answers_while_it_works() {
+    let scene = Scene::new();
+    // It ends only once the reader has seen `began`.
+    scene.activate(
+        'a',
+        "echo \"$* $FROM_ENTRY\" > argv\ncat > input\necho '{\"id\":\"m\",\"answer\":\"began\"}'\n\
+         while [ ! -f go ]; do sleep 0.02; done\necho '{\"id\":\"m\",\"answer\":\"done\"}'",
+    );
+    let go = scene.root.join("project/go");
+    let mut words = Vec::new();
+    let end = Deliverer::default().deliver_within(
+        &scene.run("notice"),
+        Some(Duration::from_secs(30)),
+        |answer: Answer| {
+            std::fs::write(&go, "").unwrap();
+            words.push(answer.answer);
+        },
+    );
+    assert_eq!(
+        (end, words),
+        (End::Done, vec!["began".into(), "done".into()])
+    );
+    let dir = scene.root.join("project");
+    assert_eq!(
+        scene.seen("argv"),
+        format!(
+            "internal message-bus deliver --channel notice --dir {} entry\n",
+            dir.display()
+        )
+    );
+    let item: Item = serde_json::from_str(scene.seen("input").trim()).unwrap();
+    assert_eq!(item.id, "m");
+}
+
+#[test]
+fn only_a_release_without_the_door_is_not_asked_again() {
+    let scene = Scene::new();
+    let deliverer = Deliverer::default();
+    let run = scene.run("mail");
+    assert_eq!(deliver(&deliverer, &run, None).0, End::Failed, "no release");
+
+    scene.activate('b', "echo x >> asked\nexit 1");
+    assert_eq!(deliver(&deliverer, &run, None).0, End::Failed);
+    assert_eq!(deliver(&deliverer, &run, None).0, End::Failed);
+    assert_eq!(scene.seen("asked"), "x\nx\n");
+
+    scene.activate(
+        'c',
+        "echo y >> old\necho '{\"v\":2,\"result\":\"error\",\"code\":\"host-version-mismatch\"}'\nexit 3",
+    );
+    assert_eq!(deliver(&deliverer, &run, None).0, End::NoDoor);
+    assert_eq!(deliver(&deliverer, &run, None).0, End::NoDoor);
+    assert_eq!(scene.seen("old"), "y\n");
+
+    scene.activate('d', "echo '{\"id\":\"m\",\"answer\":\"received\"}'");
+    assert_eq!(
+        deliver(&deliverer, &run, None),
+        (End::Done, vec!["received".to_owned()])
+    );
+}
+
+#[test]
+fn a_delivery_over_its_time_is_ended() {
+    let scene = Scene::new();
+    scene.activate('e', "exec sleep 30");
+    let started = Instant::now();
+    let limit = Some(Duration::from_millis(200));
+    assert_eq!(
+        deliver(&Deliverer::default(), &scene.run("mail"), limit).0,
+        End::Failed
+    );
+    assert!(started.elapsed() < Duration::from_secs(10));
+}
