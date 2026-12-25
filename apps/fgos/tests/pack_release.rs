@@ -185,6 +185,7 @@ impl Scene {
             .env_remove("FGOS_CONFINED")
             .env_remove("FGOS_HEAD_REQUEST_SOCKET")
             .env_remove("FGOS_HEAD_PERSONA")
+            .env_remove("FGOS_HEAD_ROLE")
             .envs(self.release_vars())
             .env("FGOS_STATE_ROOT", self.root.join("state"))
             .env("PACK_STUB_OUT", self.root.join("out"))
