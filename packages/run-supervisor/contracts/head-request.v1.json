@@ -222,10 +222,9 @@
       "args": {
         "case": "string, required: the case id (the positional of `fgos workflow gate`); must not start with '-'",
         "worktree": "string, required: the lead's own plan worktree, as for workflow start",
-        "writes": "array of strings, required, non-empty: plain project-relative paths the receipt covers (--writes)",
-        "capability": "string, required: the capability whose declared verify command the runner runs (--capability); must not start with '-'"
+        "writes": "array of strings, required, non-empty: plain project-relative paths the receipt covers (--writes)"
       },
-      "does": "lead only. Answers at once with a ticket as land does; the detached runner runs `fgos workflow gate <case> --worktree <w> --writes <paths> --capability <c> --json`, the runner's whole-worktree check settled as the case's receipt. The worktree rule is workflow start's",
+      "does": "lead only. Answers at once with a ticket as land does; the detached runner runs `fgos workflow gate <case> --worktree <w> --writes <paths> --json`, the runner's whole-worktree check settled as the case's receipt. The worktree rule is workflow start's",
       "data": {
         "ticket": "the request id",
         "state": "running"

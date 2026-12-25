@@ -17,8 +17,8 @@ read-only check of capability annotations; it never gives you the slices.
 4. **A file list is not a write scope.** Expand brace patterns, add generated files
    (lockfiles, render targets such as `.agents/skills/`), and respect "shared file
    owner" notes. A generated target is written by running its generator, not by hand.
-   Put the resulting paths in the slice's `writes`; `fgos workflow propose` then adds
-   the tests that exercise the code the slice changes and shows them as expansions.
+   Put the resulting paths in the slice's `writes`, with every test the slice will edit:
+   `fgos workflow propose` adds no path.
    A test the worker had to edit outside its writes stays uncommitted in the case
    worktree and no later dispatch can land it, so check that list. To see whether
    phase footprints collide (globs and containment included), run

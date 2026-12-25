@@ -1907,7 +1907,6 @@
         "worktree",
         "writes",
         "activity",
-        "capability",
         "timeout",
         "reason"
       ],

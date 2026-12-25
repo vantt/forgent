@@ -1217,14 +1217,21 @@ fn built_case(p: &Project) -> String {
     id
 }
 
+/// Declare the gate command on the fixture's integrate activity, in the registered (main checkout) definition.
 fn declare_gate(p: &Project, command: &str) {
-    let mut config = project_runner();
-    config["runner"]["capabilities"]["code:implement"] = serde_json::json!({ "verify": command });
-    p.project_config(&config);
+    let mut definition = conductor();
+    let integrate = definition["activities"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["id"] == "integrate")
+        .unwrap();
+    integrate["verify"] = serde_json::json!(command);
+    p.workflow("case-fixture", definition);
 }
 
 fn gate(p: &Project, id: &str, extra: &[&str]) -> Answer {
-    let mut args = vec!["workflow", "gate", id, "--capability", "code:implement"];
+    let mut args = vec!["workflow", "gate", id];
     args.extend_from_slice(extra);
     p.fgos(&args)
 }
@@ -1239,7 +1246,7 @@ fn gate_refuses_by_name_before_touching_the_case() {
     let missing = gate(&p, &id, &["--worktree", ".", "--writes", "README.md"]);
     let text = missing.refused(4);
     assert!(
-        text.contains("gate-command-missing") && text.contains("capabilities.<capability>.verify"),
+        text.contains("gate-command-missing") && text.contains("declares none"),
         "{text}"
     );
     declare_gate(&p, "true");
@@ -2372,55 +2379,6 @@ fn propose_asks_the_covering_packs_plan_check_and_carries_its_broken_rules_or_it
             .any(|r| r["code"] == "plan-contract-broken"),
         "{data}"
     );
-}
-
-/// The wiring proof that a wide test scan stays readable through the lead socket; what the wide form holds is owned
-/// by `packages/workflow/rust/tests/propose.rs`.
-#[test]
-fn propose_for_a_crate_with_800_matching_tests_answers_whole_to_the_forwarder() {
-    let p = Project::new("fgos_wf_wide");
-    let put = |rel: &str, text: &str| {
-        let file = p.root.join(rel);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, text).unwrap();
-    };
-    put("apps/fgos/Cargo.toml", "[package]\nname = \"fgos\"\n");
-    put("apps/fgos/src/wiring/hook.rs", "");
-    for n in 0..800 {
-        put(
-            &format!(
-                "test/area-{}/a-long-enough-case-name-{n:03}.test.mjs",
-                n % 8
-            ),
-            "// runs fgos\n",
-        );
-    }
-    let mut config = project_runner();
-    config["runner"]["capabilities"]["code:implement"] = serde_json::json!({
-        "prefer": [{ "executor": "test-sh" }], "rigor": "standard", "tier": "standard", "verify": "true",
-    });
-    p.project_config(&config);
-    put(
-        "slices.json",
-        r#"{ "slices": [{ "id": "hook", "objective": "Change the hook.", "writes": ["apps/fgos/src/wiring/hook.rs"], "verify": "true" }] }"#,
-    );
-
-    let out = p.fgos(&["workflow", "propose", "--slices", "slices.json", "--json"]);
-    let data = fgos_session_host::forwarder::read_answer(
-        out.code == 0,
-        &out.stdout,
-        &out.stderr,
-        Some(out.code),
-    )
-    .unwrap_or_else(|(code, message)| panic!("{code}: {message}"));
-    assert_eq!(data["expansions"][0]["count"], 800, "{data}");
-    // The packaged guide is run by a head role, so no command line carries the slice's shell command.
-    let commands = data["commands"].to_string();
-    assert!(
-        commands.contains("implement-item") && !commands.contains("--verify"),
-        "{commands}"
-    );
-    assert!(out.stdout.len() < 60_000, "{} bytes", out.stdout.len());
 }
 
 /// The wiring of a proposal with no `--guide`: every domain's route table is read, and the plan's source row picks the

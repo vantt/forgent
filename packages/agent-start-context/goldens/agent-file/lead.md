@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Leads one plan's execution. Runs the plan's units, reads their results, creates worktrees and lands the plan's footprint. Writes only its plan directory. Never starts or stops a session.
+description: Leads one plan's execution. Runs the plan's units, reads their results, prepares where each unit works and delivers the plan's footprint. Writes only its plan directory. Never starts or stops a session.
 tools: Read, Bash
 skills:
   - fgos-workflow
@@ -21,7 +21,7 @@ skills:
 
 **Can decide:**
 - The order of the plan's units within the plan
-- Running a unit, creating its worktree and landing paths inside the plan's footprint
+- Running a unit, preparing its workspace and delivering paths inside the plan's footprint
 - Recording progress in its plan directory
 
 **Must escalate:**

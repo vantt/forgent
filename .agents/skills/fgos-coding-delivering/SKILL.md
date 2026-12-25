@@ -43,6 +43,10 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
 (disjoint footprints) each run in their own worktree and branch, forked from the plan branch tip. A plan with one phase
 (a fast plan included) needs no separate plan branch: that phase's branch is the plan branch.
 
+A case is bound to one worktree, so each phase worktree has its own case. A phase worktree branched after a merge
+moved the plan branch starts on another commit, so `workflow start` offers no `--inherit` from an earlier case and the
+plan reads run again.
+
 1. **Worktree.** Before creating one, look for it in `git worktree list` and reuse it (a lead that slept, or a restarted
    one, finds its unmerged work in it); create it only when absent. Nothing stores a copy of the path. The plan-branch
    worktree is `<plan dir name>-plan` on `<plan slug>/plan`
@@ -56,7 +60,8 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
    the brief. Node tests the phase names run outside the unit's sandbox when the unit could not run them.
 3. **Review** each result with a `code-reviewer` subagent on the phase's own diff (`git diff <plan slug>/plan...HEAD` of
    a parallel phase's branch, the phase's commit on the plan branch for a sequential one), with the phase file as the
-   spec. Fix blocking findings through another unit in the phase worktree.
+   spec. Fix blocking findings through another unit in the phase worktree. A `lane: fast` plan reviews as
+   `references/fast-lane.md` says, not by this step.
 4. **Merge** a parallel phase that passed the phase verification of the domain doctrine and its review into the plan
    branch (a unit in the plan-branch worktree), remove its worktree at once
    (`fgos worktree remove <path> --delivered-to <plan slug>/plan`), and push the plan branch
@@ -64,7 +69,8 @@ the plan-branch worktree, one commit per phase, with no worktree of its own. The
    refusal means the remote moved: fetch, rebase, push again).
 5. **Verify the combined tree** after a wave: the integration verification of `../_shared/plan-contract.md` section 4 on
    the plan branch.
-6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress").
+6. **Record** the phase's progress through the door (`fgos-workflow`, "Recording progress"): `done` once the phase
+   is merged into the plan branch and verified there.
 
 ## Land point
 

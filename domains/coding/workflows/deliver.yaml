@@ -65,11 +65,11 @@ milestones:
   - { id: approved, subject: the digest of the integrated tree, evidence: consent bound to that tree, acceptedBy: owner }
   - { id: merged, subject: the merged commit, evidence: approve door with mergedSha, acceptedBy: approve door }
 activities:
-  - { id: check-plan, operation: executing/check-plan, entry: [request-received], produces: [plan-validated], effects: none, proof: plan-check, unit: { pattern: solo } }
+  - { id: check-plan, operation: executing/check-plan, entry: [request-received], produces: [plan-validated], effects: none, proof: plan-check, unit: { pattern: solo, capability: review } }
   - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { pattern: reviewed } }
-  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict }
+  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict, unit: { capability: review } }
   - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none }
-  - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate } }
+  - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate }, verify: fgos coding verify }
   - { id: scout-blast-radius, operation: executing/scout-blast-radius, entry: [request-received], produces: [], effects: none, proof: none }
   - { id: resolve-question, operation: executing/resolve-question, entry: [request-received], produces: [], effects: none, proof: none }
   - { id: scoped-subtask, operation: executing/scoped-subtask, entry: [plan-validated], produces: [], effects: writes, proof: none }

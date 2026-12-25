@@ -699,7 +699,7 @@ fn frame_flags(verb: &str) -> &'static [&'static str] {
         ],
         "worktree create" => &["branch", "base"],
         "workflow start" => &["request", "frame", "inherit", "worktree"],
-        "workflow gate" => &["worktree", "writes", "capability"],
+        "workflow gate" => &["worktree", "writes"],
         "request result" => &["wait"],
         "session start" => &["name", "for-question"],
         "session rotate" => &["name", "reason"],
@@ -1012,7 +1012,6 @@ pub(crate) fn confined_head_call_with_reader<R: std::io::Read>(
                 };
                 args.insert("case".to_owned(), json!(case));
                 text(&mut args, "worktree", "worktree")?;
-                text(&mut args, "capability", "capability")?;
                 if let Some(writes) = list("writes")? {
                     args.insert("writes".to_owned(), json!(writes));
                 }

@@ -3283,7 +3283,7 @@
               },
               "lifts": {
                 "type": "string",
-                "description": "The block the status lifts."
+                "description": "What ends a parked wait: owner question ids (q-<id>), plan directories or backlog rows (p-/tsk-), joined by `,` or `and`. Free text is refused."
               },
               "layer-c": {
                 "type": "string",
@@ -6031,7 +6031,7 @@
           "effect": "write"
         },
         "propose": {
-          "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, tests that exercise changed code are added visibly, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
+          "description": "Read-only: turn the slices an agent wrote for a plan into one proposal for the owner to approve, and write nothing (no case, no run). Each slice is classified by its write paths from a versioned table (domains/coding/slice-kinds.yaml: kind, capability, pattern, rigor; a contract, a Rust crate or a lock file is never below high; data and migrations ask the owner first and are never dispatched), the case frame is computed (dispatches, writing dispatches, seat launches per dispatch, rigor floor, with a spare dispatch and a fix dispatch for high-rigor slices), the whole proposal is checked against the repository (paths exist, no two slices write the same path, capabilities are registered) and refused by name when it does not match. The answer holds the structured proposal, the owner's decision question in the five-part template (Vietnamese), and the command sequence to run after approval: worktree create, workflow start with the frame (with --inherit when a closed case of the same plan and base commit can be continued), one fgos run per slice naming the case, and workflow gate. With --request instead of --slices, a request with no plan is only sized: one fgos run, a slice list to write, or a plan to shape first. Prints text unless --json.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6250,7 +6250,7 @@
           "effect": "write"
         },
         "gate": {
-          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one declared as capabilities.<capability>.verify for --capability; there is no flag to pass a different one.",
+          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one the registered workflow declares as verify on the activity (read from the main checkout, never from the worktree); there is no flag to pass a different one.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6274,10 +6274,6 @@
                 "type": "string",
                 "description": "Activity to settle (default integrate)."
               },
-              "capability": {
-                "type": "string",
-                "description": "Capability whose declared verify command (capabilities.<capability>.verify) the gate runs."
-              },
               "timeout": {
                 "type": "string",
                 "description": "Longest the command may run, e.g. 45m (default: runner timeoutMs)."
@@ -6293,12 +6289,11 @@
             "required": [
               "run-id",
               "worktree",
-              "writes",
-              "capability"
+              "writes"
             ]
           },
           "examples": [
-            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
+            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --timeout 45m"
           ],
           "effect": "write"
         }
