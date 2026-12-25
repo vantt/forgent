@@ -10,7 +10,7 @@ status, never the record. This skill invokes no planning or implementation skill
 - **Settled, hand to the planner.** Every point is either settled with a D-ID
   or listed as open with what blocks it. The block holds: outcome, constraints,
   non-goals, acceptance criteria; the open points that block only some parts (with the `q-` id of each question still
-  open: `session finish` lets only the listed ones stay); and the source ids. A separate planner run
+  open: `session finish` lets only the listed ones stay); the domains; and the source ids. A separate planner run
   takes it, per `core/skills/_shared/plan-contract.md`. In this order:
   Before landing, apply [`value-facts.md`](../../_shared/value-facts.md) to the source row and write a changed effort or
   risk; refresh the footprint through `fgos-researching` only when a decision changed what is touched.

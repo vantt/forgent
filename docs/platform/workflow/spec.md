@@ -789,6 +789,14 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 
 ## 17. Lịch sử quyết định
 
+### Shaper và planner dẫn chặng của mình; domain được phán lại trong thảo luận (2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Người dẫn:** persona `shaper` và `planner` nạp `fgos-leading` như `lead`; skill `fgos-shaping` cũng dặn nạp nó.
+- **Tay nghề tách khỏi vận hành:** trong `fgos-shaping`, mục *Leading the discussion* là cách dẫn một cuộc thảo luận; mục *Operating rules* là file, save, land. Cả hai vẫn ở một skill, không thêm file.
+- **Domain:** domain lúc tiếp nhận là phán đoán đầu. Shaper được phán lại khi thảo luận lộ ra khác; chủ đề chạm hai domain thì nạp cả hai, mỗi quyết định §4 ghi domain, khối Hand-off ghi các domain.
+- **Giới hạn:** field `domain` của dòng backlog không đổi được qua `backlog set`, nên domain phán lại chỉ nằm trong `DISCUSSION.md`; planner vẫn đọc `domain` của dòng.
+
 ### `coding/deliver` không còn mốc `approved`; lead được tự sửa việc nhỏ (owner 2026-12-25)
 
 - **Mốc `approved` bỏ:** mốc, dòng `must` `consent-before-merge` và decision tại đó bị xoá; `closure` là `merged`, case

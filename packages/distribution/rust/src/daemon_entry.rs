@@ -948,6 +948,8 @@ mod tests {
         });
     }
 
+    // Timer units and launchd entries hold Unix paths.
+    #[cfg(unix)]
     #[test]
     fn a_project_entry_carries_the_environment_of_the_projects_old_timer_unit_in_both_formats() {
         for platform in ["linux", "darwin"] {
@@ -972,6 +974,8 @@ mod tests {
         }
     }
 
+    // Timer units and launchd entries hold Unix paths.
+    #[cfg(unix)]
     #[test]
     fn an_installed_project_entry_keeps_its_environment_except_for_a_tool_it_cannot_reach() {
         let w = World::new();

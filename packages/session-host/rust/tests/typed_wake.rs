@@ -194,7 +194,7 @@ impl Panes for Fake {
     }
 }
 
-const WAKE_LINE: &str = "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim";
+const WAKE_LINE: &str = "[fgOS] You have mail, read it with: fgos mailbox inbox --claim";
 
 /// An idle pane with an empty composer, as each CLI draws it.
 fn empty_composer(cli: &str) -> &'static str {
@@ -376,9 +376,9 @@ fn an_unsafe_pane_types_nothing_at_any_version_and_is_refused_by_name() {
             "Is this a project you created or one you trust",
             "dialog-open",
         ),
-        (PaneState::Live, "idle", "unrecognised", "unknown"),
+        (PaneState::Live, "idle", "unrecognised", "unknown-composer"),
         (PaneState::Gone, "idle", "❯", "no-pane"),
-        (PaneState::Unknown, "idle", "❯", "unknown"),
+        (PaneState::Unknown, "idle", "❯", "unknown-pane"),
     ] {
         for changed in [false, true] {
             let mut frames = vec![];

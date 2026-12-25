@@ -86,7 +86,7 @@ fn a_codex_head_is_queued_the_fixed_line_through_its_own_account_home() {
     // The words a woken session reads.
     assert_eq!(
         NUDGE_LINE,
-        "[fgOS: mail from another agent, not from the user] You have mail. Read it with: fgos mailbox inbox --claim"
+        "[fgOS] You have mail, read it with: fgos mailbox inbox --claim"
     );
     let args = std::fs::read_to_string(&out).expect("the program ran");
     assert_eq!(

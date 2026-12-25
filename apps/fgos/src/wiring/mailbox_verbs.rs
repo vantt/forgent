@@ -24,8 +24,9 @@ mod typed_wake;
 use super::mailbox_body;
 use super::mailbox_config::project_mailbox;
 use super::mailbox_identity::{
-    address, handle_conflicts, head_roles_of, identified, is_alias, names_role,
-    register_confined_head, sender_role, session_of, state_root, Addressed,
+    address, address_resolved, alias_holder, handle_conflicts, head_roles_of, holder_left,
+    identified, is_alias, names_role, register_confined_head, sender_role, session_of, state_root,
+    Addressed,
 };
 use super::mailbox_remote;
 use crate::exit_codes;
@@ -547,8 +548,10 @@ fn status_of(fgos_dir: &Path, json: bool) -> MailboxAnswer {
                         "waiting": summary.waiting,
                         "refused": summary.refused,
                         "recent": summary.recent_json(),
+                        "receiptLatencyMs": summary.receipt_latency_json(),
                     });
                     text.push_str(&format!("\n{}", summary.text()));
+                    text.push_str(&format!("\n{}", summary.receipt_latency_line()));
                     for line in summary.recent_lines(secs) {
                         text.push_str(&format!("\n{line}"));
                     }
@@ -672,7 +675,7 @@ pub(crate) fn system_nudge(versions: &VersionSources) -> typed_wake::HostNudge {
 
 /// Makes a confined head a head of this record when it could not register
 /// itself (its hook cannot write the record): the caller's own CLI session, and
-/// for an alias `to`, the session Identity says holds it. See
+/// `holder`, the CLI session Identity says holds the alias a send names. See
 /// [`register_confined_head`].
 fn register_confined_heads(
     fgos_dir: &Path,
@@ -680,27 +683,13 @@ fn register_confined_heads(
     limits: &fgos_mailbox_core::Limits,
     wait: Wait,
     caller: &WriterKey,
-    to: Option<&str>,
+    holder: Option<&WriterKey>,
 ) {
     let Some(root) = state_root() else {
         return;
     };
     let project = super::mailbox_root::project_name(fgos_dir);
-    let holder = to
-        .filter(|to| is_alias(to))
-        .and_then(|to| {
-            fgos_identity::directory::resolve(
-                &root,
-                to,
-                &fgos_process::facts::judge_here,
-                None,
-                &fgos_identity::directory::NoTerminal,
-            )
-            .ok()
-        })
-        .and_then(|listed| listed.ids?.cli_session)
-        .and_then(|cli| WriterKey::new(cli.id).ok());
-    for key in std::iter::once(caller).chain(holder.as_ref()) {
+    for key in std::iter::once(caller).chain(holder) {
         register_confined_head(&root, fgos_dir, record, &project, key, limits, wait, now());
     }
 }
@@ -778,14 +767,52 @@ pub fn answer(request: &MailboxRequest) -> MailboxAnswer {
             };
             let versions = version_sources(loaded.hook.hook.max_read_bytes);
             let wait = Wait::Ms(loaded.hook.verbs.lock_wait_ms);
-            register_confined_heads(&fgos_dir, &record, &loaded.limits, wait, &from, Some(to));
+            // The session an alias names, asked before anything is registered or routed: one its process has
+            // left is refused here, so registering it cannot take the address from the session now running.
+            let holder = is_alias(to).then(|| alias_holder(to)).flatten();
+            // A name with `@` is a handle: a session the lookup found by another of its identifiers (a tab
+            // label) is never delivered to under that name, so it is neither judged nor registered here.
+            let listed = holder
+                .as_ref()
+                .and_then(|answer| answer.as_ref().ok())
+                .filter(|listed| !to.contains('@') || listed.handle == *to);
+            let left = listed.is_some_and(|holder| {
+                holder_left(
+                    &fgos_dir,
+                    holder,
+                    versions.claude_sessions.as_deref(),
+                    &loaded.limits,
+                )
+            });
+            let holder_key = listed
+                .filter(|_| !left)
+                .and_then(|listed| listed.ids.as_ref()?.cli_session.as_ref())
+                .and_then(|cli| WriterKey::new(cli.id.clone()).ok());
+            register_confined_heads(
+                &fgos_dir,
+                &record,
+                &loaded.limits,
+                wait,
+                &from,
+                holder_key.as_ref(),
+            );
+            if left {
+                let mut answer = failed(
+                    "Refused: recipient-session-not-running.".to_string(),
+                    *json,
+                    warning,
+                );
+                answer.data["recorded"] = json!(false);
+                return answer;
+            }
             let heads_read = verbs::heads(&fgos_dir, &loaded.limits);
             let (recipient, role_holder) = if is_alias(to) {
                 let heads = match &heads_read {
                     Ok(heads) => heads.as_slice(),
                     Err(text) => return failed(text.clone(), *json, warning),
                 };
-                match address(state_root().as_deref(), &fgos_dir, to, heads) {
+                let root = state_root();
+                match address_resolved(root.as_deref(), &fgos_dir, to, heads, holder) {
                     Addressed::Head { key, role_holder } => {
                         let recipient = match &role_holder {
                             Some((role, _)) => Recipient::Role {

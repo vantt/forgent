@@ -1,0 +1,1 @@
+- A refused wake or `session type` that used to answer `unknown` now names the check that refused it, for example `unknown-composer`, `unknown-agent-state` or `unknown-pid-differs`.
