@@ -7,7 +7,7 @@ Capability: `code:implement`.
 - the `crossMachine` status part of `apps/fgos/src/wiring/mailbox_remote.rs` (`sentAt`, settlement events)
 
 ## Files
-`packages/mailbox/rust/store/src/verbs.rs`, `packages/mailbox/rust/store/tests/verbs.rs`, `apps/fgos/src/wiring/mailbox_remote.rs`, `apps/fgos/tests/mailbox_routes.rs`
+`packages/mailbox/rust/store/src/verbs.rs`, `packages/mailbox/rust/store/tests/verbs.rs`, `apps/fgos/src/wiring/mailbox_remote.rs`, `apps/fgos/src/wiring/mailbox_verbs.rs` (`status_of`), `apps/fgos/tests/mailbox_routes.rs`
 
 ## Steps
 1. Extend the existing status test with one mail per route, one expired mail, one mail for an older generation and one role mail for an older generation.

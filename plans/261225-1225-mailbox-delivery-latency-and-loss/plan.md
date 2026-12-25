@@ -55,15 +55,17 @@ not shown to be what made them fast. The row's older numbers (p50 4.49 h, p95 18
    every 60 s and its log is 0 bytes. Mail between machines moves only when a hook or a send starts a child, and children inside a
    cage fail on the read-only Event Store (3,516 lines in `sync.log` since 2026-11-08). A receipt that cannot be written is
    retried later, not lost. That this explains the 11 missing receipts is likely, not proven: fg-server could not be read.
-2. **Proven: mail to a session its process has left is accepted and then waits a day.** One Claude process can switch between
-   sessions. `register_confined_heads` (`mailbox_verbs.rs`) registers whichever session an alias names, without checking that it is
-   caged or still running, so the send answers `recorded`. It also takes the address from the session in use (one process, one
-   binding) until that session's next hook. Seen on pid 26261: `951798b3` holds `lead:SUPERVISOR` but was not the session running;
-   none of the 9 mails sent to it on 2026-12-24 was delivered. No mail to the displaced session was lost.
+2. **Proven: mail to a session its process has left is accepted, and waits.** One Claude process can switch between sessions.
+   `register_confined_heads` (`mailbox_verbs.rs`) registers whichever session an alias names, without checking that it is caged or
+   still running, so the send answers `recorded` and takes the address from the session in use until that session's next hook.
+   Seen on pid 26261, where `951798b3` holds `lead:SUPERVISOR`: generation jumps support it for the mails of 2026-12-24 15:41 and
+   18:14 and of 2026-12-25 12:24. For the other 7 mails to it, the two expired ones included, the session was probably still the
+   one running, so they belong to cause 3. No mail to a displaced session was lost.
 3. **Not proven: why mail without a wake waited up to 11.8 h.** An idle head should be nudged after 30 min here
    (`sessionIdleLimit` 2 times 900 s). The slowest mail went to `head:planner-p-ieeze5slnl`, alive with no running ticket. The keeper
    was running that night, but `nudge_idle_heads` (`supervision.rs`) throws away what each nudge came to, so the night cannot be
-   reconstructed. A likely cause is that typed wakes were still refused for this Claude version until 10:17.
+   reconstructed. Holders of a `lead:` role are never nudged at all (`head_target` takes only `head:` roles), which fits the mails
+   to `lead:SUPERVISOR`. For the planner a likely cause is that typed wakes were still refused for this Claude version until 10:17.
 
 The Observe store holds no delivery record for the mailbox, SendMessage or typing into a pane, so the mailbox is measured
 from its own record. Dropping SendMessage is an open owner question (`q-ta6d2k6hsn`).
@@ -80,15 +82,17 @@ its result.
    main checkout, pushes an unsealed mailbox event to the remote (`apps/fgos/tests/mailbox_sync_child.rs`).
 2. [core] A malformed `mailbox-sync` call ends with status 0 and says why on stderr; a second scheduled run while one still
    runs ends without doing work (same file).
-3. [core] A send by alias to a session whose process now runs another session is refused with its own reason, before the
+3. [core] A send by alias to a Claude session is refused when its process has gone over to another session, that is when both the
+   CLI's session file (for this very process start) and the mailbox record name that other session. It is refused with its own reason, before the
    other-machine route and the held-for-role route; nothing is recorded and the running session keeps its binding and
    generation (`apps/fgos/tests/mailbox_routes.rs`).
-4. [core] A caged head stays reachable by role with no binding, and after `/clear` when the record still holds its old session (same file).
+4. [core] Whenever the two do not both say so, a role send works as today: a caged head with no binding, and a caged or uncaged
+   head after `/clear` before its next hook (same file).
 5. [core] `fgos mailbox status --json` gives count, p50, p95, max, waiting and expired for `woken`, `wakeDropped`, `notWoken` and
    `inbound`; waiting mail nobody can receive, apart from role mail that waits for a holder; and the delay from send to receipt for
    mail to other machines. Existing fields are unchanged (`packages/mailbox/rust/store/tests/verbs.rs`, `mailbox_routes.rs`).
-6. [core] Each idle nudge records its result for the head it was for (`apps/fgos/tests/supervision_verbs.rs`).
-7. [debt-ok] The cause of the missed idle nudge is reproduced by a failing test and fixed.
+6. [core] Each idle nudge records its result for the head it was for, and the result is still readable after the mail was read (`apps/fgos/tests/supervision_verbs.rs`).
+7. [debt-ok] The cause of the missed idle nudge of a `head:` role is reproduced by a failing test and fixed.
 8. [core] The closing gate shows no new red (`fgos release check --worktree <path>`).
 9. [core][live-proof: supervisor] On the activated release, 24 h of numbers from both machines are reported to the owner beside
    the table above, with the cross-machine receipts and the nudge results.
@@ -96,6 +100,8 @@ its result.
 ## Non-goals
 
 - Changing the wake quota, the default of `--wake`, the record TTL or the idle limit.
+- Nudging holders of a `lead:` role: typing into a session the owner uses by hand is a change of its own.
+- Sends by short name, session id or pane, and CLIs with no readable session file: they behave as today.
 - Offering an old session's mail to a new session of the same process (settled in the mailbox spec, section 5.1).
 - The direct link between machines (`261224-2212-message-bus-level-one`). That plan falls back to this sync, so the fix is needed either way.
 - Measuring SendMessage or pane typing, or adding a delivery record to Observe.
@@ -106,7 +112,7 @@ its result.
   root) and the remote from `CrossMachine`, and holds the job's own lock as `presence measure` does. Rejected: flags in the job
   row, which every project shares and which cannot name a directory or a remote.
 - **Send.** Ask which session the recipient's process runs now (`read_claude_session`, already used in `mailbox_identity.rs`). Refuse
-  only on a positive answer that it is another session; when that cannot be read, behave as today. Rejected: skipping
+  only when that file and the mailbox record agree that it is another session; otherwise behave as today. Rejected: skipping
   registration whenever the process is bound under another key, because that also refuses a caged head after `/clear`.
 - **Status.** Extend the existing signals; no new verb, store, config key or Observe kind.
 - **Idle nudge.** Keep the result `renudge` already returns, then try to reproduce the miss.
@@ -116,6 +122,7 @@ its result.
 | A caged head becomes unreachable by role | medium | criterion 4, and the existing confined-head test unedited |
 | A refused role mail still leaves by another route | medium | criterion 3 covers both routes |
 | Two syncs overlap once the job does real work | low | criterion 2 |
+| The session file is stale or late after a switch | medium | both sources must agree; phase 2 measures the file first |
 | Conflict with `261224-2212-message-bus-level-one` (same mailbox files) | medium | met at land |
 
 `impact-analysis: full` (the reality check queried it: `in-process`, not stale). Each phase runs it on the symbols it changes.
@@ -135,7 +142,7 @@ its result.
 |---|---|---|---|---|---|
 | 1 | [The scheduled sync runs](phase-01-scheduled-sync.md) | - | apps/fgos/src/wiring/mailbox_sync.rs, apps/fgos/tests/mailbox_sync_child.rs, docs/platform/scheduler/spec.md | 1 | draft |
 | 2 | [Refuse a recipient no longer running](phase-02-refuse-session-not-running.md) | - | apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/src/wiring/mailbox_identity.rs, apps/fgos/tests/mailbox_routes.rs | 1 | draft |
-| 3 | [Status shows delay and loss per route](phase-03-status-per-route.md) | 2 | packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/verbs.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/tests/mailbox_routes.rs | 2 | draft |
+| 3 | [Status shows delay and loss per route](phase-03-status-per-route.md) | 2 | packages/mailbox/rust/store/src/verbs.rs, packages/mailbox/rust/store/tests/verbs.rs, apps/fgos/src/wiring/mailbox_remote.rs, apps/fgos/src/wiring/mailbox_verbs.rs, apps/fgos/tests/mailbox_routes.rs | 2 | draft |
 | 4 | [Idle nudges leave their result](phase-04-idle-nudge-result.md) | - | apps/fgos/src/wiring/supervision.rs, apps/fgos/tests/supervision_verbs.rs, docs/platform/supervision/spec.md | 1 | draft |
 | 5 | [Spec, changelog, closing gate](phase-05-integration.md) | 1, 2, 3, 4 | docs/platform/agent-mailbox/spec.md, changelog.d/261225-1225-mailbox-delivery-latency-and-loss.md, plans/261225-1225-mailbox-delivery-latency-and-loss/reports | 3 | draft |
 
@@ -158,7 +165,7 @@ Standing rule.
 |---|---|
 | The row asks for Observe evidence per delivery means. Observe has none, so only the mailbox is measured, from its own record; SendMessage and pane typing stay unmeasured | pending |
 | The row asks that the causes are proven. The cause of the 11.8 h wait may stay unproven and be closed as named debt (criterion 7) | pending |
-| Mail to the role of a session that is no longer running is refused at once, where today it answers `recorded` | pending |
+| Mail to the role of a session its process has left is refused at once, where today it answers `recorded` | pending |
 
 ### Split
 One land: small independent fixes that need no compatibility step between them, undone by one revert.
@@ -169,9 +176,9 @@ The approval question is asked next; its id goes here once answered.
 
 ## Reality check
 
-Reader: a fresh agent started for this check, which did not write the plan and was given only the plan and the procedure. It read the first draft; the revision below was not read again.
-Worst case: while the process holding `lead:SUPERVISOR` runs another session, every mail to that role is refused; on the last 24 h that is all 8 mails sent to that session still in the record, none of which was delivered today either.
-Not checked: fg-server (its numbers, whether its sync has the same defect, why no receipt came back); whether another machine holds `lead:SUPERVISOR`; test runs.
+Reader: a fresh agent started for this check, which did not write the plan and was given only the plan and the procedure. It read the first draft and one revision; the changes made on its second reading were not read again.
+Worst case: while the process holding `lead:SUPERVISOR` runs another session, every mail to that role is refused; of the 8 such mails in the record at least 3 would have been, at most 6, and none was delivered in time today.
+Not checked: when Claude rewrites its session file on a switch; which session ran at each past send; fg-server (its numbers, whether its sync has the same defect, why no receipt came back); whether another machine holds `lead:SUPERVISOR`; test runs.
 
 | finding | disposition |
 |---|---|
@@ -186,6 +193,12 @@ Not checked: fg-server (its numbers, whether its sync has the same defect, why n
 | Status routes did not match the baseline table | accepted: four routes and p95 in both |
 | A slow sync can overlap the next one | accepted: the job holds its lock, criterion 2 |
 | `sync.log` covers weeks, not a day; the mail total did not add up; impact analysis was not queried | accepted: corrected |
+| Second reading: the rule would refuse mail to an uncaged head between `/clear` and its next hook, which is delivered today | accepted: refuse only when file and record agree; criterion 4 covers it |
+| Second reading: cause 2 does not explain the two expired mails, and `lead:` holders are never nudged | accepted: cause 2 split, cause 3 extended; the nudge itself is a non-goal the owner is told about |
+| Second reading: a nudge result is deleted with its history entry and dropped by the next rewrite | accepted: phase 4 carries it forward and also logs it |
+| Second reading: `crossMachine` is assembled in `mailbox_verbs.rs` | accepted: added to phase 3 |
+| Second reading: the rule reaches only Claude sessions with a readable file, and must check the process start | accepted: criterion 3 says so |
+| Second reading: a send by short name can still record mail for a session that has left | deferred: named under Non-goals and as debt in the closing report |
 | The unit test on empty arguments is not in the phase command | accepted: added to phase 1 |
 
 ## Risks and rollback
