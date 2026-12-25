@@ -4,6 +4,8 @@ title: "fgOS and `ak` coexist without duplicate hooks or instruction blocks: `ak
 status: proposed
 priority: P2
 area: packaging-distribution
+source:
+  - discussion:ds-xv3yks3w6f
 goal: p-n536gu4to3
 ceiling: execute
 created: 2026-12-09
