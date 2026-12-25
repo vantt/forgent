@@ -30,6 +30,10 @@ Q1. Còn mở: Q1 (`q-uf5hvrcwzr`).
 - **Không thấy ai đòi tách vòng lặp mới.** Tìm theo từ khoá trong `plans/backlog` và `docs/platform`; không đọc hết từng việc.
 - **Cỡ của hướng viết lại.** Hai thư mục `packages/execution/engine/src` và `packages/execution/rust/src/loops` có khoảng 47.600
   dòng Rust. Chưa đo bao nhiêu phần trong đó là vòng lặp.
+- **Có một thảo luận trùng.** `ds-sfsxekp7uc` (`plans/discussions/ds-sfsxekp7uc-discover-p-br2raf7juf`) mở cho cùng việc này, do
+  lỗi đã biết p-cqzv55d2w6 (hai máy cùng khảo sát một việc). Lần khảo sát đó độc lập và cùng kết luận: đối tượng đã mất,
+  khuyến nghị đóng. Nó đang `open`, chưa ai nhận và không có câu hỏi riêng. Câu trả lời cho Q1 dùng cho cả hai: khi có trả
+  lời, dừng `ds-sfsxekp7uc` và chỉ tiếp tục (nếu cần) ở thảo luận này.
 
 ### Kết quả discovery (nguyên văn)
 
@@ -74,6 +78,8 @@ Chưa có.
 
 - 2026-12-25, shaper hỏi Q1 (`q-uf5hvrcwzr`): đóng việc (khuyến nghị), hay viết lại cho vòng chạy unit hiện nay. Không có trả lời
   thì thảo luận và việc để mở. Chưa có trả lời.
+- 2026-12-25, thư từ một agent khác (`a84d0970e152cecd`) báo thảo luận trùng `ds-sfsxekp7uc`. Đã đọc làm bằng chứng; không
+  phải câu trả lời của owner, không đổi Q1.
 
 ## 6. Thiết kế đã chốt {#design}
 
