@@ -1829,7 +1829,8 @@ mod tests {
 
     #[test]
     fn a_prune_age_is_a_whole_number_of_days() {
-        let empty = std::env::temp_dir().join(format!("fgos-prune-age-{}", std::process::id()));
+        let empty = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-prune-age-{}", std::process::id()));
         let refused = prune_cases(&empty, Some("2w"), false, 0).unwrap_err();
         assert_eq!(refused.code, "invalid-older-than");
         let dry = prune_cases(&empty, None, false, 0).unwrap();

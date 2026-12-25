@@ -11,7 +11,7 @@ use crate::support::*;
 use fgos_process::control::{signal_by_identity, Signal};
 
 fn stubborn(name: &str) -> (Options, std::path::PathBuf) {
-    let marker = std::env::temp_dir().join(format!(
+    let marker = fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-{name}-stubborn-marker-{}",
         std::process::id()
     ));
@@ -112,8 +112,8 @@ fn a_ceiling_from_another_boot_means_the_attempt_is_already_over() {
     let Some(driver) = bwrap_driver("ceiling-other-boot") else {
         return;
     };
-    let marker =
-        std::env::temp_dir().join(format!("fgos-gate-otherboot-marker-{}", std::process::id()));
+    let marker = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-otherboot-marker-{}", std::process::id()));
     let _ = fs::remove_file(&marker);
     let mut options = Options::new(
         "/bin/sh",

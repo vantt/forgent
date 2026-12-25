@@ -34,7 +34,7 @@ struct World {
 }
 impl World {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "sup-queue-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

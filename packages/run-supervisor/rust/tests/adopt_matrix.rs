@@ -417,7 +417,8 @@ fn adopt_a_best_effort_attempt_with_a_live_agent_outside_its_domain_ends_the_age
 /// The level bounds new takers only: an agent that is already running is seated above it.
 #[test]
 fn adopt_seats_a_live_agent_above_the_level() {
-    let root = std::env::temp_dir().join(format!("fgos-adopt-level-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-adopt-level-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

@@ -305,7 +305,8 @@ fn a_symlinked_file_or_folder_is_a_problem_and_is_never_read() {
 
 #[test]
 fn a_real_symlink_on_disk_is_refused_through_the_file_system_port() {
-    let dir = std::env::temp_dir().join(format!("fgos-outside-{}", std::process::id()));
+    let dir =
+        fgos_process::test_support::temp_dir().join(format!("fgos-outside-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

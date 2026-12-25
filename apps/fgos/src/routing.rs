@@ -1940,7 +1940,8 @@ mod confined_tests {
         assert_eq!(call.args["argv"], json!(["backlog", "add", "--input", "-"]));
         assert_eq!(call.args["stdin"], "{\"title\":\"from stdin\"}");
 
-        let file = std::env::temp_dir().join(format!("backlog-input-{}.json", std::process::id()));
+        let file = fgos_process::test_support::temp_dir()
+            .join(format!("backlog-input-{}.json", std::process::id()));
         std::fs::write(&file, "{\"title\":\"from a file\"}").unwrap();
         let named = file.to_str().unwrap();
         let call = confined_head_call_with_reader(
@@ -2690,7 +2691,8 @@ mod confined_tests {
 
     #[test]
     fn the_hosts_own_dir_of_this_project_leaves_a_window_argv_and_any_other_dir_stays() {
-        let base = std::env::temp_dir().join(format!("fgos-window-dir-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-window-dir-{}", std::process::id()));
         let project = base.join("project");
         let sub = project.join("sub");
         let other = base.join("other");

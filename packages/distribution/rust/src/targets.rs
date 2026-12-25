@@ -739,7 +739,8 @@ mod tests {
     /// the cache; a relative one that can be read does not.
     #[test]
     fn a_cargo_whose_configured_target_dir_cannot_be_read_uses_the_cache() {
-        let root = std::env::temp_dir().join(format!("fgos-target-dir-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-target-dir-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".cargo")).unwrap();
         let view = view_of("/usr/bin/cargo", Some(root.clone()));
         let cache = Path::new("/nowhere/cargo-target");

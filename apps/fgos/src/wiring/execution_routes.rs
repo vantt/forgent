@@ -719,7 +719,8 @@ mod lease_state_op_tests {
 
     #[test]
     fn the_lease_state_paths_and_a_quarantine_written_through_the_route_name_the_same_state_file() {
-        let dir = std::env::temp_dir().join(format!("fgos-lease-ops-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-lease-ops-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let runtime_dir = dir.to_string_lossy().into_owned();
 
@@ -758,7 +759,8 @@ mod prepare_confinement_op_tests {
 
     #[test]
     fn the_prepare_op_returns_the_drivers_argv_over_the_resolved_resources_and_starts_nothing() {
-        let dir = std::env::temp_dir().join(format!("fgos-prepare-op-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-prepare-op-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let ws = fgos_process::path::plain_path(&std::fs::canonicalize(&dir).unwrap())
             .to_string_lossy()

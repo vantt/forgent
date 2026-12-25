@@ -8417,7 +8417,7 @@ mod head_marker_tests {
     }
     impl Markers {
         fn new(tag: &str) -> Self {
-            let root = std::env::temp_dir()
+            let root = fgos_process::test_support::temp_dir()
                 .join(format!("fgos-head-markers-{tag}-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(root.join("state")).unwrap();
@@ -9692,7 +9692,8 @@ mod tests {
     }
 
     fn scratch_root(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("fgos-stop-{tag}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-stop-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -10884,7 +10885,8 @@ mod tests {
     fn done_is_refused_naming_the_ticket_only_while_the_heads_own_release_run_lives_with_its_lock_held(
     ) {
         use fgos_holder_lock::{acquire, Acquire, Mode, Resource, Wait, DEFAULT_KILL_WAIT_MS};
-        let root = std::env::temp_dir().join(format!("fgos-done-release-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-done-release-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let dir = root.join(".fgos/runtime/head-tickets/lead-x");
         std::fs::create_dir_all(&dir).unwrap();

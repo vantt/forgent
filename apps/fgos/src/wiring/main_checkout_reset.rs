@@ -531,7 +531,8 @@ mod tests {
     /// A main checkout with two commits (the second adds `second.txt`), its state root and the activation fence
     /// every WAL-writing Git door requires.
     fn main_with_two_commits(name: &str) -> Fixture {
-        let root = std::env::temp_dir().join(format!("fgos-reset-{name}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-reset-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let main = root.join("main");
         let state = root.join("state");

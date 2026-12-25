@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 fn stage_path() -> std::path::PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    std::env::temp_dir().join(format!(
+    fgos_process::test_support::temp_dir().join(format!(
         "fgos-forwarder-stage-{}-{}.yaml",
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
@@ -20,7 +20,8 @@ fn run(persona: &str, argv: Value, root: &Path) -> Result<Planned, String> {
 }
 
 fn scratch(name: &str, patch: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("fgos-forwarder-{name}-{}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-forwarder-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("patch.yaml"), patch).unwrap();
     dir

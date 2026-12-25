@@ -40,8 +40,8 @@ fn the_gate_is_pid_1_runs_the_agent_and_publishes_gate_exit_once() {
     let Some(driver) = bwrap_driver("pid-1-lifecycle") else {
         return;
     };
-    let attempt_marker =
-        std::env::temp_dir().join(format!("fgos-gate-lifecycle-marker-{}", std::process::id()));
+    let attempt_marker = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-lifecycle-marker-{}", std::process::id()));
     let outbox = attempt_dir("lifecycle").join("outbox");
     let options = noisy(&[
         "--outbox",
@@ -110,7 +110,8 @@ fn the_agent_environment_is_the_envelope_plus_the_side_file_plus_the_anchor() {
     let Some(driver) = bwrap_driver("agent-env") else {
         return;
     };
-    let env_file = std::env::temp_dir().join(format!("fgos-gate-env-{}", std::process::id()));
+    let env_file = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-env-{}", std::process::id()));
     let _ = fs::remove_file(&env_file);
     let mut options = Options::new("/bin/sh", &["-c", &format!("env > {}", env_file.display())]);
     options
@@ -142,7 +143,8 @@ fn stdin_comes_from_the_brief_file() {
     let Some(driver) = bwrap_driver("brief-stdin") else {
         return;
     };
-    let brief = std::env::temp_dir().join(format!("fgos-gate-brief-{}", std::process::id()));
+    let brief = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-brief-{}", std::process::id()));
     fs::write(&brief, "write the report\n").unwrap();
     let mut options = Options::new("/bin/cat", &[]);
     options.stdin_brief = Some(brief.to_string_lossy().into_owned());
@@ -157,9 +159,9 @@ fn stdin_comes_from_the_brief_file() {
 }
 
 fn long_agent(name: &str) -> (Options, std::path::PathBuf, std::path::PathBuf) {
-    let marker =
-        std::env::temp_dir().join(format!("fgos-gate-{name}-marker-{}", std::process::id()));
-    let pidfile = std::env::temp_dir().join(format!(
+    let marker = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-{name}-marker-{}", std::process::id()));
+    let pidfile = fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-{name}-grandchild-{}",
         std::process::id()
     ));
@@ -260,8 +262,8 @@ fn a_long_attempt_with_many_orphans_accumulates_no_zombies() {
     let Some(driver) = bwrap_driver("no-zombies") else {
         return;
     };
-    let marker =
-        std::env::temp_dir().join(format!("fgos-gate-zombie-marker-{}", std::process::id()));
+    let marker = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-zombie-marker-{}", std::process::id()));
     let _ = fs::remove_file(&marker);
     let options = noisy(&[
         "--outbox",
@@ -318,7 +320,8 @@ fn no_process_of_the_attempt_but_the_gate_holds_the_lock() {
     let Some(driver) = bwrap_driver("lock-leak") else {
         return;
     };
-    let lock_path = std::env::temp_dir().join(format!("fgos-gate-lock-{}", std::process::id()));
+    let lock_path = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-lock-{}", std::process::id()));
     let lock = fs::OpenOptions::new()
         .create(true)
         .truncate(true)
@@ -465,7 +468,8 @@ fn wait_running(token: &str, at_least: usize) -> Vec<u32> {
 /// exits and when the attempt is cancelled, and never signal anything outside its own tree.
 #[test]
 fn a_stale_anchor_in_the_side_file_is_removed_when_the_go_frame_has_no_host_tuple() {
-    let env_file = std::env::temp_dir().join(format!("fgos-gate-anchor-{}", std::process::id()));
+    let env_file = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-gate-anchor-{}", std::process::id()));
     let _ = fs::remove_file(&env_file);
     let mut options = Options::new("/bin/sh", &["-c", &format!("env > {}", env_file.display())]);
     options.preferred = "linux-pgroup".into();

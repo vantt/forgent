@@ -1244,8 +1244,8 @@ mod quiesce {
                 env_keys: Vec::new(),
                 include_self: false,
             };
-            let dir =
-                std::env::temp_dir().join(format!("fgos-quiesce-table-{}", std::process::id()));
+            let dir = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-quiesce-table-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let write = |name: &str, body: &str| {
                 let path = dir.join(name);
@@ -1334,8 +1334,8 @@ mod quiesce {
         #[cfg(unix)]
         #[test]
         fn workspace_dirs_are_the_root_and_the_listed_worktrees_only() {
-            let base =
-                std::env::temp_dir().join(format!("fgos-quiesce-dirs-{}", std::process::id()));
+            let base = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-quiesce-dirs-{}", std::process::id()));
             let (root, linked) = (base.join("root"), base.join("linked"));
             std::fs::create_dir_all(&root).unwrap();
             std::fs::create_dir_all(&linked).unwrap();
@@ -1427,8 +1427,8 @@ mod quiesce {
         #[cfg(windows)]
         #[test]
         fn a_recorded_windows_directory_matches_the_canonical_workspace_in_any_spelling() {
-            let base =
-                std::env::temp_dir().join(format!("fgos-quiesce-win-{}", std::process::id()));
+            let base = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-quiesce-win-{}", std::process::id()));
             let root = base.join("root");
             std::fs::create_dir_all(root.join("sub")).unwrap();
             let dirs = workspace_dirs(&root, &[]);
@@ -1490,8 +1490,8 @@ mod quiesce {
             extern "system" {
                 fn GetShortPathNameW(long: *const u16, short: *mut u16, size: u32) -> u32;
             }
-            let base =
-                std::env::temp_dir().join(format!("fgos-quiesce-short-{}", std::process::id()));
+            let base = fgos_process::test_support::temp_dir()
+                .join(format!("fgos-quiesce-short-{}", std::process::id()));
             let root = base.join("a workspace with a long name");
             std::fs::create_dir_all(&root).unwrap();
             let dirs = workspace_dirs(&root, &[]);

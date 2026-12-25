@@ -16,7 +16,8 @@ fn scratch(tag: &str) -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("fgos-nudge-{tag}-{}-{nanos}", std::process::id()));
+    let dir = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-nudge-{tag}-{}-{nanos}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("scratch directory");
     dir
 }
