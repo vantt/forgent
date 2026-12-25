@@ -482,6 +482,13 @@ lessons:
       unproven feasibility, broken verify) block approval; MINOR flags may ship with a
       recorded note. Plan-checker caps at 3 structural-verification iterations before
       escalating to the human — "never attempt iteration 4."
+    notable: >-
+      Review each plan cell with one litmus, 'could a worker with no session history pick
+      this up cold?', and make CRITICAL flags (assumed context, vague acceptance, scope
+      overload, broken verify) block approval while MINOR flags ship with a note; the
+      plan-checker is capped at 3 iterations before escalating. The trade-off is a stricter
+      gate that can stall plans on wording. For forgent it is a concrete reviewer checklist
+      to add next to plan-contract.md, which serves unattended plan runs.
     where: []
     legacy_where: >-
       `bee-validating/SKILL.md` §Plan Checker, §Cell Review.;
@@ -725,7 +732,6 @@ lessons:
       - herdr@a0678a3:src/pty/backend/unix.rs
       - herdr@a0678a3:src/app/api/plugins/panes.rs
       - herdr@a0678a3:src/app/api/plugins/runtime.rs
-      - herdr@a0678a3:src/integration/assets
       - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
     legacy_where: >-
       `src/main.rs` — `HERDR_ENV_VAR`/`HERDR_ENV_VALUE` constants (L11–12),
@@ -733,7 +739,8 @@ lessons:
       `src/pty/backend/unix.rs` (L77); `src/app/api/plugins/panes.rs` (L248, L342);
       `src/app/api/plugins/runtime.rs` (L45); `src/integration/assets/` — the
       `herdr-agent-state` hook script (sh/ps1/ts/js/py), all 14 gate on it;
-      `docs/next/website/src/content/docs/cli-reference.mdx` (L423–441)
+      `docs/next/website/src/content/docs/cli-reference.mdx` (L423–441);
+      herdr@a0678a3:src/integration/assets
     contrast: extends
     host: docs/platform/session-host/spec.md
     score:
@@ -937,7 +944,7 @@ lessons:
       - beads-viewer-rust@7f96da4:tests/schema_validation.rs
       - beads-viewer-rust@7f96da4:tests/e2e_robot_matrix.rs
       - beads-viewer-rust@7f96da4:tests/conformance.rs
-      - beads-viewer-rust@7f96da4:tests/testdata
+    legacy_where: beads-viewer-rust@7f96da4:tests/testdata
     contrast: extends
     host: packages/work-item/contracts/backlog-door.v1.json
     score:
@@ -960,6 +967,7 @@ lessons:
       - replay bundle
       - envelope contract
     decision: {state: candidate}
+    legacy: true
 
   - key: structured-review-artifact-schema
     domains:
@@ -1006,6 +1014,12 @@ lessons:
       post-[DONE] re-run. Wave-close runs the transitive impacted suite (`commands.test`)
       exactly once for the whole wave, replacing per-cell full-chain re-runs; the full
       `commands.verify` chain is CI-owned and never run locally.
+    notable: >-
+      Each unit's verify is its narrowest honest scoped check, wave close runs the
+      transitive impacted suite once for the whole wave instead of per-unit full-chain
+      re-runs, and the full chain is left to CI. It trades per-unit assurance for speed and
+      relies on correct impact scoping; for forgent it matches the 'affected tests plus
+      no-new-red' closing gate and supports shipping faster.
     where: []
     legacy_where: >-
       `bee-executing/SKILL.md`, `bee-swarming/SKILL.md` §Step 8 wave close.;
@@ -1217,7 +1231,7 @@ lessons:
       every consumer rebuild state from contentIndex plus delta; for fgOS this matters only
       where a wrapped agent CLI's JSON stream is parsed (low relevance to the goal).
     where:
-      - pi@e5dde9a:docs/json.md
+      - pi@e5dde9a:packages/coding-agent/docs/json.md
     contrast: new
     score:
       relevance: 1
@@ -1293,7 +1307,7 @@ lessons:
       precisely because this sub-protocol makes dialogs actually functional over the wire —
       `ctx.mode === "tui"` is the separate check for terminal-only features like `custom()`.
     where:
-      - pi@e5dde9a:docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
     legacy_where: '`docs/rpc.md` § Extension UI Protocol'
     contrast: new
     score:
@@ -1329,7 +1343,7 @@ lessons:
       the fix" note that only shows up after a real integration bug — a genuinely
       load-bearing framing detail most JSONL protocols leave implicit.
     where:
-      - pi@e5dde9a:docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
     legacy_where: '`docs/rpc.md` § Framing, § Commands'
     contrast: new
     score:
@@ -1370,7 +1384,7 @@ lessons:
       safe. This looks like a real bug class the maintainers hit and then wrote a dedicated
       warning for.
     where:
-      - pi@e5dde9a:docs/sdk.md
+      - pi@e5dde9a:packages/coding-agent/docs/sdk.md
     legacy_where: >-
       `docs/sdk.md` § createAgentSession, § createAgentSessionRuntime, § Agent and
       AgentState, § Run Modes
@@ -1448,7 +1462,7 @@ lessons:
       task state + decision history that survives any one agent's session.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ghpm/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/schema-and-taxonomy.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/ghpm/references/schema-and-taxonomy.md
     contrast: already-covered
     host: packages/work-item/contracts/backlog-door.v1.json
     score:

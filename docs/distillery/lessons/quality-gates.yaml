@@ -526,7 +526,8 @@ lessons:
       matters, not just having both.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ck-code-review/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/spec-compliance-review.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-code-review/references/spec-compliance-review.md
     contrast: extends
     host: core/skills/fgos-quality-check/SKILL.md
     score:
@@ -629,6 +630,12 @@ lessons:
       Review's artifact-verification rubric checks three levels for any claimed deliverable:
       does it EXIST, is it SUBSTANTIVE (not a stub), and is it WIRED (actually
       integrated/called), catching "looks done but isn't actually connected" work.
+    notable: >-
+      The artifact-verification rubric judges every claimed deliverable on three levels: it
+      exists, it is substantive rather than a stub, and it is wired into callers. This costs
+      a deeper review per deliverable but catches work that looks done yet is not connected;
+      for forgent it names the stub and wiring levels that quality-check criteria lack and
+      that guard against add-alongside work (L10).
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
     contrast: extends
@@ -911,6 +918,12 @@ lessons:
       evidence is missing — "never dispatch reviewers to compensate for missing
       verification." Reviewer dispatch is structurally impossible before the freeze succeeds
       and the preview is shown.
+    notable: >-
+      Review scope is frozen before any reviewer dispatch, and creating a review runs a
+      preflight over every behavior-change cell that exits non-zero and writes nothing when
+      evidence is missing, so reviewers never compensate for missing verification. The
+      trade-off is that incomplete evidence blocks review entirely. For forgent it is a
+      fail-closed gate pattern that could back the closing gate of unattended plans.
     where: []
     legacy_where: >-
       `bee-reviewing/SKILL.md` §Scope Freeze and Preview (R5).;
@@ -1094,7 +1107,7 @@ lessons:
       header comment) without a full-repo failure wall blocking unrelated PRs.
     where:
       - claudekit-engineer@ed8a1fa7:scripts/lint-content.cjs
-      - claudekit-engineer@ed8a1fa7:check-skill-descriptions.js
+      - claudekit-engineer@ed8a1fa7:scripts/check-skill-descriptions.js
     legacy_where: '`scripts/lint-content.cjs`, reusing `check-skill-descriptions.js`''s exported `RULES`'
     contrast: new
     score:
@@ -1299,6 +1312,12 @@ lessons:
       Review findings carry a severity (`P1` blocks approval / `P2` / `P3`) and an
       `autofix_class` (`gated_auto` / `manual` / `advisory`) that is a routing signal only —
       it never itself applies a gate decision.
+    notable: >-
+      Review findings carry a severity (P1 blocks approval, P2, P3) and an autofix_class
+      (gated_auto, manual, advisory) that only routes the finding and never applies a gate
+      decision itself. This keeps classification apart from enforcement, at the cost of a
+      second step to act. For forgent it is an adjacent idea for the shape of review output,
+      with no failure named.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
     contrast: new
@@ -1586,8 +1605,9 @@ lessons:
       - okf@ad30107:SPEC.md
       - okf@ad30107:bundles/acme_retail/computations/revenue-ytd.md
       - okf@ad30107:bundles/acme_retail/attesters/sql_equality.py
-      - okf@ad30107:bundles/acme_retail/computations
-      - okf@ad30107:bundles/acme_retail/attesters
+    legacy_where: >-
+      okf@ad30107:bundles/acme_retail/computations;
+      okf@ad30107:bundles/acme_retail/attesters
     contrast: new
     host: Verification contracts for executable claims
     score:
@@ -1614,6 +1634,7 @@ lessons:
         porting-log row attested-document-proof (okf:attested-computation-contract +
         okf:standalone-attested-computations): Typed parameters, sanctioned computation,
         receipt and deterministic attester; defer runtime ABI.
+    legacy: true
 
   - key: async-review-queue
     domains:
@@ -1715,6 +1736,11 @@ lessons:
       already reporting `reviewed (covered by <review-id>)` for an unchanged range is not
       re-reviewed; only genuinely new or `review stale` delta gets a new session unless the
       user explicitly asks for a re-review.
+    notable: >-
+      Before starting a review session, check the review status; a range already reported as
+      covered by an earlier review is not re-reviewed, only new or stale deltas are. The
+      trade-off is trusting the coverage record over a fresh look unless the user asks. For
+      forgent it saves reviewer cost but names no goal failure.
     where: []
     legacy_where: '`bee-reviewing/SKILL.md` (R6/A7).; beehive@1.18.3:bee-reviewing/SKILL.md'
     contrast: new
@@ -1750,8 +1776,8 @@ lessons:
       both reading stale content, last write wins silently) — evidence this was a real bug
       pi's own parallel-tool-execution default introduced, not a speculative safeguard.
     where:
-      - pi@e5dde9a:docs/extensions.md
-      - pi@e5dde9a:src/core/tools/file-mutation-queue.ts
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/src/core/tools/file-mutation-queue.ts
     legacy_where: >-
       `docs/extensions.md` § Custom Tools (file mutation queue section),
       `src/core/tools/file-mutation-queue.ts` (`withFileMutationQueue`, 61 lines total — a
@@ -1954,7 +1980,7 @@ lessons:
       consumers (`docs/sdk.md` § Tools notes `details.patch` explicitly) — rather than the
       SDK having to reverse-engineer a patch from the TUI-oriented diff string.
     where:
-      - pi@e5dde9a:src/core/tools/edit-diff.ts
+      - pi@e5dde9a:packages/coding-agent/src/core/tools/edit-diff.ts
     legacy_where: >-
       `src/core/tools/edit-diff.ts` (`fuzzyFindText`,
       `applyReplacementsPreservingUnchangedLines`, `generateUnifiedPatch`,
@@ -2046,6 +2072,11 @@ lessons:
     what: >-
       A repo-local git hook (`git config core.hooksPath .githooks`, installed via `just
       install-hooks`) runs `just lint` on every commit; `commit-msg` hook also present.
+    notable: >-
+      A repo-local hooksPath installed by a just recipe runs lint on every commit, with a
+      commit-msg hook alongside. The trade-off is that commits are slower and the hook only
+      runs when wired. For forgent it is independent agreement with the existing
+      .githooks/pre-commit wiring.
     where:
       - herdr@a0678a3:.githooks/pre-commit
       - herdr@a0678a3:.githooks/commit-msg
@@ -2140,8 +2171,9 @@ lessons:
       proof là một transaction.
     where:
       - repository-harness@9cc306d:docs/HARNESS.md
-      - repository-harness@9cc306d:crates/harness-cli
-    legacy_where: '`docs/HARNESS.md`, `crates/harness-cli` (complete_story), contract v1'
+    legacy_where: >-
+      `docs/HARNESS.md`, `crates/harness-cli` (complete_story), contract v1;
+      repository-harness@9cc306d:crates/harness-cli
     contrast: already-covered
     host: core/instructions/work-item-door.md
     score:

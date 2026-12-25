@@ -13,6 +13,12 @@ lessons:
       tmp sweep --feature <feature>` to clear that feature's scratch under `.bee/tmp/` and
       `.bee/spikes/` (both the `<feature>/` dir and loose `<feature>-*` files) — one of
       exactly two named sweep moments (the other is session finish).
+    notable: >-
+      A fail-open append-only log records {ts, cmd, ms, ok} per invocation, and feature
+      close runs a sweep that clears that feature's scratch directories at one of two named
+      moments. It adds a small log and a close-time step to expose slow steps and stop
+      scratch growth; for forgent the keeper cleans worktrees but has no per-feature tmp
+      sweep or per-command timing record.
     where: []
     legacy_where: >-
       `AGENTS.md` (Working files), `bee-compounding/SKILL.md` §9 (tree-hygiene D2).;
@@ -299,6 +305,11 @@ lessons:
       (exists only while paused), `reservations.json`, append-only `decisions.jsonl` and
       `backlog.jsonl`, one JSON file per cell under `cells/`, and `logs/hooks.jsonl` for a
       fail-open hook crash/audit log.
+    notable: >-
+      A fixed .bee/ layout lists the state, config, handoff, reservations, append-only
+      decisions and backlog logs, per-item cell files and a fail-open hook log. A fixed map
+      makes the files easy to find but ties tools to one layout; forgent's reading-map
+      already names its own .fgos paths, so this is peripheral.
     where: []
     legacy_where: beehive@1.3.9:AGENTS.md
     contrast: extends
@@ -398,6 +409,12 @@ lessons:
       skills (decision 0009): `verification_evidence` is piped into the cell trace directly,
       never written as a separate `reports/*-evidence.*` file; per-cell reports link to
       `.bee/cells/<id>.json` for the full trace rather than re-embedding it.
+    notable: >-
+      Names one canonical scratch home for disposable code and evidence, and pipes
+      verification evidence into the cell trace so reports link to it instead of
+      re-embedding it. The trade-off is that evidence lives only in the trace and cannot be
+      browsed as separate report files. Forgent's scratch-artifacts rule already points at
+      one scratch location, so this confirms the design rather than adding to it.
     where: []
     legacy_where: >-
       `bee-executing/SKILL.md` §7 (behavior_change cap flags), `bee-validating/SKILL.md`
@@ -429,9 +446,8 @@ lessons:
       `docs/history/<feature>/` chứa CONTEXT.md (decisions) + plan.md + reports/;
       `docs/history/learnings/` + `research/`; tách khỏi `docs/specs/` (state theo area).
     notable: feature-time artifacts (log) không lẫn với area-state (spec).
-    where:
-      - beehive@e70602a:docs/history
-    legacy_where: cấu trúc `docs/history/`
+    where: []
+    legacy_where: cấu trúc `docs/history/`; beehive@e70602a:docs/history
     contrast: already-covered
     host: docs/reading-map.md
     score:
@@ -454,6 +470,11 @@ lessons:
       Two separate backlogs are never merged: `plans/backlog.md` (human-facing product PBI
       rows, owned by bee-scribing) versus `.bee/backlog.jsonl` (machine-facing
       friction/grooming items).
+    notable: >-
+      Keeps two backlogs apart: a human-facing product backlog (plans/backlog.md) and a
+      machine-facing friction and grooming backlog (.bee/backlog.jsonl). The cost is two
+      places to look. Forgent already separates backlog rows in the event store from the
+      friction store, so this recorded design agrees with the host.
     where: []
     legacy_where: >-
       beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md;
@@ -491,8 +512,8 @@ lessons:
       lookups through one exported constant specifically so forks stay drop-in compatible
       with the extension ecosystem.
     where:
-      - pi@e5dde9a:docs/development.md
-      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/development.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
     legacy_where: >-
       `docs/development.md` § Forking / Rebranding, `docs/extensions.md` § ctx.cwd
       (CONFIG_DIR_NAME usage)
@@ -614,8 +635,13 @@ lessons:
       interactive mode, tools, sessions — the actual "pi" product). Each is independently
       importable (`@earendil-works/pi-ai`, `@earendil-works/pi-agent-core`,
       `@earendil-works/pi-tui`, `@earendil-works/pi-coding-agent`).
+    notable: >-
+      The repo is split into provider-agnostic packages (LLM abstraction, agent loop,
+      terminal UI with no agent knowledge, coding-agent CLI), each importable on its own.
+      The trade-off is more packages and version coordination. For forgent it is one more
+      instance of layering that component-authority already enforces.
     where:
-      - pi@e5dde9a:docs/development.md
+      - pi@e5dde9a:packages/coding-agent/docs/development.md
     legacy_where: '`docs/development.md` § Project Structure'
     contrast: already-covered
     host: docs/platform/component-authority/spec.md
@@ -707,9 +733,10 @@ lessons:
     notable: |-
       trọn bộ kỷ luật "tách repo mà không mất truth" — hiếm thấy được document + test kỹ thế này.
       Status (v1): `tests/cutover/` removed @0a79bbe — cutover (Symphony repo-split) đã hoàn tất và ổn định, test tạm thời phục vụ migration bị dọn theo `docs/plans/completed/repository-cleanup.md`; kỷ luật playbook (provenance-preserving import, parity-trước-khi-xoá) vẫn còn giá trị học dù test đã gỡ.
-    where:
-      - repository-harness@9cc306d:tests/boundary
-    legacy_where: decision 0009, `docs/stories/epics/E11-*/` (migration-manifest.md), `tests/boundary/`
+    where: []
+    legacy_where: >-
+      decision 0009, `docs/stories/epics/E11-*/` (migration-manifest.md), `tests/boundary/`;
+      repository-harness@9cc306d:tests/boundary
     contrast: new
     host: quy trình tách module→repo sau này
     score:
@@ -748,16 +775,14 @@ lessons:
     where:
       - herdr@a0678a3:AGENTS.md
       - herdr@a0678a3:src/app/mod.rs
-      - herdr@a0678a3:src/platform
-      - herdr@a0678a3:linux.rs
-      - herdr@a0678a3:macos.rs
-      - herdr@a0678a3:windows.rs
-      - herdr@a0678a3:fallback.rs
-      - herdr@a0678a3:mod.rs
+      - herdr@a0678a3:src/platform/linux.rs
+      - herdr@a0678a3:src/platform/macos.rs
+      - herdr@a0678a3:src/platform/windows.rs
+      - herdr@a0678a3:src/platform/fallback.rs
     legacy_where: >-
       `AGENTS.md` (Principles section), `src/app/mod.rs` (module doc comment restates the
       same split), `src/platform/` (`linux.rs`, `macos.rs`, `windows.rs`, `fallback.rs`,
-      `mod.rs`)
+      `mod.rs`); herdr@a0678a3:src/platform; herdr@a0678a3:mod.rs
     contrast: already-covered
     host: AGENTS.md
     score:

@@ -72,7 +72,7 @@ lessons:
       nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per
       item".
     where:
-      - beehive@e70602a:templates/lib/backlog.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
       - beehive@e70602a:docs/09-harness-course-adoption.md
     legacy_where: >-
       decision 0008, migrations 009–012, CLI `propose`/`backlog outcome record`/`query
@@ -331,6 +331,12 @@ lessons:
       `review` model slot (default opus, generation fallback), run it in the background
       where supported so it never blocks the interactive flow, cap fix-and-re-review loops
       at 2, then hand any remaining doubt to the human/caller rather than looping further.
+    notable: >-
+      Spawn a reviewer with no conversation history on a dedicated review model slot, run it
+      in the background so it does not block the interactive flow, cap fix-and-re-review
+      loops at two, and hand any remaining doubt to the human. It trades an extra model call
+      for a review not anchored on the author's context; for forgent it is a concrete,
+      capped history-free reviewer rule for quality-check.
     where: []
     legacy_where: >-
       `bee-exploring/SKILL.md` (Step 5), `bee-context-locking/SKILL.md` (Lock flow step 3),
@@ -408,7 +414,8 @@ lessons:
       intermediate escalation before the hard stop) generalizes beyond this one skill.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/autonomous-loop-protocol.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/autonomous-loop-protocol.md
     contrast: extends
     host: core/config-schema/watcher.schema.yaml
     score:
@@ -436,6 +443,12 @@ lessons:
       `state set --phase compounding-complete` is refused while any capped `behavior_change`
       cell remains unscribed; the only sanctioned override is `--waive-scribing-debt`, which
       itself logs a decision rather than silently bypassing the check.
+    notable: >-
+      A phase transition to compounding-complete is refused while behavior-change cells
+      remain undocumented, and the only override (--waive-scribing-debt) logs a decision
+      instead of bypassing silently. The trade-off is friction at close, relieved by an
+      auditable waiver. For forgent it matches the debt-ok model of plan-contract but adds a
+      refusal at the state door, supporting L5/L9.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
     contrast: extends
@@ -508,7 +521,7 @@ lessons:
       tạo, actual outcome lúc đóng; grooming so dự đoán với thực tế.
     notable: '"prediction wrong is signal, not embarrassment" — học từ chính sai số dự đoán.'
     where:
-      - beehive@e70602a:templates/lib/backlog.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
       - beehive@e70602a:docs/09-harness-course-adoption.md
     contrast: extends
     host: core/skills/_shared/friction-capture.md

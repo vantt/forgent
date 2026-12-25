@@ -170,8 +170,8 @@ lessons:
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/cook/SKILL.md
       - claudekit-engineer@ed8a1fa7:claude/skills/fix/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/diagnosis-protocol.md
-      - claudekit-engineer@ed8a1fa7:references/prevention-gate.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/diagnosis-protocol.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/prevention-gate.md
     contrast: extends
     host: domains/coding/skills/fgos-coding-discovering/SKILL.md
     score:
@@ -225,7 +225,7 @@ lessons:
       (`[[project_fanout_worktree_pin_race_forces_sequential]]`-shaped concern).
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/team/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/team-coordination-rules.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/team/references/team-coordination-rules.md
     contrast: extends
     host: core/skills/fgos-lock-fence/SKILL.md
     score:
@@ -300,6 +300,13 @@ lessons:
       not pay full context reads before it knows it is tiny." The mode gate also now
       **re-runs upward** the moment evidence demands escalation; de-escalation requires
       cited evidence (asymmetric).
+    notable: >-
+      Planning classifies the lane first, from the request text and at most two targeted
+      file reads, and only then does the lane-scaled bootstrap, so tiny work does not pay
+      full context reads. The mode gate re-runs upward when evidence demands, and
+      de-escalation needs cited evidence. The trade-off is a possibly wrong first
+      classification, covered by the asymmetric re-escalation. For forgent it supports
+      shipping faster by making cost proportional to lane.
     where: []
     legacy_where: '`bee-planning/SKILL.md` §1.; beehive@1.18.3:bee-planning/SKILL.md'
     contrast: extends
@@ -339,7 +346,9 @@ lessons:
       The phase-enum refusal is a state-machine integrity guard discovered from a real
       failure — an agent inventing a plausible-looking phase name would silently break
       downstream routing, so the enum is closed rather than open.
-    where: []
+    where:
+      - beehive@e70602a:docs/03-workflow.md
+      - beehive@e70602a:AGENTS.md
     legacy_where: >-
       beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-planning/SKILL.md;
       beehive@1.18.3:bee-qualifying/SKILL.md; beehive@1.18.3:bee-context-locking/SKILL.md
@@ -420,45 +429,6 @@ lessons:
       - inline reality check
     decision: {state: candidate}
 
-  - key: tiny-small-merged-gate-inverted-ordering
-    domains:
-      - workflow
-    layer: enforcement
-    what: >-
-      For `tiny`/`small` lanes (D5): draft the cell(s) and run the 5-part inline reality
-      check (MODE FIT/REPO FIT/ASSUMPTIONS/SMALLER PATH/PROOF SURFACE) **before** asking —
-      never persist-then-preview. One merged question replaces Gates 2+3 ("Work shape +
-      execution: I'm about to do X via Y, verified by Z. Approve?"); approval covers exactly
-      the previewed packet and sets both `approved_gates.shape` and
-      `approved_gates.execution` at once. Under bypass the question is skipped but the
-      reality check still runs — "bypass changes only whether the question is asked, never
-      whether the check runs."
-    notable: >-
-      "Execution approval is never granted before the execution package exists" — closes a
-      gap where a shape approval could be stretched to cover an unseen execution.
-    where: []
-    legacy_where: '`bee-planning/SKILL.md` §5.; beehive@1.18.3:bee-planning/SKILL.md'
-    contrast: extends
-    host: core/skills/_shared/plan-contract.md
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 1
-      effort: 1
-      why: >-
-        a: persist-then-preview asks owner after work lands; b: no previewed-before-persist
-        rule; same as merged-gate-tiny-small.
-    final_score: 6
-    keywords:
-      - merged gate
-      - D5
-      - persist-then-preview
-    decision: {state: candidate}
-    legacy: true
-
   - key: skill-dispatch-priority-and-red-flags
     domains:
       - workflow
@@ -515,8 +485,9 @@ lessons:
       than iterating indefinitely or requiring a human to notice it's stuck.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/autonomous-loop-protocol.md
-      - claudekit-engineer@ed8a1fa7:references/git-memory-pattern.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/autonomous-loop-protocol.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/git-memory-pattern.md
     contrast: new
     score:
       relevance: 3
@@ -844,8 +815,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: automatic review stage adds waiting but fgOS makes review part of done
-        (L5/closing gate); contradicts host stance.
+        peripheral: it contradicts the host stance that review is part of done (L5, closing
+        gate); recorded as a counter-position.
     final_score: 2
     keywords:
       - review on demand
@@ -865,7 +836,7 @@ lessons:
     notable: ceremony scale theo lane bằng cấu trúc file (1 file vs 4 file).
     where:
       - repository-harness@14e6f10:docs/templates/story.md
-      - repository-harness@14e6f10:docs/templates/high-risk-story
+    legacy_where: repository-harness@14e6f10:docs/templates/high-risk-story
     contrast: extends
     host: core/skills/_shared/plan-contract.md
     score:
@@ -877,10 +848,11 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        a: unit of work lacks contract fields so done is unproven; b: plans carry criteria
-        but no evidence/validation-matrix packet; high-risk folder shape.
+        peripheral: plan-contract already carries criteria and evidence; the story packet is
+        a template shape, not a missing mechanism.
     final_score: 2
     decision: {state: candidate}
+    legacy: true
 
   - key: control-plane-freeze-staged-runway
     domains:
@@ -909,8 +881,9 @@ lessons:
       evidence: 1
       effort: 2
       why: >-
-        a: retiring a store without auditing real consumers breaks callers (L10); e: audit
-        found none; fgOS retires via same-change rule, staged runway is the contrast.
+        peripheral: fgOS retires a store by moving every consumer in the same change (L10),
+        so the staged warn-to-freeze runway is the opposite of host practice; only the
+        consumer-audit step transfers.
     final_score: 2
     decision: {state: candidate}
     legacy: true
@@ -948,8 +921,8 @@ lessons:
       evidence: 1
       effort: 3
       why: >-
-        a: always-installed CLI/db machinery burdens small projects; b: fgOS install is one
-        bundle with no minimal core tier; 10-file default.
+        peripheral: an install-profile tiering idea (minimal core, CLI as add-on); a
+        packaging choice, not a workflow mechanism, and costly to adopt.
     final_score: 1.33
     decision: {state: candidate}
     legacy: true
@@ -967,9 +940,8 @@ lessons:
       workflow-as-issues — mọi bước chạy đều là node đồ thị query được bằng cùng công cụ với
       task thường; đối lập fgOS (workflow schema riêng + state file riêng). Squash/burn là
       compaction có chủ đích của workflow đã xong.
-    where:
-      - beads@303e263:docs/workflows
-      - beads@303e263:docs/core-concepts
+    where: []
+    legacy_where: beads@303e263:docs/workflows; beads@303e263:docs/core-concepts
     contrast: extends
     host: core/skills/fgos-workflow/SKILL.md
     score:
@@ -981,8 +953,9 @@ lessons:
       evidence: 1
       effort: 3
       why: >-
-        a: workflow state kept separate from the item graph diverges; b: fgOS workflow runs
-        are separate from backlog items; restructuring idea.
+        peripheral: a restructuring idea (workflow runs as issues in the item graph) with
+        heavy effort; host workflow runs are deliberately separate from backlog items and no
+        failure is named.
     final_score: 1.33
     keywords:
       - formula
@@ -991,6 +964,7 @@ lessons:
       - bonding
       - squash
     decision: {state: candidate}
+    legacy: true
 
   - key: commit-split-heuristic
     domains:
@@ -1008,8 +982,8 @@ lessons:
       "should this be one commit or several" to per-session judgment each time.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/git/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/commit-standards.md
-      - claudekit-engineer@ed8a1fa7:references/safety-protocols.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/git/references/commit-standards.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/git/references/safety-protocols.md
     contrast: new
     score:
       relevance: 1
@@ -1106,7 +1080,7 @@ lessons:
       are directly comparable design points, not just an analogy.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/xia/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/challenge-framework.md
+    legacy_where: claudekit-engineer@ed8a1fa7:references/challenge-framework.md
     contrast: new
     host: core/instructions/untrusted-input.md
     score:
@@ -1126,6 +1100,7 @@ lessons:
     also_fits:
       - skill:ak-xia
     decision: {state: candidate}
+    legacy: true
 
   - key: message-queue-steer-vs-followup
     domains:
@@ -1143,9 +1118,9 @@ lessons:
       steer is for redirecting the CURRENT task, follow-up is for appending a NEXT task, and
       both are independently batchable ("all" mode) vs throttled ("one-at-a-time").
     where:
-      - pi@e5dde9a:docs/usage.md
-      - pi@e5dde9a:docs/extensions.md
-      - pi@e5dde9a:docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
     legacy_where: >-
       `docs/usage.md` § Message Queue, `docs/extensions.md` § pi.sendMessage, `docs/rpc.md`
       § steer/follow_up commands
@@ -1368,7 +1343,9 @@ lessons:
       impact: 0
       evidence: 1
       effort: 1
-      why: 'Outside goal: herdr usage modes for local/SSH/remote; no fgOS failure.'
+      why: >-
+        peripheral: herdr usage modes (local, SSH, remote) for a terminal multiplexer; no
+        fgOS failure.
     keywords:
       - local vs SSH vs --remote
       - thin client
@@ -1392,7 +1369,7 @@ lessons:
       rather than inventing new template syntax — lowers the learning curve for anyone who
       already writes bash.
     where:
-      - pi@e5dde9a:docs/prompt-templates.md
+      - pi@e5dde9a:packages/coding-agent/docs/prompt-templates.md
     contrast: already-covered
     host: core/prompt-templates
     score:
@@ -1435,7 +1412,9 @@ lessons:
       impact: 0
       evidence: 1
       effort: 2
-      why: 'Outside goal: herdr remote SSH attach details.'
+      why: >-
+        peripheral: herdr's remote SSH attach and binary bootstrap detail is outside fgOS's
+        goal; fgOS runs through its own supervisor and fgctl.
     keywords:
       - managed SSH config
       - control socket reuse
@@ -1458,7 +1437,7 @@ lessons:
       rành.
     where:
       - beehive@e70602a:skills/bee-exploring/SKILL.md
-      - beehive@e70602a:references/gray-area-probes.md
+      - beehive@e70602a:skills/bee-exploring/references/gray-area-probes.md
     legacy_where: '`skills/bee-exploring/SKILL.md` + `references/gray-area-probes.md`'
     contrast: already-covered
     host: core/skills/fgos-shaping/SKILL.md
@@ -1523,7 +1502,47 @@ lessons:
       why: >-
         peripheral: Duplicate of phased-chain-with-four-gates; fgOS workflows already stage
         with gates.
+    status: superseded-by:phased-chain-with-four-gates
     decision: {state: candidate}
+
+  - key: tiny-small-merged-gate-inverted-ordering
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      For `tiny`/`small` lanes (D5): draft the cell(s) and run the 5-part inline reality
+      check (MODE FIT/REPO FIT/ASSUMPTIONS/SMALLER PATH/PROOF SURFACE) **before** asking —
+      never persist-then-preview. One merged question replaces Gates 2+3 ("Work shape +
+      execution: I'm about to do X via Y, verified by Z. Approve?"); approval covers exactly
+      the previewed packet and sets both `approved_gates.shape` and
+      `approved_gates.execution` at once. Under bypass the question is skipped but the
+      reality check still runs — "bypass changes only whether the question is asked, never
+      whether the check runs."
+    notable: >-
+      "Execution approval is never granted before the execution package exists" — closes a
+      gap where a shape approval could be stretched to cover an unseen execution.
+    where: []
+    legacy_where: '`bee-planning/SKILL.md` §5.; beehive@1.18.3:bee-planning/SKILL.md'
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: persist-then-preview asks owner after work lands; b: no previewed-before-persist
+        rule; same as merged-gate-tiny-small.
+    keywords:
+      - merged gate
+      - D5
+      - persist-then-preview
+    status: superseded-by:merged-gate-tiny-small
+    decision: {state: candidate}
+    legacy: true
 
   - key: user-instructions-precedence
     domains:

@@ -59,6 +59,12 @@ lessons:
       Planning is forbidden from quietly shrinking a locked CONTEXT.md decision to fit a
       smaller plan; the honest response to a decision that doesn't fit is `SPLIT
       RECOMMENDED`, not a silent scope cut.
+    notable: >-
+      Planning may not quietly shrink a locked decision to fit a smaller plan. The honest
+      response is SPLIT RECOMMENDED, not a silent scope cut. The trade-off is that plans get
+      split or escalated more often instead of being squeezed into one. For forgent it
+      matches the unattended-run law that narrowing a core criterion must be asked once, and
+      suggests a planner-stage rule and validator check.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
     contrast: extends
@@ -82,52 +88,6 @@ lessons:
     keywords:
       - scope reduction prohibition
       - split recommended
-    decision: {state: candidate}
-    legacy: true
-
-  - key: plan-freeze-immutability
-    domains:
-      - planning
-    layer: enforcement
-    what: >-
-      Once `approved_gates.shape` is set, `plan.md` content sections are immutable (D1) —
-      the only permitted post-approval write is the approval stamp. Explicitly removes a
-      prior mechanism: "there is no 'enrich the same plan.md in place to
-      implementation-ready' step." Invariant stated directly: "the artifact the human
-      approved stays byte-equal to the artifact that ships." Prep creates cells; it never
-      rewrites the plan.
-    notable: >-
-      A new `bee-xia` in-chain discovery step at L2+ merges findings straight into
-      `approach.md` ("never a standalone research file") using an evidence-label taxonomy
-      (`Local`/`Upstream`/`Docs`/`Inference`) and a 4-rung anti-reinvention ladder (reuse →
-      built-in → adapt upstream → build from scratch), each skipped rung needing a stated
-      reason.
-    where: []
-    legacy_where: >-
-      `bee-planning/SKILL.md` §5 (plan.md frontmatter contract, D1).;
-      beehive@1.18.3:bee-planning/SKILL.md
-    contrast: extends
-    host: core/skills/_shared/plan-contract.md
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - c
-        - d
-      impact: 4
-      evidence: 1
-      effort: 2
-      why: >-
-        a: post-approval plan edits let a unattended run exceed the approved frame; b: no
-        host immutability gate; c: same rule restated across docs; d: only approval stamp
-        may change. Duplicate of plan-freeze-at-gate, one source.
-    final_score: 6
-    keywords:
-      - plan freeze
-      - D1
-      - bee-xia
-      - anti-reinvention ladder
     decision: {state: candidate}
     legacy: true
 
@@ -168,6 +128,51 @@ lessons:
       - caller enumeration
     decision: {state: candidate}
 
+  - key: unified-plan-artifact
+    domains:
+      - planning
+    layer: content
+    what: >-
+      MỘT document nối brainstorm→plan→work. `ce-brainstorm` sinh `artifact_contract:
+      ce-unified-plan/v1` + `artifact_readiness: requirements-only` (chỉ WHAT — Product
+      Contract, Requirements với R/A/F/AE IDs); `ce-plan` LÀM GIÀU CHÍNH FILE ĐÓ lên
+      `implementation-ready` (thêm HOW — architecture, Key Technical Decisions/KTDs, file
+      list, test scenario, dependencies). Không duplicate; product scope tách khỏi technical
+      approach. "Use the Product Contract as the source of truth."
+    notable: >-
+      một artifact tiến hóa theo readiness thay vì nhiều doc bàn giao — cùng bài
+      dual-audience mà beehive:briefing-projection-artifact giải bằng projection (plan terse
+      → brief human-readable). CE giải khác: một file, hai readiness level, enrich in-place.
+      Đối chiếu cũng với repository-harness:spec-decomposition-lifecycle ("spec là input,
+      không phải truth").
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-plan/SKILL.md
+      - compound-engineering-plugin@32fae6c:skills/ce-brainstorm/SKILL.md
+      - beehive@e70602a:skills/bee-planning/SKILL.md
+      - beehive@e70602a:skills/bee-planning/references/planning-reference.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: separate requirement and plan docs drift apart (two mechanisms, L10); b: host
+        splits discussion and plan, no readiness field enriched in place. Converges with
+        beehive's unified-plan-two-pass (merged).
+    final_score: 4
+    keywords:
+      - unified plan
+      - artifact_readiness
+      - requirements-only→implementation-ready
+      - Product Contract
+      - KTDs
+    decision: {state: candidate}
+
   - key: research-levels-evidence-labels
     domains:
       - planning
@@ -179,7 +184,7 @@ lessons:
     notable: mọi claim nghiên cứu đều dán nhãn nguồn bằng chứng; brief mở đầu bằng Bottom Line.
     where:
       - beehive@e70602a:skills/bee-xia/SKILL.md
-      - beehive@e70602a:references/xia-protocol.md
+      - beehive@e70602a:skills/bee-xia/references/xia-protocol.md
     legacy_where: '`skills/bee-xia/SKILL.md` + `references/xia-protocol.md`'
     contrast: extends
     host: core/skills/_shared/citation-format.md
@@ -249,7 +254,8 @@ lessons:
       git-tracked plan files as the actual source of truth.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/project-management/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/hydration-workflow.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/project-management/references/hydration-workflow.md
     contrast: extends
     host: core/skills/_shared/plan-contract.md
     score:
@@ -325,81 +331,6 @@ lessons:
         outcome; F2. **Đi cặp** same-checkout-multi-session-coordination +
         anti-loop-recovery-matrix — chọn-việc-để-fan-ra vô nghĩa nếu chưa có coordination +
         anti-loop
-
-  - key: unified-plan-artifact
-    domains:
-      - planning
-    layer: content
-    what: >-
-      MỘT document nối brainstorm→plan→work. `ce-brainstorm` sinh `artifact_contract:
-      ce-unified-plan/v1` + `artifact_readiness: requirements-only` (chỉ WHAT — Product
-      Contract, Requirements với R/A/F/AE IDs); `ce-plan` LÀM GIÀU CHÍNH FILE ĐÓ lên
-      `implementation-ready` (thêm HOW — architecture, Key Technical Decisions/KTDs, file
-      list, test scenario, dependencies). Không duplicate; product scope tách khỏi technical
-      approach. "Use the Product Contract as the source of truth."
-    notable: >-
-      một artifact tiến hóa theo readiness thay vì nhiều doc bàn giao — cùng bài
-      dual-audience mà beehive:briefing-projection-artifact giải bằng projection (plan terse
-      → brief human-readable). CE giải khác: một file, hai readiness level, enrich in-place.
-      Đối chiếu cũng với repository-harness:spec-decomposition-lifecycle ("spec là input,
-      không phải truth").
-    where:
-      - compound-engineering-plugin@32fae6c:skills/ce-plan/SKILL.md
-      - compound-engineering-plugin@32fae6c:skills/ce-brainstorm/SKILL.md
-    contrast: extends
-    host: core/skills/_shared/plan-contract.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 1
-      effort: 2
-      why: >-
-        a: separate requirement and plan docs drift apart (two mechanisms, L10); b: host
-        splits discussion and plan, no readiness field enriched in place.
-    final_score: 2
-    keywords:
-      - unified plan
-      - artifact_readiness
-      - requirements-only→implementation-ready
-      - Product Contract
-      - KTDs
-    decision: {state: candidate}
-
-  - key: unified-plan-two-pass
-    domains:
-      - planning
-    layer: content
-    what: >-
-      Một `plan.md` duy nhất, enriched in-place 2 lượt: `artifact_readiness:
-      requirements-only` → Gate 2 → `implementation-ready` + tạo cells batch. Artifact phụ
-      (discovery/approach) phải "earned" bởi research level L2+ hoặc high-risk.
-    notable: >-
-      artifact fan-out table chống đẻ file nghi thức; frontmatter `artifact_contract`
-      versioned.
-    where:
-      - beehive@e70602a:skills/bee-planning/SKILL.md
-      - beehive@e70602a:references/planning-reference.md
-    legacy_where: '`skills/bee-planning/SKILL.md` + `references/planning-reference.md`'
-    contrast: extends
-    host: core/skills/_shared/plan-contract.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 1
-      effort: 2
-      why: >-
-        a: same drift as unified-plan-artifact; b: no requirements-only to
-        implementation-ready field; convergence with compound-engineering (two sources
-        really, but listed per source).
-    final_score: 2
-    decision: {state: candidate}
-    legacy: true
 
   - key: transparent-triage-scoring
     domains:
@@ -632,11 +563,10 @@ lessons:
       CLI write path, không doc (deep-dive 11/07 §9); 2 ngày sau upstream tự vá đúng lỗ hổng
       đó — case study "schema built ahead of tooling" và giá trị của việc theo dõi delta.
     where:
-      - repository-harness@9cc306d:docs/stories
       - repository-harness@9cc306d:crates/harness-cli/src/application.rs
     legacy_where: >-
       `docs/stories/`, `scripts/schema/007-008-*.sql`,
-      `crates/harness-cli/src/application.rs`
+      `crates/harness-cli/src/application.rs`; repository-harness@9cc306d:docs/stories
     contrast: already-covered
     host: packages/work-item/contracts/backlog-door.v1.json
     score:
@@ -712,6 +642,52 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: plan-freeze-immutability
+    domains:
+      - planning
+    layer: enforcement
+    what: >-
+      Once `approved_gates.shape` is set, `plan.md` content sections are immutable (D1) —
+      the only permitted post-approval write is the approval stamp. Explicitly removes a
+      prior mechanism: "there is no 'enrich the same plan.md in place to
+      implementation-ready' step." Invariant stated directly: "the artifact the human
+      approved stays byte-equal to the artifact that ships." Prep creates cells; it never
+      rewrites the plan.
+    notable: >-
+      A new `bee-xia` in-chain discovery step at L2+ merges findings straight into
+      `approach.md` ("never a standalone research file") using an evidence-label taxonomy
+      (`Local`/`Upstream`/`Docs`/`Inference`) and a 4-rung anti-reinvention ladder (reuse →
+      built-in → adapt upstream → build from scratch), each skipped rung needing a stated
+      reason.
+    where: []
+    legacy_where: >-
+      `bee-planning/SKILL.md` §5 (plan.md frontmatter contract, D1).;
+      beehive@1.18.3:bee-planning/SKILL.md
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: post-approval plan edits let a unattended run exceed the approved frame; b: no
+        host immutability gate; c: same rule restated across docs; d: only approval stamp
+        may change. Duplicate of plan-freeze-at-gate, one source.
+    keywords:
+      - plan freeze
+      - D1
+      - bee-xia
+      - anti-reinvention ladder
+    status: superseded-by:plan-freeze-at-gate
+    decision: {state: candidate}
+    legacy: true
+
   - key: spec-plan-directory-migration
     domains:
       - planning
@@ -744,5 +720,38 @@ lessons:
       - historical non-migration
     also_fits:
       - upstream
+    decision: {state: candidate}
+    legacy: true
+
+  - key: unified-plan-two-pass
+    domains:
+      - planning
+    layer: content
+    what: >-
+      Một `plan.md` duy nhất, enriched in-place 2 lượt: `artifact_readiness:
+      requirements-only` → Gate 2 → `implementation-ready` + tạo cells batch. Artifact phụ
+      (discovery/approach) phải "earned" bởi research level L2+ hoặc high-risk.
+    notable: >-
+      artifact fan-out table chống đẻ file nghi thức; frontmatter `artifact_contract`
+      versioned.
+    where:
+      - beehive@e70602a:skills/bee-planning/SKILL.md
+      - beehive@e70602a:skills/bee-planning/references/planning-reference.md
+    legacy_where: '`skills/bee-planning/SKILL.md` + `references/planning-reference.md`'
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: same drift as unified-plan-artifact; b: no requirements-only to
+        implementation-ready field; convergence with compound-engineering (two sources
+        really, but listed per source).
+    status: superseded-by:unified-plan-artifact
     decision: {state: candidate}
     legacy: true

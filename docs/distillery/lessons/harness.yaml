@@ -178,9 +178,9 @@ lessons:
       - beehive@05a131f:docs/02-architecture.md
       - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
       - repository-harness@9cc306d:docs/HARNESS.md
-      - repository-harness@9cc306d:crates/harness-cli
       - compound-engineering-plugin@32fae6c:skills/ce-work/SKILL.md
       - compound-engineering-plugin@32fae6c:skills/lfg/SKILL.md
+    legacy_where: repository-harness@9cc306d:crates/harness-cli
     contrast: extends
     host: docs/platform/platform-foundations.md
     score:
@@ -210,6 +210,7 @@ lessons:
         cùng luật "không đóng khi chưa có proof"; deep-dive candidate số một. CE thêm:
         behavior_change là CỜ quyết định cần evidence (docs-only skip), giống lane scaling —
         củng cố cách beehive đã làm
+    legacy: true
 
   - key: cross-harness-bootstrap-injection
     domains:
@@ -680,13 +681,12 @@ lessons:
     where:
       - herdr@a0678a3:src/detect/mod.rs
       - herdr@a0678a3:src/detect/manifest.rs
-      - herdr@a0678a3:src/detect/manifests
       - herdr@a0678a3:src/detect/manifests/claude.toml
       - herdr@a0678a3:src/detect/manifests/codex.toml
     legacy_where: >-
       `src/detect/mod.rs`, `src/detect/manifest.rs`, `src/detect/manifests/` (19 per-agent
       TOML files, e.g. `src/detect/manifests/claude.toml`,
-      `src/detect/manifests/codex.toml`)
+      `src/detect/manifests/codex.toml`); herdr@a0678a3:src/detect/manifests
     contrast: new
     score:
       relevance: 3
@@ -855,9 +855,9 @@ lessons:
       only the four defaults). Read-only mode is a documented recipe: `pi --tools
       read,grep,find,ls -p "Review the code"`.
     where:
-      - pi@e5dde9a:docs/quickstart.md
-      - pi@e5dde9a:docs/usage.md
-      - pi@e5dde9a:docs/settings.md
+      - pi@e5dde9a:packages/coding-agent/docs/quickstart.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/settings.md
     legacy_where: '`docs/quickstart.md`, `docs/usage.md` § Tool Options, `docs/settings.md` § Tools'
     contrast: extends
     host: packages/session-host/contracts/head-permissions.v1.json
@@ -901,8 +901,8 @@ lessons:
       `AGENTS.md` with an override while still inheriting ancestor directories' `AGENTS.md`
       files untouched.
     where:
-      - pi@e5dde9a:docs/quickstart.md
-      - pi@e5dde9a:docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/quickstart.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
     legacy_where: '`docs/quickstart.md`, `docs/usage.md` § Context Files, § System Prompt Files'
     contrast: extends
     host: domains/coding/AGENTS.md
@@ -937,6 +937,12 @@ lessons:
       A new ordered-wait discipline for tending native Codex CLI subagents alongside Claude
       Code ones (full text lives in `bee-hive/references/routing-and-contracts.md`) —
       dual-runtime tending was not a concern at v1.3.9.
+    notable: >-
+      A new ordered-wait discipline governs tending native Codex CLI subagents alongside
+      Claude Code ones, so a lead does not wait on an empty result; the full text lives in a
+      separate reference file not cited here. It accepts runtime-specific wait rules to
+      support dual runtimes; the evidence is thin, but it points at a wait discipline
+      forgent's lead lacks for Codex subagents.
     where: []
     legacy_where: '`AGENTS.md` (after critical rules).; beehive@1.18.3:AGENTS.md'
     contrast: new
@@ -1129,10 +1135,10 @@ lessons:
       `createAgentSessionRuntime()` factory — the mode boundary is a presentation layer, not
       a different agent implementation.
     where:
-      - pi@e5dde9a:docs/usage.md
-      - pi@e5dde9a:docs/rpc.md
-      - pi@e5dde9a:docs/json.md
-      - pi@e5dde9a:docs/sdk.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/json.md
+      - pi@e5dde9a:packages/coding-agent/docs/sdk.md
     legacy_where: >-
       `docs/usage.md` § Modes, `docs/rpc.md`, `docs/json.md`, `docs/sdk.md` § Run Modes
       (`InteractiveMode`, `runPrintMode`, `runRpcMode`)
@@ -1287,7 +1293,7 @@ lessons:
       keeps the core small and pushes workflow-specific behavior into extensions, skills,
       prompt templates, and packages." Rationale blog post linked from the same section.
     where:
-      - pi@e5dde9a:docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
     legacy_where: '`docs/usage.md` § Design Principles'
     contrast: extends
     host: AGENTS.md
@@ -1324,8 +1330,9 @@ lessons:
     notable: operational record query được bằng SQL; db gitignored, rebuild từ changesets.
     where:
       - repository-harness@14e6f10:docs/HARNESS.md
-      - repository-harness@14e6f10:crates/harness-cli
-    legacy_where: '`docs/HARNESS.md`, `crates/harness-cli/`, decision 0004'
+    legacy_where: >-
+      `docs/HARNESS.md`, `crates/harness-cli/`, decision 0004;
+      repository-harness@14e6f10:crates/harness-cli
     contrast: already-covered
     host: docs/platform/event-store/spec.md
     score:
