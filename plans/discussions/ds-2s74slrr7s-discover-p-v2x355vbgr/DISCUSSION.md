@@ -12,9 +12,9 @@ case: wf-run-1798118414180-c046de1f
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-24): không tìm lại được lần đo gốc ngày 28/11. Ở nơi so được hôm nay, `decide` và phiên agent khớp nhau về gemini. Đang chờ chủ trả lời Q1 (q-wgymeao6bl: đóng việc hay xây thêm). Chưa có gì được chốt.
+Vòng 2 (2026-12-25): chủ chọn A cho Q1 (q-wgymeao6bl): đóng việc p-v2x355vbgr, không xây gì. Thảo luận dừng ở đây (tạm dừng, không chuyển sang lập kế hoạch). Quyết định áp dụng cho cả ds-gffnigchus, thảo luận mở trùng cho cùng việc.
 
-Thảo luận ds-gffnigchus được mở trùng cho cùng việc p-v2x355vbgr; Q1 ở đây dùng cho cả hai.
+Mở lại khi nào: có ca lệch mới kèm đầu ra của cả hai bên (câu trả lời của `decide`, và `launch.command` cùng persona của phiên agent). Khi đó mở việc mới, không dùng lại việc này.
 
 ## 2. Mục tiêu & đề bài
 
@@ -30,15 +30,16 @@ Thảo luận ds-gffnigchus được mở trùng cho cùng việc p-v2x355vbgr; 
 | Các head chạy claude trong khi `decide` nói gemini | Cố ý | persona supervisor, lead, shaper, planner, secretary được ghim claude trong config; `decide` không nhận persona |
 | Ca lệch gần nhất có ghi lại | Khác loại: một lượt worker, không phải head | 27/11, lead của plan 261127-1535 ghi `decide` nói gemini nhưng chạy deepseek; `unit-run-1795769094559-5e60e5c7` bỏ qua gemini vì `pool-unusable` (không tài khoản nào có đăng nhập `agy`). Chỉ có lời lead, không có đầu ra `decide` gốc |
 | `decide` bỏ qua tình trạng tài khoản | Phần tạm khoá đã sửa 04/12 | b3a8f5f210 / 2148440a8e (p-aotskcx4ys), có trên main; bài kiểm `decide_passes_over_an_executor_whose_every_account_is_quarantined_and_says_why`. Phần thiếu đăng nhập: đọc mã thấy `decide` và head cùng qua `bind()` và `account_view`; chưa dựng lại để chạy thử |
-| Có nên đóng việc | Mở | Q1 (q-wgymeao6bl) |
+| Có nên đóng việc | Rõ: đóng | Chủ chọn A ngày 2026-12-25, Q1 (q-wgymeao6bl) |
 
 ## 4. Quyết định đã chốt
 
-Chưa có.
+- 2026-12-25, chủ chọn A (q-wgymeao6bl): đóng p-v2x355vbgr là không làm. Lý do: không tái hiện được báo cáo gốc, chỗ so được hôm nay đã khớp, khác biệt theo persona là cấu hình cố ý. Không thêm persona vào `fgos dispatch explain`.
 
 ## 5. Q&A log
 
 - 2026-12-24, Q1 (q-wgymeao6bl): đóng việc hay thêm khả năng xem trước chỗ chạy theo persona? Chưa trả lời.
+- 2026-12-25, Q1: chủ trả lời "A" trong chat của phiên shaper này: đóng việc, không xây gì.
 
 ## 6. Thiết kế đã chốt {#design}
 
@@ -49,6 +50,8 @@ Chưa có.
 Chưa có.
 
 ## Hand-off
+
+Không giao cho planner: việc đóng theo quyết định ở §4. Phần dưới là đề bài gốc, giữ làm dữ liệu.
 
 **Outcome (the item as written)**
 
