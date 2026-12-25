@@ -1,7 +1,7 @@
 ---
 contract: plan-v1
 title: "A land stops refusing over a main-checkout file it would not change or that already holds the incoming content"
-status: draft
+status: ready
 base: 1337f93ce865add11430649a42e6c96f996657a5
 blockedBy:
   - 261224-0813-large-land-and-sync-fit-the-journal
