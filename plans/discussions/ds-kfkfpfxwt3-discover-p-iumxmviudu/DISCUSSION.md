@@ -33,7 +33,7 @@ discussion: open
 
 ## 1. Trạng thái hiện tại
 
-Vòng 1 (2026-12-25, shaper): đã thử cả hai hướng trên bản sao tạm của repo, cả hai đều làm được bằng công cụ hiện có. Shaper đề xuất giữ hàng và sửa mô tả (B). Hướng này khác câu trả lời "bỏ hàng" của owner ngày 2026-12-19 (q-ah2p6wkbyp), nên cần owner duyệt lại. Câu hỏi còn mở: Q1, bước duyệt.
+Vòng 1 (2026-12-25, shaper): đã thử cả hai hướng trên bản sao tạm của repo, cả hai đều làm được bằng công cụ hiện có. Shaper đề xuất giữ hàng và sửa mô tả (B). Hướng này khác câu trả lời "bỏ hàng" của owner ngày 2026-12-19 (q-ah2p6wkbyp), nên cần owner duyệt lại. Owner chưa trả lời câu hỏi duyệt Q1 (q-m7rej36ikg) trước hạn 2026-12-25 07:53 UTC, nên mặc định được áp dụng: thảo luận vẫn mở. Đây không phải là duyệt; chưa có quyết định nào được chốt. Owner vẫn trả lời được câu hỏi này; nếu chọn `Approve` thì D1 và D2 có hiệu lực và thảo luận chuyển sang bước lập kế hoạch.
 
 ## 2. Mục tiêu & đề bài
 
@@ -54,7 +54,7 @@ Model thành phần là bản ghi ai sở hữu cái gì. Hàng `platform-founda
 
 ## 4. Quyết định đã chốt
 
-Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì có hiệu lực:
+Chưa có. Đề xuất chờ owner duyệt ở Q1 (q-m7rej36ikg); khi được duyệt thì có hiệu lực:
 
 | ID | Đề xuất | Vì sao |
 |---|---|---|
@@ -66,6 +66,7 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1; khi được duyệt thì c�
 - 2026-12-19: owner chọn "Retire the row" (q-ah2p6wkbyp). Câu hỏi khi đó chưa nêu 11 quyết định đang dùng hàng này làm scope.
 - 2026-12-20: plan 261219-2306 đóng mà chưa bỏ hàng, giữ p-iumxmviudu mở (`plans/261219-2306-component-authority-small-fixes/reports/closing.md`).
 - 2026-12-25, vòng 1: shaper thử hai hướng và hỏi owner duyệt hướng giữ hàng (Q1).
+- 2026-12-25 07:53 UTC: q-m7rej36ikg hết hạn, chưa có câu trả lời của owner; mặc định áp dụng: "The discussion stays open."
 
 ## 6. Thiết kế đã chốt {#design}
 
