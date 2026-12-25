@@ -34,8 +34,11 @@ permissions:
 ";
 
 fn scene(text: &str) -> std::path::PathBuf {
-    let root =
-        std::env::temp_dir().join(format!("fgos-packs-{}-{}", std::process::id(), text.len()));
+    let root = fgos_process::test_support::temp_dir().join(format!(
+        "fgos-packs-{}-{}",
+        std::process::id(),
+        text.len()
+    ));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("domains/demo")).unwrap();
     std::fs::write(root.join("domains/demo/pack.yaml"), text).unwrap();

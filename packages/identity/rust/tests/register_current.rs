@@ -10,7 +10,8 @@ use fgos_process::facts::judge_here;
 
 #[test]
 fn registering_the_current_session_names_it_by_its_own_handle() {
-    let root = std::env::temp_dir().join(format!("fgos-identity-current-{}", std::process::id()));
+    let root = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-identity-current-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     machine::mint(&root, "testhost").unwrap();
     // SAFETY: this binary holds one test, so nothing else reads the environment meanwhile.

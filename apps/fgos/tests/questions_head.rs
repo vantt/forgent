@@ -45,7 +45,7 @@ impl Scene {
         // `NEXT` keeps two scenes built with the same tag apart. This file is a `[[test]]` of its own in `Cargo.toml`,
         // not a module joined into `all`, so `module_path!` here is a readable prefix in the directory name and no
         // other module competes for it.
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-questions-head-{}-{tag}-{}-{}",
             module_path!().replace("::", "-"),
             std::process::id(),

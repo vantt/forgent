@@ -238,7 +238,8 @@ mod tests {
 
     #[test]
     fn a_head_run_and_a_nested_unit_run_each_give_a_root_with_their_persona_or_none() {
-        let project = std::env::temp_dir().join(format!("fgos-run-roots-{}", std::process::id()));
+        let project = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-run-roots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&project);
         let assignments = project.join(".fgos/assignments");
         let make = |dir: &str, envelope: Option<&str>, binding: Option<&str>| {

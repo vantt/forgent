@@ -44,3 +44,6 @@ mod supervised;
 
 #[path = "sweep.rs"]
 mod sweep;
+
+#[path = "test_temp_dir.rs"]
+mod test_temp_dir;

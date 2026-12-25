@@ -19,7 +19,7 @@ use fgos_run_supervisor::route::EXIT_ENVELOPE_INVALID;
 const LIMIT: Duration = Duration::from_secs(15);
 
 fn marker(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
+    let path = fgos_process::test_support::temp_dir().join(format!(
         "fgos-gate-terminal-marker-{name}-{}",
         std::process::id()
     ));

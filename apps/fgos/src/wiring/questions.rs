@@ -1119,8 +1119,8 @@ mod tests {
     }
 
     fn scratch(label: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-host-facts-{label}-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-host-facts-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1311,7 +1311,8 @@ mod tests {
 
     #[test]
     fn a_plan_priority_is_read_from_the_plan_front_matter_under_the_root() {
-        let dir = std::env::temp_dir().join(format!("fgos-qs-prio-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-qs-prio-{}", std::process::id()));
         let plan = dir.join("plans").join("p1");
         std::fs::create_dir_all(&plan).unwrap();
         std::fs::write(

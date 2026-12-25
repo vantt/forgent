@@ -1147,7 +1147,8 @@ mod tests {
     #[test]
     fn files_the_agent_can_replace_with_a_fifo_or_a_link_read_as_absent() {
         use std::os::unix::ffi::OsStrExt;
-        let dir = std::env::temp_dir().join(format!("agent-files-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("agent-files-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let fifo = |name: &str| {
@@ -1220,7 +1221,8 @@ mod tests {
 
     #[test]
     fn exit_zero_direct_run_reads_provider_stop_unless_outbox_has_result() {
-        let dir = std::env::temp_dir().join(format!("direct-exit0-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("direct-exit0-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("outbox")).unwrap();
         let out = dir.join("stdout.log");

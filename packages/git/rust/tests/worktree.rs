@@ -53,7 +53,7 @@ mod wal_backed {
     }
     impl Fixture {
         fn new() -> Self {
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-worktree-crash-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
@@ -1408,7 +1408,7 @@ mod topology {
 
     /// A main checkout `<root>/repo` with one commit and a linked worktree `<root>/linked`.
     fn repo_with_linked_worktree() -> (PathBuf, PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-worktree-topology-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

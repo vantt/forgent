@@ -441,7 +441,8 @@ mod tests {
 
     #[test]
     fn a_missing_or_foreign_map_is_an_error_never_empty() {
-        let dir = std::env::temp_dir().join(format!("fgos-coding-depmap-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-depmap-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let missing = dir.join("absent.json");
         let error = read(&missing).unwrap_err();
@@ -479,8 +480,8 @@ mod tests {
             &artifacts(),
         );
         assert_eq!(rust, node);
-        let dir =
-            std::env::temp_dir().join(format!("fgos-coding-depmap-rt-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-depmap-rt-{}", std::process::id()));
         let file = dir.join("test-deps.json");
         write_atomic(&file, &node).unwrap();
         let back: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();

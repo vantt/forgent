@@ -522,7 +522,8 @@ mod tests {
 
     /// A project directory holding a hand-written Claude settings file, and a snapshot of every file under it.
     fn hook_project(tag: &str, settings: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-doctor-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".claude")).unwrap();
         std::fs::write(root.join(".claude").join("settings.json"), settings).unwrap();
@@ -707,7 +708,7 @@ pub(crate) mod testkit {
 
     impl Fixture {
         pub fn new(name: &str) -> Self {
-            let temp = std::env::temp_dir().join(format!(
+            let temp = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-doctor-{name}-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()

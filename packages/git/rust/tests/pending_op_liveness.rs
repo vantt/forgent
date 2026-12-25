@@ -66,7 +66,7 @@ fn fetched() -> RefMapping {
 #[test]
 #[ignore = "invoked as a child by the liveness test"]
 fn parked_child() {
-    let f = Fixture::new();
+    let f = Fixture::new_in_parent_temp_dir();
     let grant = remote(&f);
     println!("FIXTURE {}", serde_json::json!({ "temp": f.temp }));
     std::io::stdout().flush().unwrap();
@@ -86,6 +86,7 @@ fn parked_child() {
 #[allow(clippy::zombie_processes)] // the caller kills and waits for the child
 fn spawn_parked(fetch: bool) -> (Child, BufReader<std::process::ChildStdout>, PathBuf) {
     let mut command = Command::new(std::env::current_exe().unwrap());
+    command.envs([("TMPDIR", fgos_process::test_support::temp_dir())]);
     if fetch {
         command.env(PARKED_FETCH, "1");
     }

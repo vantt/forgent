@@ -581,7 +581,7 @@ async fn test_supervisor_malformed_frame() {
 #[tokio::test]
 async fn test_supervisor_cancellation_path() {
     let bin = fixture_bin();
-    let cancel_marker_path = std::env::temp_dir().join(format!(
+    let cancel_marker_path = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_cancel_marker_{}_{}.marker",
         std::process::id(),
         std::time::SystemTime::now()
@@ -593,7 +593,7 @@ async fn test_supervisor_cancellation_path() {
         let _ = std::fs::remove_file(&cancel_marker_path);
     }
 
-    let spawn_sentinel_path = std::env::temp_dir().join(format!(
+    let spawn_sentinel_path = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_spawn_marker_{}_{}.marker",
         std::process::id(),
         std::time::SystemTime::now()
@@ -736,7 +736,7 @@ fn test_to_provider_outcome_rejects_missing_version_delimiter() {
 #[tokio::test]
 async fn test_discovery_does_not_spawn_fixture_process() {
     let bin = fixture_bin();
-    let marker_path = std::env::temp_dir().join(format!(
+    let marker_path = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_sentinel_{}_{}.marker",
         std::process::id(),
         std::time::SystemTime::now()

@@ -12,6 +12,8 @@ fgos-identity = { path = "../../identity/rust", default-features = false }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+# `test_support::temp_dir`: the directory test fixtures are made in, removed when the test process exits.
+fgos-process = { path = "../../process/rust", features = ["test-support"] }
 fgos-choice = { path = "../rust", features = ["testing"] }
 fgos-holder-lock = { path = "../../holder-lock/rust" }
 serde_json = { workspace = true }

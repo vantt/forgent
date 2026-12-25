@@ -82,7 +82,7 @@ pub fn step(dir: &Path, step_id: &str, args: &[&str], timeout_ms: u64) -> Value 
 /// two files that pick the same name must not delete each other's run.
 #[track_caller]
 pub fn dir_of(name: &str) -> PathBuf {
-    std::env::temp_dir().join(format!(
+    fgos_process::test_support::temp_dir().join(format!(
         "fgos-sup-portable-{}-{name}-{}",
         crate::shared::owner_tag(),
         std::process::id()

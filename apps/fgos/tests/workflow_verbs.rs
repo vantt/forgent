@@ -27,7 +27,7 @@ fn repo_root() -> PathBuf {
 
 fn fresh_dir(prefix: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
+    let dir = fgos_process::test_support::temp_dir().join(format!(
         "{prefix}_{}_{}_{}",
         std::process::id(),
         std::time::SystemTime::now()

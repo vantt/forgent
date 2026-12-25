@@ -2028,7 +2028,8 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn the_plan_file_port_judges_the_plan_files_a_land_would_change_against_the_trunk_tip() {
-        let root = std::env::temp_dir().join(format!("fgos-plan-file-port-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-plan-file-port-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let root = std::fs::canonicalize(root).unwrap();

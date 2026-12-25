@@ -9,7 +9,8 @@ use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 fn base(name: &str) -> PathBuf {
-    let base = std::env::temp_dir().join(format!("fgos-dir-replace-{name}-{}", std::process::id()));
+    let base = fgos_process::test_support::temp_dir()
+        .join(format!("fgos-dir-replace-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     fs::create_dir_all(base.join("root/plans")).unwrap();
     fs::create_dir_all(base.join("outside")).unwrap();

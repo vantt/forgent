@@ -384,8 +384,8 @@ mod tests {
     ) {
         use fgos_distribution::timer::{unit_stem, Host, Schedule};
         use std::path::PathBuf;
-        let home =
-            std::env::temp_dir().join(format!("fgos-doctor-stranded-{}", std::process::id()));
+        let home = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-stranded-{}", std::process::id()));
         std::fs::create_dir_all(&home).unwrap();
         let host = Host {
             platform: "linux".to_owned(),
@@ -436,7 +436,8 @@ mod tests {
 
     #[test]
     fn a_project_the_mailbox_cannot_find_a_record_directory_for_is_not_checked_and_still_passes() {
-        let dir = std::env::temp_dir().join(format!("fgos-doctor-mailbox-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doctor-mailbox-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let answer = mailbox_verbs::status_for_root(&dir);
         let (passed, text) = record_verdict(&answer.data);

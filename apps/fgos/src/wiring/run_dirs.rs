@@ -105,7 +105,7 @@ mod tests {
 
     impl Tree {
         fn build(entries: &[Value]) -> Self {
-            let root = std::env::temp_dir().join(format!(
+            let root = fgos_process::test_support::temp_dir().join(format!(
                 "fgos-run-dirs-{}-{}",
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)

@@ -515,8 +515,8 @@ mod tests {
 
     #[test]
     fn a_locate_call_reads_repeated_drafts_draft_files_and_the_guessed_region() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-doc-locate-projector-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-doc-locate-projector-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("draft.md");
         std::fs::write(&file, "from a file").unwrap();

@@ -158,7 +158,7 @@ impl Drop for Scratch {
 }
 
 fn project() -> Scratch {
-    let root = std::env::temp_dir().join(format!(
+    let root = fgos_process::test_support::temp_dir().join(format!(
         "fgos-coding-plan-check-{}-{}",
         std::process::id(),
         ROOTS.fetch_add(1, Ordering::SeqCst)

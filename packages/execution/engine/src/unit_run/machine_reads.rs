@@ -186,8 +186,8 @@ mod tests {
 
     #[test]
     fn an_unreadable_project_config_gives_no_retention() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-retention-config-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-retention-config-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".fgos")).unwrap();
         std::fs::write(dir.join(".fgos/config.yaml"), "cleanup: [unterminated").unwrap();
@@ -198,7 +198,8 @@ mod tests {
 
     #[test]
     fn only_one_of_two_passes_claims_an_interval() {
-        let dir = std::env::temp_dir().join(format!("fgos-retention-claim-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-retention-claim-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let stamp = dir.join("runtime").join("stamp");
         assert!(claim_pass(&stamp));
@@ -208,7 +209,8 @@ mod tests {
 
     #[test]
     fn a_pass_stamped_inside_the_interval_is_recent_and_a_missing_stamp_is_not() {
-        let dir = std::env::temp_dir().join(format!("fgos-retention-stamp-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-retention-stamp-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let stamp = dir.join("stamp");

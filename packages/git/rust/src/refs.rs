@@ -1649,7 +1649,8 @@ mod custody_key_tests {
     /// `dispatch-cwd` path filled with the one-door key, under the trusted main root's `.fgos`.
     #[test]
     fn custody_lock_path_is_the_dispatch_cwd_registry_path_of_the_directory() {
-        let root = std::env::temp_dir().join(format!("fgos-custody-key-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-custody-key-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         // The driver trusts only a directory no group or other user can write, whatever the umask.
         #[cfg(unix)]

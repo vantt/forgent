@@ -77,7 +77,8 @@ mod tests {
 
     #[test]
     fn a_domain_s_file_wins_over_the_core_one_and_a_name_nothing_ships_has_no_path() {
-        let root = std::env::temp_dir().join(format!("fgos-instructions-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-instructions-{}", std::process::id()));
         for rel in [
             "core/skills/both/SKILL.md",
             "core/skills/shared/SKILL.md",

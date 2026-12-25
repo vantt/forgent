@@ -559,7 +559,8 @@ mod tests {
     }
 
     fn scratch_view(tag: &str, cached: Option<&Value>) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("fgos-qhook-{tag}-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-qhook-{tag}-{}", std::process::id()));
         let cache = root.join(".fgos").join("cache");
         std::fs::create_dir_all(&cache).unwrap();
         let path = cache.join(VIEW_FILE);
@@ -689,8 +690,8 @@ mod tests {
 
     #[test]
     fn a_transcript_is_searched_from_its_end_and_only_a_view_with_an_answer_needs_a_caller() {
-        let dir =
-            std::env::temp_dir().join(format!("fgos-questions-hook-unit-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-questions-hook-unit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("transcript.jsonl");
         let mut bytes = vec![b'x'; 100];

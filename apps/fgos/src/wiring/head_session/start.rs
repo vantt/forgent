@@ -1345,7 +1345,8 @@ mod tests {
 
     #[test]
     fn a_bound_plan_with_a_route_names_its_workflow_to_the_head_that_runs_it() {
-        let root = std::env::temp_dir().join(format!("fgos-head-workflow-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-head-workflow-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../domains/coding");
         let domain = root.join("domains/coding");
@@ -1426,8 +1427,8 @@ mod tests {
 
     #[test]
     fn a_head_start_carries_the_lineages_handoff_only_while_a_successor_awaits_its_answer() {
-        let root =
-            std::env::temp_dir().join(format!("fgos-handoff-awaited-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-handoff-awaited-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let lineage = root.join(".fgos/runtime/session-rotation/planner-a");
         std::fs::create_dir_all(&lineage).unwrap();

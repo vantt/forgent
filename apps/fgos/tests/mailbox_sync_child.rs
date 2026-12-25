@@ -54,7 +54,7 @@ fn child(state: &Path, dir: &Path) -> Output {
 
 #[test]
 fn the_sync_child_pushes_an_unsealed_mailbox_event_and_stays_silent() {
-    let world = std::env::temp_dir().join(format!(
+    let world = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_mailbox_sync_child_{}",
         std::process::id()
     ));
@@ -178,7 +178,7 @@ fn the_sync_child_pushes_an_unsealed_mailbox_event_and_stays_silent() {
 
 #[test]
 fn the_sync_child_ends_quietly_with_status_zero_outside_a_repository_and_on_a_bad_flag() {
-    let world: PathBuf = std::env::temp_dir().join(format!(
+    let world: PathBuf = fgos_process::test_support::temp_dir().join(format!(
         "fgos_test_mailbox_sync_child_none_{}",
         std::process::id()
     ));

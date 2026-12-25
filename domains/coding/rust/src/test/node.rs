@@ -453,8 +453,8 @@ mod tests {
 
     #[test]
     fn discovery_skips_symlinked_dirs_and_sorts() {
-        let root =
-            std::env::temp_dir().join(format!("fgos-coding-discover-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-coding-discover-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for file in [
             "test/b.test.mjs",

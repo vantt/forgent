@@ -2306,7 +2306,8 @@ mod pinned_content_tests {
 
     #[test]
     fn a_file_is_pinned_only_while_it_holds_the_bytes_settlement_judged() {
-        let dir = std::env::temp_dir().join(format!("fgos-pinned-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-pinned-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("a.rs"), "judged").unwrap();
         let judged = format!("{:x}", Sha256::digest(b"judged"));
@@ -2340,7 +2341,8 @@ mod native_state_tests {
                 "BISECT_START",
             ]
         );
-        let dir = std::env::temp_dir().join(format!("fgos-native-state-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-native-state-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(native_state_probe(&dir, &[]).unwrap(), None);
         for name in NATIVE_STATE {

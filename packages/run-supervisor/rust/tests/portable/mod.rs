@@ -91,7 +91,7 @@ impl Attempt {
     /// binary runs every file in one process.
     #[track_caller]
     pub fn new(name: &str, options: &Options) -> Self {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = fgos_process::test_support::temp_dir().join(format!(
             "fgos-gate-portable-{}-{name}-{}",
             crate::shared::owner_tag(),
             std::process::id()

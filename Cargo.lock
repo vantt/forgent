@@ -595,6 +595,7 @@ name = "fgos-agent-protocol"
 version = "0.2.0"
 dependencies = [
  "fgos-durable-file",
+ "fgos-process",
  "serde_json",
 ]
 
@@ -637,6 +638,7 @@ name = "fgos-choice"
 version = "0.2.0"
 dependencies = [
  "fgos-choice",
+ "fgos-process",
  "fgos-yaml-doc",
  "serde",
  "serde_json",
@@ -649,6 +651,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-choice",
  "fgos-config",
+ "fgos-process",
  "fgos-secrets",
  "serde_json",
  "ureq",
@@ -662,6 +665,7 @@ dependencies = [
  "fgos-event-store",
  "fgos-holder-lock",
  "fgos-identity",
+ "fgos-process",
  "serde_json",
 ]
 
@@ -712,6 +716,7 @@ name = "fgos-convention"
 version = "0.2.0"
 dependencies = [
  "fgos-host-runtime",
+ "fgos-process",
  "libc",
  "serde",
  "serde_json",
@@ -756,6 +761,7 @@ dependencies = [
 name = "fgos-durable-file"
 version = "0.2.0"
 dependencies = [
+ "fgos-process",
  "libc",
  "rustix",
  "sha2",
@@ -886,6 +892,7 @@ dependencies = [
 name = "fgos-host-runtime"
 version = "0.2.0"
 dependencies = [
+ "fgos-process",
  "fgos-yaml-doc",
  "serde",
  "serde_json",
@@ -902,6 +909,7 @@ dependencies = [
  "fgos-event-store",
  "fgos-git",
  "fgos-host-runtime",
+ "fgos-process",
  "fgos-questions",
  "fgos-write-scope",
  "serde",
@@ -1014,6 +1022,7 @@ dependencies = [
 name = "fgos-process"
 version = "0.2.0"
 dependencies = [
+ "fgos-process",
  "libc",
  "serde_json",
  "tempfile",
@@ -1029,6 +1038,7 @@ dependencies = [
  "fgos-git",
  "fgos-holder-lock",
  "fgos-host-runtime",
+ "fgos-process",
  "serde",
  "serde_json",
  "unicode-general-category",
@@ -1102,6 +1112,7 @@ dependencies = [
 name = "fgos-secrets"
 version = "0.2.0"
 dependencies = [
+ "fgos-process",
  "libc",
  "serde",
  "serde_json",
@@ -1130,6 +1141,7 @@ dependencies = [
  "fgos-agent-start-context",
  "fgos-durable-file",
  "fgos-host-runtime",
+ "fgos-process",
  "fgos-terminal-control",
  "fgos-yaml-doc",
  "regex",
@@ -1150,6 +1162,7 @@ dependencies = [
  "fgos-holder-lock",
  "fgos-identity",
  "fgos-observe",
+ "fgos-process",
  "fgos-resource-referee",
  "fgos-work-item",
  "fgos-write-scope",
@@ -1192,6 +1205,7 @@ dependencies = [
  "fgos-git",
  "fgos-holder-lock",
  "fgos-observe",
+ "fgos-process",
  "serde",
  "serde_json",
 ]
@@ -1367,6 +1381,7 @@ version = "0.2.0"
 dependencies = [
  "fgos-config",
  "fgos-host-runtime",
+ "fgos-process",
  "serde",
  "serde_json",
 ]
