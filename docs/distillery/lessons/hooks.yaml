@@ -1,0 +1,1410 @@
+# Lessons whose primary domain is "hooks". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: chain-nudge-subagent-stop
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      SubagentStop hook nhắc orchestrator bước kế tiếp của chain (collect status token, cap
+      cell, release reservation); advisory-only (systemMessage, không block).
+    notable: '"workflow chain advanced by the harness, not by memory".'
+    where:
+      - beehive@e70602a:hooks/bee-chain-nudge.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: claude-session-socket-push
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      To push into Claude Code the daemon (or the session's own MCP child) connects to the
+      session's messaging socket and writes one line
+      `{"type":"user","message":{"role":"user","content":…}}`, optionally preceded by an
+      auth frame with a token (Windows). The path comes from `CLAUDE_CODE_MESSAGING_SOCKET`
+      or the `messagingSocketPath` field of `~/.claude/sessions/<pid>.json`.
+    notable: >-
+      Passive discovery of every live Claude session (name, cwd, busy/idle, socket) from
+      that registry file, so sessions without reason-network loaded are still reachable, as
+      a "stranger". `held_note` reads the last `permissionMode` from the transcript tail and
+      `crossSessionInbound` from user settings to tell the sender when Claude Code will hold
+      the message for its user (`bypassPermissions` and setting not `accept`).
+    where:
+      - reason-network@19b1fbf:src/agent.rs
+      - reason-network@19b1fbf:src/claude.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - cc messaging socket
+      - cc-socks
+      - crossSessionInbound
+      - held by Claude Code
+    decision: {state: candidate}
+    legacy: true
+
+  - key: confirm-after-print-delivery
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      The daemon never marks hook-delivered mail read itself. It marks the ids "in flight"
+      for 90 seconds, the hook prints the text and only then calls `Delivered`; unconfirmed
+      messages reappear in the inbox and hooks after the TTL.
+    notable: >-
+      At-least-once with a delivery confirmation tied to the successful write to stdout,
+      plus in-flight suppression so two concurrent hooks (opencode 2.x can run two plugin
+      instances) do not both get the same message. "Read" still means "handed to the agent",
+      not "handled by the agent"; nothing re-surfaces a delivered message after context
+      compaction.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+    contrast: null
+    host: hook giao tin của fgOS
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 1
+      why: >-
+        legacy porting score R2 E1 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - in-flight
+      - at-least-once
+      - Delivered
+      - IN_FLIGHT_TTL
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row confirm-after-print-delivery
+        (reason-network:confirm-after-print-delivery): **Từ full scan reason-network
+        2026-10-19.** Daemon không tự đánh dấu đã đọc: tin "đang bay" 90 giây (TTL), hook in
+        ra stdout thành công mới gọi `Delivered`, không xác nhận thì hiện lại; chặn hai hook
+        đồng thời giao đôi. Lưu ý đúng giới hạn: "đã đọc" = đã đưa cho agent, không phải đã
+        xử lý, và không có gì đưa lại tin sau compact.
+    legacy: true
+
+  - key: docs-lane-write-guard-allowlist
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      The `docs` lane's write-guard only allows `.bee/`, `docs/`, `plans/`, `AGENTS.md` as
+      targets; a write outside it is blocked by the hook — the documented recovery is to
+      fall back to the tiny fast path "instead of fighting the guard," not to force the
+      write.
+    where:
+      - beehive@1.18.3:bee-hive/SKILL.md
+    legacy_where: '`bee-hive/SKILL.md` §Modes and Lanes (Docs lane full procedure).'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - write guard
+      - docs lane
+      - allowlist
+    decision: {state: candidate}
+    legacy: true
+
+  - key: export-hooks-lifecycle
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Export markdown chạy **pre/post-export hook** khai báo YAML: `{name, command, timeout
+      (chuỗi "30s" hoặc int), env, on_error: fail|continue}`. Timeout mặc định 30s;
+      `on_error: continue` cho phép chạy tiếp khi hook lỗi. Export KHÔNG có side-effect git.
+    notable: >-
+      Hook lifecycle nhẹ, khai-báo, có chiến lược lỗi tường minh (fail vs continue) — mẫu để
+      mở rộng điểm-nối agent quanh một artifact mà không nhét logic vào core.
+    where:
+      - beads-viewer-rust@7f96da4:src/export_md.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - export hooks
+      - pre/post
+      - on_error
+      - declarative timeout
+    decision: {state: candidate}
+    legacy: true
+
+  - key: extension-event-lifecycle
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      A large, precisely-ordered event bus covering the whole session lifecycle: startup
+      (`project_trust`, `session_start`, `resources_discover`), input processing (`input` →
+      skill/template expansion → `before_agent_start` → `agent_start`), per-turn
+      (`turn_start`, `context`, `before_provider_headers`, `before_provider_request`,
+      `after_provider_response`, tool lifecycle, `turn_end`), completion (`agent_end`,
+      `agent_settled`), and session-management events
+      (`session_before_switch`/`fork`/`compact`/`tree`, each paired with a completion or
+      failure event). The doc includes a full ASCII lifecycle diagram as the canonical
+      ordering reference.
+    notable: >-
+      `agent_end` vs `agent_settled` is a deliberately separated pair — `agent_end` fires
+      per low-level run but Pi may still auto-retry/auto-compact-and-retry/continue with
+      queued follow-ups, so status integrations that need "truly done" must use
+      `agent_settled` instead, checked via `ctx.isIdle()`.
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: >-
+      `docs/extensions.md` § Events § Lifecycle Overview (full event catalog follows, ~800
+      lines)
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - extension events
+      - pion
+      - lifecycle diagram
+      - agent_settled vs agent_end
+    decision: {state: candidate}
+    legacy: true
+
+  - key: fail-open-crash-wrappers
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Mọi hook bọc toàn thân trong try/catch, log crash vào `.bee/logs/hooks.jsonl`, exit 0.
+      Crash không bao giờ lật allow/deny; hook exit 0 im lặng nếu repo chưa onboard.
+    notable: '"a broken hook never breaks a session" + coverage gap được log thấy được.'
+    where:
+      - beehive@e70602a:hooks/adapter.mjs
+    legacy_where: '`hooks/adapter.mjs`, mọi `hooks/bee-*.mjs`'
+    contrast: null
+    host: hook runtime forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row fail-open-crash-wrappers (beehive:fail-open-crash-wrappers): Adapter
+        pattern (stdin normalize, root discovery, crash log); E2: beehive kế thừa claudekit,
+        đã dogfood
+    legacy: true
+
+  - key: gate-shipped-disabled-by-default
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `simplify-gate.cjs` is unconditionally wired to `UserPromptSubmit` in the managed set
+      (so it always runs its cheap regex check), but its own `DEFAULTS.gate.enabled` is
+      `false` — the actual block behavior only activates once a project's config turns
+      `simplify.gate.enabled:true` on.
+    notable: >-
+      decouples "hook is installed and running" from "hook is allowed to block the user" — a
+      project adopts the framework without inheriting an opinionated gate turned on by
+      surprise.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/simplify-gate.cjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - disabled-by-default gate
+      - DEFAULTSgateenabled
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hook-catalog-projection
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Một catalog logic duy nhất (`catalog.mjs`) render ra projection theo runtime
+      (claude/codex) × target (plugin/repo); khác biệt phải khai báo trong
+      `ALLOWED_DIFFERENCES`; test so byte-drift giữa các projection.
+    notable: '"two projections, one truth" — chống hand-divergence giữa 2 runtime.'
+    where:
+      - beehive@e70602a:hooks/catalog.mjs
+      - beehive@e70602a:hooks/test_hook_contracts.mjs
+    contrast: null
+    host: hook layer nếu forgent multi-runtime
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 2
+      why: >-
+        legacy porting score R2 E1 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row hook-catalog-projection (beehive:hook-catalog-projection): Chỉ đáng
+        khi chốt mục tiêu multi-runtime; đi cặp parity tests
+    legacy: true
+
+  - key: hook-equivalent-guardrails
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      On runtimes without native hooks (e.g. Codex), the same guardrails are honored by the
+      agent itself reading AGENTS.md: scout exclusions (`node_modules/`, `dist/`, `build/`,
+      `vendor/`, `.git/objects`, …) and an "intake gate" that blocks source edits whenever
+      the phase is `idle` or `compounding-complete`.
+    notable: >-
+      The intake gate keys off *phase*, not gate-approval flags — a finished feature keeps
+      its gates marked approved forever, so only the phase value tells you the door is
+      actually shut; this is exactly the distinction the prior guard-hole incident (decision
+      c2c46488) turned on.
+    where:
+      - beehive@1.3.9:AGENTS.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - hook-equivalent rules
+      - intake gate
+      - phase vs gates
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hook-lifecycle-14-events
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Schema hook phủ 14 event (PreToolUse, PostToolUse, PostToolUseFailure,
+      PermissionRequest, UserPromptSubmit, Notification, SessionStart, SessionEnd, Stop,
+      PreCompact, Setup, SubagentStart, SubagentStop) — mỗi entry có `matcher` (tool name /
+      `a|b` alternation / `*`) và action typed: `command` (+optional timeout), `prompt`
+      (hiện message), `agent` (dispatch subagent tên). Plugin KHÔNG ship hook mặc định nào —
+      chỉ framework + hỗ trợ convert hook user-định-nghĩa sang từng platform.
+    notable: >-
+      catalog event RỘNG HƠN beehive:lifecycle-coverage (7 hook/7 event) — CE thêm
+      PostToolUseFailure, PermissionRequest, SubagentStart/Stop. Action type `agent` (hook
+      dispatch một subagent) là thứ beehive hook chưa có. Quan trọng khi forgent map hook
+      đa-runtime: đây là bề mặt event đầy đủ để chống drift.
+    where:
+      - compound-engineering-plugin@32fae6c:tests/fixtures/sample-plugin/hooks/hooks.json
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - 14 events
+      - matcher alternation
+      - command/prompt/agent actions
+      - SubagentStart/Stop
+      - no-default-hooks
+    decision: {state: candidate}
+    legacy: true
+
+  - key: hook-never-breaks-the-agent
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      The hook swallows every failure: stdin read is capped at 3 s, the whole call at 8 s,
+      the `Delivered` confirm at 3 s, and a failed daemon call prints nothing and exits 0.
+    notable: >-
+      A test points `REASON_NETWORK_HOME` at a path that cannot exist and asserts exit code
+      0 with empty stdout, so a broken mailbox is invisible to the agent instead of failing
+      a tool call.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: null
+    host: mọi hook fgOS cài vào CLI của agent
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 1
+      why: >-
+        legacy porting score R2 E1 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - fail-silent hook
+      - timeouts
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row fail-silent-hook-with-hard-timeouts
+        (reason-network:hook-never-breaks-the-agent): **Từ full scan reason-network
+        2026-10-19.** Đọc stdin tối đa 3 s, cả cuộc gọi 8 s, lỗi nào cũng exit 0 và không in
+        gì; test dùng thư mục home không tồn tại và khẳng định exit 0, stdout rỗng. Kiểm tra
+        hook hiện có của fgOS đã đủ chưa trước khi làm.
+    legacy: true
+
+  - key: idle-wake-by-plugin-poll
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      For CLIs with a plugin API (opencode, pi) a 5-second timer asks `hook <agent> poll`
+      for each idle session and injects the framed text through the CLI's own prompt API:
+      `client.session.promptAsync` / `ctx.session.prompt` (opencode), `pi.sendUserMessage`
+      with `deliverAs: "steer"` while busy and a new turn when idle (pi).
+    notable: >-
+      The bound on idle latency is the poll interval (5 s), explicit in code. Busy/idle
+      comes from the CLI's own events (`session.status`, `session.execution.*`,
+      `agent_start`/`agent_settled`), subagent sessions are skipped, and a `delivering` set
+      prevents overlapping polls. `pi` registers its MCP server as `exposure: "deferred"` so
+      the tools stay out of the model context until looked up.
+    where:
+      - reason-network@19b1fbf:src/opencode-plugin.ts
+      - reason-network@19b1fbf:src/pi-extension.ts
+      - reason-network@19b1fbf:src/hook.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - promptAsync
+      - steer
+      - idle poll
+      - deferred tool exposure
+    decision: {state: candidate}
+    legacy: true
+
+  - key: injection-dedup
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Prompt-context hook chỉ inject reminder khi state đổi hoặc >30 phút, qua
+      `.bee/.inject-cache.json`.
+    notable: trị đúng bệnh context bloat do hook lặp.
+    where:
+      - beehive@e70602a:hooks/bee-prompt-context.mjs
+      - beehive@e70602a:templates/lib/inject.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: injection-scope-dedup
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Before injecting development-rules/plan context on `UserPromptSubmit`, reserves an
+      injection scope keyed by CWD (supports subdirectory/monorepo sessions) so the same
+      content isn't re-injected on every prompt within one session/directory scope. Rolls
+      back the reservation on error so a later prompt can retry.
+    notable: >-
+      the dedup key is CWD-scoped, not session-global — a monorepo session working across
+      multiple subdirectories gets the reminder once per directory, not once total or once
+      per prompt.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/dev-rules-reminder.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/lib/context-builder.cjs
+    legacy_where: >-
+      `claude/hooks/dev-rules-reminder.cjs`, shared logic in
+      `claude/hooks/lib/context-builder.cjs`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - injection scope reservation
+      - per-CWD dedup
+    decision: {state: candidate}
+    legacy: true
+
+  - key: input-event-processing-order
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Fixed pipeline for every user submission: (1) extension slash commands checked first —
+      if matched, `input` event is skipped entirely; (2) `input` event fires and can
+      `transform`/`handled`/`continue`; (3) if not handled, `/skill:name` expands; (4) if
+      not handled, `/template` expands; (5) `before_agent_start` etc. begin. `event.source`
+      distinguishes `"interactive"`/`"rpc"`/`"extension"` origin, and
+      `event.streamingBehavior` tells the handler whether this is a mid-stream
+      steer/followUp or an idle submission.
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: '`docs/extensions.md` § input'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - input event
+      - transform/handled/continue
+      - processing order
+    decision: {state: candidate}
+    legacy: true
+
+  - key: markdown-transformer-chain
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `pi.registerMarkdownTransformer()` registers a synchronous, display-only Markdown
+      rewrite pipeline applied to user/assistant/thinking text before pi's built-in renderer
+      runs. Transformers chain in load order, each receiving the previous one's output plus
+      `{messageType, isStreaming, availableWidth}`. A throwing transformer is skipped (Pi
+      keeps prior output and continues the chain) rather than failing the render.
+    notable: >-
+      Explicitly display-only — the transformed text never touches the session file or the
+      model context, only what's rendered in the TUI.
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: '`docs/extensions.md` § pi.registerMarkdownTransformer'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - registerMarkdownTransformer
+      - display-only transform
+      - streaming-safe
+    decision: {state: candidate}
+    legacy: true
+
+  - key: message-end-can-replace-message
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `message_end` handlers can return `{ message }` to replace the finalized message (role
+      must be preserved) — used e.g. to overwrite reported cost/usage, or to normalize a
+      provider's overflow error message so pi's context-overflow auto-recovery recognizes it
+      (see custom-provider docs).
+    where:
+      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:docs/custom-provider.md
+    legacy_where: >-
+      `docs/extensions.md` § message_start/update/end, `docs/custom-provider.md` § Context
+      Overflow Errors
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - message_end
+      - message replacement
+      - overflow error normalization
+    decision: {state: candidate}
+    legacy: true
+
+  - key: metadata-vs-lifecycle-authority-separation
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Two distinct report verbs exist on purpose: `pane.report_agent` (or CLI `herdr pane
+      report-agent`) sets semantic lifecycle state that drives waits/notifications/rollups,
+      while `pane.report_metadata` (`herdr pane report-metadata`) only changes presentation
+      (title, display name, per-state labels, arbitrary `$token` values) and cannot override
+      lifecycle authority. Metadata calls carry an optional `--agent`/`--applies-to-source`
+      guard so a user hook can't accidentally clobber an official integration's
+      presentation.
+    notable: >-
+      "Metadata reports are display-only... `working`, `blocked`, `idle`, waits,
+      notifications, and rollups still come from semantic state." Token reports separately
+      support `--seq` sequence numbers so stale out-of-order reports from the same source
+      are silently ignored rather than corrupting display state.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/integrations.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - report-agent vs report-metadata
+      - semantic state vs presentation
+      - source guard
+      - seq ordering
+    decision: {state: candidate}
+    legacy: true
+
+  - key: mid-turn-wake-filter
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      The hook asks the daemon for pending mail with `event`; mid-turn (`tool`) only
+      messages flagged `wake` are returned, at a pause (`stop`, `prompt`, `start`, `poll`)
+      all are. `--fyi` clears `wake`, so an FYI waits for the next natural pause even when
+      the recipient is busy.
+    notable: >-
+      This is the steer-vs-queue distinction implemented as one boolean on the message plus
+      the event type, without any interrupt level. `tests/e2e/hooks.py` asserts that an FYI
+      is not injected at `post-tool-use` but arrives at `stop`.
+    where:
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - pi@e5dde9a:docs/usage.md
+      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:docs/rpc.md
+    contrast: null
+    host: cổng xả tin ở ranh giới round / hook của fgOS
+    score:
+      relevance: null
+      facts: null
+      evidence: 3
+      effort: 1
+      why: >-
+        legacy porting score R2 E3 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - wake flag
+      - fyi
+      - steer
+      - queue
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row wake-flag-two-beats (reason-network:mid-turn-wake-filter +
+        pi:message-queue-steer-vs-followup): **Từ deep-dive `agent-mailbox-delivery`
+        2026-10-19.** Một cờ `wake` trên tin cộng loại sự kiện: giữa step chỉ xả tin `wake`,
+        ở chỗ nghỉ xả tất cả; `--fyi` bỏ cờ. pi thêm chiều gom `one-at-a-time` mặc định hay
+        `all`. E3: hai nguồn trong distillery tự đến cùng thiết kế, cộng Codex theo báo cáo
+        mailbox. Không có mức interrupt và không có luật hoãn khi đã có câu trả lời cuối —
+        hai chỗ báo cáo gốc đề nghị bổ sung.
+    legacy: true
+
+  - key: model-guard-hook
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      A hook (`bee-model-guard`) denies dispatching a subagent that carries a `[bee-tier:
+      generation|extraction|review]` marker with `subagent_type: "general-purpose"`, reason
+      `generic-type-denied` — "precisely so this rule cannot be skipped by habit." A bare
+      dispatch with neither a `model` param nor an anchored tier marker is also denied.
+    notable: >-
+      Structural enforcement replacing a prompt instruction — the whole point being that
+      "never pair generic type with a tier marker" can't be forgotten mid-dispatch if the
+      hook throws.
+    where:
+      - beehive@1.18.3:bee-swarming/SKILL.md
+      - beehive@1.18.3:bee-validating/SKILL.md
+    legacy_where: '`bee-swarming/SKILL.md` (Tier-matched pinned agent types), `bee-validating/SKILL.md`.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - model-guard
+      - generic-type-denied
+      - tier marker
+    decision: {state: candidate}
+    legacy: true
+
+  - key: model-guard-tier-transport
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      PreToolUse trên Agent/Task deny dispatch không khai model tier tường minh (model param
+      hoặc marker `[bee-tier: x]` anchored đầu prompt — giữa chừng bị coi là giả mạo); audit
+      từng dispatch vào `.bee/logs/dispatch.jsonl`.
+    notable: >-
+      ép kỷ luật chi phí model bằng hook + audit log, không bằng lời dặn. Từ 05a131f: quyết
+      định gom về MỘT hàm thuần `evaluateDispatch` mà cả hook lẫn `dispatch prepare` cùng
+      gọi, với 5 nhánh theo thứ tự: (0) có marker tier nhưng
+      `subagent_type:"general-purpose"` → deny (xem `pinned-tier-agent-types`); (1) marker +
+      tham số model lệch nhau → deny; (2) chỉ có tham số model → kiểm tư cách theo
+      `configuredModelSet` (config LÀ nguồn thẩm quyền duy nhất, không allowlist cứng); (3)
+      chỉ có marker → resolve tier, tier dạng cli bị deny cho cell; (4) dispatch trần → deny
+      kèm gợi ý FIX tính sẵn. Regex marker phải NEO đầu prompt (marker giữa chừng không
+      tính). Nhánh Codex tách riêng (`spawn_agent` + `message`), regex nhánh Claude giữ
+      nguyên từng byte. Lý do gốc chép nguyên: "dispatch trần âm thầm thừa hưởng model đắt
+      nhất của phiên".
+    where:
+      - beehive@05a131f:hooks/bee-model-guard.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-guard.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - evaluateDispatch
+      - anchored tier marker
+      - bare-denied
+      - param-tier-mismatch
+      - configuredModelSet
+      - codex-spawn-unmarked
+    decision: {state: candidate}
+    legacy: true
+
+  - key: multiplatform-lifecycle-hooks
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      7 lifecycle event + `hooks-manifest.yaml` (14 canonical hook wired vào event,
+      per-executor matcher, mode_skip, guard clause); `hook-patterns.yaml` liệt kê event +
+      use case + available data + implementation status. Hook capture telemetry
+      (`post-tool-capture-event.py`: stdin/env contract, emit spawn/usage event;
+      `post-tool-error-capture.py`: error detection regex + error.jsonl + circuit-breaker
+      integration). Fail-soft exit 0. Hook là optional capability của adapter — nền thiếu
+      thì degrade.
+    notable: >-
+      hook manifest declarative + per-executor matcher = cùng hook logic projected sang
+      nhiều nền (giống beehive:hook-catalog-projection nhưng cross-platform); fail-soft +
+      error-capture→circuit-breaker nối observability với reliability.
+    where:
+      - marketing-cockpit@588d800:.fgOS/hooks/hooks-manifest.yaml
+      - marketing-cockpit@588d800:.fgOS/hooks/hook-patterns.yaml
+      - marketing-cockpit@588d800:.fgOS/hooks/post-tool-capture-event.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - hooks manifest
+      - telemetry capture
+      - per-executor matcher
+    decision: {state: candidate}
+    legacy: true
+
+  - key: opt-in-vs-managed-hooks
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Clear separation between "managed" hooks (registered in `claude/settings.json`, listed
+      in `managed-hooks.json`, self-healed by the CLI on drift) and fully-built-but-dormant
+      hooks (`team-context-inject`, `usage-context-awareness`, `workflow-artifact-gate`, the
+      whole `notifications/` subsystem) that ship in the tree but require the consuming
+      project to wire them into its own `settings.json`.
+    notable: >-
+      capability can exist in a distributed package without forcing a behavior change on
+      every installer — opt-in hooks are shipped, tested, and documented, but genuinely
+      inert until a project chooses them.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/managed-hooks.json
+      - claudekit-engineer@ed8a1fa7:claude/settings.json
+      - claudekit-engineer@ed8a1fa7:claude/hooks/docs/README.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - managed-hooksjson
+      - opt-in wiring
+    decision: {state: candidate}
+    legacy: true
+
+  - key: per-agent-integration-hooks
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      14 separate official integrations (Pi, OMP, Claude Code, Codex, Copilot, Devin, Droid,
+      Kimi, OpenCode, Kilo, Hermes, Qoder, Cursor, MastraCode), each installed/uninstalled
+      via `herdr integration install/uninstall <agent>`, writing an agent-specific
+      hook/plugin file into that agent's own config directory (e.g.
+      `~/.claude/hooks/herdr-agent-state.sh` + `settings.json` patch, `~/.codex/hooks.json`
+      + `config.toml` feature flag) and reporting back over the same local socket API.
+    notable: >-
+      Each integration's install/uninstall is scoped and reversible per-agent — e.g. Codex
+      install "ensures `[features] hooks = true`... also removes the deprecated top-level
+      `codex_hooks` flag," while uninstall "leaves `config.toml` unchanged." The docs table
+      (`docs/next/website/src/content/docs/integrations.mdx`) cleanly separates which agents
+      are "lifecycle authority" vs "session identity" integrations.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/integrations.mdx
+      - herdr@a0678a3:src/integration/mod.rs
+      - herdr@a0678a3:src/integration/config_edit.rs
+      - herdr@a0678a3:src/integration/assets
+      - herdr@a0678a3:src/integration/assets/codex/herdr-agent-state.sh
+      - herdr@a0678a3:src/integration/assets/pi/herdr-agent-state.ts
+    legacy_where: >-
+      `docs/next/website/src/content/docs/integrations.mdx`, `src/integration/mod.rs`,
+      `src/integration/config_edit.rs`, `src/integration/assets/` (per-agent subdirs, e.g.
+      `src/integration/assets/codex/herdr-agent-state.sh`,
+      `src/integration/assets/pi/herdr-agent-state.ts`)
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - integration install/uninstall
+      - per-agent hook file
+      - configtoml/settingsjson patching
+    decision: {state: candidate}
+    legacy: true
+
+  - key: per-cli-hook-output-adapter
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      One `reason-network hook <agent> <event>` command serves Codex, Cursor, Gemini,
+      Copilot, Grok, opencode and pi; `format_for` turns the same text into each CLI's
+      required shape: `hookSpecificOutput.additionalContext` (Codex/Gemini/Grok),
+      `{"decision":"block","reason":…}` at stop (Codex/Gemini/Copilot/Grok),
+      `followup_message` at Cursor stop, `additional_context` / `additionalContext` for
+      Cursor/Copilot, plain text for opencode and pi.
+    notable: >-
+      `takes_mail` encodes per-CLI holes: prompt-submit cannot add context in
+      Cursor/Copilot/Grok, Grok drops SessionStart output, grok runs a subagent's hooks
+      under the subagent's own session id so `grok_ignores` drops them and the extra
+      post-shutdown Stop. Cursor, Copilot and Devin also load Claude Code's hooks, so the
+      handler must detect the real caller from `clientInfo.name` over environment. On
+      Windows the JSON is forced to ASCII because PowerShell can re-encode it.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:src/setup.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - additionalContext
+      - decision block
+      - followup_message
+      - grok quirks
+    decision: {state: candidate}
+    legacy: true
+
+  - key: plugin-event-hooks
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      A plugin manifest can declare `[[events]] on = "<herdr-event-name>"` blocks that run
+      an argv command whenever Herdr emits that lifecycle event (e.g. `worktree.created`);
+      unknown event names are accepted but flagged with a link-time warning rather than
+      rejected.
+    notable: >-
+      "An unrecognised name is not an error — the link still succeeds — but the returned
+      plugin info includes a warning (e.g. `\"unknown event 'worktree.craeted'\"`)" — the
+      example warning literally shows a caught typo, illustrating the intended UX.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/plugins.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:src/app/api/plugins/mod.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - plugin event hooks
+      - '[[events]]'
+      - event-name validation
+      - non-fatal warnings
+    decision: {state: candidate}
+    legacy: true
+
+  - key: post-tool-design-hook
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      PostToolUse hook (Edit|Write|apply_patch) chạy design check của impeccable, timeout
+      5s, có statusMessage.
+    notable: |-
+      hook làm quality feedback tức thời sau mỗi edit UI; mảng hooks mỏng hơn beehive nhiều.
+      Status (v1): removed @9cc306d (đi cùng impeccable; repo hiện không còn hook nào)
+    where:
+      - repository-harness@14e6f10:.codex/hooks.json
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pre-commit-evals-lint-gate
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `.pre-commit-config.yaml` defines 3 `repo: local` hooks (ruff check, ruff format
+      --check, ty check) scoped to `^evals/.*\.py$`, run via `uv --project evals`/`uv
+      --directory evals`, `language: system` (no isolated env).
+    notable: >-
+      Ordinary commit-time lint gate for the separate Python `evals/` eval harness —
+      unrelated to the runtime SessionStart mechanism above. The `evals/` directory itself
+      isn't present in this clone (git submodule/subtree lifted per `docs/testing.md`, not
+      vendored here).
+    where:
+      - superpowers@3dcbd5c:.pre-commit-config.yaml
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - pre-commit
+      - ruff
+      - ty check
+      - evals-only scope
+    decision: {state: candidate}
+    legacy: true
+
+  - key: precommit-doctor-gate
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `.githooks/pre-commit` opt-in (bật per-clone bằng `git config core.hooksPath
+      .githooks`, KHÔNG auto-install — khớp invariant non-invasive). Fail-open: `.beads/`
+      không có → exit 0; `br` không trên PATH → exit 0 + note. Ngược lại chạy `br doctor
+      --quick --json` (fast path <1s, chỉ detector rẻ); exit non-zero → **chặn commit** với
+      summary 1 dòng (rút `workspace_health` qua jq) + bước kế đề xuất. Hook TỰ NÓ không bao
+      giờ gọi `--repair` — repair để cho lệnh operator tường minh, audit riêng. Bypass:
+      `BR_DOCTOR_SKIP_PRECOMMIT=1`.
+    notable: >-
+      hook chỉ CHẨN ĐOÁN, không tự sửa — tách "phát hiện" (rẻ, tại commit) khỏi "sửa" (đắt,
+      audit riêng, operator chủ động). Cùng triết lý fail-open của
+      beehive:fail-open-crash-wrappers (hook hỏng/thiếu binary không chặn commit). Bài học:
+      gate pre-commit nên fast + diagnose-only + bypass tường minh, không giấu hành động
+      destructive vào hook.
+    where:
+      - beads-rust@ab0288cb:.githooks/pre-commit
+      - beads-rust@ab0288cb:docs/reliability/HEALTH_CONTRACT.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - pre-commit
+      - br doctor --quick
+      - opt-in hooksPath
+      - fail-open
+      - diagnose-not-repair
+      - BR_DOCTOR_SKIP_PRECOMMIT
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pretooluse-directory-gate
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Blocks Bash/Glob/Grep/Read/Edit/Write into heavy directories (`node_modules`, `.git`,
+      `dist`, `build`, `__pycache__`) via gitignore-spec matching against `.ckignore`, with
+      an explicit build-command allowlist (`npm build`, `cargo build`, `docker`, `kubectl`,
+      `terraform`) so legitimate build invocations referencing those dirs aren't
+      false-positived, plus separate detection of overly-broad glob patterns (`**` at root)
+      that would flood context even outside blocked dirs.
+    notable: >-
+      two distinct failure modes handled by one hook — reading garbage directories, and
+      reading too broadly even in valid ones — with a maintained allowlist so the gate
+      doesn't fight normal build tooling.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/pattern-matcher.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/path-extractor.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/broad-pattern-detector.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/scout-block/error-formatter.cjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - ckignore
+      - broad-glob detection
+      - build-command allowlist
+    decision: {state: candidate}
+    legacy: true
+
+  - key: privacy-approval-handoff
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Blocks Read access to privacy-sensitive paths (`.env`, credentials, keys) unless the
+      LLM re-requests with an `APPROVED:` path prefix after emitting a structured
+      `@@PRIVACY_PROMPT_START/END@@` JSON marker instructing it to call `AskUserQuestion`.
+      The same sensitive path referenced via Bash is warned, not blocked — deliberately
+      allowing a "user says yes → `bash cat`" flow to complete without a second round-trip
+      through the block.
+    notable: >-
+      the hook designs its own recovery protocol (structured marker → tool call → retry
+      prefix) rather than just refusing; the Bash exemption is a deliberate asymmetry to
+      keep the approved-path 2 turns instead of 4.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/privacy-block.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/lib/privacy-checker.cjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - 'APPROVED: prefix'
+      - '@@PRIVACY_PROMPT@@ marker'
+      - AskUserQuestion handoff
+    decision: {state: candidate}
+    legacy: true
+
+  - key: privacy-marker-gate
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Secret-shaped file reads (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `*.p12`,
+      `credentials*`, `secrets.*`) require explicit user approval; a `@@BEE_PRIVACY@@ …
+      @@END@@` marker in tool output must be routed through a user question, never worked
+      around.
+    notable: >-
+      Stays a stop condition even under the most permissive `full` gate-bypass level — only
+      the top `total` level lifts it, and that is treated as a deliberate, explicit choice
+      by the human rather than a default.
+    where:
+      - beehive@1.3.9:AGENTS.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - privacy marker
+      - secret-shaped files
+      - bypass floor
+    decision: {state: candidate}
+    legacy: true
+
+  - key: provider-request-response-hooks
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Three hooks give extensions raw access to the HTTP layer around each provider call:
+      `before_provider_headers` (mutate outgoing headers in place, string=set/`null`=delete,
+      runs once per request even across retries), `before_provider_request` (inspect or
+      fully replace the built-in provider-specific payload right before send),
+      `after_provider_response` (status + normalized headers, before the stream body is
+      consumed).
+    notable: >-
+      `before_provider_request` payload rewrites (e.g. stripping/rewriting provider-level
+      system instructions) are explicitly NOT reflected by `ctx.getSystemPrompt()`, which
+      only reports pi's own system-prompt string — a documented gap between "pi's system
+      prompt" and "what actually left the wire."
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: '`docs/extensions.md` § before_provider_headers/request, § after_provider_response'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - before_provider_headers
+      - before_provider_request
+      - after_provider_response
+      - gateway tracing
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pull-notice-and-long-poll-inbox
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      For agents without a push channel every MCP tool result gets a one-line notice "N
+      unread message(s) from X. Call check_inbox to read." appended; push agents are not
+      shown it. `check_inbox(wait_secs ≤ 600)` blocks until mail arrives and returns it.
+    notable: >-
+      A cancelled wait (`notifications/cancelled`, e.g. the user pressed Esc) bumps
+      `stop_gen` so the dead wait cannot swallow a later message, and pushes skipped while
+      it waited are re-attempted (`stop_waiting`). The test asserts the next `check_inbox`
+      still returns the message.
+    where:
+      - reason-network@19b1fbf:src/mcp.rs
+      - reason-network@19b1fbf:src/render.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - unread notice
+      - long-poll
+      - stop_gen
+      - Polling guard
+    decision: {state: candidate}
+    legacy: true
+
+  - key: session-start-context-injection
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `SessionStart`/`sessionStart` hook fires on `startup|clear|compact`, reads
+      `using-superpowers/SKILL.md`, and emits a **different JSON shape per detected
+      harness** because "Claude Code reads BOTH `additional_context` and
+      `hookSpecificOutput` without deduplication" — Cursor gets flat `additional_context`,
+      Claude Code gets nested `hookSpecificOutput.additionalContext`, Copilot CLI/unknown
+      gets flat `additionalContext`.
+    notable: >-
+      `run-hook.cmd` is a **polyglot file** — a `: << 'CMDBLOCK' ... CMDBLOCK` heredoc that
+      Windows `cmd.exe` reads as batch (finds Git-Bash at 2 hardcoded paths or PATH, else
+      exits 0 silently — degrade, never break) while Unix shells skip it as a no-op. Hook
+      scripts are deliberately extensionless (`session-start`, not `.sh`) because Claude
+      Code's Windows handling auto-prepends `bash` to any command containing `.sh`,
+      double-invoking it. JSON is hand-escaped (`${s//old/new}` parameter expansion) rather
+      than shelling to `jq`, for a dependency-free plugin. This is a pure context-injection
+      hook family — no PreToolUse/PostToolUse gating exists anywhere in the repo's `hooks/`.
+    where:
+      - superpowers@3dcbd5c:hooks/hooks.json
+      - superpowers@3dcbd5c:hooks/hooks-cursor.json
+      - superpowers@3dcbd5c:hooks/run-hook.cmd
+      - superpowers@3dcbd5c:hooks/session-start
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - polyglot script
+      - extensionless hook
+      - hookSpecificOutput
+      - CLAUDE_PLUGIN_ROOT/CURSOR_PLUGIN_ROOT/COPILOT_CLI detection
+      - injection-only (no gating)
+    decision: {state: candidate}
+    legacy: true
+
+  - key: ship-verb-gate-with-diff-signal
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      Detects ship/commit intent in the user's prompt via a hard-verb list
+      (`ship|merge|pr|deploy|publish`) vs soft-verb list (`commit|finalize|release`), with
+      negation detection (`don't ship`) and an idiom exception (`ship on`). Only on a hard
+      match does it compute a live `git diff --numstat` + untracked-line-count signal
+      against configurable thresholds (LOC delta, file count, single-file LOC) before
+      deciding to actually block.
+    notable: >-
+      the expensive check (live diff computation) only runs after a cheap regex gate passes
+      — and the gate ships wired but disabled by default (see
+      `gate-shipped-disabled-by-default` below), so "installed" and "enforcing" are
+      separately controlled.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/simplify-gate.cjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - ship-verb regex
+      - LOC/file-count thresholds
+      - negation detection
+    decision: {state: candidate}
+    legacy: true
+
+  - key: stop-hook-continues-turn
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      For turn-tier CLIs the `stop` event is a delivery point: if mail is waiting, the hook
+      returns a "block" (or `followup_message`) carrying the framed message, which makes the
+      agent continue instead of ending its turn.
+    notable: >-
+      Verified only to the output shape: `hooks.py` pipes synthetic payloads into the binary
+      and asserts `"decision":"block"` (Gemini) and `followup_message` (Cursor) text.
+      Nothing in the repo runs a real Codex/Gemini/Copilot/Grok/Cursor and observes that the
+      stop is actually blocked; that behaviour is each CLI's documented hook contract.
+      Registration sets a 10 s timeout on every hook (Grok defaults `Stop`/`PostToolUse` to
+      10 minutes, others to 5 s, per a comment in `setup.rs`), so a stuck daemon cannot hold
+      a stop for long.
+    where:
+      - reason-network@19b1fbf:src/hook.rs
+      - reason-network@19b1fbf:src/setup.rs
+      - reason-network@19b1fbf:tests/e2e/hooks.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - stop gate
+      - continuation
+      - O3/O4
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tool-call-mutation-and-blocking
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      The `tool_call` event fires after preflight, before execution, and can mutate
+      `event.input` in place (later handlers see earlier mutations, no re-validation after
+      mutation) or block execution via `{ block: true, reason?, terminate? }`. `terminate`
+      only takes effect when every finalized result in the same tool-call batch is also
+      terminating (parallel-tool-safe).
+    notable: >-
+      In default parallel-tool-execution mode, sibling tool calls from the same assistant
+      message are preflighted sequentially then executed concurrently — `tool_call` is
+      explicitly NOT guaranteed to see sibling tool results from the same message, a
+      documented ordering gotcha for extension authors.
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: '`docs/extensions.md` § tool_call, `isToolCallEventType` helper'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - tool_call
+      - block
+      - terminate
+      - parallel tool execution
+      - isToolCallEventType
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tool-result-middleware-chain
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `tool_result` fires after execution, before `tool_execution_end`/final message events.
+      Handlers chain like middleware in extension load order, each seeing the previous
+      handler's patched result, and can return partial patches
+      (`content`/`details`/`isError`/`usage`) — omitted fields keep current values.
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: '`docs/extensions.md` § tool_result'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - tool_result
+      - middleware chain
+      - partial patch
+    decision: {state: candidate}
+    legacy: true
+
+  - key: user-bash-interception
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      `user_bash` fires on `!`/`!!` user shell commands and can fully replace execution:
+      provide alternate `operations` (e.g. route through SSH), wrap the built-in local
+      backend via `createLocalBashOperations()`, or return a `result` directly and skip
+      execution entirely.
+    where:
+      - pi@e5dde9a:docs/extensions.md
+    legacy_where: '`docs/extensions.md` § user_bash'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - user_bash
+      - createLocalBashOperations
+      - remote bash routing
+    decision: {state: candidate}
+    legacy: true
+
+  - key: workflow-artifact-gate-bundle
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      A 5-file structured artifact schema (`context-snippets.json`, `risk-gate.json`,
+      `verification.json`, `review-decision.json`, `adversarial-validation.json`) that
+      `ck:fix`/`ck:cook` must produce and that a hook validates before a ship-like action
+      proceeds. Hard/soft stage detection from prompt or Bash-command text; the artifact
+      directory is located via a 24h-recency pointer file rather than re-scanning the
+      filesystem each time.
+    notable: >-
+      functions as a typed inter-skill handoff contract — `DECISIONS` enum
+      (`PASS|PASS_WITH_RISK|BLOCKED`) and `CONTRACT_STATUSES` enum
+      (`OK|CHANGED|BROKEN|UNKNOWN`) are shared vocabulary both the producing skill and the
+      gating hook validate against. Ships fully built but is opt-in (not in
+      `managed-hooks.json`).
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/artifact-schema.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/stage-detector.cjs
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/artifact-locator.cjs
+    contrast: null
+    host: >-
+      fgOS's own verify/gate boundary — e.g. what `fgos-coding-validating`/`fgos return`
+      reads before advancing a stage
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 2
+      why: >-
+        legacy porting score R3 E1 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - 5-file artifact bundle
+      - hard/soft stage detection
+      - pointer-file location
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row workflow-artifact-typed-handoff
+        (claudekit-engineer:workflow-artifact-gate-bundle +
+        claudekit-engineer:structured-review-artifact-schema): **From claudekit-engineer
+        full-repo distill scan (2026-08-25, ed8a1fa7).** A 5-file JSON schema
+        (context-snippets/risk-gate/verification/review-decision/adversarial-validation)
+        with shared enums (`DECISIONS: PASS
+    legacy: true
+
+  - key: write-guard-four-checks
+    domains:
+      - hooks
+    layer: null
+    what: >-
+      PreToolUse guard 4 lớp tuần tự: gate guard → reservation guard → privacy/scout guard →
+      CLI-shape validation (validate flags bee_*.mjs theo JSON-Schema). Xử lý cả
+      `apply_patch` envelope; target không chứng minh được → deny cả batch. Từ af4840c:
+      intake gate test TẬP terminal states (`idle` VÀ `compounding-complete`), vá lỗ "guard
+      test một state khi state model có N state tương đương" — post-feature edits từng lọt
+      qua vì chỉ check idle.
+    notable: |-
+      batch write guard per-target; "one denied target denies the request". Bài học kèm: "a guard that tests one state is a law with a hole" — và hook's silence is never permission (luật là AGENTS.md, hook chỉ bắt cái bạn quên). Từ 94b4a31: thêm 2 nhánh guard — (dhg) deny code-file (`.sh/.mjs/.py`...) vào `docs/history/` (tầng tri-thức tech-agnostic chỉ `.md`; hướng code về scripts/`.bee/spikes/`), và `checkAskUserQuestion` pre-validate schema (1-4 câu, header ≤12, 2-4 option, label/description bắt buộc) → biến lỗi harness "Invalid tool parameters" mờ thành phản hồi sửa-được, fail-open.
+      Where thêm: `.bee/bin/lib/guards.mjs` (docsHistoryCodeDeny L35-51, checkAskUserQuestion L293-353), `.bee/bin/hooks/bee-write-guard.mjs` (AskUserQuestion pre-validate L378-383)
+    where:
+      - beehive@94b4a31:hooks/bee-write-guard.mjs
+      - beehive@94b4a31:docs/history/learnings/critical-patterns.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true

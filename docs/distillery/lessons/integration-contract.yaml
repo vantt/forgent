@@ -1,0 +1,1348 @@
+# Lessons whose primary domain is "integration-contract". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: address-grammar-and-group-guard
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Addresses are `person/session`, optional `@machine`, `repo:<name>`, `person/*`, `*`.
+      Messages go to agent sessions, never to a person; a person's name as address is an
+      error that lists their sessions. Group addresses are accepted only from
+      `<person>/terminal`; an agent that tries one is told to pick a session or ask its
+      user, and a receiving machine also refuses a group message from a teammate's agent.
+    notable: >-
+      The guard sits at both ends (sender refuses before sending, receiver refuses what an
+      older peer sent), so a stale teammate build cannot bypass it. An agent's shell that
+      reason-network does not know sends as `<me>/terminal`.
+    where:
+      - reason-network@19b1fbf:src/daemon/directory.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:tests/e2e/two_machines.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - broadcast guard
+      - via
+      - terminal sender
+    decision: {state: candidate}
+    legacy: true
+
+  - key: agent-agnostic-adapter-spec
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Một framework core (`.fgOS/`) chạy trên N nền tảng agent qua adapter contract: mỗi
+      adapter BẮT BUỘC implement 4 capability (skill loading với override-merge, agent
+      definition→platform config, knowledge injection có token budget, status protocol
+      DONE/DONE_WITH_CONCERNS/BLOCKED/NEEDS_CONTEXT) + 6 optional có fallback tường minh
+      (memory/scheduled/event triggers/state/observability/skill-composition — mỗi cái
+      "không có thì mất gì" khai báo rõ). Adapter sống ở `.{platform}/`
+      (agents/skills-overrides/hooks/config/scripts), base LUÔN từ `.fgOS/`, override chỉ
+      khi cần.
+    notable: >-
+      kiểu thứ BA của integration-contract — không phải producer (harness) hay consumer
+      (symphony) mà **một-framework-nhiều-runtime**: contract là "capability + fallback"
+      thay vì "wire protocol"; adapter THỦ CÔNG (không generator), giữ core neutral bằng kỷ
+      luật không bằng máy sinh. Cùng gene dual-runtime của beehive
+      (beehive:dual-runtime-contract) nhưng scale lên 4 nền tảng +
+      optional-capability-với-degradation.
+    where:
+      - marketing-cockpit@588d800:.fgOS/adapters/ADAPTER-SPEC.md
+      - marketing-cockpit@588d800:.fgOS/adapters/README.md
+      - marketing-cockpit@588d800:.fgOS/FRAMEWORK.md
+      - beehive@e70602a:docs/06-runtime-integration.md
+      - beehive@e70602a:hooks/catalog.mjs
+    contrast: null
+    host: multi-runtime của forgent (nếu chạy ngoài Claude Code)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 3
+      why: >-
+        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - adapter
+      - agent-agnostic
+      - capability
+      - fallback
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row agent-agnostic-adapter-projection
+        (marketing-cockpit:agent-agnostic-adapter-spec + beehive:dual-runtime-contract):
+        **E2 hội tụ**: fgOS (1 core → N nền qua adapter 4-required+6-optional) + beehive (2
+        belt) độc lập cùng "core neutral + adapter mỏng"; F3 subsystem. Deep-dive candidate
+        với standalone-product-boundary: hai kiểu tách khác nhau (multi-runtime vs
+        producer/consumer)
+    legacy: true
+
+  - key: agent-baseline-golden-snapshots
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `agent_baseline/` là **bộ regression golden-snapshot cho CHÍNH bề mặt agent-facing**
+      (không phải dữ liệu app): help text, JSON Schema, ví dụ JSON/TOON, transcript `br
+      --help`, và một "zero-shot fresh-agent journey log" — tất cả check-in và diff với
+      binary live bằng test `agent_baseline_snapshots_match_current_binary`; đổi có chủ đích
+      thì regenerate bằng `UPDATE_AGENT_BASELINE=1`. `AGENT_JOURNEY_NOTES.md` là log UX
+      thật: mục tiêu "validate that a fresh agent can use br using only docs + --help (no
+      source reading)", ghi 3 task thử + chỗ mắc + doc-fix theo sau — vừa là phát hiện UX
+      vừa là seed test ghim lại. Là một mảnh của bộ lớn hơn "Agent Contract Drift Verifier"
+      (deterministic, no network/git/Mail).
+    notable: >-
+      hội tụ với beehive:hook-contract-parity-tests (byte-drift) và fgOS conformance — nhưng
+      br đẩy tới bề mặt AGENT-FACING OUTPUT: help/schema/ví dụ trôi so với binary thì FAIL
+      CI y như API test gãy. Thứ beehive/harness đều CHƯA có ở dạng này (họ test contract
+      nội bộ, br test cả contract mà agent ngoài dựa vào). Cực hợp forgent vì fgOS định vị
+      platform mà agent app tiêu thụ — "fresh-agent journey" là acceptance test cho
+      agent-UX. Đi cặp `agent-friendliness-self-audit`.
+    where:
+      - beads-rust@ab0288cb:agent_baseline/AGENT_JOURNEY_NOTES.md
+      - beads-rust@ab0288cb:docs/AGENT_INTEGRATION.md
+      - beads-rust@ab0288cb:docs/SNAPSHOT_TESTING.md
+    contrast: null
+    host: regression cho bề mặt agent-facing của fgOS (platform-cho-agent)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - golden snapshot
+      - agent_baseline
+      - contract drift
+      - fresh-agent journey
+      - UPDATE_AGENT_BASELINE
+      - verify-agent-contracts
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row agent-surface-golden-snapshots
+        (beads-rust:agent-baseline-golden-snapshots + beads-rust:snapshot-review-log-gate):
+        Ghim CHÍNH output agent-facing (help/schema/JSON+TOON ví dụ/fresh-agent journey)
+        diff với binary live — output-drift = API-break, fail CI; kèm
+        snapshot-review-log-gate (mỗi delta phải log cause-class, R=regression-block, sinh
+        từ sự cố PR#283 21 snapshot cũ). **Hội tụ** beehive:hook-contract-parity-tests
+        (byte-drift) nhưng đẩy tới contract mà agent NGOÀI dựa vào. R3 cross-cutting cho
+        fgOS-định-vị-platform-agent; E2: br dogfood + gene beehive byte-drift; F2 snapshot
+        capture + test. "Fresh-agent journey" = acceptance test cho agent-UX
+    legacy: true
+
+  - key: cell-review-cold-pickup-standard
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Both the plan-checker and cell reviewer (standard/high-risk validating) run as the
+      pinned `bee-review` subagent type on the `review` model slot (default opus, generation
+      fallback). Cell review's litmus: "could a worker with no session history pick each
+      cell up cold?" CRITICAL flags (assumed context, vague acceptance, scope overload,
+      unproven feasibility, broken verify) block approval; MINOR flags may ship with a
+      recorded note. Plan-checker caps at 3 structural-verification iterations before
+      escalating to the human — "never attempt iteration 4."
+    where:
+      - beehive@1.18.3:bee-validating/SKILL.md
+    legacy_where: '`bee-validating/SKILL.md` §Plan Checker, §Cell Review.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - cold pickup
+      - bee-review slot
+      - iteration cap
+    decision: {state: candidate}
+    legacy: true
+
+  - key: cell-schema
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      The unit of executable work: `files`, `read_first`, `action` (citing decision IDs),
+      `must_haves`, a runnable `verify` command (not a description), a `behavior_change`
+      flag, and an optional `tier` hint the orchestrator may override at dispatch time.
+    notable: >-
+      `verify` must be literally runnable, not prose — "an assertion is not evidence" is
+      enforced structurally by requiring a command field rather than a free-text
+      description.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
+      - beehive@1.3.9:.claude/skills/bee-executing/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - cell schema
+      - verify field
+      - tier hint
+    decision: {state: candidate}
+    legacy: true
+
+  - key: codex-marketplace-per-harness-manifest-requirement
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `.agents/plugins/marketplace.json` had to be added specifically because Codex's
+      marketplace resolution expects a manifest at that exact path — the repo only shipped
+      Claude's `.claude-plugin/marketplace.json`, so Codex could name the marketplace but
+      find no installable plugin entry.
+    notable: >-
+      Concrete proof that "same plugin, one source tree" still needs a manifest file per
+      harness — installability isn't implied by content compatibility.
+    where:
+      - superpowers@3dcbd5c:.agents/plugins/marketplace.json
+      - superpowers@3dcbd5c:RELEASE-NOTES.md
+    legacy_where: '`.agents/plugins/marketplace.json`; documented in `RELEASE-NOTES.md` v6.1.0.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - per-harness manifest requirement
+      - marketplace resolution
+      - installability gap
+    decision: {state: candidate}
+    legacy: true
+
+  - key: codex-runtime-parity
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Từ 94b4a31 (codex-hook-state-parity + codex-sandbox-baseline): nâng dual-runtime từ
+      Claude-chính lên PARITY Codex thật. (1) hook native-subagent audit (`SubagentStart`
+      post-start + `SubagentStop`, field BOUNDED ≤120 ký tự, không prompt/transcript/cred,
+      audit-only — bằng chứng chứ không thẩm quyền pre-spawn, fail-open); (2) `state set
+      --owner` đòi owner == phase trước-mutation (chặn phiên review độc lập ghi đè state
+      feature đang chạy); (3) migration exactly-one-hook-source (plugin XOR repo-fallback);
+      (4) sandbox baseline: entrypoint Node lồng chạy qua Worker thread khi Codex chặn child
+      process (giữ nguyên semantics stdout/stderr/exit như spawnSync, EPERM chỉ dung khi có
+      status+output hợp lệ), Git/Bash/Codex thật vẫn external, shared
+      `run-module-worker.mjs`.
+    notable: |-
+      audit-only = quan sát không chặn (khác write-guard của Claude); Worker-transport giữ test chạy được dưới sandbox EPERM mà không đổi onboarding production. Đưa `dual-runtime-contract` từ "one brain, two belts" tới parity kiểm-được — nền nếu forgent chạy đa-runtime (đối chiếu compound-engineering `multi-target-converter-engine`).
+      Notable thêm (05a131f): parity thật sự chạm Windows. Mỗi entry hook Codex mang KÈM một `commandWindows` sinh máy: `node -e "<body>"` trong đó body bị giới hạn cố ý ở JS thuần chỉ dùng nháy đơn, **không `$`, không `%`, không backtick** — nhờ vậy đúng MỘT chuỗi literal được cmd.exe, powershell.exe và POSIX sh parse y hệt nhau (CI chạy thẳng chính chuỗi đó trên POSIX, không chỉ so mẫu). Body tự tìm git root rồi `spawnSync` script với `stdio:'inherit'` (bắt buộc — hook đọc payload JSON từ stdin). Lý do phải bootstrap: Codex chạy `commandWindows` TRỰC TIẾP không qua shell, nên chuỗi shell POSIX vô dụng ở đó, còn `node .bee/bin/hooks/<f>` tương đối cwd thì gãy ngay khi phiên mở ở thư mục con. Kèm nhánh ghi: bản cài plugin-first mà runtime có Codex vẫn cần `.codex/hooks.json` cục bộ ("codex-hybrid"), có preflight typed để một lần ghi bị chặn báo lý do có tên thay vì âm thầm không làm gì.
+    where:
+      - beehive@05a131f:.bee/bin/hooks/bee-codex-subagent-audit.mjs
+      - beehive@05a131f:docs/specs/hook-runtime.md
+      - beehive@05a131f:.bee/bin/lib/command-registry.mjs
+      - beehive@05a131f:scripts/lib/run-module-worker.mjs
+      - beehive@05a131f:docs/history/codex-sandbox-baseline/plan.md
+    legacy_where: >-
+      `.bee/bin/hooks/bee-codex-subagent-audit.mjs`, spec `docs/specs/hook-runtime.md`
+      B13/B14/R14-R15/R17, `.bee/bin/lib/command-registry.mjs` (state.set --owner L491-515),
+      `scripts/lib/run-module-worker.mjs`, `docs/history/codex-sandbox-baseline/plan.md`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - native-subagent audit
+      - state owner
+      - exactly-one-hook-source
+      - Worker sandbox transport
+      - EPERM tolerance
+      - audit-only
+      - commandWindows
+      - node -e bootstrap
+      - codex-hybrid
+    decision: {state: candidate}
+    legacy: true
+
+  - key: delivery-tier-declaration
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Every session carries a `Tier` (`push`, `turn`, `pull`) that says how fast a message
+      can reach its model: push = injected mid-turn and wakes an idle session, turn =
+      injected at the next tool call or at stop but an idle session waits for its human,
+      pull = only when the agent calls `check_inbox`. The tier is chosen per agent kind from
+      the channel that actually works and is lowered (never raised) when a push attempt
+      fails (`push_failed`).
+    notable: >-
+      `hook_tier` gives push to Codex (only if the `codex` binary is found), opencode, pi
+      and Reason, turn to everything else with hooks, pull to hook-less agents.
+      `register_quiet` keeps `min(existing, new)` so a session never claims a faster tier
+      than its weakest proven channel. The tier is published in the directory, so senders
+      pick recipients knowing the latency.
+    where:
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/proto.rs
+      - reason-network@19b1fbf:DESIGN.md
+    contrast: null
+    host: adapter CLI của fgOS (driver/executor đã đăng ký) + mọi verb gửi tin
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - push/turn/pull
+      - delivery tier
+      - channel selection
+      - Channel enum
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row delivery-tier-with-receipt (reason-network:delivery-tier-declaration
+        + reason-network:sender-receipt-with-reason): **Từ full scan reason-network
+        2026-10-19 (19b1fbf), deep-dive `agent-mailbox-delivery`.** Mỗi session khai
+        `push`/`turn`/`pull` theo kênh thật của CLI (hạ khi đẩy hỏng), hiện trong danh bạ;
+        người gửi nhận biên lai kèm câu nói KHI NÀO bên kia thấy tin. Ý "người gửi cần biết
+        latency class" hội tụ với cặp steer/queue của pi và Codex. Chưa đo trên CLI thật của
+        máy này.
+    legacy: true
+
+  - key: env-var-resolution-hierarchy
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      A 7-level env-var priority chain (`process.env` → project/skill/.env → project/.env →
+      user/skill/.env → user/.env) implemented once as `resolve_env.py` + CLI
+      (`--show-hierarchy`, `--find-all`, `--verbose` to debug which scope "won") that skills
+      call instead of each hand-rolling `.env` lookup order. Documented migration path for
+      adopting it in an existing skill: try/except import with fallback to the skill's
+      legacy resolution logic (non-breaking).
+    notable: >-
+      the debugging tooling (`--show-hierarchy` prints ✓/✗ per path per priority level) is
+      treated as equally important as the resolution logic itself — config resolution bugs
+      are a known-hard-to-debug class, so the tool ships its own introspection.
+    where:
+      - claudekit-engineer@ed8a1fa7:guide/ENVIRONMENT_RESOLVER.md
+      - claudekit-engineer@ed8a1fa7:claude/scripts/resolve_env.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - env resolution hierarchy
+      - '--show-hierarchy debugging'
+      - non-breaking migration path
+    decision: {state: candidate}
+    legacy: true
+
+  - key: explicit-tool-and-hook-mapping
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Mỗi converter khai `TOOL_MAP` và `HOOK_EVENT_MAP` TƯỜNG MINH thay vì match ngầm theo
+      tên. Vd Kiro: `Edit → "write"` (Kiro không có surgical edit — mapping mất mát nhìn
+      thấy được); OpenCode: `PreToolUse → ["tool.execute.before"]`, `PermissionRequest →
+      ["permission.requested","permission.replied"]`. Model normalization: tên semantic
+      (`claude-sonnet`) → provider-prefixed (`anthropic/claude-sonnet-4-...`); model mới
+      (Sonnet 5, Opus 4.7+) từ chối sampling param nên converter tự suppress
+      temperature/top_p.
+    notable: >-
+      "lossy mapping phải nhìn thấy được" — mỗi phép dịch mất mát (Edit→write) là một dòng
+      map audit được, không phải magic. Cùng triết lý typed-boundary với
+      symphony:typed-runtime-boundary và repository-harness:orchestration-protocol-v1:
+      contract giữa hai hệ là bảng map tường minh, không quy ước. `docs/specs/<platform>.md`
+      (10 file) ghi format native mỗi target.
+    where:
+      - compound-engineering-plugin@32fae6c:src/converters/claude-to-opencode.ts
+      - compound-engineering-plugin@32fae6c:src/converters/claude-to-codex.ts
+      - compound-engineering-plugin@32fae6c:docs/specs/codex.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - TOOL_MAP
+      - HOOK_EVENT_MAP
+      - model normalization
+      - sampling-param suppression
+      - per-platform spec
+    decision: {state: candidate}
+    legacy: true
+
+  - key: extension-ui-over-rpc-subprotocol
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Extension `ctx.ui` calls translate into a request/response sub-protocol layered on the
+      base RPC stream: dialog methods (`select`/`confirm`/`input`/`editor`) emit
+      `extension_ui_request` and block for a matching `extension_ui_response`;
+      fire-and-forget methods
+      (`notify`/`setStatus`/`setWidget`/`setTitle`/`set_editor_text`) emit but don't wait. A
+      `timeout` field on a dialog request lets the agent auto-resolve with a default if the
+      client never answers, so clients don't need their own timeout tracking.
+    notable: >-
+      In RPC mode `ctx.hasUI` is `true` (unlike print/json modes where it's `false`)
+      precisely because this sub-protocol makes dialogs actually functional over the wire —
+      `ctx.mode === "tui"` is the separate check for terminal-only features like `custom()`.
+    where:
+      - pi@e5dde9a:docs/rpc.md
+    legacy_where: '`docs/rpc.md` § Extension UI Protocol'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - extension_ui_request
+      - dialog vs fire-and-forget
+      - ctxhasUI vs ctxmode
+    decision: {state: candidate}
+    legacy: true
+
+  - key: external-agent-minimum-version-gate
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Before installing an official integration, Herdr can require a minimum version of the
+      *other* product's own CLI: `agent_version_requirement()` declares a `min_version` per
+      `IntegrationTarget` (currently Kimi, requiring `kimi --version` ≥ `KIMI_MIN_VERSION =
+      "0.14.0"`), and `enforce_agent_version()` probes it, returning `Ok(None)` (satisfied),
+      `Ok(Some(warning))` (version undeterminable — install proceeds with a warning), or
+      `Err` (too old — install blocked).
+    notable: >-
+      The inverse of `min_herdr_version` (a plugin declaring the Herdr version it needs,
+      covered under `plugin-trust-and-preview-gate`) — here Herdr imposes a minimum-version
+      contract on an external agent product before wiring up the integration, with a
+      three-way outcome (satisfied / unknown-so-proceed / too-old-so-block) rather than a
+      hard boolean gate.
+    where:
+      - herdr@a0678a3:src/integration/version.rs
+      - herdr@a0678a3:src/integration/mod.rs
+      - herdr@a0678a3:src/integration/actions.rs
+    legacy_where: >-
+      `src/integration/version.rs` — `AgentVersionRequirement` (L9), `enforce_agent_version`
+      (L42); `src/integration/mod.rs` — `KIMI_MIN_VERSION` (L64);
+      `src/integration/actions.rs` (L121)
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - agent_version_requirement
+      - enforce_agent_version
+      - KIMI_MIN_VERSION
+      - capability probe
+    decision: {state: candidate}
+    legacy: true
+
+  - key: gate-presentation-contract
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Every gate question shown in chat is a plain-language layer only (what/why
+      trustworthy/cost if wrong/what you decide) plus the verbatim gate sentence; the full
+      mechanical reasoning goes into a linked report under
+      `docs/history/<feature>/reports/`, never pasted inline. Litmus: the user can restate
+      the approval in their own words.
+    notable: >-
+      Separates "what the human needs to decide" from "how the agent got there" as two
+      different artifacts with two different audiences — directly reusable for any
+      approval-gate UX. Pairs with Silent Bookkeeping (rule 11): internal vocab never leaks
+      into chat unless the user asks.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-hive/SKILL.md
+      - beehive@1.3.9:skills/bee-hive/references/routing-and-contracts.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - gate presentation
+      - plain-language layer
+      - linked report
+      - litmus test
+    decision: {state: candidate}
+    legacy: true
+
+  - key: github-as-ssot-task-contract
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `ghpm` uses GitHub Issues as the single source of truth for shared work: every task
+      issue carries a fixed body contract (Outcome, Context, Acceptance Criteria as
+      checkboxes, chronological Handoff Log, suggested Skill Chain), labels encode routing
+      (type/priority/area/risk/agent-or-human lane), and the operating rule is "update
+      GitHub first, then local artifacts, then report from evidence."
+    notable: >-
+      directly comparable to this host's own fgOS work-item schema (status/stage,
+      ask/answer, evidence) — a different persistence substrate (GitHub Issues vs a local
+      event log) solving the same problem: one durable, externally-inspectable record of
+      task state + decision history that survives any one agent's session.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/ghpm/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/schema-and-taxonomy.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - SSOT via GitHub Issues
+      - handoff log format
+      - skill-chain field
+    decision: {state: candidate}
+    legacy: true
+
+  - key: json-event-stream-mode
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `--mode json` streams the same internal event set RPC mode emits (`AgentSessionEvent`)
+      as JSON lines to stdout for a single one-shot prompt, with streaming `message_update`
+      records intentionally stripped of cumulative `partial`/`message` snapshots to keep
+      per-event size linear — consumers reconstruct live text/thinking/tool-call state by
+      tracking `contentIndex`+`delta` themselves.
+    where:
+      - pi@e5dde9a:docs/json.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - '--mode json'
+      - JsonAgentSessionEvent
+      - delta-only streaming
+    decision: {state: candidate}
+    legacy: true
+
+  - key: orchestration-protocol-v1
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Contract công khai versioned cho consumer ngoài (Symphony là consumer đầu tiên):
+      discovery trước mutation (`query contract --json` — không auto-init), mỗi lệnh
+      `--json` in đúng 1 JSON envelope ra stdout, exit codes cố định (0/2/3/4/5), timeout
+      semantics ("mutation timeout = unknown outcome → rediscover trước khi retry"),
+      forward-compat (unknown fields tolerated, unknown protocol version = hard fail),
+      "branch on error `code`, never on message", output limit 16 MiB.
+    notable: >-
+      đây là cách đúng để 2 agent system nói chuyện qua CLI — sinh ra từ chính nhu cầu tách
+      Symphony; cấm path-dependency/submodule/fork, chỉ protocol + released artifacts. Bên
+      consumer thực chứng: symphony:typed-runtime-boundary.
+    where:
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+      - symphony@2f0b257:docs/contracts/harness-runtime-v1.md
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+      - symphony@2f0b257:crates/harness-symphony/src/harness_protocol.rs
+      - beehive@1.18.3:bee-herding/SKILL.md
+    legacy_where: >-
+      `docs/contracts/harness-orchestration-v1.md`, `crates/harness-cli/src/interface.rs`
+      (machine_mode)
+    contrast: null
+    host: chuẩn giao tiếp CLI forgent ↔ agent apps (agy/opencode)
+    score:
+      relevance: null
+      facts: null
+      evidence: 3
+      effort: 2
+      why: >-
+        legacy porting score R3 E3 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row orchestration-protocol-v1
+        (repository-harness:orchestration-protocol-v1 + symphony:typed-runtime-boundary +
+        beehive:fleet-dispatch-and-merge-loop): **E3 sau symphony scan (2026-07-13)**:
+        harness ĐỊNH NGHĨA protocol v1, symphony là CONSUMER độc lập thực chứng qua ranh
+        giới product thật — không còn "cùng họ" mà là producer+consumer chạy được; hợp định
+        vị platform. **Củng cố 2026-08-05 (deep-dive parallel-decomposition-and-merge)**:
+        đây là candidate ĐÚNG BÀI TOÁN "đẩy item con ra cho agy/opencode thực thi" mà user
+        đang hỏi — symphony's RUN_CONTRACT.json
+        (required_outputs/forbidden_paths/result_json_schema, validate RESULT.json trước khi
+        tin) + bee-herding's cold-external-process/capped-concurrency/manual-merge-only
+        shape là hai bản triển khai gần nhất với "orchestrator gọi tiến trình agent NGOÀI,
+        không chia sẻ session, tự verify kết quả trước khi tin" — đúng hình dạng forgentX
+        cần hơn beehive's in-chat cell-swarm (worker là subagent Claude cùng phiên, không áp
+        dụng). Ưu tiên deep-dive/port kế tiếp nếu forgentX chuẩn hóa dispatch↔agy/opencode
+        thành schema
+    legacy: true
+
+  - key: platform-spec-per-target
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `docs/specs/` giữ 10 spec per-platform
+      (claude-code/codex/cursor/cline/devin/kimi/opencode/antigravity/copilot/kiro) — mỗi
+      file mô tả manifest format native, tool/permission map, hook equivalent, quy ước đặt
+      tên model. Đọc lúc convert và lúc validate.
+    notable: >-
+      spec là INPUT của converter (mỗi target một spec tech-agnostic mô tả "phía kia trông
+      thế nào"), cùng vai với docs/specs/ của forgent (BA spec đọc trước code) nhưng cho
+      platform đích thay vì area sản phẩm — spec-as-contract cho tích hợp.
+    where:
+      - compound-engineering-plugin@32fae6c:docs/specs/claude-code.md
+      - compound-engineering-plugin@32fae6c:docs/specs/opencode.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - per-platform spec
+      - manifest format
+      - hook equivalent
+      - model naming
+    decision: {state: candidate}
+    legacy: true
+
+  - key: porting-to-a-new-harness-guide
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      An ~828-line prescriptive guide teaching invariants over mechanisms for adding a new
+      harness, since "the integration mechanism differs across harnesses, and it will keep
+      changing." Defines the 3-part architecture (Skills / Tool mapping / Bootstrap), the
+      zero-opt-in hard requirement, the three integration Shapes, a 6-point definition of
+      done, and the same acceptance test cited in the contributor guidelines.
+    notable: >-
+      Appendix A is a living reference table of all 8 current harness integrations (entry
+      point / bootstrap mechanism / tool mapping / tests / distribution channel columns).
+      Appendix B lists 12 "Gotchas that have bitten porters" — e.g. "Opt-in isn't a port,"
+      "Wrong JSON field → silent failure or double injection," "Editing skills to fit the
+      harness. Never."
+    where:
+      - superpowers@3dcbd5c:docs/porting-to-a-new-harness.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - Shape A/B/C
+      - definition of done
+      - gotchas appendix
+      - harness integration table
+    decision: {state: candidate}
+    legacy: true
+
+  - key: producer-consumer-separation
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      OKF defines a portable file contract, not a serving runtime, registry, packaging
+      standard, or query infrastructure. The repository's reference agent and viewer are
+      explicitly proof-of-concept producer/consumer implementations.
+    notable: >-
+      The format remains useful outside the reference implementation. This is a direct model
+      for keeping forgent documentation authority separate from authoring workflows and UI
+      projections.
+    where:
+      - okf@ad30107:README.md
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:src/reference_agent/agent.py
+      - okf@ad30107:src/reference_agent/viewer/generator.py
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - vendor-neutral
+      - producer
+      - consumer
+      - proof of concept
+    decision: {state: candidate}
+    legacy: true
+
+  - key: product-boundary-non-goals
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      SYMPHONY_SCOPE.md khai báo tường minh ranh giới sản phẩm dạng bảng "Harness owns X /
+      Symphony owns Y" + 11 non-goals rõ ràng (không reimplement intake/risk/schema, không
+      đọc-ghi tables, không vendor Harness source, không coi local DB là collaboration
+      state, không đòi PR provider/design tool/personal skill tree, không hứa cross-machine
+      scheduling...). Cause-effect flow 9 bước từ work-graph → select → snapshot → worktree
+      → agent → changeset → validate → human accept → sync.
+    notable: >-
+      kỷ luật "một product biết mình KHÔNG sở hữu gì" — hiếm thấy được viết thành contract;
+      đối lập với xu hướng harness ôm hết. Cặp với typed-runtime-boundary.
+    where:
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: proof-tier-matrix
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Replaces the old blanket "red-first for any behavior_change cell" rule (test-economy
+      D1/D2, amending not reversing the prior decisions). Proof required at cap is now
+      derived from `change_class × lane`: `refactor`/`formatting` at every lane including
+      high-risk → existing suite passing is proof enough, a NEW test file is refused
+      outright; `bugfix`/`behavior`/`api` at `tiny`/`small`/`standard` → one targeted-green
+      test, no red-first needed; the same at `high-risk` → full scoped red-first;
+      `security`/`migration` at every lane → always red-first, "no lane ever softens this
+      row." An unclassified cell falls back to old behavior (no discount without explicitly
+      declaring `change_class`).
+    notable: >-
+      Paired with test-shape rules (≥3 similar cases must be table-driven not copy-pasted; a
+      genuinely new test file needs a declared `new_suite_reason` ≥20 chars; a
+      test-to-source line ratio ceiling that warns at tiny/small and refuses above 4× at
+      standard/high-risk) — an explicit anti-test-bloat design, not just a proof-strength
+      rule.
+    where:
+      - beehive@1.18.3:bee-executing/SKILL.md
+      - beehive@1.18.3:packages/bee-rs/crates/bee/src/verbs/cells/finish_support.rs
+      - beehive@1.18.3:lib/cells.mjs
+    legacy_where: >-
+      `bee-executing/SKILL.md` (Proof-tier matrix,
+      `packages/bee-rs/crates/bee/src/verbs/cells/finish_support.rs` — ported from JS
+      `lib/cells.mjs` `requiredProofTier`; Rust path is upstream/main only, not yet in the
+      tracked fork branch).
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - test-economy
+      - proof tier
+      - change_class
+      - scoped red-first
+    decision: {state: candidate}
+    legacy: true
+
+  - key: protocol-version-negotiation-check
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `check_client_version(client_version: u32) -> VersionCheck` is the runtime
+      wire-compatibility check executed on every connection: version `0` (pre-persistence
+      clients) is always rejected, an exact match is `Compatible`, an older client is
+      rejected with an "upgrade your herdr client" message, and a newer client is rejected
+      with an "upgrade the herdr server" message — the server never attempts
+      partial/backward compatibility.
+    notable: >-
+      Distinct from the `protocol-version-discipline` entry (governance rule for bumping
+      `PROTOCOL_VERSION` relative to release tags): this is the runtime enforcement
+      function, and its policy is strict two-way rejection rather than a compatibility range
+      — no client is ever allowed to talk to a server on a different version in either
+      direction.
+    where:
+      - herdr@a0678a3:src/protocol/wire.rs
+    legacy_where: '`src/protocol/wire.rs` — `VersionCheck` enum (L899), `check_client_version` (L914)'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - VersionCheck
+      - check_client_version
+      - strict version rejection
+      - Welcome error
+    decision: {state: candidate}
+    legacy: true
+
+  - key: robot-mode-envelope
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Mọi output máy-đọc bọc trong `RobotEnvelope { generated_at (RFC3339), data_hash
+      (SHA256 của trạng thái issue ỔN ĐỊNH — id,status,priority,updated_at sort theo id, cắt
+      16 hex), output_format (json|toon), version }`. Agent CHỈ dùng `--robot-*`; `bvr` trần
+      mở TUI và CHẶN session — nên tách tuyệt đối: workflow agent không bao giờ chạm UI
+      người. Format resolve 3 tầng: CLI flag > env (BV_OUTPUT_FORMAT/TOON_*) > mặc định
+      JSON.
+    notable: >-
+      **Hội tụ độc lập với `beads:agent-first-cli-contract`** (--json bắt buộc, cấm
+      interactive cho agent) — nhưng bvr thêm hai thứ beads chưa có: `data_hash` (agent biết
+      dữ liệu có đổi không mà không diff) và envelope schema-validated (xem
+      `schema-validated-output-contract`). Đúng hướng "hợp đồng CLI↔agent" fgOS cần cho
+      lifecycle bán-tự-động.
+    where:
+      - beads-viewer-rust@7f96da4:src/robot.rs
+      - beads-viewer-rust@7f96da4:src/cli.rs
+      - beads-viewer-rust@7f96da4:src/agents.rs
+      - beads@777d24b:AGENTS.md
+      - beads@777d24b:AGENT_INSTRUCTIONS.md
+      - beads@777d24b:README.md
+      - beads@777d24b:cmd/bd/main.go
+      - beads@777d24b:cmd/bd/list_filter.go
+      - beads@777d24b:internal/validation/template.go
+      - symphony@2f0b257:docs/contracts/harness-runtime-v1.md
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+      - symphony@2f0b257:crates/harness-symphony/src/harness_protocol.rs
+    contrast: null
+    host: hợp đồng output CLI↔agent của forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 3
+      effort: 2
+      why: >-
+        legacy porting score R3 E3 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - robot envelope
+      - data_hash
+      - generated_at
+      - robot-first
+      - format precedence
+      - no-TUI-for-agents
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row agent-output-envelope-contract
+        (beads-viewer-rust:robot-mode-envelope + beads:agent-first-cli-contract +
+        symphony:typed-runtime-boundary): **E3 hội tụ độc lập ĐA nguồn**: bvr robot-envelope
+        (`data_hash` + schema-validated bằng test) + beads `--json` bắt-buộc/cấm-interactive
+        + symphony typed boundary + harness protocol-v1 — bốn nguồn cùng đến "agent có đường
+        máy-đọc hạng nhất, KHÔNG chạm UI người". Cái mới bvr mang: `data_hash` (agent biết
+        dữ liệu đổi chưa không cần diff) + envelope đóng-băng-bằng-test (12+ lệnh,
+        ordering-invariant JSON). R3 cross-cutting; F2. **Deep-dive ĐÃ chạy 2026-07-15**
+        (`deep-dives/work-item-schema-and-io-contracts.md`): thêm verbatim RobotEnvelope +
+        compute_data_hash, br exit-code taxonomy 9 mã + tự-mô-tả 3 tầng, hn luật "mutation
+        timeout = unknown outcome → rediscover trước retry" — synthesis fgos.v1 envelope đã
+        đề xuất trong dive
+    legacy: true
+
+  - key: rpc-mode-jsonl-protocol
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `pi --mode rpc` speaks a strict-JSONL command/response/event protocol over
+      stdin/stdout: LF-only record delimiter (explicitly warns that Node's `readline` is
+      non-compliant because it also splits on U+2028/U+2029, which are valid inside JSON
+      strings), optional `id` for request/response correlation, `success:true` response
+      means "accepted/queued/handled" not "finished" (async completion streams as separate
+      events).
+    notable: >-
+      The explicit `readline`-incompatibility warning is the kind of "we got burned, here's
+      the fix" note that only shows up after a real integration bug — a genuinely
+      load-bearing framing detail most JSONL protocols leave implicit.
+    where:
+      - pi@e5dde9a:docs/rpc.md
+    legacy_where: '`docs/rpc.md` § Framing, § Commands'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - RPC mode
+      - JSONL framing
+      - LF-only
+      - id correlation
+    decision: {state: candidate}
+    legacy: true
+
+  - key: schema-validated-output-contract
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Hợp đồng envelope + payload được TEST kiểm máy-được trên 12+ lệnh robot:
+      `schema_validation.rs` dùng `validate_type_at` kiểm kiểu đệ quy; `e2e_robot_matrix.rs`
+      chạy MỌI biến thể `--robot-*` qua fixture, xác nhận envelope + field payload
+      từng-lệnh, sinh bundle chẩn đoán (stdout, stderr, replay.sh, meta fingerprint).
+      `conformance.rs` so **JSON theo cấu trúc bất-biến-thứ-tự** (không diff dòng-dòng).
+    notable: >-
+      Output-của-agent được đóng băng bằng test như một API. Ordering-invariant JSON
+      comparator + typed schema là cách tránh test giòn — bài học trực tiếp cho bất kỳ hợp
+      đồng máy-đọc nào fgOS phát ra.
+    where:
+      - beads-viewer-rust@7f96da4:tests/schema_validation.rs
+      - beads-viewer-rust@7f96da4:tests/e2e_robot_matrix.rs
+      - beads-viewer-rust@7f96da4:tests/conformance.rs
+      - beads-viewer-rust@7f96da4:tests/testdata
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - schema validation
+      - robot matrix
+      - ordering-invariant JSON
+      - replay bundle
+      - envelope contract
+    decision: {state: candidate}
+    legacy: true
+
+  - key: sdk-layered-session-api
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Three API layers for embedding: `createAgentSession()` (single session, simplest),
+      `createAgentSessionRuntime()`/`AgentSessionRuntime` (owns session REPLACEMENT —
+      new/switch/fork/clone/import — rebuilding cwd-bound services each time), and the
+      underlying `Agent`/`AgentState` (from `@earendil-works/pi-agent-core`) for raw
+      LLM-loop state. The same runtime layer backs all three built-in non-interactive modes
+      (`InteractiveMode`, `runPrintMode`, `runRpcMode`).
+    notable: >-
+      "Session replacement lifecycle and footguns" is documented as its own named section
+      (also mirrored in extensions.md) — captured old `pi`/`ctx` objects become stale and
+      throw after a replacement; only the freshly-injected `withSession` callback's `ctx` is
+      safe. This looks like a real bug class the maintainers hit and then wrote a dedicated
+      warning for.
+    where:
+      - pi@e5dde9a:docs/sdk.md
+    legacy_where: >-
+      `docs/sdk.md` § createAgentSession, § createAgentSessionRuntime, § Agent and
+      AgentState, § Run Modes
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - createAgentSession
+      - AgentSessionRuntime
+      - session replacement footguns
+      - withSession
+    decision: {state: candidate}
+    legacy: true
+
+  - key: section-to-source-map
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      bee-briefing's rendered plan document traces every section to a named source artifact
+      (CONTEXT.md / plan.md / cells); a section with no traceable source becomes an Open
+      Question instead of being filled by guess.
+    notable: >-
+      "Briefing is a consolidator, not a second planner" — it authors only two sections
+      itself (Technical Design, Rollback Plan); everything else is projected, never
+      originated, which prevents a human-readable summary from drifting away from the
+      machine-truth artifacts it summarizes.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-briefing/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - projection rule
+      - section source map
+      - open question fallback
+    decision: {state: candidate}
+    legacy: true
+
+  - key: sender-receipt-with-reason
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      `send_message` returns, per recipient, a state (`pushed`, `delivered`, `queued`,
+      `held`, `refused`, `notified`) and a one-sentence note that says when the recipient
+      will actually see it, e.g. "queued: it sees it at its next tool call or when its turn
+      ends", "queued as FYI: it reads it at its next natural pause", "held until alice
+      approves it".
+    notable: >-
+      The note is chosen from the real channel (`Channel::Hook` vs `Channel::Pull` vs
+      socket), so the sender learns the latency class, not only that the write succeeded.
+      Remote recipients get "queued: not connected to <machine> right now; it goes out as
+      soon as it is".
+    where:
+      - reason-network@19b1fbf:src/daemon/mail.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - receipt
+      - ack state
+      - note to sender
+    decision: {state: candidate}
+    legacy: true
+
+  - key: stable-key-vs-display-name
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      The internal session key is `<agent>:<session_id>`; the name teammates see
+      (`<repo>-<agent>`, `-2`, `-3` on collision) is only a label. A new session in the same
+      place with the same agent inherits a stale session's name and its unread mail;
+      renaming moves unread mail to the new address.
+    notable: >-
+      `pick_name` reuses the previous name for the same key if it is free, then derives
+      `<repo>-<agent>`, then numbers. `Store::rename` rewrites `recipient` on unread
+      messages. Names are unique across the person's other machines (`my_names_elsewhere`).
+    where:
+      - reason-network@19b1fbf:src/daemon/sessions.rs
+      - reason-network@19b1fbf:src/store.rs
+      - reason-network@19b1fbf:src/agent.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - session identity
+      - name inheritance
+      - rename keeps mail
+    decision: {state: candidate}
+    legacy: true
+
+  - key: structured-review-artifact-schema
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      (see `workflow-artifact-gate-bundle` under hooks) — the 5-file JSON bundle functions
+      as a typed handoff contract between an implementing skill and a gating hook, with
+      shared enums (`DECISIONS`, `CONTRACT_STATUSES`) both sides validate against instead of
+      free-text pass/fail.
+    notable: >-
+      cross-referenced under `hooks` — listed here because the schema itself, independent of
+      the hook that enforces it, is the reusable idea (a typed contract for "did the
+      implementation actually get reviewed/verified" between two independently-invoked
+      pieces of automation).
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/hooks/workflow-artifact-gate/artifact-schema.cjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - typed handoff contract
+      - DECISIONS/CONTRACT_STATUSES enums
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tool-description-overrides-skill-instructions
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      A documented failure mode: Claude Code's `EnterWorktree` tool description itself says
+      "ONLY when user explicitly asks," which silently overrides skill instructions telling
+      the agent to prefer native tools — cited against a specific Claude Code issue
+      (#29950).
+    notable: >-
+      Root cause of a skill-authoring failure: vague guidance ("you know your own toolkit")
+      lost to concrete competing guidance baked into the *tool's own* description, not the
+      skill's. Fix required naming the exact tool (`EnterWorktree`, `WorktreeCreate`,
+      `/worktree`, `--worktree`) so the decision becomes a factual lookup rather than a
+      judgment call the tool description can override.
+    where:
+      - superpowers@3dcbd5c:docs/superpowers/specs/2026-04-06-worktree-rototill-design.md
+    contrast: null
+    host: >-
+      any fgOS skill/rule that competes with a harness-native tool's own description (e.g.
+      `EnterWorktree`)
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 1
+      why: >-
+        legacy porting score R3 E1 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - tool description precedence
+      - vague-vs-concrete guidance
+      - harness tool-doc override
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row tool-description-overrides-skill-instructions
+        (superpowers:tool-description-overrides-skill-instructions): **From superpowers full
+        scan 2026-07-28.** A documented failure mode with a cited Claude Code issue
+        (#29950): a native tool's own description ("ONLY when user explicitly asks")
+        silently overrides skill/CLAUDE.md instructions telling the agent to prefer that
+        tool proactively — vague prose loses to the tool description every time. Fix
+        pattern: name the exact tool/flag explicitly rather than describing the decision
+        abstractly, turning it into a factual lookup. Cheap, broadly applicable check for
+        any forgent skill that tries to steer usage of a native harness tool. R3: applies to
+        any skill-vs-native-tool conflict, a recurring category; E1: single source, no local
+        outcome measured yet; F1: a wording check, not a subsystem
+    legacy: true
+
+  - key: toon-token-output
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      TOON ("token-optimized object notation") là format output thứ tư (cạnh json/text/csv)
+      với **"safe key folding"** — key lồng nhau bị flatten thành key chấm
+      (`schemas.IssueDetails`) để tiết kiệm token; giải mã ngược về JSON bằng binary riêng
+      `tru` (crate `toon_rust`). Nhiều lệnh (`coordination status`, `capabilities`,
+      `schema`, `scheduler`, `stats`) có cờ `--stats` để **BÁO token savings đo được** thay
+      vì chỉ khẳng định. Env `BR_OUTPUT_FORMAT` > `TOON_DEFAULT_FORMAT` cho default không
+      cần lặp `--format` mỗi lệnh.
+    notable: >-
+      format output tự-đo-hiệu-quả (giải-mã-lại-được nên không mất mát) là góc UX
+      token-efficiency mà chưa nguồn nào trong distillery chạm — forgent tiêu thụ nhiều JSON
+      agent-to-agent, "output tối ưu token có số đo" đáng cân nhắc cho biên agent↔agent.
+      Cảnh báo: thêm một binary phụ (`tru`) vào đường consume là chi phí phụ thuộc.
+    where:
+      - beads-rust@ab0288cb:docs/agent/ROBOT_MODE.md
+      - beads-rust@ab0288cb:docs/CLI_REFERENCE.md
+      - beads-rust@ab0288cb:docs/ARCHITECTURE.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - TOON
+      - safe key folding
+      - tru
+      - token savings
+      - '--stats'
+      - BR_OUTPUT_FORMAT
+    decision: {state: candidate}
+    legacy: true
+
+  - key: typed-runtime-boundary
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Standalone product giao tiếp với engine (Harness) CHỈ qua versioned protocol, không
+      bao giờ qua source/DB/tables. Contract khai báo compatibility tuple pinned
+      (harness-cli-v0.1.14, protocol 1, schema range 1..=13, current DB 12..=13, 10 required
+      capabilities), executable discovery order 4 nấc (config → HARNESS_CLI_PATH →
+      scripts/bin → PATH), invocation boundary (env vars tường minh, read 30s/mutation 300s
+      timeout, output 16 MiB). "Only `.symphony/state.db` remains directly owned through
+      SQLite by Symphony; harness.db remains opaque behind protocol."
+    notable: >-
+      đây là cách đúng để tách một product khỏi platform mà không fork — capabilities là
+      "behavioral promises, not product names"; là mặt consumer thực chứng của
+      repository-harness:orchestration-protocol-v1 (giờ có bên gọi thật, không còn giả
+      định). Xác nhận platform-boundary là contract, không phải shared code.
+    where:
+      - symphony@2f0b257:docs/contracts/harness-runtime-v1.md
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+      - symphony@2f0b257:crates/harness-symphony/src/harness_protocol.rs
+    contrast: null
+    host: định vị forgent như platform mà agent app tiêu thụ
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - compatibility tuple
+      - capabilities
+      - runtime boundary
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row standalone-product-boundary (symphony:typed-runtime-boundary +
+        symphony:product-boundary-non-goals): Product tách khỏi engine chỉ qua versioned
+        protocol (capabilities = behavioral promises) + non-goals tường minh; E2: symphony
+        là ca thực + hợp orchestration-protocol-v1; deep-dive candidate nếu forgent muốn
+        tách sub-product
+    legacy: true
+
+  - key: verify-scoping-cap-vs-close
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      A cell's `verify` is always its narrowest honest scoped check — never the full
+      configured chain — both at cap time (decision `20534ea9`) and at the orchestrator's
+      post-[DONE] re-run. Wave-close runs the transitive impacted suite (`commands.test`)
+      exactly once for the whole wave, replacing per-cell full-chain re-runs; the full
+      `commands.verify` chain is CI-owned and never run locally.
+    where:
+      - beehive@1.18.3:bee-executing/SKILL.md
+      - beehive@1.18.3:bee-swarming/SKILL.md
+    legacy_where: '`bee-executing/SKILL.md`, `bee-swarming/SKILL.md` §Step 8 wave close.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - verify-scoping D2
+      - wave close
+      - impacted suite
+    decision: {state: candidate}
+    legacy: true
+
+  - key: versioned-best-effort-consumption
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      A bundle may declare `okf_version` in the root index; minor versions add compatible
+      fields, major versions may break, and unknown versions should still be consumed
+      best-effort rather than rejected.
+    notable: >-
+      Versioning is explicit but does not turn a consumer into a brittle gate. This supports
+      gradual migration and forwards-compatible readers.
+    where:
+      - okf@ad30107:SPEC.md
+      - okf@ad30107:bundles/ga4/index.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - okf_version
+      - minor version
+      - best effort
+    decision: {state: candidate}
+    legacy: true
+
+  - key: wrapped-process-env-var-contract
+    domains:
+      - integration-contract
+    layer: null
+    what: >-
+      Herdr injects a fixed family of env vars (`HERDR_ENV=1`, `HERDR_SOCKET_PATH`,
+      `HERDR_BIN_PATH`, `HERDR_WORKSPACE_ID`, `HERDR_TAB_ID`, `HERDR_PANE_ID`, plus
+      `HERDR_PLUGIN_*` for plugin processes) into every pane/plugin process it launches;
+      these Herdr-managed vars "stay authoritative" over caller-supplied `--env` values on
+      conflict. Every one of the 14 official per-agent hook scripts gates itself on `test
+      "${HERDR_ENV:-}" = 1` (or the language equivalent) before reporting anything back, and
+      Herdr itself uses the same var to refuse to nest inside another Herdr session
+      (`should_block_nested_for_env`) unless `experimental.allow_nested` is set.
+    notable: >-
+      The concrete discovery/self-identification contract between Herdr and any wrapped
+      coding-agent process: the wrapped process cannot address the local Herdr socket,
+      cannot know its own pane/workspace identity, and (per the hook scripts) refuses to act
+      at all unless this env-var handshake is present — distinct from `HERDR_AGENT` (a
+      detection *hint*, captured under `sandbox-agent-hint`) and from `HERDR_ENV`'s
+      appearance as a precondition test inside `shipped-agent-skill-file`.
+    where:
+      - herdr@a0678a3:src/main.rs
+      - herdr@a0678a3:src/pane.rs
+      - herdr@a0678a3:src/pty/backend/unix.rs
+      - herdr@a0678a3:src/app/api/plugins/panes.rs
+      - herdr@a0678a3:src/app/api/plugins/runtime.rs
+      - herdr@a0678a3:src/integration/assets
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    legacy_where: >-
+      `src/main.rs` — `HERDR_ENV_VAR`/`HERDR_ENV_VALUE` constants (L11–12),
+      `should_block_nested_for_env` (L415–419); `src/pane.rs` (L115);
+      `src/pty/backend/unix.rs` (L77); `src/app/api/plugins/panes.rs` (L248, L342);
+      `src/app/api/plugins/runtime.rs` (L45); `src/integration/assets/` — the
+      `herdr-agent-state` hook script (sh/ps1/ts/js/py), all 14 gate on it;
+      `docs/next/website/src/content/docs/cli-reference.mdx` (L423–441)
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - HERDR_ENV
+      - HERDR_SOCKET_PATH
+      - HERDR_PLUGIN_*
+      - env precedence
+      - hook self-gating
+      - nested-session guard
+    decision: {state: candidate}
+    legacy: true

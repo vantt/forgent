@@ -1,0 +1,1360 @@
+# Lessons whose primary domain is "workflow". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: announce-at-start-pattern
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      A verbatim convention originating from the dispatch skill's "The Rule" — announce "I'm
+      using the X skill to Y" and follow it exactly, creating a todo per checklist item —
+      repeated in `executing-plans`, `finishing-a-development-branch`,
+      `subagent-driven-development`, `using-git-worktrees`, `writing-plans`.
+    notable: >-
+      Makes skill invocation observable in the transcript, which the
+      `explicit-skill-request-detection-tests` (testing-evals domain) rely on to grep for
+      compliance.
+    where:
+      - superpowers@3dcbd5c:skills/using-superpowers/SKILL.md
+    legacy_where: '`skills/using-superpowers/SKILL.md`, and the 5 skills above.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - announce-at-start
+      - transcript observability
+    decision: {state: candidate}
+    legacy: true
+
+  - key: atomic-iteration-loop
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      ck-loop's 8-phase autonomous optimization loop: one atomic change per iteration (must
+      be describable in one sentence without "and" — an explicit atomicity test), commit
+      BEFORE running the verify command, a verify-command safety screen (refuses `rm -rf /`,
+      fetch-and-execute patterns), and named stuck detection (5 consecutive discards →
+      analyze pattern + shift strategy, 10 consecutive → hard stop).
+    notable: >-
+      the loop names its own failure-to-improve condition (10 consecutive discards) rather
+      than iterating indefinitely or requiring a human to notice it's stuck.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/autonomous-loop-protocol.md
+      - claudekit-engineer@ed8a1fa7:references/git-memory-pattern.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - atomicity test
+      - verify-before-commit inverted (commit before verify)
+      - stuck detection
+    decision: {state: candidate}
+    legacy: true
+
+  - key: briefing-projection-artifact
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      implement-plan.md render *từ* truth artifacts (CONTEXT/approach/plan/cells), chỉ tự
+      viết 2 mục Tech Design + Rollback; feedback chảy ngược về truth artifacts rồi
+      re-render; Review Status lifecycle mirror gates; lane-scaled (tiny không brief, small
+      ~15 dòng); walkthrough mode hậu Gate-4 dựng từ execution records, không từ plan.
+    notable: >-
+      "consolidator, not second planner" — human và agent duyệt trên cùng một tài liệu mà
+      không sinh nguồn sự thật thứ hai. Từ 05a131f: fan-out được BẢNG HOÁ theo lane
+      (tiny/spike: không brief; small: mini-brief tuỳ chọn; standard: theo yêu cầu;
+      high-risk: bắt buộc) với lời răn "một bản vá tiny khoác brief 12 mục cũng là cờ đỏ y
+      như một bản vá tiny khoác nghi thức epic". Luật drift thu hẹp còn CHỈ bắn trên thay
+      đổi cell — vì `plan-freeze-at-gate` khiến plan không còn drift được; cell đổi sau khi
+      brief được duyệt thì lật `status: Needs Revision` và bắt render lại. Mục nào nguồn im
+      lặng thì thành Open Question, không bao giờ bịa.
+    where:
+      - beehive@05a131f:skills/bee-briefing/SKILL.md
+      - beehive@05a131f:docs/11-implement-plan-adoption.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: commit-split-heuristic
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `git` skill's rule for whether a staged change becomes one commit or several: split if
+      types differ (feat+fix mixed), multiple scopes touched (auth+payments), config/deps
+      mixed with code, or >10 unrelated files; keep as one commit if same type/scope, ≤3
+      files, ≤50 lines. Runs a secret-scan regex
+      (`api[_-]?key|token|password|secret|credential`) over the staged diff before any
+      commit, hard-stopping if matched.
+    notable: >-
+      a concrete, numeric split/merge heuristic for commit granularity rather than leaving
+      "should this be one commit or several" to per-session judgment each time.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/git/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/commit-standards.md
+      - claudekit-engineer@ed8a1fa7:references/safety-protocols.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - commit split heuristic
+      - staged-diff secret scan
+    decision: {state: candidate}
+    legacy: true
+
+  - key: complexity-tiered-routing
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `fix` classifies a bug as simple (single file, clear error) → quick workflow, moderate
+      (multi-file) → standard, complex (system-wide) → deep (research + brainstorm + plan),
+      or parallel (2+ independent issues) → parallel agents — each tier maps to a different
+      reference workflow file, not just a verbosity knob.
+    notable: >-
+      the classification happens once, after scout+diagnose, and picks a genuinely different
+      workflow shape per tier (e.g. deep adds brainstorm+plan phases quick doesn't have)
+      rather than the same steps with more/less detail.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/SKILL.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/complexity-assessment.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/workflow-quick.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/workflow-standard.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/workflow-deep.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - simple/moderate/complex/parallel tiers
+      - per-tier workflow file
+    decision: {state: candidate}
+    legacy: true
+
+  - key: control-plane-freeze-staged-runway
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Phase 4 (2026-07-21) đóng băng ghi SQLite lifecycle mặc định theo lộ trình 4 bước warn
+      → inventory → require-explicit-intent (`--compatibility-write`) → freeze; TRƯỚC khi
+      khoá, audit toàn bộ write-consumer thật (không đoán) — kết luận: không consumer nào
+      hiện tại chỉ tồn tại trong SQLite; protocol-v1 orchestrator và profile core+CLI được
+      miễn (đã chọn compatibility tường minh).
+    notable: >-
+      khoá có runway/rollback thay vì cắt cứng; bảng write-consumer tách rõ ai bị khoá ai
+      không thay vì khoá đồng loạt.
+    where:
+      - repository-harness@0a79bbe:docs/compatibility/phase-4-write-consumer-inventory.md
+    legacy_where: '`docs/compatibility/phase-4-write-consumer-inventory.md`, decision 0022'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: council-modes-full-quick-duo
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Ba hình dạng thảo luận cùng một giao thức: Full (restate → phân tích độc lập →
+      cross-exam → stance cuối → tổng hợp), Quick (restate → phân tích nhanh → vị trí cuối),
+      Duo (hai thành viên đối cực: mở đầu → phản hồi trực tiếp → chốt).
+    notable: >-
+      Chọn hình dạng theo giá trị của cross-exam ("dùng `--quick` khi cross-exam không đổi
+      kết quả; `--duo` khi một căng thẳng định nghĩa quyết định"); README còn liệt kê khi
+      nào KHÔNG nên triệu tập council (tra cứu sự kiện, thí nghiệm rẻ đảo ngược được, tìm sự
+      ủng hộ cho đáp án đã chọn).
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:README.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - full
+      - quick
+      - duo
+      - dialectic
+    decision: {state: candidate}
+    legacy: true
+
+  - key: declarative-workflow-schema
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `workflow.schema.yaml` (v1.12.0): workflow = stages array (stage_id pattern,
+      **cognitive_tier** per stage, context_rules must/should/skip per stage×rigor), 4 loại
+      (sequential/parallel/conditional/loop), checkpoint resume-on-failure, **async approval
+      gate** (ADR 0019: pause tại gate → listen external approval signal → resume), quality
+      gate 5 loại chuẩn (brand_compliance / content_quality / seo_compliance /
+      legal_compliance / factual_accuracy). Rigor (quick/standard/thorough/critical) điều
+      biến depth.
+    notable: >-
+      workflow thuần declarative (không code) với context-budget per-stage (must/should/skip
+      giống repository-harness:context-rules-matrix nhưng ở tầng stage) + async gate qua
+      signal — pause/resume không block runtime; cognitive_tier per-stage là model-tier
+      routing nhúng trong định nghĩa.
+    where:
+      - marketing-cockpit@588d800:.fgOS/schemas/workflow.schema.yaml
+      - marketing-cockpit@588d800:.fgOS/workflows/README.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - workflow schema
+      - cognitive tier
+      - async gate
+      - context_rules
+    decision: {state: candidate}
+    legacy: true
+
+  - key: diff-aware-test-selection
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      tester agent's default mode maps changed files to relevant tests via 5 prioritized
+      strategies (co-located → mirror-dir → import-graph grep →
+      config-change-triggers-full-suite → high-fan-out-module-triggers-full-suite), with
+      named auto-escalation rules to full-suite (config/infra changed, >70% of tests already
+      mapped, explicit `--full` flag) rather than either always running everything or
+      guessing which tests matter.
+    notable: >-
+      flags changed code with **no** tests found rather than silently skipping it — the
+      absence of coverage is itself a reported finding, not a null result.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/agents/tester.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - diff-aware testing
+      - auto-escalation to full suite
+    decision: {state: candidate}
+    legacy: true
+
+  - key: dual-hard-gate-scout-and-requirements
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Both `cook` and `fix` open with two named blocking gates before any implementation:
+      HARD-GATE-SCOUT-FIRST (scan codebase — project type, related files/callers, tests,
+      recent commits, existing patterns — before asking questions) then a requirements gate
+      (`fix`: six concrete-sentence root-cause requirements — exact symptom copied verbatim,
+      repro steps, expected vs actual, root cause not symptom, why-now, blast radius;
+      `cook`: exact output artifacts, acceptance criteria, scope boundary, constraints,
+      touchpoints, all grounded in scout findings). Both also carry an explicit
+      anti-rationalization table naming common shortcuts-to-skip-the-gate ("this is too
+      simple to plan", "I can see the problem, let me fix it") with a rebuttal for each.
+    notable: >-
+      directly comparable to this host's own `fgos-coding-exploring`/`fgos-coding-planning`
+      gates — worth a side-by-side check on whether the named-rationalization-table
+      technique (naming the exact excuse an agent would use to skip a gate, not just stating
+      the gate) is already covered here or would sharpen the existing gates.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/cook/SKILL.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/diagnosis-protocol.md
+      - claudekit-engineer@ed8a1fa7:references/prevention-gate.md
+    contrast: null
+    host: >-
+      `fgos-coding-exploring`/`fgos-coding-planning` skill prose — add a named-excuse table
+      alongside the existing scout/requirements gates
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 1
+      why: >-
+        legacy porting score R2 E1 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - HARD-GATE-SCOUT-FIRST
+      - six-sentence root cause
+      - anti-rationalization table
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row hard-gate-anti-rationalization-table
+        (claudekit-engineer:dual-hard-gate-scout-and-requirements): **From
+        claudekit-engineer full-repo distill scan (2026-08-25, ed8a1fa7).** `cook` and `fix`
+        both pair their scout-first + exact-requirements hard gates with an explicit
+        anti-rationalization table — naming the exact shortcut phrase an agent would use to
+        skip the gate ("this is too simple to plan", "I can see the problem, let me fix it")
+        next to a one-line rebuttal, rather than just stating the gate exists. fgOS already
+        has comparable gates (`fgos-coding-exploring`, `fgos-coding-planning`) but not this
+        specific technique — naming the rationalization in advance may close a
+        self-persuasion loophole a generic gate description doesn't. R2: touches the
+        exploring/planning skill prose, not a new subsystem; E1: one source, not yet
+        dogfooded locally; F1: a documentation/prompt addition to existing skills, no code
+    legacy: true
+
+  - key: feature-intake-mandatory
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Mọi prompt qua intake trước khi đổi code: 6 input types, 10 risk flags, hard gates
+      (auth/data loss/audit/external provider/validation removal); output format cố định
+      (Lane/Reason/Docs/Story/Validation); intake row ghi durable TRƯỚC khi implement, kể cả
+      việc tiny.
+    notable: >-
+      "The human does not need to classify risk. The harness does." — beehive thừa kế trực
+      tiếp cơ chế này.
+    where:
+      - repository-harness@14e6f10:docs/FEATURE_INTAKE.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: formula-molecule-lifecycle
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Workflow như hóa học: **formula** (định nghĩa TOML/JSON: steps, variables, deps) →
+      instantiate thành **molecule** (proto → molecule → closed/squashed/burned) → **wisp**
+      (vapor, ephemeral). Bonding = ghép động các formula. Molecule là tập bead thật trong
+      đồ thị — workflow đang chạy KHÔNG phải state riêng mà là issues có cấu trúc.
+    notable: >-
+      workflow-as-issues — mọi bước chạy đều là node đồ thị query được bằng cùng công cụ với
+      task thường; đối lập fgOS (workflow schema riêng + state file riêng). Squash/burn là
+      compaction có chủ đích của workflow đã xong.
+    where:
+      - beads@303e263:docs/workflows
+      - beads@303e263:docs/core-concepts
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - formula
+      - molecule
+      - wisp
+      - bonding
+      - squash
+    decision: {state: candidate}
+    legacy: true
+
+  - key: gate-bypass-levels
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      An opt-in, persistent autopilot dial in `.bee/config.json` (`gate_bypass`) with four
+      levels — `off` (nothing auto-approved), `normal` (Gates 1-3 for non-hard-gate
+      tiny/small/standard), `full` (also auto-approves high-risk/hard-gate Gates 1-3),
+      `total` (auto-approves everything, including secret-file reads and Gate 4 review P1
+      findings).
+    notable: >-
+      Modeled as a graduated, named, banner-announced dial rather than a silent boolean —
+      `bee_status` and the session preamble print a loud level-specific `GATE BYPASS` banner
+      whenever it's active, so the current automation posture is never invisible to the
+      human even while nothing is stopping for them.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-bypass-gate/SKILL.md
+      - beehive@1.3.9:AGENTS.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - gate_bypass
+      - autopilot levels
+      - banner
+    decision: {state: candidate}
+    legacy: true
+
+  - key: how-to-work-decision-guide
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      A dedicated doc page frames three distinct working modes as a decision (not just a
+      features list): plain `herdr` for local work, SSH-then-`herdr` for tmux-style remote
+      work (including phone SSH clients), and `herdr --remote <host>` for a thin local
+      client streaming a remote session (which uniquely enables local clipboard-image
+      bridging to the remote server).
+    notable: >-
+      The clipboard-bridging capability is explicitly used as the tie-breaker between the
+      two remote modes: "If you SSH into the server first and run `herdr` there, Herdr runs
+      entirely on the server and cannot read your local desktop clipboard beyond normal
+      terminal text paste."
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/how-to-work.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/persistence-remote.mdx
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - local vs SSH vs --remote
+      - thin client
+      - clipboard image bridge
+    decision: {state: candidate}
+    legacy: true
+
+  - key: intake-classify-before-bootstrap
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Planning inverts its old ordering (D8): classify the lane FIRST from request text + at
+      most 2 targeted file reads, only THEN do the lane-scaled bootstrap — "tiny work must
+      not pay full context reads before it knows it is tiny." The mode gate also now
+      **re-runs upward** the moment evidence demands escalation; de-escalation requires
+      cited evidence (asymmetric).
+    where:
+      - beehive@1.18.3:bee-planning/SKILL.md
+    legacy_where: '`bee-planning/SKILL.md` §1.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - intake ordering
+      - D8
+      - asymmetric escalation
+    decision: {state: candidate}
+    legacy: true
+
+  - key: lane-scaling
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Six lanes (`docs`/`tiny`/`spike`/`small`/`standard`/`high-risk`) scale ceremony, not
+      memory or rigor: `tiny`/`small` skip a separately-invoked bee-validating (reality
+      check runs inline in planning) and skip spawning workers (solo execution in
+      bee-swarming); `standard`/`high-risk` get the full validating→swarming pipeline and
+      scale reviewer count.
+    notable: >-
+      Explicitly stated invariant: "lanes scale ceremony, never memory" — even a `tiny` cell
+      that changes behavior still owes a spec sync in bee-scribing; only the process weight
+      around it shrinks.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-hive/SKILL.md
+      - beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
+      - beehive@1.3.9:.claude/skills/bee-validating/SKILL.md
+      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - lane
+      - mode gate
+      - ceremony scaling
+    decision: {state: candidate}
+    legacy: true
+
+  - key: lfg-autonomous-pipeline
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `lfg` chạy pipeline ship end-to-end hands-off, 10 bước THEO THỨ TỰ BẮT BUỘC: plan
+      (phải xong + sinh file trước khi làm) → work → simplify → code-review → apply fixes →
+      residual handoff → browser test → commit/push/PR → babysit CI tới xanh → return
+      `<promise>DONE</promise>`. Mỗi bước có gate: Step 1 dừng nếu
+      non-software/settled-decision-invalidated; Step 2 đòi `status:complete`+changed
+      files+verification_evidence khi behavior_change; shipping precondition = phải có git
+      remote (không thì local-only, terminal, không retry push).
+    notable: >-
+      đây là beehive go-mode / bypass-total ở dạng skill tuyến tính cứng thứ tự — "plan MUST
+      complete before work" chính là beehive critical-rule-1 (never execute before
+      validating) đóng thành step gate. Khác beehive: không human gate giữa chừng
+      (autonomous), bù lại bằng evidence gate cơ học mỗi bước.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/lfg/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - 10-step order
+      - plan-first gate
+      - behavior-verification
+      - shipping precondition
+      - structured return
+    decision: {state: candidate}
+    legacy: true
+
+  - key: merged-gate-tiny-small
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Từ 05a131f (lane-ceremony-v3 D5): với lane tiny/small, cell nháp + reality check chạy
+      TRƯỚC, rồi hỏi MỘT câu gate gộp shape+execution; approve ghi cả `approved_gates.shape`
+      lẫn `approved_gates.execution`; `cells add` chỉ chạy SAU approve. Khẩu quyết:
+      "previewed before persist, never persist-then-preview". bee-validating không được
+      invoke riêng cho hai lane này — reality check fold inline vào planning §5, không spawn
+      subagent ceremony nào.
+    notable: >-
+      gộp Gate 2+3 cho hai lane rẻ nhất mà KHÔNG bỏ invariant — chỉ đảo thứ tự (xem trước
+      khi ghi) và đổi số lần hỏi người. Cặp với `lane-routes-chain-shape` (routing) và
+      `plan-freeze-at-gate` (planning): cùng một đợt doctrine chỉnh "ceremony đúng cỡ" sau
+      bài học dogfood một feature small đẻ 4 file kể lại cùng một "current state".
+    where:
+      - beehive@05a131f:skills/bee-planning/SKILL.md
+      - beehive@05a131f:skills/bee-planning/references/planning-reference.md
+      - beehive@05a131f:skills/bee-validating/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - merged gate
+      - D5
+      - preview-before-persist
+      - inline reality check
+    decision: {state: candidate}
+    legacy: true
+
+  - key: message-queue-steer-vs-followup
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Two distinct queued-message channels while the agent is streaming: **steer** (Enter,
+      or `ctx.compact`-adjacent `pi.sendMessage({deliverAs:"steer"})`) delivers after the
+      CURRENT assistant turn's tool calls finish, before the next LLM call; **followUp**
+      (Alt+Enter) waits until the agent has no more tool calls at all. Both have a
+      `"one-at-a-time"` (default) or `"all"` delivery mode setting
+      (`steeringMode`/`followUpMode`).
+    notable: >-
+      This is a two-tier interrupt/queue design, not a single "send while busy" queue —
+      steer is for redirecting the CURRENT task, follow-up is for appending a NEXT task, and
+      both are independently batchable ("all" mode) vs throttled ("one-at-a-time").
+    where:
+      - pi@e5dde9a:docs/usage.md
+      - pi@e5dde9a:docs/extensions.md
+      - pi@e5dde9a:docs/rpc.md
+    legacy_where: >-
+      `docs/usage.md` § Message Queue, `docs/extensions.md` § pi.sendMessage, `docs/rpc.md`
+      § steer/follow_up commands
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - steering
+      - follow-up
+      - steeringMode
+      - followUpMode
+      - message queue
+    decision: {state: candidate}
+    legacy: true
+
+  - key: mode-dispatch-triad
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Gần như MỌI skill CE khai 3 mode: **interactive** (hỏi, report), **headless**
+      (non-interactive, đánh dấu ambiguous là stale/defer, không hang), **pipeline**
+      (non-interactive, bounded loop, block bị suppress). Skill được gọi trong chain nhận
+      `mode:pipeline`/`mode:return-to-caller` để đổi hành vi (vd ce-work return-to-caller
+      trả envelope thay vì ship tail).
+    notable: >-
+      headless của forgent (distill có, beehive có) mới là một cờ; CE nâng thành CONTRACT
+      ba-mode nhất quán toàn bộ skill — cùng skill hành xử khác nhau tùy audience (người vs
+      orchestrator vs pipeline). Là điều kiện để skill compose được (lfg gọi ce-work ở
+      return-to-caller mode).
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-work/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/references/full-mode.md
+    contrast: null
+    host: contract mode chung cho skill forgent (nâng headless flag hiện tại)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R3 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - interactive/headless/pipeline
+      - mode:return-to-caller
+      - envelope
+      - composition contract
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row mode-dispatch-triad
+        (compound-engineering-plugin:mode-dispatch-triad): **Từ scan CE 2026-07-17**: MỌI
+        skill CE khai 3 mode nhất quán — interactive (hỏi/report) / headless (đánh dấu
+        ambiguous stale, không hang) / pipeline (bounded loop, suppress block) +
+        mode:return-to-caller trả envelope. forgent có headless như MỘT CỜ rời; CE nâng
+        thành CONTRACT ba-mode là điều kiện để skill COMPOSE (lfg gọi ce-work
+        return-to-caller). R3 chạm mọi skill; E2: CE production + beehive/distill đã có
+        headless một phần; F1 convention. Hợp lúc forgent muốn skill gọi skill sạch
+    legacy: true
+
+  - key: named-triads-and-profiles
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Bảng bộ ba theo miền quyết định (architecture, strategy, ethics, debugging, risk,
+      shipping, product, founder, ai-product, decision, systems, bias…) và ba profile hội
+      đồng (`classic`, `exploration-orthogonal`, `execution-lean`); chọn panel bằng
+      `--triad`, `--members`, `--profile`.
+    notable: >-
+      Mỗi persona tự khai `triads`, `duo_keywords`, `profiles` trong frontmatter, nên bảng
+      định tuyến suy ra từ dữ liệu persona chứ không viết tay hai nơi.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:agents/council-socrates.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: phase-gated-port-workflow
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      xia's 6-phase Recon→Map→Analyze→Challenge→Plan→Deliver workflow has a hard gate:
+      Challenge (phase 4) must complete before Plan (phase 5) can start — a port can't be
+      planned before the design has been actively second-guessed. Fetched source content is
+      treated as data only: extracted for structure/metadata/behavior evidence, never
+      executed/installed/followed as instruction.
+    notable: >-
+      this is functionally the same job the `distill`/`xia` pairing in this host repo does
+      (learn-then-port) — the challenge-before-plan gate and the untrusted-content boundary
+      are directly comparable design points, not just an analogy.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/xia/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/challenge-framework.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - challenge gate
+      - untrusted-content boundary
+      - recon-map-analyze-challenge-plan-deliver
+    decision: {state: candidate}
+    legacy: true
+
+  - key: phased-chain-with-four-gates
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      A fixed skill chain — `bee-hive → bee-exploring [Gate1] → bee-planning → bee-briefing
+      → [Gate2] → bee-validating [Gate3] → bee-swarming → bee-executing → bee-scribing →
+      bee-compounding → (on request) bee-reviewing [Gate4]` — with a strict phase enum
+      (`idle, exploring, planning, validating, swarming, reviewing, scribing, compounding,
+      grooming, compounding-complete`) that refuses invented phase names.
+    notable: >-
+      The phase-enum refusal is a state-machine integrity guard discovered from a real
+      failure — an agent inventing a plausible-looking phase name would silently break
+      downstream routing, so the enum is closed rather than open.
+    where:
+      - beehive@1.3.9:AGENTS.md
+      - beehive@1.3.9:.claude/skills/bee-planning/SKILL.md
+      - beehive@1.18.3:bee-qualifying/SKILL.md
+      - beehive@1.18.3:bee-context-locking/SKILL.md
+    contrast: null
+    host: fgOS decompose stage edge precondition (RUL50-style), tsk-47e
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 3
+      why: >-
+        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - chain
+      - phase enum
+      - chain-integrity
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row mandatory-context-md-gate-and-unattended-lock-or-park
+        (beehive:phased-chain-with-four-gates + beehive:unattended-triage-front-door +
+        beehive:single-writer-context-md-render): **From fgos-capture-gaps-vs-bee deep-dive
+        2026-07-29.** beehive's Gate 1 makes CONTEXT.md creation structurally mandatory
+        before a phase can advance; `bee-qualifying` guarantees the same outcome even fully
+        unattended ("locks or parks, never neither"), funneled through one single-writer
+        skill (`bee-context-locking`). fgOS has the mechanism (`fgos-coding-exploring`) but
+        no engine-level check that it ran. R3: changes a stage-edge precondition,
+        cross-cutting; E2: beehive dogfoods this across 18 skills in production; F3:
+        subsystem-level — needs its own `fgos-coding-exploring` round first (tsk-47e already
+        filed) before any code
+    legacy: true
+
+  - key: plugin-authoring-and-distribution-workflow
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      End-to-end plugin lifecycle: author a directory with `herdr-plugin.toml` + one
+      script/binary → `herdr plugin link <path>` for local dev → `herdr plugin action
+      invoke`/`pane open` to test → publish as a normal public GitHub repo tagged
+      `herdr-plugin` → users install via `herdr plugin install owner/repo[/subdir]` with an
+      interactive trust preview and optional build-command execution.
+    notable: >-
+      The marketplace is deliberately unreviewed and mechanical: "The index does not parse
+      `herdr-plugin.toml` yet... Discovery is automatic and unreviewed. A listing means a
+      repository tagged itself, not that Herdr vetted it." Distribution piggybacks entirely
+      on GitHub topics + `git clone`, no custom registry service.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/plugins.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/marketplace.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - plugin link → install workflow
+      - GitHub-topic marketplace
+      - trust preview
+      - build commands
+    decision: {state: candidate}
+    legacy: true
+
+  - key: prompt-templates-with-arg-substitution
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Markdown files under `~/.pi/agent/prompts/`/`.pi/prompts/` become `/filename` slash
+      commands. Support positional args (`$1`, `$2`, `$@`/`$ARGUMENTS`), bash-style defaults
+      (`${1:-default}`, `${@:-default}`), and slicing (`${@:N}`, `${@:N:L}`).
+      `argument-hint` frontmatter shows expected args in autocomplete with
+      `<required>`/`[optional]` bracket convention.
+    notable: >-
+      The default-value and slicing syntax is deliberately shell-familiar (`${1:-default}`)
+      rather than inventing new template syntax — lowers the learning curve for anyone who
+      already writes bash.
+    where:
+      - pi@e5dde9a:docs/prompt-templates.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - prompt templates
+      - argument-hint
+      - ${1:-default}
+      - positional args
+    decision: {state: candidate}
+    legacy: true
+
+  - key: remote-ssh-bridge-with-managed-keepalive
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `herdr --remote <host>` manages its own temporary SSH config (including the user's
+      real `~/.ssh/config` first, then adding fallback keepalive settings and a private
+      per-attach control socket for connection reuse) unless disabled via `[remote]
+      manage_ssh_config = false`, and auto-installs a matching `herdr` binary on hosts that
+      lack one (interactive prompt; non-interactive runs refuse to modify the host).
+    notable: >-
+      `src/remote/unix.rs` constants show the concrete bootstrap policy:
+      `STABLE_UPDATE_MANIFEST_URL`/`PREVIEW_UPDATE_MANIFEST_URL` for fetching a matching
+      release asset when platforms differ, and `HERDR_REMOTE_BINARY` env var to force a
+      local custom binary instead (used for testing dev builds against a remote host).
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/persistence-remote.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+      - herdr@a0678a3:src/remote/unix.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - managed SSH config
+      - control socket reuse
+      - auto-install remote binary
+      - HERDR_REMOTE_BINARY
+    decision: {state: candidate}
+    legacy: true
+
+  - key: repository-centered-default-workflow
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Phase 1-2 (2026-07-20/21) bỏ hẳn SQLite/CLI khỏi default path: 3 câu hỏi độc lập thay
+      1 lane (durable-memory? human-judgment? validation-proof?); default install co lại
+      đúng 10 file core (`AGENTS.md`, `WORKFLOW.md`, `docs/plans/`, `docs/decisions/` +
+      templates); CLI+DB thành add-on cần flag `--with-cli`/`-WithCli` riêng, không tự kéo
+      theo.
+    notable: >-
+      đo được bằng số, không chỉ tuyên bố: context bắt buộc giảm 59% (997 vs 2.413 từ); 8/8
+      rồi 6/6 validation gate pass trước khi activate.
+    where:
+      - repository-harness@0a79bbe:docs/plans/completed/phase-1-workflow-decoupling.md
+      - >-
+        repository-harness@0a79bbe:docs/plans/completed/phase-2-knowledge-boundary-and-payload-reduction.md
+      - repository-harness@0a79bbe:docs/product/installation-profiles.md
+    legacy_where: >-
+      `docs/plans/completed/phase-1-workflow-decoupling.md`,
+      `docs/plans/completed/phase-2-knowledge-boundary-and-payload-reduction.md`,
+      `docs/product/installation-profiles.md`, decision 0019, 0020
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: review-on-demand-only
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Independent review (Gate 4 / `bee-reviewing`) is user-invoked only (decision 565e68d0)
+      — never an automatic chain stage. Execution always closes through scribing→compounding
+      as `unreviewed`, and a finished cell/slice/feature, or the bare words
+      "merge"/"ship"/"release", are explicit **non-triggers**. On a merge/ship/release
+      request with unreviewed work: report the count + risk, ask exactly ONE question
+      ("Create a review session for this scope?"), only an explicit yes dispatches.
+    notable: >-
+      Sharpened since v1.3.9 — the non-trigger list is now explicit and gate bypass is
+      stated to never create or auto-approve a review session at any level, closing a gap
+      where a high bypass level might have been read as covering Gate 4 too.
+    where:
+      - beehive@1.18.3:bee-hive/SKILL.md
+      - beehive@1.18.3:bee-reviewing/SKILL.md
+    legacy_where: '`bee-hive/SKILL.md` §Chain and gates, `bee-reviewing/SKILL.md` §Trigger.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - review on demand
+      - decision 565e68d0
+      - non-triggers
+    decision: {state: candidate}
+    legacy: true
+
+  - key: single-writer-context-md-render
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      New skill `bee-context-locking` — the single place `docs/history/<feature>/CONTEXT.md`
+      gets written, serving both the human-interactive path (`bee-exploring`) and the
+      automatic path (`bee-qualifying`). "It renders; it does not decide" — every
+      locked-decision row comes from the caller's resolved input verbatim, never originated.
+      Two modes: `lock` (write/refresh CONTEXT.md + fresh-eyes review, max 2 fix loops) and
+      `park` (write evidence into Outstanding Questions + flip the backlog row to `parked`,
+      same commit).
+    notable: >-
+      Explicitly modeled on bee-briefing's "renders one artifact from truth artifacts, never
+      originates" pattern — a cross-skill design-pattern citation baked into a SKILL.md, and
+      evidence the render-not-decide shape is being reused as a house convention.
+    where:
+      - beehive@1.18.3:bee-context-locking/SKILL.md
+    legacy_where: '`bee-context-locking/SKILL.md` (new skill, no v1.3.9 baseline).'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - bee-context-locking
+      - single writer
+      - D8
+    decision: {state: candidate}
+    legacy: true
+
+  - key: skill-dispatch-priority-and-red-flags
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `using-superpowers/SKILL.md`, the meta/dispatch skill that every other skill depends
+      on: a `<SUBAGENT-STOP>` tag bypasses it entirely when running inside an already-scoped
+      subagent; an `<EXTREMELY-IMPORTANT>` block sets a deliberately low activation bar ("If
+      you think there is even a 1% chance a skill might apply... YOU MUST invoke it"); a
+      12-row "Red Flags" table maps rationalization thoughts ("This is just a simple
+      question", "I need more context first") to rebuttals, engineered to close every
+      skip-the-check argument.
+    notable: >-
+      Skill-priority ordering rule: when multiple skills apply, process skills
+      (`brainstorming`, `systematic-debugging`) go first and set the approach;
+      implementation skills carry it out. Escape valve preserved: invocation is mandatory
+      but "If it turns out wrong for the situation, you don't have to use it" — abandoning a
+      wrongly-triggered skill is explicitly allowed.
+    where:
+      - superpowers@3dcbd5c:skills/using-superpowers/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - 1% activation threshold
+      - Red Flags table
+      - process-skills-first
+      - subagent bypass
+    decision: {state: candidate}
+    legacy: true
+
+  - key: socratic-exploring
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Biến request mù mờ thành locked decisions trong CONTEXT.md: phân loại domain type
+      (SEE/CALL/RUN/READ/ORGANIZE), probes theo domain, mỗi message 1 câu hỏi material (đổi
+      scope/architecture/UX mới được hỏi), lock bằng D-ID, fresh-eyes review trước Gate 1.
+    notable: >-
+      materiality test cho câu hỏi + "blindspot pass" dạy user trước khi hỏi khi user không
+      rành.
+    where:
+      - beehive@e70602a:skills/bee-exploring/SKILL.md
+      - beehive@e70602a:references/gray-area-probes.md
+    legacy_where: '`skills/bee-exploring/SKILL.md` + `references/gray-area-probes.md`'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: spec-decomposition-lifecycle
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Spec là input material, không phải truth vĩnh viễn: decompose thành product docs nhỏ +
+      stories + decisions + validation expectations; không bao giờ extend monolithic spec.
+    notable: demo walkthrough 8 bước minh họa trọn lifecycle — tài liệu dạy bằng ví dụ.
+    where:
+      - repository-harness@14e6f10:docs/HARNESS.md
+      - repository-harness@14e6f10:docs/demo/README.md
+    legacy_where: '`docs/HARNESS.md` §Spec Lifecycle, decision 0002, `docs/demo/README.md`'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: spec-first-port-then-conform
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Port được làm SPEC-TRƯỚC: trích behavior/spec từ Go legacy
+      (`EXISTING_BEADS_VIEWER_STRUCTURE.md` = nguồn-sự-thật hành vi) → cài Rust từ spec →
+      verify bằng conformance fixture + benchmark, KHÔNG dịch dòng-dòng. Chia phase
+      (CHANGELOG phase 1-7), mỗi phase có tiêu chí verify; phase xong → việc sau là
+      "post-parity enhancement" chứ không phải "parity recovery".
+    notable: >-
+      Kỷ luật port qua spec + phase-locked completion tránh cargo-cult và cho một mốc "done"
+      rõ. So được với repository-harness→beehive (chưng cất qua numbered-docs). Bổ trợ cho
+      conformance-against-reference: spec định nghĩa, conformance chứng minh.
+    where:
+      - beads-viewer-rust@7f96da4:PLAN_TO_PORT_BEADS_VIEWER_TO_RUST.md
+      - beads-viewer-rust@7f96da4:CHANGELOG.md
+      - beads-viewer-rust@7f96da4:EXISTING_BEADS_VIEWER_STRUCTURE.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - spec-first port
+      - phase-locked
+      - post-parity
+      - behavior source of truth
+    decision: {state: candidate}
+    legacy: true
+
+  - key: staged-chain-with-gates
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Chain cố định: hive → exploring [G1] → planning/briefing [G2] → validating [G3] →
+      swarming → executing → scribing → compounding → done (unreviewed); reviewing [G4] chỉ
+      khi user gọi. Gate wording verbatim cố định.
+    notable: mọi lane đều đóng "unreviewed" mặc định — verification ≠ review, tách bạch chi phí.
+    where:
+      - beehive@e70602a:docs/03-workflow.md
+      - beehive@e70602a:AGENTS.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: story-packets
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Story = đơn vị việc có contract: status, lane, product contract, acceptance criteria,
+      design notes, validation matrix cells, harness delta, evidence; high-risk story =
+      folder 4 file (overview/design/execplan/validation).
+    notable: ceremony scale theo lane bằng cấu trúc file (1 file vs 4 file).
+    where:
+      - repository-harness@14e6f10:docs/templates/story.md
+      - repository-harness@14e6f10:docs/templates/high-risk-story
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: symphony-ownership-boundary-enforced-by-test
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Phase 5 (2026-07-21, decision 0023) biến ranh giới "Symphony sở hữu orchestration,
+      harness core không cài evaluation/orchestration machinery" (đã quyết @9cc306d, xem
+      `symphony-isolated-runner` moved-to-symphony) thành assertion CI thật:
+      install-boundary test kiểm default payload không chứa surface đó; chỉ còn generic
+      atomic primitives (work-graph read, compare-and-set, changeset apply) ở lại như
+      compatibility-only.
+    notable: biến "chúng tôi đã tách" (lời hứa doc) thành gate cơ học không thể trôi ngầm.
+    where:
+      - repository-harness@0a79bbe:tests/boundary/test-phase5-optional-consumer-split.sh
+    legacy_where: decision 0023, `tests/boundary/test-phase5-optional-consumer-split.sh`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tiny-small-merged-gate-inverted-ordering
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      For `tiny`/`small` lanes (D5): draft the cell(s) and run the 5-part inline reality
+      check (MODE FIT/REPO FIT/ASSUMPTIONS/SMALLER PATH/PROOF SURFACE) **before** asking —
+      never persist-then-preview. One merged question replaces Gates 2+3 ("Work shape +
+      execution: I'm about to do X via Y, verified by Z. Approve?"); approval covers exactly
+      the previewed packet and sets both `approved_gates.shape` and
+      `approved_gates.execution` at once. Under bypass the question is skipped but the
+      reality check still runs — "bypass changes only whether the question is asked, never
+      whether the check runs."
+    notable: >-
+      "Execution approval is never granted before the execution package exists" — closes a
+      gap where a shape approval could be stretched to cover an unseen execution.
+    where:
+      - beehive@1.18.3:bee-planning/SKILL.md
+    legacy_where: '`bee-planning/SKILL.md` §5.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - merged gate
+      - D5
+      - persist-then-preview
+    decision: {state: candidate}
+    legacy: true
+
+  - key: unattended-triage-front-door
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      New skill `bee-qualifying` — the pipeline's unattended entry point for a
+      fresh/unclassified backlog item, standing in for exploring when no human is driving. 4
+      hard gates: never assess from raw backlog text (gather first), any hard-gate flag
+      (auth/authorization/data-loss/audit-security/external-provider/validation-removal)
+      always parks regardless of confidence, self-assessment is judgment over evidence never
+      a keyword classifier, and auto-approval is coupled to the live `gate_bypass_level`
+      config value — never to a verbal instruction to "act as if" the level were different
+      ("only bee-bypass-gate changes the level").
+    notable: >-
+      Runs only headless (no interactive mode exists for this skill at all) — a clear item
+      auto-locks CONTEXT.md via bee-context-locking and advances; an ambiguous one gets
+      parked into CONTEXT.md's Outstanding Questions with the backlog row flipped to
+      `parked` in the same commit, then stops — a human later resumes it through ordinary
+      bee-exploring, which loads the park brief instead of re-gathering.
+    where:
+      - beehive@1.18.3:bee-qualifying/SKILL.md
+    legacy_where: '`bee-qualifying/SKILL.md` (new skill, no v1.3.9 baseline).'
+    contrast: null
+    host: src/intake/plan.mjs judgeDecompose's 4 verdict branches, tsk-6b6
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R2 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - bee-qualifying
+      - unattended triage
+      - hard-gate park
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row judge-verdict-always-decision-logged
+        (beehive:unattended-triage-front-door): **From fgos-capture-gaps-vs-bee deep-dive
+        2026-07-29.** No direct beehive field to copy — beehive has no decompose-shaped step
+        — but the principle transfers: `bee-qualifying` never lets an automated judgment
+        advance a phase while writing nothing. `judgeDecompose`'s
+        `pass-through`/`decompose`-with-children branches currently call `moveStage` only
+        (confirmed live: this session's own tsk-ma4 decompose→executing transition wrote
+        zero decision trace). Once `decision-schema-rationale-alternatives-source` lands,
+        each verdict branch should call `addDecision` with `source: 'judgeDecompose'` and a
+        derived `rationale`. R2: one subsystem (decompose.mjs); E2: beehive's principle
+        dogfooded at scale even though no literal field exists to port; F1: small once the
+        schema idea above lands
+    legacy: true
+
+  - key: user-instructions-precedence
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      A strict 3-tier precedence stated as the closing rule of the dispatch skill: "User
+      instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence
+      over skills, which in turn override default behavior."
+    notable: >-
+      Only the human explicitly waiving a skill workflow authorizes skipping it — this is
+      the single sentence resolving any conflict between a loaded skill and a loaded
+      instructions file.
+    where:
+      - superpowers@3dcbd5c:skills/using-superpowers/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - precedence tier
+      - instructions-over-skills
+    decision: {state: candidate}
+    legacy: true
+
+  - key: validate-before-execute
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      Stage validating chứng minh plan khả thi bằng bằng chứng trước khi viết code: reality
+      gate (5 tiêu chí PASS/FAIL), feasibility matrix, spikes cho assumption chưa chứng
+      minh, decision vocabulary (READY / NOT READY - RUN SPIKE...).
+    notable: '"''This should work'' is not evidence" — plausibility language tự động = NOT READY.'
+    where:
+      - beehive@e70602a:skills/bee-validating/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: workflow-gates-policy
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      `br gate` — gate requirement khai trong `.beads/policy.yaml` dưới `workflow.gates`,
+      keyed theo transition `"from -> to"`, enforce "tại chokepoint close/transition: chuyển
+      vào state gated bị từ chối tới khi mọi gate required pass". Có sẵn gate
+      `min_reviewers` (thỏa bởi N provider `reviewer`/`reviewer:<who>` báo `pass`).
+      Ready-status cũng cấu hình được: `workflow.status_groups.ready` (default `[open]`) —
+      luật ready thành policy thay vì hardcode.
+    notable: >-
+      gate như precondition-chuyển-trạng-thái KHAI BÁO (policy.yaml) enforce tại chokepoint
+      — đối chiếu beehive:four-gates-code-enforced (gate cứng trong code) và
+      beads:gate-beads-event-driven (gate là node đồ thị). br chọn tầng giữa: gate là DỮ
+      LIỆU config, enforce tại một cửa. Rẻ để chỉnh policy không đổi code; hợp forgent nếu
+      muốn gate/ready-rule tunable per-project.
+    where:
+      - beads-rust@ab0288cb:docs/CLI_REFERENCE.md
+      - beads-rust@ab0288cb:README.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - br gate
+      - policyyaml
+      - from->to transition
+      - min_reviewers
+      - status_groupsready
+      - declarative gate
+    decision: {state: candidate}
+    legacy: true
+
+  - key: worktree-isolated-parallel-cook
+    domains:
+      - workflow
+    layer: null
+    what: >-
+      The `team` skill's `--delegate` mode (lead coordinates, never touches code) plus
+      `isolation:"worktree"` for cook-mode teammates prevents concurrent file conflicts.
+      Explicit fail-loud rule: if `TeamCreate` errors, tell the user Agent Teams is
+      unavailable — no silent fallback to plain subagents that would drop the isolation
+      guarantee.
+    notable: >-
+      the failure mode (silently downgrading from worktree-isolated parallelism to
+      unisolated subagents) is explicitly disallowed rather than left as an implicit
+      fallback — matches a lesson this host has already hit independently
+      (`[[project_fanout_worktree_pin_race_forces_sequential]]`-shaped concern).
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/skills/team/SKILL.md
+      - claudekit-engineer@ed8a1fa7:references/team-coordination-rules.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - worktree isolation
+      - '--delegate mode'
+      - fail-loud on TeamCreate error
+    decision: {state: candidate}
+    legacy: true

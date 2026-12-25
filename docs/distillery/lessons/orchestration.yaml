@@ -1,0 +1,2425 @@
+# Lessons whose primary domain is "orchestration". Written by distill.mjs: edit freely, then run
+# `distill.mjs format`. final_score = relevance × impact × evidence / effort (impact = number of
+# facts); ranked lessons come first by final_score, then unranked ones by key.
+lessons:
+
+  - key: advisor-consult
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      A bounded "ask for help without escalating to a human" mechanism for a stuck worker:
+      triggers only on the first serious failed verify attempt when an `Advisor` line is
+      present, capped at 2 consults per claim (fresh budget on re-dispatch), and
+      instant-blocked (no consult) for authority-type failures.
+    notable: >-
+      Attribution is auditable rather than self-reported: the consult dispatch description
+      must start with the exact string `advisor-consult <cell-id>: <advisor-model>`,
+      readable later from `.bee/logs/dispatch.jsonl` — the orchestrator can check advisor
+      use from logs instead of trusting the worker's account of it.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-executing/SKILL.md
+      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - advisor consult
+      - consult cap
+      - dispatch attribution
+    decision: {state: candidate}
+    legacy: true
+
+  - key: advisor-consult-mechanism
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      A bounded "ask for help without escalating to a human" pattern (already partially
+      covered in orchestration domain, expanded since v1.3.9): capped at 2 consults per
+      **claim** (fresh budget on re-dispatch, not per cell lifetime), triggers only on the
+      worker's first serious failed verify attempt when an `Advisor` line is present in the
+      dispatch. The orchestrator resolves the advisor once per dispatch and skips the line
+      entirely when the advisor would resolve to literally the same model as the worker (the
+      one honest no-op) — "config is the authority," no strength ladder, no self-judged skip
+      otherwise. For high-risk/hard-gate work the advisor consult is now a **mandatory
+      precondition before Gate 3** (not just a worker-level rescue), enforced as a throw
+      (not a warning) with a 4-condition staleness check on the recorded `advisor_ref`
+      (feature/decision/plan-hash/gate-revocation) — "never a time-based TTL, that already
+      burned this feature on one invented number once."
+    notable: >-
+      Advice is explicitly data, never authority — conflicting with a locked CONTEXT.md
+      decision always surfaces to the human, never auto-followed; a transport failure burns
+      at most one budget slot and is never retried in a storm.
+    where:
+      - beehive@1.18.3:bee-validating/SKILL.md
+      - beehive@1.18.3:bee-executing/SKILL.md
+      - beehive@1.18.3:bee-swarming/SKILL.md
+    legacy_where: >-
+      `bee-validating/SKILL.md` §Gate 3 (AO2b-AO13), `bee-executing/SKILL.md` §6,
+      `bee-swarming/SKILL.md` (Advisor-line decision table).
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - advisor consult
+      - AO13 staleness
+      - same-model no-op
+    decision: {state: candidate}
+    legacy: true
+
+  - key: advisor-consult-protocol
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Worker kẹt được hỏi model mạnh hơn: chỉ khi dispatch có Advisor line VÀ verify fail
+      lần đầu; ≤2 consult/claim; evidence bundle inline; advice-only (không thẩm quyền
+      gate); luôn re-run verify thật sau advice.
+    notable: 'rescue ladder có budget: more context → stronger tier → escalate user.'
+    where:
+      - beehive@e70602a:skills/bee-executing/SKILL.md
+    legacy_where: '`skills/bee-executing/SKILL.md`, decision 0013'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: agent-adapter-codex-jsonrpc
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Agent dispatch qua adapter cắm được: `custom` (spawn command, chờ exit success) hoặc
+      `codex` (full JSON-RPC app-server: handshake initialize→thread/start→turn/start, event
+      loop 250ms, idle reconciliation sau 30s không event thì query turn-state, terminal khi
+      turn/completed status="completed"). Env truyền vào:
+      HARNESS_REPO_ROOT/DB_PATH/RUN_ID/RUN_MODE. Executable resolve qua
+      absolute/relative/PATH.
+    notable: >-
+      adapter abstraction cho phép nhiều agent runtime; codex adapter là một protocol client
+      JSON-RPC hoàn chỉnh với idle-timeout reconciliation — cơ chế "agent im lặng ≠ agent
+      chết" ở tầng transport, tinh vi hơn status-token của beehive.
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/agent.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - codex
+      - app-server
+      - adapter
+      - idle reconcile
+    decision: {state: candidate}
+    legacy: true
+
+  - key: agent-vs-pane-cli-distinction
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `herdr agent ...` commands are for terminals intentionally treated as agent targets
+      (appear in `agent list`, addressable by agent name, wait-able by agent state); `herdr
+      pane ...` commands are for ordinary terminals/servers/tests/shells. Both operate on
+      the same underlying pane but expose different addressing and semantics.
+    notable: >-
+      "Use `pane split` and `pane run` for `cargo test`, not `agent start`, unless that
+      terminal is intentionally being treated as an agent target" — a deliberate API-level
+      split between "process I happen to run" and "agent I'm coordinating with."
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/agents.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+      - herdr@a0678a3:SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - agent start
+      - agent attach
+      - pane split
+      - pane run
+      - agent target
+    decision: {state: candidate}
+    legacy: true
+
+  - key: auto-polling-bounded
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Chế độ unattended: poll work queue, chạy run tuần tự với caps (--max-runs,
+      --max-attempts, --poll-interval-seconds, --max-idle-cycles); single-active-run lock
+      trong `.symphony/state.db`.
+    notable: |-
+      autonomy có ngân sách và mutex — chống runaway loop bằng thiết kế.
+      Status (v1): moved-to-symphony @9cc306d
+    where:
+      - repository-harness@14e6f10:crates/harness-symphony/src/auto.rs
+      - repository-harness@14e6f10:state.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    status: moved-to:symphony
+    decision: {state: candidate}
+    legacy: true
+
+  - key: blind-first-parallel-rounds
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Vòng 1 chạy song song, mỗi thành viên chỉ thấy đề bài (blind-first); vòng 2 chỉ chạy
+      khi có kết quả vòng 1; ngân sách vòng cố định (3 vòng full, 2 quick) làm "lực ép hội
+      tụ".
+    notable: >-
+      Hết ngân sách vòng mà chưa đồng thuận thì KHÔNG chạy thêm vòng — trả thế giằng co về
+      cho người dùng.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: bounded-auto-polling
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Unattended mode opt-in (enabled=false mặc định): validate → poll work-graph → enqueue
+      candidate → chạy tuần tự với caps (once / max_runs / max_attempts=3 /
+      poll_interval=30s / max_idle_cycles), single-active-run enforce. Chỉ source
+      `harness-db` được chạy; external sources (github-issues/linear/jira/remote-harness)
+      trả AdapterBoundary — ranh giới tường minh chưa build.
+    notable: >-
+      autonomy có ngân sách + mutex; tiến hóa từ repository-harness:auto-polling-bounded,
+      thêm external-source boundary tường minh (declare "chưa support" thay vì im lặng).
+      Cùng triết lý bound-autonomy với beehive:gate-bypass-safety-floor nhưng bằng caps thay
+      vì floor.
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/auto.rs
+      - symphony@2f0b257:crates/harness-symphony/src/config.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - auto mode
+      - poll
+      - caps
+      - single-active-run
+    decision: {state: candidate}
+    legacy: true
+
+  - key: chairman-separate-synthesizer
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Người tổng hợp verdict (Chairman) là vai riêng, KHÔNG tham gia vòng 1–3; chọn trước
+      Round 1 theo thứ tự: cờ `--chairman` → config → tự chọn model mạnh nhất, ưu tiên
+      provider chưa có trên panel → fallback cùng provider (ghi chú trong verdict).
+    notable: >-
+      Ràng buộc cứng "người kiểm toán không phải người đã phát biểu"; Chairman lỗi thì
+      coordinator tự tổng hợp và verdict ghi `FAILED — synthesized by coordinator fallback`
+      thay vì im lặng.
+    where:
+      - council-of-high-intelligence@fd9f4e5:SKILL.md
+      - council-of-high-intelligence@fd9f4e5:configs/auto-route-defaults.yaml
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: claim-next-pull-selection
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Phiên hết việc TỰ kéo unit kế: `claimNextCell`/`claimCellCrossSession` (cells.mjs) —
+      quét claim chết trước (TTL hết + heartbeat cũ), rồi ưu tiên unit sẵn-sàng của LANE
+      MÌNH (execution gate approved), sau đó unit của lane khác **chỉ khi gate lane đó được
+      người duyệt** (không bao giờ chạm lane chưa duyệt), bỏ qua unit có file chồng hold của
+      phiên khác; thứ tự cross-lane theo product-backlog rank rồi tuổi lane. Câu "hết việc
+      approved" chỉ được nói SAU khi quét claim chết.
+    notable: >-
+      work-puller không tự mở rộng thẩm quyền — cross-lane chỉ lấy từ lane đã duyệt;
+      crash-safe (claim file trước, work record sau, hỏng bước sau nhả bước trước → không
+      claim mồ côi). Đây là mảnh "fan-out phản ứng" của forgent: worker rảnh tự tìm việc
+      trong biên đã duyệt thay vì chờ orchestrator gán.
+    where:
+      - beehive@55cf3a4:.bee/bin/lib/cells.mjs
+      - beehive@55cf3a4:.bee/bin/lib/backlog.mjs
+      - beehive@55cf3a4:docs/specs/workflow-state.md
+    legacy_where: >-
+      `.bee/bin/lib/cells.mjs` (claimNextCell, claimCellCrossSession),
+      `.bee/bin/lib/backlog.mjs` (featureBacklogRank), spec `docs/specs/workflow-state.md`
+      B16
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - claim-next
+      - own-lane-first
+      - approved-only cross-lane
+      - hold-skip
+      - stale-claim sweep
+      - backlog rank
+    decision: {state: candidate}
+    legacy: true
+
+  - key: computed-parallel-schedule
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 94b4a31 (parallel-scheduler): lịch chạy song song được TÍNH thuần hàm, không xếp
+      tay. `detectCycles` (Tarjan, quét MỌI cell bất kể status, self-dep = cycle 1 phần tử)
+      + `computeSchedule` (Kahn layering trên cell open/claimed, loại dep bất khả + lan
+      truyền loại trừ, rồi greedy packing mỗi wave theo id tăng dần; cell chồng file dời
+      sang wave sau thay vì từ chối). `bee cells schedule [--feature]` là verb CHỈ-ĐỌC trả
+      waves + diagnostics. Cycle refusal tại MỌI `cells add`/`update` đổi deps:
+      all-or-nothing, chỉ chặn cycle mà chính write này tạo ra hoặc tham gia (pre-existing
+      cycle không chặn write khác).
+    notable: >-
+      schedule là DERIVED-never-stored (tính theo yêu cầu, không bao giờ stale),
+      advisory-nhưng-mặc-định (orchestrator được lệch nếu nêu lý do); overlap dùng chung
+      `pathsOverlap` với reservations (empty files = chồng-không-gì). Bản MÁY-TÍNH kế thừa
+      `status-token-wave-dispatch` (vốn tính wave trong prompt orchestrator) — cùng "việc kế
+      = truy vấn dẫn xuất" nhưng cho SONG SONG + cycle-safety tại cửa ghi. Trực tiếp cho
+      fan-out reactive của forgent.
+    where:
+      - beehive@94b4a31:.bee/bin/lib/schedule.mjs
+      - beehive@94b4a31:.bee/bin/bee.mjs
+      - beehive@94b4a31:docs/specs/workflow-state.md
+    legacy_where: >-
+      `.bee/bin/lib/schedule.mjs` (detectCycles L45-98, computeSchedule L151-246),
+      `.bee/bin/bee.mjs` (handleCellsSchedule L732-756), spec `docs/specs/workflow-state.md`
+      B17/B18/R26-R27
+    contrast: null
+    host: bộ tính sóng-việc cho fan-out reactive forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - computeSchedule
+      - detectCycles
+      - Tarjan
+      - Kahn
+      - wave
+      - cycle refusal
+      - pathsOverlap
+      - derived-never-stored
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row computed-wave-schedule-cycle-safe
+        (beehive:computed-parallel-schedule): **Từ delta scan beehive 2026-07-18
+        (parallel-scheduler)**: `computeSchedule` (Kahn layering + greedy overlap packing,
+        deterministic) + `detectCycles` (Tarjan) + cycle refusal all-or-nothing tại MỌI
+        dep-mutating write (chỉ chặn cycle write này tạo/tham gia), schedule
+        DERIVED-never-stored. Hội tụ với bvr `impact-first-fanout-selection` (chọn-việc) +
+        harness runnable-predicate — beehive cho tầng LỊCH cycle-safe. ĐI CẶP
+        impact-first-fanout-selection (chọn k) + native-agent-empty-wait (chờ). R2
+        subsystem; E2 beehive dogfood + hội tụ; F2 module thuần + wiring
+    legacy: true
+
+  - key: computed-parallel-wave-schedule
+    domains:
+      - orchestration
+    layer: null
+    what: 'Porting-log row: computed-parallel-wave-schedule (beehive:computed-parallel-schedule)'
+    notable: >-
+      **From deep-dive parallel-decomposition-and-merge (2026-08-05).** beehive tính SÓNG
+      chạy song song được bằng Kahn layering trên `open`/`claimed`, cộng Tarjan
+      cycle-detection tại cửa ghi deps — derived-never-stored, "cell chồng file dời sang
+      wave sau thay vì bị từ chối". fgOS đã có phát-hiện-chồng
+      (`footprintOverlap`/`footprintConflicts`) nhưng dừng ở BÁO CẶP xung đột, chưa XẾP
+      THÀNH SÓNG thực thi. Giá trị thật chỉ hiện ra khi có ≥2 executor (agy/opencode) chạy
+      thật song song — xem Open Questions trong deep-dive trước khi ưu tiên, tránh lặp lỗi
+      YAGNI-gắn-nhầm của `worktree-merge-semantic-gate`. R2: một subsystem (state/graph
+      query), không chạm execution; E2: beehive dogfood (94b4a31), một nguồn; F2: hàm thuần
+      mới tái dùng `frontier()`/`footprintOverlap` đã có + một verb đọc-only
+    where:
+      - beehive@94b4a31:.bee/bin/lib/schedule.mjs
+      - beehive@94b4a31:.bee/bin/bee.mjs
+      - beehive@94b4a31:docs/specs/workflow-state.md
+    contrast: null
+    host: >-
+      src/state/graph-metrics.mjs (hàm mới cạnh footprintOverlap) + verb đọc-only (vd `fgos
+      schedule`)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row computed-parallel-wave-schedule
+        (beehive:computed-parallel-schedule): **From deep-dive
+        parallel-decomposition-and-merge (2026-08-05).** beehive tính SÓNG chạy song song
+        được bằng Kahn layering trên `open`/`claimed`, cộng Tarjan cycle-detection tại cửa
+        ghi deps — derived-never-stored, "cell chồng file dời sang wave sau thay vì bị từ
+        chối". fgOS đã có phát-hiện-chồng (`footprintOverlap`/`footprintConflicts`) nhưng
+        dừng ở BÁO CẶP xung đột, chưa XẾP THÀNH SÓNG thực thi. Giá trị thật chỉ hiện ra khi
+        có ≥2 executor (agy/opencode) chạy thật song song — xem Open Questions trong
+        deep-dive trước khi ưu tiên, tránh lặp lỗi YAGNI-gắn-nhầm của
+        `worktree-merge-semantic-gate`. R2: một subsystem (state/graph query), không chạm
+        execution; E2: beehive dogfood (94b4a31), một nguồn; F2: hàm thuần mới tái dùng
+        `frontier()`/`footprintOverlap` đã có + một verb đọc-only
+    legacy: true
+
+  - key: convergent-orchestration-protocol
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `claude/rules/orchestration-protocol.md` (every subagent prompt must include
+      task/files-to-read/files-it-may-modify/acceptance-criteria/constraints/work-context-path/reports-path;
+      fixed sign-off `Status: DONE|DONE_WITH_CONCERNS|BLOCKED|NEEDS_CONTEXT`) is
+      near-verbatim identical to this host machine's own global `orchestration-protocol.md`.
+    notable: >-
+      **not a porting candidate** — already adopted (this host's
+      `~/.claude/rules/orchestration-protocol.md` is derived from this exact file). Recorded
+      for completeness/traceability, not as a proposal.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/rules/orchestration-protocol.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - orchestration-protocol
+      - already-adopted
+    decision: {state: candidate}
+    legacy: true
+
+  - key: coordination-evidence-classifier
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `br coordination status` là **bộ phân loại bằng-chứng thuần đọc** cho claim
+      stale/abandoned trong swarm — KHÔNG auto-reclaim, KHÔNG gọi Agent Mail live, KHÔNG
+      git, KHÔNG mutate. Nguyên tắc lõi: "Missing Agent Mail data is explicit evidence, not
+      proof of abandonment". Ngưỡng theo loại chủ (swarm-agent stale 120'/abandoned 480';
+      human stale 1440'/abandoned 4320') là `pub const` khớp doc. Emit envelope
+      `br.coordination.v1` per claim (`reclaim_allowed_by_policy`,
+      `required_human_confirmation`, `evidence_summary`, `suggested_commands`) và **giữ lại
+      suggested_commands** cho claim tươi/reservation-đang-sống/snapshot-xấu/chủ-người.
+      Reclaim luôn là audit-comment-TRƯỚC-rồi-claim (lệnh đầu luôn là comment kiểm toán).
+      `br audit coordination` chuẩn hóa snapshot thành `coordination_incident` append vào
+      `.beads/interactions.jsonl` với `snapshot_hash` (JSON sorted-keys) — flight recorder
+      content-addressed, không phải store thứ hai.
+    notable: >-
+      **hội tụ độc lập với beehive:cross-session-atomic-claims** ở đúng nguyên tắc "reclaim
+      đòi bằng chứng, không cướp-nhầm" (beehive: reclaim cần CẢ TTL-hết LẪN heartbeat-cũ;
+      br: audit-comment-first + missing-data-không-phải-proof). Khác tầng: beehive enforce
+      cơ học bằng O_EXCL lock; br là tầng ADVISORY thuần-đọc phía trên, tách phân-loại
+      (pure, no I/O) khỏi hành-động (human-gated). Đúng thứ forgent multi-agent fan-out cần:
+      một lớp "khuyên có bằng chứng" không bao giờ tự tay cướp việc. Đi cặp
+      same-checkout-multi-session-coordination (mechanical) — br cho mảnh advisory-evidence
+      còn thiếu.
+    where:
+      - beads-rust@ab0288cb:docs/COORDINATION_EVIDENCE.md
+      - beads-rust@ab0288cb:src/coordination.rs
+      - beads-rust@ab0288cb:docs/CLI_REFERENCE.md
+    contrast: null
+    host: tầng advisory-evidence trên coordination cơ học của forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - coordination status
+      - evidence not proof
+      - never auto-reclaim
+      - audit-comment-first
+      - snapshot_hash
+      - flight recorder
+      - brcoordinationv1
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row coordination-evidence-classifier
+        (beads-rust:coordination-evidence-classifier): Phân-loại claim stale/abandoned THUẦN
+        ĐỌC: KHÔNG auto-reclaim, "missing data = evidence, không phải proof", reclaim =
+        audit-comment-TRƯỚC-rồi-claim, flight-recorder content-hashed. **Hội tụ độc lập**
+        với beehive:cross-session-atomic-claims ở "reclaim đòi bằng chứng, không cướp-nhầm"
+        — beehive enforce cơ học (O_EXCL+TTL+heartbeat), br cho tầng ADVISORY thuần-đọc còn
+        thiếu (tách phân-loại pure khỏi hành-động human-gated). **Đi CẶP**
+        same-checkout-multi-session-coordination — mảnh advisory bổ khuyết cho fan-out. R3;
+        E2; F2 classifier + audit append
+    legacy: true
+
+  - key: cross-session-atomic-claims
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `.bee/bin/lib/claims.mjs` (mới): claim cell nguyên tử qua nhiều phiên cùng checkout —
+      exclusive-create (`wx`/O_EXCL), đúng một người thắng, kẻ thua nhận **typed refusal**
+      (SESSION_EXISTS/CLAIMED/GATE_HELD/NOT_OWNER/NOT_FOUND...) chứ không exception;
+      ownership không delete-rồi-tạo-lại; adopt/reclaim chạy dưới gate riêng của claim
+      (`.adopting`) nên record luôn hiện diện. Reclaim đòi **cả** TTL hết hạn **lẫn**
+      heartbeat cũ, kiểm lại dưới gate — TTL hết nhưng heartbeat còn tươi thì KHÔNG bị cướp.
+    notable: |-
+      trục điều phối MỚI so với file-reservations (khóa file) và orchestrator-assign (một phiên): nhiều phiên tranh cùng checkout, phân xử bằng primitive cơ học (claim + heartbeat) chứ không quy ước. "Reclaim đòi cả TTL-hết lẫn heartbeat-cũ" là chốt chống-cướp-nhầm — trực tiếp trên hướng multi-agent song song của forgent.
+      Notable thêm (05a131f): hai vá đáng học. (1) **Session tự-nhận khi không có env**: khi biến môi trường không cho session id mà CHỈ CÓ ĐÚNG MỘT session record còn heartbeat sống, session đó được tự nhận (đánh dấu `adopted:true`) thay vì từ chối `SESSION_REQUIRED` — sửa ca "phiên Codex native đơn độc" có record nhưng không biến env. Từ hai session sống trở lên thì vẫn từ chối, không bao giờ đoán. (2) **Sweep phải reset CẢ CELL**: trước đây quét xong claim chết vẫn để cell ở `claimed` mãi mãi (claim-next chỉ lấy cell `open`) — nay sweep đưa cell về `open`, có kiểm lại `trace.claim_session` dưới khoá `cells:<id>` để không đè lên một claim mới hơn. Toàn bộ read-check-write của claims/reservations/state nay chạy trong `store-lock-named-mutex`.
+    where:
+      - beehive@05a131f:.bee/bin/lib/claims.mjs
+      - beehive@55cf3a4:.bee/bin/lib/state.mjs
+      - beehive@55cf3a4:docs/specs/workflow-state.md
+    legacy_where: >-
+      `.bee/bin/lib/claims.mjs` (runtime state ghi ra .bee/sessions/ và .bee/claims/ —
+      gitignored, không có tại HEAD)
+    contrast: null
+    host: coordination substrate cho multi-agent fan-out của forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 3
+      why: >-
+        legacy porting score R3 E2 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - atomic claim
+      - O_EXCL
+      - TTL
+      - heartbeat
+      - typed refusal
+      - cross-session
+      - reclaim
+      - session auto-adopt
+      - sweep resets cell
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row same-checkout-multi-session-coordination
+        (beehive:cross-session-atomic-claims + beehive:lane-scoped-pipelines): **Từ delta
+        scan beehive 2026-07-14 (fsh-1..13)**: nhiều phiên tranh cùng một checkout được phân
+        xử bằng primitive cơ học — atomic claim (O_EXCL + TTL/heartbeat, reclaim đòi CẢ
+        TTL-hết LẪN heartbeat-cũ chống cướp-nhầm) + lane per-feature (mỗi feature phase/gate
+        riêng, zero-lane byte-parity) + cross-session hold deny (độc lập phase). Kèm mô hình
+        **pull** (`claim-next`: worker rảnh tự kéo unit approved của lane mình trước,
+        cross-lane chỉ khi gate đã duyệt) — đối lại các row PUSH đã có
+        (`intent-scoring-agent-dispatch`, `signal-driven-chaining`). **Đây là tầng nền
+        forgent CHỐT cần cho multi-agent song song (2026-07-13); đi CẶP
+        `anti-loop-recovery-matrix` (tiền-điều-kiện) — không mở fan-out trước khi có cả
+        hai.** R3 cross-cutting; E2: một nguồn nhưng beehive dogfood thật (chính `.bee/`
+        xưởng này chạy nó); F3 subsystem (claims lib + lane store + hold enforcement
+        interlock). Deep-dive candidate: pull-vs-push và biên "coordination cơ học vs quy
+        ước"
+    legacy: true
+
+  - key: cross-worktree-holds-ledger
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 05a131f (cross-worktree-holds): ledger chia sẻ
+      `.bee/runtime/cross-worktree-holds.json` **chỉ nằm ở checkout MAIN**, mirror mọi
+      reservation path để worktree anh em thấy hold của nhau trước khi ghi. Nhận hold là MỘT
+      critical section duy nhất (kiểm ledger + reserve local + chèn mirror trong cùng một
+      lần acquire, thứ tự khoá: shared ngoài, local trong). TTL trần 1h + heartbeat renew
+      (`renewHolds` là đường mutate-tại-chỗ duy nhất, không hồi sinh row đã hết hạn). BA tap
+      đọc độc lập: `reservations reserve`, `cells claim-next` (bỏ qua cell chồng hold ngoại
+      — im lặng, không báo lỗi), và write-guard (deny nêu tên checkout giữ + feature + hạn).
+      Release phải scope theo cell của chính agent, không quét theo holder.
+    notable: >-
+      sự cố sống được ghi làm luật: bản cắt sớm release-theo-holder đã **xoá sạch hold
+      mirror của worker đang chạy song song** (`holder:"main"` là của chung mọi agent trong
+      main checkout). Guard fail-OPEN khi không dựng được topology nhưng fail-CLOSED khi
+      ledger hỏng — cân theo critical pattern "guard deny quá tay khoá luôn phiên khỏi bản
+      vá của chính nó". Ba tap đọc cố ý trùng code (`resolveHoldTopology` viết 3 lần) — spec
+      gọi là "three read taps, one voice". Đây là mảnh còn thiếu để
+      `independent-feature-worktrees` dùng được thật cho fan-out song song.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/worktree-holds.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/guards.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
+      - beehive@05a131f:hooks/bee-state-sync.mjs
+      - beehive@05a131f:docs/specs/worktree-parallelism.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - FOREIGN_HOLD
+      - mirror row
+      - atomic reserve seam
+      - TTL + heartbeat renewal
+      - release scoping
+      - three read taps
+    decision: {state: candidate}
+    legacy: true
+
+  - key: dispatch-prepare-payload-builder
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 05a131f (hardening-7): `prepareDispatch()` là NƠI DUY NHẤT sinh payload cho mọi
+      dispatch bee sở hữu (Agent / spawn_agent / Bash), tự kiểm payload của chính nó qua
+      `evaluateDispatch` rồi append audit record vào `.bee/logs/dispatch.jsonl`. PURPOSE MAP
+      ánh xạ kind→slot (`cell`/`gather`→generation, `reviewer`→review, `advisor`→slot
+      advisor riêng, không bao giờ ép về generation). Đòi **claim ownership**: kind `cell`
+      bị từ chối (`not_claimed`/`not_owner`) nếu cell chưa `claimed` bởi đúng worker đó;
+      `--force-ownership` chỉ ghi audit `ownership_override`, không hề chuyển claim thật.
+      Refusal là typed return, không phải exception — prepare KHÔNG BAO GIỜ lách một
+      refusal.
+    notable: >-
+      lý do gốc sắc: "payload dispatch LÀ thẩm quyền hành động trên cell — prepare không
+      được phát nó cho người chưa cầm claim." Đây là bước từ "hook chặn dispatch sai"
+      (`model-guard-tier-transport`) lên "code SINH ra dispatch đúng" — guard là lưới,
+      prepare là khuôn. Kèm `deriveEconomics` phân biệt
+      `pinned`/`unverified`/`inherited-or-unknown`/`native-requested`: hệ thống tự khai mức
+      tin của chính nó về việc dispatch có thật sự chạy đúng model không, thay vì giả định.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-prepare.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-guard.mjs
+      - beehive@05a131f:skills/bee-hive/templates/bee.mjs
+      - beehive@05a131f:scripts/test_dispatch_prepare.mjs
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-gather.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-extract.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-review.md.tmpl
+    contrast: null
+    host: tầng dispatch của forgent multi-agent
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - prepareDispatch
+      - PURPOSE MAP
+      - claim-ownership refusal
+      - ownership_override
+      - deriveEconomics
+      - channel vs transport
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row dispatch-payload-as-authority
+        (beehive:dispatch-prepare-payload-builder + beehive:pinned-tier-agent-types): Sinh
+        payload dispatch bằng CODE từ một nơi duy nhất, tự kiểm qua chính hàm guard, ghi
+        audit, và từ chối cấp cho ai chưa cầm claim ("payload LÀ thẩm quyền hành động"). Kèm
+        bài học tier: khai tier trong prompt chưa đủ — phải có agent type gắn model,
+        `general-purpose` bị deny vì không mang danh tính tier. Nối tiếp
+        `cost-tiered-delegation` đã là quy ước sống ở đây: nâng từ quy ước lên khuôn
+        sinh-payload. E2: dogfood, có suite pin hợp đồng
+    legacy: true
+
+  - key: extraction-tier-grounding-scouts
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Pattern chung "grounding-before-judgment" khắp core skills: Phase 1 dispatch subagent
+      tier-rẻ (extraction) gom fact từ repo/web/prior-learning vào DOSSIER trên đĩa (không
+      inline), Phase 2-3 orchestrator reason trên grounding. Số scout + độ sâu SCALE theo
+      consequence tier (reversibility/risk/scope). "Cheap probe → expensive synthesis":
+      discovery pass mặc định, chỉ escalate full extraction khi trúng relevance.
+    notable: >-
+      cùng luật với forgent cost-tiered-delegation (haiku gom, frontier synth) VÀ distill's
+      chính extract-rules cost-tiering — CE là bằng chứng thứ ba hội tụ về "gather
+      down-tier, decide at ceiling". Điểm thêm: dossier-on-disk (không inline) bảo vệ
+      context window orchestrator, đúng scarce-resource của beehive rule-13.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-plan/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-ideate/references/divergent-ideation.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - grounding dossier
+      - extraction tier
+      - cheap-probe-escalate
+      - consequence-tier scaling
+      - dossier-on-disk
+    decision: {state: candidate}
+    legacy: true
+
+  - key: fan-out-cost-tiering-rubric
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      The "Delegation contract": a mechanical step delegates down-tier when it needs reading
+      >3 files OR content only needed as a digest, not verbatim; decide-altitude work
+      (gates, synthesis, accept/reject, state writes) always stays on the orchestrating
+      session model. Every dispatch must carry an explicit tier — a `model` param or an
+      anchored `[bee-tier: generation|extraction|review|ceiling]` marker as the first token
+      of the prompt — because a bare dispatch silently inherits the ceiling model.
+    notable: >-
+      The rule that the tier marker must be the *first* token (not merely present somewhere
+      in the prompt) is a concrete anti-bypass design against a model skimming a long prompt
+      and missing a buried tier hint.
+    where:
+      - beehive@1.3.9:AGENTS.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - fan-out rubric
+      - bee-tier marker
+      - ceiling-model fallback
+    decision: {state: candidate}
+    legacy: true
+
+  - key: federation-topologies
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Multi-repo federation: hub-spoke / mesh / hierarchical; Phase 1 = manual Dolt remotes
+      (tracer bullet), Phase 2 = config-driven SyncOrchestrator (ADR multi-remote);
+      multi-repo hydration + discovered-work inheritance xuyên repo; sovereignty tiers
+      T1–T4.
+    notable: >-
+      bài toán "nhiều repo cùng một đồ thị việc" — chưa nguồn nào khác chạm; đáng theo dõi
+      cho forgent nếu platform quản việc xuyên nhiều project. Phase-1-tracer-bullet trước
+      orchestrator là kỷ luật ship đáng học.
+    where:
+      - beads@303e263:docs/multi-agent
+      - beads@303e263:engdocs/adr
+      - beads@303e263:FEDERATION-SETUP.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - federation
+      - hub-spoke
+      - SyncOrchestrator
+      - sovereignty
+    decision: {state: candidate}
+    legacy: true
+
+  - key: file-ownership-conflict-stop
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `fullstack-developer.md`'s CRITICAL rule: never modify a file outside the phase's
+      declared ownership list; STOP and report immediately on a conflict rather than
+      attempting to merge or work around it.
+    notable: >-
+      designed specifically for `/ck:plan --parallel` output — concurrent multi-agent phase
+      execution with conflict prevention baked into the agent's own instructions, not just
+      the orchestrator's.
+    where:
+      - claudekit-engineer@ed8a1fa7:claude/agents/fullstack-developer.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - file ownership
+      - parallel-phase conflict stop
+    decision: {state: candidate}
+    legacy: true
+
+  - key: file-reservations
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Reserve file trước khi ghi (`bee.mjs reservations`); conflict → worker trả
+      `[BLOCKED]`, orchestrator xử; hook enforce; sweep stale reservations. Từ 55cf3a4
+      (fsh): hold giờ mang thêm field `session` tùy chọn — `findSessionConflicts` phát hiện
+      chồng lấn với hold của session còn sống; `checkWrite` nhận `session_id` từ hook và TỪ
+      CHỐI ghi vào path đang bị session khác giữ, **độc lập phase** (bắn cả giữa lúc
+      execute), fail-closed khi store hỏng; không chặn hold của chính session, hold hết hạn,
+      hay hold cũ không chủ.
+    notable: >-
+      giải xung đột ghi song song bằng lock cơ học thay vì "be careful". Đợt fsh nâng từ
+      **same-session swarm** lên **cross-session**: cùng luật "unblocked write ≠ approved
+      write" nhưng qua ranh giới phiên thay vì phiên đơn — refusal nêu tên session giữ và
+      hạn hết. Cặp đôi với `cross-session-atomic-claims`. Từ 05a131f: kiểm-xung-đột và ghi
+      nay nằm TRONG cùng một `withStoreLock('reservations')` — trước đó hai lần reserve đồng
+      thời đều pass check trên cùng một ảnh chụp trước-khoá rồi cùng ghi. Reserve không có
+      session bị từ chối `SESSION_REQUIRED` khi có session khác heartbeat sống (đối xứng với
+      claims), và `renewHoldsBySession` là nhánh heartbeat renew phía reservations. Trục thứ
+      ba đã tách thành entry riêng: `cross-worktree-holds-ledger`.
+    where:
+      - beehive@05a131f:.bee/bin/lib/reservations.mjs
+      - beehive@05a131f:.bee/bin/lib/guards.mjs
+      - beehive@05a131f:.bee/bin/hooks/bee-write-guard.mjs
+    legacy_where: >-
+      `.bee/bin/lib/reservations.mjs` (findSessionConflicts), `.bee/bin/lib/guards.mjs`
+      (checkWrite session branch), `.bee/bin/hooks/bee-write-guard.mjs`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - reservations
+      - pathsOverlap
+      - findSessionConflicts
+      - RMW dưới store lock
+      - renewHoldsBySession
+    decision: {state: candidate}
+    legacy: true
+
+  - key: fleet-dispatch-and-merge-loop
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      New skill `bee-herding` (456 lines, largest skill) — an autonomous multi-pane,
+      multi-worktree dispatch/merge loop built on a terminal-multiplexer CLI (`herdr`).
+      Three roles in one skill: **bootstrap** (one-shot human setup), **dispatch** (a looped
+      cold `claude -p` process every interval, picks ready PBIs and spawns worker agents
+      into isolated git worktrees, cap 4 concurrent), **merge** (single-shot, human-invoked
+      only — the ONE action that lands work in main, never looped). Each iteration is
+      cold-start with zero memory of prior iterations — "everything durable lives in bee
+      state, git, and the herdr workspace."
+    notable: >-
+      Containment is layered, not single-mechanism (descending weight): an owner-controlled
+      enable interlock file that must exist before ANY work is picked up · merge being a
+      manual gesture, never looped · worktree isolation (a git boundary, explicitly "not a
+      sandbox") · a hard 4-slot cap + a stop file · a keyword-based lane-safety classifier
+      that is advisory and fail-closed only. The skill documents its own prior false claim
+      ("will not pick up hard-gate work") as measured-false — an adversarial review got the
+      classifier to pass 8/8 real backlog rows including one titled "delete the entire JS
+      runtime" — and corrects the doc rather than hiding the finding. Worth a deep-dive:
+      this is the most architecturally novel thing in the whole scan (candidate new taxonomy
+      domain, see header note).
+    where:
+      - beehive@1.18.3:bee-herding/SKILL.md
+    legacy_where: '`bee-herding/SKILL.md` (new skill, no v1.3.9 baseline).'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - bee-herding
+      - herdr
+      - autonomous dispatch
+      - cold-start loop
+      - containment layers
+    decision: {state: candidate}
+    legacy: true
+
+  - key: funnel-agent-roster
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      20 agent định nghĩa theo `agent.schema.yaml` (frontmatter + 4 section: Role → Decision
+      Boundary; persona + decision-boundary table + collaboration patterns), nhóm theo
+      funnel stage (TOFU 4 / MOFU 4 / BOFU 2 / Core 6 / Support 4). Concurrency per-agent
+      tường minh (`priority.yaml`): default 3, override theo bản chất việc (campaign-manager
+      5 vì orchestration nhẹ tải nhận thức, content-creator 2 vì sáng tạo cần focus,
+      content-reviewer 4...).
+    notable: >-
+      agent có "decision boundary" khai báo (từ chối việc ngoài phạm vi, report BLOCKED khi
+      vượt autonomy) + concurrency chỉnh theo tải nhận thức từng vai — mô hình đội agent
+      chuyên biệt, khác swarm worker đồng nhất của beehive.
+    where:
+      - marketing-cockpit@588d800:.fgOS/agents/README.md
+      - marketing-cockpit@588d800:.fgOS/schemas/agent.schema.yaml
+      - marketing-cockpit@588d800:.fgOS/orchestration/priority.yaml
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - decision boundary
+      - funnel stage
+      - concurrency
+    decision: {state: candidate}
+    legacy: true
+
+  - key: goal-check-every-done-yourself
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      The orchestrator never trusts a worker's self-reported `[DONE]`: it re-runs the
+      recorded verify command fresh and runs a frozen-judge check (`cells judge`) that flags
+      undeclared test/CI/lockfile changes made to look like the goal was reached.
+    notable: >-
+      Framed against a specific failure mode — "moved not passed" — where a check is altered
+      to make a stale assumption look re-verified instead of actually re-verifying.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+      - beehive@1.3.9:.claude/skills/bee-reviewing/SKILL.md
+    legacy_where: >-
+      `.claude/skills/bee-swarming/SKILL.md`, `.claude/skills/bee-reviewing/SKILL.md`
+      (frozen-judge flags reused at review time)
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - goal-check
+      - frozen judge
+      - moved-not-passed
+    decision: {state: candidate}
+    legacy: true
+
+  - key: independent-feature-worktrees
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 94b4a31 (worktree-parallelism/isolation): trục điều phối THỨ HAI cạnh claim/lane —
+      cô lập CÂY thay vì khóa trong một checkout. `resolveRoots` trả typed 3-giá-trị
+      (`ordinary`/`linked-valid`/`linked-invalid`) validate 2 chiều con-trỏ git (`.git` file
+      ↔ `gitdir` ↔ back-pointer trong namespace `worktrees/<id>`); `decideWorktreeStore`
+      thuần, fail-closed, ĐỌC grants như tham số (worktree KHÔNG tự cấp được);
+      `bootstrapWorktreeStore` dựng `.bee/` riêng cho worktree (feature/phase/gates ĐỘC LẬP,
+      copy-if-absent, idempotent); merge-back giao dịch (verify xanh trên main + bằng chứng
+      pre/post SHA trước commit); log-tier union-merge (`.gitattributes merge=union` cho
+      decisions/backlog/review-candidates.jsonl) + `replayLog` dedup khi tái hợp. Verbs `bee
+      worktree register/list/unregister`.
+    notable: |-
+      grant CHỈ đọc từ main store = worktree không tự-cấp-quyền (chống forge); resolution fail-closed typed (`linked-invalid` → deny trước khi ghi). Lấp đúng chỗ matrix từng ghi beegog:✗ "worktree-isolation (deferred)". Nay bee có CẢ HAI trục: khóa-trong-cây (claims/lanes) VÀ cô-lập-cây (worktrees) — human chọn kiến trúc nào hợp fan-out forgent (đối chiếu symphony isolated-runner + `same-checkout-multi-session-coordination`).
+      Notable thêm (05a131f): từ primitive thành **con đường lát sẵn**. `bee worktree new --feature <slug>` tạo worktree + grant + bootstrap trong một lệnh, mọi pre-check đều typed và zero-mutation, chỉ `git worktree add` là bước có thẩm quyền; hỏng sau đó thì rollback best-effort và nêu `worktree register` làm đường nhận tay. `--base-ref` giải bằng `rev-parse --verify ... ^{commit}` (không dùng `check-ref-format`, vốn từ chối oan `HEAD~1`) và truyền SHA đã giải, không truyền chuỗi ref. Mọi thao tác sửa registry (`writeGrant`/`removeGrant`/`new`/`merge`/cleanup) nay serial dưới một khoá `worktree-admin`, với cặp locked/unlocked tường minh vì `withStoreLock` KHÔNG reentrant — một lần acquire lồng nhau sẽ tự đợi chính mình tới timeout. Bootstrap cố ý không copy phase/gates/workers của main: worktree không được thừa hưởng một gate chưa tự kiếm. Hai nhánh tách entry riêng: `cross-worktree-holds-ledger` và `worktree-merge-staged-verify-gate`. Doctrine đi kèm (D9, lane-first): feature mới trong checkout đang bận là LANE trước, grant worktree chỉ lấy tại Gate 3 và chỉ khi thực sự chồng file — chủ động giảm số lần phải dùng tới bộ máy này.
+    where:
+      - beehive@05a131f:.bee/bin/lib/state.mjs
+      - beehive@05a131f:.bee/bin/lib/worktree-store.mjs
+      - beehive@05a131f:.gitattributes
+      - beehive@05a131f:.bee/bin/bee.mjs
+      - beehive@05a131f:docs/specs/workflow-state.md
+      - beehive@05a131f:docs/history/worktree-isolation/CONTEXT.md
+    legacy_where: >-
+      `.bee/bin/lib/state.mjs` (resolveRoots L420-477), `.bee/bin/lib/worktree-store.mjs`
+      (decideWorktreeStore/readGrants/bootstrap/replayLog L34-271), `.gitattributes`
+      (union-merge L1-9), `.bee/bin/bee.mjs` (worktree handlers L1917-2004), spec
+      `docs/specs/workflow-state.md` B20, `docs/history/worktree-isolation/CONTEXT.md` D1-D4
+    contrast: null
+    host: 'trục điều phối #2 (cô-lập-cây) cho multi-agent forgent'
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 3
+      why: >-
+        legacy porting score R2 E2 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - worktree
+      - resolveRoots
+      - three-valued resolution
+      - grant-main-store-only
+      - bootstrapWorktreeStore
+      - union-merge
+      - worktree new
+      - worktree-admin lock
+      - non-reentrant
+      - lane-first D9
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row worktree-isolation-axis (beehive:independent-feature-worktrees):
+        **Từ delta scan beehive 2026-07-18 (worktree-parallelism/isolation)**: cô lập git
+        worktree per-feature thay vì khóa-trong-checkout — typed 3-valued resolution +
+        validate 2 chiều git, grant read MAIN-store-only (worktree không tự-cấp), bootstrap
+        store độc-lập gate/phase, merge-back giao dịch verify-xanh + pre/post SHA, log
+        union-merge. ĐỐI CHIẾU `same-checkout-multi-session-coordination` (trục khóa) +
+        symphony isolated-runner — human chọn khóa-cây HAY cô-lập-cây cho fan-out fgOS. R2
+        subsystem; E2 beehive dogfood + họ worktree symphony/harness; F3 subsystem
+        (store+resolve+grant+merge-back). **Phạm vi hẹp `.fgos/`-trong-`fgw/<id>` đã chốt
+        riêng, KHÔNG chọn 1 trong 2 vế câu hỏi này** — xem
+        `docs/decisions/0020-chan-fgos-khoi-worktree-worker.md` (chặn-cây: không symlink,
+        không copy). Trục rộng (đa-agent tách nhánh tính năng song song) vẫn `candidate`,
+        chưa chốt
+    legacy: true
+
+  - key: isolated-run-contract
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Story → run cô lập: git worktree `symphony/{run_id}` + snapshot harness.db (qua
+      protocol `db snapshot`, WAL-safe) + RUN_CONTRACT.json v1 + AGENTS.md shim → agent chạy
+      → validate RESULT.json (version=1, run_id/story_id khớp, outcome hợp lệ, validation
+      evidence bắt buộc) + SUMMARY.md → promote artifacts. Contract v1 mang
+      required_outputs, result_json_schema, forbidden_paths, agent_instructions tường minh.
+      Tiny lane được `--here` (in-place, vẫn snapshot DB riêng), normal/high-risk bắt buộc
+      worktree.
+    notable: >-
+      run contract là "prompt đủ để dispatch" cấp orchestrator — cùng gene cell/story
+      self-contained (beehive:cell-task-unit, repository-harness:story-packets) nhưng ở tầng
+      run isolation; tiến hóa từ repository-harness:symphony-isolated-runner với result
+      validation + forbidden-paths chặt hơn.
+    where:
+      - symphony@2f0b257:crates/harness-symphony/src/run.rs
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - RUN_CONTRACTjson
+      - worktree
+      - '--here'
+    decision: {state: candidate}
+    legacy: true
+
+  - key: layout-export-apply
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `layout.export` serializes a tab's BSP split tree (pane/split nodes with direction,
+      ratio, cwd, argv) to a portable JSON tree; `layout.apply` recreates a tab from such a
+      tree (structure/labels/cwd/env/argv only — not live PTYs or scrollback);
+      `layout.set_split_ratio` adjusts an existing split by path.
+    notable: >-
+      Explicit non-goal stated in the docs: applying a layout "restores structure, labels,
+      cwd, env, and optional argv commands; it does not preserve live PTYs, scrollback, or
+      running processes" — a declarative topology snapshot, not a process snapshot.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:src/layout.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - BSP tree
+      - layoutexport
+      - layoutapply
+      - portable layout
+      - split ratio
+    decision: {state: candidate}
+    legacy: true
+
+  - key: mcp-agent-mail-coordination
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Điều phối ĐA-AGENT qua **MCP Agent Mail** + `.agent-mail.yaml`: agent làm việc
+      cùng-repo phối hợp qua kênh mail chuyên dụng (mục "Same Repository Workflow" trong
+      AGENTS.md), phân biệt macro vs granular tool.
+    notable: >-
+      Đây là cơ chế multi-agent-coordination KHÁC với các nguồn khác trong corpus:
+      beehive/repository-harness dùng reservation/claim + file hold; symphony dùng typed
+      runtime boundary; bvr dùng **message-passing (mail) giữa agent**. Trực tiếp liên quan
+      hướng fgOS "multi-agent parallel + reactive fan-out" — một điểm thiết kế thứ ba để cân
+      nhắc cho anti-loop coordination.
+    where:
+      - beads-viewer-rust@7f96da4:AGENTS.md
+      - beads-viewer-rust@7f96da4:.agent-mail.yaml
+      - beads-viewer-rust@7f96da4:.agent-mail-project-id
+    contrast: null
+    host: substrate điều phối multi-agent (trường phái thứ tư) forgent
+    score:
+      relevance: null
+      facts: null
+      evidence: 1
+      effort: 3
+      why: >-
+        legacy porting score R3 E1 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - agent mail
+      - MCP
+      - multi-agent coordination
+      - same-repo workflow
+      - message passing
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row agent-mail-coordination
+        (beads-viewer-rust:mcp-agent-mail-coordination): Điều phối bằng MESSAGE-PASSING (MCP
+        Agent Mail + `.agent-mail.yaml`) — trường phái thứ tư cạnh reservation/claim
+        (beehive), store-level (beads Dolt), typed-boundary (symphony). Liên quan trực tiếp
+        hướng multi-agent parallel + reactive fan-out của fgOS. R3 cross-cutting; E1 một
+        nguồn, cơ chế mới, chưa có outcome đo được; F3 subsystem (transport + protocol).
+        **Đối chiếu** same-checkout-multi-session-coordination: mail vs lock — human cân
+        nhắc kiến trúc nào hợp fan-out fgOS
+    legacy: true
+
+  - key: model-selection-warning
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      SDD's "Model Selection" section tells the controller to pick a model tier per
+      task/review complexity and warns: "An omitted model inherits your session's model...
+      which silently defeats this section."
+    notable: >-
+      Directly connects to the `sdd-strict-cost-experiment-ladder` finding (self-improvement
+      domain) that cheap-controller/cheap-reviewer configurations silently degrade review
+      quality without any error signal — this warning is the mitigation.
+    where:
+      - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
+      - superpowers@3dcbd5c:docs/superpowers/specs/2026-06-10-strict-cost-sdd-design.md
+    contrast: null
+    host: dispatch layer of any forgent multi-agent orchestration (cost-tiered-delegation)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - model tier selection
+      - silent-default-inheritance risk
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row model-tier-omission-silent-default
+        (superpowers:model-selection-warning +
+        superpowers:sdd-strict-cost-experiment-ladder): **From superpowers full scan
+        2026-07-28.** Two converging findings: (1) an omitted `model:` field on a subagent
+        dispatch silently inherits the *session's* model rather than erroring, defeating any
+        cost-tier policy without a signal; (2) measured proof this matters — a
+        cheap-controller config caused a per-task quality gate to "collapse into
+        plan-compliance advocacy" (planted defect shipped 4/5 runs) and cheap reviewers
+        "cleanly flagged 0 of 10 planted defects." Relevant directly to this repo's own
+        `cost-tiered-delegation` memory/convention — worth a hard-fail-on-missing-tier check
+        rather than a silent default. R2: dispatch-layer subsystem; E2: measured with
+        planted-defect eval, not just asserted; F2: a validation check on the
+        dispatch-payload builder
+    legacy: true
+
+  - key: model-tiers-cost-discipline
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      3 tier: ceiling (session model, giữ khan hiếm) / generation (mid, đa số cells) /
+      extraction (rẻ nhất, việc cơ học) + 2 role: review, advisor. Tier phán tại lúc
+      dispatch; config theo runtime; external executor dạng `{kind: "cli", command}` (vd
+      Codex CLI); 5 presets sẵn. Từ 55cf3a4: thêm 2 preset external CLI executor —
+      **antigravity (agy)** và **opencode** — chạy lệnh CLI thay Agent model (multi-provider
+      swarm); dispatch external đòi **known-answer probe** (hỏi câu đã biết đáp) để xác nhận
+      executor còn sống, không tin exit-status suông.
+    notable: >-
+      đúng triết lý "model rẻ làm việc cơ học"; enforce bằng model-guard hook + audit, cảnh
+      báo khi lạm ceiling. Preset agy/opencode mở tier ra nhà cung cấp ngoài;
+      known-answer-probe là kỷ luật "chứng minh executor trả lời được, không chỉ chạy xong".
+      Từ 94b4a31 (ao): `resolveTier(...,{for:'gather'|'cell'})` — external cli tier CHỈ
+      resolve cho GATHER; resolve cho cell execution trả typed refusal
+      `cli_tier_gather_only`; `config validate` từ chối cli-tier thiếu
+      `kind:'cli'`/command/prompt-transport hoặc chứa cờ auto-approve/sandbox-bypass
+      (exit≠0, báo rows); digest external chỉ nhận giữa marker
+      `<<<BEE_DIGEST…BEE_DIGEST>>>`, thiếu/rỗng = fail TO. Boundary ép trong CODE
+      resolution, không phải prompt (prompt-advice bị bỏ qua khi code vẫn cho). Từ 05a131f:
+      thêm tầng **economics** tự-khai-mức-tin — `deriveEconomics` trả `{logical_tier,
+      requested_model, effective_model, effective_model_status, channel, enforcement}` với 4
+      mức status: `pinned` (quan sát được tham số thật), `unverified` (chỉ có tier/budget),
+      `inherited-or-unknown` (codex-native không hề có cơ chế chọn model per-agent),
+      `native-requested` (override native được catalog chấp nhận nhưng runtime chưa xác nhận
+      → `effective_model` để null). `channel` (`claude-agent`/`codex-native`/`cli-exec`) là
+      từ vựng MỚI đặt cạnh `transport` cũ, không thay thế. Advisor có slot RIÊNG, không bao
+      giờ giải qua `resolveTier('advisor')` (sẽ âm thầm rơi về generation).
+    where:
+      - beehive@05a131f:docs/config-reference.md
+      - beehive@05a131f:docs/model-presets.md
+      - beehive@05a131f:.bee/bin/lib/command-registry.mjs
+      - beehive@05a131f:.bee/bin/lib/state.mjs
+    legacy_where: >-
+      `docs/config-reference.md`, `docs/model-presets.md`,
+      `.bee/bin/lib/command-registry.mjs` (resolveTier cli kind + config.validate),
+      `.bee/bin/lib/state.mjs` (resolveTier), decisions 0012/0015/0016/0019/0021
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - tier
+      - slot
+      - resolveTier
+      - resolveAdvisor
+      - deriveEconomics
+      - channel
+      - effective_model_status
+      - cli gather branch
+    decision: {state: candidate}
+    legacy: true
+
+  - key: multiagent-routing-and-slots
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Routing quyết định theo thứ tự tường minh: explicit flag > auto role-detection (git
+      config `beads.role`, SSH heuristic fallback) > default. Coordination primitives:
+      assign, atomic claim, **merge slots**. Contributor namespace isolation (ID prefix
+      riêng); agent signing (execution trail trong commit/comment).
+    notable: >-
+      danh tính agent lấy từ MÔI TRƯỜNG (git config/SSH) thay vì khai báo trong prompt —
+      chống giả mạo rẻ hơn model-guard của beehive; execution-trail signing cho audit "ai
+      làm gì".
+    where:
+      - beads@303e263:docs/multi-agent
+      - beads@303e263:engdocs/CONTRIBUTOR_NAMESPACE_ISOLATION.md
+      - beads@303e263:engdocs/AGENT_SIGNING.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - role detection
+      - merge slot
+      - namespace
+      - signing
+    decision: {state: candidate}
+    legacy: true
+
+  - key: native-codex-wait-discipline
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 94b4a31 (codex-agent-wait-loop, AGENTS critical-rule 15): `wait_agent` rỗng của
+      native Codex (timeout/no-completion) CHỈ là chờ rỗng — im lặng ≠ thất bại. Cấm 2 lần
+      wait liên tiếp sau chờ rỗng; trước mọi bounded-wait sau đó phải làm việc task-local
+      thật (≥1 hành động cụ thể) HOẶC chụp đúng một `list_agents` rồi gửi đúng một
+      commentary nêu trạng thái agent sống + hành động kế. Timeout GIỮ nguyên mọi
+      agent/claim/reservation, không bao giờ cấp phép interrupt/duplicate-dispatch/release.
+    notable: >-
+      bản anti-loop cho NATIVE agent (đối xứng lệnh cấm polling file/scratchpad cho harness
+      subagent); doctrine-anchored, RED/GREEN pressure-tested 3 kịch bản. **Là
+      tiền-điều-kiện chống-loop của fan-out** — forgent đã ghi "anti-loop là precondition
+      của fan-out"; đây là cơ chế cụ thể cho agent chờ-không-treo, không phá điều phối.
+    where:
+      - beehive@94b4a31:docs/specs/doctrine-layer.md
+      - beehive@94b4a31:AGENTS.md
+      - beehive@94b4a31:docs/history/codex-agent-wait-loop/CONTEXT.md
+    legacy_where: >-
+      spec `docs/specs/doctrine-layer.md` B6/R9-R10, `AGENTS.md` (rule 15),
+      `docs/history/codex-agent-wait-loop/CONTEXT.md` D1-D7
+    contrast: null
+    host: tầng chống-loop của orchestrator fan-out forgent (nối AGENTS critical rules)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R3 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - wait_agent
+      - empty-wait
+      - progress interval
+      - no consecutive waits
+      - doctrine anchor
+      - non-failure timeout
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row native-agent-empty-wait-discipline
+        (beehive:native-codex-wait-discipline): **Từ delta scan beehive 2026-07-18
+        (codex-agent-wait-loop)**: `wait_agent` rỗng của native agent CHỈ là chờ rỗng (im
+        lặng≠thất bại); cấm 2 wait liên tiếp; trước bounded-wait sau phải làm việc thật HOẶC
+        1 list_agents + 1 commentary; timeout giữ nguyên mọi agent/claim/reservation. **Là
+        TIỀN-ĐIỀU-KIỆN chống-loop của fan-out** — forgent đã ghi memory "anti-loop là
+        precondition của fan-out"; ĐI CẶP `anti-loop-recovery-matrix`. R3 chạm mọi dispatch
+        fan-out; E2 beehive dogfood + RED/GREEN pressure-test 3 kịch bản; F1
+        doctrine/convention
+    legacy: true
+
+  - key: orchestrator-assigns-workers
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Worker không bao giờ tự chọn cell; orchestrator assign 1 cell/worker; dispatch mang
+      isolation contract (cell id + paths + constraints + status tokens, KHÔNG session
+      history); worker loop 9 bước (claim → reserve → implement → verify → cap → release →
+      report).
+    notable: >-
+      goal-check mỗi [DONE]: orchestrator tự re-run verify (frozen judge), không tin lời
+      worker. Từ 05a131f: hợp đồng tách làm HAI phía cùng nhãn D1 — orchestrator claim TRƯỚC
+      khi spawn; worker phải XÁC MINH `cells show --id` thấy `claimed` với `trace.worker`
+      đúng tên mình, và worker tự chạy `cells claim` là VI PHẠM. Kèm D3: orchestrator không
+      bao giờ nhét session id nguyên văn vào prompt worker — verb claim/reserve tự suy từ
+      env của chính worker. Tier model do orchestrator phán TẠI LÚC DISPATCH, `tier` do
+      planning đặt chỉ là gợi ý được phép ghi đè (decision 0016). Bằng chứng verify sống
+      trong `trace`, không bao giờ thành file `reports/*-evidence.md` (decision 0009).
+    where:
+      - beehive@05a131f:skills/bee-swarming/SKILL.md
+      - beehive@05a131f:skills/bee-executing/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    decision: {state: candidate}
+    legacy: true
+
+  - key: orchestrator-judges-fans-out-fixes
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `ce-resolve-pr-feedback`: orchestrator GIỮ mọi thread từ một fetch, tự judge từng item
+      ở legitimacy gate trung tâm, rồi CHỈ fan-out subagent cho item đã duyệt fix. Subagent
+      thực thi fix, KHÔNG phán fix có đáng không. "Default to fixing, not doubting —
+      validation is a tripwire, not a gate." Non-convergence: khi nhiều nit cùng gốc, raise
+      MỘT `needs-human` cấp approach rồi dừng fix từng cái. Authority: "being invoked is NOT
+      authorization" — hành động trong scope thừa kế (fix/commit/push/reply/resolve), loại
+      trừ merge/rebase/force-push.
+    notable: >-
+      HỘI TỤ ĐỘC LẬP với beehive critical-rule-13 ("fan out the gathering, keep the
+      deciding") — CE tới cùng luật từ hướng PR-review: judge-altitude ở orchestrator,
+      fan-out chỉ cho I/O/fix. "Judge centrally" bắt được reviewer sai hệ thống mà
+      fan-out-judge bỏ lỡ. Tín hiệu mạnh cho routing-model-per-interface candidate.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/SKILL.md
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-resolve-pr-feedback/references/evaluation-rubric.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - central judgment
+      - legitimacy gate
+      - fan-out fixes only
+      - non-convergence
+      - inherited authority
+    decision: {state: candidate}
+    legacy: true
+
+  - key: p2p-store-and-forward-mesh
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      One iroh QUIC connection per pair of team machines, dialed by ed25519 key (LAN mDNS,
+      hole punching, HTTPS relay fallback), carrying length-prefixed JSON frames: `Hello`,
+      `State`, `Presence`, `Msg`, `Ack`. The sender's outbox is flushed on connect and
+      re-sent every 30 s for messages older than 20 s; the receiver acks
+      `stored/delivered/held/refused/retry` within 5 s. Presence is pushed on change and at
+      least every minute; dial back-off doubles from 2 s to 60 s.
+    notable: >-
+      Two machines dialing at once keep the connection dialed by the smaller key
+      (`is_duplicate`); a stale old connection is replaced. A team can pin its own relay so
+      no machine ever contacts n0. Dedupe is `INSERT OR IGNORE` on the message ULID, so
+      redelivery after a lost ack is safe.
+    where:
+      - reason-network@19b1fbf:src/net.rs
+      - reason-network@19b1fbf:src/daemon/mail.rs
+      - reason-network@19b1fbf:src/store.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - iroh
+      - outbox flush
+      - ack timeout
+      - duplicate connection tie-break
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pane-swap-move-zoom-semantics
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `pane.swap` (same-tab only, preserves ids/processes/ratios), `pane.move`
+      (cross-tab/workspace, assigns new public pane id on cross-workspace move, preserves
+      the internal terminal), and `pane.zoom` (toggle/on/off with explicit `reason` codes
+      like `already_zoomed`) are each separate RPCs with defined no-op/failure reason enums
+      rather than a single generic "rearrange" call.
+    notable: >-
+      Responses carry machine-readable `reason` values (`no_neighbor`, `same_pane`,
+      `cross_tab`, `zoomed_tab`, `single_pane`, etc.) so callers can distinguish "nothing to
+      do" from "not found" without string parsing.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - paneswap
+      - panemove
+      - panezoom
+      - reason codes
+      - cross-workspace move
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pinned-tier-agent-types
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 05a131f: mỗi tier có-model được render thành MỘT agent type cụ thể — `bee-gather`
+      (generation, Read/Grep/Glob), `bee-extract` (extraction, rẻ nhất, chỉ tra cứu
+      đã-hẹp-sẵn), `bee-review` (review, thêm Bash nhưng read-only). `PINNED_AGENT_TYPE`
+      khiến dispatch mang marker tier NHƯNG `subagent_type: "general-purpose"` bị deny
+      (`generic-type-denied`): type chung không mang danh tính tier nên sẽ chạy dưới model
+      mặc định của runtime chứ không phải model của tier.
+    notable: >-
+      vá đúng lỗ của `model-guard-tier-transport` bản cũ — khai tier trong prompt là chưa
+      đủ, phải có **hiện thân agent** gắn model. Cả ba template cùng một hợp đồng:
+      read-only, trả digest (paths + fact có anchor `file:line` + trích nguyên văn chỉ khi
+      được hỏi), không đăng ký swarm, không giữ reservation; quyết định
+      (accept/reject/synthesis) ở lại orchestrator. Cùng gene `read-only-analyst-fanout`:
+      ranh giới ép bằng CAPABILITY, không bằng câu dặn.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-gather.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-extract.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/agents/bee-review.md.tmpl
+      - beehive@05a131f:skills/bee-hive/templates/lib/dispatch-guard.mjs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - PINNED_AGENT_TYPE
+      - bee-gather/bee-extract/bee-review
+      - generic-type-denied
+      - TIER_MODEL
+      - digest contract
+    decision: {state: candidate}
+    legacy: true
+
+  - key: pr-automation
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `pr create/retry` tạo PR cho run hoàn tất (dry-run được); doctor check PR capability
+      (gh) trước.
+    notable: |-
+      khép vòng story → run → PR không rời CLI.
+      Status (v1): moved-to-symphony @9cc306d
+    where:
+      - repository-harness@14e6f10:crates/harness-symphony/src/pr.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    status: moved-to:symphony
+    decision: {state: candidate}
+    legacy: true
+
+  - key: read-only-analyst-fanout
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 94b4a31 (compounding-fanout-hardening): helper gom tin (analyst) spawn với BỀ MẶT
+      NĂNG LỰC read-only — capability LÀ bức tường, không phải câu dặn "đừng ghi file" (sự
+      cố quan sát: analyst được dặn "write no files" vẫn implement + commit source); pin vào
+      `Explore` (agent read-only của Claude Code). Dispatch lỗi tạo → re-dispatch ĐÚNG một
+      lần rồi dừng; synthesis chạy từ PARTIAL returns, không bao giờ chờ vô hạn đủ N helper.
+    notable: >-
+      làm cứng critical-rule-13 (fan-out "gather down-tier"): ranh giới read-only ép bằng
+      CAPABILITY + synthesis không-treo từ partial. Bài học phổ quát: "một lệnh read-only
+      trong prompt bị bỏ qua khi capability vẫn cho ghi" — cùng gene "hook là lưới, không
+      phải người gác" áp cho fan-out. Trực tiếp cho fan-out an toàn của forgent.
+    where:
+      - beehive@94b4a31:docs/specs/doctrine-layer.md
+      - beehive@94b4a31:skills/bee-compounding/SKILL.md
+    legacy_where: >-
+      spec `docs/specs/doctrine-layer.md` B7/R11, `skills/bee-compounding/SKILL.md` §2,
+      decision 040f8ef0
+    contrast: null
+    host: an-toàn fan-out của forgent (gather-worker không mutate)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 1
+      why: >-
+        legacy porting score R3 E2 F1 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - read-only capability
+      - Explore pinning
+      - one re-dispatch
+      - partial-return synthesis
+      - no-wait fan-out
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row capability-enforced-readonly-fanout
+        (beehive:read-only-analyst-fanout): **Từ delta scan beehive 2026-07-18
+        (compounding-fanout-hardening)**: analyst gom-tin spawn với BỀ MẶT NĂNG LỰC
+        read-only (capability LÀ tường, không phải câu dặn — sự cố thật: analyst được dặn
+        "no writes" vẫn commit source), pin Explore; re-dispatch đúng 1 lần; synthesis từ
+        PARTIAL returns không chờ đủ N. Cùng gene "hook là lưới, không phải người gác" áp
+        cho fan-out. ĐI CẶP `same-checkout-multi-session-coordination` +
+        `impact-first-fanout-selection`. R3 fan-out cross-cutting; E2 beehive dogfood +
+        failure đo được; F1 convention + capability wiring
+    legacy: true
+
+  - key: rescue-ladder
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      A `[BLOCKED]` worker escalates through a fixed ladder — more context first, then a
+      stronger model tier, then escalate to the human — rather than being retried blindly or
+      handed straight to the user.
+    notable: >-
+      Keeps escalation cost-ordered: cheapest fix (context) tried before the most expensive
+      one (interrupting the human).
+    where:
+      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - rescue ladder
+      - BLOCKED escalation
+    decision: {state: candidate}
+    legacy: true
+
+  - key: return-to-caller-envelope
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `ce-work mode:return-to-caller <plan-path>` implement+verify local RỒI trả structured
+      envelope (`status`, `changed_files`, `u_ids_completed`, `verification_evidence`) thay
+      vì chạy ship tail — để orchestrator (lfg) tự sở hữu gate sau (review, PR).
+      Skill-to-skill handoff qua menu ở cuối mỗi skill (brainstorm Phase-4 menu → enrich via
+      ce-plan / execute via ce-work / skip).
+    notable: >-
+      envelope-return là cách skill thành sub-routine composable — cùng gene "worker trả
+      digest" với beehive Delegation contract, nhưng đây là skill-gọi-skill (không phải
+      model-gọi-subagent). Handoff menu = routing prose giữa skill trong chain, đối chiếu
+      beehive:hive-first-skill-router.
+    where:
+      - compound-engineering-plugin@32fae6c:skills/ce-work/references/execution-engines.md
+      - compound-engineering-plugin@32fae6c:skills/ce-brainstorm/references/handoff.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - return-to-caller
+      - structured envelope
+      - handoff menu
+      - skill-as-subroutine
+    decision: {state: candidate}
+    legacy: true
+
+  - key: scheduler-swarm-planning
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `br scheduler` xếp hạng việc-cho-swarm tất định, output mang `schema:
+      "br.scheduler.v1"` + "fallback policy so agents can parse the result safely and
+      preserve conservative ordering when evidence ties" — tie-break tất định ghi thẳng
+      trong contract. Kèm runbook `SWARM_SCALE_TUNING.md`: profile `--lock-timeout` (1000ms
+      probe / default / 60000ms bulk), `BR_DISABLE_READ_ONLY_FAST_OPEN`, per-agent
+      `CARGO_TARGET_DIR` isolation, và một "swarm capacity-planning report"
+      (`br.swarm-capacity-report.v1`) phát green/yellow/red "agent bands" + laptop/small-VM
+      fallback guidance từ số đo count/sync-status/doctor.
+    notable: >-
+      ranking swarm-work có schema versioned + tie-break tất định là mảnh planning mà
+      forgent multi-agent sẽ cần (đối chiếu beehive:orchestrator-assigns-workers wave
+      analysis). "Capacity band" report biến năng lực host thành khuyến nghị số-agent — thực
+      dụng cho fleet không-người-trông.
+    where:
+      - beads-rust@ab0288cb:docs/CLI_REFERENCE.md
+      - beads-rust@ab0288cb:docs/SWARM_SCALE_TUNING.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - br scheduler
+      - brschedulerv1
+      - deterministic tie-break
+      - lock-timeout profile
+      - agent bands
+      - capacity planning
+    decision: {state: candidate}
+    legacy: true
+
+  - key: sdd-ledger-and-circuit-breaker
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `subagent-driven-development`'s core mechanism: a persistent **ledger file**
+      (`progress.md`) is the recovery mechanism across context compaction ("Conversation
+      memory does not survive compaction"); a **capped fix loop** (5 rounds max per task) —
+      rounds 1-3 resume the original implementer, rounds 4-5 dispatch a fresh implementer
+      "on a more capable model"; at round 5 a **circuit breaker** trips and every open
+      finding must be adjudicated by the controller with one of three rulings
+      (wrong/contestable → park; real-but-not-load-bearing → park; real-and-load-bearing →
+      STOP, BLOCKED) — "Adjudicating earlier to end a loop is pre-judging with a different
+      name."
+    notable: >-
+      Ledger line formats are a strict grep-able contract: `Task <N>: complete (commits
+      <base7>..<head7>, review clean)`, `Task <N>: fix round <R>/5 (...)`, `Task <N>: parked
+      — <finding> — ruling: <why>`, `Task <N>: BLOCKED — <reason>`. Explicit rule against
+      pre-judging reviewers: "If the prompt you are writing contains 'do not flag'... you
+      are pre-judging."
+    where:
+      - superpowers@3dcbd5c:skills/subagent-driven-development/SKILL.md
+      - superpowers@3dcbd5c:re-review-prompt.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - ledger
+      - circuit breaker
+      - fix round R/5
+      - load-bearing finding
+      - parked-with-ruling
+    decision: {state: candidate}
+    legacy: true
+
+  - key: sdd-workspace-and-review-scripts
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      3 bash scripts mechanize the SDD loop: `sdd-workspace PLAN_FILE` resolves/creates a
+      per-plan git-ignored workspace at `.superpowers/sdd/<plan-basename>/`
+      (self-`.gitignore`d because "Claude Code treats .git/ as a protected path and denies
+      agent writes there"); `task-brief PLAN_FILE N` uses an `awk` state machine tracking
+      code-fence state so it never false-matches a "# Task N" heading inside a code block;
+      `review-package PLAN_FILE BASE HEAD` builds one diff-package file (`git log
+      --oneline`, `git diff --stat`, `git diff -U10`) so reviewers read one file instead of
+      running git themselves.
+    notable: >-
+      Workspace is plan-scoped specifically to fix a real observed bug: an unscoped
+      `.superpowers/sdd/progress.md` let a follow-up plan in the same tree read a
+      *different* plan's ledger as its own progress (68 files accumulated across 3 plans in
+      the wild before the fix).
+    where:
+      - superpowers@3dcbd5c:skills/subagent-driven-development/scripts/sdd-workspace
+      - superpowers@3dcbd5c:skills/subagent-driven-development/scripts/task-brief
+      - superpowers@3dcbd5c:skills/subagent-driven-development/scripts/review-package
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - plan-scoped workspace
+      - fence-aware awk parser
+      - diff-package file
+    decision: {state: candidate}
+    legacy: true
+
+  - key: shared-team-mode-trailer
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Every agent file ends with an identical "Team Mode (when spawned as teammate)"
+      section: claim a task via `TaskList`/`TaskUpdate`, respect any stated file-ownership
+      boundary, `SendMessage` a summary to the lead on completion, approve
+      `shutdown_request` unless mid-critical-operation.
+    notable: >-
+      one convention duplicated verbatim into every role file rather than factored into a
+      separate orchestration doc agents must cross-reference — trades DRY for each agent
+      file being fully self-contained.
+    where: []
+    legacy_where: '`claude/agents/*.md` (trailer section, all 12 files)'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - team-mode trailer
+      - shutdown_response protocol
+    decision: {state: candidate}
+    legacy: true
+
+  - key: signed-roster-state
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Team membership is a replicated state where every entry is signed by a member key: an
+      append-only `admissions` chain (founder first, each admission signed by an
+      already-admitted machine), per-machine `members` entries (last writer wins, ties
+      broken by signature), `invites` (hash of secret, expiry, optional person), and `meta`.
+      Entries stamped more than a day ahead are refused.
+    notable: >-
+      Admissions are kept forever so "who may sign" never depends on arrival order; tests
+      assert convergence under any merge order, forged entries rejected, and invites dying
+      with their maker. A removed machine is shown the state that says so before being
+      disconnected, and the team link is replaced on removal.
+    where:
+      - reason-network@19b1fbf:src/team.rs
+      - reason-network@19b1fbf:src/daemon/teamops.rs
+      - reason-network@19b1fbf:src/invite.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - admissions chain
+      - LWW roster
+      - invite redeem
+    decision: {state: candidate}
+    legacy: true
+
+  - key: single-execution-worker-for-tiny-small
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      `tiny`/`small` never get a wave — implementation runs through exactly ONE dispatched
+      execution worker under the same execution contract as a swarm worker (AO14). Multiple
+      cells in a `small` lane's 1-3 cells run **serially**, one live worker at a time
+      (hardening-7) — "two or more live small-lane workers for one feature is a
+      standard/high-risk wave shape wearing a small lane." After `[DONE]` the orchestrator,
+      never the worker, authors the done-report from the worker's verbatim diff plus its own
+      fresh verify re-run.
+    where:
+      - beehive@1.18.3:bee-swarming/SKILL.md
+    legacy_where: '`bee-swarming/SKILL.md` §Single execution worker.'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - AO14
+      - single worker
+      - hardening-7
+      - serial doctrine
+    decision: {state: candidate}
+    legacy: true
+
+  - key: small-lane-serial-execution
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 05a131f (AO14 + hardening-7): lane tiny/small vẫn luôn chạy qua **đúng một
+      execution worker được dispatch** — không bao giờ zero (orchestrator tự code trong
+      phiên), không bao giờ wave. Với small (1-3 cell) là SERIAL: claim → dispatch → chờ
+      status token → orchestrator tự viết done-report → mới claim cell kế. Hai execution
+      worker sống cùng lúc trên một feature small = wave standard đội lốt lane small.
+      Execution worker khác hẳn I/O worker (gather/extract/review): có đăng ký swarm, giữ
+      reservation, mang thẩm quyền cell, trả `[DONE]/[BLOCKED]/[HANDOFF]/[NOOP]` chứ không
+      trả digest.
+    notable: >-
+      làm rõ chỗ hay hiểu nhầm của lane scaling: "0 subagent" cho tiny/small là zero
+      subagent NGHI THỨC (reviewer/panel/checker), chưa bao giờ là zero worker. Done-report
+      do orchestrator viết từ diff nguyên văn của worker + lần re-run verify của CHÍNH
+      orchestrator — lời `[DONE]` của worker không bao giờ là bằng chứng.
+    where:
+      - beehive@05a131f:skills/bee-hive/SKILL.md
+      - beehive@05a131f:skills/bee-swarming/SKILL.md
+      - beehive@05a131f:skills/bee-hive/references/routing-and-contracts.md
+      - beehive@05a131f:skills/bee-hive/templates/AGENTS.block.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - AO14
+      - small-lane serial
+      - execution worker vs I/O worker
+      - done-report by orchestrator
+    decision: {state: candidate}
+    legacy: true
+
+  - key: socket-api-control-surface
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      A single local socket (Unix domain socket / Windows named pipe) exposes
+      newline-delimited JSON RPC covering server, workspace, tab, pane, worktree, layout,
+      agent, plugin, and event-subscription methods — the same surface used by the CLI,
+      integrations, and third-party clients.
+    notable: >-
+      `herdr api schema --json` prints a full bundled JSON Schema document
+      (`docs/next/api/herdr-api.schema.json`) covering "raw requests, success responses,
+      error responses, emitted events, and subscription events" — the protocol is
+      self-describing for tool authors rather than only documented in prose.
+    where:
+      - herdr@a0678a3:src/api/mod.rs
+      - herdr@a0678a3:src/api/schema
+      - herdr@a0678a3:workspaces.rs
+      - herdr@a0678a3:panes.rs
+      - herdr@a0678a3:agents.rs
+      - herdr@a0678a3:plugins.rs
+      - herdr@a0678a3:events.rs
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+    legacy_where: >-
+      `src/api/mod.rs`, `src/api/schema/` (per-area schema modules: `workspaces.rs`,
+      `panes.rs`, `agents.rs`, `plugins.rs`, `events.rs`, etc.),
+      `docs/next/website/src/content/docs/socket-api.mdx`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - socket API
+      - JSON RPC
+      - dot-notation methods
+      - JSON Schema
+      - sessionsnapshot
+    decision: {state: candidate}
+    legacy: true
+
+  - key: store-lock-named-mutex
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 05a131f (multi-session-hardening + hardening-1-7-10): primitive khoá đặt-tên chạy
+      chéo tiến trình — `withStoreLock(root, name, fn)` tạo lockfile O_EXCL tại
+      `.bee/locks/<name>.lock`; mọi mutator của cells/claims/reservations/state bọc nguyên
+      thân đọc-kiểm-ghi trong đó. Khoá theo tên hẹp (`cells:<id>`, `reservations`, `state`,
+      `cells-archive`, `worktree-admin`) nên cell khác nhau không nối đuôi nhau. Staleness
+      HAI TẦNG: quá `STALE_MS` (30s) mới chỉ là ỨNG VIÊN, cướp quyền còn đòi pid chủ cũ
+      chứng minh đã chết (`isPidAlive`), hoặc quá trần cứng 1h bất kể liveness (chống pid
+      tái dụng). Cướp bằng atomic rename (kẻ thua ENOENT rồi lùi), release chỉ xoá lock khớp
+      pid+token của chính lần acquire này. CLI đợi ~100 lần (~5s); hook dùng `maxAttempts:1`
+      — hook không bao giờ chờ khoá.
+    notable: >-
+      lý do KHÔNG dùng heartbeat để chứng tươi: chủ khoá hợp lệ có thể chặn event loop nhiều
+      phút vì `spawnSync` (vd verify lúc merge worktree) nên timer không renew được — tươi
+      đến từ việc LÀM XONG rồi nhả, không từ việc nhắn "tôi còn sống". Spike ghi lại: unlink
+      vô điều kiện cho 7-8 "người thắng" cùng lúc, nên rename mới là cửa. Tên khoá còn phải
+      qua bộ lọc ký tự Windows cấm (`:` trong `cells:<id>`) kèm hash tên gốc để hai tên khác
+      nhau không đụng cùng file. Đây là NỀN mà
+      `cross-session-atomic-claims`/`file-reservations` đứng lên — không thay chúng.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/lock.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/cells.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/state.mjs
+      - beehive@05a131f:skills/bee-hive/templates/lib/reservations.mjs
+    contrast: null
+    host: móng concurrency khi forgent chạy đa-agent song song
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - withStoreLock
+      - LOCK_BUSY
+      - HARD_STALE_MS
+      - isPidAlive
+      - atomic rename takeover
+      - hooks try-once
+      - UNSAFE_LOCK_NAME_CHARS
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row store-lock-named-mutex (beehive:store-lock-named-mutex): Named mutex
+        O_EXCL + staleness HAI TẦNG (30s = ứng viên; cướp quyền đòi pid chết hoặc quá trần
+        cứng 1h) + cướp bằng atomic rename + release chỉ xoá lock khớp pid+token của chính
+        mình. Hai chốt thiết kế đắt: (a) KHÔNG dùng heartbeat chứng khoá tươi vì chủ khoá
+        hợp lệ có thể chặn event loop nhiều phút do `spawnSync`; (b) CLI đợi, hook
+        `maxAttempts:1` không bao giờ chờ. E2: đã dogfood, spike ghi lại ca unlink vô điều
+        kiện cho 7-8 "người thắng"
+    legacy: true
+
+  - key: symphony-isolated-runner
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Story → run cô lập: git worktree riêng + copy harness.db + RUN_CONTRACT.json + AGENTS
+      shim → agent chạy → SUMMARY.md + RESULT.json + semantic changeset. Root db không bao
+      giờ là source of truth của run; tiny lane được phép `--here` (in-place, db copy).
+    notable: |-
+      isolation mặc định theo lane; durable changes về qua changeset, không ghi thẳng.
+      Status (v1): moved-to-symphony @9cc306d (decision 0009; nay giao tiếp với harness qua orchestration protocol v1)
+    where:
+      - repository-harness@14e6f10:crates/harness-symphony/src/run.rs
+      - repository-harness@14e6f10:docs/SYMPHONY_QUICKSTART.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    status: moved-to:symphony
+    decision: {state: candidate}
+    legacy: true
+
+  - key: task-reviewer-diff-scoped-merge
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      SDD's per-task review was root-caused (2026-06-09) doing "branch-review-scale work on
+      single-task diffs" (one reviewer ran 50+ Bash commands over ~200s) because the
+      reviewer prompt inherited a merge-readiness template. Fix: merged spec-compliance +
+      code-quality into one self-contained, diff-scoped `task-reviewer-prompt.md` with a
+      third verdict channel (`⚠️ Cannot verify from diff`).
+    notable: >-
+      Root cause was template inheritance, not reviewer instructions — a case of the wrong
+      prompt shape silently expanding review scope.
+    where:
+      - superpowers@3dcbd5c:skills/subagent-driven-development/task-reviewer-prompt.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - diff-scoped review
+      - merge-readiness-template leak
+      - cannot-verify verdict
+    decision: {state: candidate}
+    legacy: true
+
+  - key: three-tier-model-rubric-with-pinned-agent-types
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Every dispatch is judged into one of 3 tiers at dispatch time by the orchestrator
+      (never fixed at planning — a planning `tier` is at most an overridable hint):
+      `extraction` (pure retrieval/mechanical edits) → `subagent_type: "bee-extract"`;
+      `generation` (normal implementation, the default) → `"bee-gather"`; `ceiling`
+      (integration/architecture/security-sensitive/high-risk, "where a wrong call is
+      expensive") → no rendered agent, IS the session model. Marker must anchor to the first
+      token of the dispatch prompt/description or the model-guard hook denies it.
+    notable: >-
+      "Keep ceiling scarce — if `bee_status` flags ceiling scarcity, re-judge routine cells
+      downward before spawning" — a resource-pressure signal feeding back into tier choice,
+      not just a one-way assignment.
+    where:
+      - beehive@1.18.3:bee-swarming/SKILL.md
+      - beehive@1.3.9:AGENTS.md
+    legacy_where: '`bee-swarming/SKILL.md` (Tier judgment, decision 0016).'
+    contrast: null
+    host: src/runner/dispatch.mjs (chỗ `modelForTier(cfg, work.tier)`) + nơi soạn gói dispatch
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R3 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - tier rubric
+      - bee-gather/bee-extract/bee-review
+      - pinned agent types
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row dispatch-tier-judged-at-dispatch
+        (beehive:three-tier-model-rubric-with-pinned-agent-types +
+        beehive:fan-out-cost-tiering-rubric): **From deep-dive
+        parallel-decomposition-and-merge, cập nhật 2026-08-06.** beehive phán model tier TẠI
+        LÚC dispatch bằng chính orchestrator, và *"never fixed at planning — a planning
+        `tier` is at most an overridable hint"* (decision 0016), có ghi lại lựa chọn để đo
+        độ khan hiếm của tier đắt (`cells tier`), cộng feedback ngược từ áp lực tài nguyên
+        (*"if `bee_status` flags ceiling scarcity, re-judge routine cells downward"*). fgOS
+        hôm nay KHÔNG có bước phán này: `src/runner/dispatch.mjs:1053-1054` suy model thẳng
+        từ `work.tier` — mà `work.tier` (`light`/`standard`/`heavy`) là một field mang HAI
+        NGHĨA: `gate-bypass.mjs`'s `isTierCovered` cũng đọc chính nó như lượng nghi thức quy
+        trình. **Đính chính 2026-08-06 (reality check tsk-503):** chiều "field nào là kẻ đến
+        sau" ngược với bản ghi đầu -- `src/state/work.mjs:136-144` khai `work.tier` là *the
+        cost/cognitive weight a work item self-declares; the runner maps tier -> model via a
+        config table at dispatch time*, PROVISIONAL, kèm cảnh báo *Do not let the two drift
+        apart*. Vậy tier->model là nghĩa GỐC và dispatch làm đúng schema; nghi-thức là nghĩa
+        mượn về sau, nên bên cần field riêng nhiều khả năng là gate-bypass. Giá trị thật
+        hiện rõ khi có gói mệnh lệnh soạn động (`tsk-2t6` D3): gói động không có
+        `capacities.<id>` nào giữ model/provider, nên thiếu bước phán tier per-dispatch thì
+        nó buộc rơi về một backend mặc định. R3: chạm tầng dispatch + tách nghĩa một field
+        đang được hai hệ đọc; E2: beehive production 1.18.3, có hook `bee-model-guard` cắn
+        thật; F2: thêm bước phán + chỗ ghi lựa chọn, không phải máy mới
+    legacy: true
+
+  - key: twelve-agent-role-catalog
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      12 narrowly-scoped subagents (brainstormer, code-reviewer, code-simplifier, debugger,
+      docs-manager, fullstack-developer, git-manager, journal-writer, planner,
+      project-manager, researcher, tester, ui-ux-designer), each with an explicit tool
+      allowlist that encodes its authority boundary — e.g. code-reviewer has Write/Edit but
+      is told those are for review reports only, never source edits; project-manager has no
+      Bash at all (only `BashOutput`/`KillBash` — can inspect/kill, not launch); git-manager
+      has no Edit/Write.
+    notable: >-
+      the tool grant itself is part of the role definition, not just a prose instruction —
+      e.g. `researcher.md`'s frontmatter genuinely omits Edit/Write, so "research doesn't
+      implement" is structurally enforced, not just stated.
+    where: []
+    legacy_where: '`claude/agents/*.md`'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - per-role tool allowlist
+      - model-per-role assignment
+    decision: {state: candidate}
+    legacy: true
+
+  - key: two-tier-locking-app-backoff
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Hai primitive concurrency KHÁC nhau cho mục đích khác nhau: `.write.lock` blocking
+      exclusive (serialize MỌI process mutate, timeout mặc định 30s, fast-path `try_lock()`
+      rồi poll) vs `.sync.lock` advisory non-blocking (`try_sync_lock` trả `Ok(None)` khi
+      bận, không chờ). Trên nữa, `with_write_transaction` retry `BEGIN IMMEDIATE` 8 lần với
+      **exponential backoff + ±25% jitter** (~12.7s tổng) — và cố ý đặt `busy_timeout=0` vì
+      busy-wait native của fsqlite hot-spin 100% CPU; app-level backoff thay để desync dưới
+      contention. WAL checkpoint PASSIVE mỗi 50 mutation (không chặn reader/writer).
+      Mid-mutation DB hỏng → `retry_mutation_with_jsonl_recovery` rebuild DB từ JSONL rồi
+      chạy lại closure (staged event-attribution phải sống qua retry).
+    notable: >-
+      bài học concurrency thực chiến: (a) tách lock chờ-được vs lock thử-rồi-bỏ theo ngữ
+      nghĩa; (b) khi backend busy-wait đốt CPU, tắt nó và tự backoff+jitter ở app-level để
+      chống thundering-herd — cực hợp forgent nếu swarm nhiều agent tranh cùng store. Đối
+      chiếu cạn: beehive dùng O_EXCL file claim + TTL/heartbeat; br thêm chiều
+      backoff-jitter chống contention storm mà beehive chưa cần (chưa nhiều writer đồng
+      thời).
+    where:
+      - beads-rust@ab0288cb:src/coordination.rs
+      - beads-rust@ab0288cb:src/health.rs
+      - beads-rust@ab0288cb:docs/SWARM_SCALE_TUNING.md
+      - beads-rust@ab0288cb:docs/reliability/HEALTH_CONTRACT.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - writelock vs synclock
+      - BEGIN IMMEDIATE
+      - jittered backoff
+      - busy_timeout=0
+      - thundering herd
+      - WAL passive checkpoint
+      - jsonl-recovery retry
+    decision: {state: candidate}
+    legacy: true
+
+  - key: unattended-agent-accepted-risk-posture
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Every `bee-herding` working agent runs `claude --permission-mode bypassPermissions`
+      with **no tool allowlist** — can run any command, edit any file, unattended,
+      explicitly recorded as the owner's accepted risk (not a default). Blast radius
+      reasoning stated plainly: confined to its own worktree/branch is "a filesystem-and-git
+      boundary, not a security sandbox" — the agent still shares the machine, network, user
+      credentials, and every ambient tool. Control panes (the loop itself) run under a
+      narrow enumerated `--allowedTools` list instead — a deliberate split, since a
+      read-only control pane literally cannot dispatch or merge.
+    notable: >-
+      Names its own limits honestly: narrowing the control pane "does not sandbox
+      agent-authored code" — the merge pane still executes the verify suite against code the
+      unattended worker wrote.
+    where:
+      - beehive@1.18.3:bee-herding/SKILL.md
+    legacy_where: '`bee-herding/SKILL.md` §Permission posture (D7-FINAL/D22).'
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - bypassPermissions
+      - accepted risk
+      - control-pane allowlist
+    decision: {state: candidate}
+    legacy: true
+
+  - key: wait-primitives
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Two first-class wait verbs for scripting: `wait output <pane> --match <text|regex>`
+      for generic command completion, and `wait agent-status <pane> --status <state>` for
+      coding-agent lifecycle. Waits match immediately if already true or block for the next
+      transition.
+    notable: >-
+      SKILL.md explicitly tells agents to separate the two: "Inspect before waiting. Read
+      current output first, then wait for the next state." and to use `pane run`/`wait
+      output` for ordinary commands vs `agent start`/`wait agent-status` for agent targets.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
+      - herdr@a0678a3:src/api/wait.rs
+      - herdr@a0678a3:SKILL.md
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - wait output
+      - wait agent-status
+      - event subscription
+      - blocking CLI wait
+    decision: {state: candidate}
+    legacy: true
+
+  - key: workspace-tab-pane-model
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Three-level session hierarchy — workspace (project container) → tab (layout) → pane
+      (real terminal, BSP split tree). IDs are short stable opaque handles (`w1`, `w1:t1`,
+      `w1:p1`) that are never reused or retargeted; closed IDs stay dead and moved panes get
+      new IDs.
+    notable: >-
+      SKILL.md is blunt about the ID contract for agent callers: "Closed tab and pane IDs
+      are not reused and do not retarget later resources... Re-read create, split, move,
+      list, or get responses after mutations; never construct an ID from a workspace or
+      display number."
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/concepts.mdx
+      - herdr@a0678a3:SKILL.md
+      - herdr@a0678a3:src/workspace.rs
+      - herdr@a0678a3:src/layout.rs
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - workspace
+      - tab
+      - pane
+      - opaque IDs
+      - BSP layout
+    decision: {state: candidate}
+    legacy: true
+
+  - key: worktree-as-workspace
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Git worktree checkouts are first-class Herdr workspaces with provenance:
+      `worktree.create` makes a checkout (existing branch or new from base/HEAD), opens it
+      as a grouped child workspace; `worktree.open` reattaches; `worktree.remove` runs `git
+      worktree remove` (never deletes the branch) and requires `--force` confirmation on a
+      dirty checkout.
+    notable: >-
+      Deleting a worktree is a distinct, explicit action from closing the workspace:
+      "`workspace close` closes Herdr state only. `worktree remove` is the explicit checkout
+      deletion path... requires `--force` when Git refuses a dirty checkout." Generated
+      branch slugs use a small adjective/noun word list (`src/worktree.rs`) rather than
+      random hashes.
+    where:
+      - herdr@a0678a3:docs/next/website/src/content/docs/socket-api.mdx
+      - herdr@a0678a3:docs/next/website/src/content/docs/configuration.mdx
+      - herdr@a0678a3:src/worktree.rs
+      - herdr@a0678a3:src/app/api/worktrees.rs
+      - herdr@a0678a3:src/app/api/worktrees/deferred.rs
+    legacy_where: >-
+      `docs/next/website/src/content/docs/socket-api.mdx`,
+      `docs/next/website/src/content/docs/configuration.mdx` (`[worktrees] directory`),
+      `src/worktree.rs`, `src/app/api/worktrees.rs`, `src/app/api/worktrees/deferred.rs`
+    contrast: null
+    score:
+      relevance: null
+      facts: null
+      evidence: null
+      effort: null
+      why: legacy v1 entry; not yet scored against the goal
+    keywords:
+      - git worktree
+      - workspace grouping
+      - worktree provenance
+      - branch slug
+    decision: {state: candidate}
+    legacy: true
+
+  - key: worktree-merge-staged-verify-gate
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Từ 05a131f (worktree-ux/hardening): `bee worktree merge --id` merge nhánh worktree về
+      main dạng GIAO DỊCH DÀN TRẬN — `git merge --no-ff --no-commit` stage trước, chạy
+      verify của host trên cây chưa commit, CHỈ commit khi xanh. Verify đỏ → `git merge
+      --abort` + bằng chứng 3 phần (HEAD không đổi, không còn MERGE_HEAD, tracked status
+      sạch) và trả typed `MERGE_VERIFY_RED`, **không bao giờ tạo merge commit**. Có cả guard
+      hậu-commit bắt verify tự sửa file tracked (`verify_mutated_tracked_files`). Toàn thân
+      dưới khoá `worktree-admin`.
+    notable: >-
+      thay hợp đồng D8 cũ (verify đỏ vẫn để lại merge commit không ai rollback). Đây là
+      **cổng xung đột NGỮ NGHĨA**: git merge sạch không chứng minh hệ thống còn chạy —
+      verify trên cây đã stage mới chứng minh. Mẫu trực tiếp cho forgent khi nhiều luồng
+      việc song song phải hợp nhất: "main byte-untouched khi thất bại" là bất biến kiểm
+      được, không phải lời hứa.
+    where:
+      - beehive@05a131f:skills/bee-hive/templates/lib/worktree-store.mjs
+      - beehive@05a131f:skills/bee-hive/templates/bee.mjs
+      - beehive@05a131f:docs/specs/worktree-parallelism.md
+    contrast: null
+    host: src/runner/merge.mjs
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 3
+      why: >-
+        legacy porting score R2 E2 F3 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - staged merge
+      - MERGE_VERIFY_RED
+      - main-untouched proof
+      - semantic conflict gate
+      - worktree-admin lock
+    decision:
+      state: ported
+      reason: >-
+        porting-log row worktree-merge-semantic-gate
+        (beehive:worktree-merge-staged-verify-gate): **Sửa 2026-08-05 (deep-dive
+        parallel-decomposition-and-merge):** hàng này lỗi thời — tính năng đã tồn tại.
+        `src/runner/merge.mjs` implement đúng giao dịch dàn trận: `git merge --no-commit
+        --no-ff` stage trước, verify chạy trên cây CHƯA commit, chỉ commit khi xanh, đỏ thì
+        `git merge --abort` (comment nguồn:
+        `docs/history/pr-lifecycle/reports/validation-s1-gate.md`, spike "nocommit-probe").
+        Không rõ port có TRỰC TIẾP từ beehive hay hội tụ độc lập (không có evidence trong
+        code trỏ ngược nguồn) — giữ Score cũ vì chưa xác minh được đường đi, chỉ sửa
+        Status/Local cho khớp thực tế
+      local: worktree-merge-staged-verify-gate → merge.mjs
+    legacy: true
+
+  - key: worktree-protected-attestation
+    domains:
+      - orchestration
+    layer: null
+    what: >-
+      Before dispatching parallel workers into git worktrees, the orchestrator captures
+      canonical identity facts itself — `commonDir`, `worktreePath`, `worktreeId`,
+      `headRef`, `baseCommit`, `declaredPaths`, `reservedPaths` — *before* any worker
+      exists, never populated from worker-claimed data. Post-dispatch, four typed halts
+      (`WORKTREE_ATTESTATION_UNAVAILABLE`, `WORKTREE_IDENTITY_MISMATCH`,
+      `WORKTREE_BASE_ANCESTRY_MISMATCH`, `WORKTREE_RESERVED_DIFF_MISMATCH`) stop on any
+      divergence.
+    notable: >-
+      Explicit threat model: "a same-UID worker is cooperative and fallible, not a security
+      principal" — git metadata is treated as consistency evidence the orchestrator itself
+      reads, not as an authorization signal a worker could assert.
+    where:
+      - beehive@1.3.9:.claude/skills/bee-swarming/SKILL.md
+      - beehive@05a131f:.bee/bin/lib/state.mjs
+      - beehive@05a131f:.bee/bin/lib/worktree-store.mjs
+      - beehive@05a131f:.gitattributes
+      - beehive@05a131f:.bee/bin/bee.mjs
+      - beehive@05a131f:docs/specs/workflow-state.md
+      - beehive@05a131f:docs/history/worktree-isolation/CONTEXT.md
+    contrast: null
+    host: >-
+      chèn quanh `resolveExecutorConfig` (decision 0026 cli/spawn path, `capacities.<id>`)
+      cho nửa (a); `src/runner/frozen-judge.mjs` mở rộng cho nửa (b)
+    score:
+      relevance: null
+      facts: null
+      evidence: 2
+      effort: 2
+      why: >-
+        legacy porting score R2 E2 F2 (reach dropped); relevance and impact not yet scored
+        against the goal
+    keywords:
+      - worktree attestation
+      - identity mismatch
+      - threat model
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row worktree-dispatch-attestation
+        (beehive:worktree-protected-attestation + beehive:independent-feature-worktrees):
+        **From deep-dive parallel-decomposition-and-merge (2026-08-05).** Hai nửa của cùng
+        một máy trong beehive: (a) chụp `baseCommit`/`headRef`/`declaredPaths` bởi CHÍNH
+        orchestrator TRƯỚC dispatch, không bao giờ nhận từ worker; (b) sau khi worker trả,
+        so diff thực với footprint khai — lệch thì gắn cờ, không tự fail (cùng tinh thần
+        advisory của STR63 frozen-judge). fgOS đã có nửa (b) nhưng THU HẸP chỉ còn file dạng
+        test/CI/lockfile/manifest (`FROZEN_JUDGE_PATTERNS`); mở rộng thành gác
+        diff-toàn-phần quan trọng hơn khi executor là agy/opencode — tiến trình ngoài hoàn
+        toàn (luôn cli/spawn per decision 0026 quy tắc 3), kém tin hơn cả subagent Claude
+        cùng nhà mà chính beehive gọi là "cooperative and fallible, not a security
+        principal". Nửa (a) chưa có — hiện chỉ kiểm danh tính worktree (`isMainWorktree`)
+        TẠI MERGE, không chụp SỚM; điểm chèn tự nhiên là ngay quanh lời gọi
+        `resolveExecutorConfig` (một adapter chuẩn hoá duy nhất, per decision 0026 — không
+        cần biết adapter spawn agy/opencode cụ thể ra sao). R2: một component (dispatch-prep
+        + frozen-judge), không đổi kiến trúc; E2: beehive hardened qua nhiều vòng, dogfood;
+        F2: mở rộng module đã có (`normalizePath`/Set matching tái dùng được), không phải
+        máy mới
+    legacy: true
