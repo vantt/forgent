@@ -3,6 +3,60 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: scoped-invariant-checks-empirical-plus-static
+    domains:
+      - quality-gates
+      - tooling
+    layer: enforcement
+    what: >-
+      After incidents the team added doctor checks in two kinds. Empirical: TA1 fails when a
+      run with a terminal status still holds a concurrency slot. Static: TA2 fails if the
+      workflow engine file assigns a terminal status literal to the run manifest, scoped to
+      that one file by a regex, not a repo-wide grep; SR1 fails when a hook re-implements
+      the session-root ancestor walk instead of calling the shared resolver; SF1/EF1 fail on
+      domain vocabulary in extracted foundation modules.
+    notable: >-
+      Origin: the engine wrote a terminal status directly, bypassing the state machine, the
+      slot release and the completion path, so headless runs leaked slots; the fix made one
+      completion path (`run-update.py`) and the check makes the invariant enforcing ('an
+      invariant is not done until a check FAILs on its violation'). Two related
+      convergences: the agent-concurrency slot got one lock primitive (`run_lock`) instead
+      of a hand-rolled O_EXCL lock beside it, and session artifacts got one root resolver
+      after events and errors landed in different physical trees. Scoping a static guard to
+      the offending file avoids false positives on other sanctioned writers.
+    where:
+      - marketing-cockpit@cb33a97b7aff
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_terminal_authority.py#L1-L29
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_terminal_authority.py#L53-L61
+      - marketing-cockpit@019fcdc4265f
+    contrast: extends
+    host: packages/component-authority
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: two completion paths leak slots and silently fail parent runs; c: TA1, TA2, SR1,
+        SF1, EF1 all follow the pattern; d: each is a failing check; e: leaked slots and
+        split trees showed no error. Evidence 2: fixed from observed incidents. Effort 1:
+        small checks. Overlaps the existing doctor-invariant-in-verify; this adds the
+        empirical-plus-scoped-static pairing.
+    final_score: 16
+    keywords:
+      - terminal authority
+      - slot leak
+      - single completion path
+      - scoped grep guard
+    decision: {state: candidate}
+
   - key: reliability-gate-suite
     domains:
       - quality-gates
@@ -119,6 +173,51 @@ lessons:
         port: cửa này KHÔNG đọc cờ bypass — an-toàn-cấu-trúc ≠ checkpoint-của-người. E2: một
         nguồn nhưng đã dogfood thật (sinh ra từ GH #27 vá vòng lặp có thật)
 
+  - key: pack-conformance-cross-reference-checks
+    domains:
+      - quality-gates
+      - workflow
+    layer: enforcement
+    what: >-
+      `doctor_pack_conformance.py` adds PC1-PC5: every signal a workflow's frontmatter emits
+      or listens for must exist in the signal catalog; every `target_resolver` used in
+      promotion rules must be registered; every hook `kind` must be in a known enum; PC4/PC5
+      are forward-compatible placeholders that pass with a 'not yet built' note while the
+      registry module is absent, then auto-activate, and warn (not fail) when the module's
+      shape no longer matches.
+    notable: >-
+      Each sub-check compares two independently maintained data sources, so a typo or a
+      removed name is caught at authoring time, not at promotion time when the script exits.
+      The placeholder trick lets a check land before the thing it checks, without inventing
+      a contract for an undesigned module. A pack author gets one report of dangling
+      references. Fits the host where plans, workflows and instructions reference ids across
+      files.
+    where:
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_pack_conformance.py#L1-L62
+    contrast: extends
+    host: docs/platform/governance.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a typo'd signal or resolver name breaks only when the run reaches it; c: PC1-PC3
+        each apply it; d: doctor check; e: silent until runtime. Evidence 1: one source.
+        Effort 1: a check per reference pair.
+    final_score: 8
+    keywords:
+      - dangling reference
+      - forward-compat placeholder
+      - PC1
+    decision: {state: candidate}
+
   - key: typed-word-confirmation-for-destructive-actions
     domains:
       - quality-gates
@@ -231,6 +330,88 @@ lessons:
         phase-transition guard
     legacy: true
 
+  - key: allowlist-entry-needs-real-reason-and-known-rule
+    domains:
+      - quality-gates
+      - tooling
+    layer: enforcement
+    what: >-
+      The skill-description linter loads a JSON allowlist of silenced rules; each entry is
+      rejected (exit 1) unless it has a reason of >=20 trimmed chars (placeholders like
+      'ok'/'tbd' fail) and every rule id it lists is in the known-rule set, so a typo cannot
+      silently allow nothing.
+    notable: >-
+      Every suppression list rots into a rubber stamp. Making the justification a validated
+      field (length floor, shared validator module) and the rule ids a closed set turns the
+      allowlist into an audit trail instead of an escape hatch; the header comment adds
+      'prefer fixing metadata over allowlisting' and the shipped list is empty. Trade-off: a
+      length floor measures effort, not truth. For fgOS it means: any waiver/skip file (lint
+      allowlists, convention exceptions, debt-ok markers) should validate reason and target
+      id at load time.
+    where:
+      - claudekit-engineer@ed8a1fa7a9db:scripts/lib/validate-allowlist-reason.js#L3-L37
+      - claudekit-engineer@ed8a1fa7a9db:scripts/check-skill-descriptions.js#L161-L216
+      - claudekit-engineer@ed8a1fa7a9db:scripts/skill-description-lint-allowlist.json#L1-L4
+    contrast: extends
+    host: >-
+      packages/convention/contracts/convention.rules.v1.json;
+      core/instructions/ready-plan-runs-unattended.md (debt-ok marks)
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (quality gates, no faked green). a: waiver files without validated reasons
+        let red be silenced with no record; b: host has no shared reason/target validator
+        for its waivers that I could verify; d: lands as a load-time check. One source.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: plan-closing-sections-run-before-final-review
+    domains:
+      - quality-gates
+      - planning
+    layer: enforcement
+    what: >-
+      Task briefs are cut at the first plan-level heading after the last task, so the plan's
+      own closing checks (with Expected: lines) are in no brief. The controller must read
+      those closing sections and run every check, comparing each Expected line, before the
+      final whole-branch review, and must ignore the author's notes about handing the plan
+      off. Each task brief also carries the plan's goal and global constraints, and
+      reviewers get full commit messages.
+    notable: >-
+      Closes a gap where requirements outside the task briefs are never verified: the
+      executor derives them from the plan directly. Fits fgOS's rule that the closing gate
+      proves the plan's own change; here the plan itself declares checks and the lead must
+      run them, with a spelled-out boundary between steps and handoff notes. Cheap to adopt
+      as a line in the lead's closing procedure.
+    where:
+      - >-
+        superpowers@522986dabe61:skills/subagent-driven-development/references/final-review.md#L6-L13
+      - superpowers@522986dabe61:RELEASE-NOTES.md#L48-L52
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (done must be proven). a: a requirement outside every task brief ships
+        unchecked; b: host closing gate runs release check but does not read plan-declared
+        checks; d: executable Expected: comparisons. One source.
+    final_score: 6
+    decision: {state: candidate}
+
   - key: advisor-consult-gate-precondition
     domains:
       - quality-gates
@@ -337,6 +518,52 @@ lessons:
         2026-07-13: forgent chốt tiến tới multi-agent fan-out → đây thành TIỀN-ĐIỀU-KIỆN của
         fan-out, không được mở song song trước khi có anti-loop/circuit-breaker.** E2: sinh
         từ ràng buộc fleet-không-người-trông của fgOS
+
+  - key: named-reward-hacking-patterns
+    domains:
+      - quality-gates
+      - self-improvement
+    layer: wording
+    what: >-
+      br's AGENTS.md defers to a suite-wide list of twelve named reward-hacking patterns
+      (gate self-weakening, proof-class inflation, golden regeneration reflex, commit-stream
+      pumping, tautological tests, easy-lever cherry-picking, close-pump abuse,
+      scope-splitting, spec-editing as progress, conformance metastasis, dependency
+      smuggling, bench-path hardcoding) and restates the three that decide whether a number
+      is real.
+    notable: >-
+      Naming the failure modes makes them reviewable and quotable in an audit. Key rules:
+      never weaken a gate to land a change and, when a gate is truly defective, meet the
+      evidence standard and publish the win/lose split of what the fix admits; reporting a
+      loss is a success (one line, revert, next lever); the long list lives in one parent
+      file and is deliberately not duplicated so it cannot drift. fgOS has the one-sentence
+      L5 ban on test-only switches; a named list gives reviewers and the coach vocabulary
+      for the rest, to be added to the definition-of-done or review checklist. Cost: wording
+      only; the parent file itself was not available to read, so only the names are
+      evidenced.
+    where:
+      - beads-rust@e69db8ba203f:AGENTS.md#L13-L32
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: green faked by test-only switches is named in failures_it_prevents; b: only one
+        pattern of twelve is named in the host; e: several patterns were already observed in
+        the suite per its own text. Effort 1: wording. The pattern list itself was not
+        readable (outside the clone), so evidence is limited to the names.
+    final_score: 6
+    keywords:
+      - reward hacking
+      - gate self-weakening
+    decision: {state: candidate}
 
   - key: doc-rot-close-gate-bundle
     domains:
@@ -547,6 +774,46 @@ lessons:
       - two-stage review
     decision: {state: candidate}
 
+  - key: validator-severity-tiers-stable-codes-injected-clock
+    domains:
+      - quality-gates
+      - tooling
+    layer: validation
+    what: >-
+      `validate.py` reports errors (conformance failures), warnings (values that miss other
+      sections, including non-concept .md files) and info (stale concept, verification older
+      than content), each with a stable code (E00x, W1xx, I20x) and a path and line. Exit 0
+      with no errors (also no warnings under `--strict`), 1 on errors, 2 on a usage or setup
+      problem; `--json` for machines and `--now` injects the clock so staleness is testable.
+    notable: >-
+      It maps the spec's hard floor and its advisory families onto three levels, so advisory
+      trust and lifecycle metadata can never fail a bundle but are still surfaced, and a
+      reader can cite a code instead of prose. The shipped example bundles are run through
+      it in tests, so the examples are conformance fixtures, not decoration. The injected
+      clock is what makes the freshness tests deterministic. Overlaps fgOS lint severity
+      lessons; the new parts are stable codes per finding and an injectable now.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L16-L30
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L100-L106
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L151-L168
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L193-L205
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L270-L284
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (quality-gates). a: one severity for everything makes teams either ignore
+        the tool or fail on advice; d: exit codes and strict mode are the gate. Related
+        severity lessons exist from other sources but cover different mechanisms. Effort 1.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: deletion-gated-by-subagent-verification
     domains:
       - quality-gates
@@ -693,6 +960,193 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: verification-expires-on-content-change
+    domains:
+      - quality-gates
+      - context-memory
+    layer: enforcement
+    what: >-
+      OKF v0.3 computes a concept's trust tier only from verification events whose `at` is
+      equal to or later than `generated.at`; an earlier event stays as history ("verified
+      before the last change") but gives no tier. `generated.at` moves only on a meaningful
+      change, not on format, whitespace or link repair.
+    notable: >-
+      v0.2 derived the tier from `verified` alone, so an agent rewrite after a human review
+      still showed 'human-reviewed' although the human never read the new text. v0.3 lists
+      this as one of its two breaking changes and accepts that tiers can only go down ('the
+      safe direction'). scan.py computes it mechanically and the validator raises info I204
+      so the producer must re-verify. The same shape fits fgOS approvals: an approval or
+      review counts only while the content it covered is unchanged.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L325-L335
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L728-L735
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L306-L306
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L163-L175
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L316-L332
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L418-L419
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (quality-gates). a: an approval recorded before a later rewrite is still
+        read as approval, which is the 'called done before it is durable' failure; d: it is
+        a pure timestamp comparison that becomes a check; e: the stale approval is invisible
+        while wrong, and v0.3 shipped it as a breaking correction. One line of descent
+        (extends okf generation-verification-separation). Host fact b not claimed: I did not
+        confirm whether fgOS invalidates an approval when the approved plan text changes.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: afg-guard-probe-verdict
+    domains:
+      - quality-gates
+      - safety
+      - testing-evals
+    layer: enforcement
+    what: >-
+      When an autonomous run's own change loosens a guard file (linter settings, a guard
+      test), the script refuses to land it on prose. A fresh worker that did not write the
+      change returns one JSON verdict per guard (narrow, probe_is_real, a planted-violation
+      diff, the check command, the text the check must print); the script applies the probe
+      in a clean worktree, runs the check, and passes only if the check fails with that
+      text.
+    notable: >-
+      Turns 'is this relaxed check still a real check?' from a reviewer opinion into an
+      executed probe: the guard is proven to still catch the kind of violation the change
+      loosened it for. The probe is planted in ordinary code, never a test, and may not
+      touch another guard or a file mode. A companion rule in the code-review rubric: a fix
+      that would let a safety check accept what the reviewed change makes it refuse is
+      always routed to a person, however small. Cost: one extra independent worker plus a
+      clean-worktree run per guard file. For fgOS this is the missing mechanical half of
+      'never add a switch that skips checks to get green' (L5): the rule forbids weakening a
+      proof, the probe detects it.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/landing.md#L34-L42
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L2908-L2936
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L2984-L2996
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/ce-code-review/references/action-class-rubric.md#L55-L55
+    contrast: new
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (plans, gates and proof). a: a gate loosened to get green is the 'green
+        faked' failure of L5/L9; b: the host's rule is prose and reviewer-checked, no
+        executed probe; d: lands as a script step in the closing gate for any diff touching
+        a guard file. One source.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: attestation-gate-outcome-table
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The consumer skill maps each outcome of an attested computation to exactly what may be
+      shown: passed and fresh shows value, verdict and receipt reference; passed but stale
+      shows a warning; failed shows no value in any form, even inside an explanation, only
+      the reason; did not run shows the computation with parameters bound and says it did
+      not run; no `runtime` or `attester` is never called attested; missing computation is
+      'not attestable'.
+    notable: >-
+      v0.2 recorded the contract; v0.3 skills add the enforcement table at the point of use,
+      including the case where the agent cannot execute: it must not write its own query as
+      a fallback. It separates two questions: `verified` says the definition still matches
+      policy, attestation says this run used the sanctioned computation, and both are
+      reported. This is the 'run is not done until proven' shape for numbers shown to a
+      human.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/references/trust.md#L64-L75
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L82-L100
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L526-L526
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L674-L674
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (quality-gates). a: an unverified number is shown as if proven; b: the
+        existing attested-computation-contract lesson has no per-outcome display rule; d: a
+        lookup table that becomes a gate. Not e. Effort 2: a gate step in each report path.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: authority-gated-invariant-encoding
+    domains:
+      - quality-gates
+      - safety
+      - skills
+    layer: enforcement
+    what: >-
+      Explicit-only skill $encode-invariant turns an accepted rule into a native mechanical
+      check: it must cite accepted authority first and stops before edits if authority is
+      absent or ambiguous; code, tests, defaults and conventions are explicitly barred from
+      counting as authority. The guard needs a positive and a negative proof and a
+      diagnostic naming the violating item, the rule, the authority source and a next
+      action.
+    notable: >-
+      Separates "a check enforces policy" from "a check creates policy". Reuses the
+      repository's existing validation owner instead of adding a framework. Reports four
+      enforcement levels (local command, optional hook, CI invocation, branch protection)
+      independently and states that none proves the next ("CI presence is not a required
+      check; green is not proof of merge blocking"). For fgOS: a gate-writing rule for
+      agents that add checks (authority check, doctor rows, convention rules) that blocks a
+      check being written from observed behaviour, requires a deliberately failing fixture,
+      and stops "green" from being claimed as merge enforcement (L5, L9).
+    where:
+      - repository-harness@485fd4062be1:.agents/skills/encode-invariant/SKILL.md#L16-L61
+      - repository-harness@485fd4062be1:docs/patterns/encoding-invariants.md#L62-L98
+      - >-
+        repository-harness@485fd4062be1:docs/decisions/0028-authoritative-invariant-encoding.md#L22-L39
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (quality-gates, safety). a: an agent adding a check from existing behaviour
+        or declaring merge enforcement from workflow text breaks L5/L9 "proof means done";
+        b: host DoD item 5 demands real green but has no authority-first rule or four-level
+        enforcement report for new guards; d: lands as required handback fields plus a
+        negative-fixture requirement in plan check. One source.
+    final_score: 3
+    keywords:
+      - authority gate
+      - negative proof
+      - enforcement levels
+    decision: {state: candidate}
+
   - key: config-reference-consistency-check
     domains:
       - quality-gates
@@ -813,6 +1267,45 @@ lessons:
       - advisory-at-authoring
     decision: {state: candidate}
 
+  - key: retired-mechanism-triple-proof
+    domains:
+      - quality-gates
+      - config-packaging
+    layer: validation
+    what: >-
+      When ClaudeKit retired its team hook handlers and global team rules, one test asserts
+      three things: the files no longer exist in source, the installer metadata `deletions`
+      list names each so existing installs are cleaned, and no README/docs/skill/rule text
+      still mentions the retired scripts; a fourth test asserts team rules ship only inside
+      the team skill, not in global always-loaded rules.
+    notable: >-
+      Removal is a three-surface change (source, already-installed copies, prose) and any
+      one can be forgotten; this binds them in a single test so a retirement is complete or
+      red. It is the verification half of skill-metadata-deletion-tracking. Trade-off: the
+      retired-name list is hand-kept. For fgOS it means: the L10 'delete the old path in the
+      same change' rule and 'deleting a mechanism retires its tests' can be proven
+      mechanically for shipped payloads: absent in tree, recorded as a deletion for
+      installed releases, absent from docs.
+    where:
+      - claudekit-engineer@ed8a1fa7a9db:scripts/team-surface-contract.test.cjs#L40-L129
+    contrast: extends
+    host: core/instructions/design-principles.md (principle 1, 8); packages/distribution
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (two mechanisms drift; old path not deleted, L10). a: a retired mechanism
+        lingers in docs or installed copies; b: no mechanical retirement proof seen in host;
+        d: a test. One source.
+    final_score: 3
+    decision: {state: candidate}
+
   - key: semantic-judge-verdict-loop
     domains:
       - quality-gates
@@ -872,6 +1365,78 @@ lessons:
         PASS sau đó cap lại được không cần verify mới. F3 vì cần cả judge dispatch lẫn
         schema lẫn sửa lifecycle. Cân với `signal-scaled-review-roster` (CE) khi thiết kế —
         hai nửa khác nhau của cùng bài toán
+
+  - key: release-is-a-draft-until-assets-are-tested
+    domains:
+      - quality-gates
+      - config-packaging
+    layer: enforcement
+    what: >-
+      A tag build creates the GitHub release as a draft (release candidates stay
+      prerelease), which installs and auto-updates cannot see; assets are tested on every
+      platform first and publishing the draft is what ships it.
+    notable: >-
+      Moves 'done' from 'built' to 'tested' with one workflow flag, using the platform's own
+      visibility (draft) as the gate rather than a new mechanism. Matches fgOS's L9 ladder
+      (run, merge, durable) at the release step.
+    where:
+      - reason-network@ba138a77de03:.github/workflows/release.yml#L1-L10
+      - reason-network@ba138a77de03:.github/workflows/release.yml#L84-L87
+    contrast: extends
+    host: docs/platform/packaging-distribution/spec.md#L42
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: fgOS releases are activated through fgctl with checks; a: `fgctl upgrade
+        --from latest` takes the latest GitHub release at once, so an untested release is
+        visible; b: no draft step is named in the release flow. One source.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: afg-receipts-bound-to-head
+    domains:
+      - quality-gates
+      - workflow
+    layer: enforcement
+    what: >-
+      Landing is judged on the exact head after the last push. Test, independent review,
+      per-rule verdict and guard verdict are receipts recorded against head and merge base;
+      a receipt refuses to record if either moved. A clean review carries over a rebase only
+      when every touched file has identical content and nothing below those folders moved;
+      otherwise gate asks again. Missing receipts are 'steps not taken yet', not denials; an
+      author never reviews or judges its own work.
+    notable: >-
+      The proof is attached to a sha, not to a PR or a plan, so a late push cannot ride on
+      an earlier green. The carry-over rule keeps cost bounded (no re-review after a
+      content-neutral rebase). Fixing review findings is capped: after a second round that
+      breaks something, cut back or end instead of a third round on the same design. Matches
+      the L9 ladder (run, merge, durable) and the branch-point baseline of the closing gate,
+      with the sha-binding made explicit.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/landing.md#L11-L20
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L40-L45
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (quality-gates). a: a run is called done on proof of an earlier commit; d:
+        receipts recorded with sha and refused when stale. The host's release check already
+        binds to a branch point, so no gap claimed (no b). One source.
+    final_score: 2
+    decision: {state: candidate}
 
   - key: review-scope-freeze-and-preflight
     domains:
@@ -996,10 +1561,10 @@ lessons:
       low-risk application code, and every uncertainty resolves to the full roster."
       `ce-simplify-code` có preflight-skip cùng gene (docs-only scope bỏ qua reviewer trước
       khi tốn).
-    notable: >-
-      đúng "ceremony scales, memory never" của beehive:risk-lanes-mechanical, và fail-closed
-      giống beehive guard discipline (uncertainty → nhiều ceremony hơn, không ít hơn). Bản
-      triển khai cụ thể một ngưỡng đếm-được (39 exec line) cho lite lane.
+    notable: |-
+      đúng "ceremony scales, memory never" của beehive:risk-lanes-mechanical, và fail-closed giống beehive guard discipline (uncertainty → nhiều ceremony hơn, không ít hơn). Bản triển khai cụ thể một ngưỡng đếm-được (39 exec line) cho lite lane.
+
+      Update @58772c33a194: skills/ce-code-review/SKILL.md was cut from 847 to 41 lines; the fast-path text, if still present, is in references. Not re-verified; treat the where as pinned to 32fae6c only.
     where:
       - compound-engineering-plugin@32fae6c:skills/ce-code-review/SKILL.md
       - compound-engineering-plugin@32fae6c:skills/ce-simplify-code/SKILL.md
@@ -1023,6 +1588,50 @@ lessons:
       - exec-line count
       - ceremony scaling
       - preflight skip
+    decision: {state: candidate}
+
+  - key: multiplicative-path-cost-rule
+    domains:
+      - quality-gates
+      - testing-evals
+    layer: craft
+    what: >-
+      A written rule for hot paths: before adding work reachable from rendering, PTY
+      parsing, detection or frame fanout, state its frequency times cardinality (per
+      byte/event/render x panes x clients), use narrow accessors, keep lock time minimal,
+      and profile fixed geometry with 1 and at least 15 panes and report the scaling delta
+      (`just bench-render-scale`).
+    notable: >-
+      It asks for the scaling delta between two populations, not a wall-clock threshold, and
+      says to prefer deterministic operation or architecture tests to timing limits in CI,
+      with benchmarks as supporting evidence only. Before a stable release
+      `bench-release-smoke` compares the candidate with the current stable binary under
+      hidden and visible output. The many CPU and memory fixes in 0.9.2 to 0.9.4 (large
+      sessions, hidden panes) are the evidence the rule was earned. For fgOS the
+      transferable part is the question 'what multiplies this loop' for supervisor wakes and
+      watchers that scan every running head.
+    where:
+      - herdr@fc0f99a5c54e:AGENTS.md#L38-L57
+      - herdr@fc0f99a5c54e:justfile#L117-L119
+    contrast: new
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: only matters when supervisor loops scale with head count. a: a wake that
+        scans every head grows per head (by design, the supervisor reads every unwatched
+        agent); b: no host rule on cost cardinality; d: a benchmark gate. One source.
+    final_score: 1.5
+    keywords:
+      - bench-render-scale
+      - cardinality
     decision: {state: candidate}
 
   - key: no-id-pinning-lint
@@ -1065,32 +1674,6 @@ lessons:
       - ordering assertions
       - KNOWN_LEGITIMATE_HITS
     decision: {state: candidate}
-
-  - key: story-verify-command
-    domains:
-      - quality-gates
-    layer: enforcement
-    what: >-
-      Story mang `verify_command`; `story verify <id>` / `verify-all` chạy và ghi pass/fail;
-      pre-close gate: `trace --story <id>` cảnh báo nếu story chưa verify pass.
-    notable: >-
-      mechanical proof gắn vào đơn vị việc + batch re-verification sweep (phát hiện "capped
-      nhưng nay fail").
-    where:
-      - repository-harness@14e6f10:scripts/schema/002-story-verify.sql
-    legacy_where: PHASE4, `scripts/schema/002-story-verify.sql`
-    contrast: extends
-    host: core/instructions/definition-of-done.md
-    score:
-      relevance: 1
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 1
-      why: Per-story verify command and pre-close warning; host plans carry proof per phase.
-    final_score: 0
-    decision: {state: candidate}
-    legacy: true
 
   - key: diff-based-lint-severity
     domains:
@@ -1343,9 +1926,10 @@ lessons:
       Conformance requires parseable frontmatter, non-empty `type`, and valid reserved
       files; optional trust/lifecycle/provenance/computation families remain advisory, and
       unknown types/keys, missing indexes, or broken links do not invalidate a bundle.
-    notable: >-
-      A small hard floor preserves interoperability while richer producers and consumers can
-      progressively adopt stronger semantics.
+    notable: |-
+      A small hard floor preserves interoperability while richer producers and consumers can progressively adopt stronger semantics.
+
+      Update @dfef2d1572ab: Floor narrowed. v0.3 11.1 requires only that frontmatter parses as a mapping and reserved files agree with 8 and 9; a .md file with no `type` is simply not a concept (3.2) and does not break conformance, where the recorded lesson says a non-empty `type` is required. The validator turns that into warning W120.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/bundle/document.py
@@ -1529,30 +2113,6 @@ lessons:
         (council-of-high-intelligence:confidence-weighted-tally-and-split): Không ép đồng
         thuận; trả thế giằng co về cho người, đúng ưu tiên Release con người.
 
-  - key: trace-quality-tiers
-    domains:
-      - quality-gates
-    layer: content
-    what: >-
-      Trace 3 tier (minimal/standard/detailed) với field requirements cơ học từng tier;
-      lane→tier mapping bắt buộc (tiny→minimal, normal→standard, high-risk→detailed);
-      `score-trace` chấm tự động khi ghi trace.
-    notable: chất lượng observability cũng lane-scaled và chấm điểm được.
-    where:
-      - repository-harness@14e6f10:docs/TRACE_SPEC.md
-    legacy_where: '`docs/TRACE_SPEC.md`, CLI `score-trace`'
-    contrast: new
-    score:
-      relevance: 1
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 2
-      why: 'peripheral: trace field tiers by lane; no named failure.'
-    final_score: 0
-    decision: {state: candidate}
-    legacy: true
-
   - key: review-severity-corroboration-and-artifact-check
     domains:
       - quality-gates
@@ -1648,10 +2208,10 @@ lessons:
       (review_pending/revision_pending/brand_violation_critical/visual_production_pending/awaiting_external_data/manual).
       Auto-approve CHỈ khi rigor==quick AND precheck clean; revision cap 3 vòng, escalate
       vòng 4; brand cap 2.
-    notable: >-
-      review không block workflow — pause + listen signal + resume, cho phép human duyệt
-      lệch pha; auto-approve có floor an toàn (chỉ lane quick + precheck sạch) giống
-      beehive:gate-bypass-safety-floor.
+    notable: |-
+      review không block workflow — pause + listen signal + resume, cho phép human duyệt lệch pha; auto-approve có floor an toàn (chỉ lane quick + precheck sạch) giống beehive:gate-bypass-safety-floor.
+
+      Update @b8ab3db2ea9a: The pause side of the review queue never fired in headless dispatch until 7adf7715 (0 of 29 gated workflows paused); the lesson's claim of an async gate held only for the resume half. Worth a re-read of its evidence: see runs-after-gate-never-paused-in-headless.
     where:
       - marketing-cockpit@588d800:.fgOS/runtime/artifacts.yaml
       - marketing-cockpit@588d800:.fgOS/runtime/error-handling.yaml
@@ -2065,6 +2625,46 @@ lessons:
       - '--check mode'
     decision: {state: candidate}
 
+  - key: nested-layer-guard-with-fixture-pair
+    domains:
+      - quality-gates
+      - testing-evals
+      - repo-layout
+    layer: enforcement
+    what: >-
+      The Rust dependency-direction test was made recursive after a nested module could
+      dodge the guard; three isolated fixtures (allowed nested with a non-.rs file,
+      immediate violation, deep violation) prove it passes and fails, and the failure
+      message names the file, the forbidden dependency, the rule doc (docs/ARCHITECTURE.md)
+      and the fix.
+    notable: >-
+      A bypass found in a boundary check is closed by fixing the scan and adding the
+      positive and negative fixtures together, not by assertion alone. The guard is a plain
+      string scan, so it is cheap and portable, at the price of false hits in comments. For
+      fgOS this mirrors `fgos coding authority check`: the fixture-pair pattern is a
+      low-cost regression proof for any import guard.
+    where:
+      - repository-harness@485fd4062be1:crates/harness/tests/clean_architecture.rs#L46-L111
+    contrast: already-covered
+    host: fgos coding authority check (component authority model)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: the host already enforces layering with a richer checker; fact a does
+        not hold. d: fixtures are enforceable. Recorded as convergence evidence on the host
+        choice. No concrete present failure in the host was established (fact a unproven),
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
+    keywords:
+      - dependency direction
+      - fixtures
+    decision: {state: candidate}
+
   - key: pre-commit-hook-enforced-formatting
     domains:
       - quality-gates
@@ -2106,7 +2706,10 @@ lessons:
       Ma trận story × proof columns (unit/integration/e2e/platform, numeric 0/1) + evidence;
       status vocabulary (planned/in_progress/implemented/changed/retired); "thiếu cột proof
       phải có giải thích trong story packet".
-    notable: coverage là bảng tra được, không phải cảm nhận.
+    notable: |-
+      coverage là bảng tra được, không phải cảm nhận.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
     where:
       - repository-harness@14e6f10:docs/TEST_MATRIX.md
     legacy_where: '`docs/TEST_MATRIX.md`, CLI `query matrix`'
@@ -2119,8 +2722,47 @@ lessons:
       evidence: 1
       effort: 2
       why: Story-by-proof matrix matches host one-proof inventory.
+    status: removed
     decision: {state: candidate}
     legacy: true
+
+  - key: refactor-phase-exit-gates-g1-g6
+    domains:
+      - quality-gates
+      - planning
+    layer: validation
+    what: >-
+      Every phase of the distillation refactor closed with six gates: full test suites
+      green, doctor 0 FAIL including the checks the phase added, E2E smoke, a golden-run
+      comparison (same signals, stage sequence and promotion targets as before), a
+      headless-resume E2E, and a deployed bake with no new alerts and no doctor drift. The
+      known pre-existing red set (5 test failures, one doctor FAIL) is named and scoped out
+      of each phase rather than fixed in it.
+    notable: >-
+      Same shape as the host's closing gate against a baseline ('no new red'). Notable
+      extra: the golden-run compare as a regression proof for refactors that must not change
+      behavior, and a checkpoint bake after each commit, not only at the end.
+    where:
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:plans/260714-2101-harness-distillation-foundation-core/plan.md#L103-L107
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:plans/260714-2101-harness-distillation-foundation-core/plan.md#L8-L8
+    contrast: already-covered
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Host already closes plans with `fgos release check` against the branch point
+        (D-ADR0086); the golden-run compare is the only extra and is recorded, not ranked.
+    keywords:
+      - G1-G6
+      - golden run
+      - bake
+    decision: {state: candidate}
 
   - key: size-adaptive-metric-config
     domains:
@@ -2185,5 +2827,59 @@ lessons:
       why: >-
         Single door to implemented state matches host rule that done comes only through a
         done plan.
+    decision: {state: candidate}
+    legacy: true
+
+  - key: story-verify-command
+    domains:
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Story mang `verify_command`; `story verify <id>` / `verify-all` chạy và ghi pass/fail;
+      pre-close gate: `trace --story <id>` cảnh báo nếu story chưa verify pass.
+    notable: |-
+      mechanical proof gắn vào đơn vị việc + batch re-verification sweep (phát hiện "capped nhưng nay fail").
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:scripts/schema/002-story-verify.sql
+    legacy_where: PHASE4, `scripts/schema/002-story-verify.sql`
+    contrast: extends
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: Per-story verify command and pre-close warning; host plans carry proof per phase.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
+  - key: trace-quality-tiers
+    domains:
+      - quality-gates
+    layer: content
+    what: >-
+      Trace 3 tier (minimal/standard/detailed) với field requirements cơ học từng tier;
+      lane→tier mapping bắt buộc (tiny→minimal, normal→standard, high-risk→detailed);
+      `score-trace` chấm tự động khi ghi trace.
+    notable: |-
+      chất lượng observability cũng lane-scaled và chấm điểm được.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/TRACE_SPEC.md
+    legacy_where: '`docs/TRACE_SPEC.md`, CLI `score-trace`'
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: trace field tiers by lane; no named failure.'
+    status: removed
     decision: {state: candidate}
     legacy: true

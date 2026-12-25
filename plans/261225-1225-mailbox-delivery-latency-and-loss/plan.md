@@ -101,15 +101,15 @@ its result.
 9. [core][live-proof: supervisor] On the activated release, 24 h of numbers from both machines are reported to the owner beside
    the table above, with the cross-machine receipts and the nudge results.
 
-10. [core] The line that wakes a session reads exactly `[fgOS mail] New mail from agent. Read it with: fgos mailbox inbox --claim`
+10. [core] The line that wakes a session reads exactly `[fgOS] You have mail, read it with: fgos mailbox inbox --claim`
     on every wake channel, and the old text is gone from code, tests and the spec (`packages/mailbox/rust/store/tests/nudge.rs`). Added on
-    the owner's order of 2026-12-25, after the approval.
+    the owner's order of 2026-12-25, after the approval; the wording is the owner's own.
 
 ## Non-goals
 
 - Changing the wake quota, the default of `--wake`, the record TTL or the idle limit.
-- Saying "from user" in the wake line. The sender of a mail is not authenticated (mailbox spec, section 5.1), so any process could
-  claim it, and the line reaches the model as user input. It needs a sender the machine can prove; the owner was told.
+- Telling mail from the user apart from mail from an agent in the wake line. There is one line for all mail, and the sender of a mail
+  is not authenticated (mailbox spec, section 5.1), so the line names no sender. The mail itself still says it is from another agent.
 - Nudging holders of a `lead:` role: typing into a session the owner uses by hand is a change of its own.
 - Sends by short name, session id or pane, and CLIs with no readable session file: they behave as today.
 - Offering an old session's mail to a new session of the same process (settled in the mailbox spec, section 5.1).

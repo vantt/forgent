@@ -1,9 +1,23 @@
 ---
 topic: agent-mailbox-delivery
 date: 2026-10-19
-based_on: [reason-network@19b1fbf, pi@e5dde9a, beehive@05a131f, beads-viewer-rust@7f96da4, herdr@a0678a3]
+based_on: [reason-network@ba138a77de03, pi@cd9c7cd4bcb9, beehive@05a131f, beads-viewer-rust@b42301094c86, herdr@fc0f99a5c54e]
 entries: [reason-network:delivery-tier-declaration, reason-network:sender-receipt-with-reason, reason-network:stop-hook-continues-turn, reason-network:mid-turn-wake-filter, reason-network:confirm-after-print-delivery, reason-network:idle-wake-by-plugin-poll, reason-network:claude-session-socket-push, reason-network:pull-notice-and-long-poll-inbox, reason-network:signed-approval-ask-user, reason-network:inbound-policy-and-loop-guards, reason-network:mailbox-lifecycle-and-retention, reason-network:p2p-store-and-forward-mesh, pi:message-queue-steer-vs-followup, beehive:workflow-mailbox-handoff, beads-viewer-rust:mcp-agent-mail-coordination]
 ---
+
+
+> **Re-read 2026-12-25** (reason-network 19b1fbf→ba138a77de03, pi e5dde9a→cd9c7cd4bcb9, bvr 7f96da4→b42301094c86, herdr a0678a3→fc0f99a5c54e; beehive không đổi, pin giữ nguyên). Các đường giao tin còn đúng; có bốn chỗ **đổi** và vài chỗ bổ sung:
+> - **Đổi, "Vòng đời":** câu "Không báo người gửi khi tin hết hạn" không còn đúng. Mọi đường bỏ tin chưa đọc (`Forgotten` sau 24 giờ, `Unapproved`/`TurnedDown`, outbox `Unreachable` sau một tuần, `Refused`) nay gửi người gửi một thông báo ngay trong cùng transaction, và biên lai chuyển sang `expired`/`rejected` (`reason-network@ba138a77de03:src/store.rs#L678-L688`, `#L1100-L1135`). Hằng số 6 giờ/24 giờ giữ nguyên (`src/daemon/sessions.rs#L24-L37`). Ô "Hạn trả lời, leo thang" vẫn là khoảng trống (chỉ có thông báo rớt tin, không có hạn trả lời).
+> - **Đổi, tier Codex:** `hook_tier` vẫn cho Codex `push` khi tìm thấy binary (`src/daemon/sessions.rs#L49-L58`), nhưng khi một turn Codex đang chạy (đọc từ rollout, thăm dò mỗi 2 giây) tin đi qua `Channel::Hook` thay vì `codex queue`, vì lệnh đó giữ tin tới hết turn (`src/daemon/mail.rs#L38`, `#L608-L612`). Hermes là `pull` với kênh native; Antigravity có kênh native với biên lai bền (`DESIGN.md#L380`). Bảng tier vì thế vẫn là tri thức viết tay *và* nay phụ thuộc trạng thái turn của từng CLI.
+> - **Đổi, biên lai:** thêm trạng thái `retry` và đọc lại biên lai bằng `message_status` (nguồn: kết quả pass; câu `queued`/`delivered` theo kênh đã đọc ở `src/daemon/mail.rs#L582-L625`). Ý "câu nói khi nào bên kia thấy" vẫn đúng.
+> - **Đổi, `ask_user`:** thêm cờ `approval`; thiếu cờ thì pop-up chỉ có ô trả lời và câu trả lời *không* duyệt gì (`src/mcp.rs#L99-L103`, `#L277`). Đường `Approval` có chữ ký giữ nguyên.
+> - **Đổi, liên máy:** URL relay không còn biên dịch cứng; engine tải danh sách có chữ ký mỗi 6 giờ (nguồn: kết quả pass, chưa đọc `src/relays.rs`). Ack 5 giây (`src/net.rs#L38`) và outbox một tuần (`store.rs#L1105-L1107`) giữ nguyên.
+> - **Còn đúng (đã đọc lại):** cờ `wake` (`sessions.rs#L624-L627`), "đang bay" 90 giây và xác nhận sau khi in (`mail.rs#L36`; `src/hook.rs#L14-L27`: stdin 3 giây, cả cuộc gọi 8 giây, `Delivered` 3 giây), giới hạn 64 KB / 60 / 12 trong 10 phút (`mail.rs#L29-L34`), timer 5 giây của plugin opencode và pi (`src/opencode-plugin.ts#L43`, `src/pi-extension.ts#L51-L53`; `deliverAs:"steer"` ở `#L32`).
+> - **Giới hạn kiểm chứng:** `tests/e2e/hooks.py#L324` vẫn chỉ so chuỗi JSON `"decision":"block"`; e2e mới (`codex_busy.py`, `antigravity.py`) dùng CLI/rollout giả và tự ghi "Neither proves what real Codex shows" (`tests/e2e/codex_busy.py#L13`). Lời hứa "Stop chặn dừng trên mọi CLI" vẫn chưa được repo chứng minh; Câu hỏi mở 1 giữ nguyên. `DESIGN.md#L372-L383` nay mô tả bảng Codex/Antigravity/Command Code/Copilot/Grok chi tiết hơn.
+> - **pi:** `steer` (mặc định) so với `followUp` vẫn đúng (`pi@cd9c7cd4bcb9:packages/coding-agent/docs/extensions.md#L1645-L1646`); `steeringMode`/`followUpMode` mặc định `one-at-a-time` (`packages/agent/README.md#L222-L226`). Hai file bằng chứng cũ đã đổi hình (`usage.md` mất đoạn steer/followUp, `rpc.md` tách thành `rpc-commands.md`; pin cũ vẫn đúng tại e5dde9a). Bổ sung: Pi Roam mặc định `"all"` (`apps/roam/docs/target-api.md#L7507`), nên chiều "gom một hay nhiều tin" là cài đặt theo host.
+> - **bvr / MCP Agent Mail:** mục AGENTS.md còn nguyên (`beads-viewer-rust@b42301094c86:AGENTS.md#L377-L408`) và **có** `ack_required=true` cùng `acknowledge_message` (cũng ở 7f96da4, `AGENTS.md#L376`, `#L388`). Dive ghi "không nêu ack" là thiếu: ack có ở tầng công cụ Agent Mail, nhưng bvr chỉ trích dẫn cách dùng, không chứng minh hạn hay leo thang. "ACK overdue chỉ gắn nhãn" **không kiểm lại được** trong repo bvr.
+> - **herdr:** nguyên tắc một thẩm quyền mỗi pane còn đúng: `full_lifecycle_hook_authority` vẫn là danh sách `(source, agent)` (`herdr@fc0f99a5c54e:src/detect/mod.rs#L337-L346`), nay gồm pi, omp, mastracode, opencode, kilo, kimi. Theo kết quả pass (chưa đọc trực tiếp): hook Codex đã bỏ nên Codex dùng quét màn hình, và có thẩm quyền thứ ba OSC 7501 cùng agent tự báo cáo kèm `seq`. Đọc câu "hook đủ vòng đời thì hook thắng, nếu không thì quét màn hình" là "nhiều nguồn, một nguồn thắng một lúc".
+> - **Khuyến nghị "Giải pháp tổng hợp" không đổi**; chỉ chỉnh hai ý trong phần đó. Các khóa `entries` đều còn hiệu lực (không có `removed`/`superseded-by`).
 
 # Deep-dive: giao tin giữa các agent (mailbox delivery)
 
@@ -17,7 +31,7 @@ Trích từ `plans/reports/research-261015-1502-agent-messaging-mailbox-design.m
 
 ### reason-network (nguồn chính, đã đọc source và test)
 
-**Mức giao tin khai báo.** Mỗi session có `Tier` = `push | turn | pull`. `hook_tier` (`src/daemon/sessions.rs`) cho push với Codex (nếu tìm thấy binary `codex`), opencode, pi, Reason; mọi CLI chỉ có hook là `turn`; không hook là `pull`. Tier chỉ bị hạ khi một lần đẩy thất bại. *Vì sao họ chọn vậy:* mỗi CLI có cơ hội xả khác nhau, nên sự thật phải nằm ở từng session và hiện ra trong danh bạ để người gửi chọn người nhận. Cái họ chấp nhận: bảng tier là tri thức viết tay theo từng CLI, phải theo kịp mỗi bản CLI mới.
+**Mức giao tin khai báo.** Mỗi session có `Tier` = `push | turn | pull`. `hook_tier` (`src/daemon/sessions.rs`) cho push với Codex (nếu tìm thấy binary `codex`), opencode, pi, Reason; mọi CLI chỉ có hook là `turn`; không hook là `pull`. Tier chỉ bị hạ khi một lần đẩy thất bại. *(Re-read: Codex `push` nay còn rẽ sang kênh hook khi một turn đang chạy.)* *Vì sao họ chọn vậy:* mỗi CLI có cơ hội xả khác nhau, nên sự thật phải nằm ở từng session và hiện ra trong danh bạ để người gửi chọn người nhận. Cái họ chấp nhận: bảng tier là tri thức viết tay theo từng CLI, phải theo kịp mỗi bản CLI mới.
 
 **Kênh vật lý theo CLI** (`src/daemon/mail.rs`, enum `Channel`): Claude Code ghi một dòng `{"type":"user",…}` vào socket nhắn tin của chính session (đường dẫn lấy từ `CLAUDE_CODE_MESSAGING_SOCKET` hoặc trường `messagingSocketPath` trong `~/.claude/sessions/<pid>.json`); Codex dùng lệnh `codex queue --thread <id> --message`; opencode và pi dùng API plugin (`promptAsync`, `sendUserMessage` với `deliverAs:"steer"`); các CLI còn lại dùng hook `PostToolUse`/`Stop`; cuối cùng là `check_inbox`. Bằng chứng: `src/agent.rs` (`post_to_claude`), `src/claude.rs`, `src/opencode-plugin.ts`, `src/pi-extension.ts`.
 
@@ -33,7 +47,7 @@ Trích từ `plans/reports/research-261015-1502-agent-messaging-mailbox-design.m
 
 **An toàn.** Bọc tin bằng `<reason-message from=… id=…>` và trường dữ liệu được lọc; chính sách `accept|hold|refuse` theo máy hoặc người; giới hạn 64 KB một tin, 60 tin/phút/máy (vượt thì `retry`, không bỏ), 12 tin agent-agent mỗi cặp có hướng trong 10 phút; agent không được gửi cho nhóm; máy chỉ nói thay người của chính nó. Phần mới nhất là `ask_user` với `Approval` có chữ ký (`src/daemon/ask.rs`): câu trả lời của người đi qua kênh khác kênh tin nhắn, và bên yêu cầu chỉ tin khi chữ ký, đội, người ký và session đích khớp.
 
-**Vòng đời.** Session chỉ-hook hết hạn sau 6 giờ không có hook hoặc khi pid chết; session đã đi được quên sau 24 giờ cùng thư chưa đọc; outbox bỏ sau 7 ngày (`src/store.rs`). Không báo người gửi khi tin hết hạn.
+**Vòng đời.** Session chỉ-hook hết hạn sau 6 giờ không có hook hoặc khi pid chết; session đã đi được quên sau 24 giờ cùng thư chưa đọc; outbox bỏ sau 7 ngày (`src/store.rs`). ~~Không báo người gửi khi tin hết hạn.~~ *(Đã đổi, xem Re-read: nay mọi đường bỏ tin chưa đọc đều gửi thông báo cho người gửi.)*
 
 **Liên máy.** QUIC iroh một kết nối cho mỗi cặp máy, khung JSON có độ dài; outbox gửi lại khi kết nối và mỗi 30 giây; ack trong 5 giây với `stored|delivered|held|refused|retry`; roster có chữ ký, chuỗi `admissions` giữ vĩnh viễn nên hội tụ không phụ thuộc thứ tự (`src/net.rs`, `src/team.rs`, có test hội tụ).
 
@@ -58,11 +72,11 @@ herdr không giao tin, nhưng cách nó quyết "pane này rảnh hay bận" (`s
 | Điểm xả tin | hook tool, hook stop, plugin poll 5 s, socket Claude | sau tool call của turn (steer), hết tool call (follow-up) | đọc ở startup | agent tự kéo | pi và reason-network đều có hai nhịp; chỉ reason-network có đánh thức khi rảnh |
 | Phân biệt cấp bách | cờ `wake`, `--fyi` | steer so với follow-up | không | không | hội tụ độc lập giữa pi, reason-network (và Codex trong báo cáo gốc) |
 | Ngữ nghĩa giao | at-least-once, ULID, "đang bay" 90 s, xác nhận sau khi in | không nêu | fail-safe mặc định | không nêu | chỉ reason-network có xác nhận sau khi in |
-| Biên lai cho người gửi | trạng thái + câu nói khi nào thấy | không | không | không | duy nhất ở reason-network |
+| Biên lai cho người gửi | trạng thái + câu nói khi nào thấy, thông báo khi tin chưa đọc bị bỏ | không | không | không | duy nhất ở reason-network |
 | Chống bão tin | 64 KB, 60/phút/máy, 12/10 phút/cặp, cấm nhóm với agent | không | không | không rõ | reason-network thiếu dedupe trùng nội dung và trần hàng đợi |
 | Tin cậy | khung nguồn, policy, chữ ký máy, `Approval` ký | không áp dụng | không áp dụng | không rõ | `Approval` ký là phần mới |
 | Bền qua compact | không | không rõ | có (bàn giao ghi file) | tuỳ | không nguồn nào ghim tin chưa xử lý qua compact |
-| Hạn trả lời, leo thang | không | không | không | không rõ ("ACK overdue" chỉ gắn nhãn) | khoảng trống chung |
+| Hạn trả lời, leo thang | không (chỉ thông báo rớt tin) | không | không | `ack_required` + `acknowledge_message` có ở tầng công cụ; "ACK overdue" chưa kiểm lại | khoảng trống chung |
 | Hạ tầng | daemon + iroh | trong tiến trình | file | MCP server + Git/SQLite | khác hẳn nhau |
 
 Trade-off cốt lõi: reason-network đổi **độ trễ giây** lấy **một daemon thường trực mỗi máy cộng bảng tier viết tay**; fgOS (theo báo cáo gốc, mục 9) đang nghiêng về kênh Git refs độ trễ phút nhưng không có daemon.
@@ -72,7 +86,7 @@ Trade-off cốt lõi: reason-network đổi **độ trễ giây** lấy **một 
 Ràng buộc của fgOS lấy từ báo cáo gốc, chưa kiểm lại trong phiên này: V-011 loại hộp thư tổng quát; nguyên tắc "một cửa"; event store đã có kênh liên máy (`refs/fgos/events/<machine>`); đã có hook cho các CLI và `activity.state` trong terminal-control; supervisor giữ attempt.
 
 **Lấy từ reason-network:**
-1. **Tier giao tin là thuộc tính khai báo của adapter CLI** trong chỗ fgOS đã đăng ký executor/driver, không thêm bảng mới: `push | turn | pull` cộng "bound độ trễ khi rảnh" (ví dụ 5 giây cho adapter có poll). Mọi `fgos` verb gửi tin đều trả biên lai kèm câu "khi nào bên kia thấy" suy ra từ tier.
+1. **Tier giao tin là thuộc tính khai báo của adapter CLI (kèm trạng thái turn nếu CLI cần, như Codex)** trong chỗ fgOS đã đăng ký executor/driver, không thêm bảng mới: `push | turn | pull` cộng "bound độ trễ khi rảnh" (ví dụ 5 giây cho adapter có poll). Mọi `fgos` verb gửi tin đều trả biên lai kèm câu "khi nào bên kia thấy" suy ra từ tier.
 2. **Hai nhịp với một cờ**: tin có `wake`; giữa step chỉ xả tin `wake`, ở ranh giới round và cổng dừng xả tất cả. Thêm chiều "gom một hay nhiều tin" của pi (`one-at-a-time` mặc định) để chống bão.
 3. **"Đã giao" chỉ sau khi hook in được nội dung ra**, cộng "đang bay" có TTL để hai hook đồng thời không giao đôi.
 4. **Hook luôn câm khi hỏng, có timeout cứng** (3/8/3 giây là điểm khởi đầu), cùng test dùng thư mục home không tồn tại.
@@ -86,7 +100,7 @@ Ràng buộc của fgOS lấy từ báo cáo gốc, chưa kiểm lại trong phi
 
 **Tự xây (cả bốn nguồn đều thiếu, đây là giá trị riêng của fgOS):**
 - **Ack của agent và ghim qua compact:** tin chỉ rời danh sách "chưa xử lý" khi agent ack; sau compact tin chưa ack được xả lại.
-- **Hạn trả lời, nhắc một lần, đổi người nhận, hàng tin chết** (quy tắc 8 của báo cáo gốc).
+- **Hạn trả lời, nhắc một lần, đổi người nhận, hàng tin chết** (quy tắc 8 của báo cáo gốc). Phần "báo người gửi khi tin hết hạn" reason-network nay đã có (thông báo trong cùng transaction với việc bỏ tin): mượn ý đó, hạn trả lời vẫn tự xây.
 - **Đo ba số:** độ trễ ghi đến giao, tỉ lệ giao-chưa-ack sau T, số tin chạm hạn leo thang. Reason-network cho thấy số đo nào cũng đo được từ SQLite của họ, nhưng họ không đo.
 - **Câu trả lời của người có chữ ký** như một loại sự kiện trong event store thay cho pop-up (cân nhắc riêng, xem Portable ideas).
 

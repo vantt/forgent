@@ -63,6 +63,45 @@ lessons:
         hội tụ harness; F1 scripts + convention
     legacy: true
 
+  - key: skills-dir-as-plugin-root-for-three-agent-marketplaces
+    domains:
+      - config-packaging
+      - skills
+    layer: ecosystem
+    what: >-
+      OKF makes `skills/` the plugin root so an install copies only the skills, with one set
+      of skill folders served through Claude Code, Codex and Antigravity manifests;
+      marketplaces stay at the repo root where owner/repo installs look. Tests assert name,
+      version and description agree across the five manifests,
+      name/license/version/publisher match the skill frontmatter, and every relative link in
+      a skill resolves (code fences stripped).
+    notable: >-
+      The multi-CLI packaging is the same problem fgOS has with Claude Code, Codex, omp, pi
+      and agy: one skill source, per-harness manifests, and drift between them is silent.
+      The new points over existing lessons are scoping the plugin root to the skills folder
+      and a link-resolution test for skill markdown.
+    where:
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L66-L97
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L121-L140
+      - open-knowledge-format@dfef2d1572ab:.claude-plugin/marketplace.json#L7-L12
+      - open-knowledge-format@dfef2d1572ab:skills/.codex-plugin/plugin.json#L19-L19
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (config-packaging, skills). a: manifests drift apart per CLI and an install
+        carries different metadata; d: the agreement is a test. Evidence 2: agrees with the
+        superpowers codex-marketplace lesson and the version-bump-drift lesson, which are
+        independent of okf. Mostly already known mechanism; effort 1.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: integration-asset-versioning
     domains:
       - config-packaging
@@ -153,9 +192,10 @@ lessons:
       full protocol + installer contract hiện tại. Tag annotated chỉ tạo SAU khi toàn bộ
       matrix jobs pass; **failed tag bất biến** — không move/delete, recovery tiến lên patch
       version mới (monotonic).
-    notable: >-
-      học từ sự cố thật (run 29222332569 để lại tag v0.1.16 không asset): "historical
-      baseline không được chấm bằng contract hiện tại" — bug so-sánh-lệch-version kinh điển.
+    notable: |-
+      học từ sự cố thật (run 29222332569 để lại tag v0.1.16 không asset): "historical baseline không được chấm bằng contract hiện tại" — bug so-sánh-lệch-version kinh điển.
+
+      Update @485fd4062be1: harness-cli-release.yml and the identity/promotion scripts are deleted; the harness-release.yml workflow remains and tests/release keeps recovery/classification tests, so the idea survives only partially. Re-check against harness-release.yml before keeping score 6.
     where:
       - repository-harness@9cc306d:.github/workflows/harness-cli-release.yml
       - repository-harness@9cc306d:scripts/verify-harness-cli-release-identity.sh
@@ -186,6 +226,44 @@ lessons:
         (repository-harness:proof-before-tag-promotion): E2: sinh từ sự cố thật (run
         29222332569); frozen baseline vs current contract
     legacy: true
+
+  - key: dirty-release-fails-closed-and-says-so
+    domains:
+      - config-packaging
+      - quality-gates
+    layer: enforcement
+    what: >-
+      build-release.sh asserts SOURCE_SHA equals checked-out HEAD, then runs git status
+      --porcelain over exactly the release-input paths (LICENSE, Cargo.*, toolchain pins,
+      crate, scripts); any change exits 1. A test-only env override exists, but it flips
+      source_dirty=true into provenance/metadata, and merge-manifests plus the negative
+      fixture require source_dirty=false for a complete five-target candidate.
+    notable: >-
+      An escape hatch is allowed only if it cannot launder its result: the override is
+      recorded in the artifact and the aggregate gate rejects it. This is the honest version
+      of a test-only switch; fgOS L5 forbids such switches that skip checks, and Symphony's
+      differs because the artifact carries the flag and downstream refuses it. Release
+      inputs are an explicit path list, not the whole tree, so unrelated dirt does not
+      block.
+    where:
+      - symphony@2f0b257a0b14:scripts/build-release.sh#L8-L20
+      - symphony@2f0b257a0b14:tests/release/test-release-negative-fixtures.sh#L41-L50
+    contrast: extends
+    host: fgos release check / activation provenance
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: an unprovenanced dirty build can reach activation; d: the dirty bit is carried in
+        provenance and refused at aggregate. Tension with L5 noted in notable, so adoption
+        is a human call.
+    final_score: 4
+    decision: {state: candidate}
 
   - key: release-metadata-parity
     domains:
@@ -223,6 +301,57 @@ lessons:
       - version consistency
       - inventory count
       - semantic-release
+    decision: {state: candidate}
+
+  - key: preview-promotion-release-diff-gate
+    domains:
+      - config-packaging
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Stable releases are promoted from a published, immutable preview tag, never from
+      current master. `release.py validate_diff` refuses any change between preview and
+      release except the package version, changelogs, staged README/docs and the stable
+      skill ('unpreviewed change: publish a new preview first'); the annotated release tag
+      must carry exactly one `Preview:` and one `Previous-Stable:` trailer.
+    notable: >-
+      What is certified is what ships: the candidate must descend from the preview (rebasing
+      on master is refused), Cargo.toml and Cargo.lock are compared after normalising away
+      the package version, and entries must stay regular files so documentation exceptions
+      cannot become symlinks or submodules. Tags are protected by a repository ruleset, and
+      the publishing workflows check the original and rerun actor's admin permission.
+      Preview notes are only a build id and a compare link; curated notes belong to stable.
+      Stable rebuilds the source with stable identity rather than reusing preview binaries.
+      This replaces the earlier scheme where both channels built from master on a schedule.
+      For fgOS the lesson is the shape of the closing proof: a mechanical allow-list of what
+      may differ between the thing tested and the thing released, with provenance written
+      into the tag.
+    where:
+      - herdr@fc0f99a5c54e:scripts/release.py#L84-L123
+      - herdr@fc0f99a5c54e:scripts/release.py#L126-L141
+      - herdr@fc0f99a5c54e:AGENTS.md#L284-L301
+      - herdr@fc0f99a5c54e:justfile#L178-L182
+    contrast: extends
+    host: docs/platform/packaging-distribution/; fgos release check (D-ADR0086)
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: L9 says run, merge and durable differ, and a release built from a moved trunk is
+        not the tree that was proven; b: fgos release check proves no new red against the
+        branch point but the host does not state an allow-list between certified and
+        activated trees (not verified in host code); d: it is a script check. One source.
+    final_score: 3
+    keywords:
+      - preview tag
+      - Previous-Stable
+      - validate_diff
     decision: {state: candidate}
 
   - key: resource-provenance-and-collision-tracking
@@ -272,6 +401,85 @@ lessons:
       - skill:skill-hub
     decision: {state: candidate}
     legacy: true
+
+  - key: closure-gate-proves-itself-by-mutation
+    domains:
+      - config-packaging
+      - quality-gates
+    layer: validation
+    what: >-
+      `qualify_ucr19_closure.py --verify-mutations` runs the dependency-closure gate against
+      the clean Cargo.lock and against two injected mutations (a second transitive runtime,
+      a competing codec) and requires the gate to fail closed with the exact dependency
+      chain for each. A strict flag stays red until a named upstream issue lands.
+    notable: >-
+      A gate is shown to catch the defect it exists for, not just to pass on clean input.
+      Open gaps are recorded as `not_satisfied` in advisory mode and exit 1 under
+      `--require-*`, each tied to an upstream issue number, so the document lists honest
+      boundaries instead of a false pass; once the upstream aligns, an exact version pin
+      flag turns on. Exact hashes of the lockfile closure and reproducible commands are in
+      the doc. For fgOS, a guard (authority check, convention rule) can ship with a mutation
+      self-test; cost is a small fixture per guard.
+    where:
+      - beads-rust@e69db8ba203f:docs/UCR19_STORAGE_RUNTIME_CLOSURE.md#L30-L60
+      - beads-rust@e69db8ba203f:scripts/qualify_ucr19_closure.py#L941-L946
+      - beads-rust@e69db8ba203f:scripts/qualify_ucr19_closure.py#L1052-L1064
+    contrast: extends
+    host: packages/convention/contracts/convention.rules.v1.json
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a rule that never fires passes silently (L5 faked green); b: no host rule asks a
+        guard to prove it detects its defect; d: it is a script flag. The
+        component-authority guard is the first candidate. One source.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: release-gated-by-real-installer-run
+    domains:
+      - config-packaging
+      - quality-gates
+    layer: validation
+    what: >-
+      Release archives are built byte-reproducibly (zeroed mtimes, fixed modes, no gzip name
+      or clock) with a SHA-256 sidecar. Before publication a pinned, checksum-verified
+      cargo-binstall installs the archive in an isolated environment and the installed bytes
+      and version are checked.
+    notable: >-
+      Proves the artifact through the same door a user will use, not through a build or unit
+      check: exact release URL path, HTTPS origin of the repository, installed-byte
+      identity, runnable binary, no source-compile fallback. Fixture archives are labelled
+      synthetic so the gate is not mistaken for application build evidence. For fgOS
+      (install through fgctl, release check) it suggests a clean-room install-then-run step
+      before activation. Trade-off: Linux x86-64 only, needs a pinned installer.
+    where:
+      - beads-viewer-rust@b42301094c86:scripts/verify_release_install.py#L105-L135
+      - beads-viewer-rust@b42301094c86:scripts/package_release.py#L113-L150
+    contrast: extends
+    host: docs/platform/packaging-distribution/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (done means proven, packaging). a: a release that builds green but cannot
+        be installed by the real client; b: no host gate installs the staged artifact
+        cleanly before activation; d: lands as one release-check step. Deterministic-archive
+        half is already lesson codex-portal-deterministic-archive; one source.
+    final_score: 3
+    decision: {state: candidate}
 
   - key: source-identity-classifier
     domains:
@@ -412,12 +620,10 @@ lessons:
       `--insecure-skip-checksum` tường minh) + archive member validation (chống zip-slip) +
       curl|bash self-reexec (tự tải về disk rồi exec chống stream-truncation). Toolchain pin
       cứng `nightly-2026-02-19` (`rust-toolchain.toml`).
-    notable: >-
-      SHA-pin action + inventory check-in + update-audit report-only (không auto-bump) là mô
-      hình supply-chain nhẹ mà kiểm được, hợp forgent CI. Trung thực đáng học: doc KHAI
-      THẲNG "không signing, không SBOM" thay vì giả vờ — phạm vi bảo vệ khớp mối đe dọa thật
-      (CI workflow integrity + binary checksum), không over-claim. curl|bash self-reexec là
-      chi tiết installer hiếm ai làm.
+    notable: |-
+      SHA-pin action + inventory check-in + update-audit report-only (không auto-bump) là mô hình supply-chain nhẹ mà kiểm được, hợp forgent CI. Trung thực đáng học: doc KHAI THẲNG "không signing, không SBOM" thay vì giả vờ — phạm vi bảo vệ khớp mối đe dọa thật (CI workflow integrity + binary checksum), không over-claim. curl|bash self-reexec là chi tiết installer hiếm ai làm.
+
+      Update @e69db8ba203f: Strengthened: tests/workflow_action_pins.rs (3009 lines) now enforces the action inventory as a test with fixtures, deny_unknown_fields on the jsonl records, and a dependabot flow that folds action bumps into main. Still pins by SHA. Convergence evidence only; pins are now a test, not docs.
     where:
       - beads-rust@ab0288cb:docs/CI_SUPPLY_CHAIN.md
       - beads-rust@ab0288cb:install.sh
@@ -456,12 +662,10 @@ lessons:
       in a patches index with issue/PR links, touched files, verification steps, and an
       explicit removal condition, and `just check` mechanically verifies patch files are
       indexed and reverse-apply cleanly.
-    notable: >-
-      AGENTS.md states the exact discipline: "When updating libghostty-vt, check every
-      active patch... If the new upstream commit contains the fix, remove the local patch
-      and index entry, then rerun the listed verification. If not, reapply the patch on top
-      of the new vendored source." This turns vendor-patch rot into a mechanically checked
-      invariant rather than tribal knowledge.
+    notable: |-
+      AGENTS.md states the exact discipline: "When updating libghostty-vt, check every active patch... If the new upstream commit contains the fix, remove the local patch and index entry, then rerun the listed verification. If not, reapply the patch on top of the new vendored source." This turns vendor-patch rot into a mechanically checked invariant rather than tribal knowledge.
+
+      Update @fc0f99a5c54e: Not verified. The patch files for the vendored terminal library (0001, 0002) and the portable-pty patch were deleted in the range and the vendor manifest could not be read (a local read hook blocks any path containing the word vendor); the Rust binding moved from src/ghostty to crates/ghostty-vt. Re-check this lesson and vendor-patch-lifecycle-discipline in a pass that can read that path.
     where:
       - herdr@a0678a3:vendor/libghostty-vt.vendor.json
       - herdr@a0678a3:vendor/libghostty-vt.patches.md
@@ -853,9 +1057,10 @@ lessons:
       `website/preview.json` published by a scheduled/manual GitHub Actions workflow. `herdr
       update --handoff` only works for Herdr's own updater-managed installs, not
       Homebrew/mise/Nix.
-    notable: >-
-      Windows defaults to the preview channel automatically ("Herdr defaults to preview on
-      Windows without changing your config") since native Windows support itself is beta.
+    notable: |-
+      Windows defaults to the preview channel automatically ("Herdr defaults to preview on Windows without changing your config") since native Windows support itself is beta.
+
+      Update @fc0f99a5c54e: Stale. Preview is no longer built from master on a schedule: it is produced only on preview-* tag pushes, and stable promotes a published preview (scripts/release.py), not master. Manifests moved from website/latest.json and website/preview.json to distribution/latest.json and distribution/preview.json. See new lesson preview-promotion-release-diff-gate.
     where:
       - herdr@a0678a3:AGENTS.md
       - herdr@a0678a3:scripts/preview.py
@@ -967,6 +1172,36 @@ lessons:
       - upstream
     decision: {state: candidate}
     legacy: true
+
+  - key: atomic-write-keeps-mode-and-symlink
+    domains:
+      - config-packaging
+    layer: craft
+    what: >-
+      `write_atomic` writes a sibling `.tmp-reason` file created with the original
+      permissions from its first instant (create_new, never reusing a leftover), fsyncs,
+      renames over the target, writes through a symlink so it stays a link, and removes the
+      temp file on failure.
+    notable: >-
+      The permissions-at-birth detail matters because the file may hold tokens and a
+      world-readable instant is enough; the symlink and leftover-file cases are where
+      hand-rolled write-then-rename usually breaks. fgOS already has a durable-file door, so
+      this is evidence for that door's contract rather than a new mechanism.
+    where:
+      - reason-network@ba138a77de03:src/util.rs#L270-L314
+    contrast: already-covered
+    host: docs/platform/session-host/spec.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Already covered by the host's durable-file door (session write replaces files
+        atomically); recorded as a check list for that door: mode at creation, symlink
+        target, leftover temp, failure cleanup.
+    decision: {state: candidate}
 
   - key: checksum-verified-standalone-release
     domains:
@@ -1497,10 +1732,10 @@ lessons:
       danh sách changeset) khi cần chốt lại; `verify-core-snapshot.sh` kiểm không WAL
       sidecar, checksum khớp, KHÔNG lộ secret (regex quét private-key/token/absolute-path)
       trước khi cho publish.
-    notable: >-
-      tách "phần bất biến" (snapshot) khỏi "phần tăng trưởng" (changeset log) thay vì commit
-      thẳng DB đổi liên tục; mutation trên stale revision bị CHẶN REPLAY chứ không âm thầm
-      merge.
+    notable: |-
+      tách "phần bất biến" (snapshot) khỏi "phần tăng trưởng" (changeset log) thay vì commit thẳng DB đổi liên tục; mutation trên stale revision bị CHẶN REPLAY chứ không âm thầm merge.
+
+      Update @485fd4062be1: Removed: materialize/publish/verify scripts, .harness/core-state and changesets deleted with the SQLite control plane (0027). status: removed.
     where:
       - repository-harness@0a79bbe:scripts/materialize-core-state.sh
       - repository-harness@0a79bbe:scripts/publish-core-snapshot.sh
@@ -1519,6 +1754,7 @@ lessons:
       why: >-
         Committed truth plus a rebuilt local db is host law L3; the source's pivot away from
         a binary blob confirms it.
+    status: removed
     decision: {state: candidate}
     legacy: true
 

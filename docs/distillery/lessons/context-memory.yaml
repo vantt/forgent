@@ -3,44 +3,92 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: context-rules-matrix
+  - key: lean-grounding-over-shared-cache
     domains:
       - context-memory
-    layer: content
+      - skills
+    layer: history
     what: >-
-      Ma trận phase (intake/planning/implementation/validation/trace) × lane → must read /
-      should read / skip; retrieval triggers ("nếu chạm schema, đọc docs/decisions/"); token
-      budget theo lane (tiny ~2K, normal ~5K, high-risk ~10K). Từ 9cc306d: thêm authority
-      gate table (request class → được mutate gì → context mặc định) + "Bounded Retrieval
-      Behavior" (không preload, mở rộng chỉ khi lane/phase/trigger đòi).
+      The plugin built a shared, git-keyed repo-profile cache across eight skills, then
+      removed it entirely: a paired behavioural comparison (compact reusable profile vs lean
+      no-profile grounding on the same planning task) reached the same direction, and an
+      independent grader recommended removal (0.82). Replacement rule in AGENTS.md: use the
+      active instructions already in context, give fresh subagents task context, go straight
+      to task-specific evidence, no default root/stack/layout scan.
     notable: >-
-      context là tài nguyên được lập ngân sách tường minh; `score-context` đo compliance
-      thực tế so với rule.
+      A removal backed by data: the cache had accumulated byte-duplicated helper and persona
+      copies, parity tests, ownership policy and schema migration, to supply orientation the
+      harness already provides. General lesson stated in the doc: pressure-test an
+      optimisation against the leanest correct alternative, not against the expensive
+      behaviour it first replaced. Directly relevant to any fgOS idea of a shared
+      repo-profile or context cache (agent-context-engine, start-context).
     where:
-      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+      - >-
+        compound-engineering-plugin@c184234b1cb3:docs/solutions/skill-design/cross-skill-shared-cache-primitive.md#L16-L45
+      - compound-engineering-plugin@58772c33a194:AGENTS.md#L254-L256
+    contrast: new
+    host: docs/platform/agent-context-engine
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (context-memory). a: a mechanism duplicates context the harness supplies
+        and drifts (two mechanisms, one job); c: eight consumer skills each carried copies;
+        e: removal backed by an A/B and a grader score. Evidence 3 rests on one source and
+        is kept only because it is a removal backed by data. Contradicts the older
+        repo-profile-cache lesson. Evidence 3 stays because the profile cache was removed on
+        measured data (compound-engineering-plugin commit c184234b); the lesson is about
+        that data-backed removal. Evidence lowered to 2: one independent source, although
+        the removal rests on measured data (commit c184234b).
+    final_score: 12
+    decision: {state: candidate}
+
+  - key: agent-files-docsync-budget-and-citation-check
+    domains:
+      - context-memory
+      - skills
+    layer: validation
+    what: >-
+      Test docsync cho tệp chỉ dẫn agent: AGENTS.md gốc có trần byte (20 KB, vì Codex dừng
+      đọc ở 32 KiB gộp), mỗi AGENTS.md lồng nhau phải có CLAUDE.md anh em và được liệt kê
+      trong bảng routing ở gốc, và mọi link cục bộ, đường dẫn trong backtick, tên test bảo
+      vệ trong backtick đều phải resolve. AGENT_INSTRUCTIONS.md (từng ~520 dòng) nay chỉ còn
+      9 dòng trỏ sang AGENTS.md.
+    notable: >-
+      Ép bằng test mọi lời hứa trong tệp chỉ dẫn: tệp 'nhỏ và đúng' là thuộc tính được kiểm,
+      không phải lời khuyên; trích dẫn test bảo vệ mà test đã biến mất thì đỏ. Trần byte đặt
+      theo giới hạn thực của công cụ, quy tắc theo vùng đẩy xuống AGENTS.md lồng nhau. Đánh
+      đổi: regex backtick có thể bắt nhầm, cần danh sách skip dir cho tài sản phát hành.
+      fgOS có cùng hướng (khối AGENTS.md sinh từ compose, instruction-audit); chưa xác nhận
+      fgOS kiểm được trích dẫn test/đường dẫn trong chỉ dẫn.
+    where:
+      - beads@d021f43ba033:test/docsync/agentfiles_test.go#L14-L17
+      - beads@d021f43ba033:test/docsync/agentfiles_test.go#L80-L89
+      - beads@d021f43ba033:AGENTS.md#L1-L17
     contrast: extends
     host: docs/platform/agent-start-context/spec.md
     score:
-      relevance: 3
+      relevance: 2
       facts:
         - a
         - b
-        - c
         - d
-      impact: 4
+      impact: 3
       evidence: 2
-      effort: 2
+      effort: 1
       why: >-
-        a: agents lack the rule they needed because always-loaded text is large; b: host has
-        L8 placement but no phase x lane must/should/skip read matrix with token budget; c:
-        applies to every session start; d: budget is checkable. Preset ev kept.
+        In scope (failure: instructions too large/stale). a: chỉ dẫn phình hoặc trích dẫn đã
+        chết; b: chưa tìm thấy check trích-dẫn-resolve trong fgOS (chưa chắc chắn); d:
+        check. evidence 2 vì hội tụ với hướng 'tệp chỉ dẫn nhỏ + routing' của fgOS và các
+        nguồn khác; effort 1.
     final_score: 12
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row context-rules-matrix (repository-harness:context-rules-matrix):
-        Phase × lane × must/should/skip + token budgets + score-context; E2: harness + NLAHs
-        research
+    decision: {state: candidate}
 
   - key: subagent-context-injection-budget
     domains:
@@ -79,6 +127,104 @@ lessons:
       - contextPrefix override
     decision: {state: candidate}
 
+  - key: compound-packs-on-demand-rules
+    domains:
+      - context-memory
+      - skills
+      - routing
+    layer: content
+    what: >-
+      A Compound Pack is a folder of prescriptive rules declared in compound.yaml (never
+      scanned). A rule is a top-level md with title and applies_when situations; only
+      frontmatter is read per stage and the body loads on a match. Planning, brainstorm and
+      review cite each applied rule as (pack: id, file[, working rule]); optional status
+      (settled | working-rule, any other value withholds the file) and evidence (id, URL or
+      in-pack path, paths escaping the pack dropped). One pack may extend one other pack: on
+      a point where both apply, the extending pack's rule decides.
+    notable: >-
+      A way to keep domain doctrine out of the always-loaded layer and still enforce it:
+      rules fire by situation, are traceable by citation, and can be wrong without silently
+      being law (status). Measured: with rules the repo does not already show, packs gave
+      3/3 compliance vs 0/3 without; an AGENTS.md bullet version matched compliance but
+      produced zero citations and zero review findings and cost more tokens (always-loaded).
+      The advantage is traceability, enforcement and scale, not compliance on a few rules.
+      Trade-off: applies_when wording quality decides recall.
+    where:
+      - compound-engineering-plugin@58772c33a194:docs/guides/packs.md#L5-L11
+      - compound-engineering-plugin@58772c33a194:docs/guides/packs.md#L68-L72
+      - compound-engineering-plugin@58772c33a194:docs/guides/packs.md#L92-L106
+      - compound-engineering-plugin@58772c33a194:docs/guides/packs.md#L110-L148
+      - >-
+        compound-engineering-plugin@58772c33a194:docs/solutions/workflow/measuring-a-packs-effect-needs-non-inferable-rules.md#L31-L58
+    contrast: extends
+    host: domains/coding/AGENTS.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (context-memory, L8 placement). a: instructions too large or stale for an
+        agent to apply; b: host domain AGENTS.md is read dynamically by routing but rules
+        have no applies_when trigger, citation or status/evidence; d: resolver script +
+        review check; e: measured 3/3 vs 0/3. Evidence 2: measured in practice. One source.
+    final_score: 8
+    keywords:
+      - applies_when
+      - compound.yaml
+      - packs-resolve
+    decision: {state: candidate}
+
+  - key: entry-shim-byte-budget-and-block-parity-test
+    domains:
+      - context-memory
+      - tooling
+      - docs-style
+    layer: enforcement
+    what: >-
+      A contract test checks that the installed AGENTS block equals its source block byte
+      for byte (cmp over the marker-delimited extract), that the block is at most 1600 bytes
+      and block plus WORKFLOW at most 1000 words, that required sentences are present and
+      that retired pointers (docs/plans/active/, the encoding pattern) are absent from the
+      entry. CLAUDE.md block is checked to contain exactly one @AGENTS.md import.
+    notable: >-
+      The always-loaded layer has a numeric budget enforced by test, plus positive and
+      negative string assertions so an entry cannot silently grow or re-reference removed
+      workflow. The budget was already in the tree at the cursor and this delta kept it
+      while cutting the entry block from 31 to 24 lines and deleting the planning/routing
+      text; it was not recorded by earlier passes. For fgOS (L8 placement) this is a ready
+      model for a doctor/test budget on generated AGENTS.md instruction sections.
+    where:
+      - >-
+        repository-harness@485fd4062be1:tests/installer/assert-agent-authority-contract.sh#L17-L55
+      - repository-harness@485fd4062be1:AGENTS.md#L1-L24
+    contrast: extends
+    host: core/instructions (generated AGENTS.md); instruction-audit skill
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (instructions too large/stale). a: failures_it_prevents #1 (instructions
+        too large or stale) occurs when nothing caps the generated AGENTS.md; b: host
+        AGENTS.md carries about 20 instruction fragments with no numeric cap that I could
+        find; d: one test. One source.
+    final_score: 6
+    keywords:
+      - byte budget
+      - marker block
+    decision: {state: candidate}
+
   - key: explicit-freshness-deadline
     domains:
       - context-memory
@@ -86,9 +232,10 @@ lessons:
     what: >-
       Optional `stale_after` is an absolute ISO-8601 instant; consumers can mechanically
       mark a concept stale with `now >= stale_after` without guessing a relative TTL.
-    notable: >-
-      Freshness is explicit and consumer-independent. Invalid or timezone-less values are
-      ignored rather than guessed.
+    notable: |-
+      Freshness is explicit and consumer-independent. Invalid or timezone-less values are ignored rather than guessed.
+
+      Update @dfef2d1572ab: Partly superseded. v0.3 5.5 says an unparseable `stale_after` is never fresh (fail closed), where the recorded lesson says invalid values are ignored; date-only values are accepted again (start of that day in UTC); a date-time without an offset is still invalid; stale means 'check again', not false. See new lesson unreadable-value-fails-closed-absent-is-neutral. Pinned okf@ad30107 lines stay true at that commit.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/bundle/document.py
@@ -122,9 +269,10 @@ lessons:
       Pi's extension arms a re-injection flag on both `session_start` and `session_compact`,
       disarms on `agent_end` — so the bootstrap context is guaranteed to survive a
       compaction event without being duplicated on every ordinary turn.
-    notable: >-
-      Same underlying problem as the SDD ledger (compaction can erase context) solved at the
-      harness-integration layer instead of the skill layer.
+    notable: |-
+      Same underlying problem as the SDD ledger (compaction can erase context) solved at the harness-integration layer instead of the skill layer.
+
+      Update @522986dabe61: Mechanism changed. At HEAD the Pi extension re-injects on every provider request (context hook) and never disarms; flag set on session_start and session_compact, plus a stable bootstrapTimestamp refreshed only at those events to keep prompt caching intact (.pi/extensions/superpowers.ts#L17-L44). The v7.0.2 fix: the old version disarmed after first prompt.
     where:
       - superpowers@3dcbd5c:.pi/extensions/superpowers.ts
     contrast: new
@@ -301,10 +449,10 @@ lessons:
       without a hook or when their pid dies; a gone session is forgotten after 24 h together
       with its unread mail; outbox entries older than 7 days are dropped; the daemon does
       not forget anything in the first 6 h after it starts, while live sessions re-register.
-    notable: >-
-      Retention is per kind of thing (session mail 1 day, machine outbox 1 week) and unread
-      mail is deleted with the forgotten session so a later session reusing the name cannot
-      receive it. There is no expiry notice to the sender.
+    notable: |-
+      Retention is per kind of thing (session mail 1 day, machine outbox 1 week) and unread mail is deleted with the forgotten session so a later session reusing the name cannot receive it. There is no expiry notice to the sender.
+
+      Update @ba138a77de03: STALE: its notable says 'There is no expiry notice to the sender'. Since c6134b2 (#153, src/store.rs drop_unread/tell at ba138a77de03) every drop path of unread mail sends the sender a notice in the same transaction. Constants still hold at HEAD: HOOK_TTL 6h, FORGET_MS 24h (src/store.rs L24-L37); add the where and fix the sentence; see new lesson drop-notice-commits-with-the-drop.
     where:
       - reason-network@19b1fbf:src/store.rs
       - reason-network@19b1fbf:src/daemon/sessions.rs
@@ -555,6 +703,40 @@ lessons:
       - changeset sync
     decision: {state: candidate}
 
+  - key: conflict-resolution-precedence-order
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      When two concepts disagree the consumer prefers, in order and first difference wins: a
+      current status over deprecated or unknown, a higher trust tier, a non-stale concept,
+      the later `generated.at`. It must tell the user about the conflict and the choice, and
+      if no step decides it shows both answers with the concept behind each.
+    notable: >-
+      A short written tie-break instead of 'use judgement' makes agent answers reproducible
+      and reviewable, and every input is a field the scan script already prints. It is prose
+      in the skill, not enforced by code, so the order itself is not tested. Compare fgOS
+      rules that say which instruction wins; this one ranks knowledge sources by lifecycle,
+      trust and freshness.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/references/trust.md#L53-L62
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L71-L80
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (context-memory). a: two stale or conflicting sources and the agent picks
+        one arbitrarily; b: no ranked tie-break among knowledge sources is recorded. Not d,
+        not e: it is advice prose, no check. One line of descent.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: critical-patterns-digest
     domains:
       - context-memory
@@ -590,6 +772,39 @@ lessons:
       - mandatory pre-read
     decision: {state: candidate}
     legacy: true
+
+  - key: system-prompt-names-the-active-model
+    domains:
+      - context-memory
+    layer: history
+    what: >-
+      Since 1.9.1 the system prompt has a `model` section naming the model it is sent to,
+      and it follows model switches. The stated reason: without it Qwen4 35B A3B skipped
+      reasoning on about half of its agent turns. 1.10.0 fixed the section (and
+      `before_agent_start` data) still naming the previous model after a switch.
+    notable: >-
+      A measured behaviour change from one line of instruction text, and a cache-aware
+      design (the section must update on switch or the extension sees a stale one). Suggests
+      instruction fragments for heads should state the executing model and be regenerated
+      when it changes.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L121-L121
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L107-L107
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+        - e
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a head or worker on a different model than the instructions assume behaves
+        differently; e: the changelog quotes a rate (about half of turns). Relevance 1: fgOS
+        routes models but does not train them.
+    final_score: 4
+    decision: {state: candidate}
 
   - key: handoff-at-65-percent
     domains:
@@ -639,6 +854,45 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: events-journal-same-transaction-cursor
+    domains:
+      - context-memory
+      - integration-contract
+    layer: content
+    what: >-
+      Journal sự kiện toàn workspace: mỗi mutation đã commit ghi đúng một bản ghi có thứ tự
+      `seq` TRONG CÙNG transaction, mang trạng thái kết quả; consumer đọc bằng cursor resume
+      được (`tail --since`), retention có sàn (7 ngày / 100000 dòng) và tự prune; phân biệt
+      rõ với script hook (fire-and-forget) và audit history.
+    notable: >-
+      Câu trả lời cho 'máy ngoài muốn đi cùng workspace' không phải polling snapshot mà là
+      binlog: ghi cùng transaction nên không mất/không dối, cursor cho phép resume, cursor
+      bị prune quá trả lỗi tường minh (410 cursor-expired). Bẫy được nêu rõ: journal chỉ ghi
+      ở clone ĐÃ BẬT, nên workspace mà writer không bật sẽ rỗng vĩnh viễn và 'rỗng' không
+      phân biệt được với 'đã bắt kịp' — nên reader cảnh báo khi workspace tắt. Với fgOS (L1
+      log vs state, L3 truth ở JSONL): khớp hướng, nhưng tín hiệu 'log rỗng vì không ai ghi'
+      đáng đối chiếu với các consumer của event store.
+    where:
+      - beads@d021f43ba033:docs/reference/events-journal.md#L6-L20
+      - beads@d021f43ba033:docs/reference/events-journal.md#L39-L53
+    contrast: extends
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        Adjacent. a: consumer nhìn log rỗng như đã bắt kịp; b: chưa thấy quy tắc 'writer
+        chưa bật = rỗng vĩnh viễn'; e: lỗi im lặng. fgOS đã có event store nên relevance 1,
+        effort 1 (một cảnh báo/ghi chú).
+    final_score: 3
+    decision: {state: candidate}
+
   - key: generation-verification-separation
     domains:
       - context-memory
@@ -647,9 +901,10 @@ lessons:
       `generated` records who/when last meaningfully changed content; `verified` records
       independent confirmation events. Consumers derive `unverified`, `machine-confirmed`,
       or `human-reviewed` tiers.
-    notable: >-
-      Authorship and confirmation are deliberately separate axes. A document can change
-      without being reverified, or be reverified without regeneration.
+    notable: |-
+      Authorship and confirmation are deliberately separate axes. A document can change without being reverified, or be reverified without regeneration.
+
+      Update @dfef2d1572ab: Extended by a breaking v0.3 change: a trust tier counts only verification events at or after `generated.at`, and `generated.at` moves only on a meaningful change. The 'verified independent of generated' framing still holds for storage but no longer for the derived tier. See new lesson verification-expires-on-content-change.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/bundle/document.py
@@ -795,6 +1050,88 @@ lessons:
         hình phân tầng, không phủ định. Port khi dựng higher layer (sau Phase 1-2 của
         compound stack); retention math tự hiệu chỉnh, không bê nguyên số fgOS
 
+  - key: session-save-preserves-unloadable-and-keeps-rolling-snapshots
+    domains:
+      - context-memory
+      - safety
+    layer: enforcement
+    what: >-
+      Before replacing a saved session file Herdr copies an unloadable one to
+      `session-backups/` (3 kept), writes the new file to a temp path with `sync_all` before
+      the rename, and keeps up to 48 layout snapshots in `session-snapshots/`, at most one
+      per 15 minutes and skipped when the layout fingerprint is unchanged.
+    notable: >-
+      Changelog 0.9.1 and 0.9.2: an unreadable save used to be silently overwritten, a crash
+      or power cut could leave an unreadable file, and a host shutdown could lose the
+      layout. The fixes are: never overwrite what you could not parse (preserve first),
+      flush before rename, save before the OS starts closing apps, and keep a bounded
+      history deduplicated by content fingerprint instead of by time alone. For fgOS the
+      pattern fits any state file a head rewrites (reversible steps): the reverse path is
+      made before the write, not described after it.
+    where:
+      - herdr@fc0f99a5c54e:src/persist/writer.rs#L79-L124
+      - herdr@fc0f99a5c54e:src/persist/io.rs#L49-L66
+    contrast: extends
+    host: >-
+      core/instructions/ (L3 truth in JSONL, reversible steps);
+      docs/platform/identity/spec.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: fgOS truth is JSONL with git history, so most state already has a
+        reverse path. a: an unattended run that rewrites a state file with no reverse path
+        (failures_it_prevents); b: not every rewritten state file in the host was checked.
+        One source; measured by a changelog incident.
+    final_score: 2
+    keywords:
+      - session-backups
+      - session-snapshots
+      - sync_all
+    decision: {state: candidate}
+
+  - key: context-edit-entry-append-only
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Session JSONL gained a `context_edit` entry: an append-only edit of one earlier
+      context-producing entry that changes only future model context (omit it with
+      `replacement: null`, or replace its content). The raw entry, UI, exports and
+      accounting keep the original; the latest edit on the active branch wins and edits are
+      branch-relative. `context_with_system` hooks must keep a system message at index 0 or
+      Pi reports an error.
+    notable: >-
+      Context hygiene without rewriting history: a tool result that proved huge or a wrong
+      turn can leave the model's view and still be audited. Branching keeps it consistent,
+      because moving before the edit reveals the original again.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/session-format.md#L139-L146
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/extensions.md#L829-L845
+    contrast: extends
+    host: docs/platform/agent-context-engine/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: an agent keeps carrying a stale or oversized entry, or a rewrite destroys the
+        audit trail (failure 'works without the context it needed / instructions too
+        large'); b: host spec not compared line by line against context_edit, so the gap is
+        plausible but unproven. Extends session-jsonl-tree-format and
+        message-end-can-replace-message.
+    final_score: 2
+    decision: {state: candidate}
+
   - key: remember-prime-memory-loop
     domains:
       - context-memory
@@ -803,9 +1140,10 @@ lessons:
       Agent memory sống TRONG hệ task: `bd remember` ghi tri thức phiên, `bd prime` nạp lại
       đầu phiên sau — memory là bead, cùng store, cùng sync, cùng federation với việc. Kết
       hợp context profiles per-agent.
-    notable: >-
-      trả lời câu "memory sống ở đâu" bằng "trong chính đồ thị việc" — không cần store
-      memory riêng như fgOS; đổi lại không có typed-lifecycle (TTL/consolidation math).
+    notable: |-
+      trả lời câu "memory sống ở đâu" bằng "trong chính đồ thị việc" — không cần store memory riêng như fgOS; đổi lại không có typed-lifecycle (TTL/consolidation math).
+
+      Update @d021f43ba033: Còn đúng (README/AGENTS tồn tại) nhưng: (1) memories nằm ở kv plane và `bd config list` / GET /v0/beads/config không còn liệt kê kv (vá rò rỉ không xác thực, CHANGELOG 1.3.0 breaking); (2) `bd prime` được nạp lại sau compaction bằng hook marker (lesson codex-postcompact-marker-then-refresh).
     where:
       - beads@303e263:README.md
       - beads@303e263:AGENTS.md
@@ -828,34 +1166,6 @@ lessons:
       - bd remember
       - bd prime
       - context profile
-    decision: {state: candidate}
-    legacy: true
-
-  - key: intervention-log
-    domains:
-      - context-memory
-    layer: content
-    what: >-
-      Bảng intervention ghi durable mọi lần chỉnh hướng:
-      correction/override/escalation/approval, từ người/reviewer/CI/agent.
-    notable: can thiệp của con người là dữ liệu học — nguồn cho `propose`.
-    where:
-      - repository-harness@14e6f10:scripts/schema/004-intervention.sql
-    legacy_where: '`scripts/schema/004-intervention.sql`, CLI `intervention add`'
-    contrast: extends
-    host: core/skills/_shared/friction-capture.md
-    score:
-      relevance: 2
-      facts:
-        - a
-        - b
-      impact: 2
-      evidence: 1
-      effort: 2
-      why: >-
-        a: owner corrections not recorded so the same obstacle recurs; b: friction records
-        exist but no row type for correction/override/approval interventions.
-    final_score: 2
     decision: {state: candidate}
     legacy: true
 
@@ -1065,6 +1375,79 @@ lessons:
         fgOS; đi cặp typed-memory-consolidation
     legacy: true
 
+  - key: session-handoff-state-file-with-expiry
+    domains:
+      - context-memory
+      - hooks
+    layer: content
+    what: >-
+      Stop/SubagentStop hooks persist a markdown session-state file (latest.md) per project
+      under the user's home (md5(cwd) keyed), SubagentStop appends an agent section, Stop
+      finalizes and archives it, keeping the last 5 archives; SessionStart loads it only if
+      its embedded Generated timestamp is under 7 days old. Writes are atomic and everything
+      is fail-open.
+    notable: >-
+      A cheap cross-session continuity channel: hook-written, outside the repo (no project
+      pollution), with expiry so stale context is not injected and a bounded archive.
+      Trade-off: it is a lossy markdown summary keyed by cwd hash, with no link to plan or
+      backlog state, so it can contradict the real state record. For fgOS it means:
+      continuity is already carried by the event store and plans; if a session-resume digest
+      is ever wanted, copy the expiry-on-read and bounded-archive rules, never make it a
+      second truth.
+    where:
+      - claudekit-engineer@ed8a1fa7a9db:claude/hooks/lib/session-state-manager.cjs#L18-L64
+      - claudekit-engineer@ed8a1fa7a9db:claude/hooks/lib/session-state-manager.cjs#L107-L122
+      - claudekit-engineer@ed8a1fa7a9db:claude/hooks/session-state.cjs#L42-L45
+    contrast: contradicts
+    host: L1/L3 (truth in JSONL event store); docs/platform/system-overview
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: fgOS keeps resume state in the event store, so a markdown side file
+        would be a second authority. a: stale injected context misleads a resumed agent; b:
+        no expiry-on-read digest in host. One source.
+    final_score: 1
+    decision: {state: candidate}
+
+  - key: cache-warming-by-cost-decision
+    domains:
+      - context-memory
+      - routing
+    layer: content
+    what: >-
+      Pi keeps the provider prompt cache warm during long tool runs and idle for up to 30
+      minutes only when a refresh is expected to pay for itself: the decision event carries
+      `warmCost`, `missCost` and `continuationProbability`, and an extension can override
+      with warm or stop (last handler wins).
+    notable: >-
+      The cache is treated as an asset with a price and a probability, so spending to keep
+      it alive is a computed decision with a hook, not a timer. Extends the existing
+      prompt-cache-waste-accounting lesson from accounting to action.
+    where:
+      - pi@cd9c7cd4bcb9:packages/coding-agent/docs/extensions.md#L912-L929
+      - pi@cd9c7cd4bcb9:packages/coding-agent/CHANGELOG.md#L441-L441
+    contrast: extends
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        Relevance 1: cost optimisation of one provider cache, adjacent to model routing. a:
+        idle sessions lose a cache and the next request pays full price; b: not a host
+        concern today.
+    final_score: 1
+    decision: {state: candidate}
+
   - key: four-bucket-context-strategy
     domains:
       - context-memory
@@ -1140,43 +1523,6 @@ lessons:
       - secrets exposure
     decision: {state: candidate}
     legacy: true
-
-  - key: repo-profile-cache
-    domains:
-      - context-memory
-    layer: content
-    what: >-
-      Profile project question-agnostic (`vocabulary`, `conventions`, stack) được resolve từ
-      SHARED CACHE dùng lại cross-invocation trong session; miss thì derive + persist. Nhiều
-      skill (ce-explain, ce-plan, ce-code-review, ce-brainstorm, ce-ideate) đọc cùng cache
-      profile. Web-research cũng có cache (ce-ideate V15) reuse cross-run.
-    notable: >-
-      grounding chung được cache một lần dùng nhiều skill — tránh mỗi skill re-scout project
-      từ đầu. Cùng bài "đừng re-read cái đã biết" với distill cursor/inventory-reuse và
-      beehive rule-13 (không re-read digest). Cache profile = memoized grounding.
-    where:
-      - >-
-        compound-engineering-plugin@32fae6c:skills/ce-explain/references/agents/repo-profiler.md
-      - compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/repo-profile-cache.py
-    contrast: new
-    score:
-      relevance: 1
-      facts:
-        - a
-      impact: 1
-      evidence: 1
-      effort: 2
-      why: >-
-        peripheral: shared cached project profile for skills; a: repeated re-derivation
-        wastes time, not a goal failure.
-    final_score: 0.5
-    keywords:
-      - repo-profile cache
-      - question-agnostic
-      - cross-invocation reuse
-      - memoized grounding
-      - web-research cache
-    decision: {state: candidate}
 
   - key: compaction-turn-boundary-algorithm
     domains:
@@ -1605,12 +1951,10 @@ lessons:
       sang **all-on-main + transaction discipline** (engdocs/design); 3-phase commit
       (mutation → PostWriteCommit → PostWritePush); sync qua `bd dolt push/pull` (Dolt
       native chứ không git).
-    notable: >-
-      hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git +
-      db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ
-      git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge
-      cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI
-      JSONL-truth khi multi-agent write trở thành tải chính.
+    notable: |-
+      hướng thứ BA của bài toán truth-store: beehive = file-in-git, harness = JSONL-in-git + db-view, beads = **versioned-DB-as-truth** (version control nằm TRONG store, không nhờ git). Đánh đổi: mất git-diffable trong repo, được multi-writer + history/branch/merge cấp DB. Evidence quan trọng cho luật changeset của forgent: quỹ đạo beads RẼ KHỎI JSONL-truth khi multi-agent write trở thành tải chính.
+
+      Update @d021f43ba033: Lesson 'contradicts' dựa trên PROPOSAL đa backend; nay SQLite được hỗ trợ cạnh Dolt và các backend server khác bị rút. Dolt vẫn là lõi mặc định nhưng không còn là nguồn chân lý duy nhất — xem lại nhãn 'contradicts' (và phiên bản: go dolt v2.6.0, schema migration 0073-0074, `bd version --json` báo latest_schema_migration). CAUTION (checked 2026-12-25): the proposal notice says SQLite stays, but `docs/cli-reference/init.md` at the same head says `bd init --backend` is dolt only and lists sqlite among removed backends that print migration guidance. Treat SQLite as a conformance/adapter artefact, not a user-selectable backend, until proven otherwise.
     where:
       - beads@303e263:PROPOSAL-pluggable-storage-backends.md
     legacy_where: beads@303e263:engdocs/design; beads@303e263:docs/core-concepts
@@ -1690,12 +2034,10 @@ lessons:
       splice in the nearest `CompactionEntry` (using its `retainedTail` as a self-contained
       checkpoint when present, else `firstKeptEntryId`), and produce the exact message list
       sent to the LLM.
-    notable: >-
-      `retainedTail` (materialized post-compaction messages embedded directly on the
-      `CompactionEntry`) is a newer mechanism layered over the older
-      `firstKeptEntryId`-pointer approach purely for backward compatibility with sessions
-      written before it existed — the doc is explicit that this is a compat shim, not the
-      preferred shape going forward.
+    notable: |-
+      `retainedTail` (materialized post-compaction messages embedded directly on the `CompactionEntry`) is a newer mechanism layered over the older `firstKeptEntryId`-pointer approach purely for backward compatibility with sessions written before it existed — the doc is explicit that this is a compat shim, not the preferred shape going forward.
+
+      Update @cd9c7cd4bcb9: Extends: session-format.md now has ContextEditEntry, usage entries (kind), CompactionEntry.systemMessage and branch_summary fields; fork of a session with a missing folder creates a new session id. Format is still append-only JSONL tree.
     where:
       - pi@e5dde9a:packages/coding-agent/docs/session-format.md
     legacy_where: '`docs/session-format.md` (full entry-type catalog, SessionManager API reference)'
@@ -1810,6 +2152,46 @@ lessons:
         2026-07-28**: repository-harness:changeset-committed-truth-db-rebuild — cùng
         pattern, không thêm evidence mới, fold vào row này thay vì tạo duplicate
     legacy: true
+
+  - key: context-rules-matrix
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Ma trận phase (intake/planning/implementation/validation/trace) × lane → must read /
+      should read / skip; retrieval triggers ("nếu chạm schema, đọc docs/decisions/"); token
+      budget theo lane (tiny ~2K, normal ~5K, high-risk ~10K). Từ 9cc306d: thêm authority
+      gate table (request class → được mutate gì → context mặc định) + "Bounded Retrieval
+      Behavior" (không preload, mở rộng chỉ khi lane/phase/trigger đòi).
+    notable: |-
+      context là tài nguyên được lập ngân sách tường minh; `score-context` đo compliance thực tế so với rule.
+
+      Update @485fd4062be1: Removed: docs/CONTEXT_RULES.md (phase x lane must/should/skip matrix) deleted by ea7902d/485fd40; entry is now a flat budgeted block. status: removed.
+    where:
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    contrast: extends
+    host: docs/platform/agent-start-context/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        a: agents lack the rule they needed because always-loaded text is large; b: host has
+        L8 placement but no phase x lane must/should/skip read matrix with token budget; c:
+        applies to every session start; d: budget is checkable. Preset ev kept.
+    status: removed
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row context-rules-matrix (repository-harness:context-rules-matrix):
+        Phase × lane × must/should/skip + token budgets + score-context; E2: harness + NLAHs
+        research
 
   - key: discovered-from-lineage
     domains:
@@ -1981,6 +2363,37 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: intervention-log
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Bảng intervention ghi durable mọi lần chỉnh hướng:
+      correction/override/escalation/approval, từ người/reviewer/CI/agent.
+    notable: |-
+      can thiệp của con người là dữ liệu học — nguồn cho `propose`.
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:scripts/schema/004-intervention.sql
+    legacy_where: '`scripts/schema/004-intervention.sql`, CLI `intervention add`'
+    contrast: extends
+    host: core/skills/_shared/friction-capture.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: owner corrections not recorded so the same obstacle recurs; b: friction records
+        exist but no row type for correction/override/approval interventions.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
   - key: raw-stdout-takeover-with-backpressure
     domains:
       - context-memory
@@ -2015,6 +2428,43 @@ lessons:
       - upstream
     decision: {state: candidate}
     legacy: true
+
+  - key: repo-profile-cache
+    domains:
+      - context-memory
+    layer: content
+    what: >-
+      Profile project question-agnostic (`vocabulary`, `conventions`, stack) được resolve từ
+      SHARED CACHE dùng lại cross-invocation trong session; miss thì derive + persist. Nhiều
+      skill (ce-explain, ce-plan, ce-code-review, ce-brainstorm, ce-ideate) đọc cùng cache
+      profile. Web-research cũng có cache (ce-ideate V15) reuse cross-run.
+    notable: |-
+      grounding chung được cache một lần dùng nhiều skill — tránh mỗi skill re-scout project từ đầu. Cùng bài "đừng re-read cái đã biết" với distill cursor/inventory-reuse và beehive rule-13 (không re-read digest). Cache profile = memoized grounding.
+
+      Update @58772c33a194: Superseded by removal: commit c184234b1cb3 (#1172) deleted skills/*/scripts/repo-profile-cache.py and the repo-profiler persona from every consumer after a paired comparison showed lean task-specific grounding was as useful. Its where path skills/ce-compound/scripts/repo-profile-cache.py no longer exists at HEAD. The cache-invalidation and tmp-ownership solution docs were kept as historical evidence for other caches. Recommend status superseded-by:lean-grounding-over-shared-cache and re-scoring.
+    where:
+      - >-
+        compound-engineering-plugin@32fae6c:skills/ce-explain/references/agents/repo-profiler.md
+      - compound-engineering-plugin@32fae6c:skills/ce-compound/scripts/repo-profile-cache.py
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+      impact: 1
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: shared cached project profile for skills; a: repeated re-derivation
+        wastes time, not a goal failure.
+    keywords:
+      - repo-profile cache
+      - question-agnostic
+      - cross-invocation reuse
+      - memoized grounding
+      - web-research cache
+    status: superseded-by:lean-grounding-over-shared-cache
+    decision: {state: candidate}
 
   - key: run-artifact-durability-split
     domains:

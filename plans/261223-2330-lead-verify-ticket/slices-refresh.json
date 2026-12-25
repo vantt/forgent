@@ -1,0 +1,45 @@
+{
+  "request": "Land plans/261223-2330-lead-verify-ticket (row p-mody4fx3wq): bring the finished branch up to main and regenerate its generated files, so it can land.",
+  "slices": [
+    {
+      "id": "refresh-against-main",
+      "objective": "Bring the finished branch up to main: merge main, take main's copy of packages/git/contracts/mutation-census.v1.json, run the project's verify.regenerate.run, commit. No behaviour change beyond resolving the merge. Do not land and do not edit files under plans/.",
+      "writes": [
+        "domains/coding/pack.yaml",
+        "domains/coding/AGENTS.md",
+        "domains/coding/rust/src/cli.rs",
+        "domains/coding/rust/src/verify.rs",
+        "domains/coding/rust/src/test/run.rs",
+        "domains/coding/rust/src/test/node.rs",
+        "domains/coding/rust/src/test/cargo.rs",
+        "domains/coding/rust/tests",
+        "apps/fgos/src/help.rs",
+        "apps/fgos/src/wiring/head_relay.rs",
+        "apps/fgos/src/wiring/supervision.rs",
+        "packages/host-runtime/contracts/domain-pack.v1.json",
+        "packages/host-runtime/rust/src/packs.rs",
+        "packages/host-runtime/rust/tests/packs.rs",
+        "packages/session-host/contracts/head-permissions.v1.json",
+        "packages/session-host/rust/src/permissions.rs",
+        "packages/session-host/rust/src/forwarder.rs",
+        "packages/session-host/rust/tests/permissions_packs.rs",
+        "packages/run-supervisor/contracts/head-request.v1.json",
+        "packages/run-supervisor/rust/Cargo.toml",
+        "packages/run-supervisor/rust/src/head_request.rs",
+        "packages/run-supervisor/rust/src/head_request_unsupported.rs",
+        "packages/run-supervisor/rust/src/head_ticket.rs",
+        "packages/run-supervisor/rust/tests",
+        "packages/git/contracts/mutation-census.v1.json",
+        "docs/platform/run-supervisor/spec.md",
+        "docs/platform/session-host/spec.md",
+        "changelog.d/261223-2330-lead-verify-ticket.md",
+        "scripts/lib/git-one-door-declarations.v1.json"
+      ],
+      "verify": "cargo test -p fgos-run-supervisor -p fgos-session-host -p fgos-host-runtime -p fgos-coding -p fgos",
+      "inputs": [
+        "plans/261223-2330-lead-verify-ticket/plan.md",
+        "plans/261223-2330-lead-verify-ticket/phase-01-ticketed-pack-verb.md"
+      ]
+    }
+  ]
+}

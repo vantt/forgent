@@ -70,6 +70,7 @@ fn run(repo: &Path, base: &str, checks: &[VerifyCheck], nested: bool) -> Result<
             spawn: &spawn_child,
             now: &now,
             nested,
+            checks_to_stderr: false,
         },
     )
     .map_err(|r| r.code.to_owned())
@@ -253,6 +254,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             spawn: &spawn,
             now: &now,
             nested: false,
+            checks_to_stderr: false,
         },
     )
     .unwrap();

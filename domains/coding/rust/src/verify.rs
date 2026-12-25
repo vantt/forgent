@@ -30,6 +30,8 @@ pub struct VerifyPorts<'a> {
     pub now: &'a dyn Fn() -> String,
     /// This verify runs inside a check of another (the caller's environment carries [`DEPTH_ENV`]).
     pub nested: bool,
+    /// The checks print to the caller's stderr, so its stdout holds only the answer.
+    pub checks_to_stderr: bool,
 }
 
 /// What a verify was asked.
@@ -150,6 +152,7 @@ pub fn verify(input: &VerifyInput<'_>, ports: &VerifyPorts<'_>) -> Result<Verifi
             cwd: input.root.to_path_buf(),
             scrub: false,
             stderr_copy: None,
+            stdout_to_stderr: ports.checks_to_stderr,
         });
         let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
         ran.push(json!({"name": check.name, "argv": argv, "exit": exit, "seconds": seconds}));
