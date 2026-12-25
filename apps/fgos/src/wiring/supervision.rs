@@ -7640,6 +7640,32 @@ fn pane_of(session: &fgos_identity::directory::Listed) -> Result<String, Categor
     })
 }
 
+/// Whether Identity names this session's pane only by pane id, so no allocation record exists for it:
+/// a pane a person opened.
+fn hand_opened(session: &fgos_identity::directory::Listed) -> bool {
+    session
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.terminal.as_ref())
+        .is_some_and(|terminal| terminal.key.is_none())
+}
+
+/// `core` able to reach a hand-opened session's pane, on proof from the OS that the CLI process
+/// (`pid`, `start_time`) runs there. Without both, the pane stays unknown to it.
+pub(crate) fn proving_pane<'a>(
+    core: fgos_terminal_control::core::Core<'a>,
+    session: &fgos_identity::directory::Listed,
+    pid: Option<u32>,
+    start_time: Option<&str>,
+) -> fgos_terminal_control::core::Core<'a> {
+    match (session.terminal_key(), pid, start_time) {
+        (Some(pane), Some(pid), Some(start)) if hand_opened(session) => {
+            core.with_owned_pane(&pane, pid, start)
+        }
+        _ => core,
+    }
+}
+
 fn terminal_refusal(refusal: fgos_terminal_control::port::Refusal) -> CategorisedRefusal {
     refused("terminal-refused", refusal)
 }
@@ -7747,11 +7773,32 @@ fn type_into_session(
         kind: "session".to_owned(),
         id: session.id.clone(),
     };
+    // A pane a person opened takes text only on the OS's proof that the session's CLI runs in it.
+    let cli_process = session
+        .ids
+        .as_ref()
+        .and_then(|ids| ids.cli_session.as_ref());
+    let core = proving_pane(
+        backend.core(),
+        &session,
+        cli_process.and_then(|process| process.pid),
+        cli_process.and_then(|process| process.start_time.as_deref()),
+    );
     if !submit {
-        backend
-            .core()
-            .type_text(&pane, text)
-            .map_err(terminal_refusal)?;
+        if hand_opened(&session) {
+            use fgos_terminal_control::port::SendOutcome;
+            match core
+                .send(&pane, Some(text), None, false)
+                .map_err(terminal_refusal)?
+            {
+                SendOutcome::Sent => {}
+                SendOutcome::ForegroundNotAgent { reason } => {
+                    return Err(refused("foreground-not-agent", reason));
+                }
+            }
+        } else {
+            core.type_text(&pane, text).map_err(terminal_refusal)?;
+        }
         record_coordination(root, payload_root, "type", subject, "held");
         return Ok(json!({"session": session.handle, "held": true}));
     }
@@ -7759,7 +7806,6 @@ fn type_into_session(
     let cli = fgos_mailbox_core::Cli::new(&session.cli)
         .ok()
         .filter(|cli| !cli.as_str().is_empty());
-    let core = backend.core();
     // The process to version is the one in the pane this verb types into, not the identity record's:
     // a confined head's record carries no CLI pid.
     #[cfg(unix)]
