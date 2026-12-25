@@ -1,7 +1,8 @@
 ---
 id: p-dymwc4gqiv
 title: "Trunk red: two pack_release tests fail for every run a lead starts, because the test host inherits FGOS_HEAD_ROLE"
-status: proposed
+status: done
+statusC: done
 area: coding-pack
 workType: bug
 created: 2026-12-25
