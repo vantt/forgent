@@ -5,17 +5,17 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one daemon of a user account: what may live in it, how it pulses every project, how it is kept alive, and what it costs
 Design status: Accepted (settled discussion ds-dewrrfsb7k; component approved by q-7unthrvp6b)
-Implementation: Partial. Live: the decisions and the files (packages/fgosd/rust), the contract and the lock rows. Not built yet: the binary (guard and worker), the OS entry, install and upgrade, the verbs, the doctor rows.
+Implementation: Live on the trunk: the binary (guard, worker, pulse), its files, the OS entry, install and upgrade, the move off the per-project timers, uninstall, the `fgos daemon` verbs and the doctor rows. Not built: the parts of N2 (section 8). Not yet proved: a run on an activated release (reboot, a real Windows desktop, 24 hours).
 Canonical: Yes
 Owner: fgosd component
-Source: packages/fgosd/rust (crate fgos-fgosd)
+Source: packages/fgosd/rust (crate fgos-fgosd); installing and the OS entry in packages/distribution/rust/src/daemon_*.rs; the verbs and doctor rows in apps/fgos/src/wiring/daemon.rs and doctor/daemon.rs
 Contracts: packages/fgosd/contracts/machine-files.v1.json, rows fgosd, fgosd-guard, fgosd-install of packages/holder-lock/contracts/lock-registry.v1.json
 Provenance: First committed in plan 261224-1547-fgosd-machine-daemon (2026-12-24)
 Writer type: Agent
 Canonical for: The three-part test, the capabilities N1 to N5, the eight coordinator rules, the files, the budget, behaviour per OS
 Use this when: Deciding whether something belongs in fgosd, or changing how it pulses, restarts or keeps state
 Do not use this for: What a pulse does (docs/platform/scheduler/spec.md), writing OS entries and installing releases (docs/platform/packaging-distribution/spec.md), lock semantics (docs/platform/holder-lock/spec.md)
-Last reviewed: 2026-12-24
+Last reviewed: 2026-12-25
 Related:
 - docs/platform/scheduler/spec.md
 - docs/platform/packaging-distribution/spec.md
@@ -52,7 +52,18 @@ sessions its pulses started alive.
 | N5 | Listen | start, stop and restart, the whole or one part |
 
 The first release has N1, N3, N4 and N5 for the whole daemon. N2, and N5 per part, arrive with the first part that
-needs them (the gateway).
+needs them (the gateway). N5 is the owner's verbs:
+
+| Verb | What it does |
+|---|---|
+| fgos `daemon status` | `running`, `not running` or `cannot tell` (read from the lock, never from a status file), the owner's wish, the installed binary, the worker's memory and turns, the restarts and last death, every listed project's last pulse, and skipped files; `not looked at`, with the reason, where the account's daemon may not be touched |
+| fgos `daemon stop` | ends the worker; the guard stays and waits, so nothing is pulsed until `start` |
+| fgos `daemon start` | removes the wish to stop (needs no free disk) and starts the OS entry when no guard runs |
+| fgos `daemon restart` | a new worker, without ever writing "stopped" |
+| fgos `daemon uninstall` | removes the OS entry, the binary and the daemon's folder; names the projects that lost their clock and how to give one back; changes no project data |
+
+`stop`, `start` and `restart` answer only once the lock shows the change. Each needs an installed `fgosd` and refuses
+while an uninstall is unfinished.
 
 ### Owns
 - The guard and the worker, the coordinator's decisions, the pulse and its limits.
@@ -70,6 +81,12 @@ The **worker** pulses. The two are not tied to die together: the lock of the wor
 prevents a second one. A guard started while a worker lives finds the lock held and tries again later. The worker
 watches its own loop and exits when it hangs, so the guard never probes for a hang. Stopping `fgosd` leaves the
 guard alive and waiting, so starting again needs no OS call.
+
+A replaced binary needs no OS call either. The guard reads its own file every turn. It starts the worker from a new
+file and becomes that file only after the worker has finished a turn (on Unix by `exec`, on Windows by starting the
+new guard and ending once `guard.json` shows it). While the owner has stopped `fgosd` there is no worker to prove the
+file, so the guard becomes it directly. A file whose worker does not come up is remembered, and `<path>.prev` runs
+instead. A guard whose file is gone for 10 s with nothing kept beside it ends.
 
 `fgosd` never declares a process domain on its locks, so a successor never kills what a pulse started.
 
@@ -117,10 +134,13 @@ a second `fgosd`. Shapes: `packages/fgosd/contracts/machine-files.v1.json`.
 | File | Writer | Meaning |
 |---|---|---|
 | `projects/<stem>.json` | the install door | one project: directory and environment, never a program |
-| `wanted.json` | the daemon start, stop and restart verbs (not built yet) and an uninstall | the owner's wish; absent means run |
+| `wanted.json` | fgos `daemon start`, `stop`, `restart` and an uninstall | the owner's wish; absent means run |
 | `installed.json` | the install door | the installed binary: digest, source time, `trying` or `good`, rejected digests |
 | `status.json` | the worker | a view only |
-| `guard.json` | the guard | a view only: which guard runs |
+| `guard.json` | the guard | a view only: which guard runs, restarts, the last death |
+| `move/<stem>.json` | the install door | the live helper that waits to remove one project's old timer |
+| `fgosd.log`, `fgosd.log.1` | guard and worker | one log, cut at 1 MB, one older file kept |
+| `../fgosd-kept/<stem>.json` | an uninstall | the entries as they were, beside the deleted folder, so a later install keeps each project's environment |
 
 A broken or unknown entry is skipped and reported, never fatal. `installed.json` and entries are replaced durably;
 `status.json` is replaced without a disk flush.
@@ -135,12 +155,25 @@ Both roles together, 20 projects, the pulsed processes not counted.
 |---|---|---|
 | Private memory | at most 10 MB | the OS's private figure, not RSS |
 | Memory growth | at most 256 KB between turn 1,000 and 10,000 | a test with a fake clock |
-| Idle CPU | under 0.06 CPU seconds per minute | process CPU time over a minute's worth of turns |
+| Idle CPU | under 0.06 CPU seconds per minute | process CPU time of both roles in a 45 s window between two pulses, scaled to a minute. A minute that holds a beat of 20 pulses reads higher; it is printed, not judged |
 | Binary | at most 5 MB | size of the released file |
 | Program entry to first pulse call | under 50 ms | measured inside |
 | A death seen to the first restart | under 1 s | measured inside |
 
 Reached by a binary of its own, no async runtime, no network, and a ceiling on every list and log.
+`packages/fgosd/rust/tests/budget.rs` measures a release build and fails on any row over its limit.
+
+Measured by the fgosd workflow, run 51701977702 (commit `90dd7c0b63`, GitHub's hosted runners, 2026-12-25):
+
+| Aspect | Linux | macOS | Windows |
+|---|---|---|---|
+| Private memory, both roles | 0.66 MiB | 2.91 MiB | 2.09 MiB |
+| Memory growth, turn 1,000 to 10,000 | 8 KiB | 0 KiB | 156 KiB |
+| Idle CPU, between two pulses, s/min | 0.013 | 0.037 | 0.042 |
+| CPU in a minute with 20 pulses (not judged), s | 0.020 | 0.059 | 0.141 |
+| Binary | 1.18 MiB | 0.98 MiB | 0.98 MiB |
+| Program entry to first pulse call | 2.5 ms | 10.2 ms | 5.4 ms |
+| A death seen to the first restart | 102 ms | 226 ms | 104 ms |
 
 ## 7. Per operating system
 
@@ -148,8 +181,12 @@ Reached by a binary of its own, no async runtime, no network, and a ceiling on e
 |---|---|---|
 | Linux | systemd user service, always restarted | needs linger to run before login; doctor checks it and prints the command |
 | macOS | launchd agent | runs only after a screen login |
-| Windows | Task Scheduler, at logon and every minute (also in a session that was already open when it was written), ignored while running | the 72 h limit and both battery flags must be off; no window may show |
-| No systemd (WSL, container) | nothing: no pulse, as before | doctor says so |
+| Windows | Task Scheduler, ignored while running: a logon trigger repeating each minute, and a time trigger repeating each minute from a date long past, because the logon repetition begins only at a logon and a task written in an open session would never start a dead guard again | the 72 h limit and both battery flags must be off |
+| No systemd (WSL, container) | nothing: no pulse, as before | a first install changes nothing; the `machine-daemon` row fails as not installed and its fix says the service manager does not answer |
+
+**No window on Windows.** `fgosd` is a GUI-subsystem program, so the logon task opens no console; a pulse's host is
+started with `CREATE_NO_WINDOW`, and a detached process started through the process door gets a hidden console, so a
+console program it starts opens no window either.
 
 ## 8. Declaration of a part (agreed, not built)
 

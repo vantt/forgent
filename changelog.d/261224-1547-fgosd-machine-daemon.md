@@ -1,0 +1,6 @@
+- Added: one machine daemon per user account, `fgosd`, ships in each release and pulses the scheduler of every fgOS project on the machine every 60 seconds, on Linux, macOS and Windows. Upgrading a project is enough: `fgctl init`, `upgrade` or `repair` (through `fgos doctor --fix`) installs it. No administrator rights.
+- Added: `fgos daemon status|stop|start|restart|uninstall`. Stopping or upgrading `fgosd` ends no agent session.
+- Added: doctor rows `machine-daemon`, `machine-daemon-linger` and `machine-daemon-projects`. On Linux doctor may ask you to run `loginctl enable-linger`, so pulses run while you are logged out; it warns when you stopped `fgosd` and leaves it stopped.
+- Changed: the per-project OS timers are replaced. A project's old timer is removed only after `fgosd` has pulsed it; a project still on an older release keeps its timer until it is upgraded, and doctor names it. The doctor row `scheduler-timer` is gone.
+- Changed: `fgos uninstall` takes the project off `fgosd`'s list; uninstalling the last project removes `fgosd`. Before going back to an older release on a machine, run `fgos daemon uninstall`, then activate that release in every project and run its `fgos doctor --fix`.
+- Fixed: on Windows, a console program started by a background fgOS process no longer opens a window.

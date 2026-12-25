@@ -5,7 +5,7 @@ Document type: BA-grade area specification
 Audience: Human reviewer, maintainer, implementation agent
 Purpose: Define the one component that knows what is due when: a job table pulsed by one clock, and one-off entries that raise an event when they fall due
 Design status: Accepted (settled discussion ds-5o4n4rmclt)
-Implementation: Live. The core crate, the verbs fgos `scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs, the one OS unit and the due sources landed with plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary. The `presence` job runs fgos `presence heartbeat` (row p-yp2g5xvejt), the one publisher of machine presence.
+Implementation: Live. The core crate, the verbs fgos `scheduler pulse|jobs` with their adapters in apps/fgos/src/wiring/scheduler.rs, and the due sources landed with plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary; the pulse is sent by the machine daemon (docs/platform/fgosd/spec.md). The `presence` job runs fgos `presence heartbeat` (row p-yp2g5xvejt), the one publisher of machine presence.
 Canonical: Yes
 Owner: Scheduler component
 Source: packages/scheduler/rust (crate fgos-scheduler)
@@ -14,8 +14,8 @@ Provenance: First committed in plan 261221-1511-one-pulse-scheduler-watcher-keep
 Writer type: Agent
 Canonical for: The job table, the pulse, run records, due entries, and the rule that the scheduler does no job's work
 Use this when: Adding a recurring job, a one-off due source, or changing how a pulse starts jobs
-Do not use this for: What a job decides (watcher detects, keeper keeps: docs/platform/supervision/spec.md), the OS unit that carries the pulse (docs/platform/packaging-distribution/spec.md), lock semantics (docs/platform/holder-lock/spec.md)
-Last reviewed: 2026-12-21
+Do not use this for: What a job decides (watcher detects, keeper keeps: docs/platform/supervision/spec.md), who sends the pulse and when (docs/platform/fgosd/spec.md), lock semantics (docs/platform/holder-lock/spec.md)
+Last reviewed: 2026-12-25
 Related:
 - docs/platform/supervision/spec.md
 - docs/platform/holder-lock/spec.md
@@ -39,7 +39,7 @@ no job. Everything a job decides belongs to the job: the watcher detects, the ke
 
 ### Must not own
 - Any job's work. A job is a command the scheduler starts in a process of its own.
-- The OS timer unit. The unit runs fgos `scheduler pulse`; it belongs to the managed-timer door (one unit per project, `scheduler-timer`).
+- Sending the pulse. The machine daemon `fgosd` runs fgos `scheduler pulse --dir <project>` of each project's active release every 60 s ([fgosd/spec.md](../fgosd/spec.md), section 4); its one OS entry belongs to the managed-timer door. No project has an OS timer of its own.
 - Lock semantics and process liveness (holder-lock and process own them; the adapter uses them).
 - What a due event means. The keeper reads it and acts.
 
@@ -49,7 +49,7 @@ The crate is pure use-case code; the composition root (`apps/fgos`) supplies the
 
 | Port | Job |
 |---|---|
-| `Pulse` | Hands the scheduler `now`. The OS unit's verb in production, a fake in a test; no test needs an OS timer. |
+| `Pulse` | Hands the scheduler `now`. The verb `fgosd` runs in production, a fake in a test; no test needs an OS timer. |
 | `Jobs` | The resolved job table. |
 | `Runner` | Starts one job detached, in its own process group, so a head the job starts outlives the pulse. |
 | `Locks` | Whether a job's own lock is held. Held means the previous run still runs. |
@@ -125,3 +125,4 @@ instant; the keeper waits on that event, never on time. The sources are wired (`
 
 - 2026-12-21 (discussion ds-5o4n4rmclt): the scheduler is a component of its own (declared with `--approved-by` the settled discussion), not a part of supervision, because a scheduler that did a job's work would be a second keeper.
 - 2026-12-21 (plan 261221-1511-one-pulse-scheduler-watcher-keeper-boundary): the scheduler replaces three per-job OS timers; this decision supersedes the decision of ds-64l3h22msc to run one OS timer per job, while fgosd as a pulse source stays with ds-64l3h22msc (the `Pulse` port is where it would plug in). The `jobs` and `pulse` verbs are a thin wiring over the crate.
+- 2026-12-25 (discussion ds-dewrrfsb7k): the machine daemon `fgosd` replaces each project's OS unit as the only source of the pulse; the `scheduler pulse` verb and the job table are unchanged.
