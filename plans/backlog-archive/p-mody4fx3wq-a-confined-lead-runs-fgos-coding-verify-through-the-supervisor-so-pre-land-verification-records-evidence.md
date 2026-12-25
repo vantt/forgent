@@ -1,7 +1,8 @@
 ---
 id: p-mody4fx3wq
 title: A confined lead runs fgos coding verify through the supervisor, so pre-land verification records evidence
-status: proposed
+status: done
+statusC: done
 area: run-supervisor
 workType: bug
 ceiling: execute
