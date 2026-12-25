@@ -127,15 +127,15 @@ Standing rule. The 41 branches are the work itself, not cleanup.
 ### Beyond the rule
 | item | question |
 |---|---|
-| Irreversible step: 41 local branches are deleted with no new archive copy, on a comparison by added line | asked with the plan's approval |
-| The owner runs one command after phase 1 is on main; phase 2 waits for it | asked with the plan's approval |
+| Irreversible step: 41 local branches are deleted with no new archive copy, on a comparison by added line | q-g6maz37yky |
+| The owner runs one command after phase 1 is on main; phase 2 waits for it | q-g6maz37yky |
 
 ### Split
 Two phases, because the delete must follow the landed pickup and is run by a person.
 
 ## Owner questions
 
-Only the approval of this plan, asked after the reality check. During the run the lead asks once more, when the pickup
+The approval of this plan: q-g6maz37yky, asked after the reality check; the owner chose `Approve` on 2026-12-25. During the run the lead asks once more, when the pickup
 is on main, for the owner to run the script (phase 2).
 
 ## Reality check
