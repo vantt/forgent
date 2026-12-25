@@ -399,13 +399,39 @@ async fn test_supervisor_timeout_request() {
     );
 }
 
+/// The grandchild a drain test leaves holding the provider's pipe: it records its pid here, and it is ended
+/// when the test is, so it does not outlive the test by the length of its sleep.
+struct PipeHolder(PathBuf);
+
+impl PipeHolder {
+    fn new(tag: &str) -> Self {
+        Self(fgos_process::test_support::temp_dir().join(format!("pipe-holder-{tag}")))
+    }
+}
+
+impl Drop for PipeHolder {
+    fn drop(&mut self) {
+        let Ok(pid) = std::fs::read_to_string(&self.0) else {
+            return;
+        };
+        #[cfg(unix)]
+        let _ = std::process::Command::new("kill").arg(pid.trim()).status();
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/PID", pid.trim()])
+            .status();
+    }
+}
+
 #[tokio::test]
 async fn test_supervisor_drain_bounded_when_grandchild_holds_stdout_handshake() {
     // Scenario: Direct child process exits immediately during handshake, but a grandchild
     // process inherits stdout and keeps the pipe open. The inner drain loop must be bounded
     // by the startup deadline and terminate instead of spinning unboundedly.
+    let holder = PipeHolder::new("handshake");
+    let script = format!("sleep 10 & echo $! > '{}'; exit 0", holder.0.display());
     let config = ExternalProcessConfig::new(FIXTURE_PROVIDER_ID, PathBuf::from("sh"))
-        .with_arguments(vec!["-c".to_string(), "sleep 10 & exit 0".to_string()])
+        .with_arguments(vec!["-c".to_string(), script])
         .with_startup_timeout(Duration::from_millis(50));
     let supervisor = BoundInvocationSupervisor::new(config);
 
@@ -475,13 +501,20 @@ if len(prefix) == 4:
         n = struct.unpack('>I', prefix)[0]
         sys.stdin.buffer.read(n)
         # A grandchild that inherits stdout and sleeps (spawned, not forked: Windows has no fork)
-        subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'], stdin=subprocess.DEVNULL)
+        holder = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(10)'], stdin=subprocess.DEVNULL)
+        with open(sys.argv[1], 'w') as f:
+            f.write(str(holder.pid))
         # Direct child exits immediately
         os._exit(0)
 "#;
 
+    let holder = PipeHolder::new("dispatch");
     let config = ExternalProcessConfig::new(FIXTURE_PROVIDER_ID, PathBuf::from("python3"))
-        .with_arguments(vec!["-c".to_string(), py_script.to_string()])
+        .with_arguments(vec![
+            "-c".to_string(),
+            py_script.to_string(),
+            holder.0.to_string_lossy().into_owned(),
+        ])
         .with_request_timeout(Duration::from_millis(50));
     let supervisor = BoundInvocationSupervisor::new(config);
 
