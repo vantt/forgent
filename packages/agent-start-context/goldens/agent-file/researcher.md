@@ -3,6 +3,7 @@ name: researcher
 description: Conduct comprehensive research -- investigating new technologies, finding documentation, exploring best practices, gathering information about plugins/packages/open source projects. Synthesizes findings into a grounded finding plus a clear/unclear verdict, never a product decision.
 tools: Read, Bash
 skills:
+  - fgos-coding-investigating
   - fgos-researching
 ---
 

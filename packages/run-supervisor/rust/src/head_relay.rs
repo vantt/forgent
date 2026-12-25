@@ -7,6 +7,7 @@
 
 use std::path::Path;
 
+use fgos_host_runtime::cli_args::reads_as_flag;
 use serde_json::{json, Map, Value};
 
 /// A refused request: a stable code and a plain message.
@@ -354,7 +355,7 @@ fn land(
         None => None,
         Some(note) => Some(
             non_empty_str(Some(note))
-                .filter(|n| !n.starts_with("--") && !n.contains('\0'))
+                .filter(|n| !reads_as_flag(n) && !n.contains('\0'))
                 .ok_or_else(|| {
                     bad_args("note must be a non-empty string that does not start with \"--\"")
                 })?,
