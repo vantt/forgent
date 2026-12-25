@@ -51,6 +51,9 @@ Model thành phần là bản ghi ai sở hữu cái gì. Hàng `platform-founda
 | 6 | Đã có tiền lệ: `project-direction` là thành phần chỉ có tài liệu và dữ liệu, `live` nhờ contract nó cung cấp. | rõ | `packages/component-authority/model/components.yaml:1499` |
 | 7 | Spec của `component-authority` đã ghi Platform Foundations là chủ duy nhất của các luật, nên giữ hàng khớp với spec. | rõ | `docs/platform/component-authority/spec.md:55` |
 | 8 | Một violation có sẵn trên trunk (`packages/supervision/rust/src/watcher.rs`) không thuộc việc này. | rõ | `fgos coding authority check --all`, 2026-12-25 |
+| 9 | Quét lại trên main 432e69e156: hàng `platform-foundations` không đổi, `src/` không còn file nào, 11 quyết định vẫn dùng scope này. | rõ | `packages/component-authority/model/components.yaml:618`; `docs/decisions/index.md:18-28` |
+| 10 | Ngoài `convention` còn hai bên có ghi đường dẫn tài liệu luật để siết thay đổi: `supervision` (chặn fast lane) và domain coding (xếp vào loại `contract`, rigor high). Đây là bên dùng rõ hơn cho contract ở dòng 5; planner chọn. | rõ | `packages/supervision/contracts/plan-vocabulary.v1.json:17`; `domains/coding/slice-kinds.yaml:39` |
+| 11 | Trong các hàm slug xem lại, một cặp trùng thuật toán: `slugify` ở host và `slug` ở `identity`, chỉ khác giá trị khi rỗng. Các hàm slug còn lại làm việc khác nhau. Không đủ lý do cho nhà chung; nếu gom thì host gọi hàm của `identity`, ngoài phạm vi việc này. | rõ | `apps/fgos/src/wiring/portfolio.rs:484`; `packages/identity/rust/src/text.rs:41` |
 
 ## 4. Quyết định đã chốt
 
@@ -67,6 +70,7 @@ Chưa có. Đề xuất chờ owner duyệt ở Q1 (q-m7rej36ikg); khi được 
 - 2026-12-20: plan 261219-2306 đóng mà chưa bỏ hàng, giữ p-iumxmviudu mở (`plans/261219-2306-component-authority-small-fixes/reports/closing.md`).
 - 2026-12-25, vòng 1: shaper thử hai hướng và hỏi owner duyệt hướng giữ hàng (Q1).
 - 2026-12-25 07:53 UTC: q-m7rej36ikg hết hạn, chưa có câu trả lời của owner; mặc định áp dụng: "The discussion stays open."
+- 2026-12-25: owner yêu cầu quét lại code; kết quả ở §3 dòng 9-11, đề xuất không đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
