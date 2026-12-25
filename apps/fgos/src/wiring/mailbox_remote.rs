@@ -213,6 +213,15 @@ pub struct SentSummary {
     pub refused: std::collections::BTreeMap<String, usize>,
     /// The most recent sends, oldest first, one per mail.
     pub recent: Vec<SentRow>,
+    /// The delay from send to receipt of each send this summary covers that has a signed answer,
+    /// listed or not.
+    pub receipt_delays_ms: Vec<u64>,
+}
+
+/// The delay from a send to the receiving machine's settlement of it. The two times come from two
+/// machines' clocks, so a receiver that runs behind counts as no delay.
+fn receipt_delay_ms(sent_secs: u64, settled_secs: u64) -> u64 {
+    settled_secs.saturating_sub(sent_secs).saturating_mul(1000)
 }
 
 /// What became of one send: when it left, who it went to and the receiving machine's answer.
@@ -276,6 +285,20 @@ impl SentSummary {
         format!(
             "cross-machine: {} sent in the last 24 hours; {} offered, {} refused{tail}, {} with no answer yet from the receiving machine",
             self.sent, self.offered, refused, self.waiting
+        )
+    }
+
+    /// The delay from send to receipt as the envelope carries it.
+    pub fn receipt_latency_json(&self) -> Value {
+        verbs::delay_shape(self.receipt_delays_ms.clone())
+    }
+
+    /// The delay from send to receipt as one operator line.
+    pub fn receipt_latency_line(&self) -> String {
+        let delay = self.receipt_latency_json();
+        format!(
+            "cross-machine: send to receipt (ms): n={} p50={} p95={} max={} (two machines' clocks, so it includes clock skew)",
+            delay["n"], delay["p50"], delay["p95"], delay["max"]
         )
     }
 
@@ -470,6 +493,9 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
         Default::default();
     let mut rows: Vec<SentRow> = Vec::new();
     let mut answered_at: std::collections::BTreeMap<String, u64> = Default::default();
+    // id -> the signed send time, and the earliest time its machine signed an answer.
+    let mut signed_sent_at: std::collections::BTreeMap<String, u64> = Default::default();
+    let mut received_at: std::collections::BTreeMap<String, u64> = Default::default();
     for event in events
         .iter()
         .filter(|e| e.event_type == MAIL_SENT && e.origin == own_origin && recent(&e.ts))
@@ -477,6 +503,9 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
         let payload = &event.payload;
         if let (Some(id), Some(to)) = (payload["id"].as_str(), payload["to"]["machine"].as_str()) {
             sent.insert(id.to_owned(), (to.to_owned(), None));
+            if let Some(at) = payload["sentAt"].as_str().and_then(iso_utc_secs) {
+                signed_sent_at.insert(id.to_owned(), at);
+            }
             rows.push(SentRow {
                 id: id.to_owned(),
                 to: payload["to"]["id"].as_str().unwrap_or_default().to_owned(),
@@ -503,12 +532,23 @@ pub fn sent_summary(main: &Path, root: &Path, now_secs: u64) -> Result<SentSumma
             _ => continue,
         };
         answered_at.insert(settlement.id.clone(), settlement.at);
+        // A time that cannot be read is 0 and says nothing about the delay.
+        if settlement.at != 0 {
+            let first = received_at
+                .entry(settlement.id.clone())
+                .or_insert(settlement.at);
+            *first = (*first).min(settlement.at);
+        }
         if let Some((_, state)) = sent.get_mut(&settlement.id) {
             *state = Some(settled);
         }
     }
     let mut summary = SentSummary {
         sent: sent.len(),
+        receipt_delays_ms: received_at
+            .iter()
+            .filter_map(|(id, at)| Some(receipt_delay_ms(*signed_sent_at.get(id)?, *at)))
+            .collect(),
         ..Default::default()
     };
     for row in &mut rows {
@@ -902,6 +942,12 @@ mod tests {
             assert_eq!(flagged_keys, keys(&plain));
         }
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_delay_to_a_receipt_is_never_negative_when_the_receivers_clock_is_behind() {
+        assert_eq!(super::receipt_delay_ms(100, 107), 7_000);
+        assert_eq!(super::receipt_delay_ms(100, 40), 0);
     }
 
     #[test]

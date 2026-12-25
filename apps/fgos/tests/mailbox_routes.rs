@@ -2616,6 +2616,11 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
         (&"hello from alpha".into(), &"none".into()),
         "the send is listed with its body and no answer: {waiting}"
     );
+    assert_eq!(
+        waiting["receiptLatencyMs"],
+        serde_json::json!({ "n": 0 }),
+        "no receipt yet: {waiting}"
+    );
     sync(&beta);
     sync(&alpha);
     let folded = status();
@@ -2631,6 +2636,25 @@ fn a_send_to_a_session_on_another_machine_appends_one_signed_event_and_reports_r
     assert_eq!(
         folded["recent"][0]["answer"]["state"], "offered",
         "the listed send carries beta's signed answer: {folded}"
+    );
+    // The delay is from the send's signed time to beta's signed answer, in whole seconds.
+    let sent_at = fgos_identity::text::iso_utc_secs(
+        sent_events(&alpha_root, &alpha.main())[0]["sentAt"]
+            .as_str()
+            .unwrap(),
+    )
+    .unwrap();
+    let delay = (folded["recent"][0]["answer"]["at"].as_u64().unwrap() - sent_at) * 1000;
+    assert_eq!(
+        folded["receiptLatencyMs"],
+        serde_json::json!({ "n": 1, "p50": delay, "p95": delay, "max": delay }),
+        "{folded}"
+    );
+    let text = alpha.run(&alpha.main(), Some("sender-a"), &["mailbox", "status"], b"");
+    let text = String::from_utf8_lossy(&text.stdout).into_owned();
+    assert!(
+        text.contains("send to receipt (ms): n=1") && text.contains("includes clock skew"),
+        "{text}"
     );
 
     let over = send(&"x".repeat(2049));
@@ -4171,6 +4195,249 @@ fn a_confined_head_the_hook_could_not_register_is_registered_by_the_host_so_a_ro
     )
     .unwrap();
     assert_eq!(held.ids.unwrap().mailbox.unwrap().name, name);
+}
+
+/// A session this test process ran before a switch: Identity still holds it with its roles, bound to this process.
+const LEFT: &str = "00000000-0000-4000-8000-0000000000aa";
+
+fn register_session_of_this_process(root: &Path, key: &str, roles: &[&str]) {
+    register_identity(root, "CLAUDE_CODE_SESSION_ID", key, roles);
+    let info = identity_of(root, "CLAUDE_CODE_SESSION_ID", key);
+    let own = fgos_process::facts::self_identity().unwrap();
+    let ids = fgos_identity::directory::Ids {
+        cli_session: Some(fgos_identity::directory::CliSessionIds {
+            source: "CLAUDE_CODE_SESSION_ID".into(),
+            id: key.into(),
+            name: None,
+            name_source: None,
+            socket: None,
+            pid: Some(std::process::id()),
+            start_time: Some(own.start_time),
+        }),
+        ..Default::default()
+    };
+    fgos_identity::directory::refresh_ids(root, &info.id, &info.handle, &ids).unwrap();
+}
+
+fn bindings(scene: &Scene) -> serde_json::Value {
+    let snapshot: serde_json::Value = serde_json::from_slice(
+        &fs::read(scene.mailbox_dir().join("record/snapshot.json")).unwrap(),
+    )
+    .unwrap();
+    snapshot["bindings"].clone()
+}
+
+fn assert_recipient_not_running(out: &Output) {
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout),
+        "Refused: recipient-session-not-running.\n"
+    );
+}
+
+#[test]
+fn a_role_send_to_a_session_its_process_has_left_is_refused_and_the_running_session_keeps_its_binding(
+) {
+    // The hook binds the running session and writes the session file that names it.
+    let (scene, root) = scene_with_head("left-session");
+    let running = name_of_key(&scene, WRITER);
+    assert_eq!(send_to(&scene, &running, false).status.code(), Some(0));
+    register_session_of_this_process(&root, LEFT, &["lead:MAIL"]);
+    let before = bindings(&scene)[WRITER].clone();
+
+    let out = send_to(&scene, "lead:MAIL", false);
+
+    assert_recipient_not_running(&out);
+    assert_eq!(scene.mail_states(), vec!["recorded".to_string()]);
+    let after = bindings(&scene);
+    assert_eq!(after[WRITER], before, "{after}");
+    assert!(after.get(LEFT).is_none(), "{after}");
+}
+
+#[test]
+fn a_role_send_to_a_left_session_is_not_held_for_the_role_an_ended_head_once_held() {
+    const ROLE: &str = "head:supervisor-left";
+    const HOLDER: &str = "00000000-0000-4000-8000-0000000000cd";
+    let (scene, root) = scene_with_head("left-held");
+    let receiver = name_of_key(&scene, WRITER);
+    let holder = CodexHead::start(&scene, HOLDER);
+    let info = identity_of(&root, "CODEX_THREAD_ID", HOLDER);
+    let entry = fgos_identity::directory::Entry::new(
+        info.id,
+        info.handle,
+        "codex".to_string(),
+        None,
+        None,
+        vec![ROLE.to_string()],
+        fgos_identity::current::os_record(holder.pid()),
+    );
+    fgos_identity::directory::register(&root, entry, true, &fgos_process::facts::judge_here)
+        .unwrap();
+    // The holder's own mail stamps the role on the record, so a send after it ended is held.
+    let sent = scene.run(
+        &scene.main(),
+        Some(HOLDER),
+        &["mailbox", "send", "--to", &receiver, "wake"],
+        b"",
+    );
+    assert_eq!(sent.status.code(), Some(0), "{sent:?}");
+    drop(holder);
+    let held = send_to(&scene, ROLE, false);
+    assert_eq!(held.status.code(), Some(0), "{held:?}");
+    register_session_of_this_process(&root, LEFT, &[ROLE]);
+
+    let out = send_to(&scene, ROLE, false);
+
+    assert_recipient_not_running(&out);
+    assert_eq!(scene.mail_states().len(), 2);
+}
+
+#[test]
+fn a_role_send_to_a_left_session_does_not_go_to_a_holder_of_the_role_on_another_machine() {
+    const ROLE: &str = "lead:MAIL";
+    let Cross {
+        alpha,
+        beta,
+        alpha_root,
+        beta_root,
+        ..
+    } = two_machines();
+    // Beta's head takes the role through the door that keeps its project, so the shared directory carries it.
+    let own = fgos_process::facts::self_identity().unwrap();
+    fgos_identity::directory::register_writer(
+        &beta_root,
+        Some(&beta.main()),
+        &fgos_identity::resolve::WriterKey {
+            source: "CLAUDE_CODE_SESSION_ID",
+            value: WRITER,
+        },
+        &fgos_identity::resolve::HeadRef {
+            pid: std::process::id(),
+            start_time: own.start_time,
+        },
+        &[ROLE.to_string()],
+        false,
+        None,
+    )
+    .unwrap_or_else(|r| panic!("register: {} {}", r.reason, r.detail));
+    sync_child(&beta);
+    sync_child(&alpha);
+    let remote = send_to(&alpha, ROLE, false);
+    assert!(
+        String::from_utf8_lossy(&remote.stdout).contains("path: remote-recorded"),
+        "{remote:?}"
+    );
+    await_detached_syncs(&alpha);
+    let events = sent_events(&alpha_root, &alpha.main()).len();
+    register_session_of_this_process(&alpha_root, LEFT, &[ROLE]);
+
+    let out = send_to(&alpha, ROLE, false);
+
+    assert_recipient_not_running(&out);
+    assert_eq!(sent_events(&alpha_root, &alpha.main()).len(), events);
+}
+
+/// A herdr whose one tab, `t9`, carries `label`.
+fn herdr_with_tab(scene: &Scene, label: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = scene.home().join("herdr");
+    let tabs = serde_json::json!({ "result": { "tabs": [{ "tab_id": "t9", "label": label }] } });
+    fs::write(&bin, format!("#!/bin/sh\necho '{tabs}'\n")).unwrap();
+    fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+    bin
+}
+
+/// A name with `@` is a handle: a local tab labelled with it neither judges nor registers that tab's session, whose own
+/// handle differs, so a send to a session on another machine still goes there.
+#[test]
+fn a_local_tab_labelled_with_a_remote_handle_neither_refuses_nor_registers_for_a_send_to_it() {
+    let Cross {
+        alpha,
+        alpha_root,
+        beta,
+        beta_root,
+        ..
+    } = two_machines();
+    // A session only beta has: the two machines' hook heads share a key, so they derive one handle.
+    const REMOTE: &str = "00000000-0000-4000-8000-0000000000bb";
+    let _head = CodexHead::start(&beta, REMOTE);
+    sync_child(&beta);
+    sync_child(&alpha);
+    let remote = identity_of(&beta_root, "CODEX_THREAD_ID", REMOTE).handle;
+    register_session_of_this_process(&alpha_root, LEFT, &[]);
+    let local = identity_of(&alpha_root, "CLAUDE_CODE_SESSION_ID", LEFT);
+    let ids = fgos_identity::directory::Ids {
+        terminal: Some(fgos_identity::directory::TerminalIds {
+            driver: "herdr".into(),
+            key: None,
+            pane_id: "p9".into(),
+            tab_id: Some("t9".into()),
+            workspace_id: None,
+        }),
+        ..Default::default()
+    };
+    fgos_identity::directory::refresh_ids(&alpha_root, &local.id, &local.handle, &ids).unwrap();
+    let herdr = herdr_with_tab(&alpha, &remote);
+    let send = || {
+        let out = alpha.run_env(
+            &alpha.main(),
+            Some("sender-a"),
+            &["mailbox", "send", "--to", &remote, "hi"],
+            b"",
+            &[("FGOS_HERDR_BIN", &herdr)],
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("path: remote-recorded"),
+            "{out:?}"
+        );
+        await_detached_syncs(&alpha);
+    };
+
+    // The tab's session is one this process has left: the session file names the hook's session.
+    send();
+
+    // With no session file nothing says it was left; it is still not the handle's holder.
+    let file = format!(".claude/sessions/{}.json", std::process::id());
+    fs::remove_file(alpha.home().join(file)).unwrap();
+    send();
+    let after = bindings(&alpha);
+    assert!(after.get(LEFT).is_none(), "{after}");
+}
+
+/// The file alone never refuses: between `/clear` and the next hook the record still binds the process to the old
+/// session, a caged head shows no readable file, and a file written for an earlier process of the pid says nothing.
+#[test]
+fn a_role_send_is_delivered_unless_the_session_file_and_the_record_both_name_another_session() {
+    let own = fgos_process::facts::self_identity().unwrap();
+    let pid = std::process::id();
+    let file = |scene: &Scene| scene.home().join(format!(".claude/sessions/{pid}.json"));
+    let write = |scene: &Scene, session: &str, start: &str| {
+        let text = serde_json::json!({ "pid": pid, "sessionId": session, "procStart": start });
+        fs::write(file(scene), text.to_string()).unwrap();
+    };
+    let delivered = |scene: &Scene| {
+        let out = send_to(scene, "lead:MAIL", false);
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        assert_eq!(scene.mail_states(), vec!["recorded".to_string()]);
+    };
+
+    // An uncaged head after `/clear`: the file names the new session, the record the old one.
+    let (cleared, root) = scene_with_head("after-clear");
+    register_session_of_this_process(&root, WRITER, &["lead:MAIL"]);
+    write(&cleared, LEFT, &own.start_time);
+    delivered(&cleared);
+
+    // A caged head after `/clear`: no file to read.
+    let (caged, root) = scene_with_head("after-clear-caged");
+    register_session_of_this_process(&root, WRITER, &["lead:MAIL"]);
+    fs::remove_file(file(&caged)).unwrap();
+    delivered(&caged);
+
+    // A file of an earlier process of this pid, naming the session the record binds.
+    let (stale, root) = scene_with_head("stale-file");
+    register_session_of_this_process(&root, LEFT, &["lead:MAIL"]);
+    write(&stale, WRITER, "1");
+    delivered(&stale);
 }
 
 const LEAD_SUPERVISOR: &str = "00000000-0000-4000-8000-0000000000cc";
