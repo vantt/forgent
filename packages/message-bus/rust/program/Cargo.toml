@@ -6,15 +6,33 @@ rust-version.workspace = true
 
 # Joins the link and the services into the `fgos-message-bus` process. A package of its own, so no build of `fgos`
 # carries network code.
+autotests = false
+
+[[bin]]
+name = "fgos-message-bus"
+path = "src/main.rs"
+
+# Stands in for `tailscale` and for a release's host; the tests link it under those names.
+[[bin]]
+name = "fixture-message-bus-stand-in"
+path = "tests/fixtures/stand_in.rs"
+
+[[test]]
+name = "program"
+path = "tests/program.rs"
+
 [dependencies]
 fgos-message-bus = { path = "../service" }
 fgos-message-bus-link = { path = "../link" }
 # Project entries of the machine are read by their one reader.
 fgos-fgosd = { path = "../../../fgosd/rust" }
-fgos-identity = { path = "../../../identity/rust", default-features = false }
+fgos-identity = { path = "../../../identity/rust", default-features = false, features = ["directory"] }
 fgos-config = { path = "../../../config/rust" }
 fgos-holder-lock = { path = "../../../holder-lock/rust" }
 fgos-durable-file = { path = "../../../durable-file/rust" }
 fgos-process = { path = "../../../process/rust" }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net", "time"] }
+
+[dev-dependencies]
+fgos-process = { path = "../../../process/rust", features = ["test-support"] }
