@@ -1,0 +1,23 @@
+{
+  "request": "Deliver plans/261224-0813-large-land-and-sync-fit-the-journal (row p-jratddrj7p): a land or sync of any number of files fits its journal record, and a pushed land never answers as failed. This case carries phase 1, the Git records. It fixes the accepted review findings on commit 9908f2c3f8 (owner approval q-eujwsh2ns7, option A: at most 4 dispatches, 2 of them writing).",
+  "slices": [
+    {
+      "id": "bounded-records-fix",
+      "objective": "Phase 1, fix of accepted review findings on commit 9908f2c3f8, which already holds the rest of phase-01-bounded-records.md. Do not redo the phase.\n\nFinding 1 (code): in packages/git/rust/src/sync.rs, record_sync_lists writes and pins the stored sync lists with no size limit, but sync_lists reads the blob with `cat-file blob` through checkout_call, which passes the fixed PATH_LIMIT of 64 MiB (packages/git/rust/src/driver.rs, checkout_call_borrowed). Paths occur both in `staged` and in `clean_modes`, so a blob can exceed 64 MiB while every listing before it fitted. Then finish, continue and abort all fail with git-output-limit and the merge is stranded. Fix: the reader must accept whatever the writer stored. Read the blob's size first (`cat-file -s`) and read the blob with that size as the output limit, through the smallest extension of the existing driver call (one explicit limit argument on the existing path, no second spawn path). Do not raise PATH_LIMIT and do not change the limit of any other call. Every failure of either read stays `sync-state-recovery-required` as today.\n\nFinding 2 (missing proofs), in the existing test files, one named behaviour each, extending a named test where it fits:\na) a stored sync state larger than 64 MiB is read back, so abort works on it. Build it cheaply: write a valid blob of that size and append the sync-state-stored record by hand, as the test of the older record forms does; do not create a repository with that many files. Show that it fails before the fix, with the error text.\nb) a missing or damaged stored blob, and a state pin at another object, refuse as recovery required and change nothing in the checkout.\nc) recovery refuses, and leaves the checkout as it is, for a land record in which one side has no digest.\n\nFinding 3 (red before green): phase step 1 asks for the failures on the old code. In a scratch copy of the tree outside this worktree (for example `git archive HEAD` into the temporary directory), put packages/git/rust/src back to commit 34ee295a98, keep the new tests that compile against it (drop those that name new types), run only a_land_of_1500_changed_paths_publishes_with_a_bounded_record, a_land_past_the_fingerprint_limits_publishes and a_sync_of_a_thousand_paths_fits_the_record_bound, and quote the error of each in the report. Use a CARGO_TARGET_DIR in the temporary directory for the scratch copy so it does not mix with the shared build. Leave this worktree's source at HEAD plus your fix, and never run a git command that changes this worktree's index or HEAD.\n\nNever weaken an existing assertion. No test-only branch in production code. No plan id, phase number or finding label in code comments, test names or the commit message. Correct docs/platform/git/spec.md only if a sentence there is now wrong. Verify: cargo check and cargo clippy -p fgos-git --all-targets, the new and changed tests by name, then cargo test -p fgos-git once, and cargo fmt --all --check. The build directory is shared, so a cargo command may wait for another build: that is not a failure. Do not run cargo test --workspace, `cargo test -p fgos`, or fgos coding test run: the lead's gate does. Do not land, do not write the mutation census, and do not edit files under plans/. Report by test name what passed and what failed, and say plainly what you could not prove.",
+      "writes": [
+        "packages/git/rust/src/driver.rs",
+        "packages/git/rust/src/sync.rs",
+        "packages/git/rust/src/land.rs",
+        "packages/git/rust/tests/land.rs",
+        "packages/git/rust/tests/land_crash_matrix.rs",
+        "packages/git/rust/tests/scoped_commit_sync.rs",
+        "docs/platform/git/spec.md"
+      ],
+      "verify": "cargo test -p fgos-git",
+      "inputs": [
+        "plans/261224-0813-large-land-and-sync-fit-the-journal/plan.md",
+        "plans/261224-0813-large-land-and-sync-fit-the-journal/phase-01-bounded-records.md"
+      ]
+    }
+  ]
+}

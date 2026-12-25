@@ -1,6 +1,6 @@
 // The one-door gate's owning proof (Git spec §12, V-GATE): the static scan finds a Git spawn in each
 // shape a literal `execFile('git', ['<write verb>', ...])` search misses, and
-// test/setup/git-mutation-census.test.mjs refuses a census that lists a site or was not built from its payload.
+// test/setup/git-mutation-census.test.mjs runs it over this checkout and requires zero sites.
 
 import '../helpers/process-tmp-root.mjs';
 import { test } from 'node:test';
@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { declaredToolingSite, isReadGitCommand, sandboxNamedPaths } from '../../scripts/lib/git-spawn-match.mjs';
-import { scan, census, verifyCensus, listFiles, MUTATION_CENSUS_PATH } from '../../scripts/git-one-door-scan.mjs';
+import { scan, listFiles } from '../../scripts/git-one-door-scan.mjs';
 import { productSite } from '../helpers/git-spawn-spy.mjs';
 
 const PROBES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'git-one-door');
@@ -189,28 +189,6 @@ test('a Rust file in a crate-root examples or benches target is test code, a pro
     write('packages/demo/rust/src/examples/live.rs', push);
     assert.deepEqual(scan({ root }).sites.map((s) => s.path), ['packages/demo/rust/src/examples/live.rs']);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
-});
-
-test('doctor refuses a census that lists a site, or whose files do not match the payload it sits in', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'fgos-one-door-'));
-  fs.cpSync(path.join(PROBES, 'read-verb-writes'), root, { recursive: true });
-  const write = (doc) => {
-    fs.mkdirSync(path.join(root, path.dirname(MUTATION_CENSUS_PATH)), { recursive: true });
-    fs.writeFileSync(path.join(root, MUTATION_CENSUS_PATH), JSON.stringify(doc));
-  };
-  const built = census(scan({ root }));
-  assert.equal('outsideProduct' in built, false, 'the persisted census records the product only');
-  assert.equal(verifyCensus(built, root).passed, false, 'a listed site fails the check');
-  assert.match(verifyCensus(built, root).message, /bin\/status\.mjs:\d+ \(spawn\)/);
-
-  const empty = census({ ...scan({ root }), sites: [] });
-  assert.equal(verifyCensus(empty, root).passed, true, 'an empty census built from this payload passes');
-  fs.appendFileSync(path.join(root, 'bin/status.mjs'), '// edited after the build\n');
-  assert.match(verifyCensus(empty, root).message, /not built from this payload: bin\/status\.mjs/);
-
-  write({ ...empty, files: { ...empty.files, 'bin/other.mjs': 'x' } });
-  assert.match(verifyCensus(JSON.parse(fs.readFileSync(path.join(root, MUTATION_CENSUS_PATH), 'utf8')), root).message, /digest does not match its own file list/);
-  assert.equal(verifyCensus(null, root).passed, false, 'a missing census fails');
 });
 
 // The static scan accepts an owner-declared tooling exemption by path and call digest; the runtime

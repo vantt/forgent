@@ -2,10 +2,8 @@
 contract: plan-v1
 title: "Release checks fail when the git gate process scan catches a process before its argv exists"
 lane: fast
-status: ready
+status: withdrawn
 blockedBy: []
-base: 2d4cd7589315715124cd492f4a7626c9745117b8
-host: fg-server2-jdp2bv
 source:
   - p-tihkmihglu
 footprint:

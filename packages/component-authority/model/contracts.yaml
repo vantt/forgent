@@ -865,15 +865,6 @@
   path: packages/git/contracts/git-floor.v1.json
   evidence: []
   status: live
-- id: git/mutation-census.v1
-  canonical: git/mutation-census.v1
-  aliases: []
-  meaning: Machine-readable contract file mutation-census.v1.json owned under packages/git/contracts/. Provider git via package (component path prefix did not cover this file).
-  provider: git
-  consumers: []
-  path: packages/git/contracts/mutation-census.v1.json
-  evidence: []
-  status: live
 - id: git/ports.v1
   canonical: git/ports.v1
   aliases: []

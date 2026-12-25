@@ -12,8 +12,8 @@
 // read through Inspect) and skips only the generated `.agents/skills/` projection. It judges the product the root's owners
 // declare: the Node payload package.json ships (`files`, `bin`), every crate the root Cargo workspace
 // names (members and its separately built `exclude` crates) and the installed hooks directory. Files
-// outside that declaration (tests, fixtures, records) are counted per top-level directory in the
-// census; a root that declares nothing (a probe tree) is judged whole.
+// outside that declaration (tests, fixtures, records) are counted per top-level directory; a root that
+// declares nothing (a probe tree) is judged whole.
 //
 // Named classes (spec §13) are reported apart from product sites and never by path alone:
 //   - git-driver: Command::new inside fgos-git's own crate source, the one door;
@@ -33,9 +33,9 @@
 // Tooling that cannot use an existing port has its own declared-tooling-exemption class; every
 // declaration carries its reason and retirement condition and must match exactly one raw site.
 //
-// Usage: node scripts/git-one-door-scan.mjs [--json] [--root <dir>] [--write-census]
-// The release build writes the census (packages/git/contracts/mutation-census.v1.json);
-// test/setup/git-mutation-census.test.mjs reads it back through verifyCensus.
+// Usage: node scripts/git-one-door-scan.mjs [--json] [--root <dir>]
+// Nothing is persisted: every answer is computed from the checkout as it is now (exit 1 when a site is
+// undeclared); test/setup/git-mutation-census.test.mjs holds the repository to zero sites.
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -88,13 +88,13 @@ export function listFiles(root, openInspect = () => createGitInspect(gitPortOpti
 }
 
 /**
- * The product `root`'s owners declare, as a predicate over relative paths, or null when `root`
+ * The files and directories of the product `root`'s owners declare, relative to it, or null when `root`
  * declares none (then every file is judged): the Node payload its package.json ships (`files`,
  * `bin`, package.json itself), every crate its Cargo workspace names (members, and the crates it
  * builds on their own under `exclude`), and the hooks directory `npm run setup:hooks` installs. Files outside
- * it (tests, fixtures, records) are counted in the census, never judged as product.
+ * it (tests, fixtures, records) are counted, never judged as product.
  */
-export function declaredProduct(root) {
+export function productEntries(root) {
   let pkg = null;
   let cargo = null;
   try { pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')); } catch { /* none declared */ }
@@ -102,9 +102,8 @@ export function declaredProduct(root) {
   if (!Array.isArray(pkg?.files) && !cargo) return null;
   const crates = (key) => [...(new RegExp(`^\\s*${key}\\s*=\\s*\\[([^\\]]*)\\]`, 'm').exec(cargo ?? '')?.[1] ?? '').matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   const bins = typeof pkg?.bin === 'string' ? [pkg.bin] : Object.values(pkg?.bin ?? {});
-  const entries = [...(pkg?.files ?? []), ...bins, 'package.json', ...crates('members'), ...crates('exclude'), HOOKS_DIR]
+  return [...(pkg?.files ?? []), ...bins, 'package.json', ...crates('members'), ...crates('exclude'), HOOKS_DIR]
     .map((entry) => path.posix.normalize(entry.replaceAll('\\', '/')).replace(/\/$/, ''));
-  return (name) => entries.some((entry) => name === entry || name.startsWith(`${entry}/`));
 }
 
 function kindOf(name, source) {
@@ -1805,7 +1804,10 @@ function rustModel(name, source, root) {
   const impls = [...code.matchAll(/\bimpl\b(?:\s*<[^>]*>)?\s+(?:[\w:<>, ]+\s+for\s+)?([A-Za-z_]\w*)(?:<[^>{]*>)?\s*\{/g)].map((m) => ({ type: m[1], from: m.index, to: block(m.index + m[0].length - 1) }));
   const within = (i) => fns.filter((f) => f.bodyFrom <= i && i <= f.to).sort((a, b) => b.bodyFrom - a.bodyFrom)[0];
   const inTest = (i) => testFile || tests.some(([a, b]) => a <= i && i <= b);
-  const model = { name, source, code, testFile, tests, fns, impls, within, inTest };
+  // Memoised: caller resolution asks every Rust file for the same names many times over.
+  const words = new Map();
+  const hasWord = (word) => words.get(word) ?? words.set(word, code.includes(word) && new RegExp(`\\b${word}\\b`).test(code)).get(word);
+  const model = { name, source, code, testFile, tests, fns, impls, within, inTest, hasWord };
   const evalRust = (expr, index, depth = 0) => {
     for (let prev; prev !== expr;) {
       prev = expr;
@@ -2150,7 +2152,7 @@ function rustCallers(ctx, model, fn, param) {
   const visible = (m, viaMethod) => m === model || (vis && crate(m.name) === crate(model.name))
     || (vis && !vis[1] && (viaMethod ? implType && new RegExp(`\\b${implType}\\b`).test(m.code) : new RegExp(`\\b${/^(lib|mod|main)$/.test(stem) ? '\\w+' : stem}::`).test(m.code)));
   for (const m of ctx.rust.values()) {
-    if (m !== model && !new RegExp(`\\b${fn.name}\\b`).test(m.code)) continue;
+    if (m !== model && !m.hasWord(fn.name)) continue;
     if (!visible(m, false) && !visible(m, true)) continue;
     for (const c of m.code.matchAll(new RegExp(`(\\.|::|\\b)${fn.name}\\s*\\(`, 'g'))) {
       if (m === model && c.index >= fn.from && c.index <= fn.bodyFrom) continue;
@@ -2300,6 +2302,8 @@ function rustConstructions(ctx, type, key, first, depth) {
   const out = [];
   let derives = false;
   for (const m of ctx.rust.values()) {
+    // Every form below names the type; a file that never does is skipped before the backtracking search.
+    if (!m.code.includes(type)) continue;
     const def = new RegExp(`#\\[derive\\(([^)]*)\\)\\]\\s*(?:#\\[[^\\]]*\\]\\s*)*(?:pub(?:\\([^)]*\\))?\\s+)?struct\\s+${type}\\b`).exec(m.code);
     if (def && /Deserialize/.test(def[1])) derives = true;
     const selfSpans = m.impls.filter((i) => i.type === type);
@@ -2508,8 +2512,8 @@ function scanSkill(name, source, ctx) {
 
 // ---------- driver ----------
 
-// Shipped with scripts/, so verifyCensus binds this input just like the other Node payload files.
-export const GIT_DECLARATIONS_PATH = 'scripts/lib/git-one-door-declarations.v1.json';
+// Shipped with scripts/.
+const GIT_DECLARATIONS_PATH = 'scripts/lib/git-one-door-declarations.v1.json';
 
 /** Comment-blanked call text, without preceding lines or offsets. */
 function declarationCallText(file, open) {
@@ -2611,7 +2615,7 @@ function declaredSiteId(ctx, file, site) {
 }
 
 /** Owner declarations classify raw sites only; stale/ambiguous inputs never yield a green census. */
-function applyDeclarations(root, sites, classes, digests, observations, ctx) {
+function applyDeclarations(root, sites, classes, observations, ctx) {
   let bytes;
   try { bytes = fs.readFileSync(path.join(root, GIT_DECLARATIONS_PATH), 'utf8'); }
   catch (err) { if (err.code === 'ENOENT') return sites; throw err; }
@@ -2619,7 +2623,6 @@ function applyDeclarations(root, sites, classes, digests, observations, ctx) {
   let doc;
   try { doc = JSON.parse(bytes); } catch { invalid('unreadable JSON'); }
   if (doc?.schema !== 'git-one-door-declarations.v1' || !Array.isArray(doc.declarations)) invalid('expected git-one-door-declarations.v1');
-  digests[GIT_DECLARATIONS_PATH] = sha256(bytes);
   const declared = new Set();
   const matched = new Set();
   const text = (v) => typeof v === 'string' && v.trim().length > 0;
@@ -2661,14 +2664,13 @@ export function scan({ root = REPO, files, openInspect } = {}) {
   const outsideProduct = {};
   let list = files;
   if (!list) {
-    const product = declaredProduct(root);
+    const product = productEntries(root);
     list = [];
     for (const name of listFiles(root, openInspect)) {
-      if (!product || product(name)) list.push(path.join(root, name));
+      if (!product || product.some((entry) => name === entry || name.startsWith(`${entry}/`))) list.push(path.join(root, name));
       else outsideProduct[name.split('/')[0]] = (outsideProduct[name.split('/')[0]] ?? 0) + 1;
     }
   }
-  const digests = {};
   for (const full of list) {
     const name = rel(root, full);
     if (!JS_EXT.has(path.extname(name)) || name === 'scripts/git-one-door-scan.mjs') continue;
@@ -2686,7 +2688,6 @@ export function scan({ root = REPO, files, openInspect } = {}) {
     try { source = fs.readFileSync(full, 'utf8'); } catch { continue; }
     const kind = kindOf(name, source);
     if (!kind) continue;
-    digests[name] = sha256(source);
     if (kind === 'js') scanJs(name, source, ctx);
     else if (kind === 'rust') scanRust(ctx.rust.get(name) ?? rustModel(name, source, root), ctx);
     else if (kind === 'shell') scanShell(name, source, ctx);
@@ -2731,75 +2732,13 @@ export function scan({ root = REPO, files, openInspect } = {}) {
   }
   const key = (s) => `${s.path}:${String(s.line).padStart(6, '0')}:${s.binary}`;
   const unique = (list) => [...new Map(list.map((s) => [key(s), s])).values()].sort((a, b) => key(a).localeCompare(key(b)));
-  const finalSites = unique(applyDeclarations(root, sites, ctx.classes, digests, observations, ctx));
+  const finalSites = unique(applyDeclarations(root, sites, ctx.classes, observations, ctx));
   const classes = unique(ctx.classes);
   const families = {};
   for (const s of finalSites) families[s.family] = (families[s.family] ?? 0) + 1;
   const classCounts = {};
   for (const c of classes) classCounts[c.class] = (classCounts[c.class] ?? 0) + 1;
-  return { sites: finalSites, families, classes, classCounts, files: digests, outsideProduct };
-}
-
-/** The census written by the build: zero sites expected; the digest binds it to the scanned payload. It records the product only: counts of files outside it change with every plan or report and are printed by the scan, never persisted. */
-export function census(result) {
-  const payloadDigest = sha256(JSON.stringify(Object.entries(result.files).sort(([a], [b]) => a.localeCompare(b))));
-  return { schema: 'mutation-census.v1', payloadDigest, files: result.files, sites: result.sites, classes: result.classes };
-}
-
-export function censusDigestMatches(doc) {
-  return doc && doc.schema === 'mutation-census.v1'
-    && doc.payloadDigest === sha256(JSON.stringify(Object.entries(doc.files ?? {}).sort(([a], [b]) => a.localeCompare(b))));
-}
-
-export const MUTATION_CENSUS_PATH = 'packages/git/contracts/mutation-census.v1.json';
-
-/** Regenerates `root`'s mutation census (the release build calls this before staging its sources). */
-export function writeMutationCensus(root, result = scan({ root })) {
-  const target = path.join(root, MUTATION_CENSUS_PATH);
-  const bytes = `${JSON.stringify(census(result), null, 2)}\n`;
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  if (fs.existsSync(target) && fs.readFileSync(target, 'utf8') === bytes) return target;
-  fs.writeFileSync(`${target}.${process.pid}.tmp`, bytes);
-  fs.renameSync(`${target}.${process.pid}.tmp`, target);
-  return target;
-}
-
-/**
- * The scan-free drift check for commit time: the staged paths whose census digest a regenerated census
- * would change. `changes` maps a staged path to its staged source (null when deleted). It judges the same
- * files the scan digests (declared product, scannable kind), so a clean answer means the census still
- * matches every staged file; a change to the product declaration itself is left to the full scan.
- */
-export function censusDrift(doc, root, changes) {
-  if (!censusDigestMatches(doc)) return [MUTATION_CENSUS_PATH];
-  const product = declaredProduct(root);
-  const drift = [];
-  for (const [name, source] of changes) {
-    if (name === 'scripts/git-one-door-scan.mjs' || (product && !product(name))) continue;
-    // The declarations file is a recorded scan input (not code), so it is judged by digest like the sources it declares.
-    const digest = source !== null && (kindOf(name, source) || name === GIT_DECLARATIONS_PATH) ? sha256(source) : undefined;
-    if (doc.files[name] !== digest) drift.push(name);
-  }
-  return drift;
-}
-
-// The Node payload a release ships whole; Rust sources are compiled in, so they are not on disk there.
-const NODE_PAYLOAD = /^(src|bin|scripts|core)\//;
-
-/** The one-door verdict (owned proof: test/setup/git-mutation-census.test.mjs) for a census and the payload it was built from. */
-export function verifyCensus(doc, payloadRoot) {
-  if (!censusDigestMatches(doc)) return { passed: false, message: 'mutation census missing, unreadable or its digest does not match its own file list; rebuild the release' };
-  const drift = [];
-  for (const [name, digest] of Object.entries(doc.files)) {
-    if (!NODE_PAYLOAD.test(name)) continue;
-    let bytes;
-    try { bytes = fs.readFileSync(path.join(payloadRoot, name), 'utf8'); } catch { drift.push(`${name} (missing)`); continue; }
-    if (sha256(bytes) !== digest) drift.push(name);
-  }
-  if (drift.length) return { passed: false, message: `mutation census was not built from this payload: ${drift.slice(0, 5).join(', ')}${drift.length > 5 ? ` and ${drift.length - 5} more` : ''}` };
-  const sites = doc.sites ?? [];
-  if (sites.length) return { passed: false, message: `${sites.length} Git spawn site(s) outside the fgos-git driver: ${sites.slice(0, 5).map((s) => `${s.path}:${s.line} (${s.family})`).join(', ')}${sites.length > 5 ? ', ...' : ''}` };
-  return { passed: true, message: `no Git writer outside the fgos-git driver (${Object.keys(doc.files).length} files scanned, payload digest ${doc.payloadDigest.slice(0, 12)})` };
+  return { sites: finalSites, families, classes, classCounts, outsideProduct };
 }
 
 async function main(argv) {
@@ -2808,7 +2747,6 @@ async function main(argv) {
   // Run as a plain script, the checkout's own addon is staged before Inspect lists the files.
   const { inspectRepo } = await import('./lib/git-ports.mjs');
   const result = scan({ root, openInspect: () => inspectRepo(root) });
-  if (argv.includes('--write-census')) writeMutationCensus(root, result);
   if (argv.includes('--json')) process.stdout.write(`${JSON.stringify({ sites: result.sites, families: result.families, classCounts: result.classCounts, classes: result.classes, outsideProduct: result.outsideProduct }, null, 2)}\n`);
   else {
     for (const s of result.sites) process.stdout.write(`${s.family}\t${s.path}:${s.line}\t${s.spawn}\t${s.binary}${s.callers ? `\t(${s.callers.length} callers)` : ''}\n`);

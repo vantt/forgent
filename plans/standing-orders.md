@@ -4,6 +4,14 @@ Read by the secretary and the supervisor before ordering plans, discussions and 
 
 The strategic themes that rank every goal (the six themes and their order) are not orders: they live in `plans/strategic-themes.md` (`docs/platform/project-direction/spec.md`). This file keeps only operating orders.
 
+## 2026-12-24 15:34: p-mvzxcjqlj2 is delivered with priority
+
+Owner order, given in chat to a plain Claude Code session and recorded by it at the owner's order.
+
+**Order.** Deliver `p-mvzxcjqlj2` (the mutation census makes every two Rust branches conflict) with priority. The plain Claude Code session that recorded this entry delivers it itself, right after it lands `p-nobk65t4lx`; open no other planner or lead for it.
+
+**To undo.** Delete this entry.
+
 ## 2026-12-07 10:40: clear the merge-slot, landing and release blockages first, then one rc, then split the plans across the two machines
 
 Owner order, relayed by lead:SUPERVISOR (mail 8ef4d0b5, fccd5ca7, c30ad644) and confirmed to the secretary by the owner in chat (option A). Owner's words, 09:47: "cứ một cái làm xong là thêm một thứ về tắt nghẽn được giải tỏa, sự ổn định và tốc độ được tăng thêm, tính năng có thể đợi sau." Reason: the host lost every head at 2026-12-06 about 10:27 and both running plans made no commit for about 23 hours.

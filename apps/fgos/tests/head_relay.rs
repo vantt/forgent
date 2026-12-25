@@ -449,6 +449,14 @@ fn a_finish_is_refused_naming_what_is_outstanding_and_otherwise_stops_the_head_a
         ],
     );
     fs::write(worktree.join("unsaved.md"), "draft\n").unwrap();
+    // The link a provisioned worktree carries: neither finish nor the removal after it may count it as work.
+    fs::create_dir_all(project.join(".fgos/installation")).unwrap();
+    fs::create_dir_all(worktree.join(".fgos")).unwrap();
+    std::os::unix::fs::symlink(
+        project.join(".fgos/installation"),
+        worktree.join(".fgos/installation"),
+    )
+    .unwrap();
     let vars = [("FGOS_STATE_ROOT", state.clone())];
     let finish = |run_dir: &Path| {
         relay_from(

@@ -84,7 +84,7 @@ and reclaim doors and all their callers for a stderr line.
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Print the warning once per process](phase-01-warn-once-per-process.md) | - | packages/git/rust/src/worktree.rs, packages/git/contracts/mutation-census.v1.json, test/git/worktree.test.mjs, docs/platform/git/spec.md, changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md | 1 | running |
+| 1 | [Print the warning once per process](phase-01-warn-once-per-process.md) | - | packages/git/rust/src/worktree.rs, packages/git/contracts/mutation-census.v1.json, test/git/worktree.test.mjs, docs/platform/git/spec.md, changelog.d/261224-0529-one-unreadable-cwd-warning-per-run.md | 1 | parked |
 
 ## Unattended run
 

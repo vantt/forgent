@@ -1,5 +1,13 @@
 # Phase 9: Integration
 
+Owner decision, 2026-12-24 21:03 (+07), option A of `q-biw7t6hjiq`: phase 9 gets a fourth case of at most 8 runs, 4 of
+them writing. The writing cap rises from 29 to 33; the total stays 100 runs. Main deleted the generated census
+(`546a36b868`), and the runner refuses to commit the deletion of a conflicted file, so the first writing run deletes
+`packages/git/contracts/mutation-census.v1.json` on a clean branch cut from `2a6e509d25`, and the second merges main.
+The other two are only for a real defect the closing gate finds. The full closing gate runs on the merged tree. The code
+to land is on `free-agent-slots-per-machine/p09c`. Do not regenerate the census: where a text below says so, this
+decision replaces it.
+
 Owner decision, 2026-12-24 14:58 (+07), option A of `q-2ju26xpxok`: phase 9 gets a third case of at most 8 runs, 4 of
 them writing. Each writing run brings the newest main in and regenerates the census, or fixes one real defect. The full
 closing gate runs again after every merge. The plan's writing cap rises from 25 to 29; its total stays 100 runs. The
@@ -36,7 +44,7 @@ Prove the combined tree on the plan branch, then land once.
    that counts is `noNewRed`.
 4. Write the report: each criterion with its proof (test name and result), skipped tests, and red that was already on
    the branch point.
-5. Land `fgos land free-agent-slots-per-machine/p09` (the `/plan` branch holds none of the code).
+5. Land `fgos land free-agent-slots-per-machine/p09c` (the `/plan` branch holds none of the code).
 6. In the closing report, name the live proof of criterion 10 as one follow-up owned by the supervisor, due 24 hours
    after activation, with its two checks (`fgos slots --json` shows a level change after activation; a hint to a machine
    publishing 0 was claimed by the other; a confined worker's test run

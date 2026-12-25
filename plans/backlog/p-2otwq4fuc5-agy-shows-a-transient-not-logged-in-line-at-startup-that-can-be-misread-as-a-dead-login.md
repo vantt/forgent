@@ -4,6 +4,8 @@ title: agy shows a transient not-logged-in line at startup that can be misread a
 status: proposed
 priority: P2
 area: supervision
+source:
+  - discussion:ds-6hqx43udew
 goal: p-6oeh24yhvs
 ceiling: execute
 created: 2026-12-05

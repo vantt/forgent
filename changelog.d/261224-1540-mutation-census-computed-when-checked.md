@@ -1,0 +1,1 @@
+- Changed: the Git one-door census is no longer a tracked file, so two branches that change Rust no longer conflict on it; the scan runs when it is checked, and the pre-commit hook no longer compares a stored census.

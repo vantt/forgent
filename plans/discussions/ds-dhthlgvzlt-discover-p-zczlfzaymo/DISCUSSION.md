@@ -1,7 +1,7 @@
 ---
 id: ds-dhthlgvzlt
 title: "Discovery: Make the root-into-main merge-gate test independent of wall-clock under load"
-status: open
+status: paused
 source:
   - p-zczlfzaymo
 created: 2026-12-24

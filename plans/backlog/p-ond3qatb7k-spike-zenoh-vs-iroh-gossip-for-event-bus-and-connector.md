@@ -4,6 +4,8 @@ title: "Spike: compare Zenoh and iroh-gossip for the event bus and the cross-mac
 status: proposed
 priority: P1
 area: fgos-gateway
+source:
+  - discussion:ds-tavwapf4xk
 created: 2026-11-28
 ---
 

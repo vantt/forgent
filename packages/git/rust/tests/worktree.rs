@@ -1112,6 +1112,40 @@ mod wal_backed {
     }
 
     #[test]
+    fn a_link_to_the_main_checkouts_installation_is_not_dirt_and_removal_keeps_its_target() {
+        let mut f = Fixture::new();
+        let main = f.repo.trusted_main_root().to_path_buf();
+        fs::create_dir_all(main.join(".fgos")).unwrap();
+        fs::write(main.join(".fgos/tracked"), "state").unwrap();
+        git(&main, &["add", ".fgos/tracked"]);
+        git(&main, &["commit", "-qm", "state"]);
+        f.tip = Oid::parse(&git(&main, &["rev-parse", "HEAD"]), f.repo.object_format()).unwrap();
+        fs::create_dir_all(main.join(".fgos/installation")).unwrap();
+        fs::write(main.join(".fgos/installation/keep"), "release").unwrap();
+        let path = f.root.join("worker");
+        f.create(&path);
+        let link = path.join(".fgos/installation");
+        fs::create_dir_all(path.join(".fgos")).unwrap();
+
+        symlink(f.root.join("elsewhere"), &link).unwrap();
+        assert_eq!(
+            f.remove(&path, "foreign", IgnoredBytes::Discard)
+                .unwrap_err()
+                .cause,
+            "worktree-dirty-preserved"
+        );
+        fs::remove_file(&link).unwrap();
+
+        symlink(main.join(".fgos/installation"), &link).unwrap();
+        f.remove(&path, "linked", IgnoredBytes::Discard).unwrap();
+        assert!(!path.exists());
+        assert_eq!(
+            fs::read(main.join(".fgos/installation/keep")).unwrap(),
+            b"release"
+        );
+    }
+
+    #[test]
     fn discarding_removes_an_ignored_symlink_itself_and_never_what_it_points_at() {
         let f = Fixture::new();
         f.ignore_fixture_patterns();
