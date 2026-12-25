@@ -155,7 +155,7 @@ Both roles together, 20 projects, the pulsed processes not counted.
 |---|---|---|
 | Private memory | at most 10 MB | the OS's private figure, not RSS |
 | Memory growth | at most 256 KB between turn 1,000 and 10,000 | a test with a fake clock |
-| Idle CPU | under 0.06 CPU seconds per minute | process CPU time of both roles in a 45 s window between two pulses, scaled to a minute. A minute that holds a beat of 20 pulses reads higher; it is printed, not judged |
+| Idle CPU | under 0.06 CPU seconds per minute | process CPU time of both roles summed over four 40 s windows, each between two pulses, scaled to a minute (one Windows accounting step of 15.6 ms reads as 0.0059 s/min). A minute that holds a beat of 20 pulses reads higher; it is printed, not judged |
 | Binary | at most 5 MB | size of the released file |
 | Program entry to first pulse call | under 50 ms | measured inside |
 | A death seen to the first restart | under 1 s | measured inside |
