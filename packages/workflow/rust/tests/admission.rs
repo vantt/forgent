@@ -875,7 +875,7 @@ fn an_activity_s_persona_and_the_review_activity_s_persona_are_read_from_the_pin
             "milestones": [{ "id": "request-received" }],
             "activities": [
                 { "id": "build", "entry": ["request-received"], "produces": [], "effects": "writes", "unit": { "pattern": "reviewed", "persona": "maker" } },
-                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic", "seats": [{ "seat": "red-team", "persona": "breaker" }] } },
+                { "id": "review", "entry": ["request-received"], "produces": [], "effects": "none", "proof": "review-verdict", "unit": { "persona": "critic", "seatPersonas": { "red-team": "breaker" } } },
                 { "id": "look", "entry": ["request-received"], "produces": [], "effects": "none" }
             ],
             "decisions": [], "must": [], "closure": []

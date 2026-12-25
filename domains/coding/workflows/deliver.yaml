@@ -66,7 +66,7 @@ milestones:
 activities:
   - { id: check-plan, operation: executing/check-plan, entry: [request-received], produces: [plan-validated], effects: none, proof: plan-check, unit: { pattern: solo, capability: review, persona: code-reviewer } }
   - { id: implement-item, operation: executing/implement-item, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { pattern: reviewed, persona: fullstack-developer } }
-  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict, unit: { capability: review, persona: code-reviewer, seats: [{ seat: red-team, persona: red-team }] } }
+  - { id: review-item, operation: executing/review-item, entry: [plan-validated], produces: [], effects: none, proof: review-verdict, unit: { capability: review, persona: code-reviewer, seatPersonas: { red-team: red-team } } }
   - { id: fix-verify-red, operation: executing/fix-verify-red, entry: [plan-validated], produces: [child-verified], effects: writes, proof: none, unit: { persona: debugger } }
   - { id: integrate, operation: none, entry: [child-verified], produces: [integrated], effects: writes, unit: { kind: integrate }, verify: fgos coding verify }
   - { id: land, operation: none, entry: [integrated], produces: [merged], effects: writes }

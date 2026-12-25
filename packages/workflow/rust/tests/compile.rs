@@ -422,8 +422,8 @@ fn a_declaration_nothing_can_use_and_an_unreachable_closure_fail_the_compile_by_
             "operation \"s/op\" is named by no activity",
         ),
         (
-            base("operation: s/op, unit: { seats: [{ seat: red-team, persona: p }] }", ""),
-            "activity \"act\" declares seats",
+            base("operation: s/op, unit: { seatPersonas: { red-team: p } }", ""),
+            "activity \"act\" declares seatPersonas",
         ),
         (
             base("operation: s/op, unit: { kind: integrate, persona: p }", ""),

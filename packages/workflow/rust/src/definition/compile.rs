@@ -235,14 +235,22 @@ fn named_of(raw: &Value) -> Vec<(NamedKind, &'static str, &str)> {
     let head = raw.get("guide").filter(|g| g.is_object()).unwrap_or(raw);
     for activity in rows(head, "activities") {
         add(&mut out, NamedKind::Persona, &activity["unit"], "persona");
-        for seat in rows(&activity["unit"], "seats") {
-            add(&mut out, NamedKind::Persona, seat, "persona");
+        for name in seat_personas(activity).filter_map(|(_, name)| name.as_str()) {
+            out.push((NamedKind::Persona, "seatPersonas", name));
         }
     }
     if raw["runner"]["kind"] == "role" {
         add(&mut out, NamedKind::Persona, &raw["runner"], "ref");
     }
     out
+}
+
+/// The `unit.seatPersonas` of an activity: checker seat to persona.
+fn seat_personas(activity: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    activity["unit"]["seatPersonas"]
+        .as_object()
+        .into_iter()
+        .flatten()
 }
 
 const OPERATION_KEYS: [&str; 8] = [
@@ -258,7 +266,7 @@ const ACTIVITY_KEYS: [&str; 8] = [
     "unit",
     "verify",
 ];
-const ACTIVITY_UNIT_KEYS: [&str; 9] = [
+const ACTIVITY_UNIT_KEYS: [&str; 10] = [
     "pattern",
     "params",
     "persona",
@@ -268,6 +276,7 @@ const ACTIVITY_UNIT_KEYS: [&str; 9] = [
     "units",
     "seats",
     "roleTasks",
+    "seatPersonas",
 ];
 
 /// The keys of an operation, an activity or an activity's `unit` that nothing reads: a misspelt key would
@@ -335,9 +344,9 @@ fn dead_declarations(raw: &Value) -> Vec<String> {
     }
     for activity in activities {
         let (id, unit) = (text(activity, "id"), &activity["unit"]);
-        if !rows(unit, "seats").is_empty() && proof(activity) != Some("review-verdict") {
+        if seat_personas(activity).next().is_some() && proof(activity) != Some("review-verdict") {
             out.push(format!(
-                "activity \"{id}\" declares seats, which are read only on the review activity (proof: review-verdict)"
+                "activity \"{id}\" declares seatPersonas, which are read only on the review activity (proof: review-verdict)"
             ));
         }
         if unit.get("persona").is_some() && text(unit, "kind") == "integrate" {

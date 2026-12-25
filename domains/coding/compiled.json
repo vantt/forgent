@@ -439,12 +439,9 @@
           "unit": {
             "capability": "review",
             "persona": "code-reviewer",
-            "seats": [
-              {
-                "seat": "red-team",
-                "persona": "red-team"
-              }
-            ]
+            "seatPersonas": {
+              "red-team": "red-team"
+            }
           }
         },
         {
@@ -1322,13 +1319,7 @@
           "proof": "review-verdict",
           "unit": {
             "pattern": "solo",
-            "persona": "code-reviewer",
-            "seats": [
-              {
-                "seat": "red-team",
-                "persona": "red-team"
-              }
-            ]
+            "persona": "code-reviewer"
           }
         }
       ],
@@ -1548,7 +1539,7 @@
     },
     "deliver": {
       "path": "domains/coding/workflows/deliver.yaml",
-      "sha256": "0b9a7c4f2966d944071e15409841799eeab55f517bdcbb32fc333bd82425674b"
+      "sha256": "076220dc63b2e629bf0c94637740a5f2a1fb1ce120a3e138b7b2d501c35c69c8"
     },
     "discover": {
       "path": "domains/coding/workflows/discover.yaml",
@@ -1572,7 +1563,7 @@
     },
     "review": {
       "path": "domains/coding/workflows/review.yaml",
-      "sha256": "58bcdebd07c8be070733026a9af5f433fb88eb7c59709e4432447c3be8107ea1"
+      "sha256": "d6de1bd2f6a3ba8c8a7c97cdac4cb587ed424da5f68f2f7e2f4a174a9daf3180"
     },
     "shape": {
       "path": "domains/coding/workflows/shape.yaml",

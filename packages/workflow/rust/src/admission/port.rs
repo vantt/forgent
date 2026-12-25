@@ -230,15 +230,11 @@ pub fn activity_unit_of(
     if let Some(persona) = text_of_unit(review.and_then(|a| a.get("unit")), "persona") {
         out.insert("checkerPersona".into(), json!(persona));
     }
-    let seats: Map<String, Value> = items(review.and_then(|a| a.pointer("/unit/seats")))
-        .iter()
-        .filter_map(|seat| {
-            let persona = text_of_unit(Some(seat), "persona")?;
-            Some((text_of_unit(Some(seat), "seat")?, json!(persona)))
-        })
-        .collect();
-    if !seats.is_empty() {
-        out.insert("seatPersonas".into(), Value::Object(seats));
+    if let Some(seats) = review
+        .and_then(|a| a.pointer("/unit/seatPersonas"))
+        .filter(|s| s.is_object())
+    {
+        out.insert("seatPersonas".into(), seats.clone());
     }
     let pinned = read
         .events
