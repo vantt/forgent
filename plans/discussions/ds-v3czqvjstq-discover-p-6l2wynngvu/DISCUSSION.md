@@ -240,6 +240,9 @@ chọn `Approve`.
 - 2026-12-25 Vòng 9. Owner xem hình dạng bảng 2, 3 và hỏi "watcher có tạo sổ không?" Shaper: có, sổ sự kiện trong kho sự kiện; lần đếm bốn bảng
   trước đó đã bỏ sót nó.
 
+- 2026-12-25 Vòng 9. Owner: "anh đang hiểu là chỉ keepr mới nắm lệnh chạy gì cho sự kiện của watcher, wathcer chỉ ghi kind và chi tiết của kind
+  đó." Shaper: đúng; chỗ lệch là trường `nextCommand` trên sự kiện. Ngoài phạm vi, mở việc `p-jgqcjwkgi3`.
+
 ## 6. Thiết kế đã chốt {#design}
 
 Mọi việc, từ Miu, từ lệnh `fgos` hay sau này từ gateway, vào cùng một bảng. Một bộ chia việc đọc bảng và trả lời mỗi máy nên lấy việc
