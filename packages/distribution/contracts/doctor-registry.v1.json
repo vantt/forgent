@@ -283,6 +283,12 @@
       "scope": "machine"
     },
     {
+      "id": "message-bus",
+      "description": "message bus: with another machine confirmed and messageBus.enabled on, warns when message-bus is not running, when the running bus finds no tailscale, or when a confirmed machine was never reached; passes while no other machine is confirmed; no fix",
+      "owner": "rust:packaging",
+      "scope": "machine"
+    },
+    {
       "id": "stranded-timer-units",
       "description": "managed timers: an fgOS-marked timer unit on this machine whose project directory or binary no longer exists keeps waking a project nobody can turn off; warns and never fails; the fix removes exactly those units, reports only the removals that happened and names any failure, and never touches a unit without the fgOS marker",
       "owner": "rust:packaging",

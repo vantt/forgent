@@ -23,7 +23,7 @@ pub struct Fixture {
 impl Fixture {
     pub fn new() -> Self {
         crate::common::use_driver_helper();
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "es-reader-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -384,7 +384,19 @@ pub fn fenced_legacy(
             };
             match path.strip_prefix("events/") {
                 Some(name) => shards.push(entry(name)),
-                None => entries.push(entry(path)),
+                // Any other nested path becomes its own chain of directories, one file deep.
+                None => {
+                    let mut names = path.rsplit('/');
+                    let mut node = entry(names.next().unwrap());
+                    for name in names {
+                        node = TreeEntry {
+                            name: name.as_bytes().to_vec(),
+                            mode: 0o040000,
+                            oid: p.write_tree(&f.repo, &[node]).unwrap(),
+                        };
+                    }
+                    entries.push(node);
+                }
             }
         }
         if !shards.is_empty() {

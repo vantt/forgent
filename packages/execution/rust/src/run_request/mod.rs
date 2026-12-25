@@ -603,6 +603,12 @@ fn refuse_conflicting_flags(flags: &Flags, positional: &[String]) -> Result<(), 
             "--sync only applies to fgos run \"<prompt>\" or a bare --sync <ref>; a --unit file names syncBase, and a resume keeps the sync it started with",
         ));
     }
+    // `--abort-sync` takes the merge a unit run left open off its worktree; it starts nothing else.
+    if flags.contains_key("abort-sync") && !truthy(resume) {
+        return Err(Refusal::config(
+            "--abort-sync needs --resume <unitRunId>: it aborts the merge that unit run left open",
+        ));
+    }
     let builds_unit = prompt.is_some() || flags.contains_key("sync");
     if !builds_unit {
         let prompt_only = [
@@ -645,6 +651,8 @@ pub struct RunRequest {
     pub stance_options: Option<Vec<String>>,
     pub overrides: Vec<Value>,
     pub resume_unit_run_id: Option<Value>,
+    /// The resume only aborts the merge the unit run left open: no seat is bound or launched.
+    pub abort_sync: bool,
     pub repo_root: Option<Value>,
     pub cwd: String,
     pub worktree: Option<Value>,
@@ -678,6 +686,7 @@ impl RunRequest {
         );
         put("overrides", Some(Value::Array(self.overrides.clone())));
         put("resumeUnitRunId", self.resume_unit_run_id.clone());
+        put("abortSync", self.abort_sync.then_some(json!(true)));
         put("repoRoot", self.repo_root.clone());
         put("cwd", Some(json!(self.cwd)));
         put("worktree", self.worktree.clone());
@@ -809,6 +818,7 @@ pub fn build_run_request(
         stance_options,
         overrides,
         resume_unit_run_id: resume.cloned(),
+        abort_sync: flags.contains_key("abort-sync"),
         repo_root: repo_root.cloned(),
         cwd: host.cwd(),
         worktree: worktree.cloned(),

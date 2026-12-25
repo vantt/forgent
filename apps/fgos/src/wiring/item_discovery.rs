@@ -1164,11 +1164,9 @@ pub(crate) fn conduct(ask: &StartAsk, item: &str) -> Result<Value, CategorisedRe
     // A shaper may have opened a discussion while the worker ran: the verdict then stays in the case.
     let dir = match (unfinished_write, discussion_naming(&root, item)) {
         (Some(dir), _) => {
-            match land_discussion(&root, &discussion_path(&dir), item) {
-                // Nothing left to land: the cut came after the land.
-                Err(e) if e.message.ends_with("[land-paths-empty]") => {}
-                landed => landed.map_err(|e| unfinished(&case_id, e.message))?,
-            }
+            // Nothing left to land (the cut came after the land) is a success of the land door.
+            land_discussion(&root, &discussion_path(&dir), item)
+                .map_err(|e| unfinished(&case_id, e.message))?;
             let stated = front_field(&root, &dir, "status").unwrap_or_else(|| status.to_owned());
             door.set_discussion(&dir, &stated)?;
             dir

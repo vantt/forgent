@@ -36,7 +36,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         use std::os::unix::fs::{MetadataExt, PermissionsExt};
-        let temp = std::env::temp_dir().join(format!(
+        let temp = fgos_process::test_support::temp_dir().join(format!(
             "fgos-p05-{}-{}",
             std::process::id(),
             SERIAL.fetch_add(1, Ordering::Relaxed)
@@ -2463,4 +2463,325 @@ fn a_scoped_commit_ignores_a_tree_past_the_listing_bound() {
             assert_eq!(git(&f.tree, &["show", "HEAD:a"]), "producer");
         }
     }
+}
+/// The path of the `n`th file a large sync brings in: long enough that the lists of a thousand pass one record.
+fn incoming_path(n: usize) -> String {
+    format!("incoming/a-file-with-a-realistically-long-descriptive-name-{n:05}.txt")
+}
+/// Commits `count` incoming files on the main checkout and answers the new tip.
+fn grow_target(f: &Fixture, count: usize) -> Oid {
+    fs::create_dir_all(f.main.join("incoming")).unwrap();
+    for n in 0..count {
+        fs::write(f.main.join(incoming_path(n)), "target\n").unwrap();
+    }
+    git(&f.main, &["add", "incoming", "a"]);
+    git(&f.main, &["commit", "-qm", "target"]);
+    Oid::parse(
+        &git(&f.main, &["rev-parse", "HEAD"]),
+        f.repo.object_format(),
+    )
+    .unwrap()
+}
+#[test]
+fn a_sync_of_a_thousand_paths_fits_the_record_bound() {
+    let f = Fixture::new();
+    let target = grow_target(&f, 1000);
+    let prepared = f
+        .driver
+        .prepare_sync(&f.repo, f.held(), &target, "sync", &[], "fixture", "large")
+        .unwrap();
+    assert_eq!(prepared.state, "prepared");
+    assert_eq!(prepared.staged.len(), 1000);
+    for record in wal::Wal::open(&f.repo)
+        .unwrap()
+        .inspect("large")
+        .unwrap()
+        .records()
+    {
+        assert!(serde_json::to_vec(record).unwrap().len() <= 64 * 1024);
+    }
+    let done = f
+        .driver
+        .continue_sync(&f.repo, f.held(), "fixture", "large")
+        .unwrap();
+    assert_eq!(done.state, "done");
+    assert!(done.warnings.is_empty(), "{:?}", done.warnings);
+}
+const STATE_PIN: &str = "refs/fgos/git-operations/large/state/candidate";
+fn pin_exists(f: &Fixture, pin: &str) -> bool {
+    !git(&f.main, &["for-each-ref", "--format=%(refname)", pin]).is_empty()
+}
+/// A producer whose `a` conflicts with a target that also brings in a thousand files.
+fn large_conflict(f: &Fixture) {
+    fs::write(f.tree.join("a"), "producer\n").unwrap();
+    git(&f.tree, &["commit", "-qam", "producer"]);
+    fs::write(f.main.join("a"), "target\n").unwrap();
+    let target = grow_target(f, 1000);
+    let started = f
+        .driver
+        .start_sync(&f.repo, f.held(), &target, "sync", "fixture", "large")
+        .unwrap();
+    assert_eq!(started.state, "conflicted-open");
+    assert_eq!(started.resolver_grant, vec!["a"]);
+    assert!(pin_exists(f, STATE_PIN));
+}
+/// Aborts, then checks `git status`: `M a` when the conflict was recorded, so the
+/// resolver's bytes stay, and nothing when no list was recorded.
+fn abort_large(f: &Fixture, status: &str) {
+    let aborted = f
+        .driver
+        .abort_sync(&f.repo, f.held(), "fixture", "large")
+        .unwrap();
+    assert_eq!(aborted.state, "conflict-aborted");
+    assert!(aborted.warnings.is_empty(), "{:?}", aborted.warnings);
+    assert_eq!(git(&f.tree, &["status", "--porcelain"]), status);
+    assert!(!pin_exists(f, STATE_PIN));
+}
+#[test]
+fn a_large_conflicted_sync_continues_aborts_and_retries() {
+    use std::os::unix::fs::PermissionsExt;
+    // Continue, after Git pruned everything unreachable.
+    let f = Fixture::new();
+    large_conflict(&f);
+    git(&f.main, &["gc", "-q", "--prune=now"]);
+    fs::write(f.tree.join("a"), "resolved\n").unwrap();
+    let done = f
+        .driver
+        .continue_sync(&f.repo, f.held(), "fixture", "large")
+        .unwrap();
+    assert_eq!(done.state, "done");
+    assert!(done.warnings.is_empty(), "{:?}", done.warnings);
+    assert!(!pin_exists(&f, STATE_PIN));
+
+    // Abort: a path that is not the sync's refuses, then files and modes come back.
+    let f = Fixture::new();
+    fs::write(f.main.join("kept"), "base\n").unwrap();
+    git(&f.main, &["add", "kept"]);
+    git(&f.main, &["commit", "-qm", "kept"]);
+    git(&f.tree, &["merge", "-q", "--ff-only", "trunk"]);
+    fs::set_permissions(f.tree.join("kept"), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(f.main.join("kept"), "target\n").unwrap();
+    git(&f.main, &["add", "kept"]);
+    large_conflict(&f);
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let stored = journal.inspect("large").unwrap();
+    let record = stored.records().last().unwrap();
+    assert!(matches!(record.phase, wal::Phase::SyncStateStored { .. }));
+    println!(
+        "WAL_SCHEMA_RECORD {}",
+        serde_json::to_string(record).unwrap()
+    );
+    fs::write(f.tree.join("foreign"), "not the sync's\n").unwrap();
+    git(&f.tree, &["add", "foreign"]);
+    assert_eq!(
+        f.driver
+            .abort_sync(&f.repo, f.held(), "fixture", "large")
+            .unwrap_err()
+            .cause,
+        "foreign-staged-index"
+    );
+    git(&f.tree, &["rm", "-qf", "foreign"]);
+    abort_large(&f, "M a");
+    assert!(fs::read_to_string(f.tree.join("a"))
+        .unwrap()
+        .starts_with("<<<<<<<"));
+    assert_eq!(fs::read_to_string(f.tree.join("kept")).unwrap(), "base\n");
+    let mode = fs::metadata(f.tree.join("kept")).unwrap().permissions();
+    assert_eq!(mode.mode() & 0o7777, 0o600);
+
+    // Retry after a hook refusal records the lists again under the new id.
+    let f = Fixture::new();
+    large_conflict(&f);
+    fs::write(f.tree.join("a"), "resolved\n").unwrap();
+    let hooks = f.main.join("hooks");
+    fs::create_dir(&hooks).unwrap();
+    let hook = hooks.join("pre-commit");
+    fgos_process::test_support::install_script(&hook, b"#!/bin/sh\nexit 1\n");
+    git(
+        &f.main,
+        &["config", "core.hooksPath", hooks.to_str().unwrap()],
+    );
+    assert_eq!(
+        f.driver
+            .continue_sync(&f.repo, f.held(), "fixture", "large")
+            .unwrap_err()
+            .cause,
+        "commit-rejected"
+    );
+    fs::write(&hook, "#!/bin/sh\nexit 0\n").unwrap();
+    let retried = f
+        .driver
+        .retry_sync_commit(&f.repo, f.held(), "fixture", "large", "large-again")
+        .unwrap();
+    assert_eq!(retried.state, "done");
+    assert_eq!(git(&f.tree, &["show", "HEAD:a"]), "resolved");
+
+    // Cut off between the pin and the record: abort needs no lists and leaves no pin.
+    let f = Fixture::new();
+    large_conflict(&f);
+    let last = fs::read_dir(f.main.join(".git/fgos/git/operations/large"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "json"))
+        .max()
+        .unwrap();
+    assert!(fs::read_to_string(&last)
+        .unwrap()
+        .contains("sync-state-stored"));
+    fs::remove_file(last).unwrap();
+    abort_large(&f, "");
+
+    // A record written with its lists still continues.
+    let f = Fixture::new();
+    fs::write(f.tree.join("a"), "producer\n").unwrap();
+    git(&f.tree, &["commit", "-qam", "producer"]);
+    fs::write(f.main.join("a"), "target\n").unwrap();
+    let target = grow_target(&f, 1);
+    f.driver
+        .start_sync(&f.repo, f.held(), &target, "sync", "fixture", "listed")
+        .unwrap();
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let chain = journal.inspect("listed").unwrap();
+    let last = chain.records().last().unwrap();
+    let wal::Phase::SyncState(lists) = last.phase.clone() else {
+        panic!("an ordinary sync records its lists")
+    };
+    let record = format!(".git/fgos/git/operations/listed/{:08}.json", last.sequence);
+    fs::remove_file(f.main.join(record)).unwrap();
+    // Appended by hand, in the shape earlier releases wrote.
+    let by_hand = serde_json::from_value(serde_json::json!({"phase": "sync-state", "data": {
+        "conflicts": lists.conflicts, "staged": lists.staged, "index_digest": lists.index_digest}}))
+    .unwrap();
+    journal
+        .append(&journal.inspect("listed").unwrap(), by_hand)
+        .unwrap();
+    fs::write(f.tree.join("a"), "resolved\n").unwrap();
+    let done = f
+        .driver
+        .continue_sync(&f.repo, f.held(), "fixture", "listed")
+        .unwrap();
+    assert_eq!(done.state, "done");
+}
+/// A conflicted sync `large` whose lists are rewritten by hand into the stored form, pinned, after `edit`.
+/// Answers the blob that holds them.
+fn conflict_stored_by_hand(f: &Fixture, edit: impl FnOnce(&mut wal::SyncLists)) -> String {
+    fs::write(f.tree.join("a"), "producer\n").unwrap();
+    git(&f.tree, &["commit", "-qam", "producer"]);
+    fs::write(f.main.join("a"), "target\n").unwrap();
+    let target = grow_target(f, 1);
+    let started = f
+        .driver
+        .start_sync(&f.repo, f.held(), &target, "sync", "fixture", "large")
+        .unwrap();
+    assert_eq!(started.state, "conflicted-open");
+    let journal = wal::Wal::open(&f.repo).unwrap();
+    let chain = journal.inspect("large").unwrap();
+    let last = chain.records().last().unwrap();
+    let wal::Phase::SyncState(mut lists) = last.phase.clone() else {
+        panic!("an ordinary sync records its lists")
+    };
+    let record = format!(".git/fgos/git/operations/large/{:08}.json", last.sequence);
+    fs::remove_file(f.main.join(record)).unwrap();
+    edit(&mut lists);
+    let file = f.temp.join("lists");
+    fs::write(
+        &file,
+        serde_json::to_vec(&serde_json::to_value(&lists).unwrap()).unwrap(),
+    )
+    .unwrap();
+    let blob = git(&f.main, &["hash-object", "-w", file.to_str().unwrap()]);
+    git(&f.main, &["update-ref", STATE_PIN, &blob]);
+    journal
+        .append(
+            &journal.inspect("large").unwrap(),
+            wal::Phase::SyncStateStored {
+                blob: blob.clone(),
+                index_digest: lists.index_digest,
+            },
+        )
+        .unwrap();
+    blob
+}
+/// What a refused operation must leave alone: the status, the index and the conflicted file.
+fn checkout_state(f: &Fixture) -> (String, String, Vec<u8>) {
+    (
+        git(&f.tree, &["status", "--porcelain"]),
+        git(&f.tree, &["ls-files", "--stage"]),
+        fs::read(f.tree.join("a")).unwrap(),
+    )
+}
+#[test]
+fn a_stored_sync_state_past_the_listing_limit_is_read_back() {
+    let f = Fixture::new();
+    let blob = conflict_stored_by_hand(&f, |lists| {
+        let long = "x".repeat(1 << 20);
+        lists
+            .staged
+            .extend((0..65).map(|n| format!("padding/{n}/{long}")));
+    });
+    let size: usize = git(&f.main, &["cat-file", "-s", &blob]).parse().unwrap();
+    assert!(size > 64 * 1024 * 1024);
+    abort_large(&f, "M a");
+}
+#[test]
+fn a_missing_or_damaged_stored_sync_state_refuses_and_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    for missing in [true, false] {
+        let f = Fixture::new();
+        let blob = conflict_stored_by_hand(&f, |_| ());
+        let object = f
+            .main
+            .join(".git/objects")
+            .join(&blob[..2])
+            .join(&blob[2..]);
+        if missing {
+            fs::remove_file(object).unwrap();
+        } else {
+            fs::set_permissions(&object, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::write(object, "not an object").unwrap();
+        }
+        let before = checkout_state(&f);
+        for error in [
+            f.driver
+                .abort_sync(&f.repo, f.held(), "fixture", "large")
+                .unwrap_err(),
+            f.driver
+                .continue_sync(&f.repo, f.held(), "fixture", "large")
+                .unwrap_err(),
+        ] {
+            assert_eq!(error.cause, "sync-state-recovery-required", "{missing}");
+            assert_eq!(error.code, ResultCode::RecoveryRequired);
+        }
+        assert_eq!(checkout_state(&f), before, "missing={missing}");
+    }
+}
+#[test]
+fn a_state_pin_at_another_object_is_kept_and_refuses_the_next_sync() {
+    let f = Fixture::new();
+    conflict_stored_by_hand(&f, |_| ());
+    let other = git(&f.main, &["rev-parse", "HEAD"]);
+    git(&f.main, &["update-ref", STATE_PIN, &other]);
+    // The abort itself restores; releasing the pin is what refuses, and it is deferred.
+    let aborted = f
+        .driver
+        .abort_sync(&f.repo, f.held(), "fixture", "large")
+        .unwrap();
+    assert!(
+        aborted
+            .warnings
+            .iter()
+            .any(|w| w.contains("pin-release-recovery-required")),
+        "{:?}",
+        aborted.warnings
+    );
+    let before = checkout_state(&f);
+    let target = Oid::parse(&other, f.repo.object_format()).unwrap();
+    let error = f
+        .driver
+        .start_sync(&f.repo, f.held(), &target, "sync", "fixture", "next")
+        .unwrap_err();
+    assert_eq!(error.cause, "pin-release-recovery-required");
+    assert_eq!(error.code, ResultCode::RecoveryRequired);
+    assert_eq!(checkout_state(&f), before);
+    assert_eq!(git(&f.main, &["rev-parse", STATE_PIN]), other);
 }

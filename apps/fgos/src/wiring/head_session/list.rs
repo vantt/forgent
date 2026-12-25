@@ -190,7 +190,8 @@ mod tests {
     #[test]
     fn a_live_holder_wins_a_sleeping_or_retired_record_and_a_head_without_a_placement_comes_from_identity(
     ) {
-        let root = std::env::temp_dir().join(format!("fgos-head-list-{}", std::process::id()));
+        let root = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-head-list-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let run = root.join("run");
         std::fs::create_dir_all(&run).unwrap();

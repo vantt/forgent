@@ -17,7 +17,8 @@ static LOGGING_GIT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 /// through `with_git_program`.
 fn logging_git_log() -> &'static Path {
     LOGGING_GIT.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("fgos-sequence-git-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-sequence-git-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir(&dir).unwrap();
         let real = Command::new("sh")
@@ -64,7 +65,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         logging_git_log();
-        let root = std::env::temp_dir().join(format!(
+        let root = fgos_process::test_support::temp_dir().join(format!(
             "fgos-sequence-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)

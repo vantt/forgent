@@ -131,8 +131,8 @@ sources:
   - name: beads-rust
     type: git-repo
     url: https://github.com/Dicklesworthstone/beads_rust
-    cursor: ab0288cb
-    analyzed: '2026-07-15'
+    cursor: e69db8ba203f
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -152,6 +152,75 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: e69db8ba203f
+      read:
+        - >-
+          git log ab0288cb..e69db8ba203f (1596 commits; subjects of the newest ~80 read,
+          grouped by theme), git diff --name-status (627 files)
+        - docs/reliability/ENGINE_OPERATING_MODEL.md (lines 1-330 of 717)
+        - docs/reliability/TRACKED_RUNTIME_AUDIT.md (lines 1-140)
+        - docs/reliability/WAL_NATIVE_ATTESTATION.md (lines 1-140 of 229)
+        - docs/COMPACTION_RETENTION.md (lines 1-70 of 164)
+        - >-
+          docs/UCR19_STORAGE_RUNTIME_CLOSURE.md (all), scripts/qualify_ucr19_closure.py
+          (mutation function heads)
+        - >-
+          docs/perf/AA_PRECISION_ANALYSIS.md (lines 1-100),
+          docs/perf/release_latency_budgets.json (head)
+        - >-
+          docs/COORDINATION_EVIDENCE.md (diff and lines 236-276),
+          src/cli/commands/coordination.rs (lines 28-100), scripts/stale-claims.sh (head)
+        - >-
+          src/model/acceptance.rs (lines 1-120), tests/agents_md_contract.rs (lines 1-80),
+          tests/workflow_action_pins.rs (lines 1-70)
+        - >-
+          AGENTS.md (diff), README.md (diff), docs/SYNC_SAFETY.md (diff), CHANGELOG.md
+          (section headings of the diff only)
+        - >-
+          src/cli/commands/vcs.rs hardened_git_command, src/cli/commands/sync_git_index.rs
+          (lines 1-40), .claude-plugin/*.json
+        - existence check of 18 paths cited by existing lessons at HEAD
+      not_read:
+        - path: src/ (all Rust except the files named above)
+          reason: >-
+            about 250 changed files of storage engine, doctor, sync and CLI internals; out
+            of the goal except where docs describe the mechanism
+        - path: tests/ (about 200 changed files, snapshots)
+          reason: behaviour proofs of the engine; only the three contract tests above were read
+        - path: >-
+            docs/reliability/ENGINE_OPERATING_MODEL.md lines 330-717,
+            WAL_NATIVE_ATTESTATION.md 140-229, COMPACTION_RETENTION.md 70-164,
+            TRACKED_RUNTIME_AUDIT.md 140-304
+          reason: >-
+            later sections are detail of mechanisms already summarised from their heads;
+            read heads only
+        - path: >-
+            docs/reliability/ORPHANED_WAL_RECOVERY.md, WAL_INDEX_RECOVERY_507.md,
+            WAL_REOPEN_598_INVESTIGATION.md, docs/fsqlite_trailing_pages_report.md
+          reason: >-
+            incident-specific engine recovery runbooks; mechanism covered by
+            WAL_NATIVE_ATTESTATION
+        - path: >-
+            .github/workflows/ (new qualification workflows), .github/patches/,
+            scripts/patches/
+          reason: CI plumbing for the engine; not read beyond file names
+        - path: >-
+            scripts/bench_*.py/.c, docs/progress/perf-negative-results.md,
+            docs/plans/BRIDGE_PLAN_2026_09_01.md, UPGRADE_LOG.md, CHANGELOG_RESEARCH.md,
+            .beads/issues.jsonl
+          reason: >-
+            performance campaigns and issue data; the perf doctrine was taken from
+            AA_PRECISION_ANALYSIS and AGENTS.md instead. perf-negative-results may hold more
+            reward-hacking evidence
+        - path: packaging/, flake.nix, install.sh diffs, dependabot bumps
+          reason: distribution plumbing and dependency bumps (about 15 of the newest 80 commits)
+        - path: /data/projects/AGENTS.md (suite-wide reward-hacking list)
+          reason: outside the clone, not available; only its names are evidenced in br AGENTS.md
+        - path: 1596 commits individually
+          reason: >-
+            not judged commit by commit; the range is dominated by engine fixes, #612 test
+            repairs and dependency churn
     notes: |-
       # beads-rust (br) — Feature Index
 
@@ -159,8 +228,8 @@ sources:
   - name: beads-viewer-rust
     type: git-repo
     url: https://github.com/Dicklesworthstone/beads_viewer_rust
-    cursor: 7f96da4
-    analyzed: '2026-07-15'
+    cursor: b42301094c86
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - hooks
@@ -180,6 +249,38 @@ sources:
       - testing-evals
       - self-improvement
       - skills
+    coverage:
+      at: b42301094c86
+      read:
+        - git log 7f96da4..b42301094c86 (114 commits, subjects, theme grouping)
+        - commit messages 141d873 1a35456 eb205e5 4d715af 8ce9415 5c2419a 760b5c9 2482c1f
+        - >-
+          src/store_consistency.rs (header, provenance types, read-only open, stability
+          check)
+        - src/loader.rs load_issues_from_beads_dir fallback policy
+        - src/export_pages.rs publication rollback
+        - scripts/package_release.py
+        - scripts/verify_release_install.py
+        - existence at HEAD of the where-paths of 7 existing high lessons
+      not_read:
+        - path: src/tui.rs, src/snapshots/, tests/*tui*
+          reason: Go-bv look-and-feel port of a terminal UI (+9500 lines); ux, outside the goal
+        - path: viewer_assets/ (graph.js, viewer.js, mermaid/dompurify vendor)
+          reason: >-
+            browser viewer and vendored bundles; sanitization commits only skimmed by
+            subject
+        - path: src/analysis/ (triage, whatif, forecast, plan, insights fixes)
+          reason: >-
+            graph-analysis correctness fixes read by commit subject only; domain logic of
+            beads, not agent infrastructure
+        - path: src/tutorial.rs, export templates, burndown, recipes
+          reason: end-user features
+        - path: .beads/.br_history deletions (~400 files)
+          reason: repo hygiene noise
+        - path: tests/ (new e2e, schema_validation, store_consistency_e2e)
+          reason: not read; only counts in commit messages used
+        - path: src/main.rs bvr upgrade flow (4d715af)
+          reason: read the message only; explicit-confirmation upgrade not recorded as lesson
     notes: |-
       # beads-viewer-rust (bvr) — Feature Index
 
@@ -189,8 +290,8 @@ sources:
   - name: beads
     type: git-repo
     url: https://github.com/steveyegge/beads
-    cursor: 777d24b87
-    analyzed: '2026-07-14'
+    cursor: d021f43ba033
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -210,6 +311,78 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: d021f43ba033
+      read:
+        - >-
+          CHANGELOG.md [Unreleased]/Added headings and entries (BDP, --ttl/reclaim,
+          hooks.manage, journal, retention ids), Security section head, 1.3.0
+          breaking-change highlights
+        - cmd/bd/reclaim.go
+        - cmd/bd/close.go + update.go + last_touched.go (+ commits 23b2a7e78, 45a116d1a)
+        - cmd/bd/codex_hook.go + plugins/beads codex hooks.json
+        - cmd/bd/command_telemetry.go, internal/telemetry/telemetry.go (buildResource)
+        - internal/creds/command.go
+        - cmd/bd/dolt_remote_adopt.go (head)
+        - >-
+          backend/conformance/role_coverage_gate_test.go,
+          request_field_coverage_gate_test.go (headers/waiver maps)
+        - test/docsync/agentfiles_test.go (head)
+        - >-
+          engdocs/design/http-divergence-ledger.md (head), ownership-handoff-contract.md,
+          bdp.md (first 70 lines), engdocs/decisions/2026-07-17-docs-release-pin.md
+        - docs/reference/events-journal.md (L1-L90)
+        - >-
+          AGENTS.md (head), AGENT_INSTRUCTIONS.md, PROPOSAL-pluggable-storage-backends.md
+          (head), internal/types/types.go DependencyType block
+        - git log count and diff --name-only area histogram cursor..head
+      not_read:
+        - path: >-
+            internal/storage/ (1520 files changed), internal/httpapi, internal/httpclient,
+            internal/workapi, backend/http
+          reason: >-
+            storage/HTTP implementation bulk (~2300 files); judged by changelog+design docs,
+            not by code diff; mostly bd-internal storage engineering
+        - path: cmd/bd/ (1471 files) other than the commands listed under read
+          reason: >-
+            1992 commits and 5262 files changed; read by theme through CHANGELOG, not commit
+            by commit
+        - path: CHANGELOG.md released sections 1.0-1.3.4 (lines ~7215-17848) and the Fixed lists
+          reason: >-
+            only headings and breaking-change highlights skimmed; too large; many Fixed
+            entries are bd-internal bug fixes
+        - path: >-
+            BDP protocol (engdocs/design/bdp.md after line 70, internal/httpapi/bdp_*.go,
+            cmd/bd/bdp*.go), bd-serve-v0.md, openapi v0
+          reason: >-
+            protocol/HTTP surface for a tracker, adjacent to goal; only the summary was
+            read, no lesson written
+        - path: >-
+            internal/tracker, linear, github, gitlab, jira, notion integrations,
+            internal/formula, molecules/wisps/gates
+          reason: >-
+            tracker integrations and the molecule/formula workflow engine: possible
+            workflow-domain lessons, unread
+        - path: tools/bazel, tools/nogo, scripts/ci, .github/workflows, engdocs/CI_*
+          reason: >-
+            CI/toolchain topology; not read in this pass (possible quality-gates lessons
+            about required checks and nogo analyzers)
+        - path: >-
+            internal/doltserver, internal/procid, docs/recovery, engdocs/EXCLUSIVE_LOCK.md,
+            design/dolt-concurrency.md
+          reason: >-
+            process identity/locks/recovery: relevant to harness/safety, unread, worth a
+            follow-up pass
+        - path: >-
+            plugins/beads skills, .claude/skills/beads-docs, docs/cli-reference (75
+            generated files), docs/integrations
+          reason: skill SKILL.md only sized (4.8 KB), not read; cli-reference is generated
+        - path: >-
+            engdocs/TESTING*.md, RELEASE-STABILITY-GATE.md, RULES_AUDIT_DESIGN.md,
+            COMPLEXITY_TRACKING.md
+          reason: >-
+            plausible quality-gate material (release stability gate, complexity baseline)
+            not read
     notes: |-
       # Beads (bd) — Feature Index
 
@@ -220,8 +393,8 @@ sources:
       https://github.com/vantt/beegog (fork tracked as primary clone here); upstream origin
       https://github.com/thanhsmind/beegog (project was originally named bee, renamed to
       beegog, Rust core added)
-    cursor: 05a131f
-    analyzed: '2026-08-17'
+    cursor: ec0bf319dd83
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -241,6 +414,123 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: ec0bf319dd83
+      read:
+        - >-
+          git log --oneline 05a131f..ec0bf31 (173 commits, all subjects) and full messages
+          of ~25 of them (e4ae329, b236e70, 6d35da4, 52dad26, 6b69e53, 012042d, f3bdbe5,
+          d31ca78, 1bc61a8, 7fd3e29, f367f70, e750945, 805bf2b, 9e93cd7, ec0bf31, others)
+        - >-
+          docs/history/ci-owned-verify/CONTEXT.md, docs/history/intent-anchor/CONTEXT.md,
+          docs/history/compaction-hardening/CONTEXT.md, docs/history/router-cost/CONTEXT.md,
+          docs/history/backlog-unification/CONTEXT.md (all read in full or to the
+          locked-decisions end)
+        - >-
+          docs/history/learnings/ 2026-07-20..23:
+          a-refusal-that-recommends-disabling-the-guard, fix-the-class-not-the-instance,
+          lock-takeover-verifies-what-it-deletes, adopting-a-contribution...,
+          the-scope-is-the-finding, four-of-seven-bug-reports..., compaction-hardening
+          (first half)
+        - >-
+          docs/decisions/0025-rust-migration-strategy.md; docs/specs/verify-pipeline.md,
+          okf-profile.md, hook-runtime.md (pointer stubs only)
+        - >-
+          scripts/impact_registry.mjs (header), scripts/run_verify.mjs (impacted mode + env
+          sealing), scripts/ci_verify_issue.mjs (header), scripts/test_skill_pointers.mjs
+          (header), scripts/okf_instructions_fence.mjs (header), scripts/okf_migrate.mjs
+          (header), scripts/test_doctrine_parity.mjs (header),
+          scripts/test_verify_manifest.mjs (floor greps), .github/workflows/ci.yml (greps)
+        - >-
+          skills/bee-hive/templates/lib/{intent,compaction,scratch,lock,cells
+          (regen-obligation section),guards (scratch + AskUserQuestion + tokenize),knowledge
+          (promote header)}.mjs partially;
+          hooks/{bee-write-guard,bee-session-close,bee-session-init,tokenize-command}.mjs
+          partially
+        - >-
+          skills/bee-herding/SKILL.md (bootstrap + dispatch role, lines 1-260),
+          skills/bee-herding/scripts/dispatch-interlock.mjs header, control-loop.sh header;
+          skills/bee-qualifying/SKILL.md (hard gates + flow start); skills/bee-hive/SKILL.md
+          (triage first + session scout); skills/bee-planning, bee-bypass-gate,
+          bee-evolving, bee-compounding (grep-level)
+        - >-
+          AGENTS.md (critical rules grep), docs/04-skills-spec.md (budget line),
+          grooming-reference entropy block
+        - >-
+          existing-lesson re-checks: 30+ beehive lessons checked for path existence at HEAD,
+          25 re-read for mechanism
+      not_read:
+        - path: >-
+            origin/feat/herdr-orchestrating (3 commits not in head: 293a41a
+            'herdr-orchestrating - an unattended dispatch/merge loop over herdr panes',
+            ec7a919 operator guide, 82e0061 bootstrap role)
+          reason: >-
+            sibling branch, not reachable from ec0bf319dd83; titles only. It is a second,
+            separate herdr dispatch/merge skill and likely overlaps bee-herding and the
+            herdr source; read it as its own pass
+        - path: >-
+            origin/feat/worktree-companion-hook, origin/fix/worktree-skills-sync,
+            origin/int-repository-harness
+          reason: >-
+            their content is already merged into the head (PR #44/#45 merges 4207118,
+            5d2af9e); int-repository-harness not examined
+        - path: >-
+            .agents/, .claude/, .claude-plugin/, .codex-plugin/ skill mirrors; .bee/bin
+            mirrors; .bee/cells/**, .bee/reports/**, .bee/backlog.jsonl,
+            .bee/decisions.jsonl, .bee/onboarding.json
+          reason: >-
+            byte mirrors, generated manifests or the project's own work history; most of the
+            860-file diff
+        - path: 'docs/knowledge/** (the migrated OKF bundle: areas, patterns, concepts)'
+          reason: >-
+            ~2,000 files; read only the verify-pipeline index and a few greps. Its pattern
+            docs (50+ recurrences) are the project's own history and were not mined one by
+            one
+        - path: >-
+            docs/history/okf-foundation, okf-migration-f2, okf-switchover-f3 reports and the
+            okf-* learnings
+          reason: >-
+            read only the commit messages and the three gate scripts' headers; the OKF
+            format itself is covered by the okf and open-knowledge-format sources
+        - path: >-
+            skills/bee-herding/ merge role, references/*.md, bootstrap-cockpit.sh,
+            classify-lane.mjs body, test_herding.mjs
+          reason: >-
+            herdr-CLI specific and covered by the legacy fleet-dispatch lessons; only the
+            dispatch role, interlock and control-loop headers read
+        - path: >-
+            skills/bee-context-locking/, bee-qualifying rest of flow, bee-scribing,
+            bee-reviewing, bee-briefing, bee-validating, bee-swarming, bee-executing,
+            bee-exploring split (PR #57)
+          reason: >-
+            prose skills; qualifying hard gates and triage section read, the rest checked by
+            grep for existing-lesson verification only
+        - path: >-
+            hooks/catalog.mjs, adapter.mjs, bee-model-guard.mjs, bee-chain-nudge.mjs,
+            bee-tools-logger.mjs, bee-state-sync.mjs, bee-codex-subagent-audit.mjs; hook
+            tests
+          reason: unchanged hook plumbing or tests; only the changed guard/session hooks read
+        - path: >-
+            scripts/install.sh, install.ps1, canary_codex.mjs, bump_version.mjs,
+            render_plugin_skill_trees.mjs, windows.yml, release 1.8.0-1.12.0 bumps
+          reason: >-
+            distribution plumbing already covered by existing config-packaging lessons; the
+            four release commits were read by subject only (there is no CHANGELOG or
+            release-notes file in the repo)
+        - path: >-
+            commit e3eb581 (status payload 17.9KB -> 4.6KB, lanes summarised by default),
+            ledger_parity.mjs, worktree --with-companion hook (3ecae11), lock EPERM retry
+            (4f23f89, a0111c0), decision archive/taxonomy (dp-3..dp-7), transcript-recovery
+            changes, feedback digest changes, the 5-skill herding PR #50 implementation
+          reason: >-
+            read by commit subject or message only; no lesson written (small, or covered by
+            an existing lesson)
+        - path: >-
+            docs/specs/* other than stubs, docs/00-11 numbered docs, README.md, LLM.md,
+            docs/config-reference.md (the 25ea686 test/verify split section)
+          reason: >-
+            only greps; the config reference teaching the test/verify split is the same
+            content as ci-owned-verify D5
     notes: |-
       v1 frontmatter kept: last_analyzed_version: v2.7.0
 
@@ -308,8 +598,8 @@ sources:
   - name: claudekit-engineer
     type: git-repo
     url: https://github.com/claudekit/claudekit-engineer
-    cursor: ed8a1fa7
-    analyzed: '2026-08-25'
+    cursor: ed8a1fa7a9db
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -329,6 +619,41 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: ed8a1fa7a9db
+      read:
+        - tree survey at head (1689 files, git ls-tree)
+        - >-
+          claude/hooks/ (lib/hook-logger.cjs, lib/session-state-manager.cjs,
+          team-context-inject.cjs, subagent-init.cjs header, session-state.cjs,
+          __tests__/advisory-boundary-policy.test.cjs)
+        - >-
+          scripts/ (check-skill-descriptions.js allowlist section,
+          lib/validate-allowlist-reason.js, hook-require-integrity.test.cjs,
+          team-surface-contract.test.cjs, install-ps1-safety.test.cjs,
+          skill-description-lint-allowlist.json)
+        - existence at head of every path cited by 11 high-ranking existing lessons
+        - skills/cook, xia, team, find-skills SKILL.md heads (spot-checked)
+      not_read:
+        - path: claude/skills/ (1334 files)
+          reason: >-
+            most already covered by the earlier pass's 60 lessons; only
+            cook/xia/team/find-skills heads spot-checked, the remaining ~60 skills (design,
+            media, frameworks) are outside the goal
+        - path: claude/command-archive/
+          reason: archived slash commands, superseded by skills
+        - path: claude/hooks/lib/statusline-*, usage-*, notifications/
+          reason: statusline rendering and chat notifications, UX polish outside the goal
+        - path: >-
+            scripts/release-bookkeeping*, send-discord-release*,
+            generate-release-manifest.cjs, prepare-release-assets.cjs
+          reason: release mechanics of this product; only lightly skimmed by name, not read
+        - path: docs/journals, docs/assets, docs/infographics, plans/
+          reason: narrative, images and the source's own plans; not mechanisms
+        - path: claude/skills/*/scripts (python tooling)
+          reason: skill-internal helpers, never run, not read
+        - path: claude/hooks/scout-block/vendor, hooks tests fixtures
+          reason: vendored lib and fixtures
     notes: |-
       # claudekit-engineer — Feature Index
 
@@ -344,8 +669,8 @@ sources:
   - name: compound-engineering-plugin
     type: git-repo
     url: https://github.com/EveryInc/compound-engineering-plugin
-    cursor: 32fae6c
-    analyzed: '2026-07-17'
+    cursor: 58772c33a194
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -365,6 +690,71 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: 58772c33a194
+      read:
+        - >-
+          git log --oneline 32fae6c..58772c33a194 (690 commits, first 80 read as titles) and
+          diff --name-status (2228 files)
+        - >-
+          skills/afg/SKILL.md and references/run.md, landing.md, trail.md, setup/answers
+          selectively
+        - >-
+          skills/afg/scripts/autonomous.py (policy, lease, begin, park, guard, job denials,
+          allowance, machine_turn, level_for), allocate.py header
+        - skills/ce-retro/SKILL.md, references/instruction-audit.md, ledger.md
+        - skills/ce-retune/SKILL.md, references/noise-floor.md
+        - skills/ce-bakeoff/SKILL.md
+        - >-
+          docs/guides/packs.md,
+          docs/solutions/workflow/measuring-a-packs-effect-needs-non-inferable-rules.md,
+          docs/solutions/skill-design/paired-old-vs-new-injection-skill-evals.md
+        - >-
+          commit c184234b (repo-profile cache removal) with its solution doc; fad10065,
+          0498571a, 74c39403, 61e85090, 0e9ed303, 58d1a83d, febc3805 (messages and key
+          diffs)
+        - >-
+          skills/ce-work/SKILL.md, ce-code-review/SKILL.md (kernel form),
+          tests/skills/ce-work-outcome-spine.test.ts,
+          ce-code-review/references/action-class-rubric.md
+        - compound.yaml, AGENTS.md section Lean Repo Grounding
+        - >-
+          existence check of all 62 distinct paths cited by existing
+          compound-engineering-plugin lessons at HEAD
+      not_read:
+        - path: tests/skill-eval-cell/ (1013 added files, fixtures and scenarios)
+          reason: >-
+            fixtures and scenarios of the eval cell; mechanism taken from the solution doc
+            instead
+        - path: >-
+            skills/afg/scripts/board.py, contract.py, page.py, upstream.py, usage.py and afg
+            references/upstream.md, welcome.md, setup.md, motions.md, map.md, next.md,
+            record.md
+          reason: >-
+            mode-specific or presentation parts of afg; only the authority, landing, trail,
+            park, lease and allowance paths were read
+        - path: >-
+            skills/ce-prototype, ce-noslop, ce-help, wtf, ce-proof, ce-promote,
+            ce-product-pulse, ce-riffrec-feedback-analysis
+          reason: UX/product-writing skills outside the goal (ux, end-user features)
+        - path: >-
+            src/ (converters, targets, parsers) delta beyond file-existence and
+            managed-artifacts.ts function list
+          reason: >-
+            converter engine was covered by the earlier pass; only install hardening
+            (624c2b9d, 487c5e00) noted by title
+        - path: >-
+            cross-model/acpx transport, antigravity/agy/omp/minimax-code targets, site/,
+            assets/, docs/plans (77 added), docs/dogfood-reports
+          reason: per-vendor packaging and plan archives; not read beyond titles
+        - path: remaining ~610 commit titles of the range, CHANGELOG.md release notes
+          reason: >-
+            range too large to read commit by commit; themes taken from titles of the newest
+            80 and from the diff of the areas that matter to the goal
+        - path: >-
+            skills/ce-code-review, ce-plan, ce-doc-review, ce-optimize references beyond the
+            kernel and rubric
+          reason: large references; only kernel shape and one rubric read
     notes: |-
       # compound-engineering-plugin — Feature Index
 
@@ -372,8 +762,8 @@ sources:
   - name: council-of-high-intelligence
     type: git-repo
     url: https://github.com/0xnyk/council-of-high-intelligence
-    cursor: fd9f4e5
-    analyzed: '2026-10-04'
+    cursor: 0f69c0c6f9db
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -393,6 +783,32 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: 0f69c0c6f9db
+      read:
+        - >-
+          git log fd9f4e5..0f69c0c6f9db (13 commits: 10 star-history chart refreshes, 1 code
+          fix fe66500, 2 refreshes)
+        - >-
+          git diff --name-status fd9f4e5..0f69c0c6f9db (7 files: CHANGELOG.md, SKILL.md,
+          SKILL.codex.md, SKILL.gemini.md, SKILL.opencode.md, 2 star-history svgs)
+        - CHANGELOG.md delta
+        - >-
+          SKILL.md at HEAD: STEP 2 dispatch by exec_method (L300-385), Chairman fallback
+          (L566), Step 1.7
+        - SKILL.codex.md delta (openai_compatible_api seat)
+        - >-
+          existence and line counts at HEAD of every path cited by the 17 existing lessons
+          of this source
+      not_read:
+        - path: assets/star-history-dark.svg, assets/star-history-light.svg
+          reason: generated chart images, no mechanism
+        - path: SKILL.gemini.md, SKILL.opencode.md (delta only seen in stat)
+          reason: >-
+            same two edits as SKILL.md/SKILL.codex.md per the changelog; not diffed line by
+            line
+        - path: agents/*.md (18 personas), demos/, configs/, scripts/
+          reason: unchanged since cursor (not in diff); only existence/line-count rechecked
     notes: |-
       # council-of-high-intelligence (0xNyk) — Feature Index
 
@@ -402,8 +818,8 @@ sources:
   - name: herdr
     type: git-repo
     url: https://github.com/ogulcancelik/herdr
-    cursor: a0678a3
-    analyzed: '2026-07-17'
+    cursor: fc0f99a5c54e
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -423,6 +839,70 @@ sources:
       - testing-evals
       - routing
       - integration-contract
+    coverage:
+      at: fc0f99a5c54e
+      read:
+        - >-
+          git log a0678a3..fc0f99a5c54e (772 commits, by theme only), diff --name-status
+          summary (2496 files)
+        - CHANGELOG.md delta (0.9.0 to 0.9.5 notes)
+        - >-
+          AGENTS.md full diff and sections at HEAD (performance, endpoint contract,
+          release/preview, contributor rules, detection testing)
+        - docs/next/website/src/content/docs/add-herdr-support.mdx
+        - scripts/release.py (validate_diff, tag_metadata, validate_release)
+        - justfile (release-docs-check, pre-release-check, bench-release-smoke)
+        - src/api/subscriptions.rs (events_lost)
+        - src/app/api/panes.rs (report-agent validation)
+        - >-
+          src/pane/osc.rs, src/pane/terminal.rs, src/terminal/state.rs (OSC 7501 status) and
+          the diff of 275f864a
+        - src/persist/writer.rs, src/persist/io.rs
+        - src/api/schema/operations.rs, src/cli/projection.rs, commit 241b99cd stat
+        - src/cli.rs, src/main.rs, tests/cli/surface.rs (agent help footer, --skill)
+        - >-
+          .agents/skills/herdr-throwaway-repro/SKILL.md,
+          .agents/skills/herdr-pre-release-audit/SKILL.md (head), skills/herdr/SKILL.md
+          (head)
+        - >-
+          .github/MAINTAINERS, .github/workflows/pr-gate.yml (head),
+          .github/scripts/stale-close.cjs (head)
+        - existence and key lines at HEAD for 8 older high-ranking herdr lessons
+      not_read:
+        - path: >-
+            the vendored third-party trees (libghostty-vt, portable-pty) and the patches
+            directory
+          reason: >-
+            654 vendored Zig files plus patch files; a local read hook blocks paths
+            containing that word; third-party code, not this host's subject
+        - path: docs/versions/ (940 files)
+          reason: generated per-release snapshots of docs, duplicates of docs/next
+        - path: docs/preview/, website/, workers/, docs/next/**/ja, docs/next/**/zh-cn
+          reason: generated or translated documentation and website UI, outside the goal
+        - path: >-
+            src/client/ (99 files), src/ui/, src/app/input*, src/platform/ windows code,
+            scripts/windows_input/, packaging/windows
+          reason: >-
+            TUI rendering, keyboard encoding, Windows terminal and SSH fixes;
+            terminal-product detail (ux out of scope)
+        - path: >-
+            src/server/, src/remote/, src/protocol/ beyond check_client_version, handoff and
+            multi-machine code
+          reason: >-
+            read via changelog only; SSH machine federation and endpoint transport detail
+            not read at code level
+        - path: >-
+            distribution/agent-detection/*.toml, src/detect/manifests, src/integration/*
+            hook scripts
+          reason: per-agent rule and hook content, churn tracked by changelog only
+        - path: >-
+            most of the 772 commits (about 600 are fix: items for terminal, Windows, SSH,
+            keyboard)
+          reason: not read individually; judged by theme from the changelog
+        - path: >-
+            CONTRIBUTING.md, README.zh-CN.md, SPONSORS.md, .github/workflows other than
+            pr-gate, nix/, flake.nix
+          reason: general contribution and packaging material, not this host's subject
     notes: |-
       # herdr — Feature Index
 
@@ -440,8 +920,8 @@ sources:
   - name: marketing-cockpit
     type: git-repo
     url: https://github.com/vantt/marketing-cockpit
-    cursor: 588d800
-    analyzed: '2026-07-13'
+    cursor: b8ab3db2ea9a
+    analyzed: '2026-12-25'
     domains_covered:
       - integration-contract
       - config-packaging
@@ -461,6 +941,73 @@ sources:
       - safety
       - self-improvement
       - ux
+    coverage:
+      at: b8ab3db2ea9a
+      read:
+        - git log 588d800..HEAD (81 commits) and diff --stat (528 files)
+        - >-
+          plans/reports/harness-distillation-strategy-260714-2014-three-layer-vision-report.md
+          (L1-L110)
+        - >-
+          plans/260714-2101-harness-distillation-foundation-core/plan.md (status, G1-G6
+          table)
+        - .fgOS/FRAMEWORK.md and .fgOS/CONVENTIONS.md diffs
+        - >-
+          .fgOS/runtime/scripts/lib/schema/state_run.py, lib/atomic_write.py,
+          lib/workspace_paths.py (head), lib/resolve_env.py (header),
+          lib/core_optional_interfaces.py (L1-L80)
+        - >-
+          doctor_registry.py, on_route_registry.py, gate_policy_registry.py,
+          doctor_pack_conformance.py (L1-L70), doctor_terminal_authority.py (L1-L80),
+          doctor_state_kernel_foundation.py (L1-L60), doctor_event_schema.py (L1-L40),
+          doctor_signal_ownership.py (L1-L40)
+        - lib/workflow-executor.py gate functions (commit 7adf7715 diff and L776-L880)
+        - >-
+          hooks-manifest.yaml diff, workflow.schema.yaml diff, artifacts.yaml diff,
+          CLAUDE.md diff
+        - test-orchestrator-signal-router.py hypothetical-signal test (commit 41d56198)
+        - >-
+          commit messages: 6d232cfd, cb33a97b, 019fcdc4, 0b0b0a62, 9ce4c4e2, c5d7cddc,
+          20f2939f
+        - existence/unchanged check of 17 paths cited by existing lessons at head
+      not_read:
+        - path: plans/ (archived plan trees, ~100 renamed files and phase/ report files)
+          reason: >-
+            bookkeeping renames and status edits; only the foundation-core plan.md and
+            strategy report were read
+        - path: plans/reports/researcher-*-260714-*.md, plans/260714-2101-*/reports/*
+          reason: >-
+            per-step implementation reports; their findings are visible in the code and
+            commit messages read
+        - path: >-
+            .fgOS/runtime/scripts/cli/fgos.py, lib/cli_facade.py,
+            doctor_cli_facade_foundation.py
+          reason: CLI ArgSpec migration is app-internal refactor, not read beyond commit titles
+        - path: >-
+            .fgOS/runtime/scripts/lib/store/*, lib/services/*, signal_claim.py,
+            promote-run-artifacts.py, promotion_resolver_registry.py,
+            orchestrator-signal-router.py (beyond L184-L201)
+          reason: >-
+            call-site migrations onto the new primitives; mechanism read through the
+            primitives themselves
+        - path: .fgOS/runtime/scripts/tests/*
+          reason: >-
+            read only the one hypothetical-signal test; others judged as proofs of covered
+            behaviour
+        - path: fgos-frontend/ (Go), docs/ (design docs, ADRs)
+          reason: >-
+            Go mirrors of the Python changes; ADR text outside the goal beyond the layering
+            strategy
+        - path: .claude/skills/ui-port, ui-spec, .codex/skills/*
+          reason: 'UI port/spec skills: ux, outside the goal'
+        - path: >-
+            .fgOS/runtime/scripts/fg-mkt/*, revision-pending-scanner.py,
+            review-queue-manager.py
+          reason: >-
+            marketing review-queue bug fixes (symlink dereference, shadowed namespace);
+            app-specific
+        - path: scripts/sync-prod-data.sh, release v0.10.0
+          reason: deployment of one app
     notes: |-
       # Marketing Cockpit (fgOS) — Feature Index
 
@@ -468,8 +1015,8 @@ sources:
   - name: okf
     type: git-repo
     url: https://github.com/GoogleCloudPlatform/open-knowledge-format.git
-    cursor: ad30107
-    analyzed: '2026-09-21'
+    cursor: 8a8ff87bfd38
+    analyzed: '2026-12-25'
     domains_covered:
       - docs-style
       - context-memory
@@ -489,6 +1036,19 @@ sources:
       - config-packaging
       - self-improvement
       - ux
+    coverage:
+      at: 8a8ff87bfd38
+      read:
+        - git log ad30107..8a8ff87bfd38 (1 commit)
+        - full diff of README.md and SPEC.md (only changed files)
+        - >-
+          git cat-file existence check at HEAD of all 23 distinct paths cited by existing
+          okf lessons (all present)
+      not_read:
+        - path: rest of tree (src/reference_agent, bundles, tests)
+          reason: >-
+            unchanged since cursor ad30107; diff stat shows only README.md and SPEC.md
+            touched
     notes: |-
       # Open Knowledge Format (OKF) — Feature Index
 
@@ -498,8 +1058,8 @@ sources:
   - name: pi
     type: git-repo
     url: https://github.com/earendil-works/pi
-    cursor: e5dde9a
-    analyzed: '2026-08-18'
+    cursor: cd9c7cd4bcb9
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -519,6 +1079,97 @@ sources:
       - planning
       - docs-style
       - self-improvement
+    coverage:
+      at: cd9c7cd4bcb9
+      read:
+        - >-
+          git log --oneline e5dde9a..cd9c7cd4bcb9 (count only: 10445 commits) and diff
+          --stat of the 15 per-package CHANGELOG.md files
+        - >-
+          packages/agent/CHANGELOG.md (diff, 0.84.3..1.11.0) and
+          packages/agent/src/agent-loop.ts, types.ts (finishTurn, truncated-call and abort
+          handling)
+        - >-
+          packages/coding-agent/CHANGELOG.md (diff; New Features of every release
+          0.84.3..1.11.0 read, Added/Changed/Fixed of 1.11.0, 1.10.0, 1.9.1, 1.9.0 read,
+          older releases skimmed by heading)
+        - >-
+          packages/coding-agent/docs: extensions.md (lifecycle, handler composition, agent
+          events, context hooks, cache_warming_decision), session-format.md
+          (CompactionEntry, ContextEditEntry), terminal-setup.md (program status and
+          resume), codemode.md (scripts, globals, limits), mcp.md (exposure, permissions),
+          security.md (diff), compaction.md and containerization.md (headings only)
+        - >-
+          packages/durable/README.md (concepts, persist/resume, sleeping, signals, failures,
+          tools, parking, callers, hooks, gates, abandon-on-restart, abort/subagents, task
+          graph); durable/CHANGELOG.md not read line by line
+        - >-
+          packages/env/README.md and docs/semantics.md (execution env port, ssh and daemon
+          deployment)
+        - packages/evals/README.md (doc-lift runner, loadout comparison)
+        - packages/chord/README.md (opening and entry-point table only)
+        - >-
+          diffs of
+          packages/coding-agent/src/core/{session-cwd,trust-manager,project-trust}.ts and
+          --stat of file-mutation-queue.ts, edit-diff.ts, compaction.ts for the stale check
+          of existing lessons
+      not_read:
+        - path: ~10,400 of the 10,445 commits (git log bodies and per-commit diffs)
+          reason: >-
+            too many to read; the per-package CHANGELOGs and docs stand in for them, so any
+            mechanism that is only in a commit message or code and not in those is missed
+        - path: packages/ai/ (CHANGELOG 706 added lines, providers, model catalog)
+          reason: >-
+            provider and model plumbing; outside the harness/hooks/skills/session focus of
+            this pass
+        - path: packages/tui/ and TUI/render performance entries of coding-agent CHANGELOG
+          reason: terminal rendering speed, ux, out of goal unless it cuts owner attention
+        - path: >-
+            packages/chord/ (design.md, 40+ slice docs, 554-line CHANGELOG) beyond the
+            README opening
+          reason: >-
+            large plugin/object runtime; not read, so its host/reload/flow-control/admission
+            design is unassessed
+        - path: >-
+            packages/durable/docs/spec.md, group-commit.md, docs/suspendable/*, durable/src/
+            and CHANGELOG.md
+          reason: >-
+            README read instead; the storage and group-commit design (JSONL/SQLite, one line
+            of atomic commits) is not assessed and likely holds more storage lessons
+        - path: >-
+            packages/mcp/ src and CHANGELOG, MCP OAuth hardening, MCP 2026-07-28 stateless
+            protocol
+          reason: >-
+            only docs/mcp.md exposure and permissions read; OAuth and protocol details out
+            of the focus
+        - path: packages/codemode/ src (QuickJS/Cloudflare sandbox, ranking, discovery)
+          reason: behaviour taken from codemode.md; sandbox implementation not read
+        - path: packages/schema/, packages/telemetry/ (CHANGELOGs only listed)
+          reason: typebox-derived schema and telemetry libs, not the agent harness
+        - path: packages/coding-agent/src/ except the three diffs above
+          reason: >-
+            source of extensions runner, session manager, skills loader not read; skills
+            discovery changes were taken from changelog lines only (e.g. 0.84.3 root
+            markdown in skill dirs no longer reported as broken skills)
+        - path: >-
+            packages/coding-agent/docs/skills.md, sessions.md, packages.md, settings.md,
+            sdk.md, rpc*.md, virtual-models.md
+          reason: >-
+            not opened; skills and package-update ('stage, verify, atomically activate',
+            0.84.3) claims known only from changelog headlines, so no lesson was written for
+            them
+        - path: >-
+            apps/ (roam-mac Swift app, roam web), .github/workflows, pi-roam release
+            workflows
+          reason: >-
+            product app and CI for it; outside the goal; roam looks like a remote-session
+            client, unexamined
+        - path: >-
+            AGENTS.md, .pi/skills/*, .pi/prompts/*, .pi/extensions/*, CONTRIBUTING.md at
+            HEAD
+          reason: >-
+            the repo's own agent rules and skills were not re-read in this pass; they are
+            the likeliest place for skills/instruction lessons not covered earlier
     notes: |-
       # pi — Feature Index
 
@@ -537,8 +1188,8 @@ sources:
   - name: reason-network
     type: git-repo
     url: https://github.com/reason-machines/reason-network
-    cursor: 19b1fbf
-    analyzed: '2026-10-19'
+    cursor: ba138a77de03
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -558,6 +1209,57 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: ba138a77de03
+      read:
+        - delta log 19b1fbf..ba138a77de03 (213 commit subjects, all read)
+        - src/skill.md diff
+        - src/proof.rs
+        - src/relays.rs
+        - src/codex.rs
+        - src/daemon/runtime.rs
+        - src/daemon/mail.rs (send, receive, Unavailable, idempotency regions)
+        - src/store.rs (drop_unread, tell, sourceless)
+        - src/daemon/sessions.rs (busy_turns, end_codex_turns, tiers)
+        - src/render.rs (defang, spells_reason, directory_for_agent)
+        - src/util.rs (hidden, one_line, write_atomic)
+        - src/config.rs (tolerant parse, unreadable folders)
+        - src/daemon/mod.rs (load_key)
+        - src/hook.rs (timeouts, antigravity hold)
+        - src/mcp.rs (approval, instructions test)
+        - >-
+          commit messages: 5872711, c6134b2, 1ab8fcf, 4380216, 15c620b, 579763f, 991593e,
+          3722b9f, 01e69b8, f190d3b, e0cc829
+        - tests/e2e/mixed_versions.py (head)
+        - .github/workflows/release.yml
+      not_read:
+        - path: >-
+            src/setup/antigravity.rs, gemini.rs, hermes.rs, zcode.rs, src/antigravity.rs,
+            src/daemon/antigravity.rs, src/bridge.rs, integrations/hermes/
+          reason: >-
+            per-CLI adapters for newly supported agents (Antigravity, Gemini, Hermes,
+            ZCode); only commit subjects read; mechanism class (per-CLI hook adapter) is
+            already recorded
+        - path: src/usage.rs, src/debuglog.rs, src/daemon/diagnostics.rs
+          reason: >-
+            network usage measurement and opt-in debug log; telemetry of the product,
+            outside the goal
+        - path: src/tray.rs, src/wizard.rs, src/daemon/notify.rs, assets/
+          reason: UI and desktop notification polish, out of scope (ux)
+        - path: src/net.rs, src/team.rs, src/invite.rs, src/files.rs
+          reason: >-
+            p2p transport, roster/link crypto and file attachments; only diff stat and
+            commit subjects read, not the code
+        - path: install.sh, install.ps1, tests/install_script.rs, tests/install_windows.ps1
+          reason: installer scripts; commit subjects only
+        - path: Cargo.lock, Cargo.toml, dependabot, dependency bump commits
+          reason: dependency updates
+        - path: tests/e2e/* other than mixed_versions.py, tests/*.rs
+          reason: only names and diff stat read; not read line by line
+        - path: DESIGN.md, README.md
+          reason: >-
+            prose diff not read in full; claims were taken from code and commit messages
+            instead
     notes: |-
       # reason-network — Feature Index
 
@@ -565,8 +1267,8 @@ sources:
   - name: repository-harness
     type: git-repo
     url: https://github.com/hoangnb24/repository-harness
-    cursor: 0a79bbe
-    analyzed: '2026-08-07'
+    cursor: 485fd4062be1
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -586,6 +1288,54 @@ sources:
       - testing-evals
       - routing
       - integration-contract
+    coverage:
+      at: 485fd4062be1
+      read:
+        - git log 0a79bbe..485fd4062be1 (12 commits) and name-status of the full diff
+        - AGENTS.md (old and new)
+        - docs/HARNESS.md
+        - docs/WORKFLOW.md
+        - docs/decisions/0019 (head), 0027, 0028
+        - docs/patterns/encoding-invariants.md
+        - .agents/skills/encode-invariant/
+        - .agents/skills/onboard-repository/SKILL.md (diff ddc8093, grep at head)
+        - .agents/skills/audit-onboarding-proposal/SKILL.md (diff ddc8093)
+        - .agents/skills/improve-harness and engineering-wisdom (description diff)
+        - crates/harness/tests/clean_architecture.rs
+        - tests/installer/assert-agent-authority-contract.sh
+        - tests/workflow/test-repository-workflow.sh
+        - tests/workflow/test-onboarding-evidence.py (first 70 lines)
+        - .github/workflows/harness-release.yml (diff)
+        - path existence of every existing repository-harness where at head
+      not_read:
+        - path: >-
+            docs/stories/, docs/plans/completed/, docs/reviews/, docs/provenance/,
+            docs/compatibility/
+          reason: >-
+            deleted in the delta (about 360 files of historical control-plane records); only
+            their removal is recorded
+        - path: crates/harness/src/ (application, infrastructure, interface)
+          reason: >-
+            installer/updater internals; only unchanged apart from embedded_distribution.rs
+            asset list, outside this delta's teaching
+        - path: >-
+            tests/release/, tests/installer/test-install-harness-modes.*,
+            tests/docs/test-doc-contracts.sh
+          reason: >-
+            release/installer test scripts, mostly deletions of removed-surface tests;
+            skimmed by file list only
+        - path: .github/workflows/post-merge-maintenance.yml, premerge.yml, scripts/*
+          reason: >-
+            CI and installer plumbing for a single-binary release; outside the goal beyond
+            the removal already noted
+        - path: tests/workflow/test-onboarding-evidence.py (after line 70)
+          reason: >-
+            remaining integration cases are evidence-capsule edge cases; the empty-result
+            case was confirmed from the commit message and SKILL diffs
+        - path: docs/research/application-legibility.md, docs/demo/README.md, docs/product/
+          reason: research and product positioning, not mechanisms for the goal
+        - path: e765792 ad03f0a 8f78cbb chore(release) commits, CHANGELOG.md
+          reason: version bumps only
     notes: |-
       # Repository Harness — Feature Index
 
@@ -595,8 +1345,8 @@ sources:
   - name: superpowers
     type: git-repo
     url: https://github.com/obra/superpowers
-    cursor: 3dcbd5c
-    analyzed: '2026-07-28'
+    cursor: 522986dabe61
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -616,6 +1366,73 @@ sources:
       - self-improvement
       - ux
       - testing-evals
+    coverage:
+      at: 522986dabe61
+      read:
+        - >-
+          git log 3dcbd5c..522986dabe61 (9 release commits v6.3.0..v7.1.0) and
+          RELEASE-NOTES.md v6.3.0..v7.1.0
+        - git diff --name-status 3dcbd5c..HEAD (183 files), non-test portion
+        - >-
+          skills/subagent-driven-development/ (SKILL.md diff, references/*,
+          scripts/sdd-repo)
+        - skills/brainstorming/SKILL.md, builder-check-prompt.md
+        - skills/finishing-a-development-branch/SKILL.md
+        - >-
+          skills/diagnosing-superpowers/ (SKILL.md, context-safety.md, github-issues.md;
+          prompts/ and templates/ only by name)
+        - skills/writing-skills/references/discovery.md (size guidance)
+        - tests/skill-size, tests/skill-layout
+        - >-
+          .opencode/plugins/superpowers.js, .pi/extensions/superpowers.ts,
+          .hermes-plugin/__init__.py (bootstrap parts)
+        - hooks/hooks.json, hooks/session-start (grep level)
+        - docs/testing.md, docs/releasing.md (first 60 lines), AGENTS.md (grep level)
+        - >-
+          existing-lesson re-checks: using-superpowers, writing-skills,
+          test-driven-development, verification-before-completion,
+          finishing-a-development-branch, brainstorming, SDD SKILL.md, hooks/session-start
+      not_read:
+        - path: tests/** (about 60 new/changed test files)
+          reason: >-
+            listed by name only; mechanics already covered by existing test lessons; used
+            skill-size and skill-layout tests
+        - path: skills/diagnosing-superpowers/prompts/ and templates/
+          reason: >-
+            per-dimension analyst prompts and report templates; the protocol in SKILL.md
+            carries the mechanism
+        - path: skills/brainstorming/scripts/, visual-companion.md, frame-template.html
+          reason: >-
+            visual companion server fixes (keyboard, launcher flags); UX tooling outside the
+            goal
+        - path: >-
+            .antigravity-plugin/, .devin-plugin/, .muse-plugin/, .hermes-plugin/plugin.yaml,
+            .kimi-plugin/, gemini-extension.json, index.js
+          reason: >-
+            new per-harness manifests; same genre as the six-divergent-manifest-formats
+            lesson
+        - path: >-
+            scripts/package-codex-plugin.sh, sync-to-codex-plugin.sh, bump-version.sh,
+            lint-shell.sh
+          reason: >-
+            packaging script tweaks (linked-worktree support, help text); mechanism already
+            recorded
+        - path: >-
+            skills/subagent-driven-development/scripts/sdd-workspace, task-brief,
+            review-package, task-done, task-start
+          reason: diffs not read line by line; behavior taken from release notes and sdd-repo
+        - path: >-
+            docs/superpowers/specs/2026-07-30..2026-10-06 (5 new design specs),
+            docs/superpowers/plans/ (13 deleted)
+          reason: rationale mostly repeated in release notes; not read in full
+        - path: >-
+            docs/porting-to-a-new-harness.md, docs/windows/polyglot-hooks.md, README.md,
+            CODE_OF_CONDUCT.md, .github templates
+          reason: general or platform-specific docs; diffs not read
+        - path: >-
+            skills/using-superpowers/references/*-tools.md (new antigravity, hermes, muse,
+            claude-code)
+          reason: per-harness tool vocabulary lists; same genre as the existing lesson
     notes: |-
       # superpowers (obra) — Feature Index
 
@@ -636,8 +1453,8 @@ sources:
   - name: symphony
     type: git-repo
     url: https://github.com/hoangnb24/symphony
-    cursor: 2f0b257
-    analyzed: '2026-07-13'
+    cursor: 2f0b257a0b14
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -657,9 +1474,231 @@ sources:
       - ux
       - testing-evals
       - integration-contract
+    coverage:
+      at: 2f0b257a0b14
+      read:
+        - full tree listing at head
+        - docs/CONTEXT_RULES.md
+        - docs/IMPROVEMENT_PROTOCOL.md (L1-L120)
+        - docs/decisions/0007-improvement-proposal-rules.md
+        - docs/TRACE_SPEC.md (L1-L120)
+        - docs/stories/epics/E08.../US-055
+        - >-
+          crates/harness-symphony/src/web.rs (L445-L495), state.rs (L340-L360, pr_status
+          refs), auto.rs, run.rs, doctor.rs, agent.rs, retention.rs (grep-level spot checks
+          only)
+        - scripts/build-release.sh L1-L45
+        - tests/release/test-release-negative-fixtures.sh
+        - tests/architecture/no-direct-harness-db-access.sh
+        - tests/compatibility/test-ownership-handoff-rollback.sh (L1-L40)
+        - docs/provenance/e11-us093-ownership-handoff.json (head)
+        - >-
+          lessons of source symphony (22 entries) and the beads/repository-harness overlaps
+          in context-memory, self-improvement, quality-gates
+      not_read:
+        - path: crates/harness-symphony/web-ui/
+          reason: React/Electron UI, outside goal (ux polish)
+        - path: docs/stories/ (E05-E08 and US-0xx packets except US-055)
+          reason: per-story delivery packets; mechanisms already captured by earlier lessons
+        - path: docs/provenance/ (except one json)
+          reason: import/filter-repo history of the repo split
+        - path: crates/harness-symphony/src/*.rs bodies
+          reason: >-
+            auto/run/agent/doctor/retention verified by targeted grep for the claimed lines,
+            not read end to end
+        - path: scripts/schema/*.sql
+          reason: product-state migrations, covered through state.rs facts
+        - path: .github/workflows/
+          reason: CI wiring not read
+        - path: docs/HARNESS_*.md, TOOL_REGISTRY, TEST_MATRIX, FEATURE_INTAKE
+          reason: harness-core docs mirrored from repository-harness, a separate source
     notes: |-
       # Symphony — Feature Index
 
       Local orchestrator chạy Harness stories: discover runnable work qua public Harness CLI protocol → chuẩn bị workspace cô lập → giao agent một run contract → validate kết quả → giữ product changes + durable changeset reviewable. **Standalone product** — KHÔNG cần checkout Harness, KHÔNG link source, KHÔNG đọc DB tables, KHÔNG copy SQLite; chỉ nói chuyện qua typed protocol. Tách khỏi repository-harness (E11, decision 0009 phía harness); các entry `moved-to-symphony` trong `sources/repository-harness.md` là ảnh chụp phía harness lúc tách — index này là symphony HIỆN TẠI (2f0b257), đã tiến hóa. ~11K LOC Rust (crate `harness-symphony`) + React/Electron web-ui. Inventory gốc: `plans/reports/distill-inventory-260713-2122-symphony-*.md`.
+  - name: open-knowledge-format
+    type: git-repo
+    url: https://github.com/open-knowledge-format/open-knowledge-format.git
+    derived_from:
+      - okf
+    cursor: dfef2d1572ab
+    analyzed: '2026-12-25'
+    domains_covered:
+      - docs-style
+      - context-memory
+      - integration-contract
+      - quality-gates
+      - safety
+      - tooling
+      - repo-layout
+      - testing-evals
+      - skills
+      - routing
+      - config-packaging
+      - ux
+      - harness
+      - hooks
+      - workflow
+      - orchestration
+      - planning
+      - self-improvement
+    coverage:
+      at: dfef2d1572ab
+      read:
+        - >-
+          git log (31 commits; the 25 after ad30107 grouped by theme and the skills/eval
+          commits read in full)
+        - SPEC.md (all 943 lines, v0.3) compared with okf SPEC.md at 8a8ff87bfd38 (v0.2)
+        - skills/okf-consume/SKILL.md and references/trust.md (all)
+        - >-
+          skills/okf-generate/SKILL.md, references/migration.md,
+          references/attested-computations.md (all)
+        - >-
+          skills/okf-generate/scripts/validate.py (finding codes, header, check_verified,
+          resolve and path checks)
+        - skills/okf-consume/scripts/scan.py (lines 1-60, 117-245)
+        - tests/test_skills.py (all)
+        - connectors/gcp-knowledge-catalog.md (all)
+        - usecases/ossie/README.md (lines 1-260 of the stage one and stage two core)
+        - >-
+          README.md (use cases section) and plugin manifests (.claude-plugin,
+          skills/.codex-plugin, .antigravity-plugin)
+        - >-
+          bundles/acme_retail: log.md, gross-margin-legacy.md, revenue-ytd.md,
+          attesters/sql_equality.py
+        - >-
+          src/reference_agent/bundle/document.py (lines 20-120), bundle/index.py diff,
+          prompts and bundle_tools.py diffs since ad30107
+        - >-
+          git ls-tree of HEAD (148 files) to confirm every path cited by the existing okf
+          lessons still exists
+        - CONTRIBUTING.md
+        - skills/okf-generate/SKILL.md
+        - skills/okf-consume/SKILL.md (header and rules, via commit 9ba943a diff)
+        - skills/.claude-plugin/plugin.json
+        - .claude-plugin/marketplace.json
+        - .gitignore
+        - tests/test_skills.py (L1-215)
+        - src/reference_agent/agent.py
+        - src/reference_agent/runner.py
+        - src/reference_agent/prompts/reference_instruction.md
+        - src/reference_agent/tools/bundle_tools.py
+        - src/reference_agent/tools/web_tools.py
+        - src/reference_agent/tools/context.py
+        - src/reference_agent/bundle/index.py (L15-110)
+        - commit messages and diffs 9ba943a, a4b2b3b, aabe5cc
+        - git ls-tree of HEAD (checked for hooks, CI, AGENTS.md, plans)
+      not_read:
+        - path: usecases/ossie/README.md lines 260-end
+          reason: >-
+            stage two worked examples and appendices; the mechanism is stated in lines
+            196-260
+        - path: bundles/crypto_bitcoin, bundles/ga4, bundles/stackoverflow, samples/
+          reason: >-
+            example data bundles; only the quoting and index-frontmatter changes show in the
+            diff stat
+        - path: bundles/*/viz.html, src/reference_agent/viewer/static/
+          reason: >-
+            generated viewer output and UI; the viewer lesson is already recorded and
+            unchanged in mechanism
+        - path: >-
+            src/reference_agent/sources/, tools/source_tools.py, agent.py, runner.py, web/,
+            tests other than test_skills.py
+          reason: unchanged since ad30107 or not in the diff since; covered by earlier okf passes
+        - path: skills/okf-generate/references/frontmatter.md and templates.md
+          reason: field and template reference, restates the spec
+        - path: SPEC.md Appendix A and B
+          reason: worked example and v0.1 to v0.2 history, nothing new for fgOS
+        - path: CODE_OF_CONDUCT.md, CONTRIBUTING.md, LICENSE.md, pyproject.toml
+          reason: project housekeeping, outside the goal
+        - path: src/reference_agent/web/fetcher.py, sources/bigquery.py, viewer/
+          reason: crawl and BigQuery adapters and the viewer; outside the six domains
+        - path: bundles/, samples/, usecases/
+          reason: example data; read by the first pass for its domains
+        - path: tests/ other than test_skills.py
+          reason: tests of the reference agent internals; not workflow mechanisms
+  - name: archon-software-factory
+    type: git-repo
+    url: https://github.com/dynamous-community/archon-software-factory
+    cursor: 97958297ad02
+    analyzed: '2026-12-25'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    coverage:
+      at: 97958297ad02
+      read:
+        - landgate/
+        - landed/
+        - land/
+        - drain/
+        - split/
+        - cut-review/
+        - complexity/
+        - discoveries/
+        - order/
+        - order-done/
+        - link/
+        - remaining/
+        - close/
+        - catchup/
+        - inspect/
+        - plan/
+        - triage/
+        - judge/
+        - verdict/
+        - review/
+        - tests/
+        - simplify/
+        - say-why/
+        - report/
+        - eval-review/
+        - eval-review-case/
+        - eval-round/
+        - stage-build/
+        - stage-check/
+        - stage-host/
+        - host/
+        - policy/
+        - skill/
+        - evals/README.md and the README.md of each eval set
+        - .shared/
+        - .pack/
+      not_read:
+        - path: assets/
+          reason: images and static files
+          outside the goal: null
+        - path: build/
+          reason: a local read hook blocks the path pattern build; not bypassed
+        - path: product/
+          reason: product check prompt; only its quoted rules were read through the inventory
+        - path: evals/ case data and results
+          reason: key.json
+          items: null
+          builds and results files are case data for the factory's own stages: null
+        - path: evals/overrules/log.md
+          reason: the log of overrule entries
+          only its README was read: null
+        - path: .pack/ other model files
+          reason: only recommended.yaml and claude-only.yaml were read
+        - path: README.md and how-it-works.md
+          reason: read in the earlier research report
+          not re-read for pinned lines: null
 
 intake: []

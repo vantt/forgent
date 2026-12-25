@@ -1624,6 +1624,31 @@ const INCIDENT_REASON_CHARS: usize = 300;
 /// The longest original question a fallback mail carries, in characters (a mail body is at most 16 KiB).
 const FALLBACK_INPUT_CHARS: usize = 6000;
 
+/// The fail-open recording doors: a refused recording is not an incident (the friction rule says so).
+const SIDE_CHANNEL_DOORS: [[&str; 2]; 2] = [["friction", "record"], ["metrics", "record"]];
+
+/// A refused read lost nothing (the head has the reply) and a refused recording stops no work: neither is worth
+/// waking the supervisor.
+fn needs_no_judgement(request: &Request) -> bool {
+    let words: Vec<String> = if request.verb == FGOS_VERB {
+        argv_args(&request.args)
+            .and_then(Value::as_array)
+            .map(|argv| {
+                argv.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        request.verb.split(' ').map(str::to_owned).collect()
+    };
+    fgos_session_host::permissions::is_declared_read(&words)
+        || SIDE_CHANNEL_DOORS
+            .iter()
+            .any(|door| words.iter().take(2).eq(door.iter()))
+}
+
 /// A shaper has no queue read and does not wait, so a door that refused it must not stay a private reply: the
 /// refusal is raised once as a `coordination-help` event whose subject is the shaper and whose reason is
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
@@ -1638,7 +1663,10 @@ fn report_refusal(
     request: &Request,
     outcome: &Outcome,
 ) {
-    if cfg.persona != "shaper" || request.verb == "request result" || busy_detail(outcome).is_some()
+    if cfg.persona != "shaper"
+        || request.verb == "request result"
+        || busy_detail(outcome).is_some()
+        || needs_no_judgement(request)
     {
         return;
     }
@@ -2200,7 +2228,7 @@ fn split_claim_checkpoint(argv: &Value) -> Option<(Value, String)> {
 /// [`FGOS_VERB`]: the argv is screened and decided by the permission table; `allow` runs the host `fgos` with it,
 /// `ask` files one owner question carrying it (refused `asked`, the question id in the detail), anything else is
 /// refused `argv-not-allowed` with the reason.
-fn forward(cfg: &Config, request: &Request) -> Outcome {
+fn forward(cfg: &Arc<Config>, request: &Request) -> Outcome {
     use fgos_session_host::forwarder::{plan, Planned};
     let Some(argv) = argv_args(&request.args) else {
         return bad_argv_args();
@@ -2252,6 +2280,11 @@ fn forward(cfg: &Config, request: &Request) -> Outcome {
             outcome
         }
         Ok(Planned::Ask(words)) => ask_owner(cfg, request, &words),
+        Ok(Planned::Ticket {
+            verb,
+            words,
+            worktree,
+        }) => ticketed_run(cfg, request, &verb, words, &worktree),
     };
     outcome
 }
@@ -2703,22 +2736,25 @@ impl HostRelease {
     /// child exits, because the shared-target trim reads an open handle on the directory as "in use", and cargo
     /// holds no `.cargo-lock` while the test binaries run, so without it the trim deletes the binaries a waiting
     /// step is about to execute.
-    /// `extra_env` is set last, over every variable above (the stage directory, the apply's source).
+    /// `extra_env` is set last, over every variable above (the stage directory, the apply's source). A `TMPDIR` in it
+    /// replaces the one under `dir`, which is then not made. With `keep_stdout` the argv's stdout stays the pipe the
+    /// caller reads (the step's answer) and only its stderr goes to the log.
     fn recipe_command(
         &self,
         program: &str,
         args: &[String],
         dir: Option<&Path>,
         extra_env: &[(String, String)],
+        keep_stdout: bool,
     ) -> io::Result<(Command, std::fs::File, Option<std::fs::File>)> {
         use std::os::fd::AsRawFd;
         let tmp = match dir {
-            Some(dir) => {
+            Some(dir) if !extra_env.iter().any(|(key, _)| key == "TMPDIR") => {
                 let tmp = dir.join(".fgos").join("runtime").join("tmp");
                 std::fs::create_dir_all(&tmp)?;
                 Some(tmp)
             }
-            None => None,
+            _ => None,
         };
         let log = std::fs::OpenOptions::new()
             .create(true)
@@ -2757,7 +2793,7 @@ impl HostRelease {
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..]).env_clear();
         let mut target_handle = None;
-        if let Some(tmp) = &tmp {
+        if dir.is_some() {
             let main = fgos_git::main_checkout_root(&self.cfg.cwd)
                 .ok()
                 .flatten()
@@ -2771,8 +2807,10 @@ impl HostRelease {
                     .iter()
                     .filter(|(key, _)| !key.starts_with("FGOS_")),
             )
-            .env("TMPDIR", tmp)
             .env("CARGO_TARGET_DIR", cargo_target);
+            if let Some(tmp) = &tmp {
+                cmd.env("TMPDIR", tmp);
+            }
         } else {
             cmd.envs(self.cfg.env.iter());
         }
@@ -2812,7 +2850,7 @@ impl HostRelease {
             cmd.pre_exec(move || {
                 #[cfg(target_os = "linux")]
                 fgos_process::control::arm_parent_death_signal()?;
-                if libc::dup2(fd, 1) < 0 || libc::dup2(fd, 2) < 0 {
+                if (!keep_stdout && libc::dup2(fd, 1) < 0) || libc::dup2(fd, 2) < 0 {
                     return Err(io::Error::last_os_error());
                 }
                 Ok(())
@@ -2915,7 +2953,9 @@ const WAITING_REFRESH: Duration = Duration::from_secs(10);
 /// `fgos request result` shows a live queue position instead of a silent wait.
 const WAITING_TICKET_REFRESH: Duration = Duration::from_secs(60);
 
-/// The fresh waiting markers as `(ticket, "role, ticket X, since T")`. A marker is fresh when `since` is at most a
+/// The line for a seat: the fresh waiting markers as `(ticket, "role, ticket X, since T")`, the longest waiting
+/// first (`arrived`, which a refresh keeps). A marker whose recorded `runner` is dead is out of the line at once.
+/// A marker is fresh when `since` is at most a
 /// few seconds ahead of now and at most `WAITING_FRESH_MS` behind it; an older marker is a crashed waiter's and a
 /// marker dated in the future never expires, so both are ignored. Freshness never depends on how long a gate waits
 /// for a seat: a waiter that keeps its marker current stays fresh however long the queue is.
@@ -2953,22 +2993,40 @@ fn read_fresh_waiting(lock_root: &Path) -> Vec<(String, String)> {
             continue;
         };
         let age_ms = now_ms.saturating_sub(since_ms);
-        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms) {
+        if (-WAITING_CLOCK_SKEW_MS..=WAITING_FRESH_MS).contains(&age_ms)
+            && ticket_runner_verdict(&doc) != fgos_process::facts::Verdict::Dead
+        {
+            let arrived_ms = doc["arrived"]
+                .as_str()
+                .and_then(fgos_host_runtime::civil_time::parse_rfc3339_millis)
+                .unwrap_or(since_ms);
             waiting.push((
+                arrived_ms,
                 ticket.to_string(),
                 format!("{role}, ticket {ticket}, since {since}"),
             ));
         }
     }
-    waiting
+    waiting.sort();
+    waiting.into_iter().map(|(_, t, w)| (t, w)).collect()
+}
+
+/// A queued check's waiting marker: the gate record plus its place in line (`arrived`) and the process that waits.
+fn waiting_record(role: &str, ticket: &str, arrived: &str) -> Value {
+    let mut record = gate_record(role, ticket);
+    record["arrived"] = json!(arrived);
+    if let Some(me) = fgos_process::facts::self_identity() {
+        record["runner"] = me.to_record().to_json();
+    }
+    record
 }
 
 fn write_gate_holder(lock_root: &Path, k: u64, role: &str, ticket: &str) -> Option<PathBuf> {
-    write_gate_record(gate_holder_file(lock_root, k), role, ticket)
+    write_gate_record(gate_holder_file(lock_root, k), &gate_record(role, ticket))
 }
 
-/// The one shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, the waiting marker a
-/// queued check writes, and the periodic refresh of that marker.
+/// The shape of a gate sidecar record (`role`, `ticket`, `since`): the holder file, and the base of a queued
+/// check's waiting marker.
 fn gate_record(role: &str, ticket: &str) -> Value {
     json!({
         "role": role,
@@ -2979,20 +3037,14 @@ fn gate_record(role: &str, ticket: &str) -> Value {
 
 /// Writes a gate sidecar record where nothing may be inherited: a crashed holder left its record behind, the new
 /// holder replaces it, and a failed write leaves none.
-fn write_gate_record(file: PathBuf, role: &str, ticket: &str) -> Option<PathBuf> {
+fn write_gate_record(file: PathBuf, record: &Value) -> Option<PathBuf> {
     let _ = std::fs::remove_file(&file);
-    if write_ticket(&file, &gate_record(role, ticket), false).is_ok() {
+    if write_ticket(&file, record, false).is_ok() {
         Some(file)
     } else {
         let _ = std::fs::remove_file(&file);
         None
     }
-}
-
-/// Rewrites a record already in place — a queued check's waiting marker — through the same atomic durable write
-/// without removing it first, so the waiter is never briefly missing from the queue.
-fn refresh_gate_record(file: &Path, role: &str, ticket: &str) {
-    let _ = write_ticket(file, &gate_record(role, ticket), false);
 }
 
 fn read_gate_holders(lock_root: &Path, ceiling: u64) -> Vec<String> {
@@ -3129,15 +3181,20 @@ impl HostRelease {
         // Unset: no deadline, the gate waits in line. Set: the wait ends in `gate-lane-busy` (at once for 0).
         let deadline = wait_sec.map(|secs| Instant::now() + Duration::from_secs(secs));
         let started = Instant::now();
+        let arrived = utc_now_iso();
         let mut announced = false;
         let mut marker_written = Instant::now();
         let mut ticket_written = Instant::now();
         // A queued check's marker; dropping it (leaving this function with a seat or an error) removes the file.
         let mut marker: Option<WaitingMarker> = None;
         let lane = loop {
-            // A release run yields while a fresh lead check waits; a check never does (a rollback takes no seat).
-            let yields =
-                caller == GateCaller::Run && !read_fresh_waiting(&self.cfg.lock_root).is_empty();
+            // A freed seat goes to the check that has waited longest; a release run yields to any waiting check
+            // (a rollback takes no seat).
+            let line = read_fresh_waiting(&self.cfg.lock_root);
+            let yields = match caller {
+                GateCaller::Run => !line.is_empty(),
+                GateCaller::Check => line.first().is_some_and(|(t, _)| *t != self.request.id),
+            };
             if !yields {
                 match crate::lanes::take(
                     &self.cfg.lock_root,
@@ -3185,8 +3242,7 @@ impl HostRelease {
                 if caller == GateCaller::Check {
                     marker = write_gate_record(
                         gate_waiting_file(&self.cfg.lock_root, &self.request.id),
-                        &self.cfg.role,
-                        &self.request.id,
+                        &waiting_record(&self.cfg.role, &self.request.id, &arrived),
                     )
                     .map(WaitingMarker);
                 }
@@ -3198,7 +3254,9 @@ impl HostRelease {
                 if let Some(WaitingMarker(path)) = &marker {
                     if marker_written.elapsed() >= WAITING_REFRESH {
                         marker_written = Instant::now();
-                        refresh_gate_record(path, &self.cfg.role, &self.request.id);
+                        // Rewritten in place, so the waiter is never briefly missing from the line.
+                        let record = waiting_record(&self.cfg.role, &self.request.id, &arrived);
+                        let _ = write_ticket(path, &record, false);
                     }
                 }
                 if ticket_written.elapsed() >= WAITING_TICKET_REFRESH {
@@ -3230,6 +3288,51 @@ impl HostRelease {
             holder_file,
             _lane: lane,
         })
+    }
+
+    /// The one step of a ticketed pack verb: `<host> <words>` in `worktree` as a check runs (same environment and
+    /// shared build directory), with `tmp` as its `TMPDIR` and its stdout kept as the answer. Exit 0 or 1 with one
+    /// JSON envelope is an answer, whatever it says; anything else is the refusal the host printed, read from the
+    /// step's stdout and its own part of the log.
+    fn run_answering_step(&self, words: &[String], worktree: &Path, tmp: &Path) -> Settlement {
+        let failed = |code: &str, message: String| Settlement::Failed {
+            code: code.to_string(),
+            message,
+        };
+        let host = request_host(&self.cfg, &self.request)
+            .to_string_lossy()
+            .into_owned();
+        let env = [("TMPDIR".to_string(), tmp.to_string_lossy().into_owned())];
+        let from = std::fs::metadata(&self.log_file).map_or(0, |meta| meta.len());
+        let (command, _log, _target) =
+            match self.recipe_command(&host, words, Some(worktree), &env, true) {
+                Ok(built) => built,
+                Err(e) => {
+                    return failed("verb-failed", format!("the run log is not writable: {e}"))
+                }
+            };
+        let output = match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
+            Ok(BoundedOutcome::Exited(output)) => output,
+            Ok(BoundedOutcome::TimedOut { .. }) => {
+                return failed("verb-timeout", "the step did not end in time".to_string())
+            }
+            Err(e) => return failed("verb-failed", format!("the host did not run: {e}")),
+        };
+        let exit = output.status.code();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        if matches!(exit, Some(0 | 1)) {
+            if let Ok(result) = fgos_session_host::release::envelope_data(&stdout) {
+                return Settlement::Done { result, exit };
+            }
+        }
+        let printed = log_tail(&self.log_file, from);
+        match fgos_session_host::forwarder::read_answer(false, &stdout, &printed, exit) {
+            Err((code, message)) => failed(&code, message),
+            Ok(_) => failed(
+                "host-output-unreadable",
+                "the step gave no answer".to_string(),
+            ),
+        }
     }
 
     fn reap_leftovers(&self) {
@@ -3374,6 +3477,14 @@ fn sorted_dir_entries(dir: &Path) -> io::Result<Vec<std::fs::DirEntry>> {
 }
 
 fn scan_release_tickets(project_root: &Path, report: &mut ReapReport) -> Vec<ReleaseTicketEntry> {
+    ticket_files(project_root, report)
+        .iter()
+        .filter_map(|file| read_release_ticket(file))
+        .collect()
+}
+
+/// Every ticket file of every head under `project_root`; a directory that cannot be read is named in the report.
+fn ticket_files(project_root: &Path, report: &mut ReapReport) -> Vec<PathBuf> {
     let tickets_root = project_root.join(".fgos/runtime/head-tickets");
     let role_dirs = match sorted_dir_entries(&tickets_root) {
         Ok(entries) => entries,
@@ -3410,12 +3521,50 @@ fn scan_release_tickets(project_root: &Path, report: &mut ReapReport) -> Vec<Rel
             if !file_entry.file_type().is_ok_and(|ft| ft.is_file()) {
                 continue;
             }
-            if let Some(entry) = read_release_ticket(&file_entry.path()) {
-                out.push(entry);
-            }
+            out.push(file_entry.path());
         }
     }
     out
+}
+
+/// A ticket whose step holds a seat of the gate pool and has no checkout of its own (`gate: true`): a ticketed pack
+/// verb.
+fn is_gate_ticket(ticket: &Value) -> bool {
+    ticket.get("gate").and_then(Value::as_bool) == Some(true)
+}
+
+/// Settles every `running` gate ticket under `root` whose runner is judged dead, stopping its step first, so the next
+/// holder of the seat never builds beside an orphan. No checkout is reaped: the worktree is the head's.
+fn settle_dead_gate_tickets(root: &Path, report: &mut ReapReport) {
+    for file in ticket_files(root, report) {
+        let Some(ticket) = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .filter(|ticket| is_gate_ticket(ticket) && ticket["state"] == "running")
+        else {
+            continue;
+        };
+        if let Some(reason) = unjudged_reason(&ticket) {
+            report.skipped_tickets.push(SkippedTicket {
+                ticket: file,
+                reason: reason.to_string(),
+            });
+            continue;
+        }
+        if ticket_runner_verdict(&ticket) != fgos_process::facts::Verdict::Dead {
+            continue;
+        }
+        match settle_dead_runner(&file, &ticket) {
+            Ok(Settled::Changed) => {}
+            Ok(Settled::Stored(stuck)) => {
+                if let Some(why) = stuck {
+                    report.errors.push(format!("{}: {why}", file.display()));
+                }
+                report.settled_tickets.push(file);
+            }
+            Err(e) => report.errors.push(format!("{}: {e}", file.display())),
+        }
+    }
 }
 
 /// One release ticket file, or `None` when it is unreadable, not an object or not a release ticket.
@@ -3614,28 +3763,98 @@ fn still_running_with(file: &Path, runner: Option<&Value>) -> Option<Value> {
 /// What a dead runner's ticket becomes, written once for the reap and for `request result`. `seen` is the ticket the
 /// caller judged `Dead`. The stored ticket is read again after that verdict and settled only while it is still
 /// `running` with the same runner record, so a runner that stored its own result between the caller's read and its
-/// verdict is never overwritten. A release ticket's check children are stopped first (so the ticket never reads
-/// `failed` while its suite still holds the machine's test queue), then the ticket is stored `failed`/`runner-gone`
-/// with `endedAt`. A child that could not be stopped does not keep the ticket from settling; the write's error is
-/// the error, and the children's is the `Some` answered.
+/// verdict is never overwritten. A release or gate ticket's step processes are stopped first (so the ticket never
+/// reads `failed` while its suite still holds the machine's test queue), a gate ticket's `tmpDir` is then removed
+/// (kept when a process could not be stopped), and the ticket is stored as [`close_runner_gone`] writes it. A child
+/// that could not be stopped does not keep the ticket from settling; the write's error is the error, and the
+/// children's is the `Some` answered.
 pub fn settle_dead_runner(file: &Path, seen: &Value) -> io::Result<Settled> {
     let runner = seen.get("runner");
     if still_running_with(file, runner).is_none() {
         return Ok(Settled::Changed);
     }
-    let stopped = if is_release_ticket(seen) {
+    let mut stopped = if is_release_ticket(seen) || is_gate_ticket(seen) {
         runner.map(stop_runner_session).unwrap_or(Ok(()))
     } else {
         Ok(())
     };
-    let Some(mut fresh) = still_running_with(file, runner) else {
+    let Some(fresh) = still_running_with(file, runner) else {
         return Ok(Settled::Changed);
     };
-    fresh["state"] = json!("failed");
-    fresh["code"] = json!("runner-gone");
-    fresh["endedAt"] = json!(utc_now_iso());
-    write_ticket(file, &fresh, false)?;
+    if stopped.is_ok() && is_gate_ticket(&fresh) {
+        if let Some(tmp) = fresh.get("tmpDir").and_then(Value::as_str) {
+            stopped = remove_step_tmp(Path::new(tmp));
+        }
+    }
+    let closed = crate::head_ticket::close_runner_gone(&fresh, &utc_now_iso());
+    write_ticket(file, &closed, false)?;
     Ok(Settled::Stored(stopped.err()))
+}
+
+/// The fixed parent of the private `TMPDIR` a ticketed step gets: short, since tests make Unix sockets under it, and
+/// with no `.fgos` above it.
+fn step_tmp_parent() -> PathBuf {
+    // SAFETY: getuid has no failure mode.
+    PathBuf::from(format!("/var/tmp/fgos-v-{}", unsafe { libc::getuid() }))
+}
+
+/// Whether `dir` is a real directory (no symlink) owned by this user.
+fn own_real_dir(dir: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    // SAFETY: getuid has no failure mode.
+    let own = unsafe { libc::getuid() };
+    std::fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir() && meta.uid() == own)
+}
+
+/// Removes a step's `TMPDIR`: only a real directory directly under [`step_tmp_parent`], itself a real directory of
+/// this user. A directory already gone is fine; anything else is left and named.
+fn remove_step_tmp(dir: &Path) -> Result<(), String> {
+    let parent = step_tmp_parent();
+    if std::fs::symlink_metadata(dir).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    let named = dir.parent() == Some(parent.as_path()) && dir.file_name().is_some();
+    if !named || !own_real_dir(&parent) || !own_real_dir(dir) {
+        return Err(format!(
+            "{} is not a step directory of this user and was left",
+            dir.display()
+        ));
+    }
+    std::fs::remove_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// The private `TMPDIR` of one step, removed when it drops.
+struct StepTmp(PathBuf);
+
+impl StepTmp {
+    /// A new 8-character directory, mode 0700, under [`step_tmp_parent`].
+    fn make() -> io::Result<StepTmp> {
+        use std::os::unix::fs::DirBuilderExt;
+        let parent = step_tmp_parent();
+        let mut private = std::fs::DirBuilder::new();
+        private.mode(0o700);
+        match private.create(&parent) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        if !own_real_dir(&parent) {
+            return Err(io::Error::other(format!(
+                "{} is not a directory of this user",
+                parent.display()
+            )));
+        }
+        let mut name = fgos_identity::text::random_hex128()?;
+        name.truncate(8);
+        let dir = parent.join(name);
+        private.create(&dir)?;
+        Ok(StepTmp(dir))
+    }
+}
+
+impl Drop for StepTmp {
+    fn drop(&mut self) {
+        let _ = remove_step_tmp(&self.0);
+    }
 }
 
 /// Whether `record` names a process this observer may signal: the same host and PID namespace (an absent namespace
@@ -3872,11 +4091,18 @@ fn settle_dead_tickets(cfg: &Arc<Config>, request: &Request) {
             }
             if is_release_ticket(&ticket) {
                 release_dead = true;
-            } else if let Err(e) = settle_dead_runner(&file, &ticket) {
-                (cfg.log)(&format!(
-                    "settling dead runner ticket {}: {e}",
-                    file.display()
-                ));
+            } else {
+                let problem = match settle_dead_runner(&file, &ticket) {
+                    Ok(Settled::Stored(left)) => left.map(|why| why.to_string()),
+                    Ok(Settled::Changed) => None,
+                    Err(e) => Some(e.to_string()),
+                };
+                if let Some(why) = problem {
+                    (cfg.log)(&format!(
+                        "settling dead runner ticket {}: {why}",
+                        file.display()
+                    ));
+                }
             }
         }
     }
@@ -3925,6 +4151,7 @@ pub fn reap_release_checkouts(
     let mut report = ReapReport::default();
     for root in std::iter::once(project_root).chain(linked_roots.iter().map(PathBuf::as_path)) {
         reap_root(project_root, root, remove, &mut report);
+        settle_dead_gate_tickets(root, &mut report);
     }
     reap_stage_dirs(project_root, linked_roots, &mut report);
     report
@@ -4429,7 +4656,7 @@ impl fgos_session_host::release::ReleasePorts for HostRelease {
             return Err("an empty argv".to_string());
         };
         let (command, _log, _target) = self
-            .recipe_command(program, args, dir, env)
+            .recipe_command(program, args, dir, env, false)
             .map_err(|e| format!("the run log is not writable: {e}"))?;
         match run_bounded_command(command, None, RELEASE_STEP_TIMEOUT, |_| ()) {
             Ok(BoundedOutcome::Exited(output)) => Ok(output.status.code().unwrap_or(-1)),
@@ -5083,11 +5310,116 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
             };
         }
     };
+    worktree_ticket(
+        cfg,
+        request,
+        worktree,
+        RELEASE_CHECK_VERB,
+        Vec::new(),
+        move |ports, worktree, ticket_file, running_ticket| {
+            let gate = ports.take_gate(GateCaller::Check, ticket_file, running_ticket)?;
+            ports.reap_leftovers();
+            let checked = fgos_session_host::release::run_checks_in(
+                ports,
+                worktree,
+                fgos_session_host::release::RunOptions {
+                    keep_checkout,
+                    no_reuse,
+                },
+            );
+            drop(gate);
+            let report = match checked {
+                Ok(report) => report,
+                Err(why) => {
+                    let code = if why.starts_with("check-checkout-failed") {
+                        "check-checkout-failed"
+                    } else {
+                        "recipe-invalid"
+                    };
+                    return Err((code, why));
+                }
+            };
+            // Red is still an answer (state done, result carried), but the ticket's exit is the first red check's
+            // own non-zero exit, or 1 when that check could not be run.
+            let exit = (!report.green).then(|| {
+                let first_red = report.checks.iter().find(|c| c.exit != Some(0));
+                first_red
+                    .and_then(|c| c.exit)
+                    .filter(|code| *code != 0)
+                    .unwrap_or(1)
+            });
+            Ok(Settlement::Done {
+                result: report.to_value(),
+                exit,
+            })
+        },
+    )
+}
+
+/// A domain pack's ticket row (`Planned::Ticket`): `<host> <words>` in the named linked worktree, unconfined, holding
+/// a seat of the gate pool as a check does. Answers at once with a ticket whose verb is `verb`, the row's prefix; the
+/// detached thread settles it with the verb's own answer. The ticket names the step's `TMPDIR`, so that whoever
+/// settles it after a dead supervisor can remove it.
+fn ticketed_run(
+    cfg: &Arc<Config>,
+    request: &Request,
+    verb: &str,
+    words: Vec<String>,
+    worktree: &str,
+) -> Outcome {
+    let tmp = match StepTmp::make() {
+        Ok(tmp) => tmp,
+        Err(e) => {
+            return Outcome::Refused {
+                code: "verb-failed",
+                detail: Some(format!("the step's TMPDIR was not made: {e}")),
+            }
+        }
+    };
+    let fields = vec![("gate", json!(true)), ("tmpDir", json!(tmp.0))];
+    worktree_ticket(
+        cfg,
+        request,
+        worktree,
+        verb,
+        fields,
+        move |ports, worktree, ticket_file, running_ticket| {
+            let tmp = tmp;
+            let gate = ports.take_gate(GateCaller::Check, ticket_file, running_ticket)?;
+            ports.reap_leftovers();
+            let settled = ports.run_answering_step(&words, worktree, &tmp.0);
+            drop(gate);
+            Ok(settled)
+        },
+    )
+}
+
+/// How the work of a worktree ticket ended.
+enum Settlement {
+    /// The answer: the ticket is `done` with `result`, and `exit` when one is named.
+    Done { result: Value, exit: Option<i32> },
+    /// No answer: the ticket is `failed` with the code and message.
+    Failed { code: String, message: String },
+}
+
+/// What [`release_check`] and [`ticketed_run`] share: the worktree must be a linked one of this project, the ticket
+/// (`fields` added to it) is written `running` with this supervisor as its runner, and a detached thread does `work`
+/// and settles the ticket, a panic included. An `Err` of `work` is a failed ticket too.
+fn worktree_ticket(
+    cfg: &Arc<Config>,
+    request: &Request,
+    asked: &str,
+    verb: &str,
+    fields: Vec<(&str, Value)>,
+    work: impl FnOnce(&HostRelease, &Path, &Path, &Value) -> Result<Settlement, (&'static str, String)>
+        + Send
+        + 'static,
+) -> Outcome {
     let name = match head_role_name(cfg) {
         Ok(name) => name,
         Err(refusal) => return refusal,
     };
-    let Some(worktree) = registered_linked_worktree(&cfg.cwd, worktree) else {
+    let Some(worktree) = registered_linked_worktree(&cfg.cwd, asked) else {
         return Outcome::Refused {
             code: "verb-failed",
             detail: Some(
@@ -5111,9 +5443,12 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     }
     let file = dir.join(format!("{}.json", request.id));
     let mut ticket = json!({
-        "id": request.id, "verb": RELEASE_CHECK_VERB, "state": "running", "runner": runner,
+        "id": request.id, "verb": verb, "state": "running", "runner": runner,
         "startedAt": utc_now_iso(), "cwd": worktree,
     });
+    for (key, value) in fields {
+        ticket[key] = value;
+    }
     if let Err(e) = write_ticket(&file, &ticket, true) {
         return if e.kind() == io::ErrorKind::AlreadyExists {
             refused("ticket-used")
@@ -5137,64 +5472,36 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     let id = request.id.clone();
     let ticket_file = file.clone();
     let running_ticket = ticket.clone();
+    let kind = format!("{verb} ticket");
     let spawned = std::thread::Builder::new()
-        .name("release-check".to_string())
+        .name(verb.replace(' ', "-"))
         .spawn(move || {
-            // A panic inside the checks or one of its ports drops the checkout guard and gate seat on unwind,
-            // and still settles the ticket so a live supervisor never leaves it `running` forever.
+            // A panic inside the work or one of its ports drops the guards it holds (checkout, gate seat, TMPDIR)
+            // on unwind, and still settles the ticket so a live supervisor never leaves it `running` forever.
             let settled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let gate = ports.take_gate(GateCaller::Check, &ticket_file, &running_ticket)?;
-                ports.reap_leftovers();
-                let checked = fgos_session_host::release::run_checks_in(
-                    &ports,
-                    &worktree,
-                    fgos_session_host::release::RunOptions {
-                        keep_checkout,
-                        no_reuse,
-                    },
-                );
-                drop(gate);
-                Ok::<_, (&'static str, String)>(checked)
+                work(&ports, &worktree, &ticket_file, &running_ticket)
             }));
+            let failed = |ticket: &mut Value, code: &str, message: &str| {
+                ticket["state"] = json!("failed");
+                ticket["code"] = json!(code);
+                ticket["message"] = json!(loggable_detail(message));
+                ticket["endedAt"] = json!(utc_now_iso());
+            };
             match settled {
-                Ok(Ok(Ok(report))) => {
+                Ok(Ok(Settlement::Done { result, exit })) => {
                     ticket["state"] = json!("done");
-                    ticket["result"] = report.to_value();
-                    // Red is still an answer (state done, result carried), but the ticket's exit is the first
-                    // red check's own non-zero exit, or 1 when that check could not be run.
-                    if !report.green {
-                        let first_red = report.checks.iter().find(|c| c.exit != Some(0));
-                        ticket["exit"] = json!(first_red
-                            .and_then(|c| c.exit)
-                            .filter(|code| *code != 0)
-                            .unwrap_or(1));
+                    ticket["result"] = result;
+                    if let Some(exit) = exit {
+                        ticket["exit"] = json!(exit);
                     }
                     ticket["endedAt"] = json!(utc_now_iso());
                 }
-                Ok(Ok(Err(why))) => {
-                    ticket["state"] = json!("failed");
-                    ticket["code"] = json!(if why.starts_with("check-checkout-failed") {
-                        "check-checkout-failed"
-                    } else {
-                        "recipe-invalid"
-                    });
-                    ticket["message"] = json!(loggable_detail(&why));
-                    ticket["endedAt"] = json!(utc_now_iso());
+                Ok(Ok(Settlement::Failed { code, message })) => {
+                    failed(&mut ticket, &code, &message)
                 }
-                Ok(Err((code, detail))) => {
-                    ticket["state"] = json!("failed");
-                    ticket["code"] = json!(code);
-                    ticket["message"] = json!(loggable_detail(&detail));
-                    ticket["endedAt"] = json!(utc_now_iso());
-                }
+                Ok(Err((code, detail))) => failed(&mut ticket, code, &detail),
                 Err(panicked) => {
-                    settle_panicked_release_ticket(
-                        &mut ticket,
-                        &*log.log,
-                        &id,
-                        "release check ticket",
-                        panicked,
-                    );
+                    settle_panicked_release_ticket(&mut ticket, &*log.log, &id, &kind, panicked);
                 }
             }
             store_final_ticket(&file, &ticket, &*log.log);
@@ -5202,25 +5509,35 @@ fn release_check(cfg: &Arc<Config>, request: &Request) -> Outcome {
     if let Err(e) = spawned {
         return Outcome::Refused {
             code: "verb-failed",
-            detail: Some(format!("the release check did not start: {e}")),
+            detail: Some(format!("the {verb} did not start: {e}")),
         };
     }
     Outcome::Done(json!({"ticket": request.id, "state": "running"}))
 }
 
-/// The one place the host is spawned: resolves the host the route children run (the active release's host when the
-/// head follows activation, else its start host), runs it with `words` and the optional stdin `body` in the step
-/// environment and the project root, through the process door's bounded run (its own group, killed with its
-/// descendants at the timeout), armed to die with the supervisor on Linux.
-fn run_verb(
-    cfg: &Config,
-    request: &Request,
-    words: &[OsString],
-    body: Option<&[u8]>,
-    bound_caller: Option<&str>,
-    claim_at: Option<&str>,
-) -> io::Result<BoundedOutcome> {
-    let host = match cfg.request_host_bin.as_ref().map(|read| read()) {
+/// The most of a step's log that is read back for its refusal: the refusal is the last thing the step prints.
+const LOG_TAIL_BYTES: u64 = 64 * 1024;
+
+/// What `file` holds after byte `from`, at most its last [`LOG_TAIL_BYTES`]; empty when it cannot be read.
+fn log_tail(file: &Path, from: u64) -> String {
+    use std::io::{Seek, SeekFrom};
+    let read = || -> io::Result<Vec<u8>> {
+        let mut file = std::fs::File::open(file)?;
+        let len = file.metadata()?.len();
+        file.seek(SeekFrom::Start(
+            from.max(len.saturating_sub(LOG_TAIL_BYTES)),
+        ))?;
+        let mut bytes = Vec::new();
+        file.take(LOG_TAIL_BYTES).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    String::from_utf8_lossy(&read().unwrap_or_default()).into_owned()
+}
+
+/// The host the route children run now: the active release's host when the head follows activation, else its start
+/// host.
+fn request_host(cfg: &Config, request: &Request) -> PathBuf {
+    match cfg.request_host_bin.as_ref().map(|read| read()) {
         Some(Ok(host)) => host,
         Some(Err(why)) => {
             (cfg.log)(&format!(
@@ -5231,7 +5548,21 @@ fn run_verb(
             PathBuf::from(&cfg.host_bin)
         }
         None => PathBuf::from(&cfg.host_bin),
-    };
+    }
+}
+
+/// The one place a route child of the host is spawned: resolves the host ([`request_host`]), runs it with `words` and
+/// the optional stdin `body` in the step environment and the project root, through the process door's bounded run
+/// (its own group, killed with its descendants at the timeout), armed to die with the supervisor on Linux.
+fn run_verb(
+    cfg: &Config,
+    request: &Request,
+    words: &[OsString],
+    body: Option<&[u8]>,
+    bound_caller: Option<&str>,
+    claim_at: Option<&str>,
+) -> io::Result<BoundedOutcome> {
+    let host = request_host(cfg, request);
     // Use the envelope's project authority, not Git's top level:
     // a project may live below it. Save and release checks retain cfg.cwd worktree semantics.
     // `questions` checks a ref against the files of the caller's own checkout, so it keeps the recorded root; every

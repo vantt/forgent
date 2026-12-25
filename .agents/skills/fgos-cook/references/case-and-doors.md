@@ -84,8 +84,7 @@ when that needs `--reason` and what the result's pin records are set once in
   a verify command also verifies nothing. When driving from an installed release
   older than this branch, still pass `--pattern reviewed` by hand with a verify
   command, because an older solo run does not verify.
-- Writes are exactly the files the slice may change after the expansion `propose`
-  showed; a path the worker needs outside them comes back as `needsWrites`,
+- Writes are exactly the files the slice may change, as the slice list declares them; a path the worker needs outside them comes back as `needsWrites`,
   and you decide whether to widen this slice or add another.
 - Several independent read-only checks may go as one bounded wave nested in the
   case: `fgos workflow start --units <file> --case <caseId>` (charged to the frame
@@ -127,15 +126,15 @@ frame's checkpoints, all together. Slices independent of a parked question go on
 ## 9. Integrate and hand off
 
 All slices are on the case branch, so there is nothing to merge. The proposal's last
-line is `fgos workflow gate <caseId> --worktree <path> --writes <paths> --capability code:implement`: run it as
-printed. The runner, not a seat, runs the whole-worktree check in the case worktree and
+line is `fgos workflow gate <caseId> --worktree <path> --writes <paths>`: run it as
+printed. The runner, not a seat, runs the command the workflow declares on its integrate activity in the case worktree and
 settles the receipt of the integrated tree; only a passing gate reaches `integrated`.
 Run the plan's own full verification in the worktree yourself as well when it is wider
 than the gate's command (use a long `--timeout` or run it directly; a short limit reads
 as a failure). Then report: branch and commits, evidence you ran, plan vs built, parked
 questions, frame used vs approved. Do not edit plan status, do not write consent, do not
-merge. Leave the case open until the owner decides; `fgos workflow close <caseId>`
-follows their decision.
+merge. Leave the case open until the branch is merged; `fgos workflow close <caseId>`
+follows the merge.
 
 ## 10. Notebook
 

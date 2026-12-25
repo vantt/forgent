@@ -1,0 +1,19 @@
+[package]
+name = "fgos-message-bus-link"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+# Connects machines and carries bytes. It knows no service, channel meaning or fgOS receiver; the architecture test
+# holds that line. `quinn` takes only its tokio runtime and the `ring` provider.
+[dependencies]
+quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net"] }
+thiserror = { workspace = true }
+# Makes the link key; the same `ring` the provider signs with.
+ring = "=0.17.14"
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "net"] }

@@ -495,7 +495,8 @@ mod tests {
 
     #[test]
     fn the_recorded_unused_wait_is_bound_to_its_attempt_and_capped_by_the_sealed_wait() {
-        let dir = std::env::temp_dir().join(format!("fgos-unused-wait-{}", std::process::id()));
+        let dir = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-unused-wait-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         record_unused_wait(&dir, "a1", Duration::from_secs(90));
         assert_eq!(

@@ -1,0 +1,34 @@
+{
+  "stage": "execute",
+  "ref": "plan:261223-2330-lead-verify-ticket",
+  "headline": "Duyệt thêm tối đa 6 lượt chạy agent (3 lượt được viết) để gộp main lần nữa và land kế hoạch 261223-2330?",
+  "blocks": "Bước land của kế hoạch 261223-2330 (việc p-mody4fx3wq). Không việc nào khác phải chờ.",
+  "parts": {
+    "what": "Cổng kiểm tra cuối đã đạt lúc 01:01 ngày 25/12: không có lỗi mới, toàn bộ test Rust xanh. Nhưng trong hơn hai giờ chờ và chạy cổng, main đã đổi 8 file mà nhánh này cũng sửa, nên cửa land sẽ từ chối. Cần gộp main lần nữa rồi chạy lại cổng, mà ba lượt viết đã duyệt đã dùng hết.",
+    "cause": "Cổng mất hơn hai giờ kể cả xếp hàng, trong lúc đó việc khác vẫn lên main. Đã gộp thử từng file trong 8 file đó: không file nào xung đột. Hiện không còn nhánh kế hoạch nào khác trên máy này đụng tới các file của kế hoạch.",
+    "options": [
+      {
+        "label": "Approve",
+        "recommended": true,
+        "does": "Em mở một hồ sơ chạy mới, tối đa 6 lượt (3 lượt được viết): gộp main, sinh lại file tự sinh, kiểm tra, chạy lại cổng cuối, rồi land. Em đã nhờ supervisor giữ các file này trong lúc cổng chạy.",
+        "gain": "Dự kiến chỉ cần một lượt viết và một lần chạy cổng; hai lượt viết còn lại là dự phòng.",
+        "harm": "Nếu main lại đổi đúng các file này thì phải lặp lại; hết 3 lượt viết mà chưa land được thì em dừng và hỏi lại.",
+        "cost": "Tối đa 6 lượt chạy, 3 lượt được viết, mỗi lượt tối đa 12 lần khởi động agent; không thêm tính năng nào."
+      },
+      {
+        "label": "Chưa chạy",
+        "does": "Em giữ nhánh đã xong ở trạng thái chờ, không mở hồ sơ mới.",
+        "gain": "Không tốn thêm lượt nào.",
+        "harm": "Lead vẫn chưa tự chạy được bước kiểm tra trước khi land; để càng lâu nhánh càng lệch xa main và càng dễ xung đột.",
+        "cost": "0 lượt bây giờ; sau này vẫn cần duyệt."
+      }
+    ],
+    "recommendation": "Approve: code đã xong và đạt cổng, lần gộp này không có xung đột.",
+    "default": "Nếu đến 07:00 ngày 27/12/2026 (giờ Việt Nam) chưa có trả lời, em không mở hồ sơ chạy và giữ nhánh chờ.",
+    "scope": {
+      "allows": "Mở một hồ sơ chạy trong số lượt trên, gộp main, sửa trong đúng các file kế hoạch đã nêu nếu việc gộp đòi hỏi, và land khi cổng không có lỗi mới.",
+      "forbids": "Vượt số lượt, sửa file ngoài kế hoạch, bỏ cổng cuối, thêm tính năng, hay kích hoạt bản phát hành."
+    }
+  },
+  "deadline": "2026-12-27T00:00:00Z"
+}

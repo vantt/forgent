@@ -16,7 +16,7 @@ Vòng 2, 2026-12-24. Chủ chọn A cho q-7ngro7ceen, trong chat với shaper: d
 
 Mở lại khi: máy fg-server2 cạn RAM dưới tải thường ngày mà không phải do một tiến trình `fgos` phình bất thường (`p-gpvhdblttq`).
 
-Còn treo: câu trả lời chưa ghi được vào kho câu hỏi, vì `fgos questions answer` từ chối shaper cả hai đường (có `--dir`: `answer-not-owner`; không có: từ chối linked worktree).
+Không còn điểm treo: câu trả lời đã có trong kho câu hỏi (ghi qua thư ký, 2026-12-25 05:13 UTC) và trùng với lựa chọn chủ nói trong chat. `p-7slvgtud4b` đã đóng (`wontfix`).
 
 ## 2. Mục tiêu & đề bài
 
@@ -73,6 +73,8 @@ Không cấp D-ID: đây là một câu trả lời duy nhất, và không có t
 - 2026-12-24 (vòng 1): đo lại máy và các lượt kiểm tra, mở `p-gpvhdblttq`, hỏi chủ q-7ngro7ceen.
 
 - 2026-12-24 (vòng 2): chủ hỏi lại thảo luận này bàn gì; giải thích lại bằng lời thường. Chủ trả lời A.
+
+- 2026-12-25: kho câu hỏi chuyển câu trả lời của q-7ngro7ceen: "Dừng ở 48 GB, đóng việc" (chủ, qua thư ký). Trùng với §4, không đổi quyết định.
 
 ## 6. Thiết kế đã chốt {#design}
 

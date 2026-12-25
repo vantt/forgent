@@ -1,0 +1,1 @@
+- Fixed: release checks waiting for the gate seat now get it in arrival order, so a later check no longer overtakes one that queued first; a dead waiter's marker no longer holds the line (p-2luzfkxkgd).

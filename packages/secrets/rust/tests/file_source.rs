@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 struct Dir(PathBuf);
 impl Dir {
     fn new(tag: &str) -> Self {
-        let p = std::env::temp_dir().join(format!("fgos-secrets-{tag}-{}", std::process::id()));
+        let p = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-secrets-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&p);
         fs::create_dir_all(&p).unwrap();
         Dir(p)

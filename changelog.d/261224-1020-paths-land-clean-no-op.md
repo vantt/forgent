@@ -1,0 +1,1 @@
+- Changed: `fgos land --paths` on files the trunk already holds succeeds with `landed: false` instead of failing `land-paths-empty`, without waiting for the merge slot when local main is what origin holds (files under `.fgos/` excepted); a name that matches no tracked file is still refused.

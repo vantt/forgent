@@ -50,6 +50,8 @@ fn ends_round(result: &Value, producer_seat: &str) -> bool {
     is_error_outcome(outcome_of(result)) && !changed_nothing(result, producer_seat)
 }
 
+const SUMMARY_MAX_CHARS: usize = 2_000;
+
 /// The findings a result carries.
 pub fn extract_findings(result: &Value) -> Vec<Value> {
     if result.is_null() {
@@ -68,7 +70,20 @@ pub fn extract_findings(result: &Value) -> Vec<Value> {
             .filter(|s| truthy(s))
             .and_then(Value::as_str)
             .unwrap_or("checker");
-        return vec![json!(format!("Seat {seat} reported findings"))];
+        // An agent checker carries no findings list: its claim summary is what it found. It is worker-written
+        // text, passed on as data and bounded.
+        let summary = result
+            .pointer("/runResult/agentClaim/summary")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        return vec![json!(match summary {
+            Some(s) => format!(
+                "Seat {seat} reported findings: {}",
+                s.chars().take(SUMMARY_MAX_CHARS).collect::<String>()
+            ),
+            None => format!("Seat {seat} reported findings"),
+        })];
     }
     Vec::new()
 }

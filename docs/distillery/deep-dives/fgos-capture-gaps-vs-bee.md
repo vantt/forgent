@@ -1,9 +1,20 @@
 ---
 topic: fgos-capture-gaps-vs-bee
 date: 2026-07-29
-based_on: [beehive@1.18.3]
+based_on: [beehive@ec0bf319dd83]
 entries: [beehive:context-md-source-of-truth, beehive:unattended-triage-front-door, beehive:single-writer-context-md-render, beehive:phased-chain-with-four-gates, beehive:structured-decision-recall-surface]
 ---
+
+
+> **Re-read 2026-12-25 against beehive@ec0bf319dd83 (1.x line, v1.12.0); supersedes the aa8f543/05a131f re-read.** Pin moved to ec0bf319dd83 after re-verifying.
+> - Still true: `logDecision` throws on blank `decision`/`rationale`, defaults `alternatives=null`, `scope='repo'`, `source='user'` (`beehive@ec0bf319dd83:skills/bee-hive/templates/lib/decisions.mjs#L300-L308`); `supersedeDecision` is append-only and requires `supersedes`+`rationale` (`#L404-L412`). The `:302/:407` citations in the body are the old 1.18.3 numbering; use these.
+> - Changed: `logDecision` now also takes `tags` and refuses an untagged decision once a taxonomy exists (`#L263-L310`, `classifyDecisionTags`). Not needed for the schema copy; noted so nobody ports `tags` by accident (the open question already rejects it).
+> - Figures: "701 entries / 64 with alternatives / 15 distinct `source` values" are fgOS's own `.bee/decisions.jsonl`, not beehive's. Beehive's own file at ec0bf31 has 1395 lines, 48 with non-null `alternatives` (about 3%), 23 distinct `source` values, 19 `supersede` events (`beehive@ec0bf319dd83:.bee/decisions.jsonl`). So "free text paid off" holds on both, but "alternatives populated ~9%" is fgOS-side only; beehive's own rate is lower.
+> - Now verified (earlier "in neither tree"): `bee-qualifying` and `bee-context-locking` exist at ec0bf31 (`skills/bee-qualifying/SKILL.md#L16-L121`, `skills/bee-context-locking/SKILL.md#L16-L46`). Qualifying is headless-only (`#L123-L128`); hard-gate flags always park (`#L74-L82`); clear -> hand decisions to context-locking `lock`, ambiguous -> `park` into `Outstanding Questions` and flip the row to `parked` in the same commit (`#L93-L121`). Context-locking is declared the single CONTEXT.md writer, "renders; does not decide" (`bee-context-locking/SKILL.md#L18-L36`).
+> - Correction to the unattended conclusion: "always locks or parks" is true of qualifying's two branches, but the clear branch auto-approves Gate 1/2 only when `gate_bypass_level` covers the lane; otherwise it stops with "awaiting Gate N approval" (`bee-qualifying/SKILL.md#L97-L108,#L125-L128`). So a human gate can still be pending; the artifact (CONTEXT.md) is written either way, the approval is not. fgOS should copy "always write an artifact", not "always advance".
+> - Correction to "single writer": `bee-exploring` step 5 still writes CONTEXT.md itself from the template and never routes through context-locking (`skills/bee-exploring/SKILL.md#L78-L81`; only `#L44` mentions it, for reading a park brief), despite context-locking's D8 claim. Single-writer is stated intent, not enforced in the human path.
+> - Phase chain with closed phase enum: now verified. `PHASES` = idle, exploring, planning, validating, swarming, reviewing, scribing, compounding, grooming, plus alias `compounding-complete` (`skills/bee-hive/templates/lib/state.mjs#L29-L40`); `state set --phase` validates against it and refuses invented values (`lib/command-registry.mjs#L653-L657`, `bee.mjs#L1821`, `#L582`). Real enforcement of Gate 1 is the write guard: source edits are blocked in `exploring`/`planning`/`validating` until approval, and in `idle`/`compounding-complete` (`lib/guards.mjs#L132-L141`). Other transitions, backward moves included, are permissive (`command-registry.mjs#L653`), so "can't silently skip" holds for source writes, not for phase moves.
+> - Headless exploring never self-approves Gate 1 and writes gray areas into `Outstanding Questions` (`bee-exploring/SKILL.md#L97`): the same "write something, stop" principle, on the exploring path.
 
 # Deep-dive: fgOS's 4 capture gaps vs beehive's state design
 
@@ -182,7 +193,7 @@ modification, since beehive's `decisions.jsonl` is itself append-only):
 
 | Idea | R | E | F | Note |
 |---|---|---|---|---|
-| `decision`/`gates[id]` schema: add `rationale` (required) + `alternatives` (optional) + `source` (optional free text) | 3 | 2 | 2 | Cross-cutting (touches the one capture surface all 4 gap items reference); dogfooded by beehive (701 real entries, 64 with real alternatives); component-level effort — extend two existing functions + fold sites, no new subsystem |
+| `decision`/`gates[id]` schema: add `rationale` (required) + `alternatives` (optional) + `source` (optional free text) | 3 | 2 | 2 | Cross-cutting (touches the one capture surface all 4 gap items reference); dogfooded by beehive (701 real entries in fgOS's own file, 64 with real alternatives; beehive's own: 1395 / 48); component-level effort — extend two existing functions + fold sites, no new subsystem |
 | Structural CONTEXT.md gate (mandatory Gate-1-equivalent + always-locks-or-parks unattended path) | 3 | 2 | 3 | Cross-cutting (changes the `decompose` edge's own precondition); beehive dogfoods this at scale (18 skills, mandatory chain); subsystem-level effort — a new precondition on a stage edge, needs its own `fgos-coding-exploring` round first (tsk-47e already filed) |
 | `judgeDecompose` calling `addDecision` on every verdict branch | 2 | 2 | 1 | One subsystem (`src/intake/plan.mjs`); beehive's `bee-qualifying` principle, not a literal field; small once idea #1's schema lands |
 

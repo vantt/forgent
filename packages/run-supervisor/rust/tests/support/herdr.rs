@@ -37,14 +37,12 @@ impl FakeHerdr {
     #[track_caller]
     pub fn new(name: &str) -> FakeHerdr {
         let owner = super::owner_tag();
-        let base =
-            std::env::temp_dir().join(format!("fgos-fh-{owner}-{name}-{}", std::process::id()));
+        let base = fgos_process::test_support::temp_dir()
+            .join(format!("fgos-fh-{owner}-{name}-{}", std::process::id()));
         private_dir(&base);
         let dir = base.join("herdr");
-        let socket_dir = PathBuf::from(format!(
-            "/tmp/fgos-fs-{owner}-{name}-{}",
-            std::process::id()
-        ));
+        let socket_dir = fgos_process::test_support::short_temp_dir()
+            .join(format!("fs-{owner}-{name}-{}", std::process::id()));
         private_dir(&socket_dir);
         fs::create_dir_all(&dir).unwrap();
         let state_root = base.join("state");
