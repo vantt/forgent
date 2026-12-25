@@ -711,18 +711,28 @@ fn a_keeper_run_defaults_a_due_question_once_and_a_key_of_zero_defaults_none() {
             "  defaultAction: none\n  questionDefaultAfterMinutes: 0\nsupervisor:",
         ),
     );
+    let started = std::time::Instant::now();
     let on = Scene::new("defaults-on", WATCHER_CONFIG);
+    // The ask refuses a deadline that has passed by the time it reads it, and how long an ask takes to get there
+    // follows the machine's load. Building a scene runs many more processes than one ask, so the time it just
+    // took bounds that; on an idle machine the deadline stays a few seconds ahead.
+    let ahead = started.elapsed().as_secs().max(5);
     let now = || {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_secs()
     };
-    // A deadline a few seconds ahead: the ask takes it, and the tick runs once it has passed.
-    let due_at = now() + 5;
-    let deadline = fgos_identity::text::iso_utc(due_at, 0);
-    let quiet = ask_with_deadline(&off, &deadline);
-    let due = ask_with_deadline(&on, &deadline);
+    // Each question's deadline is counted from its own ask, and the tick runs once the later one has passed.
+    let ask_due = |scene: &Scene| {
+        let at = now() + ahead;
+        (
+            ask_with_deadline(scene, &fgos_identity::text::iso_utc(at, 0)),
+            at,
+        )
+    };
+    let (quiet, _) = ask_due(&off);
+    let (due, due_at) = ask_due(&on);
     while now() <= due_at {
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
