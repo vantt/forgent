@@ -4338,6 +4338,14 @@ fn a_confined_shaper_records_its_question_lands_its_own_branch_and_mails_the_sec
 fn a_door_that_refuses_a_shaper_raises_one_help_event_and_a_refused_question_is_mailed_to_the_secretary(
 ) {
     let served = serve_shaper("shaper-refused");
+    // A refused read lost nothing and a refused recording stops no work: neither is raised.
+    for argv in [
+        ["session", "read", "other"],
+        ["metrics", "record", "--nonsense"],
+    ] {
+        let refused = ask_argv(&served.socket, &argv);
+        assert_ne!(refused["result"], "done", "{argv:?}: {refused}");
+    }
     // `session write` is not a shaper row: refused by the table, twice, raised once.
     for _ in 0..2 {
         let refused = request(

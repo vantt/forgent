@@ -32,7 +32,7 @@ use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
 use fgos_supervision::steps::Steps;
 use fgos_supervision::{
-    keep, keeper, park, sources, standing_order_source, supervisor, wake, watcher,
+    keep, keeper, moot, park, sources, standing_order_source, supervisor, wake, watcher,
 };
 use serde_json::{json, Value};
 use std::borrow::Cow;
@@ -2840,6 +2840,33 @@ fn rule_park_lifted(root: &Path, plans: &[Plan], queue: &Queue) {
     );
     if let Err(e) = done {
         raise_tending_failure(queue, "park-lifted", "queue", e.code);
+    }
+}
+
+/// Closes the open events whose cause is gone ([`moot::close_moot`]).
+fn rule_moot_events(root: &Path, queue: &Queue) {
+    use fgos_questions::store::State;
+    let question = question_states(root);
+    let closed = |id: &str| matches!(question(id), Some(State::Acked | State::Cancelled));
+    let coach_live = || {
+        let Some(project) = wake::Project::project(&HostProject {
+            root: root.to_path_buf(),
+        }) else {
+            return false;
+        };
+        let role = format!("head:coach-{}", portfolio::supervisor_name(&project.handle));
+        matches!(
+            wake::Identity::holder(
+                &HostIdentity {
+                    root: root.to_path_buf()
+                },
+                &role
+            ),
+            wake::Holder::Live { project_id } if project_id == project.id
+        )
+    };
+    if let Err(e) = moot::close_moot(queue, &closed, &coach_live) {
+        raise_tending_failure(queue, "moot-events", "queue", e.code);
     }
 }
 
@@ -6378,6 +6405,9 @@ fn run_keep(
     if !events_only {
         tend_on_keep(root, &queue, &tidied, &mut laps);
     }
+    // Before any wake: an event whose cause is gone wakes nobody.
+    rule_moot_events(root, &queue);
+    laps.done("moot");
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()

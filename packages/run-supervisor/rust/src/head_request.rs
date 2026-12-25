@@ -1624,6 +1624,31 @@ const INCIDENT_REASON_CHARS: usize = 300;
 /// The longest original question a fallback mail carries, in characters (a mail body is at most 16 KiB).
 const FALLBACK_INPUT_CHARS: usize = 6000;
 
+/// The fail-open recording doors: a refused recording is not an incident (the friction rule says so).
+const SIDE_CHANNEL_DOORS: [[&str; 2]; 2] = [["friction", "record"], ["metrics", "record"]];
+
+/// A refused read lost nothing (the head has the reply) and a refused recording stops no work: neither is worth
+/// waking the supervisor.
+fn needs_no_judgement(request: &Request) -> bool {
+    let words: Vec<String> = if request.verb == FGOS_VERB {
+        argv_args(&request.args)
+            .and_then(Value::as_array)
+            .map(|argv| {
+                argv.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        request.verb.split(' ').map(str::to_owned).collect()
+    };
+    fgos_session_host::permissions::is_declared_read(&words)
+        || SIDE_CHANNEL_DOORS
+            .iter()
+            .any(|door| words.iter().take(2).eq(door.iter()))
+}
+
 /// A shaper has no queue read and does not wait, so a door that refused it must not stay a private reply: the
 /// refusal is raised once as a `coordination-help` event whose subject is the shaper and whose reason is
 /// `<door>: <refusal>`, and a refused `questions ask` is also mailed to the secretary to record in the five-part
@@ -1638,7 +1663,10 @@ fn report_refusal(
     request: &Request,
     outcome: &Outcome,
 ) {
-    if cfg.persona != "shaper" || request.verb == "request result" || busy_detail(outcome).is_some()
+    if cfg.persona != "shaper"
+        || request.verb == "request result"
+        || busy_detail(outcome).is_some()
+        || needs_no_judgement(request)
     {
         return;
     }

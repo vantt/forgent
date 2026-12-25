@@ -19,6 +19,9 @@ mod keeper;
 #[path = "machine_level.rs"]
 mod machine_level;
 
+#[path = "moot.rs"]
+mod moot;
+
 #[path = "park.rs"]
 mod park;
 
