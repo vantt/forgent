@@ -373,6 +373,7 @@ pub(crate) fn run_land(
     let mut answer = json!({
         "mainSha": landed.main_sha,
         "landedPaths": landed.landed_paths,
+        "landed": !landed.nothing_to_land,
         "retries": landed.retries,
         "outsideSteps": steps_json(&landed.outside_steps),
         "slotHeldMs": landed.slot_held_ms,
@@ -652,6 +653,7 @@ fn record_land_attempt(
     elapsed: std::time::Duration,
 ) {
     let outcome = match result {
+        Ok(data) if data["landed"] == json!(false) => "nothing-to-land".to_owned(),
         Ok(_) => "landed".to_owned(),
         Err(refusal) => refusal::code_of(refusal),
     };
@@ -769,7 +771,12 @@ pub fn answer(
                 reached.refusal.as_ref(),
             );
             let data = result?;
-            let mut text = format!("landed {}", data["mainSha"].as_str().unwrap_or(""));
+            let main_sha = data["mainSha"].as_str().unwrap_or("");
+            let mut text = if data["landed"] == json!(false) {
+                format!("nothing to land: main {main_sha} already holds the named paths")
+            } else {
+                format!("landed {main_sha}")
+            };
             let warnings = data["checkoutWarning"].as_str().into_iter().chain(
                 data["warnings"]
                     .as_array()
