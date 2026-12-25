@@ -1,7 +1,8 @@
 ---
 id: p-lh4sltuscs
 title: "Trunk red: the cleanup.ttlDays doc line in the bundled standard config lacks its Default sentence, so every release check fails"
-status: proposed
+status: done
+statusC: done
 area: config
 workType: bug
 created: 2026-12-25

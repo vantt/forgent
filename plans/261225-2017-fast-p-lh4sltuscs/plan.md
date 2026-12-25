@@ -2,15 +2,13 @@
 contract: plan-v1
 title: "Trunk red: the cleanup.ttlDays doc line in the bundled standard config lacks its Default sentence, so every release check fails"
 lane: fast
-status: running
+status: done
 blockedBy: []
-base: 655c9a8c3c6a0b62a1f10057392482fdc0f0af72
-lead: head:lead-forgent-261225-2017-fast-p-cd988
-host: fg-server2-jdp2bv
 source:
   - p-lh4sltuscs
 footprint:
   - plans/261225-2017-fast-p-lh4sltuscs/**
+  - core/config-standard/cleanup.yaml
 created: 2026-12-25
 ---
 
@@ -40,7 +38,7 @@ Commit 2f2ea1bf2d rewrote the doc line of cleanup.ttlDays in core/config-standar
 
 | id | title | depends-on | footprint | wave | status |
 |---|---|---|---|---|---|
-| 1 | [Execute fast-lane row p-lh4sltuscs](phase-01-fast-lane.md) | - | `plans/261225-2017-fast-p-lh4sltuscs/**` | 1 | ready |
+| 1 | [Execute fast-lane row p-lh4sltuscs](phase-01-fast-lane.md) | - | `plans/261225-2017-fast-p-lh4sltuscs/**`, `core/config-standard/cleanup.yaml` | 1 | done |
 
 ## Unattended run
 
