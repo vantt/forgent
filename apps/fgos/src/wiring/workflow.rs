@@ -152,7 +152,6 @@ pub struct GateAsk {
     pub worktree: PathBuf,
     pub writes: Vec<String>,
     pub activity: Option<String>,
-    pub capability: Option<String>,
     pub timeout: Option<String>,
     pub reason: Option<String>,
 }
@@ -314,7 +313,7 @@ pub fn project_request(
         }),
         Some("gate") => {
             let case_id = case_id(
-                "fgos workflow gate <id> --worktree <path> --writes <paths> --capability <capability>",
+                "fgos workflow gate <id> --worktree <path> --writes <paths>",
             )?;
             let worktree = required("worktree", "workflow gate requires --worktree <path>")?;
             let worktree = std::path::absolute(&worktree)
@@ -334,7 +333,6 @@ pub fn project_request(
                 worktree,
                 writes,
                 activity: call.value("activity").map_err(validation)?,
-                capability: call.value("capability").map_err(validation)?,
                 timeout: call.value("timeout").map_err(validation)?,
                 reason: call.value("reason").map_err(validation)?,
                 root,
@@ -1079,9 +1077,9 @@ impl AdmissionHost for HostAdmission {
     }
 }
 
-/// `workflow gate`: admit the activity under the worktree's custody, run the check the runner config declares for the
-/// capability there, and settle the result through the case port. The command is never one a caller supplies; with
-/// none declared the gate refuses by name, so a gate never passes for want of something to run.
+/// `workflow gate`: admit the activity under the worktree's custody, run the command the registered workflow declares
+/// on it there, and settle the result through the case port. The command is never one a caller or the worktree
+/// supplies; with none declared the gate refuses by name, so a gate never passes for want of something to run.
 fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
     use fgos_execution::admission::{Admission, CaseAdmission};
     use fgos_execution_engine::unit_run::verify as verdicts;
@@ -1098,12 +1096,7 @@ fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
     }
     let root = &ask.root;
     let cfg = load_runner_config(root).map_err(|e| validation(e.message))?;
-    let unit = json!({ "capability": ask.capability });
-    let Some(command) = fgos_execution::loops::verify_command_of(&unit, &cfg)
-        .map(|c| fgos_execution::js::trim(&c).to_string())
-    else {
-        return Err(validation("gate-command-missing: a gate runs the command declared as capabilities.<capability>.verify: declare it and pass --capability <capability>"));
-    };
+    let (activity, command) = gate_command(root, &ask.case_id, ask.activity.as_deref())?;
     let limit = match &ask.timeout {
         Some(text) => {
             json!(fgos_execution::bind::parse_run_timeout(text, "--timeout").map_err(validation)?)
@@ -1115,10 +1108,7 @@ fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
     }
     let worktree = std::fs::canonicalize(&ask.worktree)
         .map_err(|e| validation(format!("{}: {e}", ask.worktree.display())))?;
-    let activity = ask
-        .activity
-        .as_deref()
-        .unwrap_or(fgos_workflow::gate::GATE_ACTIVITY);
+    let activity = activity.as_str();
     let random = fgos_identity::text::random_bytes::<4>().map_err(|e| {
         CategorisedRefusal::unexpected(format!("no random bytes for the gate run: {e}"))
     })?;
@@ -1215,6 +1205,39 @@ fn gate_case(ask: &GateAsk) -> Result<Value, CategorisedRefusal> {
         "outcome": outcome,
         "gate": shown,
     }))
+}
+
+/// The activity a gate of the case settles and the command its workflow declares on it, read from the definition
+/// registered in the main checkout (or shipped), never from the worktree under test.
+fn gate_command(
+    root: &Path,
+    case_id: &str,
+    activity: Option<&str>,
+) -> Result<(String, String), CategorisedRefusal> {
+    let unreadable = |why: String| {
+        validation(format!(
+            "gate-command-missing: the gate command is declared as verify on the workflow's integrate activity: {why}"
+        ))
+    };
+    let workflow_id = fgos_workflow::admission::port::workflow_id_of(root, case_id)
+        .map_err(|e| unreadable(format!("{}: {}", e.code, e.message)))?
+        .ok_or_else(|| unreadable(format!("case {case_id} names no workflow")))?;
+    let main_root = main_checkout_of(root.to_path_buf());
+    let payload =
+        crate::active_payload_root().map_err(|e| CategorisedRefusal::new("precondition", e))?;
+    let entry = load_workflow(&workflow_id, Some(&main_root), &payload)
+        .map_err(|e| unreadable(e.message))?;
+    let guide = guide_of(&workflow_id, &entry.workflow)
+        .ok_or_else(|| unreadable(format!("\"{workflow_id}\" has no guide part")))?;
+    let activity = activity
+        .or_else(|| fgos_workflow::gate::integrate_activity(&guide))
+        .unwrap_or(fgos_workflow::gate::GATE_ACTIVITY);
+    let command = fgos_workflow::gate::declared_command(&guide, activity).ok_or_else(|| {
+        unreadable(format!(
+            "workflow \"{workflow_id}\" declares none on activity \"{activity}\""
+        ))
+    })?;
+    Ok((activity.to_string(), command.to_string()))
 }
 
 /// An answer is the owner's consent: no dispatched worker gives one, whatever its views of the ledger allow. The

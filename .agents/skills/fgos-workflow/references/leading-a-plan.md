@@ -64,7 +64,7 @@ bound to one worktree, so each phase worktree has its own:
    (only these flags pass; your socket never carries `--verify`, whose shell command would run outside your cage, so
    drop it from the printed line and prove the slice by the gate and the phase verification), with `--writes` inside the
    plan footprint and `--provider` naming the executor `decide` answered. End each phase's case with its printed
-   `fgos workflow gate <caseId> --worktree <path> --writes <paths> --capability <c>` (a ticket) and read
+   `fgos workflow gate <caseId> --worktree <path> --writes <paths>` (a ticket) and read
    `fgos workflow status <caseId>`. Every later writing run of the phase names a case too, with an activity
    `fgos workflow status` lists as eligible. Cases are machine-local and do not travel with a claim advanced to another
    machine (`fgos backlog claim --advance`): a successor lead there proposes its own cases.

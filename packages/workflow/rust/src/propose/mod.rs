@@ -25,6 +25,7 @@ use sha2::{Digest, Sha256};
 use crate::definition::guide::RIGOR_ORDER;
 use crate::definition::route_for;
 use crate::definition::steps::dependency_order;
+use crate::gate::{declared_command, integrate_activity, GATE_ACTIVITY};
 use crate::projection::is_delivery_milestone;
 use classify::{classify_slice, SliceTable};
 use frame::{propose_frame, PatternCatalog};
@@ -819,13 +820,16 @@ fn commands_for(
             }
         }
     }
-    if slices.iter().any(|s| !strings(s.get("writes")).is_empty()) {
+    let integrate = integrate_activity(guide).unwrap_or(GATE_ACTIVITY);
+    if declared_command(guide, integrate).is_some()
+        && slices.iter().any(|s| !strings(s.get("writes")).is_empty())
+    {
         let mut extra = Map::new();
         extra.insert("caseSlots".into(), json!([2]));
         commands.push(command(
             "gate",
             "the runner, not a seat, runs the whole-worktree check and settles the integrated receipt",
-            args(&["workflow", "gate", CASE_PLACEHOLDER, "--worktree", &worktree, "--writes", &tested.join(","), "--capability", "code:implement", "--json"]),
+            args(&["workflow", "gate", CASE_PLACEHOLDER, "--worktree", &worktree, "--writes", &tested.join(","), "--json"]),
             extra,
         ));
     }
@@ -1829,19 +1833,10 @@ pub fn propose_from_slices(
         &mut proposal,
         verdict["refusals"].as_array().cloned().unwrap_or_default(),
     );
-    let gate = fgos_execution::seat_resolver::capability_verify_of(
-        catalog.runner_config,
-        Some("code:implement"),
-    );
-    let declared = gate.is_some_and(|v| match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::String(s) => !s.is_empty(),
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        _ => true,
-    });
-    if writing && !declared {
-        add_refusals(&mut proposal, [refusal("gate-command-missing", "the whole-worktree gate runs the command declared as capabilities.code:implement.verify: declare it".into(), None)]);
+    let integrate = integrate_activity(guide).unwrap_or(GATE_ACTIVITY);
+    if writing && declared_command(guide, integrate).is_none() && receipt_demanded(guide, integrate)
+    {
+        add_refusals(&mut proposal, [refusal("gate-command-missing", format!("guide \"{guide_id}\" demands a verify receipt for its integrated tree, so its activity \"{integrate}\" must declare the gate command in verify"), None)]);
     }
     let slug = match ask.plan {
         Some(plan) => plan_case_slug(plan),

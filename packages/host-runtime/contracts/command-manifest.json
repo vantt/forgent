@@ -6250,7 +6250,7 @@
           "effect": "write"
         },
         "gate": {
-          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one declared as capabilities.<capability>.verify for --capability; there is no flag to pass a different one.",
+          "description": "Run the project's whole-worktree check for a case as the runner (no seat) and settle it as the receipt of an activity (default integrate). Admitted like any dispatch: it counts against the frame and needs the case worktree. A failing check leaves the milestone unachieved. The command is the one the registered workflow declares as verify on the activity (read from the main checkout, never from the worktree); there is no flag to pass a different one.",
           "parameters": {
             "type": "object",
             "properties": {
@@ -6274,10 +6274,6 @@
                 "type": "string",
                 "description": "Activity to settle (default integrate)."
               },
-              "capability": {
-                "type": "string",
-                "description": "Capability whose declared verify command (capabilities.<capability>.verify) the gate runs."
-              },
               "timeout": {
                 "type": "string",
                 "description": "Longest the command may run, e.g. 45m (default: runner timeoutMs)."
@@ -6293,12 +6289,11 @@
             "required": [
               "run-id",
               "worktree",
-              "writes",
-              "capability"
+              "writes"
             ]
           },
           "examples": [
-            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --capability code:implement --timeout 45m"
+            "fgos workflow gate wf-run-1234 --worktree ../wt --writes src,test --timeout 45m"
           ],
           "effect": "write"
         }

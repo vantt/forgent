@@ -1217,14 +1217,21 @@ fn built_case(p: &Project) -> String {
     id
 }
 
+/// Declare the gate command on the fixture's integrate activity, in the registered (main checkout) definition.
 fn declare_gate(p: &Project, command: &str) {
-    let mut config = project_runner();
-    config["runner"]["capabilities"]["code:implement"] = serde_json::json!({ "verify": command });
-    p.project_config(&config);
+    let mut definition = conductor();
+    let integrate = definition["activities"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|a| a["id"] == "integrate")
+        .unwrap();
+    integrate["verify"] = serde_json::json!(command);
+    p.workflow("case-fixture", definition);
 }
 
 fn gate(p: &Project, id: &str, extra: &[&str]) -> Answer {
-    let mut args = vec!["workflow", "gate", id, "--capability", "code:implement"];
+    let mut args = vec!["workflow", "gate", id];
     args.extend_from_slice(extra);
     p.fgos(&args)
 }
@@ -1239,7 +1246,7 @@ fn gate_refuses_by_name_before_touching_the_case() {
     let missing = gate(&p, &id, &["--worktree", ".", "--writes", "README.md"]);
     let text = missing.refused(4);
     assert!(
-        text.contains("gate-command-missing") && text.contains("capabilities.<capability>.verify"),
+        text.contains("gate-command-missing") && text.contains("declares none"),
         "{text}"
     );
     declare_gate(&p, "true");

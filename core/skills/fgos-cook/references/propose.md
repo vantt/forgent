@@ -76,6 +76,7 @@ everything is the owner's own decision, not a proposal.
 | `write-overlap` | Two slices write the same path. Merge them or make their paths disjoint. |
 | `capability-tool-unserved` | A slice names a tool ability (a capability a `kind: tool` executor lists in `for`) whose tool is not present. Install the tool, or pick another capability from `../../_shared/capability-catalog.md`. |
 | `rigor-below-floor`, `slice-rigor-below-table`, `slice-raise-invalid`, `slice-raise-needs-reason` | A rigor may only be raised, with a reason, to a value of `low`, `standard`, `high`, `critical`. |
-| `gate-command-missing` | Declare `capabilities.code:implement.verify` in the runner config; the final gate runs only that command. |
+| `gate-command-missing` | The guide demands a verify receipt for the integrated tree but its integrate activity declares no `verify`: declare it on that activity of the workflow. |
+| `guide-capability-missing` | A read activity of the guide declares no `unit.capability`: declare it in the workflow. |
 | `guide-activity-missing` | The guide lacks an activity the commands need; use `coding/deliver` or ask. |
 | `code-slice-below-standard`, `pattern-unresolved`, `launch-bound-unknown`, `frame-defaults-missing`, `slice-writes-missing`, `slice-table-invalid` | The catalog, the table or the guide is inconsistent with the proposal. This is a blocker for the owner, not something to patch around. |

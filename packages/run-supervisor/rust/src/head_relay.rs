@@ -931,20 +931,18 @@ fn within_ceiling(frame: &str, ceiling: &FrameCeiling) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// `workflow gate <case> --worktree <w> --writes <paths> --capability <c>`: the runner's whole-worktree check of a case
+/// `workflow gate <case> --worktree <w> --writes <paths>`: the runner's whole-worktree check of a case
 /// in the lead's own plan worktree, settled as a receipt. The check may run long, so it is a ticket.
 fn workflow_gate(
     args: &Map<String, Value>,
     caller: &Caller,
     ports: &dyn RelayPorts,
 ) -> Result<Value, Refusal> {
-    exact_keys(args, &["case", "worktree", "writes", "capability"])?;
-    for key in ["case", "capability"] {
-        if non_empty_str(args.get(key)).is_none() {
-            return Err(bad_args(format!("{key} must be a non-empty string")));
-        }
-        no_dash(key, args.get(key))?;
+    exact_keys(args, &["case", "worktree", "writes"])?;
+    if non_empty_str(args.get("case")).is_none() {
+        return Err(bad_args("case must be a non-empty string"));
     }
+    no_dash("case", args.get("case"))?;
     let writes = args
         .get("writes")
         .and_then(string_array)
@@ -969,8 +967,6 @@ fn workflow_gate(
         worktree.into(),
         "--writes".into(),
         writes.join(","),
-        "--capability".into(),
-        text("capability"),
         "--json".into(),
     ];
     ports.start_ticket("workflow gate", argv)
