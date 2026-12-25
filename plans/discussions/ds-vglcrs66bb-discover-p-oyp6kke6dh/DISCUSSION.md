@@ -41,7 +41,7 @@ ghi trên dòng chỉ nói về chữ "runner", nên phải viết lại theo ph
 | Mã cũ trong lịch sử | đề xuất: giữ nguyên, vẫn đọc được; chỉ mã mới mang tiền tố mới | 1118 file được git theo dõi đang nhắc mã cũ; sửa lại sẽ làm hỏng trích dẫn. `is_case_id` nhận mọi tiền tố (`packages/execution/rust/src/case_paths/mod.rs:28`) |
 | Chuyển thư mục `.fgos/workflow-runs/` | đề xuất: chuyển cả thư mục, không sửa nội dung | tìm trong 212 case trên fg-server: chỉ một case chứa đường dẫn thư mục, và đó là phần trích lời của chính dòng này |
 | Tên file `attempt*` trong bản ghi cũ (`attempt.lock`, `attempt-intent.json`) | để planner: đọc cả tên cũ hay chuyển tên lúc migration | khoảng 76 file mã và contract có các tên này |
-| Câu báo lỗi còn ghi `fgos-runner` | đề xuất: sửa thành `fgos` | `apps/fgos/src/wiring/dispatch_decide.rs:273`, `packages/execution/checkout/src/work_remove.rs:252` |
+| Câu báo lỗi còn ghi `fgos-runner` | đề xuất: sửa bốn câu thành `fgos`; giữ `fgos-runner` ở các danh sách nhận diện hoặc dọn bản cài cũ | sửa: `apps/fgos/src/wiring/dispatch_decide.rs:273`, `:278`, `:284`, `packages/execution/checkout/src/work_remove.rs:252`, cùng bản ghi mẫu `packages/execution/contracts/execution-contract/effective.json`; giữ: `packages/distribution/rust/src/shim.rs:27`, `git_gate.rs:180`, `release_rows.rs:704`, `packages/holder-lock/rust/src/origin.rs:14` |
 | Tham chiếu `unit-run:` trong đầu vào của bước workflow | đề xuất: không đổi, cùng lý do với tên trường | là cú pháp của contract, không phải mã; đọc ở `packages/workflow/rust/src/definition/validate.rs:120`, `packages/execution/rust/src/unit/mod.rs:328` và vài nơi khác |
 | Hàng khoá `runner` | rõ: không còn mã nào lấy khoá này; để planner xoá hàng hay để yên | chỉ còn hàng khai báo `packages/holder-lock/contracts/lock-registry.v1.json` và test; người lấy khoá cũ là `src/runner/loop.mjs`, đã xoá |
 
@@ -49,18 +49,20 @@ Các con số là số file chứa từ khoá, tính cả test, và có file tr�
 
 **Chỗ mã phụ thuộc hình dạng mã** (tìm trong mã không phải test):
 
-- Nơi sinh mã: case `apps/fgos/src/wiring/workflow_start.rs:447`, unit `packages/execution/engine/src/unit_run/start.rs:512`.
+- Nơi sinh mã: case `apps/fgos/src/wiring/workflow_start.rs:447`, unit `packages/execution/engine/src/unit_run/start.rs:581`.
 - Nơi đọc tiền tố `unit-run-`, phải hiểu cả mã cũ và mã mới: `packages/run-supervisor/rust/src/controller/sweep.rs:88` (rút gọn mã),
   `packages/run-result/rust/src/unit_summary.rs:194` (lọc thư mục unit; sót chỗ này thì unit mới biến mất khỏi bảng tổng hợp mà
   không báo lỗi), `packages/supervision/rust/src/keeper.rs:426` (phân biệt lượt chạy với phiên; sót thì keeper coi mã unit mới là
   một phiên).
 
-**Chỗ mã nêu thư mục `workflow-runs`:** đường dẫn được dựng ở một nơi, `packages/execution/rust/src/case_paths/mod.rs:38`, nhưng ba
+**Chỗ mã nêu thư mục `workflow-runs`:** đường dẫn được dựng ở một nơi, `packages/execution/rust/src/case_paths/mod.rs:38`, nhưng bốn
 chỗ khác ghi thẳng tên và phải đổi cùng lúc:
 
 - `packages/execution/engine/src/confinement/policy/roots.rs:22` cùng contract `confinement-policy`: danh sách thư mục bị che với
   worker chạy `hostRead: blind`. Sót chỗ này thì worker đó đọc được hồ sơ của các case khác.
 - `packages/questions/rust/src/refcheck.rs:158`: kiểm tra tham chiếu `case:` khi hỏi owner.
+- `packages/component-authority/model/doors/list-run-directories.yaml:7`: luật tìm chỗ dựng lại thư mục case theo đúng chữ
+  `workflow-runs`. Sót chỗ này thì luật không còn bắt được gì mà không báo.
 - `.gitignore:28`: thư mục không được git theo dõi, nên việc chuyển diễn ra ở từng checkout trên từng máy, không đi theo commit.
 
 **Chưa kiểm tra:**
@@ -89,6 +91,10 @@ Chưa có D-ID nào của discussion này. Quyết định đã có từ trướ
   worker `blind`. Không điểm nào làm đổi các lựa chọn hay khuyến nghị đã gửi owner.
 - 2026-12-25, shaper (phiên thứ ba): q-h6gb62hxua vẫn mở. Đã kiểm tra `.gitignore` của bốn project trên fg-server: chỉ `forgent` cần
   thêm dòng cho thư mục mới. Không làm đổi các lựa chọn hay khuyến nghị đã gửi owner.
+- 2026-12-25, owner yêu cầu quét lại mã. Quét `origin/main` tại `432e69e156`, 350 commit sau điểm gốc của nhánh này: số file có tên cũ
+  không đổi (mã case 12, mã unit 117, thư mục 23, attempt 76), chưa phần nào của việc đổi tên được làm. Thêm một nơi ghi thẳng tên
+  thư mục (luật `list-run-directories`) và phân rõ chỗ nào của `fgos-runner` sửa, chỗ nào giữ. Lựa chọn và khuyến nghị của
+  q-h6gb62hxua không đổi.
 
 ## 6. Thiết kế đã chốt {#design}
 
