@@ -11,7 +11,7 @@ bind: a capability that pins an invocation with no confinement backend is refuse
 bind: a unit with an empty prefer binds as one with none	added	golden_bind.rs
 bind: an override run timeout comes before the unit run timeout	added	golden_bind.rs
 bind: an override run timeout above the ceiling is refused	added	golden_bind.rs
-bind: a family with no cell at the tier is skipped and recorded	proven	packages/seat-binding/contracts/seat-binding.golden.v1.json::a family with no cell is skipped and the next family serves the seat
+bind: a family with no cell at the tier is skipped and recorded	added	golden_bind.rs
 bind: the model of the executor is no fallthrough for a family with no cell at the tier	added	golden_bind.rs
 bind: a seat whose every candidate was tried has nothing left and is refused	added	golden_bind.rs
 bind: a cell entry served by a pool with no account gives its family no candidate	added	golden_bind.rs
@@ -25,7 +25,7 @@ bind: with no invocation named the cli invocation that can carry the posture is 
 bind: a machine with only claude installed binds claude	added	golden_bind.rs
 bind: a machine with only agy installed binds gemini through agy	added	golden_bind.rs
 bind: a blind seat is never bound in process and is refused by name when nothing else is left	added	golden_bind.rs
-bind: a blind seat skips an in process candidate for an out of process one	proven	packages/seat-binding/contracts/seat-binding.golden.v1.json::a blind seat is not bound to an in-process candidate
+bind: a blind seat skips an in process candidate for an out of process one	added	golden_bind.rs
 bind: without blind the in process candidate listed first binds	added	golden_bind.rs
 bind: a blind seat with nothing configured outside a headless session is refused	added	golden_bind.rs
 bind: a producer seat asked for skills no executor declares is refused naming them	added	golden_bind.rs
