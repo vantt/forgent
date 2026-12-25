@@ -10,7 +10,7 @@ createdBy: supervisor:fgos-t6qc@fg-server
 
 # Why
 
-The baseline half of closing gate c-7187-1798180592978 (2026-12-25, main at 7cb09f1fd0) failed three tests that passed on the plan branch in the same gate. No backlog row names them, so every later closing gate has to work out again that they are not its own.
+The baseline half of closing gate c-7187-1798180592978 (2026-12-25, main at 7cb09f1fd0) failed three tests. Two of them (1 and 3 below) passed on the plan branch in the same gate; test 2 did not run there, because the gate ran only the affected tests on the branch. No backlog row names them, so every later closing gate has to work out again that they are not its own.
 
 # Done when
 
