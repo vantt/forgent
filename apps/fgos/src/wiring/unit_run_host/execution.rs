@@ -591,6 +591,17 @@ impl ExecutePorts for HostExecution {
             },
         )
     }
+    fn switch_off_ambient(
+        &self,
+        cfg: &Value,
+        executor_id: &str,
+        invocation_id: Option<&str>,
+        agent_cli: &str,
+        cwd: &Path,
+    ) -> Result<Value, RunnerConfigError> {
+        crate::wiring::start_context::switch_off_in(cfg, executor_id, invocation_id, agent_cli, cwd)
+            .map_err(|e| RunnerConfigError::new(format!("the worker is not started: {e}")))
+    }
     fn attempt_host(&self) -> Result<AttemptHost, RunnerConfigError> {
         Ok(self.attempt_host.clone())
     }

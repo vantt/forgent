@@ -168,6 +168,16 @@ The first start of a unit run (or of a lone assignment) pins the project's set a
 `start-rules.json` beside it; every later start, a resume included, composes over the pinned sets, as a persona is
 composed from its pinned text. A brief that cannot be composed starts no worker.
 
+### 3.4 Switching off what a CLI loads by itself
+
+An agent fgOS opens (a worker or a head, resumed ones included) starts with the ambient sources of its CLI off: the
+account's connectors and skills, and instruction files above the project root. The project's own files and skills stay,
+and a session a person opens by hand is not touched. How a CLI is told is data, the `switchOff` block of its row in
+`instruction-readers.v1`: `sources[]` carry settings (laid over the inline JSON of `settingsFlag`, `{ancestor}` standing
+for each folder above the project root) or global arguments; `noSwitch[]` names what still loads and why. The composer
+returns the exclusion of a start (`exclusion`) and lays it over the launch arguments (`apply`); the launcher names no
+CLI and no setting. Arguments it cannot be merged into (settings given as a file) refuse the start.
+
 ## 4. Ports
 
 Each port has one adapter today, wired by the host. The crate itself does no I/O.

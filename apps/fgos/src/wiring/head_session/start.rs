@@ -313,51 +313,19 @@ pub fn is_claude_binding(binding: &Value, runner: &Value) -> bool {
 }
 
 /// `args` with the head's status line set and prompt suggestions off in its `--settings` JSON (added when absent).
+/// Settings that are not inline JSON are left as they are.
 pub fn merge_claude_settings(args: &[Value]) -> Vec<Value> {
-    let set = |mut settings: Map<String, Value>| {
-        settings.insert(
-            "statusLine".into(),
-            json!({ "type": "command", "command": STATUS_LINE_COMMAND }),
-        );
-        settings.insert("promptSuggestionEnabled".into(), json!(false));
-        Value::Object(settings).to_string()
-    };
+    let mut settings = Map::new();
+    settings.insert(
+        "statusLine".into(),
+        json!({ "type": "command", "command": STATUS_LINE_COMMAND }),
+    );
+    settings.insert("promptSuggestionEnabled".into(), json!(false));
     let mut out = args.to_vec();
-    let at = out.iter().position(|a| {
-        a.as_str()
-            .is_some_and(|s| s == "--settings" || s.starts_with("--settings="))
-    });
-    match at {
-        Some(i)
-            if out[i]
-                .as_str()
-                .is_some_and(|s| s.starts_with("--settings=")) =>
-        {
-            let raw = &out[i].as_str().unwrap_or_default()["--settings=".len()..];
-            if let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) {
-                out[i] = json!(format!("--settings={}", set(map)));
-            }
-        }
-        Some(i) if i + 1 < out.len() => {
-            let parsed = match &out[i + 1] {
-                Value::Object(map) => Some(map.clone()),
-                Value::String(raw) => match serde_json::from_str::<Value>(raw) {
-                    Ok(Value::Object(map)) => Some(map),
-                    _ => None,
-                },
-                _ => None,
-            };
-            if let Some(map) = parsed {
-                out[i + 1] = json!(set(map));
-            }
-        }
-        Some(_) => {}
-        None => {
-            out.push(json!("--settings"));
-            out.push(json!(set(Map::new())));
-        }
+    match fgos_agent_start_context::merge_settings(&mut out, "--settings", &settings) {
+        Ok(()) => out,
+        Err(_) => args.to_vec(),
     }
-    out
 }
 
 /// The runner config a Claude Code head is launched with: its invocation's args carry the head settings.
@@ -385,6 +353,18 @@ pub fn with_head_settings(runner: &Value, binding: &Value) -> Value {
         }
     }
     out
+}
+
+/// The runner config of a head: its own settings, then what its CLI loads by itself switched off.
+fn head_runner(runner: &Value, binding: &Value, workdir: &Path) -> Result<Value, HeadRefusal> {
+    let runner = with_head_settings(runner, binding);
+    let executor = binding["executor"].as_str().unwrap_or("claude");
+    let invocation = binding["invocation"].as_str();
+    let cli = fgos_execution_engine::assignment_runner::lease::launched_agent_cli(
+        &runner, executor, invocation,
+    );
+    crate::wiring::start_context::switch_off_in(&runner, executor, invocation, cli, workdir)
+        .map_err(|why| HeadRefusal::new("start-refused", why))
 }
 
 /// The claim of a plan on origin, as a lead start judges it.
@@ -580,7 +560,7 @@ pub fn place_head(
     });
     let mut request = json!({
         "binding": binding,
-        "runnerConfig": with_head_settings(&runner, &binding),
+        "runnerConfig": head_runner(&runner, &binding, workdir.as_deref().unwrap_or(root))?,
         "key": key,
         "role": role,
         "grant": grant_of(&cage),

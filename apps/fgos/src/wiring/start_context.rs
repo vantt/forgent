@@ -41,6 +41,7 @@ mod outside;
 mod table;
 pub(crate) mod worker;
 
+pub(crate) use outside::switch_off_in;
 use outside::OutsideAdapters;
 
 pub const PROTOCOL: u64 = 1;

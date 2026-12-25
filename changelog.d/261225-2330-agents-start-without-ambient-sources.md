@@ -1,0 +1,1 @@
+- Workers and heads fgOS opens on Claude Code no longer load the claude.ai account's connectors and skills, or instruction files above the project; Codex ones start with account apps off. A session you open yourself is unchanged.

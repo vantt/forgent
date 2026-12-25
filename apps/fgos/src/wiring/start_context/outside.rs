@@ -131,6 +131,54 @@ impl OutsideAdapters {
 // Which project files a CLI reads (the rows of instruction-readers.v1, project scope)
 // ---------------------------------------------------------------------------------------------------------
 
+/// The arguments of an agent fgOS opens in `cwd` with what its CLI loads by itself switched off, as the CLI's row of
+/// `instruction-readers.v1` declares it. The project root is the checkout holding `cwd`, else `cwd` itself.
+pub fn switched_off(agent_cli: &str, cwd: &Path, args: &[Value]) -> Result<Vec<Value>, String> {
+    let readers: Value = serde_json::from_str(READERS_JSON).unwrap_or_default();
+    let cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let root = cwd
+        .ancestors()
+        .find(|dir| dir.join(".git").exists())
+        .unwrap_or(&cwd);
+    let above: Vec<String> = root
+        .ancestors()
+        .skip(1)
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .collect();
+    fgos_agent_start_context::apply(
+        &fgos_agent_start_context::exclusion(&readers, agent_cli, &above),
+        args,
+    )
+}
+
+/// `runner` with [`switched_off`] laid over the arguments of the invocation a start launches (the pinned one, else
+/// every invocation of `executor_id`).
+pub fn switch_off_in(
+    runner: &Value,
+    executor_id: &str,
+    invocation_id: Option<&str>,
+    agent_cli: &str,
+    cwd: &Path,
+) -> Result<Value, String> {
+    let mut out = runner.clone();
+    let list = out
+        .get_mut("executors")
+        .and_then(|e| e.get_mut(executor_id))
+        .and_then(|e| e.get_mut("invocations"))
+        .and_then(Value::as_array_mut);
+    for invocation in list.into_iter().flatten() {
+        if invocation_id.is_some_and(|id| invocation["id"].as_str() != Some(id)) {
+            continue;
+        }
+        let args = invocation["args"].as_array().cloned().unwrap_or_default();
+        let new = switched_off(agent_cli, cwd, &args)?;
+        if new != args {
+            invocation["args"] = Value::Array(new);
+        }
+    }
+    Ok(out)
+}
+
 /// A row of `instruction-readers.v1` the table reads: where, what, the CLI's cut and the files it pulls in.
 #[derive(Debug, Clone)]
 pub struct ReaderRow {
@@ -203,4 +251,40 @@ pub fn reads(rows: &[ReaderRow], root: &Path, rel: &str) -> Option<Option<u64>> 
         };
         (direct || row.imports.iter().any(|i| i == rel)).then_some(row.max_bytes)
     })
+}
+
+#[cfg(test)]
+mod switch_off_tests {
+    use super::*;
+
+    /// The shipped rows reach the launched invocation: a claude agent fgOS opens gets its account connectors and the
+    /// folders above its checkout excluded, never the checkout's own files; a CLI with no switch keeps its arguments.
+    #[test]
+    fn the_shipped_rows_switch_off_the_launched_invocation() {
+        let base = std::env::temp_dir().join(format!("fgos-switch-off-{}", std::process::id()));
+        let checkout = base.join("project");
+        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        let base = std::fs::canonicalize(&base).unwrap();
+        let runner = serde_json::json!({ "executors": { "claude": { "invocations": [
+            { "id": "pane", "args": ["--model", "m"] },
+        ] } } });
+        let out = switch_off_in(&runner, "claude", Some("pane"), "claude", &checkout).unwrap();
+        let args = &out["executors"]["claude"]["invocations"][0]["args"];
+        assert_eq!(args[2], "--settings");
+        let settings: Value = serde_json::from_str(args[3].as_str().unwrap()).unwrap();
+        assert_eq!(settings["disableClaudeAiConnectors"], true);
+        assert_eq!(settings["syncClaudeAiSkills"], false);
+        let excludes = settings["claudeMdExcludes"].as_array().unwrap();
+        let rules = |dir: &Path| Value::String(format!("{}/.claude/rules/**", dir.display()));
+        assert!(excludes.contains(&rules(&base)), "{excludes:?}");
+        assert!(
+            !excludes.contains(&rules(&base.join("project"))),
+            "{excludes:?}"
+        );
+        assert_eq!(
+            switch_off_in(&runner, "claude", Some("pane"), "pi", &checkout).unwrap(),
+            runner
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

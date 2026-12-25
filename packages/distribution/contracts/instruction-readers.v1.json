@@ -1,9 +1,17 @@
 {
   "contract": "instruction-readers.v1",
-  "note": "Which files each agent CLI reads whole at start, as data for the outside-text scan, the unselectable-source report and the twin rule of the start composer. Entry fields: path (relative to the project root, an ancestor folder or the home folder, by scope), kind file or folder (a folder is read as its *.md files), scope (project: the project root's own copy; ancestor: a copy in a folder above the project root; global: a copy in the account or machine folder), walk (root-only: only at the project root; cwd-up: in every folder from the working directory upward, to stopAt), stopAt (filesystem-root or repository-root), followSymlinks (always false: a symlink is a problem, never read or followed), maxBytes (the CLI cuts the file there; null when it does not), imports (files the CLI pulls in through an @path line, counted as read by that CLI), oneOfGroup (entries in the same group are alternatives per folder, the first that exists wins, in listed order). fact names the measurement the row comes from in plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md; claimed: true marks a row from the CLI's documentation, not measured there.",
+  "note": "Which files each agent CLI reads whole at start, as data for the outside-text scan, the unselectable-source report and the twin rule of the start composer. Entry fields: path (relative to the project root, an ancestor folder or the home folder, by scope), kind file or folder (a folder is read as its *.md files), scope (project: the project root's own copy; ancestor: a copy in a folder above the project root; global: a copy in the account or machine folder), walk (root-only: only at the project root; cwd-up: in every folder from the working directory upward, to stopAt), stopAt (filesystem-root or repository-root), followSymlinks (always false: a symlink is a problem, never read or followed), maxBytes (the CLI cuts the file there; null when it does not), imports (files the CLI pulls in through an @path line, counted as read by that CLI), oneOfGroup (entries in the same group are alternatives per folder, the first that exists wins, in listed order). fact names the measurement the row comes from in plans/discussions/ds-2la64d7syu-outside-tool-instructions-held-and-loaded-by-context/DISCUSSION.md; claimed: true marks a row from the CLI's documentation, not measured there. switchOff says how a start fgOS opens turns off what the CLI loads by itself and the project did not choose; the start composer returns it (agent-start-context spec 3.4) and the launcher only applies it, so a session a person opens by hand keeps everything. Its sources[] entries carry settings (laid over the inline JSON of settingsFlag; {ancestor} stands for each folder above the project root) or args (put before the invocation's own). noSwitch[] names what a CLI loads that has no switch yet. The project's own files and skills are never switched off.",
   "cli": {
     "claude": {
       "fact": "F3",
+      "switchOff": {
+        "settingsFlag": "--settings",
+        "sources": [
+          { "source": "account-connectors", "settings": { "disableClaudeAiConnectors": true }, "measured": "Claude Code 2.1.357, 2026-12-25: 20 claude.ai MCP servers before, none after" },
+          { "source": "account-skills", "settings": { "syncClaudeAiSkills": false }, "measured": "Claude Code 2.1.357, 2026-12-25: 13 anthropic-skills:* before, none after" },
+          { "source": "ancestor-files", "settings": { "claudeMdExcludes": ["{ancestor}/CLAUDE.md", "{ancestor}/.claude/CLAUDE.md", "{ancestor}/CLAUDE.local.md", "{ancestor}/AGENTS.md", "{ancestor}/.claude/AGENTS.md", "{ancestor}/.claude/rules/**"] }, "measured": "Claude Code 2.1.357, 2026-12-25: parent CLAUDE.md, CLAUDE.local.md, AGENTS.md and .claude/rules loaded before and not after; the project's own stayed" }
+        ]
+      },
       "files": [
         { "path": "CLAUDE.md", "kind": "file", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": null, "imports": ["AGENTS.md"] },
         { "path": "CLAUDE.md", "kind": "file", "scope": "ancestor", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "imports": [] },
@@ -15,6 +23,12 @@
     },
     "codex": {
       "fact": "F3",
+      "switchOff": {
+        "sources": [
+          { "source": "account-connectors", "args": ["--disable", "apps", "--disable", "remote_plugin"], "claimed": true }
+        ],
+        "noSwitch": [ { "source": "skills in ~/.agents/skills", "why": "codex-cli 0.166.0, 2026-12-25: loaded; the one switch found removes the project's skills too" } ]
+      },
       "files": [
         { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": 32768 },
         { "path": "$CODEX_HOME/AGENTS.md", "kind": "file", "scope": "global", "walk": "root-only", "followSymlinks": false, "maxBytes": 32768, "default": "~/.codex/AGENTS.md", "note": "F12: .codex/AGENTS.md of the project is read only when CODEX_HOME points at it." }
@@ -22,6 +36,12 @@
     },
     "pi": {
       "fact": "F8",
+      "switchOff": {
+        "noSwitch": [
+          { "source": "AGENTS.md and CLAUDE.md above the project root", "why": "pi 1.6.4, 2026-12-25: loaded; --no-context-files removes the project's own too" },
+          { "source": "skills in ~/.agents/skills", "why": "pi 1.6.4, 2026-12-25: loaded; --no-skills removes the project's too" }
+        ]
+      },
       "files": [
         { "path": "AGENTS.override.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
         { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "filesystem-root", "followSymlinks": false, "maxBytes": null, "oneOfGroup": "per-folder" },
@@ -34,6 +54,7 @@
     },
     "agy": {
       "fact": "F9",
+      "switchOff": { "noSwitch": [ { "source": "~/.gemini/config and account features", "why": "not measured: no login outside fgOS on 2026-12-25; a confined start gets a private home without that folder" } ] },
       "files": [
         { "path": "GEMINI.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "repository-root", "followSymlinks": false, "maxBytes": 24000 },
         { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "cwd-up", "stopAt": "repository-root", "followSymlinks": false, "maxBytes": 24000 },
@@ -45,10 +66,11 @@
     },
     "omp": {
       "fact": "F14",
+      "switchOff": { "noSwitch": [ { "source": "skills in ~/.agents/skills", "why": "omp 18.11.2, 2026-12-25: loaded; skills.enableAgentsUser needs a config overlay file, not written yet" } ] },
       "files": [
         { "path": "AGENTS.md", "kind": "file", "scope": "project", "walk": "root-only", "followSymlinks": false, "maxBytes": null }
       ],
-      "note": "Measured 2026-10-16 (F3): reads only AGENTS.md, not .omp/rules/. omp is not on PATH on this machine (F14), so the row is unconfirmed."
+      "note": "Measured 2026-10-16 (F3): reads only AGENTS.md, not .omp/rules/. Measured 2026-12-25 (omp 18.11.2): AGENTS.md of the working directory, else its CLAUDE.md; skills of the project's .claude/skills and .agents/skills and of ~/.agents/skills; nothing above the project and nothing of ~/.claude, ~/.codex or ~/.gemini."
     }
   }
 }

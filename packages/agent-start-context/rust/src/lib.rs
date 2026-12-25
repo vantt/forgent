@@ -8,6 +8,7 @@
 
 mod ace;
 mod agent_file;
+mod ambient;
 mod compose;
 mod head;
 mod outside;
@@ -17,6 +18,7 @@ mod request;
 
 pub use ace::{AceFacts, AceRules};
 pub use agent_file::agent_file;
+pub use ambient::{apply, exclusion, merge_settings, LaunchExclusion};
 pub use compose::{compose, Block, DropReason, Dropped, StartContext, StartRecord};
 pub use outside::{OutsideBlock, OutsideSummary, UnitOutcome};
 pub use persona::{persona_section, PersonaFields, PersonaLookup};

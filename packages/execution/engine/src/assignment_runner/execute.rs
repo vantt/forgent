@@ -163,6 +163,18 @@ pub trait ExecutePorts: SeatPorts {
         assignment: &Value,
         options: &PromptOptions,
     ) -> Result<String, RunnerConfigError>;
+    /// The runner config the worker is launched with: what its CLI loads by itself switched off in the arguments of
+    /// the invocation. A host with nothing declared answers it unchanged.
+    fn switch_off_ambient(
+        &self,
+        cfg: &Value,
+        _executor_id: &str,
+        _invocation_id: Option<&str>,
+        _agent_cli: &str,
+        _cwd: &Path,
+    ) -> Result<Value, RunnerConfigError> {
+        Ok(cfg.clone())
+    }
     fn attempt_host(&self) -> Result<AttemptHost, RunnerConfigError>;
     fn step_env(&self) -> Map<String, Value>;
     fn launch_settings(&self, root: &Path) -> Result<LaunchSettings, RunnerConfigError>;
@@ -1091,8 +1103,15 @@ fn run_admitted(
         .as_ref()
         .map(|(a, b)| (a.as_str(), b.as_str()));
     let work_label = crate::transport::terminal_slot::work_label_of(assignment);
-    let seat = SeatInput {
+    let launch_cfg = ports.switch_off_ambient(
         cfg,
+        executor_id,
+        pinned_invocation_id,
+        launched_agent_cli(cfg, executor_id, pinned_invocation_id),
+        Path::new(&cwd),
+    )?;
+    let seat = SeatInput {
+        cfg: &launch_cfg,
         root,
         fgos_dir,
         executor_id,
