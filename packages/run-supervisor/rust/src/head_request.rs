@@ -4201,6 +4201,17 @@ impl fgos_session_host::release::CheckoutPorts for HostRelease {
     }
 }
 
+/// The environment that narrows a check to `names`; empty when there are none.
+fn only_tests_env(names: &[String]) -> Vec<(String, String)> {
+    if names.is_empty() {
+        return Vec::new();
+    }
+    vec![(
+        fgos_host_runtime::child_env::ONLY_TESTS_VAR.to_string(),
+        json!(names).to_string(),
+    )]
+}
+
 /// The checks-only door resolves the worktree's committed tip, then reads the recipe and runs an argv in the check
 /// checkout the same way a release run does, and nothing more.
 impl fgos_session_host::release::CheckPorts for HostRelease {
@@ -4212,12 +4223,27 @@ impl fgos_session_host::release::CheckPorts for HostRelease {
         fgos_session_host::release::ReleasePorts::recipe(self)
     }
 
-    fn run(&self, argv: &[String], dir: &Path) -> Result<i32, String> {
-        fgos_session_host::release::ReleasePorts::run(self, argv, Some(dir))
+    fn run(&self, argv: &[String], dir: &Path, only_tests: &[String]) -> Result<i32, String> {
+        fgos_session_host::release::ReleasePorts::run_with_env(
+            self,
+            argv,
+            Some(dir),
+            &only_tests_env(only_tests),
+        )
     }
 
-    fn run_side_by_side(&self, checks: &[Vec<String>], dir: &Path) -> Vec<Result<i32, String>> {
-        fgos_session_host::release::ReleasePorts::run_side_by_side(self, checks, dir, &[])
+    fn run_side_by_side(
+        &self,
+        checks: &[Vec<String>],
+        dir: &Path,
+        only_tests: &[String],
+    ) -> Vec<Result<i32, String>> {
+        fgos_session_host::release::ReleasePorts::run_side_by_side(
+            self,
+            checks,
+            dir,
+            &only_tests_env(only_tests),
+        )
     }
 
     fn environment(&self) -> Option<String> {

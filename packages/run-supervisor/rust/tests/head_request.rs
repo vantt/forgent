@@ -1383,8 +1383,10 @@ fn release_check_runs_only_the_checks_in_the_named_worktree_and_a_red_check_is_a
         .join(".fgos/runtime/head-tickets/lead-x/chk1.log");
     assert_eq!(
         settled["result"]["checks"],
-        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "inherited"}])
+        json!([{"argv": ["sh", "-c", "pwd > \"$OUT/check-cwd\""], "exit": 0}, {"argv": ["false"], "exit": 1, "log": log, "origin": "incomplete"}])
     );
+    // `false` names no failing test, so its red at the branch point is not comparable and is never "no new red".
+    assert_eq!(settled["result"]["noNewRed"], false, "{settled}");
     // The checks ran in the check checkout of the worktree's committed tip, not in the worktree, and the checkout
     // is gone afterwards; the ticket names the tip it checked.
     let name = served.dir.file_name().unwrap().to_string_lossy();
@@ -1445,7 +1447,7 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
         "reversible": false,
         "checks": [
             ["sh", "-c", "printf 'not ok 9 - from a green check\\n'"],
-            ["sh", "-c", "printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
+            ["sh", "-c", "echo \"only=$FGOS_TEST_ONLY_NAMES\"; printf 'ok 1 - fine\\nnot ok 2 - breaks the frame\\ntest m::t ... FAILED\\n'; exit 1"]
         ],
         "apply": ["touch", "applied"]
     });
@@ -1473,9 +1475,14 @@ fn a_red_check_names_its_log_its_own_failing_tests_and_its_origin_at_the_branch_
             .as_str()
             .expect("a red check names its log"),
     );
-    assert!(fs::read_to_string(log)
-        .unwrap()
-        .contains("breaks the frame"));
+    let logged = fs::read_to_string(log).unwrap();
+    assert!(logged.contains("breaks the frame"));
+    // The tip ran unnarrowed; the branch point got the tip's failing names.
+    assert!(logged.contains("only=\n"), "{logged}");
+    assert!(
+        logged.contains(r#"only=["breaks the frame","m::t"]"#),
+        "{logged}"
+    );
     // The red check reran once at the branch point (main's HEAD), red there with the same names: inherited.
     assert!(checks[0].get("origin").is_none(), "{settled}");
     assert_eq!(checks[1]["origin"], "inherited", "{settled}");

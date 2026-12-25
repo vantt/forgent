@@ -51,6 +51,7 @@ fn coding(root: &Path, args: &[&str]) -> Output {
         .env_remove("FGOS_HEAD_REQUEST_SOCKET")
         .env_remove("FGOS_RELEASE_BASE")
         .env_remove("FGOS_CODING_VERIFY_DEPTH")
+        .env_remove("FGOS_TEST_ONLY_NAMES")
         .env("FGOS_FULL_SUITE_QUEUE", "off")
         .env("FGOS_STATE_HOME", root.with_extension("state"))
         .current_dir(root)
@@ -94,6 +95,42 @@ fn test_run_passes_runner_args_after_double_dash_unchanged() {
         fs::read_to_string(root.with_extension("args")).unwrap(),
         "--x --base y z\n"
     );
+}
+
+/// The names a checks-only run hands down narrow the run, and the runner's own environment no longer carries them.
+#[test]
+fn test_run_narrows_to_the_names_in_the_environment_and_hands_none_to_its_children() {
+    let (_scratch, root) = project("[]");
+    fs::write(root.join("test/a.test.mjs"), "test('breaks', () => {});\n").unwrap();
+    fs::write(root.join("test/b.test.mjs"), "test('other', () => {});\n").unwrap();
+    let seen = root.with_extension("seen");
+    let config = root.join(".fgos/config.yaml");
+    let text = fs::read_to_string(&config).unwrap().replace(
+        "echo \"$@\" >",
+        &format!(
+            "echo \"${{FGOS_TEST_ONLY_NAMES-unset}}\" > {}; echo \"$@\" >",
+            seen.display()
+        ),
+    );
+    fs::write(&config, text).unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-q", "-m", "tests"]);
+    let output = Command::new(env!("CARGO_BIN_EXE_fgos-coding"))
+        .args(["test", "run"])
+        .env_remove("FGOS_CONFINED")
+        .env_remove("FGOS_HEAD_REQUEST_SOCKET")
+        .env("FGOS_FULL_SUITE_QUEUE", "off")
+        .env("FGOS_STATE_HOME", root.with_extension("state"))
+        .env("FGOS_TEST_ONLY_NAMES", r#"["breaks"]"#)
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", said(&output));
+    assert_eq!(
+        fs::read_to_string(root.with_extension("args")).unwrap(),
+        "--test-name-pattern=^breaks$ test/a.test.mjs\n"
+    );
+    assert_eq!(fs::read_to_string(seen).unwrap(), "unset\n");
 }
 
 #[test]
