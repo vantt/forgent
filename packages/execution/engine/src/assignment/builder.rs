@@ -541,26 +541,29 @@ pub fn render_assignment_prompt(
         .or_else(|| options.cwd.clone())
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_default();
-    let named = |key: &str, kind: InstructionKind| -> Result<Option<String>, Refusal> {
-        let Some(name) = present(assignment.get(key))
-            .filter(|t| truthy(Some(t)))
-            .and_then(Value::as_str)
-        else {
-            return Ok(None);
-        };
+    let path_of = |kind: InstructionKind, name: &str| -> Result<String, Refusal> {
         let domain = text(assignment, "domain")
             .map(str::trim)
             .filter(|d| !d.is_empty())
             .ok_or_else(|| {
                 Refusal::new(format!(
-                    "renderAssignmentPrompt requires a non-empty \"domain\" on an assignment that names a {key}"
+                    "renderAssignmentPrompt requires a non-empty \"domain\" on an assignment that names a {}",
+                    kind.label()
                 ))
             })?;
         let path = seams.instruction_path(kind, domain, name, options.cwd.as_deref())?;
-        Ok(Some(path.replace('\\', "/")))
+        Ok(path.replace('\\', "/"))
     };
-    let task_spec_rel = named("taskSpec", InstructionKind::TaskSpec)?;
-    let skill_rel = named("skill", InstructionKind::Skill)?;
+    let task_spec_rel = present(assignment.get("taskSpec"))
+        .filter(|t| truthy(Some(t)))
+        .and_then(Value::as_str)
+        .map(|name| path_of(InstructionKind::TaskSpec, name))
+        .transpose()?;
+    let skill_rels = strings(assignment.get("guidanceSkills"))
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|name| path_of(InstructionKind::Skill, name))
+        .collect::<Result<Vec<_>, _>>()?;
     let persona_ref = options
         .persona
         .as_ref()
@@ -608,7 +611,7 @@ pub fn render_assignment_prompt(
         if let Some(rel) = task_spec_rel {
             lines.push(format!("Task-spec: {rel}"));
         }
-        if let Some(rel) = skill_rel {
+        for rel in &skill_rels {
             lines.push(format!("Skill: {rel}"));
         }
         lines.push(format!(

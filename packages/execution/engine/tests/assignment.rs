@@ -342,12 +342,13 @@ fn a_prompt_naming_a_task_spec_refuses_an_assignment_with_no_domain() {
 
 #[test]
 fn a_prompt_names_the_task_spec_and_the_skill_of_its_assignment() {
-    let assignment = json!({ "assignmentId": "asgn_x_001", "domain": "coding", "taskSpec": "implement", "skill": "making" });
+    let assignment = json!({ "assignmentId": "asgn_x_001", "domain": "coding", "taskSpec": "implement", "guidanceSkills": ["making", "judging"] });
     let prompt =
         render_assignment_prompt(&assignment, &PromptOptions::default(), &NoPromptSeams).unwrap();
     for line in [
         "Task-spec: domains/coding/task-specs/implement.md",
         "Skill: domains/coding/skills/making/SKILL.md",
+        "Skill: domains/coding/skills/judging/SKILL.md",
     ] {
         assert!(prompt.lines().any(|l| l == line), "{prompt}");
     }

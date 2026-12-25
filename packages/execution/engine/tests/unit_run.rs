@@ -2566,8 +2566,8 @@ mod run_loop {
         options["activityUnit"] = json!({
             "persona": "maker",
             "checkerPersona": "pinned-critic",
-            "instructions": { "domain": "coding", "taskSpec": "make-it", "skill": "making" },
-            "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skill": "judging" },
+            "instructions": { "domain": "coding", "taskSpec": "make-it", "skills": ["making"] },
+            "checkerInstructions": { "domain": "coding", "taskSpec": "absent-defaulted", "taskSpecDefaulted": true, "skills": ["judging"] },
         });
         let first = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_unit(&options, &host).map_err(Box::new)
@@ -2622,11 +2622,15 @@ mod run_loop {
         assert_eq!(assignment["policy"]["personaPin"]["text"], "stance");
         // Each side is told its own files, from the record; the task-spec validation filled in and nothing ships
         // is left out.
-        assert_eq!(assignment["skill"], "judging", "{assignment:#}");
+        assert_eq!(
+            assignment["guidanceSkills"],
+            json!(["judging"]),
+            "{assignment:#}"
+        );
         assert!(assignment.get("taskSpec").is_none(), "{assignment:#}");
         assert_eq!(
             record["instructions"]["producer"],
-            json!({ "taskSpec": "make-it", "skill": "making", "domain": "coding" })
+            json!({ "taskSpec": "make-it", "guidanceSkills": ["making"], "domain": "coding" })
         );
     }
 

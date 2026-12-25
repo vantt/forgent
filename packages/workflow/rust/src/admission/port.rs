@@ -228,7 +228,8 @@ pub fn activity_unit_of(
     Ok((!out.is_empty()).then_some(Value::Object(out)))
 }
 
-/// What the step operation of `activity` names for its worker: `{ domain, taskSpec, taskSpecDefaulted, skill }`.
+/// What the step operation of `activity` names for its worker: `{ domain, taskSpec, taskSpecDefaulted, skills }`.
+/// The step's own `skill` is the procedure of who conducts the step, so a worker is not told it.
 /// A task-spec named as the operation itself is what validation fills in when the file names none, so it is marked
 /// and may name no file.
 fn instructions_of(workflow: &Value, activity: Option<&Value>) -> Option<Value> {
@@ -240,8 +241,8 @@ fn instructions_of(workflow: &Value, activity: Option<&Value>) -> Option<Value> 
         .iter()
         .find(|o| o.get("id").and_then(Value::as_str) == Some(operation_id))?;
     let task_spec = operation.get("taskSpec").and_then(Value::as_str);
-    let skill = step.get("skill").and_then(Value::as_str);
-    if task_spec.is_none() && skill.is_none() {
+    let skills = items(operation.get("skills"));
+    if task_spec.is_none() && skills.is_empty() {
         return None;
     }
     let domain = workflow
@@ -253,7 +254,7 @@ fn instructions_of(workflow: &Value, activity: Option<&Value>) -> Option<Value> 
         "domain": domain,
         "taskSpec": task_spec,
         "taskSpecDefaulted": task_spec == Some(operation_id),
-        "skill": skill,
+        "skills": skills,
     }))
 }
 

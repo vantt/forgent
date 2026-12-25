@@ -219,6 +219,9 @@ fn named_of(raw: &Value) -> Vec<(NamedKind, &'static str, &str)> {
         add(&mut out, NamedKind::Skill, step, "skill");
         for operation in rows(step, "operations") {
             add(&mut out, NamedKind::TaskSpec, operation, "taskSpec");
+            for name in rows(operation, "skills").iter().filter_map(Value::as_str) {
+                out.push((NamedKind::Skill, "skills", name));
+            }
         }
         for unit in rows(step, "units") {
             let template = &unit["template"];

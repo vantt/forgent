@@ -738,15 +738,15 @@ fn a_validation_is_pinned_to_the_plan_md_it_judged_and_an_edit_makes_it_stale() 
 }
 
 #[test]
-fn an_activity_s_task_spec_and_step_skill_and_the_review_activity_s_are_read_from_the_pinned_workflow(
+fn an_activity_s_task_spec_and_skills_and_the_review_activity_s_are_read_from_the_pinned_workflow_not_the_step_skill(
 ) {
     let project = tempfile::tempdir().unwrap();
     let built = validate_workflow(
         &json!({
             "id": "t/named",
             "steps": [
-                { "id": "s", "skill": "making", "operations": [{ "id": "make", "role": "implementer" }] },
-                { "id": "r", "skill": "judging", "operations": [{ "id": "review", "taskSpec": "review-item", "role": "reviewer" }] },
+                { "id": "s", "skill": "conducting", "operations": [{ "id": "make", "role": "implementer", "skills": ["making"] }] },
+                { "id": "r", "skill": "conducting", "operations": [{ "id": "review", "taskSpec": "review-item", "role": "reviewer" }] },
             ],
             "milestones": [{ "id": "request-received" }],
             "activities": [
@@ -767,11 +767,11 @@ fn an_activity_s_task_spec_and_step_skill_and_the_review_activity_s_are_read_fro
         .unwrap();
     assert_eq!(
         read["instructions"],
-        json!({ "domain": "t", "taskSpec": "make", "taskSpecDefaulted": true, "skill": "making" })
+        json!({ "domain": "t", "taskSpec": "make", "taskSpecDefaulted": true, "skills": ["making"] })
     );
     assert_eq!(
         read["checkerInstructions"],
-        json!({ "domain": "t", "taskSpec": "review-item", "taskSpecDefaulted": false, "skill": "judging" })
+        json!({ "domain": "t", "taskSpec": "review-item", "taskSpecDefaulted": false, "skills": [] })
     );
 }
 

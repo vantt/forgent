@@ -383,7 +383,7 @@ fn opt<'a>(options: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 /// The instruction files each side's worker is told to read, by name: `{ producer?, checker? }` of
-/// `{ domain, taskSpec?, skill? }`. The unit's own names win for the producer, the activity's review wins for the
+/// `{ domain, taskSpec?, guidanceSkills? }`. The unit's own names win for the producer, the activity's review wins for the
 /// checker. Judged before anything is admitted: a named file nothing ships refuses the run, except a task-spec that
 /// validation filled in from the operation's id, which is left out.
 fn instructions_of<H: UnitRunHost>(
@@ -400,7 +400,7 @@ fn instructions_of<H: UnitRunHost>(
         json!({
             "domain": workflow_domain,
             "taskSpec": unit.get("taskSpec"),
-            "skill": unit.get("skill"),
+            "skills": unit.get("skill").map(|s| vec![s]),
         })
     });
     let activity = |key: &str| options.pointer(&format!("/activityUnit/{key}"));
@@ -411,26 +411,34 @@ fn instructions_of<H: UnitRunHost>(
         let Some(named) = named else { continue };
         let domain = named["domain"].as_str().unwrap_or("core");
         let mut entry = Map::new();
-        for (key, kind) in [
-            ("taskSpec", InstructionKind::TaskSpec),
-            ("skill", InstructionKind::Skill),
-        ] {
-            let Some(name) = named.get(key).and_then(Value::as_str) else {
-                continue;
-            };
+        let missing = |kind: InstructionKind, name: &str| {
+            pre_admission(
+                format!(
+                    "runUnit: {} \"{name}\" of domain \"{domain}\" is named by the workflow and nothing ships it",
+                    kind.label()
+                ),
+                Some("instruction-file-missing"),
+            )
+        };
+        if let Some(name) = named.get("taskSpec").and_then(Value::as_str) {
+            let kind = InstructionKind::TaskSpec;
             if host.instruction_file(kind, domain, name).is_some() {
-                entry.insert(key.into(), json!(name));
-            } else if kind == InstructionKind::Skill
-                || named.get("taskSpecDefaulted") != Some(&json!(true))
-            {
-                return Err(pre_admission(
-                    format!(
-                        "runUnit: {} \"{name}\" of domain \"{domain}\" is named by the workflow and nothing ships it",
-                        kind.label()
-                    ),
-                    Some("instruction-file-missing"),
-                ));
+                entry.insert("taskSpec".into(), json!(name));
+            } else if named.get("taskSpecDefaulted") != Some(&json!(true)) {
+                return Err(missing(kind, name));
             }
+        }
+        let mut skills = Vec::new();
+        for name in named["skills"].as_array().into_iter().flatten() {
+            let Some(name) = name.as_str() else { continue };
+            let kind = InstructionKind::Skill;
+            if host.instruction_file(kind, domain, name).is_none() {
+                return Err(missing(kind, name));
+            }
+            skills.push(json!(name));
+        }
+        if !skills.is_empty() {
+            entry.insert("guidanceSkills".into(), Value::Array(skills));
         }
         if !entry.is_empty() {
             entry.insert("domain".into(), json!(domain));
