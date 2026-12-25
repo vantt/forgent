@@ -45,6 +45,24 @@
       "body": "required JSON value only the sender and the receiver read; its serialised length is what maxBytes caps"
     }
   },
+  "peerFrame": {
+    "description": "What one link frame carries between two buses, as one JSON object: an item, or the answer to a call item. The project id is the same for every clone of the project on every machine.",
+    "item": { "frame": "item", "project": "required string, the project id", "item": "required object, an item as item declares it" },
+    "answer": { "frame": "answer", "project": "required string, the project id", "answer": "required object, an answer as answer declares it" }
+  },
+  "answerItem": {
+    "description": "What the sending component of a call item receives on the same channel, delivered in the project directory the call was offered from.",
+    "from": "the answering machine; for a refusal this side's bus states itself (unreachable, queue-full, expired, not-ready) the machine the call was for, and the empty string when the call named none",
+    "body": {
+      "id": "required string, the id of the call item answered",
+      "answer": "required string: a word of answers or of refusals",
+      "code": "optional string, why a mail was refused"
+    }
+  },
+  "linkStatus": {
+    "description": "A status item the bus tells Identity itself, when a link comes up or is lost and again each minute; from is the machine of the link.",
+    "body": { "kind": "link", "up": "required boolean" }
+  },
   "deliver": {
     "argv": "<active release>/bin/fgos internal message-bus deliver --channel <name> --dir <project>",
     "input": "one item per line",
