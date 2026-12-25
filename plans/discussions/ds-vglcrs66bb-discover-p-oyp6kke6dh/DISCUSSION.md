@@ -42,11 +42,10 @@ ghi trên dòng chỉ nói về chữ "runner", nên phải viết lại theo ph
 | Chuyển thư mục `.fgos/workflow-runs/` | đề xuất: chuyển cả thư mục, không sửa nội dung | tìm trong 212 case trên fg-server: chỉ một case chứa đường dẫn thư mục, và đó là phần trích lời của chính dòng này |
 | Tên file `attempt*` trong bản ghi cũ (`attempt.lock`, `attempt-intent.json`) | để planner: đọc cả tên cũ hay chuyển tên lúc migration | khoảng 76 file mã và contract có các tên này |
 | Câu báo lỗi còn ghi `fgos-runner` | đề xuất: sửa thành `fgos` | `apps/fgos/src/wiring/dispatch_decide.rs:273`, `packages/execution/checkout/src/work_remove.rs:252` |
-
-Các con số là số file chứa từ khoá, tính cả test, và có file trùng giữa các nhóm.
-
 | Tham chiếu `unit-run:` trong đầu vào của bước workflow | đề xuất: không đổi, cùng lý do với tên trường | là cú pháp của contract, không phải mã; đọc ở `packages/workflow/rust/src/definition/validate.rs:120`, `packages/execution/rust/src/unit/mod.rs:328` và vài nơi khác |
 | Hàng khoá `runner` | rõ: không còn mã nào lấy khoá này; để planner xoá hàng hay để yên | chỉ còn hàng khai báo `packages/holder-lock/contracts/lock-registry.v1.json` và test; người lấy khoá cũ là `src/runner/loop.mjs`, đã xoá |
+
+Các con số là số file chứa từ khoá, tính cả test, và có file trùng giữa các nhóm.
 
 **Chỗ mã phụ thuộc hình dạng mã** (tìm trong mã không phải test):
 
