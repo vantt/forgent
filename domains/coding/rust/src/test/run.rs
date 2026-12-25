@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 pub const HEAVY_NODE_FILES: usize = 100;
 /// From this many crates a `cargo test -p ...` is a suite-sized job of its own.
 pub const HEAVY_CRATES: usize = 6;
-/// A red Node run naming at most this many failing files runs them once more.
+/// A red Node run naming at most this many failing files, or a red cargo run naming at most this many failing
+/// targets, runs them once more.
 pub const RERUN_LIMIT: usize = 10;
 pub const FAILED_FILES_ENV: &str = "FGOS_TEST_FAILED_FILES_TO";
 pub const DEP_RECORD_ENV: &str = "FGOS_TEST_DEP_RECORD_TO";
@@ -896,6 +897,7 @@ fn run_body(
         let _ = std::fs::remove_file(&failed_log);
     }
     let (mut cargo_seconds, mut cargo_cpu_seconds, mut cargo_status) = (None, None, None);
+    let mut cargo_rerun = None;
     let (mut cargo_failed, mut slot_wait, mut build_wait, mut load) = (None, None, None, None);
     let mut cache: Option<CompileCache> = None;
     // A light run's cargo child takes a build seat; a suite-sized run's already holds the suite seat.
@@ -920,23 +922,28 @@ fn run_body(
         let load_before = fgos_process::facts::load_average_1m();
         slot_wait = build_wait.or(suite_wait);
         let pressure_before = (ports.pressure)();
-        let code = (ports.spawn)(
-            &side(ports.toolchains, CARGO_SIDE)
+        let env: Vec<(String, String)> = [(
+            "CARGO_BUILD_JOBS".to_owned(),
+            cargo_build_jobs().to_string(),
+        )]
+        .into_iter()
+        .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
+        .collect();
+        let cargo_spec = |args: Vec<String>, stderr_copy: Option<PathBuf>| {
+            side(ports.toolchains, CARGO_SIDE)
                 .expect("a cargo side runs only with a Rust adapter")
                 .child_spec(ChildRequest {
                     settings,
-                    args: shape.cargo_args.clone(),
-                    env: [(
-                        "CARGO_BUILD_JOBS".to_owned(),
-                        cargo_build_jobs().to_string(),
-                    )]
-                    .into_iter()
-                    .chain(cache.iter().flat_map(|c| c.env.iter().cloned()))
-                    .collect(),
+                    args,
+                    env: env.clone(),
                     root: &ports.root,
-                    stderr_copy: Some(cargo_stderr.clone()),
-                }),
-        );
+                    stderr_copy,
+                })
+        };
+        let mut code = (ports.spawn)(&cargo_spec(
+            shape.cargo_args.clone(),
+            Some(cargo_stderr.clone()),
+        ));
         let seconds = started.elapsed().as_secs_f64();
         cargo_alone = Some((seconds, mean_pressure(pressure_before, (ports.pressure)())));
         cargo_seconds = Some(seconds);
@@ -944,11 +951,19 @@ fn run_body(
             .zip(fgos_process::facts::children_cpu_seconds())
             .map(|(before, after)| (after - before).max(0.0));
         load = Some(json!({"start": load_before, "end": fgos_process::facts::load_average_1m()}));
-        cargo_status = Some(code);
-        cargo_failed = Some(failed_cargo_targets(
-            &std::fs::read_to_string(&cargo_stderr).unwrap_or_default(),
-        ));
+        let failed =
+            failed_cargo_targets(&std::fs::read_to_string(&cargo_stderr).unwrap_or_default());
         let _ = std::fs::remove_file(&cargo_stderr);
+        if code != 0 && interrupted().is_none() {
+            cargo_rerun = rerun_failed_targets(&failed, &shape.cargo_args, &|args| {
+                (ports.spawn)(&cargo_spec(args, None))
+            });
+            if cargo_rerun.as_ref().is_some_and(|r| r["status"] == 0) {
+                code = 0;
+            }
+        }
+        cargo_status = Some(code);
+        cargo_failed = Some(failed);
         if status == 0 {
             status = code;
         }
@@ -1001,6 +1016,9 @@ fn run_body(
     line["cargoFailedTargets"] = json!(cargo_failed);
     if let Some(rerun) = rerun {
         line["rerun"] = rerun;
+    }
+    if let Some(rerun) = cargo_rerun {
+        line["cargoRerun"] = rerun;
     }
     line["pressure"] = json!(pressure);
     line["agents"] = json!(agents);
@@ -1063,6 +1081,56 @@ fn rerun_failed(
             failed.join(" ")
         );
         out["flaky"] = json!(failed);
+    }
+    Some(out)
+}
+
+/// Runs each failed cargo target once more, one at a time, with the first run's test filters (what follows `--` in
+/// `cargo_args`). All green on that second run means flaky, like [`rerun_failed`]; a red run naming no target, or
+/// more than the limit, is not rerun.
+fn rerun_failed_targets(
+    failed: &[String],
+    cargo_args: &[String],
+    spawn: &dyn Fn(Vec<String>) -> i32,
+) -> Option<Value> {
+    if failed.is_empty() || failed.len() > RERUN_LIMIT {
+        return None;
+    }
+    eprintln!(
+        "coding test: {} test target(s) failed; running them once more, alone: {}",
+        failed.len(),
+        failed.join(", ")
+    );
+    let filters = cargo_args
+        .iter()
+        .position(|a| a == "--")
+        .map_or(&[][..], |at| &cargo_args[at..]);
+    let started = Instant::now();
+    let mut status = 0;
+    let mut passed = Vec::new();
+    for target in failed {
+        if interrupted().is_some() {
+            status = 1;
+            break;
+        }
+        let args = target
+            .split_whitespace()
+            .map(str::to_owned)
+            .chain(filters.iter().cloned())
+            .collect();
+        match spawn(args) {
+            0 => passed.push(target.clone()),
+            code => status = code,
+        }
+    }
+    let seconds = (started.elapsed().as_secs_f64() * 1000.0).round() / 1000.0;
+    let mut out = json!({"targets": failed, "status": status, "seconds": seconds});
+    if !passed.is_empty() {
+        eprintln!(
+            "coding test: FLAKY: passed only on the second run: {}",
+            passed.join(", ")
+        );
+        out["flaky"] = json!(passed);
     }
     Some(out)
 }

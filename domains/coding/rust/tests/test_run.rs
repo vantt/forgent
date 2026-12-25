@@ -652,6 +652,78 @@ fn a_red_run_reruns_its_named_failing_files_once_and_a_pass_is_green_but_flaky()
         serde_json::json!(["test/t1.test.mjs"])
     );
     assert_eq!(line["nodeStatus"], 0);
+
+    // A cargo run is judged the same way, by the targets cargo names: each runs once more, alone, under the first
+    // run's filters. Red again stays red; no name, or more than the limit, is not rerun.
+    write(&root, "Cargo.toml", "");
+    let cargo_run = |named: usize, again: i32| {
+        let calls: RefCell<Vec<ChildSpec>> = RefCell::new(Vec::new());
+        let spawn = |spec: &ChildSpec| {
+            calls.borrow_mut().push(spec.clone());
+            let Some(copy) = &spec.stderr_copy else {
+                return again;
+            };
+            let text: String = (0..named)
+                .map(|i| format!("error: test failed, to rerun pass `-p one --test t{i}`\n"))
+                .collect();
+            fs::write(copy, text).unwrap();
+            101
+        };
+        let ports = RunPorts {
+            spawn: &spawn,
+            queue: &queue,
+            pressure: &no_pressure,
+            agents: &|| None,
+            root: root.clone(),
+            main: root.clone(),
+            compile_cache: &|| None,
+            toolchains: &both(),
+        };
+        let asked = RunArgs {
+            only: Some("rust".into()),
+            only_tests: strings(&["m::t"]),
+            ..args(false, &[])
+        };
+        let status = run(&plan, &asked, &settings(), &ports).unwrap();
+        let line: Value = serde_json::from_str(
+            fs::read_to_string(root.join(RUN_METRICS_PATH))
+                .unwrap()
+                .lines()
+                .last()
+                .unwrap(),
+        )
+        .unwrap();
+        let ran: Vec<Vec<String>> = calls.borrow().iter().map(|c| c.args.clone()).collect();
+        (status, ran, line)
+    };
+    let (status, ran, line) = cargo_run(1, 0);
+    assert_eq!((status, ran.len()), (0, 2));
+    assert_eq!(
+        ran[1],
+        [
+            "test",
+            "--no-fail-fast",
+            "-p",
+            "one",
+            "--test",
+            "t0",
+            "--",
+            "--exact",
+            "m::t"
+        ]
+    );
+    assert_eq!(
+        line["cargoRerun"]["flaky"],
+        serde_json::json!(["-p one --test t0"])
+    );
+    assert_eq!(line["cargoStatus"], 0);
+    let (status, ran, line) = cargo_run(1, 101);
+    assert_eq!((status, ran.len()), (101, 2), "once, never twice");
+    assert!(line["cargoRerun"].get("flaky").is_none());
+    for named in [0, 11] {
+        let (status, ran, _) = cargo_run(named, 0);
+        assert_eq!((status, ran.len()), (101, 1), "{named} targets named");
+    }
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -757,15 +829,15 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         if spec.program != "cargo" {
             return 0;
         }
+        // The rerun of each named target stays red.
+        let Some(copy) = &spec.stderr_copy else {
+            return 101;
+        };
         // What cargo writes to stderr when two binaries fail under --no-fail-fast.
         let stderr = "error: test failed, to rerun pass `-p one --lib`\n\
                       error: test failed, to rerun pass `-p one --test all`\n\
                       error: 2 targets failed:\n    `-p one --lib`\n    `-p one --test all`\n";
-        fs::write(
-            spec.stderr_copy.as_ref().expect("cargo stderr copied"),
-            stderr,
-        )
-        .unwrap();
+        fs::write(copy, stderr).unwrap();
         101
     };
     let queue = |seat: Seat| -> Result<Hold, String> {
@@ -786,7 +858,7 @@ fn a_red_cargo_run_runs_every_binary_and_its_run_line_names_every_failed_target(
         run(&light_plan(&[]), &args(false, &[]), &settings(), &ports),
         Ok(101)
     );
-    let cargo = specs.borrow().last().cloned().unwrap();
+    let cargo = specs.borrow()[0].clone();
     assert_eq!(cargo.program, "cargo");
     assert_eq!(cargo.args, ["test", "--no-fail-fast", "-p", "one"]);
     let line: Value = serde_json::from_str(
