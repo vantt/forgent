@@ -69,3 +69,5 @@ Any other difference is a regression. A golden regenerated for one of these thre
   lead's first step (`head-first-step-lead`) says to find the workflow of the bound plan and follow it.
 - 2026-12-25: the lead agent file and its four openings (5 goldens), because `core/agents/lead.yaml` also loads the
   `fgos-leading` lead skill. Only the skill list differs.
+- 2026-12-25: the `shaper` and `planner` agent files and openings, because `core/agents/{shaper,planner}.yaml` also
+  load the `fgos-leading` lead skill. Only the skill list differs.
