@@ -1171,6 +1171,11 @@ fn a_running_plan_whose_remaining_phases_are_all_parked_is_reported_parked_with_
     let mixed = view(parked_plan("ready"));
     assert_eq!(mixed.rows[0].lead_live, Some(false));
     assert!(mixed.rows[0].parked.is_none());
+    assert_eq!(
+        mixed.to_json()["plans"][0]["parkedSome"][0]["lifts"],
+        "q-abc123",
+        "a park beside other work is still shown"
+    );
 }
 
 #[test]

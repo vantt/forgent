@@ -61,3 +61,5 @@ Any other difference is a regression. A golden regenerated for one of these thre
 - 2026-12-23: the lead agent file and its four openings (5 goldens), because the lead skill was retired:
   `core/agents/lead.yaml` loads the workflow doctrine, `on_wake` keeps only the obligation not to end a turn idle, and the
   lead's first step (`head-first-step-lead`) says to find the workflow of the bound plan and follow it.
+- 2026-12-25: the lead agent file and its four openings (5 goldens), because `core/agents/lead.yaml` also loads the
+  `fgos-leading` lead skill. Only the skill list differs.

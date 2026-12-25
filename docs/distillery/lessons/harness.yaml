@@ -1937,3 +1937,48 @@ lessons:
         (repository-harness:request-authority-model): Read-only vs change request; E2:
         harness E12 + beehive docs-lane cùng hướng
     legacy: true
+
+  - key: write-tool-stamps-provenance-and-refuses-with-repair-instruction
+    domains:
+      - harness
+      - workflow
+    layer: enforcement
+    what: >-
+      The reference agent's only way to persist a concept is the `write_concept_doc` tool.
+      The tool fills `generated.by` (agent and model) and `generated.at` itself when the
+      agent leaves them out, reorders frontmatter to a fixed key order, validates the
+      document, and on failure returns an error that names the missing keys and tells the
+      agent to re-call with the complete frontmatter. The prompt says the agent must call it
+      exactly once and not print the document in its reply.
+    notable: >-
+      The write door is also the gate: provenance is stamped by code, not trusted from the
+      model, and a refusal carries its own repair instruction so the agent retries correctly
+      without a human. The prompt rule 'exactly once, then no more tool calls' bounds the
+      loop. For fgOS this is the same shape as a work-item door that derives fields itself
+      and refuses with a code; the new detail is the refusal text written for an agent to
+      act on, and the stamp-if-absent default that still allows an override.
+    where:
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/tools/bundle_tools.py#L104-L151
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/prompts/reference_instruction.md#L5-L19
+    contrast: already-covered
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (harness, workflow). fgOS already has one write door per fact with refusal
+        codes (work-item-door); b: agent-facing repair text in a refusal is only partly
+        done. Recorded as convergence, not ranked high. Effort 1. No concrete present
+        failure in the host was established (fact a unproven), so no fact counts.
+        peripheral: the pass agent scored it 2, a refinement of a mechanism the host already
+        has, not a new capability for the core domain.
+    keywords:
+      - write_concept_doc
+      - stamp generated
+      - repair instruction
+    decision: {state: candidate}

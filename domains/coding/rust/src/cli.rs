@@ -2,6 +2,7 @@
 //! host's doors read one flag table), the verb a call names and the flags that verb's sub-command declares. The host
 //! refuses a call outside the table before the pack runs; the pack checks again for a direct run.
 
+use fgos_host_runtime::child_env::ONLY_TESTS_VAR;
 use fgos_host_runtime::cli_args::Call;
 use fgos_host_runtime::packs::{self, PackManifest};
 use std::ffi::OsString;
@@ -285,7 +286,14 @@ fn test_verb(
             "--only takes node or rust, got \"{only}\""
         )));
     }
+    // Read once and removed, so no test this run starts narrows its own nested runs.
+    let only_tests = std::env::var(ONLY_TESTS_VAR)
+        .ok()
+        .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
+        .unwrap_or_default();
+    std::env::remove_var(ONLY_TESTS_VAR);
     let args = run::RunArgs {
+        only_tests,
         base,
         only,
         record: call.switch("record").map_err(Failure::Usage)?,

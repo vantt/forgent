@@ -3,6 +3,53 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: retire-by-tombstone-with-successor-pointer
+    domains:
+      - repo-layout
+      - docs-style
+    layer: enforcement
+    what: >-
+      A retired concept keeps its file with its definition and verification history and gets
+      `status: deprecated`; when a replacement exists `superseded_by` names it. A moved or
+      renamed concept leaves a short deprecated tombstone at the old path pointing to the
+      new one, and keeps its own `generated` and `verified` values. The validator checks
+      that `superseded_by` resolves and is only used with `deprecated`.
+    notable: >-
+      Links and stored references to the old path keep working and consumers that filter to
+      current knowledge follow the pointer. Evidence of the failure it prevents: commit
+      09e88cb says 'some agents treated retiring a concept like a move and replaced it with
+      a short stub', losing the definition and history, so the skill step was made explicit.
+      The shipped example (gross-margin-legacy) keeps the old formula and says why no
+      computation exists. For fgOS this is the retire half of the documentation write door
+      and of L10: the old path is never silently deleted or left as a bare stub.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L337-L356
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L74-L75
+      - >-
+        open-knowledge-format@dfef2d1572ab:bundles/acme_retail/metrics/gross-margin-legacy.md#L1-L31
+      - open-knowledge-format@09e88cb7cce5
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L382-L387
+    contrast: extends
+    host: core/instructions/documentation-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (docs-style, repo-layout). a: a moved or retired document leaves dead
+        references or two drifting copies; b: the documentation door names retiring but I
+        found no tombstone-with-pointer rule there (not exhaustively checked); d: W116/W123
+        check the pointer; e: commit 09e88cb fixed agents that did it wrong. Evidence 2: one
+        source with a measured agent failure and a fix.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: timings-log-and-scratch-sweep
     domains:
       - repo-layout
@@ -538,7 +585,10 @@ lessons:
         read; e: the repository shows the end state and its removal diff. Also reached the
         opposite conclusion earlier (staged runway) in this same source, so evidence 2. No
         concrete present failure in the host was established (fact a unproven), so no fact
-        counts.
+        counts. No concrete present failure in the host was established (fact a unproven),
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
     keywords:
       - end of life
       - legacy directory rejected

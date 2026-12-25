@@ -393,8 +393,8 @@ sources:
       https://github.com/vantt/beegog (fork tracked as primary clone here); upstream origin
       https://github.com/thanhsmind/beegog (project was originally named bee, renamed to
       beegog, Rust core added)
-    cursor: 05a131f
-    analyzed: '2026-08-17'
+    cursor: ec0bf319dd83
+    analyzed: '2026-12-25'
     domains_covered:
       - harness
       - skills
@@ -415,60 +415,122 @@ sources:
       - ux
       - testing-evals
     coverage:
-      at: aa8f54301c6d
+      at: ec0bf319dd83
       read:
         - >-
-          git log/diff of 05a131f..aa8f543 and of the real delta 088fcd8..aa8f543 (12
-          non-history files)
-        - skills/bee-hive/templates/bee.mjs (header, flag parsing, manifest-drift/emit)
-        - skills/bee-hive/templates/lib/command-registry.mjs (header + first entries)
-        - skills/bee-hive/templates/lib/validate-args.mjs (full)
-        - hooks/bee-write-guard.mjs (diff + check (d) + main wiring)
+          git log --oneline 05a131f..ec0bf31 (173 commits, all subjects) and full messages
+          of ~25 of them (e4ae329, b236e70, 6d35da4, 52dad26, 6b69e53, 012042d, f3bdbe5,
+          d31ca78, 1bc61a8, 7fd3e29, f367f70, e750945, 805bf2b, 9e93cd7, ec0bf31, others)
         - >-
-          skills/bee-hive/templates/tests/test_bee_write_guard_hook.mjs and test_bee_cli.mjs
-          (selected checks)
-        - docs/decisions/0024-harness-cross-pollination-analysis.md
-        - docs/history/learnings/20260712-harness-integration.md
-        - docs/history/harness-integration/walkthrough.md
-        - skills/bee-hive/templates/lib/decisions.mjs (logDecision/supersedeDecision)
+          docs/history/ci-owned-verify/CONTEXT.md, docs/history/intent-anchor/CONTEXT.md,
+          docs/history/compaction-hardening/CONTEXT.md, docs/history/router-cost/CONTEXT.md,
+          docs/history/backlog-unification/CONTEXT.md (all read in full or to the
+          locked-decisions end)
         - >-
-          skills/bee-swarming/SKILL.md (selected lines), skills/bee-planning/SKILL.md,
-          skills/bee-exploring/SKILL.md, skills/bee-bypass-gate/SKILL.md,
-          skills/bee-evolving/SKILL.md (grep-level)
-        - .bee/decisions.jsonl (counts)
-        - git ls-remote origin and branch topology
+          docs/history/learnings/ 2026-07-20..23:
+          a-refusal-that-recommends-disabling-the-guard, fix-the-class-not-the-instance,
+          lock-takeover-verifies-what-it-deletes, adopting-a-contribution...,
+          the-scope-is-the-finding, four-of-seven-bug-reports..., compaction-hardening
+          (first half)
+        - >-
+          docs/decisions/0025-rust-migration-strategy.md; docs/specs/verify-pipeline.md,
+          okf-profile.md, hook-runtime.md (pointer stubs only)
+        - >-
+          scripts/impact_registry.mjs (header), scripts/run_verify.mjs (impacted mode + env
+          sealing), scripts/ci_verify_issue.mjs (header), scripts/test_skill_pointers.mjs
+          (header), scripts/okf_instructions_fence.mjs (header), scripts/okf_migrate.mjs
+          (header), scripts/test_doctrine_parity.mjs (header),
+          scripts/test_verify_manifest.mjs (floor greps), .github/workflows/ci.yml (greps)
+        - >-
+          skills/bee-hive/templates/lib/{intent,compaction,scratch,lock,cells
+          (regen-obligation section),guards (scratch + AskUserQuestion + tokenize),knowledge
+          (promote header)}.mjs partially;
+          hooks/{bee-write-guard,bee-session-close,bee-session-init,tokenize-command}.mjs
+          partially
+        - >-
+          skills/bee-herding/SKILL.md (bootstrap + dispatch role, lines 1-260),
+          skills/bee-herding/scripts/dispatch-interlock.mjs header, control-loop.sh header;
+          skills/bee-qualifying/SKILL.md (hard gates + flow start); skills/bee-hive/SKILL.md
+          (triage first + session scout); skills/bee-planning, bee-bypass-gate,
+          bee-evolving, bee-compounding (grep-level)
+        - >-
+          AGENTS.md (critical rules grep), docs/04-skills-spec.md (budget line),
+          grooming-reference entropy block
+        - >-
+          existing-lesson re-checks: 30+ beehive lessons checked for path existence at HEAD,
+          25 re-read for mechanism
       not_read:
         - path: >-
-            origin/feat/herdr-orchestrating, feat/worktree-companion-hook,
-            fix/worktree-skills-sync, fix/write-guard-tokenizer-bypass (the real
-            continuation of the cursor, 48+ commits, 2026-07-21..23)
+            origin/feat/herdr-orchestrating (3 commits not in head: 293a41a
+            'herdr-orchestrating - an unattended dispatch/merge loop over herdr panes',
+            ec7a919 operator guide, 82e0061 bootstrap role)
           reason: >-
-            outside the assigned head aa8f543; flagged under open_questions as the likely
-            correct next delta
+            sibling branch, not reachable from ec0bf319dd83; titles only. It is a second,
+            separate herdr dispatch/merge skill and likely overlaps bee-herding and the
+            herdr source; read it as its own pass
         - path: >-
-            docs/history/harness-integration/reports/*, review-phase-1.md,
-            validation-phase-1.md, plan.md, phase-0N plans
+            origin/feat/worktree-companion-hook, origin/fix/worktree-skills-sync,
+            origin/int-repository-harness
           reason: >-
-            process records restating the learnings file; learnings + walkthrough read
-            instead
+            their content is already merged into the head (PR #44/#45 merges 4207118,
+            5d2af9e); int-repository-harness not examined
         - path: >-
-            skills/bee-hive/templates/lib/command-registry.mjs (entries after L90), bee.mjs
-            handlers (L80-L530, L737+)
+            .agents/, .claude/, .claude-plugin/, .codex-plugin/ skill mirrors; .bee/bin
+            mirrors; .bee/cells/**, .bee/reports/**, .bee/backlog.jsonl,
+            .bee/decisions.jsonl, .bee/onboarding.json
           reason: >-
-            per-command handlers and examples; mechanism (registry, parse, emit) read, not
-            each of the 21 verbs
-        - path: .claude/, .agents/, .codex-plugin/, .claude-plugin/ skill mirrors
+            byte mirrors, generated manifests or the project's own work history; most of the
+            860-file diff
+        - path: 'docs/knowledge/** (the migrated OKF bundle: areas, patterns, concepts)'
           reason: >-
-            byte mirrors of skills/; the 1605-file cursor..head diff is dominated by them
-            and by the lineage gap, not read
-        - path: docs/history/*, plans/*, .bee/cells, .bee/reports (rest)
+            ~2,000 files; read only the verify-pipeline index and a few greps. Its pattern
+            docs (50+ recurrences) are the project's own history and were not mined one by
+            one
+        - path: >-
+            docs/history/okf-foundation, okf-migration-f2, okf-switchover-f3 reports and the
+            okf-* learnings
           reason: >-
-            project's own work history, outside the goal beyond the harness-integration
-            feature
-        - path: skills/bee-hive/scripts/onboard_bee.mjs, scripts/install.*
+            read only the commit messages and the three gate scripts' headers; the OKF
+            format itself is covered by the okf and open-knowledge-format sources
+        - path: >-
+            skills/bee-herding/ merge role, references/*.md, bootstrap-cockpit.sh,
+            classify-lane.mjs body, test_herding.mjs
           reason: >-
-            only the flagged `--repo-hooks` fact was taken from the learnings; script itself
-            not read
+            herdr-CLI specific and covered by the legacy fleet-dispatch lessons; only the
+            dispatch role, interlock and control-loop headers read
+        - path: >-
+            skills/bee-context-locking/, bee-qualifying rest of flow, bee-scribing,
+            bee-reviewing, bee-briefing, bee-validating, bee-swarming, bee-executing,
+            bee-exploring split (PR #57)
+          reason: >-
+            prose skills; qualifying hard gates and triage section read, the rest checked by
+            grep for existing-lesson verification only
+        - path: >-
+            hooks/catalog.mjs, adapter.mjs, bee-model-guard.mjs, bee-chain-nudge.mjs,
+            bee-tools-logger.mjs, bee-state-sync.mjs, bee-codex-subagent-audit.mjs; hook
+            tests
+          reason: unchanged hook plumbing or tests; only the changed guard/session hooks read
+        - path: >-
+            scripts/install.sh, install.ps1, canary_codex.mjs, bump_version.mjs,
+            render_plugin_skill_trees.mjs, windows.yml, release 1.8.0-1.12.0 bumps
+          reason: >-
+            distribution plumbing already covered by existing config-packaging lessons; the
+            four release commits were read by subject only (there is no CHANGELOG or
+            release-notes file in the repo)
+        - path: >-
+            commit e3eb581 (status payload 17.9KB -> 4.6KB, lanes summarised by default),
+            ledger_parity.mjs, worktree --with-companion hook (3ecae11), lock EPERM retry
+            (4f23f89, a0111c0), decision archive/taxonomy (dp-3..dp-7), transcript-recovery
+            changes, feedback digest changes, the 5-skill herding PR #50 implementation
+          reason: >-
+            read by commit subject or message only; no lesson written (small, or covered by
+            an existing lesson)
+        - path: >-
+            docs/specs/* other than stubs, docs/00-11 numbered docs, README.md, LLM.md,
+            docs/config-reference.md (the 25ea686 test/verify split section)
+          reason: >-
+            only greps; the config reference teaching the test/verify split is the same
+            content as ci-owned-verify D5
     notes: |-
       v1 frontmatter kept: last_analyzed_version: v2.7.0
 
@@ -1454,5 +1516,189 @@ sources:
       # Symphony — Feature Index
 
       Local orchestrator chạy Harness stories: discover runnable work qua public Harness CLI protocol → chuẩn bị workspace cô lập → giao agent một run contract → validate kết quả → giữ product changes + durable changeset reviewable. **Standalone product** — KHÔNG cần checkout Harness, KHÔNG link source, KHÔNG đọc DB tables, KHÔNG copy SQLite; chỉ nói chuyện qua typed protocol. Tách khỏi repository-harness (E11, decision 0009 phía harness); các entry `moved-to-symphony` trong `sources/repository-harness.md` là ảnh chụp phía harness lúc tách — index này là symphony HIỆN TẠI (2f0b257), đã tiến hóa. ~11K LOC Rust (crate `harness-symphony`) + React/Electron web-ui. Inventory gốc: `plans/reports/distill-inventory-260713-2122-symphony-*.md`.
+  - name: open-knowledge-format
+    type: git-repo
+    url: https://github.com/open-knowledge-format/open-knowledge-format.git
+    derived_from:
+      - okf
+    cursor: dfef2d1572ab
+    analyzed: '2026-12-25'
+    domains_covered:
+      - docs-style
+      - context-memory
+      - integration-contract
+      - quality-gates
+      - safety
+      - tooling
+      - repo-layout
+      - testing-evals
+      - skills
+      - routing
+      - config-packaging
+      - ux
+      - harness
+      - hooks
+      - workflow
+      - orchestration
+      - planning
+      - self-improvement
+    coverage:
+      at: dfef2d1572ab
+      read:
+        - >-
+          git log (31 commits; the 25 after ad30107 grouped by theme and the skills/eval
+          commits read in full)
+        - SPEC.md (all 943 lines, v0.3) compared with okf SPEC.md at 8a8ff87bfd38 (v0.2)
+        - skills/okf-consume/SKILL.md and references/trust.md (all)
+        - >-
+          skills/okf-generate/SKILL.md, references/migration.md,
+          references/attested-computations.md (all)
+        - >-
+          skills/okf-generate/scripts/validate.py (finding codes, header, check_verified,
+          resolve and path checks)
+        - skills/okf-consume/scripts/scan.py (lines 1-60, 117-245)
+        - tests/test_skills.py (all)
+        - connectors/gcp-knowledge-catalog.md (all)
+        - usecases/ossie/README.md (lines 1-260 of the stage one and stage two core)
+        - >-
+          README.md (use cases section) and plugin manifests (.claude-plugin,
+          skills/.codex-plugin, .antigravity-plugin)
+        - >-
+          bundles/acme_retail: log.md, gross-margin-legacy.md, revenue-ytd.md,
+          attesters/sql_equality.py
+        - >-
+          src/reference_agent/bundle/document.py (lines 20-120), bundle/index.py diff,
+          prompts and bundle_tools.py diffs since ad30107
+        - >-
+          git ls-tree of HEAD (148 files) to confirm every path cited by the existing okf
+          lessons still exists
+        - CONTRIBUTING.md
+        - skills/okf-generate/SKILL.md
+        - skills/okf-consume/SKILL.md (header and rules, via commit 9ba943a diff)
+        - skills/.claude-plugin/plugin.json
+        - .claude-plugin/marketplace.json
+        - .gitignore
+        - tests/test_skills.py (L1-215)
+        - src/reference_agent/agent.py
+        - src/reference_agent/runner.py
+        - src/reference_agent/prompts/reference_instruction.md
+        - src/reference_agent/tools/bundle_tools.py
+        - src/reference_agent/tools/web_tools.py
+        - src/reference_agent/tools/context.py
+        - src/reference_agent/bundle/index.py (L15-110)
+        - commit messages and diffs 9ba943a, a4b2b3b, aabe5cc
+        - git ls-tree of HEAD (checked for hooks, CI, AGENTS.md, plans)
+      not_read:
+        - path: usecases/ossie/README.md lines 260-end
+          reason: >-
+            stage two worked examples and appendices; the mechanism is stated in lines
+            196-260
+        - path: bundles/crypto_bitcoin, bundles/ga4, bundles/stackoverflow, samples/
+          reason: >-
+            example data bundles; only the quoting and index-frontmatter changes show in the
+            diff stat
+        - path: bundles/*/viz.html, src/reference_agent/viewer/static/
+          reason: >-
+            generated viewer output and UI; the viewer lesson is already recorded and
+            unchanged in mechanism
+        - path: >-
+            src/reference_agent/sources/, tools/source_tools.py, agent.py, runner.py, web/,
+            tests other than test_skills.py
+          reason: unchanged since ad30107 or not in the diff since; covered by earlier okf passes
+        - path: skills/okf-generate/references/frontmatter.md and templates.md
+          reason: field and template reference, restates the spec
+        - path: SPEC.md Appendix A and B
+          reason: worked example and v0.1 to v0.2 history, nothing new for fgOS
+        - path: CODE_OF_CONDUCT.md, CONTRIBUTING.md, LICENSE.md, pyproject.toml
+          reason: project housekeeping, outside the goal
+        - path: src/reference_agent/web/fetcher.py, sources/bigquery.py, viewer/
+          reason: crawl and BigQuery adapters and the viewer; outside the six domains
+        - path: bundles/, samples/, usecases/
+          reason: example data; read by the first pass for its domains
+        - path: tests/ other than test_skills.py
+          reason: tests of the reference agent internals; not workflow mechanisms
+  - name: archon-software-factory
+    type: git-repo
+    url: https://github.com/dynamous-community/archon-software-factory
+    cursor: 97958297ad02
+    analyzed: '2026-12-25'
+    domains_covered:
+      - harness
+      - skills
+      - hooks
+      - workflow
+      - orchestration
+      - routing
+      - integration-contract
+      - context-memory
+      - planning
+      - quality-gates
+      - docs-style
+      - tooling
+      - config-packaging
+      - repo-layout
+      - safety
+      - self-improvement
+      - ux
+      - testing-evals
+    coverage:
+      at: 97958297ad02
+      read:
+        - landgate/
+        - landed/
+        - land/
+        - drain/
+        - split/
+        - cut-review/
+        - complexity/
+        - discoveries/
+        - order/
+        - order-done/
+        - link/
+        - remaining/
+        - close/
+        - catchup/
+        - inspect/
+        - plan/
+        - triage/
+        - judge/
+        - verdict/
+        - review/
+        - tests/
+        - simplify/
+        - say-why/
+        - report/
+        - eval-review/
+        - eval-review-case/
+        - eval-round/
+        - stage-build/
+        - stage-check/
+        - stage-host/
+        - host/
+        - policy/
+        - skill/
+        - evals/README.md and the README.md of each eval set
+        - .shared/
+        - .pack/
+      not_read:
+        - path: assets/
+          reason: images and static files
+          outside the goal: null
+        - path: build/
+          reason: a local read hook blocks the path pattern build; not bypassed
+        - path: product/
+          reason: product check prompt; only its quoted rules were read through the inventory
+        - path: evals/ case data and results
+          reason: key.json
+          items: null
+          builds and results files are case data for the factory's own stages: null
+        - path: evals/overrules/log.md
+          reason: the log of overrule entries
+          only its README was read: null
+        - path: .pack/ other model files
+          reason: only recommended.yaml and claude-only.yaml were read
+        - path: README.md and how-it-works.md
+          reason: read in the earlier research report
+          not re-read for pinned lines: null
 
 intake: []

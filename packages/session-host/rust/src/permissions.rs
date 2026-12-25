@@ -542,6 +542,11 @@ fn read_leaf(positional: &[String]) -> Option<&'static [String]> {
         .map(Vec::as_slice)
 }
 
+/// Whether the words after `fgos` name a leaf the command manifest or a pack declares `effect: read`.
+pub fn is_declared_read(argv: &[String]) -> bool {
+    read_leaf(&host_positionals(argv)).is_some()
+}
+
 /// The rule made for a declared read the persona has no row for: it runs the way the row the argv is routed by says,
 /// else it is forwarded.
 fn read_rule(leaf: &[String], argv: &[String]) -> Rule {

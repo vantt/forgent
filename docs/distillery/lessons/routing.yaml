@@ -20,6 +20,8 @@ lessons:
       Update @aa8f54301c6d: Could not confirm at head: grep for 'First skill' in skills/bee-hive/SKILL.md returns nothing (the table may be worded differently); path checks for bee-hive/SKILL.md, references/routing-and-contracts.md and hooks/bee-chain-nudge.mjs exist. Mechanism not re-read; flag low-confidence.
 
       Update @485fd4062be1: Its repository-harness where entries (orchestration contract, interface.rs) are gone; the beehive evidence is untouched. Evidence from this source should no longer count.
+
+      Update @ec0bf319dd83: CHANGED in placement: the 'Request type -> First skill' table is no longer in skills/bee-hive/SKILL.md; it lives in skills/bee-hive/references/routing-and-contracts.md#L24-L40, and SKILL.md now opens with 'Triage first' (lane decided from the request alone before a second skill loads, docs/tiny/small skip bee-planning). Router prose cut 35,815 -> 29,115 bytes (805bf2b). Lesson still true; update the where and mention triage-first-early-exit.
     where:
       - beehive@e70602a:skills/bee-hive/SKILL.md
       - beehive@e70602a:skills/bee-hive/references/routing-and-contracts.md
@@ -216,46 +218,6 @@ lessons:
         thần; F1 convention + enum
     legacy: true
 
-  - key: request-class-loop-dispatch
-    domains:
-      - routing
-    layer: content
-    what: >-
-      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
-      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
-      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
-      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
-      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
-      định.
-    notable: |-
-      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của request-authority-model (harness).
-
-      Update @485fd4062be1: Superseded: AGENTS.md at 485fd4062be1 has no request class loop; docs/CONTEXT_RULES.md gone. See no-default-task-routing-consumer-owns-workflow.
-    where:
-      - repository-harness@9cc306d:AGENTS.md
-      - repository-harness@9cc306d:docs/HARNESS.md
-      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
-    contrast: extends
-    host: core/skills/fgos-routing
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 2
-      effort: 1
-      why: >-
-        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
-        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
-        check; three whereentries one source. Evidence lowered to 2: one independent source.
-    final_score: 18
-    keywords:
-      - request class
-      - read-only exemption
-    decision: {state: candidate}
-
   - key: two-layer-skill-discovery
     domains:
       - routing
@@ -438,6 +400,43 @@ lessons:
       - HANDLED_SIGNALS
     decision: {state: candidate}
 
+  - key: use-a-different-provider-for-checks-and-a-stronger-tier-for-the-gate
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Review, test and product checks run on a different provider from the builder so they
+      do not share its blind spots; roles were assigned from a replayed bench with recorded
+      counts. Short frequent judgments run on a cheap tier, but the land gate was moved off
+      the cheap tier because a wrong call breaks the branch everyone builds on. A
+      single-provider variant states the loss.
+    notable: >-
+      Tier follows the cost of a wrong decision, not the frequency of the call, and the
+      choice is backed by a bench.
+    where:
+      - archon-software-factory@97958297ad02:.pack/models/recommended.yaml#L12-L20
+      - archon-software-factory@97958297ad02:.pack/models/recommended.yaml#L26-L33
+      - archon-software-factory@97958297ad02:.pack/models/claude-only.yaml#L1-L16
+    contrast: extends
+    host: core/instructions/rul104-better-not-bigger.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a checker that shares the builder's model misses what it misses; b: the host
+        routes by rigor but states no rule that reviewers use another provider. One source.
+    final_score: 6
+    keywords:
+      - provider
+      - tier
+      - bench
+    decision: {state: candidate}
+
   - key: model-per-role-assignment
     domains:
       - routing
@@ -511,6 +510,50 @@ lessons:
       - 'superpowers: namespace'
     decision: {state: candidate}
     legacy: true
+
+  - key: judge-and-route-are-separate-steps-with-a-fixed-verb-set
+    domains:
+      - routing
+      - workflow
+    layer: enforcement
+    what: >-
+      Triage runs a judge that changes nothing and returns two or three realistic options
+      (verb, effect, cost) plus a recommendation from a fixed vocabulary of 11 verbs, then a
+      script decides routing. build, narrow and split hand on; every other verdict becomes
+      an ask with context, options and a recommendation. Before judging it looks for what
+      already decides the thing the item touches, and a PRD is held to the policy's bar
+      (hypothesis and signal).
+    notable: >-
+      Judgement stays with the model, routing stays in code, and the closed verb set makes
+      bindings keyed on option ids possible. Converges with the no-DSL design (a closed
+      catalog, not expressions).
+    where:
+      - archon-software-factory@97958297ad02:triage/triage.yaml#L21-L26
+      - archon-software-factory@97958297ad02:triage/triage.yaml#L84-L124
+      - archon-software-factory@97958297ad02:judge/judge.yaml#L41-L56
+      - archon-software-factory@97958297ad02:judge/commands/judge.md#L31-L36
+      - archon-software-factory@97958297ad02:policy/triage.md#L5-L13
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: routing decided inside a model's free text drifts; b: host workflows are
+        closed-catalog but have no judge-then-script triage; d: an enum and a script. One
+        source.
+    final_score: 4.5
+    keywords:
+      - judge
+      - verdict
+      - closed vocabulary
+    decision: {state: candidate}
 
   - key: discovery-before-mutation-client
     domains:
@@ -890,6 +933,44 @@ lessons:
         loop-detection dispatch_chain max-depth 5. **Điều kiện đã resolve 2026-07-13:
         forgent CHỐT tiến tới reactive fan-out** → hướng đã định; port khi dựng tầng
         reactive (F3 subsystem, chưa ngay). E1: một nguồn
+
+  - key: bundle-description-says-when-to-use
+    domains:
+      - routing
+      - docs-style
+    layer: content
+    what: >-
+      The bundle-root `index.md` frontmatter carries `okf_version`, `title`, `description`
+      (one sentence on the scope and when to use the bundle) and `license`; an agent with
+      several bundles reads the description to pick one. The consumer skill's first step
+      reads it, the generator writes it and the validator warns when the root index lacks it
+      (W125).
+    notable: >-
+      It applies the skill-description idea to knowledge: a short 'use when' sentence at the
+      entry point drives selection before any content loads. A producer that regenerates the
+      index must keep this frontmatter. fgOS equivalent would be area specs carrying a
+      one-line 'use this when'.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L459-L479
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L28-L31
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L91-L91
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L300-L310
+    contrast: extends
+    host: docs/reading-map.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: this selects a knowledge bundle, not an agent, model or skill, so it is
+        adjacent to routing; the reading map already routes docs. a: without it selection
+        among many bundles is guesswork; d: W125 enforces it. One source.
+    final_score: 2
+    decision: {state: candidate}
 
   - key: gate-beads-event-driven
     domains:
@@ -1571,6 +1652,46 @@ lessons:
       - exit codes
       - rediscover
     status: removed
+    decision: {state: candidate}
+
+  - key: request-class-loop-dispatch
+    domains:
+      - routing
+    layer: content
+    what: >-
+      Tầng 2 (task-routing): quyết định đầu tiên của MỌI request — phân class read-only
+      (answer/explain/review/diagnose/plan/status) vs change; class chọn cả vòng đời:
+      read-only = inspect-only, cấm bootstrap/intake/trace/mutation; change = bootstrap →
+      intake → query matrix → context theo lane → implement+validate → harness-delta → trace
+      → backlog. CONTEXT_RULES mang bảng authority: class → mutation được phép + context mặc
+      định.
+    notable: |-
+      routing đứng TRƯỚC mọi thao tác và chọn loop, không chỉ chặn quyền — mặt cơ chế của request-authority-model (harness).
+
+      Update @485fd4062be1: Superseded: AGENTS.md at 485fd4062be1 has no request class loop; docs/CONTEXT_RULES.md gone. See no-default-task-routing-consumer-owns-workflow.
+    where:
+      - repository-harness@9cc306d:AGENTS.md
+      - repository-harness@9cc306d:docs/HARNESS.md
+      - repository-harness@9cc306d:docs/CONTEXT_RULES.md
+    contrast: extends
+    host: core/skills/fgos-routing
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: read-only request triggering mutation/bootstrap harms state; b: host routing has
+        no explicit read-only vs change class choosing lifecycle; d: class gate can be a
+        check; three whereentries one source. Evidence lowered to 2: one independent source.
+    keywords:
+      - request class
+      - read-only exemption
+    status: superseded-by:no-default-task-routing-consumer-owns-workflow
     decision: {state: candidate}
 
   - key: runnable-derived-dispatch

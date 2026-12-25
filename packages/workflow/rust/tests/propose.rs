@@ -232,6 +232,7 @@ fn every_recorded_classification_frame_validation_proposal_and_text_is_given_aga
                         vector["request"].as_str().unwrap(),
                         &strings(&vector["writes"]),
                         vector["verify"].as_str(),
+                        false,
                         vector["worktree"].as_str(),
                         &table,
                         &Recorded(vector),
@@ -700,6 +701,7 @@ fn a_single_run_request_with_a_wide_scan_states_the_count_and_writes_only_what_w
         "change the hub",
         &["src/wide/hub.mjs".to_string()],
         Some("true"),
+        false,
         None,
         &table,
         &OnDisk(FsRepo::new(root)),
@@ -1076,5 +1078,96 @@ fn a_guide_whose_one_read_pass_is_a_plan_check_gets_that_command_and_no_validati
     assert_eq!(
         (flag("--activity"), flag("--capability"), flag("--pattern")),
         ("check-plan", "review", "solo")
+    );
+}
+
+#[test]
+fn a_guide_run_by_a_head_role_needs_no_slice_verify_and_prints_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/door.mjs"), "").unwrap();
+    let table = SliceTable::parse(
+        &std::fs::read_to_string(repo_root().join("domains/coding/slice-kinds.yaml")).unwrap(),
+        "slice-kinds.yaml",
+    )
+    .unwrap();
+    let ports = OnDisk(FsRepo::new(root));
+    let guide = json!({
+        "id": "t/deliver", "runner": { "kind": "role", "ref": "lead" },
+        "frameDefaults": { "fallbackPerSeat": 1, "deviationsBeforeAsk": 1 },
+        "activities": [
+            { "id": "build", "effects": "writes", "unit": { "pattern": "reviewed" }, "produces": ["built"] },
+            { "id": "read", "effects": "none", "proof": "review-verdict" }
+        ]
+    });
+    let manifest = json!({ "slices": [{ "id": "door", "objective": "Change the door.", "writes": ["src/door.mjs"] }] });
+    // The pattern catalog and runner config of the first recorded proposal that was accepted.
+    let mut all = vectors();
+    let shared = all["shared"].as_array().unwrap().clone();
+    let mut recorded = all["vectors"]
+        .as_array_mut()
+        .unwrap()
+        .iter()
+        .find(|v| v["fn"] == "proposeFromSlices" && v.to_string().contains("\"ok\":true"))
+        .unwrap()
+        .clone();
+    inflate(&mut recorded, &shared);
+    let (runner, shipped) = (
+        recorded["runnerConfig"].clone(),
+        recorded["shipped"].clone(),
+    );
+    let propose = |guide: &Value, manifest: &Value| {
+        propose_from_slices(
+            &SliceProposal {
+                manifest,
+                plan: None,
+                guide,
+                steps: &Value::Null,
+                worktree: None,
+                branch: None,
+                table: Some(&table),
+            },
+            &PatternCatalog {
+                runner_config: &runner,
+                shipped: &shipped,
+            },
+            &ports,
+        )
+        .unwrap()
+    };
+
+    let mut with_verify = manifest.clone();
+    with_verify["slices"][0]["verify"] = json!("true");
+    for manifest in [&manifest, &with_verify] {
+        let proposal = propose(&guide, manifest);
+        assert_eq!(proposal["ok"], json!(true), "{proposal}");
+        assert!(
+            !proposal["commands"].to_string().contains("--verify"),
+            "{proposal}"
+        );
+    }
+    let mut by_case = guide.clone();
+    by_case["runner"] = json!({ "kind": "case", "ref": "t:deliver" });
+    let refused = propose(&by_case, &manifest);
+    assert_eq!(
+        refused["refusals"][0]["code"], "slice-verify-missing",
+        "{refused}"
+    );
+
+    let single = propose_from_request(
+        "change the door",
+        &["src/door.mjs".to_string()],
+        None,
+        true,
+        None,
+        &table,
+        &ports,
+    )
+    .unwrap();
+    assert_eq!(single["kind"], "single-run", "{single}");
+    assert!(
+        !single["commands"].to_string().contains("--verify"),
+        "{single}"
     );
 }

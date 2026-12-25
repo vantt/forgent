@@ -151,6 +151,53 @@ lessons:
         latency class" hội tụ với cặp steer/queue của pi và Codex. Chưa đo trên CLI thật của
         máy này.
 
+  - key: breaking-change-register-with-consumer-fallback
+    domains:
+      - integration-contract
+      - config-packaging
+    layer: history
+    what: >-
+      OKF's versioning rule: before 1.0 a minor may break, but the Changes section must list
+      each breaking change with a consumer fallback where one exists; fallbacks apply only
+      to bundles declaring an older or no `okf_version`; after release, changing normative
+      text requires a new version. v0.3 lists two breaking changes in a table, and the
+      validator warns (W119) when a bundle still relies on a fallback, with a migration
+      recipe keyed to validator finding codes.
+    notable: >-
+      The rule exists because it already failed: v0.2's text was edited after release to
+      require an offset (okf#24), and v0.3 had to accept date-only values again with a fixed
+      meaning so published bundles stayed valid. So: a released contract is frozen, each
+      break is a register row plus fallback, and a lint tells the producer when to stop
+      using the fallback. Fits fgOS contracts such as routing-handoff and the config schema.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L695-L704
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L706-L711
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L730-L735
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L743-L743
+      - >-
+        open-knowledge-format@dfef2d1572ab:skills/okf-generate/references/migration.md#L5-L13
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L529-L530
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (integration-contract). a: a contract change strands consumers or
+        invalidates published artifacts; b: versioned-best-effort-consumption has no break
+        register, frozen-release rule or fallback lint; d: W119 and I204 are checks; e: the
+        okf#24 post-release edit is the incident. Evidence 2: a measured incident in one
+        source.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: agent-baseline-golden-snapshots
     domains:
       - integration-contract
@@ -211,6 +258,49 @@ lessons:
         fgOS-định-vị-platform-agent; E2: br dogfood + gene beehive byte-drift; F2 snapshot
         capture + test. "Fresh-agent journey" = acceptance test cho agent-UX
 
+  - key: extension-namespace-and-preserve-unknown-keys
+    domains:
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Producers may add keys at any level; consumers must not reject unknown keys; a
+      producer modifying a file must keep keys it does not know and not re-serialize values
+      it did not change. Future spec versions will never define keys starting `x-`, and
+      producers should name theirs `x-<producer>-<name>`. The reference agent also keeps an
+      existing root `index.md` frontmatter verbatim when it regenerates the index.
+    notable: >-
+      A reserved vendor namespace gives a format room to grow without breaking foreign keys,
+      and 'preserve what you do not own' makes every rewriting tool safe for concurrent
+      producers. The shipped example migrated a bespoke `not` key to `x-acme-not`. Two
+      projections (index regeneration, concept rewrite) both had to be fixed to keep
+      hand-written metadata. Relevant to fgOS rendered files that regenerate and must not
+      eat fields another writer added.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L135-L135
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L168-L168
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L479-L479
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/bundle/index.py#L52-L65
+      - open-knowledge-format@dfef2d1572ab:bundles/acme_retail/log.md#L9-L9
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L363-L363
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (integration-contract). a: a regenerating writer drops fields another
+        writer added, the shared-file collision failure; b: the roundtrip lesson covers
+        quoting only, not unknown-key preservation or a reserved namespace; d: validator
+        info I203 flags non-x- keys. One source.
+    final_score: 6
+    decision: {state: candidate}
+
   - key: external-agent-minimum-version-gate
     domains:
       - integration-contract
@@ -257,6 +347,45 @@ lessons:
       - capability probe
     decision: {state: candidate}
     legacy: true
+
+  - key: pinned-content-hash-on-external-definition-link
+    domains:
+      - integration-contract
+    layer: enforcement
+    what: >-
+      The Ossie use-case guide has a concept point at an external semantic model with
+      `semantic_model` plus `semantic_model_version`, a content hash of the model as
+      reviewed; if the hash no longer matches, the prose stays useful context but the link
+      is treated as stale. A `#kind:name` fragment on a link addresses an entity inside the
+      target file, and an unaware consumer falls back to the whole file.
+    notable: >-
+      Prose that explains a definition rots silently when the definition moves; pinning the
+      reviewed hash makes drift detectable by a plain comparison. The fragment convention
+      lets one file be cited at entity level without making a file per entity. Fits fgOS
+      where a doc or plan cites a contract, schema or decision by name only (compare the
+      decision-citation-drift area).
+    where:
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L99-L119
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L127-L131
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L169-L173
+    contrast: extends
+    host: docs/platform/decision-citation-drift/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (integration-contract). a: a document keeps describing a contract that
+        changed; d: hash equality is a check; e: silent. Fact b not claimed because
+        decision-citation-drift already detects part of this for decisions. One source, a
+        layered use case not core spec.
+    final_score: 6
+    decision: {state: candidate}
 
   - key: retry-not-refuse-on-local-store-failure
     domains:
@@ -866,6 +995,47 @@ lessons:
       - model normalization
       - sampling-param suppression
       - per-platform spec
+    decision: {state: candidate}
+
+  - key: connector-roundtrip-proof-and-declared-loss
+    domains:
+      - integration-contract
+    layer: validation
+    what: >-
+      The Google Cloud Knowledge Catalog connector guide proves the push/pull translation by
+      running it: push, pull, commit the one-time YAML normalization, then `git diff
+      --exit-code` must be empty. It lists exactly what is lost (only seven keys and the
+      body carried, non-md assets ignored, relative links stored verbatim, renames orphan
+      state, no entry-level access control, scale untested) and says git stays
+      authoritative: push on merge, never pull into a tracked bundle.
+    notable: >-
+      A projection into another store is honest only if its loss list is written and a check
+      shows the carried keys round-trip. The guide separates expected diffs (normalization,
+      synthesized index, title filled from resource) from real loss, so any other diff is a
+      bug. This is the same law as L3 (truth in files, the other store is a view) with a
+      runnable proof; also_fits an export or projection verb in fgOS.
+    where:
+      - open-knowledge-format@dfef2d1572ab:connectors/gcp-knowledge-catalog.md#L77-L101
+      - open-knowledge-format@dfef2d1572ab:connectors/gcp-knowledge-catalog.md#L114-L136
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (integration-contract). a: a projection silently loses keys and the two
+        copies drift; d: git diff --exit-code is the check; e: loss that no one sees. Fact b
+        not claimed since the projection ledger already exists. Effort 2: a round-trip check
+        per projection.
+    final_score: 3
+    also_fits:
+      - project:forgent
     decision: {state: candidate}
 
   - key: dual-store-consistency-three-state-verdict
@@ -2024,10 +2194,10 @@ lessons:
       OKF defines a portable file contract, not a serving runtime, registry, packaging
       standard, or query infrastructure. The repository's reference agent and viewer are
       explicitly proof-of-concept producer/consumer implementations.
-    notable: >-
-      The format remains useful outside the reference implementation. This is a direct model
-      for keeping forgent documentation authority separate from authoring workflows and UI
-      projections.
+    notable: |-
+      The format remains useful outside the reference implementation. This is a direct model for keeping forgent documentation authority separate from authoring workflows and UI projections.
+
+      Update @dfef2d1572ab: Strengthened: a new non-goal says OKF fixes the interface, not the packaging of executor or attester code, and the producer and consumer behaviors now ship as separate skills outside the reference agent.
     where:
       - okf@ad30107:README.md
       - okf@ad30107:SPEC.md

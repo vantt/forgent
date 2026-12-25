@@ -524,6 +524,13 @@ $defs:
         description: "Shell command that verifies work of this capability."
         type: string
         pattern: "\\S"
+      unitVerify:
+        $comment: "justification: read from the trusted main checkout like verify; a confined head may not patch it, because the host runs it outside the cage"
+        x-fgos-scope: both
+        x-fgos-sensitivity: command
+        description: "Shell command that verifies one unit of this capability that names no verify of its own, usually narrower than verify; verify is used when it is absent, and the gate keeps verify."
+        type: string
+        pattern: "\\S"
       serves:
         description: "Attributes of the work this capability serves; each value is one scalar or a list of them."
         type: object

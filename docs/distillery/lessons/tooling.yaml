@@ -86,6 +86,49 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: scan-script-searches-what-the-skill-tells-the-agent-to-search
+    domains:
+      - tooling
+      - context-memory
+    layer: craft
+    what: >-
+      `scan.py` lists concepts from frontmatter only (id, type, trust tier, status,
+      freshness) with filters, so an agent finds relevant concepts before opening any
+      document. Its `--grep` once matched only id, title, description and tags; commit
+      b7ac216 widened it to the body because the skill told agents to grep for conflicting
+      concepts and a conflicting value stated only in a body was missed.
+    notable: >-
+      A skill instruction is only as good as the tool filter behind it: the skill said 'look
+      for other concepts on the same topic, for example with scan.py --grep' and the tool
+      silently could not do it. The lesson for fgOS skills that cite a verb: add a test that
+      the verb's filter reaches what the instruction promises. Also a deterministic,
+      frontmatter-only index script is the code form of progressive disclosure (the index.md
+      lesson is the file form).
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L16-L22
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L231-L236
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L35-L40
+      - open-knowledge-format@b7ac2168c29d
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L365-L373
+    contrast: extends
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (context-memory, tooling). a: an agent answers from one concept and misses
+        a conflicting one, because the search it was told to run could not see it; d: a test
+        ('SHIPPING' matches a body-only hit) pins the behavior; e: silent miss, fixed by a
+        commit. Evidence 2: used in practice with a measured fix. Effort 1: one filter and
+        one test.
+    final_score: 12
+    decision: {state: candidate}
+
   - key: self-describing-protocol-schema
     domains:
       - tooling
@@ -306,7 +349,7 @@ lessons:
     notable: |-
       "capability = behavioral promise" áp vào STORAGE — cùng triết lý adapter-spec của fgOS và tool-registry của harness, tại một tầng khác nữa. Hội tụ chéo 3 nguồn về optional-capability-with-degradation. Đợt 777d24b là minh chứng đắt: cùng ranh giới capability đó giờ quyết định feature (doctor) khả dụng hay không theo backend — mở từng-cái-một, human-vetted, không nhấc gate cả cụm.
 
-      Update @d021f43ba033: PROPOSAL-pluggable-storage-backends.md nay ghi 'Historical — superseded on 2026-07-16': adapter PostgreSQL/MySQL trực tiếp đã bị rollback trước khi vào release có tag (độ phức tạp dialect/credential/schema-lifecycle/CI); giữ storage interface, shared issue core, SQLite adapter, differential conformance; hỗ trợ là embedded Dolt, Dolt server, SQLite. docs/architecture/storage-backends.md mà notice trỏ tới KHÔNG tồn tại ở HEAD. Phần 'interface có capability' vẫn đúng; giảm nhẹ bài học 'nhiều backend'.
+      Update @d021f43ba033: PROPOSAL-pluggable-storage-backends.md nay ghi 'Historical — superseded on 2026-07-16': adapter PostgreSQL/MySQL trực tiếp đã bị rollback trước khi vào release có tag (độ phức tạp dialect/credential/schema-lifecycle/CI); giữ storage interface, shared issue core, SQLite adapter, differential conformance; hỗ trợ là embedded Dolt, Dolt server, SQLite. docs/architecture/storage-backends.md mà notice trỏ tới KHÔNG tồn tại ở HEAD. Phần 'interface có capability' vẫn đúng; giảm nhẹ bài học 'nhiều backend'. CAUTION (checked 2026-12-25): the proposal notice says SQLite stays, but `docs/cli-reference/init.md` at the same head says `bd init --backend` is dolt only and lists sqlite among removed backends that print migration guidance. Treat SQLite as a conformance/adapter artefact, not a user-selectable backend, until proven otherwise.
     where:
       - beads@777d24b:PROPOSAL-pluggable-storage-backends.md
       - beads@777d24b:cmd/bd/doctor.go

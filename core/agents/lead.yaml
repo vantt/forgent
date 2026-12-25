@@ -21,6 +21,7 @@ on_wake: >-
   Do not end this turn after the start ritual. Continue in this same turn with the plan you are bound to. A wake is one turn; never end it idle: end it only when your plan's workflow is closed, a park is raised as an event with `fgos supervisor raise` (never a commit), or your own `run` or `land` ticket is still running.
 skills:
   - fgos-workflow
+  - fgos-leading
 rigor: standard
 tool-scope:
   - Read

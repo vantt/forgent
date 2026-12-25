@@ -3,6 +3,55 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: a-census-derives-its-own-scope-and-is-proven-by-an-injected-violation
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      Three times in one session a hand-scoped scan was one directory too narrow and
+      reported clean (an audit that omitted hooks/, a census of tagless callers scoped to
+      lib/** from memory, a first audit that read files for meaning instead of counting).
+      The rule: when adding a refusal to a shared write path, sweep existing callers in the
+      same change and leave a check that DERIVES the caller list by scanning source; the
+      doctrine parity gate derives its scan set from `git ls-files '*.md'` and derives all
+      four hook counts (9 scripts, 8 Codex events, 7 Claude events, 6 toggles) from the
+      files, so a true 'six toggles' is not 'corrected' by a naive count.
+    notable: >-
+      A hand-kept list has the same defect as the omission it guards, because it records
+      what someone remembered; and a gate that knows two quantities cannot tell a true 'six'
+      from a false one. Two properties keep a census honest: it never flags a caller that
+      legitimately forwards a user's value (or authors will fabricate one to pass), and it
+      is proven by injecting a violation and watching it name its own file and line. A new
+      write-time rule is unfinished until its existing callers are swept: five live callers
+      broke, one silently, because it sat inside a best-effort catch. For fgOS this extends
+      'one proof' with 'the proof derives its own scope'.
+    where:
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260723-the-scope-is-the-finding.md#L11-L50
+      - beehive@ec0bf319dd83:scripts/test_doctrine_parity.mjs#L17-L35
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+        - e
+      impact: 5
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a rule or census passes green on a tree that still holds the bug it exists to
+        catch; b: the host principle says one owning proof but not that its scope must be
+        derived; c: three occurrences in one session by one author; d: a derived scan plus
+        an injected-violation control; e: reports clean while wrong. Sibling of
+        shrink-only-waiver-exhaustiveness-gate (beads) on deriving both sides.
+    final_score: 20
+    decision: {state: candidate}
+
   - key: verify-manifest-floor-guard
     domains:
       - testing-evals
@@ -64,12 +113,10 @@ lessons:
       Từ 05a131f (hardening-1-7-10): mọi suite con do runner spawn đều bị XOÁ
       `CLAUDE_CODE_SESSION_ID`/`BEE_SESSION_ID` khỏi bản sao env trước khi chạy; các suite
       nhạy-danh-tính còn tự xoá lần nữa lúc bootstrap của chính chúng (phòng thủ theo tầng).
-    notable: >-
-      trị đúng một kiểu xanh-giả tinh vi: dev chạy verify TỪ BÊN TRONG một phiên harness
-      đang sống, nên test về claim/session vô tình thừa hưởng danh tính phiên thật và xanh
-      vì lý do không tồn tại trên CI. Sau khi seal, local và CI thấy cùng một sự thật (không
-      có danh tính nào). Cùng gene `baseline-gate`: bằng chứng chỉ có giá trị khi môi trường
-      sinh ra nó kiểm soát được.
+    notable: |-
+      trị đúng một kiểu xanh-giả tinh vi: dev chạy verify TỪ BÊN TRONG một phiên harness đang sống, nên test về claim/session vô tình thừa hưởng danh tính phiên thật và xanh vì lý do không tồn tại trên CI. Sau khi seal, local và CI thấy cùng một sự thật (không có danh tính nào). Cùng gene `baseline-gate`: bằng chứng chỉ có giá trị khi môi trường sinh ra nó kiểm soát được.
+
+      Update @ec0bf319dd83: CHANGED: the sealed identity is now THREE variables, not two. run_verify.mjs#L416-L437 deletes CLAUDE_CODE_SESSION_ID, BEE_SESSION_ID and BEE_AGENT_NAME from every child env (585e695, f4-4: bee's own swarm rule exported BEE_AGENT_NAME and manufactured a false red). Update the lesson text from 'two' to 'three' and pin beehive@ec0bf319dd83:scripts/run_verify.mjs#L416-L437.
     where:
       - beehive@05a131f:scripts/run_verify.mjs
       - beehive@05a131f:docs/specs/verify-pipeline.md
@@ -463,6 +510,57 @@ lessons:
     final_score: 4
     decision: {state: candidate}
 
+  - key: impact-registry-derived-closure-scoped-dev-loop
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      scripts/impact_registry.mjs derives a committed file->suites map from the verify
+      runner's own suite discovery: it walks each suite's transitive file closure over four
+      edge types (static imports, dynamic import(pathToFileURL), spawn/exec argv literals,
+      runModuleWorker targets), inverts it, writes scripts/impact-registry.json
+      deterministically, and `--check` byte-compares a recompute so CI catches drift.
+      `run_verify --impacted/--impacted-from-git` maps changed files through it; unmapped
+      files are listed loudly, and zero impacted suites is a loud pass that delegates the
+      full run to CI.
+    notable: >-
+      The relatedness map is DERIVED from what the suites actually import and spawn, never
+      hand-authored, so it cannot silently rot the way a hand list does (29 suites reach the
+      CLI only by spawning it, so a pure import graph would have missed them). The blind
+      spots (readFileSync fixtures, env-pointed paths, function-call indirection) are
+      documented and chosen to fail by under-connecting, which the full CI run catches,
+      because over-connecting would defeat scoping. Trade-off: the dev loop proves less per
+      change and leans on CI for the rest. For fgOS the affected set behind `fgos coding
+      test run --base` is whatever the project declares in `verify.tests`; a derived,
+      freshness-checked map is a way to make that selection mechanical for a target project
+      and to tell a lead which proofs a file touches before dispatch.
+    where:
+      - beehive@ec0bf319dd83:scripts/impact_registry.mjs#L1-L57
+      - beehive@ec0bf319dd83:scripts/run_verify.mjs#L600-L616
+      - beehive@ec0bf319dd83:scripts/run_verify.mjs#L809-L833
+      - beehive@ec0bf319dd83:docs/history/ci-owned-verify/CONTEXT.md#L26-L53
+    contrast: extends
+    host: domains/coding/instructions/coding-verification-discipline.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a hand-declared affected-test set drifts and under-selects, so a change passes
+        while the proof that covers it never ran; b: the host has the affected-test command
+        but no derived relatedness source; d: `--check` is a byte-compare gate; e: 29
+        spawn-only suites measured against the pure-import approach. One source;
+        ci-owned-verify-gate already records the --impacted flag, not the derivation.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: shrink-only-waiver-exhaustiveness-gate
     domains:
       - testing-evals
@@ -547,6 +645,45 @@ lessons:
         boundary seen; d: a test; e: drift is silent. One source; effort 2 as it needs
         per-boundary phrase sets.
     final_score: 4
+    decision: {state: candidate}
+
+  - key: operator-overrule-log-measures-the-reviewer
+    domains:
+      - testing-evals
+      - self-improvement
+    layer: validation
+    what: >-
+      Every time an operator, or the agent acting for them, does something other than what a
+      stage returned, an entry is logged: the stage's finding, what was done instead, why,
+      and the run, model, round and prompt hash. Each entry is typed scope, wrong, better
+      fix, policy or taste. Review also has recorded eval sets, and a result folder per set
+      holds past runs as baselines.
+    notable: >-
+      A finding that keeps being overruled for the same reason means the stage's prompt or
+      the project policy is missing one sentence, or the stage should have asked. It
+      measures the reviewer from what people did, with no separate labelling work. The log
+      is only evidence; acting on a finding as given is not logged.
+    where:
+      - archon-software-factory@97958297ad02:evals/overrules/README.md#L1-L14
+      - archon-software-factory@97958297ad02:evals/README.md#L1-L12
+      - archon-software-factory@97958297ad02:evals/README.md#L67-L73
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a reviewer that is wrong in the same way repeatedly is never noticed; b: host has
+        no overrule record; d: becomes a recorded entry per overrule. One source.
+    final_score: 3
+    keywords:
+      - overrules
+      - eval-review
     decision: {state: candidate}
 
   - key: black-box-conformance-suite
@@ -660,6 +797,51 @@ lessons:
       - table-driven merge
     decision: {state: candidate}
     legacy: true
+
+  - key: measure-a-stage-by-replaying-the-real-stage-on-recorded-cases
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      Review is measured by running the real review stage as a child run in its own worktree
+      per recorded case, applying the stored build as one commit on its base. A keyed-return
+      case passes only if a separate judge finds a finding naming the keyed defect; a
+      keyed-approve case passes on approve; reviewers are scored in both directions. Records
+      carry a hash of the stage prompt and policy, so changing either starts a new baseline.
+      A recorded round can be replayed twice, on a fresh review and on the review as
+      recorded, to isolate a change to the verdict stage. Cases come from changes that our
+      own checks passed and a later check found faulty.
+    notable: >-
+      What is measured is what runs. The instrument hash prevents comparing across prompt
+      changes. Complements the overrule log lesson with the replay machinery.
+    where:
+      - archon-software-factory@97958297ad02:eval-review-case/eval-review-case.yaml#L20-L48
+      - archon-software-factory@97958297ad02:eval-review-case/eval-review-case.yaml#L62-L101
+      - archon-software-factory@97958297ad02:eval-round/eval-round.yaml#L3-L7
+      - archon-software-factory@97958297ad02:eval-round/eval-round.yaml#L37-L81
+      - archon-software-factory@97958297ad02:evals/review/README.md#L9-L11
+      - archon-software-factory@97958297ad02:evals/review/archon/README.md#L3-L12
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 3
+      why: >-
+        a: a reviewer weakened by a prompt change is not noticed; b: no host replay of
+        recorded rounds; d: scripted scoring against a key; e: the source shows a measured
+        bench (20 replayed rounds, 18 of 20 versus 6). One source.
+    final_score: 2.67
+    keywords:
+      - replay
+      - key.json
+      - instrument
+    decision: {state: candidate}
 
   - key: manifest-examples-tested-on-advertised-invoke-surface
     domains:
@@ -1126,7 +1308,10 @@ lessons:
         says green must be real but has no convention for a suite stating its own
         non-coverage; d: a fixed final line plus a tree-snapshot helper. One source. No
         concrete present failure in the host was established (fact a unproven), so no fact
-        counts.
+        counts. No concrete present failure in the host was established (fact a unproven),
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
     final_score: 0
     keywords:
       - tree snapshot
@@ -1475,6 +1660,41 @@ lessons:
       - skill:ak-skill-creator
     decision: {state: candidate}
     legacy: true
+
+  - key: a-test-earns-its-place-by-failing-on-a-plausible-break
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      A test earns its place when a plausible break of behaviour that matters makes it fail
+      and nothing else does. Tests are judged by breaking the behaviour and by repeated runs
+      for flakiness. A missing test is never a finding by itself; one is requested only for
+      a line whose proof does not prove it. A test that guards nothing that matters is
+      removed, not repaired. On a repeat round an old test fault is a note unless the test
+      fails on its own.
+    notable: >-
+      The same family as fgOS design principle 8 (one owning proof, no weakening), with a
+      mechanical test: break it and see.
+    where:
+      - archon-software-factory@97958297ad02:tests/commands/tests.md#L5
+      - archon-software-factory@97958297ad02:tests/commands/tests.md#L37-L45
+      - archon-software-factory@97958297ad02:policy/tests.md#L9-L20
+    contrast: already-covered
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Covered in spirit by design principle 8; the break-and-repeat judging method is the
+        addition.
+    keywords:
+      - mutation
+      - flaky
+      - earns its place
+    decision: {state: candidate}
 
   - key: dev-test-workflow
     domains:

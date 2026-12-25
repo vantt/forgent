@@ -3,6 +3,52 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: a-pattern-doc-headline-is-rewritten-on-recurrence-not-appended-below
+    domains:
+      - docs-style
+      - context-memory
+    layer: history
+    what: >-
+      compaction-hardening failed independent review three times at the shape stage on five
+      instances of one defect class (a guard's scope asserted, not measured). The root cause
+      of two of them: a critical pattern's headline said the regen is owned by the feature's
+      last cell and was scoped to one directory, while its corrective ('any lib-touching
+      cell's verify carries the checks') sat three paragraphs down in an append-only
+      recurrence log; two plan revisions cited the pattern by name and followed the
+      headline. The pattern now carries a SUPERSEDED block at its top.
+    notable: >-
+      An append-only learning artifact whose summary is written once and whose corrections
+      are appended transmits its own obsolete advice with the authority of a critical
+      pattern, and under compaction or skim-reading an agent loads the headline and the
+      citation, not the tail. Rule: when a recurrence changes the fix direction, rewrite the
+      headline, and when citing a pattern in a plan quote its current headline verbatim
+      instead of paraphrasing from memory. The companion rule: a shape review that has not
+      executed a command has not started. For fgOS: spec decision-history sections and
+      decision records are append-style narrative, so the entry sentence a reader skims must
+      be kept current.
+    where:
+      - beehive@ec0bf319dd83:docs/history/learnings/20260723-compaction-hardening.md#L16-L65
+    contrast: new
+    host: docs/platform/governance.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: an agent follows a retired instruction because the headline outranks the buried
+        correction; b: the host's decision-history sections are append narrative with no
+        headline-currency rule; c: the pattern had recorded its own fix direction twice
+        before revision 1 was planned; e: the stale advice reads as authoritative. One
+        source, with two plan revisions as its evidence.
+    final_score: 16
+    decision: {state: candidate}
+
   - key: agents-md-tree-contract-test
     domains:
       - docs-style
@@ -164,12 +210,10 @@ lessons:
       Certain phrases ("chốt", "final", "ok ship it") are treated as settlement triggers
       that mandate same-turn spec capture — the agent is expected to detect settlement
       itself, unprompted, rather than waiting to be told to document something.
-    notable: >-
-      Certain phrases ('chốt', 'final', 'ok ship it') are settlement triggers that require
-      same-turn spec capture, so the agent detects settlement itself rather than waiting to
-      be told to document. It risks false triggers and extra writes in exchange for no
-      settled decision going unrecorded; for forgent it supports the owner-attention goal
-      because a settled decision not written down gets re-asked.
+    notable: |-
+      Certain phrases ('chốt', 'final', 'ok ship it') are settlement triggers that require same-turn spec capture, so the agent detects settlement itself rather than waiting to be told to document. It risks false triggers and extra writes in exchange for no settled decision going unrecorded; for forgent it supports the owner-attention goal because a settled decision not written down gets re-asked.
+
+      Update @ec0bf319dd83: STRENGTHENED in 1.12.0 (7fd3e29): AGENTS.md#L51 rule 9 'zero exceptions' now says every flow shape (docs lane and non-cell quick work included) closes through a capture line or an explicit 'nothing settled' statement, and a close with neither is not a close. Host question 6 of the definition of done covers the same.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-scribing/SKILL.md; beehive@1.3.9:AGENTS.md
     contrast: new
@@ -207,11 +251,10 @@ lessons:
       bundle-wide `duplicate_authoritative_for` check in `bee knowledge check` catches
       genuine paraphrase collisions (e.g. "refunds and reversals" vs "reversals and
       refunds") that the skeleton match alone can't.
-    notable: >-
-      Framed explicitly as "the `-v2` failure in a new costume" — the same
-      one-area-one-file-forever discipline the no-bundle mode already had, re-derived for a
-      concept-graph topology where forking is a different, subtler failure mode (silent
-      duplicate authority, not an obviously-named `-v2` file).
+    notable: |-
+      Framed explicitly as "the `-v2` failure in a new costume" — the same one-area-one-file-forever discipline the no-bundle mode already had, re-derived for a concept-graph topology where forking is a different, subtler failure mode (silent duplicate authority, not an obviously-named `-v2` file).
+
+      Update @ec0bf319dd83: Predates by shape: the bundle authoring gate and anti-fork gate landed as f3-2/f3-3 (03d7fce, a073eb4) in the 1.12.0 line; judge broke the first version four ways. No change to the lesson.
     where: []
     legacy_where: '`bee-scribing/SKILL.md` §2 (Anti-fork gate).; beehive@1.18.3:bee-scribing/SKILL.md'
     contrast: extends
@@ -272,6 +315,93 @@ lessons:
         có (fgOS: activated release khác working tree); b: chưa thấy chính sách pin; d: pin
         + drift check. Một nguồn; effort 2.
     final_score: 3
+    decision: {state: candidate}
+
+  - key: migration-coverage-gate-content-addressed-pin-and-unparsed-report
+    domains:
+      - docs-style
+      - quality-gates
+    layer: validation
+    what: >-
+      okf_migrate.mjs gates a doc-area migration by anchor coverage against a
+      content-addressed pin {commit, path, blob_sha, scheme, expected_counts}: the blob is
+      resolved and its sha verified, the declared scheme applied and the derived counts
+      compared to expected_counts, an area with no declared scheme is refused (never passed
+      0/0), a shallow-clone fallback copy is verified by hash-object (missing both is exit
+      1, never a skip), every inventory reports the block-starting lines it could not
+      classify, and a per-anchor fidelity floor measures whether content was migrated or
+      summarised away.
+    notable: >-
+      Each part closes a way a migration can read green while losing content: a pin that is
+      a path (the file may move), an extractor blind to a format (reports 0 anchors and 0
+      lost), a migrated concept that is only a summary. The unparsed report is the
+      visibility that makes format-blindness detectable, and it was used to measure the
+      blindness instead of forcing a scheme around it (476 anchors migrated, 0 lost). The
+      source stays alive as a pointer stub with an anchor map so existing citations resolve.
+      fgOS has done atomic cutovers with provenance headers, so this is a stronger,
+      machine-checked form; relevant only to a future doc-system migration.
+    where:
+      - beehive@ec0bf319dd83:scripts/okf_migrate.mjs#L26-L63
+      - beehive@ec0bf319dd83:scripts/okf_migrate.mjs#L88-L92
+      - beehive@cd9273c81bf3
+      - beehive@ec0bf319dd83:docs/specs/okf-profile.md#L5-L28
+    contrast: extends
+    host: docs/platform/decision-citation-drift/spec.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a doc migration drops or summarises content and the check still passes; b: the
+        host records provenance but no coverage proof; d: a verify-chain gate; e:
+        format-blind extraction reads clean. One source; the host's cutovers are done, so
+        relevance is adjacent. Relevance: adjacent: only matters for a future doc-system
+        migration
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: usecase-layer-proves-conventions-before-core-spec
+    domains:
+      - docs-style
+      - integration-contract
+    layer: craft
+    what: >-
+      OKF keeps the core spec minimal and refers to other standards instead of absorbing
+      them; pairings go in `usecases/<name>/` guides (boundary, how to link, what an agent
+      does, a worked example). They are layered on the core, a bundle that ignores them
+      stays conformant, and a convention that proves itself across several use cases can be
+      proposed for the core.
+    notable: >-
+      A promotion path (use case first, core after repeated use) avoids freezing a
+      convention before it has evidence, and keeps the conformance floor unchanged. The
+      Ossie guide even states where it goes one step past the spec (fragments). Maps to
+      fgOS's rule that a new product area gets a spec before code and to L10 (extend through
+      the door).
+    where:
+      - open-knowledge-format@dfef2d1572ab:README.md#L93-L123
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L39-L44
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L127-L131
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        Adjacent: process for growing a spec. a: absorbing every standard into the core
+        bloats the contract; b: the promotion rule is not written in fgOS design principles.
+        Not d or e. One source.
+    final_score: 2
     decision: {state: candidate}
 
   - key: docs-next-staging-mirror
@@ -506,9 +636,10 @@ lessons:
     what: >-
       Standard Markdown links express directed relationships beyond the directory tree;
       bundle-relative absolute links are recommended, but broken links are tolerated.
-    notable: >-
-      Tree layout is only organization; the knowledge model is graph-shaped. Broken links
-      are visible/incomplete knowledge, not automatic parse failure.
+    notable: |-
+      Tree layout is only organization; the knowledge model is graph-shaped. Broken links are visible/incomplete knowledge, not automatic parse failure.
+
+      Update @dfef2d1572ab: The v0.2 recommendation of bundle-absolute links is gone: v0.3 6 gives one resolution rule for links and path fields, both in-bundle forms are valid, and the spec no longer recommends one (skills advise relative links in bodies, leading / in path fields). Path fields that resolve to a concept are now graph edges (6.4). Broken links are still accepted.
     where:
       - okf@ad30107:SPEC.md
       - okf@ad30107:src/reference_agent/viewer/generator.py

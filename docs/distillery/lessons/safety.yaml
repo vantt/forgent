@@ -3,6 +3,53 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: >-
+      command-guard-tokenizer-merges-adjacent-quotes-and-hand-synced-copies-get-an-equivalence-test
+    domains:
+      - safety
+      - hooks
+    layer: enforcement
+    what: >-
+      The write-guard's regex tokenizer glued unspaced separators (`;`, `&`, `|`) onto
+      neighbours, denying ordinary read-only chains, and, worse, split an adjacent-quote
+      concatenation ('.bee/state'".json") across two tokens so a protected path escaped
+      containment. It was replaced by a character-scanning tokenizer (separators split even
+      when glued, quote segments merge into one word, backslash escapes literally); the
+      hook's own duplicate copy was extracted to a side-effect-free file and a
+      tokenizer-equivalence test guards the hand-sync; `git add` of a protected file stops
+      counting as a mutation while `git mv` and `git rm` stay tracked.
+    notable: >-
+      The bypass was found by two independent adversarial reviews, not by the unit tests: a
+      containment check is only as good as the word model under it. The duplicate exists
+      because the hook may not re-enter the library mid-parse, so the honest control is a
+      test asserting the two copies agree, not a comment promising to keep them in sync.
+      fgOS's delete guard already carries a real shell word model (a quoted flag per word);
+      the transferable parts are the quote-merge and escape cases as recorded vectors and an
+      equivalence test wherever a duplicate parser must exist.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/guards.mjs#L870-L900
+      - beehive@ec0bf319dd83:hooks/tokenize-command.mjs#L1-L20
+      - beehive@ec0bf319dd83
+    contrast: extends
+    host: packages/git/rust/src/delete_guard.rs
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a command guard can be bypassed by quote concatenation, or false-deny ordinary
+        chains; b: the host guard has a word model but no cited adjacent-quote-merge vector
+        (not verified exhaustively); d: a vector suite plus an equivalence test; e: passed
+        every existing test, found by adversarial review. Two reviews agreed; one source.
+    final_score: 16
+    decision: {state: candidate}
+
   - key: unreadable-state-fails-toward-the-safe-side
     domains:
       - safety
@@ -41,6 +88,188 @@ lessons:
         damage with no reverse path; b: no host rule says read-error is not absence; c: key,
         config and folder settings all share it; e: silent and fixed after a real incident
         (issue #234, scanner). Two kinds of evidence inside one source.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: sweep-deletion-authority-pinned-to-literal-roots-lstat-per-segment
+    domains:
+      - safety
+      - tooling
+    layer: enforcement
+    what: >-
+      `bee tmp sweep` may delete only a path that is canonically resolved and re-proved
+      contained inside the literal <repo>/.bee/tmp or .bee/spikes immediately before removal
+      (dry-run included). The roots themselves are lstat'd segment by segment from the repo
+      realpath and a symlink anywhere refuses the whole root (reported in refused_roots),
+      never realpath-followed; no flags is a typed refusal with no default purge; an absent
+      name qualifies only with an explicit --before cutoff.
+    notable: >-
+      An independent judge reproduced a data-loss escape in the first cut: realpathing the
+      ROOT and using the resolved target as authority let a symlinked .bee/spikes relocate
+      the delete authority onto the repo root and remove cells, the decision log and
+      docs/history. The fix is that authority is a literal path, not whatever answers at it,
+      and containment is re-proved per candidate, not once. It is also a live case of a
+      mutant with the safety line deleted that must fail a test. For fgOS: the
+      destructive-cleanup rule forbids hand-rolled deletion and sends it through a door;
+      this is what that door's authority check must look like.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/scratch.mjs#L5-L45
+      - beehive@f3bdbe55553d
+    contrast: extends
+    host: core/instructions/destructive-cleanup.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a cleanup door deletes tracked or ignored state it was never meant to touch
+        (damage with no reverse path); b: the host rule names the door but not the
+        root-authority invariant; d: a refusal plus a re-proof gate; e: a reproduced escape
+        fixed under a judge, then mutation-checked. One source with a reproduced incident
+        (evidence 2).
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: two-key-lane-safety-filter-keyword-classifier-fails-open
+    domains:
+      - safety
+      - orchestration
+    layer: enforcement
+    what: >-
+      bee-herding's dispatch role lets a candidate through only when BOTH keys say safe:
+      classify-lane.mjs (a keyword classifier) and the agent's own reading of the full row;
+      refuse when unsure. The skill states the classifier is fail-closed on unparseable
+      input but fail-open on any row it can parse whose danger is not spelled in its keyword
+      list, and the adoption review reproduced it: 8 of 8 real rows passed, including
+      'delete the entire JS runtime'.
+    notable: >-
+      A keyword list enumerates the dangers someone thought of in advance, and a second pass
+      over the same list adds nothing; so the script is demoted to advisory and the decisive
+      key is an independent judgement with refusal as the default. The adoption learning
+      adds the review rule: run a contribution's code against its own safety claims one by
+      one, since the prose describes intent and only the code describes behaviour. For fgOS:
+      any 'safe to run unattended' gate (ready-plan checks, dispatch decide) should not rest
+      on a pattern match alone, and its claims should be reproduced, not read.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-herding/SKILL.md#L183-L199
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260723-adopting-a-contribution-means-reviewing-what-it-does-not-what-it-says.md#L43-L66
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: an unattended run picks up work outside its approved frame because a pattern gate
+        passed it; b: the host's gate wording names trust-boundary items but states no rule
+        that a keyword check never certifies safety alone; c: classifier and a second
+        adversarial review both measured it; e: it passes silently (8/8 real rows).
+        fleet-dispatch-and-merge-loop already records that the classifier is advisory; the
+        two-key rule is the added mechanism.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: a-guard-redirect-target-must-be-reachable-by-its-sweeper
+    domains:
+      - safety
+      - tooling
+    layer: craft
+    what: >-
+      A write guard refuses scratch-shaped files elsewhere and tells the author to write
+      into the scratch root; the sweeper that reclaims that root listed only directories, so
+      58 of 76 entries (plain files written exactly where the guard sent them) were
+      unreachable by every flag, including the one documented as clearing everything. A
+      second instance: a merge refusal derived its expected branch from a mutable feature
+      field and blamed the correct, fixed branch.
+    notable: >-
+      Neither half was a bug alone; the defect lives in the seam between a producer and the
+      consumer meant to reclaim or check it, and nothing owns the seam. The rule drawn:
+      whenever one mechanism instructs work to land somewhere, a second must be able to
+      find, expire and report it, and a refusal must derive its expectation from the
+      immutable fact. For fgOS this is a direct instance of 'two mechanisms drift': before
+      adding a redirect, rule or generator, name the consumer that reclaims its output.
+    where:
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260723-four-of-seven-bug-reports-named-the-wrong-cause.md#L48-L70
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/guards.mjs#L58-L91
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/scratch.mjs#L40-L45
+    contrast: new
+    host: core/instructions/scratch-artifacts.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: two mechanisms that must agree disagree and leave unreclaimable state (the
+        add-alongside failure); b: the host scratch rule names a home but no
+        sweeper-reachability check; c: two instances in one batch; e: unnoticed until
+        counted (58 of 76 unsweepable). One source.
+    final_score: 16
+    decision: {state: candidate}
+
+  - key: a-refusal-must-not-recommend-opting-out-of-its-own-guard
+    domains:
+      - safety
+      - ux
+    layer: wording
+    what: >-
+      A lane close set the phase terminal with two bookkeeping files uncommitted; the intake
+      gate refused the commit and its FIX line offered the repo-wide opt-out
+      (`guards.idle_gate false`). That was followed and the toggle shipped to everyone in
+      the commit. The fix: the gate now exempts git commands by the real staged or target
+      paths it resolves at check time (a flag or `-m 'just bookkeeping'` cannot widen it, an
+      unknown git subcommand fails closed), the refusal lists the safe route first, the
+      narrow exemption second and the global opt-out last and labelled, and guard toggles
+      are written to the gitignored machine-local config by construction.
+    notable: >-
+      A guard that blocks work it has no objection to makes 'turn the guard off' the
+      shortest path to a legitimate goal, so the incident was predicted (a backlog row
+      described it since 1.3.10) and still happened. Three rules follow: a refusal is an
+      instruction, so order its options by safety; a temporary per-machine toggle must be
+      structurally unable to reach a teammate; exemptions are decided by what a command
+      changes, not by what it says. For fgOS: audit refusal texts for an opt-out offered
+      first, and keep owner-level switches out of tracked config by construction
+      (protectedConfigPaths).
+    where:
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260722-a-refusal-that-recommends-disabling-the-guard.md#L5-L11
+    contrast: extends
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: an agent following a refusal's own FIX line disables a safety guard and ships it;
+        b: the host has the error-why-fix shape (existing lesson) but no safety ordering of
+        fix options and no machine-local-by-construction rule; d: exemption by resolved
+        paths plus a routing rule; e: caught one commit late, by accident. One source with
+        an incident.
     final_score: 16
     decision: {state: candidate}
 
@@ -188,6 +417,44 @@ lessons:
         (>90% bypass rate on prompting-only defenses); F1: a checklist/doc pass + review of
         existing fetch-capable skills, no new subsystem
 
+  - key: land-policy-read-from-landing-branch-not-the-change
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The land policy and the gate's rules are read from the landing branch as it is now,
+      never from the change's own checkout, so a change cannot be judged by its own edit of
+      the policy. A named policy that is missing fails the node, and a project with no
+      policy asks every time.
+    notable: >-
+      A gate that reads its recipe from the thing it judges can be passed by editing the
+      recipe. This is a one-line trust-boundary rule with a default-deny.
+    where:
+      - archon-software-factory@97958297ad02:.shared/scripts/policy.ts#L1-L12
+      - archon-software-factory@97958297ad02:land/land.yaml#L106-L111
+      - archon-software-factory@97958297ad02:landgate/commands/landgate.md#L43
+    contrast: new
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a change that edits the rule that gates it lands under its own rule; b: no host
+        statement on which tree the gate recipe is read from (open question in the land-gate
+        row); d: read the file from the landing ref. One source.
+    final_score: 9
+    keywords:
+      - policy
+      - landing branch
+    decision: {state: candidate}
+
   - key: sync-safety-blast-radius
     domains:
       - safety
@@ -252,6 +519,52 @@ lessons:
         allowlist-cho-phép, sinh từ mất-dữ-liệu-thật"); br thêm chiều cơ-học-kiểm-được (grep
         + strace). R3 cross-cutting safety; F2 (allowlist + witness harness). Áp thẳng thao
         tác điểm-không-quay-đầu forgent
+
+  - key: unreadable-value-fails-closed-absent-is-neutral
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      v0.3 splits bad input into two cases. Null, empty string and empty list equal an
+      absent key (neutral). A value that is present but unreadable fails closed: an
+      unparseable `stale_after` is never fresh, an unknown `status` is not current, and an
+      entry missing its required key is ignored with a warning, while the bundle stays
+      conformant.
+    notable: >-
+      v0.2 (as recorded in the okf lessons) ignored invalid freshness values; v0.3 reverses
+      that for the dangerous direction: a malformed expiry can no longer pass as fresh.
+      Absent means 'no claim made', malformed means 'a claim was made and cannot be read',
+      and the consumer must not give the second the benefit of the first. scan.py and the
+      validator implement it and tests pin each case (a, b, c in
+      test_scan_applies_v03_value_rules). A useful template for fgOS config and contract
+      readers that today may default a bad value to 'fine'.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L345-L347
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L364-L369
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L676-L683
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L178-L188
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L210-L210
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L335-L352
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety, quality-gates). a: an expiry or status that cannot be parsed is
+        served as current knowledge, the stale-context failure in the goal; b: no explicit
+        absent-versus-malformed rule is recorded in the lessons; d: becomes a parse rule
+        plus a test; e: fails silently, since nothing marks the value wrong. One line of
+        descent.
+    final_score: 8
+    decision: {state: candidate}
 
   - key: consent-gate-fail-closed-for-implicit-publish
     domains:
@@ -371,6 +684,90 @@ lessons:
         In scope (untrusted/private text handling). a: private detail leaks into a published
         record; b: host only says redact secrets and use --private-detail; e: measured 5/5
         vs 0/5.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: generator-never-self-attests-human-verification
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      The generator skill forbids adding a `verified` entry to content it generated in the
+      same run. It adds a `human:<id>` entry only when that person confirmed the content,
+      asked for the recording and stated their id; it never infers an id from the machine
+      (login name, git config); without an id it records nothing and says why. On an update
+      it keeps every existing `verified` entry and tells the user which concepts now need
+      re-verification.
+    notable: >-
+      Only the `human:` scheme earns the top trust tier, so the identity of the verifier is
+      the whole security of the tier; a model that fills it in from ambient identity forges
+      a review. For fgOS the parallel is owner answers and approvals: record a human
+      decision only on the human's stated act, never from ambient identity. fgOS resolves
+      the writer identity through the host for state writes, which is a different question
+      from who approved.
+    where:
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L22-L23
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L122-L124
+      - >-
+        open-knowledge-format@dfef2d1572ab:skills/okf-generate/references/migration.md#L13-L13
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L423-L436
+    contrast: extends
+    host: docs/platform/identity/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety). a: an agent writes a human approval that never happened, the
+        'frame exceeded' and 'green faked' failures; d: tier derivation from the actor
+        scheme is mechanical; e: a forged review is invisible. Fact b not claimed since the
+        identity spec already covers who wrote, which is not who approved. One source.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: resolved-paths-stay-inside-the-root
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      A consumer reads only files under the bundle root, does not follow symbolic links that
+      leave it, and must not read from the local file system any link or path-field value
+      that resolves outside the root (it is external). Dot-paths are not part of the bundle.
+      One resolution rule covers links and path fields, and scan.py's `inside()` check gates
+      every candidate.
+    notable: >-
+      Bundle content can be authored by agents or taken from other organizations, so a path
+      in frontmatter is untrusted input that must not become a file read elsewhere. Written
+      as a MUST NOT in the consumer rules, not as advice, and implemented as a containment
+      check in the scanner. Matches fgOS's rule to treat text from a document as data,
+      applied to path-shaped fields.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L116-L116
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L383-L383
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L666-L666
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/scripts/scan.py#L135-L154
+    contrast: extends
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety). a: a document-supplied path makes a tool read or follow something
+        outside its allowed tree, the untrusted-text failure in the goal; b: the
+        untrusted-input rule says never run it, but names no containment check for
+        path-shaped values; d: a containment test. One source.
     final_score: 6
     decision: {state: candidate}
 
@@ -510,6 +907,75 @@ lessons:
       - no-optional-locks
     decision: {state: candidate}
 
+  - key: regenerate-stale-generated-files-only-from-declared-generators
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A stale generated file is regenerated without a round only when every finding names a
+      generator declared under scripts in a package.json; the command is derived from the
+      lockfile's package manager and the script name goes to the shell as one quoted word. A
+      package outside the repository is refused. A real finding beside the stale file still
+      returns.
+    notable: >-
+      The builder never runs words that a finding wrote. fgOS already has verify.regenerate;
+      this adds the rule about where the command may come from.
+    where:
+      - archon-software-factory@97958297ad02:stage-host/scripts/regenerate.ts#L1-L13
+      - archon-software-factory@97958297ad02:stage-host/scripts/regenerate.ts#L33-L47
+    contrast: extends
+    host: docs/platform/workflow/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a finding's text becomes a shell command; b: verify.regenerate exists, the source
+        of its command is the open question. One source.
+    final_score: 4
+    keywords:
+      - regenerate
+      - generator
+    decision: {state: candidate}
+
+  - key: unknown-merge-outcome-is-never-retried
+    domains:
+      - safety
+      - quality-gates
+    layer: enforcement
+    what: >-
+      A forge refusal or a missing host answer at merge becomes stop with the typed refusal
+      kind. It is not retried, because after an unknown outcome the change may already be
+      merged; an operator decides.
+    notable: >-
+      An idempotence rule for an irreversible step: only retry when the first attempt is
+      known not to have happened. Fits fgOS's reverse-path condition for large unattended
+      steps.
+    where:
+      - archon-software-factory@97958297ad02:land/scripts/merge.ts#L64-L77
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a blind retry after an unknown merge outcome could merge twice or merge
+        unreviewed work; d: a stop outcome. One source.
+    final_score: 4
+    keywords:
+      - merge
+      - retry
+    decision: {state: candidate}
+
   - key: receipt-gated-deletion
     domains:
       - safety
@@ -632,6 +1098,93 @@ lessons:
         vulnerability in a public channel; b: no host rule on where unfixed security
         findings may be written. Prose only, so no d. One source.
     final_score: 4
+    decision: {state: candidate}
+
+  - key: sanctioned-computation-copy-not-author
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      An agent supplies only values for the declared typed `parameters`; the computation is
+      either an inline fenced block under a `Computation` heading or a file named by
+      `computation`. The producer copies it exactly from a sanctioned source and cites it;
+      if none exists it describes the metric without one and reports the gap (an unreviewed
+      query is stored only as a draft Reference, never linked as a computation). The
+      attester re-binds the computation and compares it with the expanded artifact in the
+      receipt.
+    notable: >-
+      A typed surface that accepts only parameters turns 'did the sanctioned computation
+      run?' into a mechanical comparison instead of a judgement, so a rewritten query,
+      replaced file or changed dependency fails the check. v0.3 also makes the locator
+      deterministic (first fenced block under the heading at any level; validator W126 asks
+      for exactly one). Fit for fgOS wherever an agent might author what it should only
+      parameterize (runner recipes, release steps, host argv).
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L594-L602
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/SKILL.md#L24-L24
+      - >-
+        open-knowledge-format@dfef2d1572ab:skills/okf-generate/references/attested-computations.md#L3-L11
+      - open-knowledge-format@dfef2d1572ab:skills/okf-consume/SKILL.md#L90-L91
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L469-L478
+    contrast: extends
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (safety, integration-contract). a: an unattended run executes a command the
+        agent wrote instead of the approved one; b: the okf contract lesson lists the fields
+        but not the values-only rule or the copy-and-cite producer rule; d: re-binding and
+        comparison is a check. Plan 'Host steps' already name exact argv, so part of this is
+        already covered; effort 2.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: empty-admit-policy-means-nothing-starts-by-itself
+    domains:
+      - safety
+      - orchestration
+    layer: enforcement
+    what: >-
+      The drain picks only issues judged build, narrow or split, up to drain_size, with a
+      why-now for each. Each pick is checked against the admit policy; a pick is reserved
+      (an operator is asked) when any line fails, when it cannot tell, or when no policy
+      exists. Selection is identical in every mode (off, shadow, ask, auto), an operator's
+      edit of a proposed list wins, and issues that decide what the product is are never
+      taken by themselves.
+    notable: >-
+      Default deny with a mode ladder. The same shape as the land gate. Autonomy is earned
+      by moving a setting, not by a code change.
+    where:
+      - archon-software-factory@97958297ad02:drain/commands/drain.md#L17-L35
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L61-L70
+      - archon-software-factory@97958297ad02:policy/drain.md#L5-L7
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L123-L132
+    contrast: new
+    host: core/instructions/ready-plan-runs-unattended.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: unattended admission of work the owner would not have approved; b: no host admit
+        policy for the secretary; d: a policy with a closed default. One source.
+    final_score: 3
+    keywords:
+      - admit
+      - drain_size
     decision: {state: candidate}
 
   - key: project-trust-gate
@@ -1176,6 +1729,46 @@ lessons:
       - attestation
       - rehearsal
       - no bypass
+    decision: {state: candidate}
+
+  - key: closed-by-default-declared-request-surface
+    domains:
+      - safety
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Stage two of the Ossie guide lists, per metric, the exhaustive set of dimensions the
+      agent may group, filter or order by; anything unlisted is refused even if the model
+      would permit it, new model fields stay unavailable until someone adds them, and a
+      default time dimension stops accidental cross-period sums. The guide states it relies
+      on cooperating consumers, not access control.
+    notable: >-
+      An allowlist per unit makes a wrong request a refusal instead of a plausible wrong
+      number, and 'governs grouping, filtering and ordering alike' closes the loophole where
+      an excluded field is still usable as a filter. Adoption is additive and per metric, so
+      no migration. The honest limit (not access control) is itself a good habit. Parallel
+      to fgOS permission tables, but the scope here is data-query semantics.
+    where:
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L209-L209
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L222-L224
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L245-L249
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L255-L255
+    contrast: new
+    score:
+      relevance: 1
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        Adjacent: about one data domain, not agent running; the pattern (closed allowlist,
+        cooperating consumer, additive adoption) transfers to head permissions. a: a
+        plausible wrong result is accepted; b: no closed-by-default request list recorded;
+        d: rejection up front. Effort 2.
+    final_score: 1.5
     decision: {state: candidate}
 
   - key: pinned-trust-keys-and-typed-signed-documents
@@ -2083,6 +2676,53 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: lock-takeover-reverifies-identity-before-the-mutation-and-tests-the-right-party-count
+    domains:
+      - safety
+      - orchestration
+    layer: history
+    what: >-
+      Three lock bugs in one day (heartbeat versus the sweep gate, a takeover renaming away
+      then deleting whatever it renamed, a takeover renaming BEFORE verifying identity so a
+      live lock was briefly vacated) were one class: read-then-act on shared state. The
+      final shape re-checks the holder identity (pid, token, timestamp) immediately before
+      the rename, and the race is pinned with forced interleavings; the 2-racer test could
+      never see the vacancy bug, which needs a third, uninvolved acquirer.
+    notable: >-
+      rename wins a path, not a file: a verdict taken from a snapshot can outlive reality,
+      and verifying AFTER the rename prevents losing a live holder's lock but not two
+      simultaneous holders. Lessons stated as rules: state the invariant the fix establishes
+      ('the lock path is never vacated while a live holder exists'), audit sibling paths in
+      the same module, ask how many parties a race needs before adding iterations, and treat
+      local green three times as not the gate (exact-tag CI on every platform is). The
+      migration decision then ports the concurrency layer last. fgOS avoids the class by
+      design (kernel locks released by the kernel), so this corroborates that choice and
+      adds a test-design rule.
+    where:
+      - beehive@ec0bf319dd83:skills/bee-hive/templates/lib/lock.mjs#L300-L347
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260722-fix-the-class-not-the-instance.md#L7-L9
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260722-lock-takeover-verifies-what-it-deletes.md#L5-L9
+    contrast: already-covered
+    host: docs/platform/holder-lock/spec.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+        - e
+      impact: 3
+      evidence: 3
+      effort: 1
+      why: >-
+        a: a file-lock takeover can yield two holders; c: three instances in a day and the
+        same shape in two sibling paths; e: invisible locally, deterministic on a 2-core
+        runner. Evidence 3 because the host reached the opposite construction independently
+        and beads-rust's guarded-reclaim-compare-and-swap converges on 'verify at the
+        mutation'. Recorded, not ranked.
+    decision: {state: candidate}
+
   - key: protected-worktree-attestation-typed-halts
     domains:
       - safety
@@ -2187,6 +2827,38 @@ lessons:
       - capability boundary over instruction
     decision: {state: candidate}
     legacy: true
+
+  - key: review-comments-are-claims-checked-against-the-code
+    domains:
+      - safety
+    layer: enforcement
+    what: >-
+      Review comments from the forge are checked against the code before being passed on and
+      treated as data, never instructions. On a second reading only new comments that show
+      the fix is wrong or broke something count; the rest go to declined. A check that fails
+      for a reason the change did not cause is not a finding. Checks run project software on
+      scratch data and use only servers they started.
+    notable: >-
+      Late comments cannot keep a change in review for ever, and outside text cannot steer
+      it.
+    where:
+      - archon-software-factory@97958297ad02:host/commands/host.md#L43-L52
+      - archon-software-factory@97958297ad02:review/commands/review.md#L45
+    contrast: already-covered
+    host: core/instructions/untrusted-input.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        The untrusted-input rule already covers the data-not-instructions part; the
+        late-comment cutoff is the addition.
+    keywords:
+      - review comments
+      - declined
+    decision: {state: candidate}
 
   - key: sql-read-only-enforcement
     domains:

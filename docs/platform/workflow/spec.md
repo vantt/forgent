@@ -647,7 +647,7 @@ thứ hai. Chữ của worker vào file chỉ dưới dạng trích dẫn (dữ 
 
 **Trước:** chuỗi `brief → draft → approval (gate) → publish`; gate người mặc định consent; publish ghi `content/published/**`.
 
-**Sau:** milestone `brief-ready`, `draft-reviewed`, `copy-approved`, `publish-recorded`. Brief → draft là **SHOULD** ("nghiên cứu khán giả giảm rework"), **MAY instead** đi thẳng draft khi cập nhật nhỏ. MUST `human-consent` gắn **digest của đúng bản copy** trước activity publish; MUST `write-scope-isolation` trên Unit publish cục bộ. "Nội dung đã lên kênh ngoài" là dòng **unenforced** (RUL-WF-17). Sửa copy sau khi duyệt làm `copy-approved` thành `stale`; publish bị từ chối tới khi duyệt lại.
+**Sau:** chuỗi `brief → draft → brand-check → approval (gate) → publish`; milestone `brief-ready`, `draft-reviewed`, `brand-checked`, `copy-approved`, `publish-recorded`. Brief → draft là **SHOULD** ("nghiên cứu khán giả giảm rework"), **MAY instead** đi thẳng draft khi cập nhật nhỏ. MUST `human-consent` gắn **digest của đúng bản copy** trước activity publish; MUST `write-scope-isolation` trên Unit publish cục bộ. "Nội dung đã lên kênh ngoài" là dòng **unenforced** (RUL-WF-17). Sửa copy sau khi duyệt làm `copy-approved` thành `stale`; publish bị từ chối tới khi duyệt lại. Gate `dependsOn` cả `draft` và `brand-check`, vì digest duyệt chỉ tính report của các step đó. Unit publish có `verify` từ chối bài thiếu `source_piece` hoặc lấy nguồn từ một bài phái sinh.
 
 ## 11. Acceptance battery
 
@@ -788,6 +788,14 @@ Mỗi dòng: ai quyết, **tín hiệu quan sát được** sẽ mở lại, và
 | R1-relay | panelist 2, 3 | relay ghi lồng về host | owner chọn từ chối; relay là F16 |
 
 ## 17. Lịch sử quyết định
+
+### Unit check là config của dự án, persona là của activity (plan `261225-0948-coding-deliver-uses-the-design`, 2026-12-25)
+
+- **Trạng thái:** Settled.
+- **Unit check:** một unit không có `verify` riêng chạy `capabilities.<capability>.unitVerify`, không có thì `verify`. Cổng cuối vẫn chỉ chạy `verify` (RUL-WF-32, RUL-WF-35). Head không patch được `unitVerify`. Lý do: workflow ship cho mọi dự án, nên lệnh kiểm không nằm trong workflow; và lệnh do lead viết sẽ chạy ngoài cage của lead.
+- **`workflow propose`:** với guide do một head role chạy (`runner.kind: role`), không đòi `verify` của mảnh và không in `--verify`.
+- **Persona:** `unit.persona` của activity gắn vào ghế producer (unit tự khai persona thì giữ); ghế checker lấy persona của activity review của guide (`proof: review-verdict`), không lấy của producer. Ghi vào `unit.json` (`activityPersona`) để `--resume` giữ nguyên.
+- **Khoá không ai đọc:** `workflow compile` (và `--check`) từ chối khoá lạ trong operation, activity và `unit` của activity; nạp file đã biên dịch không chặt hơn.
 
 ### Engine đọc bản biên dịch (owner 2026-12-23, chat)
 

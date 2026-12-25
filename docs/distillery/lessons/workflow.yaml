@@ -228,6 +228,43 @@ lessons:
         exploring/planning skill prose, not a new subsystem; E1: one source, not yet
         dogfooded locally; F1: a documentation/prompt addition to existing skills, no code
 
+  - key: remaining-work-is-read-from-the-forge-not-the-change-text
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      After a merge, a script reads the source issue from the forge: closed, absent or a
+      work order means done; otherwise an agent judges what remains, and only the plan or a
+      recorded decision can name the next change. A failed forge read fails the run so it
+      does not show as done. The agent may not ask for something already settled.
+    notable: >-
+      Done is read from the system of record, never parsed from text, and an unknown is a
+      failure, not a pass.
+    where:
+      - archon-software-factory@97958297ad02:remaining/remaining.yaml#L2-L11
+      - archon-software-factory@97958297ad02:remaining/scripts/read.ts#L2-L9
+      - archon-software-factory@97958297ad02:remaining/commands/remaining.md#L33
+    contrast: extends
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an item is marked done while its issue still holds work; b: the host closes a row
+        only through a done plan but has no after-merge remaining-work read; d: a script.
+        One source.
+    final_score: 9
+    keywords:
+      - remaining
+      - issue state
+    decision: {state: candidate}
+
   - key: worktree-isolated-parallel-cook
     domains:
       - workflow
@@ -351,6 +388,51 @@ lessons:
       - asymmetric escalation
     decision: {state: candidate}
     legacy: true
+
+  - key: second-pass-write-may-augment-never-shrink
+    domains:
+      - workflow
+      - orchestration
+    layer: enforcement
+    what: >-
+      When a later pass (the web pass) rewrites a concept that an earlier pass built from
+      real metadata, the write tool compares the new document with the one on disk and
+      refuses if the `# Schema` field set loses any field or the `sources` list gets
+      shorter. The error names up to ten missing fields and tells the agent to read the
+      existing doc again and re-call with everything preserved.
+    notable: >-
+      Pass ordering is enforced by the write tool, not by the prompt: the first pass owns
+      the facts taken from authoritative metadata, and a later pass may only add. A
+      merge-by-addition check on the two cheapest invariants (field names, source count) is
+      enough to stop the common loss of data in a re-synthesized document, and it needs no
+      model judgement. For fgOS this matches the rule that a producer keeps what it does not
+      own, applied to a second agent writing the same file in a different stage.
+    where:
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/tools/bundle_tools.py#L153-L197
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/runner.py#L278-L298
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (workflow, orchestration). a: two stages writing the same artifact can drop
+        what the first stage computed, a collision inside one item; d: lands as a count/set
+        check in the stage's write path. Evidence 2: shipped in the reference agent with a
+        specific refusal text. Effort 1. peripheral: the pass agent scored it 2, a
+        refinement of a mechanism the host already has, not a new capability for the core
+        domain.
+    final_score: 8
+    keywords:
+      - augment not replace
+      - web pass
+      - schema field set
+    decision: {state: candidate}
 
   - key: phased-chain-with-four-gates
     domains:
@@ -1449,6 +1531,88 @@ lessons:
       - transcript observability
     decision: {state: candidate}
     legacy: true
+
+  - key: a-reported-cause-is-a-hypothesis-disprove-it-first
+    domains:
+      - workflow
+      - self-improvement
+    layer: history
+    what: >-
+      Seven issues were filed in one day; every symptom was real, four named a cause that
+      measurement disproved (an ID allocator that does not exist, three 'inconsistent' names
+      that are one slug plus one drifting field, a verify run that nothing triggers, scratch
+      scripts bee never surfaces). Rule: treat the reported cause as a hypothesis, spend the
+      first move grepping for the code the report assumes exists and timing the behaviour it
+      assumes happens, and say plainly in the fix and the reply when it is 'symptom real,
+      cause wrong'. A related rule: a flag is honoured or explained, never silently dropped.
+    notable: >-
+      The reporter's explanation arrives in the title, where it reads as a finding and a
+      fixer scopes from it; three of the four would have sent the fix into code that does
+      not exist. This is the same posture as the host's investigating skill (prove the cause
+      before anything is planned) and as the contribution-review rule. Recorded as
+      independent corroboration with a measured 4-of-7 rate.
+    where:
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260723-four-of-seven-bug-reports-named-the-wrong-cause.md#L14-L46
+    contrast: already-covered
+    host: domains/coding/skills/fgos-coding-investigating/SKILL.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        Host already requires a proven cause before a fix; the source adds a measured 4-of-7
+        rate. Recorded, not ranked. peripheral: a working habit already covered by fgOS
+        investigating doctrine; recorded as corroboration, not a new capability.
+    decision: {state: candidate}
+
+  - key: backlog-event-sourced-pbis-crypto-ids-generated-view
+    domains:
+      - workflow
+      - integration-contract
+    layer: content
+    what: >-
+      backlog-unification (locked v2, plan documents only at this head) makes the
+      append-only machine store the one backlog: PBIs are `{kind:'pbi',
+      event:add|status|amend, id}` events in .bee/backlog.jsonl folded last-event-wins per
+      field, ids are `p-<8 hex>` from crypto randomness (no read-then-increment), CLI verbs
+      replace every hand edit, docs/backlog.md becomes a generated, CLI-owned, write-guarded
+      view (done and declined as one-line links so it stays short), and the status enum
+      matches reality (proposed, in-flight, parked, done, declined). Measured motive: 76
+      unique ids, a P50 duplicate from hand allocation, three decorated status cells that
+      exact-enum matching miscounted, five skills hand-editing one table.
+    notable: >-
+      Independent convergence with fgOS's work-item door: events are the truth, rendered
+      markdown is a projection, ids come from a mint door, and the herding classifier must
+      read the store, not the view. Recorded as corroboration (the host already uses p-<8
+      hex> ids) and for two details: a second writer of the view ('backlog rank --write') is
+      retired as the double-truth trap, and decorated values are normalised with their
+      decoration preserved in notes, never dropped. This is a plan, not shipped code, at
+      ec0bf319dd83 (no pbi events in backlog.mjs).
+    where:
+      - beehive@ec0bf319dd83:docs/history/backlog-unification/CONTEXT.md#L9-L36
+    contrast: already-covered
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - e
+      impact: 3
+      evidence: 3
+      effort: 1
+      why: >-
+        a, c and e are shown by the source's own measured counts; evidence 3 because the
+        host reached the same design independently (work-item door, id minting). Recorded,
+        not ranked. peripheral: at this head the source has only a design for it
+        (backlog.mjs unchanged), and fgOS already keeps work items in the event record.
+    decision: {state: candidate}
 
   - key: control-plane-freeze-staged-runway
     domains:

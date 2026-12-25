@@ -2,6 +2,7 @@
 //! of this module, and dispatches a bound seat through the assignment runner on [`HostExecution`]
 //! (`dispatchBound`, (retired Node module `src/runner/execution/run.mjs`; last at `85760c6f2`)).
 
+use fgos_execution_engine::assignment::builder::InstructionKind;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -291,6 +292,9 @@ impl<A: CaseAdmission + Sync> UnitRunHost for HostUnitRun<A> {
         machine::git(worktree, main_root)
     }
 
+    fn instruction_file(&self, kind: InstructionKind, domain: &str, name: &str) -> Option<PathBuf> {
+        crate::wiring::instructions::instruction_file(&self.payload_root(), kind, domain, name)
+    }
     fn read_unit_source(&self, options: &Value) -> Result<Value, RunUnitError> {
         records::read_unit_source(options)
     }
