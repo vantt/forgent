@@ -3,66 +3,101 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
-  - key: orchestration-protocol-v1
+  - key: cross-language-contract-parity-check
     domains:
       - integration-contract
-    layer: content
+      - quality-gates
+    layer: validation
     what: >-
-      Contract công khai versioned cho consumer ngoài (Symphony là consumer đầu tiên):
-      discovery trước mutation (`query contract --json` — không auto-init), mỗi lệnh
-      `--json` in đúng 1 JSON envelope ra stdout, exit codes cố định (0/2/3/4/5), timeout
-      semantics ("mutation timeout = unknown outcome → rediscover trước khi retry"),
-      forward-compat (unknown fields tolerated, unknown protocol version = hard fail),
-      "branch on error `code`, never on message", output limit 16 MiB.
+      A doctor check (EV1/EV2) enforces that the Python event writer and the Go reader agree
+      on one event-type enum and one required-payload-key set per type. Python is canonical;
+      the Go side is parsed out of `writer.go` source (EventType constants, `*Data` struct
+      json tags: a tag without `omitempty` is required). Any drift is a FAIL. The same
+      pattern covers the Go signal allowlist (SO1) and Go path helpers.
     notable: >-
-      đây là cách đúng để 2 agent system nói chuyện qua CLI — sinh ra từ chính nhu cầu tách
-      Symphony; cấm path-dependency/submodule/fork, chỉ protocol + released artifacts. Bên
-      consumer thực chứng: symphony:typed-runtime-boundary.
+      Born from a P0 incident where the two sides disagreed on the schema. The idea: when
+      two languages cannot share one schema file at runtime, parse one side's source in a
+      check and compare against the canonical side, not duplicate by hand and hope. It keeps
+      the Go binary free of a YAML dependency. Trade-off: the regex over Go source is
+      brittle to formatting changes. Relevant to the host's Rust-host-plus-Node boundary.
     where:
-      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
-      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
-      - symphony@2f0b257:docs/contracts/harness-runtime-v1.md
-      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
-      - symphony@2f0b257:crates/harness-symphony/src/harness_protocol.rs
-    legacy_where: >-
-      `docs/contracts/harness-orchestration-v1.md`, `crates/harness-cli/src/interface.rs`
-      (machine_mode); beehive@1.18.3:bee-herding/SKILL.md
-    contrast: extends
-    host: docs/platform/runner/contracts/routing-handoff.md
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_event_schema.py#L1-L33
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_signal_ownership.py#L1-L34
+    contrast: new
+    host: packages/distribution/contracts/doctor-registry.v1.json
     score:
       relevance: 2
       facts:
         - a
-        - b
         - c
         - d
+        - e
       impact: 4
-      evidence: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a writer and a reader disagree on required keys and events are lost; c: EV1, EV2,
+        SO1, SK1 reuse the shape; d: a failing check; e: the drift was silent until the P0
+        audit. Evidence 2: fixed from a measured incident. Effort 1: one check per contract.
+    final_score: 16
+    keywords:
+      - EV1
+      - parity
+      - json tag
+      - canonical side
+    decision: {state: candidate}
+
+  - key: schema-file-single-truth-warn-then-hard
+    domains:
+      - integration-contract
+    layer: enforcement
+    what: >-
+      run.yaml, signal, session event, spawn request and concurrency lock each got a
+      machine-readable schema file under `.fgOS/schemas/state/`; the validator interprets
+      the file at the store write boundary. The hand-written field list in `artifacts.yaml`
+      was deleted (it 'silently drifted') and replaced by a pointer plus notes for what a
+      type list cannot carry. Validation ships in WARN mode (`FGOS_SCHEMA_VALIDATION_MODE`,
+      default warn) through a bake period and flips to hard only after a clean bake; if the
+      schema file or jsonschema is missing, validation is skipped and a write is never
+      blocked.
+    notable: >-
+      The rollout rule is the transferable part: a new write-boundary validator starts
+      non-blocking, logs each violation, and becomes a gate after a clean observation
+      window, and an absent validator must fail open on infrastructure, never on data.
+      Python event/signal modules are now derived from the schema files. Trade-off: WARN
+      mode means invalid state can still be written during the bake. For the host this is
+      the safe adoption path for any new contract check on state that older callers still
+      write.
+    where:
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/schema/state_run.py#L10-L14
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/schema/state_run.py#L28-L43
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/schema/state_run.py#L63-L81
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/artifacts.yaml#L58-L70
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - d
+        - e
+      impact: 4
+      evidence: 2
       effort: 2
       why: >-
-        a: retrying a timed-out mutation duplicates it; b: routing-handoff lacks
-        unknown-outcome-then-rediscover rule; c: applies to every consumer call; d: fixed
-        exit codes and one-envelope rule are checkable.
-    final_score: 12
-    decision:
-      state: candidate
-      reason: >-
-        porting-log row orchestration-protocol-v1
-        (repository-harness:orchestration-protocol-v1 + symphony:typed-runtime-boundary +
-        beehive:fleet-dispatch-and-merge-loop): **E3 sau symphony scan (2026-07-13)**:
-        harness ĐỊNH NGHĨA protocol v1, symphony là CONSUMER độc lập thực chứng qua ranh
-        giới product thật — không còn "cùng họ" mà là producer+consumer chạy được; hợp định
-        vị platform. **Củng cố 2026-08-05 (deep-dive parallel-decomposition-and-merge)**:
-        đây là candidate ĐÚNG BÀI TOÁN "đẩy item con ra cho agy/opencode thực thi" mà user
-        đang hỏi — symphony's RUN_CONTRACT.json
-        (required_outputs/forbidden_paths/result_json_schema, validate RESULT.json trước khi
-        tin) + bee-herding's cold-external-process/capped-concurrency/manual-merge-only
-        shape là hai bản triển khai gần nhất với "orchestrator gọi tiến trình agent NGOÀI,
-        không chia sẻ session, tự verify kết quả trước khi tin" — đúng hình dạng forgentX
-        cần hơn beehive's in-chat cell-swarm (worker là subagent Claude cùng phiên, không áp
-        dụng). Ưu tiên deep-dive/port kế tiếp nếu forgentX chuẩn hóa dispatch↔agy/opencode
-        thành schema
-    legacy: true
+        a: a hand-copied field list drifts from the real shape (audit P1-12); c: five
+        schemas follow it; d: validation at the write door is a gate; e: drift is silent.
+        Evidence 2: used across five state artifacts. Effort 2: schema files plus a hook per
+        store.
+    final_score: 8
+    keywords:
+      - validate on write
+      - WARN mode
+      - bake
+      - fail open
+    decision: {state: candidate}
 
   - key: delivery-tier-declaration
     domains:
@@ -115,6 +150,53 @@ lessons:
         người gửi nhận biên lai kèm câu nói KHI NÀO bên kia thấy tin. Ý "người gửi cần biết
         latency class" hội tụ với cặp steer/queue của pi và Codex. Chưa đo trên CLI thật của
         máy này.
+
+  - key: breaking-change-register-with-consumer-fallback
+    domains:
+      - integration-contract
+      - config-packaging
+    layer: history
+    what: >-
+      OKF's versioning rule: before 1.0 a minor may break, but the Changes section must list
+      each breaking change with a consumer fallback where one exists; fallbacks apply only
+      to bundles declaring an older or no `okf_version`; after release, changing normative
+      text requires a new version. v0.3 lists two breaking changes in a table, and the
+      validator warns (W119) when a bundle still relies on a fallback, with a migration
+      recipe keyed to validator finding codes.
+    notable: >-
+      The rule exists because it already failed: v0.2's text was edited after release to
+      require an offset (okf#24), and v0.3 had to accept date-only values again with a fixed
+      meaning so published bundles stayed valid. So: a released contract is frozen, each
+      break is a register row plus fallback, and a lint tells the producer when to stop
+      using the fallback. Fits fgOS contracts such as routing-handoff and the config schema.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L695-L704
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L706-L711
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L730-L735
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L743-L743
+      - >-
+        open-knowledge-format@dfef2d1572ab:skills/okf-generate/references/migration.md#L5-L13
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L529-L530
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (integration-contract). a: a contract change strands consumers or
+        invalidates published artifacts; b: versioned-best-effort-consumption has no break
+        register, frozen-release rule or fallback lint; d: W119 and I204 are checks; e: the
+        okf#24 post-release edit is the incident. Evidence 2: a measured incident in one
+        source.
+    final_score: 8
+    decision: {state: candidate}
 
   - key: agent-baseline-golden-snapshots
     domains:
@@ -176,6 +258,49 @@ lessons:
         fgOS-định-vị-platform-agent; E2: br dogfood + gene beehive byte-drift; F2 snapshot
         capture + test. "Fresh-agent journey" = acceptance test cho agent-UX
 
+  - key: extension-namespace-and-preserve-unknown-keys
+    domains:
+      - integration-contract
+    layer: enforcement
+    what: >-
+      Producers may add keys at any level; consumers must not reject unknown keys; a
+      producer modifying a file must keep keys it does not know and not re-serialize values
+      it did not change. Future spec versions will never define keys starting `x-`, and
+      producers should name theirs `x-<producer>-<name>`. The reference agent also keeps an
+      existing root `index.md` frontmatter verbatim when it regenerates the index.
+    notable: >-
+      A reserved vendor namespace gives a format room to grow without breaking foreign keys,
+      and 'preserve what you do not own' makes every rewriting tool safe for concurrent
+      producers. The shipped example migrated a bespoke `not` key to `x-acme-not`. Two
+      projections (index regeneration, concept rewrite) both had to be fixed to keep
+      hand-written metadata. Relevant to fgOS rendered files that regenerate and must not
+      eat fields another writer added.
+    where:
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L135-L135
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L168-L168
+      - open-knowledge-format@dfef2d1572ab:SPEC.md#L479-L479
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/bundle/index.py#L52-L65
+      - open-knowledge-format@dfef2d1572ab:bundles/acme_retail/log.md#L9-L9
+      - open-knowledge-format@dfef2d1572ab:skills/okf-generate/scripts/validate.py#L363-L363
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (integration-contract). a: a regenerating writer drops fields another
+        writer added, the shared-file collision failure; b: the roundtrip lesson covers
+        quoting only, not unknown-key preservation or a reserved namespace; d: validator
+        info I203 flags non-x- keys. One source.
+    final_score: 6
+    decision: {state: candidate}
+
   - key: external-agent-minimum-version-gate
     domains:
       - integration-contract
@@ -222,6 +347,170 @@ lessons:
       - capability probe
     decision: {state: candidate}
     legacy: true
+
+  - key: pinned-content-hash-on-external-definition-link
+    domains:
+      - integration-contract
+    layer: enforcement
+    what: >-
+      The Ossie use-case guide has a concept point at an external semantic model with
+      `semantic_model` plus `semantic_model_version`, a content hash of the model as
+      reviewed; if the hash no longer matches, the prose stays useful context but the link
+      is treated as stale. A `#kind:name` fragment on a link addresses an entity inside the
+      target file, and an unaware consumer falls back to the whole file.
+    notable: >-
+      Prose that explains a definition rots silently when the definition moves; pinning the
+      reviewed hash makes drift detectable by a plain comparison. The fragment convention
+      lets one file be cited at entity level without making a file per entity. Fits fgOS
+      where a doc or plan cites a contract, schema or decision by name only (compare the
+      decision-citation-drift area).
+    where:
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L99-L119
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L127-L131
+      - open-knowledge-format@dfef2d1572ab:usecases/ossie/README.md#L169-L173
+    contrast: extends
+    host: docs/platform/decision-citation-drift/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (integration-contract). a: a document keeps describing a contract that
+        changed; d: hash equality is a check; e: silent. Fact b not claimed because
+        decision-citation-drift already detects part of this for decisions. One source, a
+        layered use case not core spec.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: retry-not-refuse-on-local-store-failure
+    domains:
+      - integration-contract
+      - orchestration
+    layer: enforcement
+    what: >-
+      When a teammate's message fails because the RECEIVER's own store or disk failed (full
+      disk, locked inbox folder, database error), the error is marked `Unavailable` and
+      answered `retry`, so the sender keeps it in its outbox; only errors about the message
+      itself (size, files, sender, recipient) are `refused`, which the sender treats as
+      final.
+    notable: >-
+      Splits 'not now, my fault' from 'never, your fault' at the ack: before this change
+      every error went up as `refused`, and the sender dropped a message that had passed
+      every check because an antivirus held a folder for a moment. The marker is a type on
+      the error (`context(Unavailable)`) applied at each store call, not a string match, and
+      the trade-off is stated: a store that never recovers makes the sender retry for the
+      outbox lifetime (7 days, every 30 s). Direct fit for any fgOS door that answers a
+      refusal code to a caller that treats it as terminal.
+    where:
+      - reason-network@ba138a77de03:src/daemon/mail.rs#L172-L182
+      - reason-network@ba138a77de03:src/daemon/mail.rs#L928-L946
+      - reason-network@ba138a77de03:src/daemon/mail.rs#L1040-L1056
+    contrast: new
+    host: docs/platform/agent-mailbox/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a transient host-side failure is reported as a final refusal and the work is
+        lost; b: no host rule separates retryable-by-host-state from refused-for-content in
+        the mailbox ack (retryable classes exist only for land, session-host spec); d: lands
+        as an error marker plus one test per class. One source.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: subscription-explicit-loss-and-resync
+    domains:
+      - integration-contract
+      - orchestration
+    layer: enforcement
+    what: >-
+      An event subscriber that falls behind retained history is cut off with an
+      `events_lost` error that says to resubscribe and resync with `session.snapshot`,
+      instead of silently skipping events. New lifecycle subscriptions start live (no
+      replay) and clients are told to subscribe before taking the snapshot.
+    notable: >-
+      Changelog 0.9.2: 'a reader that falls too far behind now gets events_lost instead of
+      silently skipping events'. The mechanism is a bounded history plus an explicit loss
+      signal (`EventHistoryError::Lost` mapped to a coded error, separate from
+      `server_unavailable`), with the recovery recipe written into the message. The contract
+      order (subscribe, then snapshot) closes the gap between the two reads. For fgOS, any
+      consumer of the event store or supervision queue that tolerates a gap without knowing
+      it will act on a stale picture; the transferable idea is to make loss a loud, typed
+      outcome with a documented resync verb.
+    where:
+      - herdr@fc0f99a5c54e:src/api/subscriptions.rs#L326-L339
+      - herdr@fc0f99a5c54e:src/api/server/subscription_socket_tests.rs#L170-L182
+    contrast: new
+    host: fgos supervisor raise; fgos questions (event store consumers)
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a consumer that silently skips events acts on a stale view (owner asked what is
+        already answered); d: a typed error plus a test; e: the failure is silent while
+        wrong. Whether fgOS consumers can already lose events was not checked in the host
+        code, so no fact b. One source.
+    final_score: 6
+    keywords:
+      - events_lost
+      - resync
+      - session.snapshot
+    decision: {state: candidate}
+
+  - key: robot-mode-refuses-silent-store-fallback
+    domains:
+      - integration-contract
+      - safety
+    layer: enforcement
+    what: >-
+      When the selected SQLite source fails to load, interactive callers fall back to the
+      JSONL export with a warning, but robot (agent) callers get a hard error naming the
+      explicit override (BV_DATA_SOURCE=jsonl). Forced mode (sqlite) never falls back.
+    notable: >-
+      The fallback policy depends on the audience: a human can read a warning, an agent
+      cannot, and an agent acting on a stale snapshot is worse than an agent that stops. The
+      error text carries the exact remediation, so the retry is a deliberate choice.
+      Companion commit 8ce9415 stops discarding row/relationship decode errors and rejects
+      incomplete snapshots (duplicate ids, dangling dependency targets) before analysis. It
+      matches L4 (routing by audience) and the 'owner not asked what the system can decide'
+      goal only partly: here the system chooses to ask. Trade-off: a corrupt db blocks
+      unattended agents until someone sets the override.
+    where:
+      - beads-viewer-rust@b42301094c86:src/loader.rs#L1298-L1330
+    contrast: new
+    host: docs/platform/platform-foundations.md#l4
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (unattended safety, durable state). a: an agent silently reads an older
+        export as if current; b: no host rule says fallback differs for machine callers; d:
+        lands as one policy in the state read door. One source.
+    final_score: 6
+    decision: {state: candidate}
 
   - key: robot-mode-envelope
     domains:
@@ -343,6 +632,105 @@ lessons:
         any skill-vs-native-tool conflict, a recurring category; E1: single source, no local
         outcome measured yet; F1: a wording check, not a subsystem
 
+  - key: foundation-core-domain-pack-layering
+    domains:
+      - integration-contract
+      - repo-layout
+    layer: enforcement
+    what: >-
+      The team renamed its layers after an audit: Foundation (mechanical primitives with
+      zero domain vocabulary, `runtime/scripts/lib/`), Core (domain-neutral orchestration
+      engine whose policy is read as data) and Domain Pack (skills, agents, workflows,
+      signal-catalog fragment, promotion rules, gate policy, hooks, all registered as data).
+      FRAMEWORK.md was corrected because it had called the whole tree 'Core', mixing
+      'provider-agnostic' (true) with 'domain-agnostic' (false).
+    notable: >-
+      Mechanism: every place where core bypassed an existing data source with a hardcoded
+      constant (13 'leaks') maps 1:1 to an extension point (catalog `routed_by`, on_route
+      registry, gate-policy registry, promotion-resolver registry, `domain_context`
+      namespace, doctor self-registration, workflow-frontmatter routing). Extension points
+      are proven by a doctor pack-conformance check and by a test. Discipline: do not design
+      for a domain that does not exist yet (finance/HR 'n=0, do not design ahead'); a coding
+      pack is only walked through on paper. Trade-off: the second implementation (coding) is
+      deferred, so the contract is validated only against the marketing pack plus a paper
+      walk-through. For fgOS: the host keeps domain doctrine in `domains/<domain>/AGENTS.md`
+      read dynamically, but has no machine-checked 'pack manifest' naming what a domain may
+      register, nor a check that core holds no domain constants.
+    where:
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:plans/reports/harness-distillation-strategy-260714-2014-three-layer-vision-report.md#L14-L20
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:plans/reports/harness-distillation-strategy-260714-2014-three-layer-vision-report.md#L28-L69
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/FRAMEWORK.md#L28-L62
+    contrast: extends
+    host: docs/platform/system-overview/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 2
+      effort: 3
+      why: >-
+        a: a domain constant hardcoded in core is the L10 add-alongside failure; b: host's
+        AGENTS.md names domain doctrine but no pack-registration contract or
+        no-domain-constant check; c: 13 leaks found across router, promote, run.yaml, paths
+        and hooks; d: lands as a doctor check (PC1-PC5) plus a test. Evidence 2: applied and
+        measured over two phases by one team. Effort 3: touches component boundaries.
+    final_score: 5.33
+    keywords:
+      - domain pack
+      - foundation
+      - pack manifest
+      - policy as data
+      - n=0
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: advisory-signal-never-reshapes-data-channel
+    domains:
+      - integration-contract
+      - tooling
+    layer: enforcement
+    what: >-
+      The unified CLI's manifest-drift hint (hash of the command registry changed since last
+      call) first wrapped data output as `{manifest_changed, manifest_changed_hint, result}`
+      for one call; review made it a P1. Now stdout is always the bare result byte-identical
+      to the legacy CLIs and the hint goes to stderr only.
+    notable: >-
+      An out-of-band signal (drift, staleness, versioning) must never change the shape of
+      the in-band payload it rides beside: every machine consumer would otherwise need to
+      handle a shape that appears for exactly one call. Rule: advisory -> stderr / a
+      separate discovery verb / a header; payload shape is invariant. Applies to any fgOS
+      verb that returns `--json` and also wants to say 'your index is stale'. The drift hash
+      itself (persisted last-seen hash in `.bee/manifest-hash.json`) is a small, separate
+      idea.
+    where:
+      - beehive@aa8f54301c6d:skills/bee-hive/templates/bee.mjs#L709-L722
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L27-L27
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L36-L36
+    contrast: new
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: a verb that nests its result under an envelope when a hint applies breaks every
+        `--json` consumer once, unpredictably (bee P1); d: testable as 'stdout
+        byte-identical with and without the signal'. One source; host has in-band `stale`
+        fields but no stated invariant.
+    final_score: 4
+    decision: {state: candidate}
+
   - key: protocol-version-negotiation-check
     domains:
       - integration-contract
@@ -443,11 +831,10 @@ lessons:
       will actually see it, e.g. "queued: it sees it at its next tool call or when its turn
       ends", "queued as FYI: it reads it at its next natural pause", "held until alice
       approves it".
-    notable: >-
-      The note is chosen from the real channel (`Channel::Hook` vs `Channel::Pull` vs
-      socket), so the sender learns the latency class, not only that the write succeeded.
-      Remote recipients get "queued: not connected to <machine> right now; it goes out as
-      soon as it is".
+    notable: |-
+      The note is chosen from the real channel (`Channel::Hook` vs `Channel::Pull` vs socket), so the sender learns the latency class, not only that the write succeeded. Remote recipients get "queued: not connected to <machine> right now; it goes out as soon as it is".
+
+      Update @ba138a77de03: EXTENDED: queued/held notes still present (src/daemon/mail.rs#L582); new states `retry` with 'queued: <machine> can't store it right now; retrying later' and the message_status read of any receipt kept on the sending machine (09420db, #290).
     where:
       - reason-network@19b1fbf:src/daemon/mail.rs
     contrast: extends
@@ -482,6 +869,13 @@ lessons:
       unproven feasibility, broken verify) block approval; MINOR flags may ship with a
       recorded note. Plan-checker caps at 3 structural-verification iterations before
       escalating to the human — "never attempt iteration 4."
+    notable: >-
+      Review each plan cell with one litmus, 'could a worker with no session history pick
+      this up cold?', and make CRITICAL flags (assumed context, vague acceptance, scope
+      overload, broken verify) block approval while MINOR flags ship with a note; the
+      plan-checker is capped at 3 iterations before escalating. The trade-off is a stricter
+      gate that can stall plans on wording. For forgent it is a concrete reviewer checklist
+      to add next to plan-contract.md, which serves unattended plan runs.
     where: []
     legacy_where: >-
       `bee-validating/SKILL.md` §Plan Checker, §Cell Review.;
@@ -507,6 +901,59 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: frozen-endpoint-generation-contract
+    domains:
+      - integration-contract
+      - config-packaging
+    layer: enforcement
+    what: >-
+      The client-owned TUI endpoint has a numbered generation (1 = permanent compatibility
+      floor) separate from the same-install protocol. Published codecs are immutable,
+      baseline JSON fields stay required, new fields are optional, new features arrive as
+      advertised methods, and a missing method disables only that action.
+    notable: >-
+      The rule set is written as agent-readable law in AGENTS.md and backed by frozen
+      fixtures (bincode digests, wire-tag tests,
+      tests/fixtures/endpoint-method-shapes-v1.json): 'never update a generation-1
+      expectation merely to bless a wire change; create and negotiate a new codec or
+      method'. It also names the limit of its own checks: a digest of existing values cannot
+      see an appended enum variant, so every enum reachable from a frozen codec is reviewed
+      as append-closed. Update manifests advertise endpoint_generation so an old updater
+      knows when a server really must be replaced. Trade-off: old shapes live forever. For
+      fgOS, whose activated releases on different machines (laptop, fg-server2) will skew,
+      this is the counterpart of L10 'move every caller and delete the old path': L10 holds
+      inside one release, while a contract that crosses machines or releases needs a frozen
+      floor plus negotiated additions.
+    where:
+      - herdr@fc0f99a5c54e:AGENTS.md#L83-L93
+      - herdr@fc0f99a5c54e:src/protocol/wire.rs#L1747-L1768
+    contrast: extends
+    host: >-
+      packages/work-item/contracts/backlog-door.v1.json;
+      docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: fgOS contracts (*.v1.json) cross machines and activated releases, and 'change a
+        contract, move every caller, delete the old path' (L10) breaks a peer on an older
+        release (by design: global install plus other projects run older releases); b: no
+        host rule says which contract changes are forbidden once published; d: frozen
+        fixtures plus a review rule turn it into a check. One source.
+    final_score: 3
+    keywords:
+      - endpoint generation
+      - codec
+      - append-closed
+      - frozen fixture
+    decision: {state: candidate}
+
   - key: explicit-tool-and-hook-mapping
     domains:
       - integration-contract
@@ -519,12 +966,10 @@ lessons:
       (`claude-sonnet`) → provider-prefixed (`anthropic/claude-sonnet-4-...`); model mới
       (Sonnet 5, Opus 4.7+) từ chối sampling param nên converter tự suppress
       temperature/top_p.
-    notable: >-
-      "lossy mapping phải nhìn thấy được" — mỗi phép dịch mất mát (Edit→write) là một dòng
-      map audit được, không phải magic. Cùng triết lý typed-boundary với
-      symphony:typed-runtime-boundary và repository-harness:orchestration-protocol-v1:
-      contract giữa hai hệ là bảng map tường minh, không quy ước. `docs/specs/<platform>.md`
-      (10 file) ghi format native mỗi target.
+    notable: |-
+      "lossy mapping phải nhìn thấy được" — mỗi phép dịch mất mát (Edit→write) là một dòng map audit được, không phải magic. Cùng triết lý typed-boundary với symphony:typed-runtime-boundary và repository-harness:orchestration-protocol-v1: contract giữa hai hệ là bảng map tường minh, không quy ước. `docs/specs/<platform>.md` (10 file) ghi format native mỗi target.
+
+      Update @58772c33a194: docs/specs/codex.md in its where was removed at HEAD (0498571a9b26); src/converters/claude-to-codex.ts and claude-to-opencode.ts still exist. Mechanism holds; one where path stale.
     where:
       - compound-engineering-plugin@32fae6c:src/converters/claude-to-opencode.ts
       - compound-engineering-plugin@32fae6c:src/converters/claude-to-codex.ts
@@ -550,6 +995,85 @@ lessons:
       - model normalization
       - sampling-param suppression
       - per-platform spec
+    decision: {state: candidate}
+
+  - key: connector-roundtrip-proof-and-declared-loss
+    domains:
+      - integration-contract
+    layer: validation
+    what: >-
+      The Google Cloud Knowledge Catalog connector guide proves the push/pull translation by
+      running it: push, pull, commit the one-time YAML normalization, then `git diff
+      --exit-code` must be empty. It lists exactly what is lost (only seven keys and the
+      body carried, non-md assets ignored, relative links stored verbatim, renames orphan
+      state, no entry-level access control, scale untested) and says git stays
+      authoritative: push on merge, never pull into a tracked bundle.
+    notable: >-
+      A projection into another store is honest only if its loss list is written and a check
+      shows the carried keys round-trip. The guide separates expected diffs (normalization,
+      synthesized index, title filled from resource) from real loss, so any other diff is a
+      bug. This is the same law as L3 (truth in files, the other store is a view) with a
+      runnable proof; also_fits an export or projection verb in fgOS.
+    where:
+      - open-knowledge-format@dfef2d1572ab:connectors/gcp-knowledge-catalog.md#L77-L101
+      - open-knowledge-format@dfef2d1572ab:connectors/gcp-knowledge-catalog.md#L114-L136
+    contrast: extends
+    host: docs/platform/packaging-distribution/contracts/projection-ledger.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (integration-contract). a: a projection silently loses keys and the two
+        copies drift; d: git diff --exit-code is the check; e: loss that no one sees. Fact b
+        not claimed since the projection ledger already exists. Effort 2: a round-trip check
+        per projection.
+    final_score: 3
+    also_fits:
+      - project:forgent
+    decision: {state: candidate}
+
+  - key: dual-store-consistency-three-state-verdict
+    domains:
+      - integration-contract
+      - safety
+    layer: validation
+    what: >-
+      A read-only check compares the JSONL export with the SQLite store under hard limits
+      (time, lock wait, bytes, issue count) and reports unmatched ids and conflicts. It
+      never writes either store and keeps JSONL as the preferred source.
+    notable: >-
+      Stamps both stores (size, mtime, WAL/SHM presence, SQLite header and change counter,
+      JSONL SHA-256) before and after the read. Any change in between yields 'unstable' with
+      check_complete=false, never 'verified_match'. So the verdict has three honest states
+      (match, mismatch, could-not-tell) instead of a pass that a concurrent writer can
+      silently invalidate. For fgOS (L3: truth in JSONL, db is a view) this is a ready
+      design for a view-drift check on the event store. Trade-off: the check is opt-in and
+      bounded, so a huge store gets 'incomplete', not a full proof.
+    where:
+      - beads-viewer-rust@b42301094c86:src/store_consistency.rs#L1078-L1090
+      - beads-viewer-rust@b42301094c86:src/store_consistency.rs#L1740-L1756
+    contrast: new
+    host: docs/platform/platform-foundations.md#l3
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (durable state, L3). a: a db view that drifts from JSONL truth is read as
+        truth; b: no host check names an 'unstable' verdict for a read racing a writer; d:
+        lands as a bounded, read-only verify verb. One source.
+    final_score: 3
     decision: {state: candidate}
 
   - key: proof-tier-matrix
@@ -603,6 +1127,55 @@ lessons:
       - scoped red-first
     decision: {state: candidate}
     legacy: true
+
+  - key: self-registering-registries-duplicate-guard
+    domains:
+      - integration-contract
+      - tooling
+    layer: craft
+    what: >-
+      Three tiny registries share one shape: a module-level dict, `register(name,
+      fn_or_data)` called at import by the owning module, a `ValueError` on a duplicate
+      name, and `registered_names()` in registration order. They cover doctor check sections
+      (`doctor_registry`), post-route completion hooks (`on_route_registry`, fan-out to all
+      handlers) and gate policies (`gate_policy_registry`, a data dict, not a function, with
+      lookup by trigger signal).
+    notable: >-
+      It replaced a hand-kept `_SECTIONS` list plus a separate `_LAYER_ORDER` tuple in
+      doctor.py, two parallel lists that could drift. The registry distinguishes three kinds
+      of extension: a single-winner strategy chosen by a rule field, a fan-out completion
+      hook, and a data policy interpreted by generic core code. Adding one is: define it,
+      call `register()` in the owning module, add one import line. Trade-off: registration
+      happens at import, so a forgotten import silently drops a check; the team backs this
+      with a doctor check that cross-references the registries. Fits the host's doctor
+      registry if it ever grows a data-driven registration path in Rust.
+    where:
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/doctor_registry.py#L1-L64
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/on_route_registry.py#L1-L62
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/gate_policy_registry.py#L1-L89
+    contrast: extends
+    host: packages/distribution/contracts/doctor-registry.v1.json
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+        - d
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        peripheral: the host already registers doctor rows through a JSON registry, so this
+        adds only the duplicate-guard and the three-kind split. a: two parallel
+        hand-maintained lists drift; c: three registries with the same shape; d: duplicate
+        name becomes a hard error. Evidence 2: used in practice across three modules.
+    final_score: 3
+    keywords:
+      - register()
+      - duplicate guard
+      - registered_names
+      - fan-out hook
+    decision: {state: candidate}
 
   - key: agent-agnostic-adapter-spec
     domains:
@@ -659,6 +1232,49 @@ lessons:
         belt) độc lập cùng "core neutral + adapter mỏng"; F3 subsystem. Deep-dive candidate
         với standalone-product-boundary: hai kiểu tách khác nhau (multi-runtime vs
         producer/consumer)
+
+  - key: divergence-ledger-refuse-or-degrade
+    domains:
+      - integration-contract
+      - quality-gates
+    layer: validation
+    what: >-
+      Mọi chỗ chế độ HTTP-client của bd khác chế độ local đều là một hàng trong 'divergence
+      ledger' sinh từ mã (kind refuse/degrade/retired, lý do, test ghim); doc người đọc được
+      sinh lại từ ledger, và hai cổng giữ trung thực: cổng song ánh reflection ghim ledger
+      vào wire (thêm trường request mà không vào ledger thì CI đỏ), cùng golden test ghim
+      doc vào ledger.
+    notable: >-
+      Kỷ luật 'rỗng mặc định + test khẳng định': mọi suy giảm có chủ đích là một hàng có
+      test, suy giảm không có trong bảng là bug. Phân biệt rõ refuse (wire không diễn đạt
+      nổi → thất bại thay vì lặng lẽ nới/thu hẹp kết quả — loại lỗi mà không cổng phía
+      server nào quan sát được) với degrade (chạy với khác biệt không thể đọc nhầm thành câu
+      trả lời khác); hàng retired giữ để mã số vẫn truy được. Với fgOS: hợp đồng giữa Rust
+      host và các cửa/adapter (và giữa các bản phát hành) có thể dùng cùng một dạng bảng
+      sinh-từ-mã thay vì prose. Đánh đổi: 239 hàng cần người duy trì; bijection gate cần
+      reflection.
+    where:
+      - beads@d021f43ba033:engdocs/design/http-divergence-ledger.md#L5-L27
+      - beads@d021f43ba033:engdocs/design/http-divergence-ledger.md#L39-L50
+    contrast: new
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 3
+      why: >-
+        In scope (integration-contract). a: hai cửa cùng chức năng (L10) lệch nhau mà không
+        ai ghi; b: chưa thấy bảng khác biệt có test cho hợp đồng; d: bijection+golden gate;
+        e: filter bị bỏ làm kết quả rộng ra lặng lẽ. Effort 3 vì cần cơ chế sinh + cổng. Một
+        nguồn.
+    final_score: 2.67
+    decision: {state: candidate}
 
   - key: address-grammar-and-group-guard
     domains:
@@ -725,7 +1341,6 @@ lessons:
       - herdr@a0678a3:src/pty/backend/unix.rs
       - herdr@a0678a3:src/app/api/plugins/panes.rs
       - herdr@a0678a3:src/app/api/plugins/runtime.rs
-      - herdr@a0678a3:src/integration/assets
       - herdr@a0678a3:docs/next/website/src/content/docs/cli-reference.mdx
     legacy_where: >-
       `src/main.rs` — `HERDR_ENV_VAR`/`HERDR_ENV_VALUE` constants (L11–12),
@@ -733,7 +1348,8 @@ lessons:
       `src/pty/backend/unix.rs` (L77); `src/app/api/plugins/panes.rs` (L248, L342);
       `src/app/api/plugins/runtime.rs` (L45); `src/integration/assets/` — the
       `herdr-agent-state` hook script (sh/ps1/ts/js/py), all 14 gate on it;
-      `docs/next/website/src/content/docs/cli-reference.mdx` (L423–441)
+      `docs/next/website/src/content/docs/cli-reference.mdx` (L423–441);
+      herdr@a0678a3:src/integration/assets
     contrast: extends
     host: docs/platform/session-host/spec.md
     score:
@@ -937,7 +1553,7 @@ lessons:
       - beads-viewer-rust@7f96da4:tests/schema_validation.rs
       - beads-viewer-rust@7f96da4:tests/e2e_robot_matrix.rs
       - beads-viewer-rust@7f96da4:tests/conformance.rs
-      - beads-viewer-rust@7f96da4:tests/testdata
+    legacy_where: beads-viewer-rust@7f96da4:tests/testdata
     contrast: extends
     host: packages/work-item/contracts/backlog-door.v1.json
     score:
@@ -960,6 +1576,7 @@ lessons:
       - replay bundle
       - envelope contract
     decision: {state: candidate}
+    legacy: true
 
   - key: structured-review-artifact-schema
     domains:
@@ -1006,6 +1623,12 @@ lessons:
       post-[DONE] re-run. Wave-close runs the transitive impacted suite (`commands.test`)
       exactly once for the whole wave, replacing per-cell full-chain re-runs; the full
       `commands.verify` chain is CI-owned and never run locally.
+    notable: >-
+      Each unit's verify is its narrowest honest scoped check, wave close runs the
+      transitive impacted suite once for the whole wave instead of per-unit full-chain
+      re-runs, and the full chain is left to CI. It trades per-unit assurance for speed and
+      relies on correct impact scoping; for forgent it matches the 'affected tests plus
+      no-new-red' closing gate and supports shipping faster.
     where: []
     legacy_where: >-
       `bee-executing/SKILL.md`, `bee-swarming/SKILL.md` §Step 8 wave close.;
@@ -1141,10 +1764,10 @@ lessons:
       (claude-code/codex/cursor/cline/devin/kimi/opencode/antigravity/copilot/kiro) — mỗi
       file mô tả manifest format native, tool/permission map, hook equivalent, quy ước đặt
       tên model. Đọc lúc convert và lúc validate.
-    notable: >-
-      spec là INPUT của converter (mỗi target một spec tech-agnostic mô tả "phía kia trông
-      thế nào"), cùng vai với docs/specs/ của forgent (BA spec đọc trước code) nhưng cho
-      platform đích thay vì area sản phẩm — spec-as-contract cho tích hợp.
+    notable: |-
+      spec là INPUT của converter (mỗi target một spec tech-agnostic mô tả "phía kia trông thế nào"), cùng vai với docs/specs/ của forgent (BA spec đọc trước code) nhưng cho platform đích thay vì area sản phẩm — spec-as-contract cho tích hợp.
+
+      Update @58772c33a194: docs/specs/claude-code.md was removed (0498571a9b26, #1229: mirror specs dropped); opencode.md remains and specs were added for agent-plugins, minimax-code, omp; the one-spec-per-target idea holds for the targets that remain, but the Claude Code mirror spec in its where no longer exists at HEAD.
     where:
       - compound-engineering-plugin@32fae6c:docs/specs/claude-code.md
       - compound-engineering-plugin@32fae6c:docs/specs/opencode.md
@@ -1217,7 +1840,7 @@ lessons:
       every consumer rebuild state from contentIndex plus delta; for fgOS this matters only
       where a wrapped agent CLI's JSON stream is parsed (low relevance to the goal).
     where:
-      - pi@e5dde9a:docs/json.md
+      - pi@e5dde9a:packages/coding-agent/docs/json.md
     contrast: new
     score:
       relevance: 1
@@ -1276,6 +1899,42 @@ lessons:
       - upstream
     decision: {state: candidate}
 
+  - key: contributor-welcome-contract
+    domains:
+      - integration-contract
+      - safety
+    layer: ecosystem
+    what: >-
+      A repository declares in compound.yaml a welcome: block listing the kinds of work it
+      accepts from agents, what each must show (tests, linked issue, before/after proof),
+      who checks it, and per audience (team, anyone) whether a person looks within N days.
+      start_here is a short agent-readable checklist. The autonomous script reads it from
+      the default branch, binds only its own runs, only makes landing stricter, and a
+      stranger account gets mode=contribute.
+    notable: >-
+      An explicit machine-readable contribution contract so outside agents know what to
+      bring and what is promised back, with a due date the board tracks. Only tightens the
+      maintainer's own runs. Useful as a shape for fgOS repos that accept agent
+      contributions, but fgOS's own mission is serving other projects, so it is adjacent.
+    where:
+      - compound-engineering-plugin@58772c33a194:compound.yaml#L1-L40
+      - compound-engineering-plugin@58772c33a194:skills/afg/SKILL.md#L48-L50
+    contrast: new
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: >-
+        Adjacent: fgOS has no outside-agent contribution flow in its purpose. Recorded
+        unscored for impact.
+    final_score: 0
+    also_fits:
+      - upstream
+    decision: {state: candidate}
+
   - key: extension-ui-over-rpc-subprotocol
     domains:
       - integration-contract
@@ -1293,7 +1952,7 @@ lessons:
       precisely because this sub-protocol makes dialogs actually functional over the wire —
       `ctx.mode === "tui"` is the separate check for terminal-only features like `custom()`.
     where:
-      - pi@e5dde9a:docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
     legacy_where: '`docs/rpc.md` § Extension UI Protocol'
     contrast: new
     score:
@@ -1329,7 +1988,7 @@ lessons:
       the fix" note that only shows up after a real integration bug — a genuinely
       load-bearing framing detail most JSONL protocols leave implicit.
     where:
-      - pi@e5dde9a:docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
     legacy_where: '`docs/rpc.md` § Framing, § Commands'
     contrast: new
     score:
@@ -1370,7 +2029,7 @@ lessons:
       safe. This looks like a real bug class the maintainers hit and then wrote a dedicated
       warning for.
     where:
-      - pi@e5dde9a:docs/sdk.md
+      - pi@e5dde9a:packages/coding-agent/docs/sdk.md
     legacy_where: >-
       `docs/sdk.md` § createAgentSession, § createAgentSessionRuntime, § Agent and
       AgentState, § Run Modes
@@ -1448,7 +2107,7 @@ lessons:
       task state + decision history that survives any one agent's session.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ghpm/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/schema-and-taxonomy.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/ghpm/references/schema-and-taxonomy.md
     contrast: already-covered
     host: packages/work-item/contracts/backlog-door.v1.json
     score:
@@ -1466,6 +2125,67 @@ lessons:
       - skill-chain field
     decision: {state: candidate}
 
+  - key: orchestration-protocol-v1
+    domains:
+      - integration-contract
+    layer: content
+    what: >-
+      Contract công khai versioned cho consumer ngoài (Symphony là consumer đầu tiên):
+      discovery trước mutation (`query contract --json` — không auto-init), mỗi lệnh
+      `--json` in đúng 1 JSON envelope ra stdout, exit codes cố định (0/2/3/4/5), timeout
+      semantics ("mutation timeout = unknown outcome → rediscover trước khi retry"),
+      forward-compat (unknown fields tolerated, unknown protocol version = hard fail),
+      "branch on error `code`, never on message", output limit 16 MiB.
+    notable: |-
+      đây là cách đúng để 2 agent system nói chuyện qua CLI — sinh ra từ chính nhu cầu tách Symphony; cấm path-dependency/submodule/fork, chỉ protocol + released artifacts. Bên consumer thực chứng: symphony:typed-runtime-boundary.
+
+      Update @485fd4062be1: Removed: docs/contracts/harness-orchestration-v1.md deleted; protocol v1 declared end-of-life (decision 0027). Historical only via harness-cli-v0.1.22. status: removed.
+    where:
+      - repository-harness@9cc306d:docs/contracts/harness-orchestration-v1.md
+      - repository-harness@9cc306d:crates/harness-cli/src/interface.rs
+      - symphony@2f0b257:docs/contracts/harness-runtime-v1.md
+      - symphony@2f0b257:docs/SYMPHONY_SCOPE.md
+      - symphony@2f0b257:crates/harness-symphony/src/harness_protocol.rs
+    legacy_where: >-
+      `docs/contracts/harness-orchestration-v1.md`, `crates/harness-cli/src/interface.rs`
+      (machine_mode); beehive@1.18.3:bee-herding/SKILL.md
+    contrast: extends
+    host: docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+      impact: 4
+      evidence: 3
+      effort: 2
+      why: >-
+        a: retrying a timed-out mutation duplicates it; b: routing-handoff lacks
+        unknown-outcome-then-rediscover rule; c: applies to every consumer call; d: fixed
+        exit codes and one-envelope rule are checkable.
+    status: removed
+    decision:
+      state: candidate
+      reason: >-
+        porting-log row orchestration-protocol-v1
+        (repository-harness:orchestration-protocol-v1 + symphony:typed-runtime-boundary +
+        beehive:fleet-dispatch-and-merge-loop): **E3 sau symphony scan (2026-07-13)**:
+        harness ĐỊNH NGHĨA protocol v1, symphony là CONSUMER độc lập thực chứng qua ranh
+        giới product thật — không còn "cùng họ" mà là producer+consumer chạy được; hợp định
+        vị platform. **Củng cố 2026-08-05 (deep-dive parallel-decomposition-and-merge)**:
+        đây là candidate ĐÚNG BÀI TOÁN "đẩy item con ra cho agy/opencode thực thi" mà user
+        đang hỏi — symphony's RUN_CONTRACT.json
+        (required_outputs/forbidden_paths/result_json_schema, validate RESULT.json trước khi
+        tin) + bee-herding's cold-external-process/capped-concurrency/manual-merge-only
+        shape là hai bản triển khai gần nhất với "orchestrator gọi tiến trình agent NGOÀI,
+        không chia sẻ session, tự verify kết quả trước khi tin" — đúng hình dạng forgentX
+        cần hơn beehive's in-chat cell-swarm (worker là subagent Claude cùng phiên, không áp
+        dụng). Ưu tiên deep-dive/port kế tiếp nếu forgentX chuẩn hóa dispatch↔agy/opencode
+        thành schema
+    legacy: true
+
   - key: producer-consumer-separation
     domains:
       - integration-contract
@@ -1474,10 +2194,10 @@ lessons:
       OKF defines a portable file contract, not a serving runtime, registry, packaging
       standard, or query infrastructure. The repository's reference agent and viewer are
       explicitly proof-of-concept producer/consumer implementations.
-    notable: >-
-      The format remains useful outside the reference implementation. This is a direct model
-      for keeping forgent documentation authority separate from authoring workflows and UI
-      projections.
+    notable: |-
+      The format remains useful outside the reference implementation. This is a direct model for keeping forgent documentation authority separate from authoring workflows and UI projections.
+
+      Update @dfef2d1572ab: Strengthened: a new non-goal says OKF fixes the interface, not the packaging of executor or attester code, and the producer and consumer behaviors now ship as separate skills outside the reference agent.
     where:
       - okf@ad30107:README.md
       - okf@ad30107:SPEC.md

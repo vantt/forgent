@@ -26,13 +26,13 @@ lessons:
         - a
         - d
       impact: 2
-      evidence: 3
+      evidence: 2
       effort: 1
       why: >-
         a: an architectural invariant without a machine check erodes into two writers; d:
         each invariant becomes a verify-gate check. Host has authority check but no
-        ADR-accepted-only-when-checked rule.
-    final_score: 12
+        ADR-accepted-only-when-checked rule. Evidence lowered to 2: one independent source.
+    final_score: 8
     decision:
       state: candidate
       reason: >-
@@ -221,35 +221,6 @@ lessons:
         harness source, no local outcome yet; F2: state machine + hook wiring
     legacy: true
 
-  - key: standalone-attested-computations
-    domains:
-      - unclassified
-    layer: content
-    what: >-
-      v0.2 adds `Attested Computation`, separating reusable computation contracts from the
-      concepts that consume their values.
-    notable: >-
-      It turns “the agent says it computed this” into an independently checkable contract
-      without standardizing the runtime packaging or receipt wire protocol yet.
-    where:
-      - okf@ad30107:SPEC.md
-      - okf@ad30107:bundles/acme_retail/computations
-      - okf@ad30107:bundles/acme_retail/attesters
-    contrast: new
-    score:
-      relevance: 1
-      facts: []
-      impact: 0
-      evidence: 1
-      effort: 2
-      why: 'peripheral: attested computation contracts for knowledge docs; no failure named.'
-    final_score: 0
-    keywords:
-      - computation concept
-      - attestation
-      - deferred ABI
-    decision: {state: candidate}
-
   - key: frontmatter-provenance-trust-lifecycle
     domains:
       - unclassified
@@ -279,6 +250,37 @@ lessons:
       - Citations
       - migration fallback
     decision: {state: candidate}
+
+  - key: standalone-attested-computations
+    domains:
+      - unclassified
+    layer: content
+    what: >-
+      v0.2 adds `Attested Computation`, separating reusable computation contracts from the
+      concepts that consume their values.
+    notable: >-
+      It turns “the agent says it computed this” into an independently checkable contract
+      without standardizing the runtime packaging or receipt wire protocol yet.
+    where:
+      - okf@ad30107:SPEC.md
+    legacy_where: >-
+      okf@ad30107:bundles/acme_retail/computations;
+      okf@ad30107:bundles/acme_retail/attesters
+    contrast: new
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 2
+      why: 'peripheral: attested computation contracts for knowledge docs; no failure named.'
+    final_score: 0
+    keywords:
+      - computation concept
+      - attestation
+      - deferred ABI
+    decision: {state: candidate}
+    legacy: true
 
   - key: add-through-not-alongside
     domains:

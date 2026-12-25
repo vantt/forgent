@@ -3,6 +3,55 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: a-census-derives-its-own-scope-and-is-proven-by-an-injected-violation
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      Three times in one session a hand-scoped scan was one directory too narrow and
+      reported clean (an audit that omitted hooks/, a census of tagless callers scoped to
+      lib/** from memory, a first audit that read files for meaning instead of counting).
+      The rule: when adding a refusal to a shared write path, sweep existing callers in the
+      same change and leave a check that DERIVES the caller list by scanning source; the
+      doctrine parity gate derives its scan set from `git ls-files '*.md'` and derives all
+      four hook counts (9 scripts, 8 Codex events, 7 Claude events, 6 toggles) from the
+      files, so a true 'six toggles' is not 'corrected' by a naive count.
+    notable: >-
+      A hand-kept list has the same defect as the omission it guards, because it records
+      what someone remembered; and a gate that knows two quantities cannot tell a true 'six'
+      from a false one. Two properties keep a census honest: it never flags a caller that
+      legitimately forwards a user's value (or authors will fabricate one to pass), and it
+      is proven by injecting a violation and watching it name its own file and line. A new
+      write-time rule is unfinished until its existing callers are swept: five live callers
+      broke, one silently, because it sat inside a best-effort catch. For fgOS this extends
+      'one proof' with 'the proof derives its own scope'.
+    where:
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260723-the-scope-is-the-finding.md#L11-L50
+      - beehive@ec0bf319dd83:scripts/test_doctrine_parity.mjs#L17-L35
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - c
+        - d
+        - e
+      impact: 5
+      evidence: 2
+      effort: 1
+      why: >-
+        a: a rule or census passes green on a tree that still holds the bug it exists to
+        catch; b: the host principle says one owning proof but not that its scope must be
+        derived; c: three occurrences in one session by one author; d: a derived scan plus
+        an injected-violation control; e: reports clean while wrong. Sibling of
+        shrink-only-waiver-exhaustiveness-gate (beads) on deriving both sides.
+    final_score: 20
+    decision: {state: candidate}
+
   - key: verify-manifest-floor-guard
     domains:
       - testing-evals
@@ -13,11 +62,10 @@ lessons:
       danh sách `MANDATORY_SUITES` chọn lọc, mỗi cái kiểm CẢ tồn tại trên đĩa LẪN có mặt
       trong mảng `SUITES` mà runner export. Bản thân checker có self-test trên dữ liệu tổng
       hợp để chứng nó thật sự cắn.
-    notable: >-
-      viết lại vì chính đợt cs-4: khi tập suite chuyển từ mảng-tay sang discovery, phép kiểm
-      "khớp chính xác mảng" mất nghĩa — sàn + membership bắt hai hình thái hỏng KHÁC nhau
-      (suite bị xoá vs suite bị exclude). Đây là một dạng `evidence-before-claims` áp cho
-      chính bộ đo: "xanh" chỉ đáng tin nếu chứng được là đã chạy đủ.
+    notable: |-
+      viết lại vì chính đợt cs-4: khi tập suite chuyển từ mảng-tay sang discovery, phép kiểm "khớp chính xác mảng" mất nghĩa — sàn + membership bắt hai hình thái hỏng KHÁC nhau (suite bị xoá vs suite bị exclude). Đây là một dạng `evidence-before-claims` áp cho chính bộ đo: "xanh" chỉ đáng tin nếu chứng được là đã chạy đủ.
+
+      Update @aa8f54301c6d: Not at head: scripts/run_verify.mjs, scripts/test_verify_manifest.mjs and docs/specs/verify-pipeline.md are missing. 1.x-line feature.
     where:
       - beehive@05a131f:scripts/test_verify_manifest.mjs
       - beehive@05a131f:scripts/run_verify.mjs
@@ -65,12 +113,10 @@ lessons:
       Từ 05a131f (hardening-1-7-10): mọi suite con do runner spawn đều bị XOÁ
       `CLAUDE_CODE_SESSION_ID`/`BEE_SESSION_ID` khỏi bản sao env trước khi chạy; các suite
       nhạy-danh-tính còn tự xoá lần nữa lúc bootstrap của chính chúng (phòng thủ theo tầng).
-    notable: >-
-      trị đúng một kiểu xanh-giả tinh vi: dev chạy verify TỪ BÊN TRONG một phiên harness
-      đang sống, nên test về claim/session vô tình thừa hưởng danh tính phiên thật và xanh
-      vì lý do không tồn tại trên CI. Sau khi seal, local và CI thấy cùng một sự thật (không
-      có danh tính nào). Cùng gene `baseline-gate`: bằng chứng chỉ có giá trị khi môi trường
-      sinh ra nó kiểm soát được.
+    notable: |-
+      trị đúng một kiểu xanh-giả tinh vi: dev chạy verify TỪ BÊN TRONG một phiên harness đang sống, nên test về claim/session vô tình thừa hưởng danh tính phiên thật và xanh vì lý do không tồn tại trên CI. Sau khi seal, local và CI thấy cùng một sự thật (không có danh tính nào). Cùng gene `baseline-gate`: bằng chứng chỉ có giá trị khi môi trường sinh ra nó kiểm soát được.
+
+      Update @ec0bf319dd83: CHANGED: the sealed identity is now THREE variables, not two. run_verify.mjs#L416-L437 deletes CLAUDE_CODE_SESSION_ID, BEE_SESSION_ID and BEE_AGENT_NAME from every child env (585e695, f4-4: bee's own swarm rule exported BEE_AGENT_NAME and manufactured a false red). Update the lesson text from 'two' to 'three' and pin beehive@ec0bf319dd83:scripts/run_verify.mjs#L416-L437.
     where:
       - beehive@05a131f:scripts/run_verify.mjs
       - beehive@05a131f:docs/specs/verify-pipeline.md
@@ -150,6 +196,52 @@ lessons:
         wherever forgent authors enforcement prose; E2: source measured it against real
         wording changes, not just proposed it; F1: a small standalone script + convention
 
+  - key: paired-old-new-blind-injection-eval
+    domains:
+      - testing-evals
+      - skills
+    layer: validation
+    what: >-
+      A prose change to a skill is proved by running the old bytes (baseline_ref) and the
+      new working-tree bytes blind on an identical scenario that demands a concrete decision
+      plus artifact. Same correct answer = no-regression only; old fails and new succeeds =
+      improvement. Add restraint negatives (a plain case must not emit the new field), N>=3
+      with a negative control, a sealed excerpt as the only source, a mocked CLI boundary,
+      and a parity test proved by renaming the field on one side and watching it go red.
+    notable: >-
+      Separates 'did not break' from 'demonstrated improvement' and catches interpretation
+      defects (three of four agents emitted a flag the script rejects) that unit tests and
+      review never see. The parity-test step ('a parity test never seen to fail may assert a
+      tautology') applies to any producer/consumer contract test. Cost: scenario authoring
+      and per-host runs; Claude and Codex both run because ambiguity fails on one model and
+      not the other.
+    where:
+      - >-
+        compound-engineering-plugin@58772c33a194:docs/solutions/skill-design/paired-old-vs-new-injection-skill-evals.md#L45-L58
+      - >-
+        compound-engineering-plugin@58772c33a194:docs/solutions/skill-design/paired-old-vs-new-injection-skill-evals.md#L64-L67
+      - >-
+        compound-engineering-plugin@58772c33a194:docs/solutions/skill-design/paired-old-vs-new-injection-skill-evals.md#L106-L111
+    contrast: new
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (testing-evals, skills kept correct). a: a skill edit is a no-op or breaks
+        a cross-skill contract with all tests green; b: host has no behavioural proof for
+        prose; d: scenario runner + parity test; e: found 3/4 wrong emissions in one PR.
+        Evidence 2: used in practice.
+    final_score: 8
+    decision: {state: candidate}
+
   - key: conformance-against-reference
     domains:
       - testing-evals
@@ -209,6 +301,390 @@ lessons:
         harness CI-release-contract + beehive infra-contract-tests; F2. Hợp lúc fgOS có
         base-workflow + domain-extension (coding/marketing/HR/finance) cần chứng minh kế
         thừa đúng
+
+  - key: a-a-null-calibrated-regression-gate
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      The latency-regression comparator was calibrated against its own null: same-binary A/A
+      runs (28 workloads, 99 ABBA blocks) showed the p95 leg's upper bound was the sample
+      maximum and gave bounds up to 1029% at a true zero effect, so the verdict gates on the
+      median leg only and each workload's budget is the 1-0.05/28 quantile of its
+      permutation null.
+    notable: >-
+      The gate's budget is its own detection floor, so it is derived from measured noise
+      rather than guessed, with the derivation rule applied mechanically and the power
+      warning stored beside the numbers (budgets 4% to 85%). The reimplementation was
+      licensed by reproducing all 28 recorded bounds exactly; the cost of dropping tail
+      gating is asserted in a test (`a tail-only regression is evidence but does not fail
+      the gate`), and a minimum block count states the floor. Rules in AGENTS.md back it: a
+      self-speedup is maintenance not a win (incumbent live in the same invocation), never
+      weaken a gate to land a change, a defective gate needs the evidence standard plus a
+      published win/lose split. For fgOS any numeric threshold gate (latency, size, flake
+      rate) can be checked with the same A/A run before it blocks a land.
+    where:
+      - beads-rust@e69db8ba203f:docs/perf/AA_PRECISION_ANALYSIS.md#L1-L19
+      - beads-rust@e69db8ba203f:docs/perf/AA_PRECISION_ANALYSIS.md#L39-L52
+      - beads-rust@e69db8ba203f:docs/perf/release_latency_budgets.json#L1-L14
+      - beads-rust@e69db8ba203f:AGENTS.md#L13-L32
+    contrast: new
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a gate that fails or passes on noise breaks L5 proof; b: no host practice to
+        calibrate a threshold against an A/A null; e: numbers measured on retained bundles.
+        Evidence 2: measured and used in practice. One source; effort 2: a calibration
+        script plus a stored budget file.
+    final_score: 6
+    keywords:
+      - A/A
+      - null study
+      - detection floor
+    decision: {state: candidate}
+
+  - key: retune-noise-floor-registered-bar
+    domains:
+      - testing-evals
+      - skills
+    layer: validation
+    what: >-
+      ce-retune refuses to retune a skill corpus without a harness that can run two builds:
+      it first runs two byte-identical copies (A/A, 12+ runs, interleaved A,B,B,A) to
+      measure the noise floor, registers the pass bar in writing before any change, reads
+      build provenance from the durable post-completion field, uses Wilson intervals /
+      Fisher's exact / spread ratio, and prints the runs-per-arm an inconclusive result
+      would have needed. Two independent contexts audit each skill (one cuts, one defends).
+      Never edit a test to make a suite green.
+    notable: >-
+      The A/A run was the single most valuable measurement: identical builds gave a 7.12x
+      output-token spread and 7/12 adherence, which retired every small-sample improvement
+      claim. It also tests the instrument (identical builds that differ are a harness bug).
+      For fgOS: a protocol to claim that a change to a skill or instruction set improved
+      behaviour, answering L5's proof question for prose changes, which tests cannot show.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/ce-retune/SKILL.md#L19-L41
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/ce-retune/references/noise-floor.md#L1-L35
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/ce-retune/references/noise-floor.md#L50-L75
+    contrast: new
+    host: core/instructions/definition-of-done.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 2
+      effort: 2
+      why: >-
+        In scope (testing-evals for skills, proof of a prose change). a: a prose or skill
+        change shipped with no proof it moved behaviour; b: no noise floor or pre-registered
+        bar anywhere in host proof rules; e: measured spread. Evidence 2: used in practice
+        with numbers. Not about model quality as such, so not out of scope.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: hook-shipped-require-resolvability-test
+    domains:
+      - testing-evals
+      - hooks
+    layer: validation
+    what: >-
+      A node:test walks every shipped hook .cjs, regex-extracts each relative
+      require('./x'), and asserts require.resolve succeeds for all of them; the failure list
+      names script -> missing module.
+    notable: >-
+      Fail-open hooks (fail-open-hook-wrapper) turn a missing module into a silent no-op, so
+      a hook can be broken for every user with no visible error. A static resolvability test
+      is the cheap proof that catches the one failure the fail-open design hides. Trade-off:
+      it checks only literal relative requires, not dynamic ones or runtime behaviour. For
+      fgOS it means: any fail-open or best-effort hook/shim needs one owning proof that its
+      shipped dependencies exist, since runtime will never complain.
+    where:
+      - claudekit-engineer@ed8a1fa7a9db:scripts/hook-require-integrity.test.cjs#L10-L53
+    contrast: new
+    host: packages/ (shipped hook/shim scripts); core/instructions design-principles principle 8
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (safety of unattended runs, hooks). a: a best-effort hook with a missing
+        module fails silently for every user; b: no host check that shipped hook
+        dependencies resolve; e: the failure passes unnoticed by construction. One source,
+        one small test.
+    final_score: 6
+    decision: {state: candidate}
+
+  - key: docs-lift-eval-with-and-without-arms
+    domains:
+      - testing-evals
+      - skills
+    layer: enforcement
+    what: >-
+      packages/evals runs each documentation case twice in fresh containers: `without_docs`
+      (README, CHANGELOG, docs and the routing section of the system prompt removed, plus
+      docs of internal dependencies removed symmetrically) and `with_docs`. It plans every
+      (case, variant, model, run) arm first, pairs exact arms, alternates run order,
+      tolerates a failed arm without stopping the cohort, and withholds the headline lift
+      when a pair is blocked (nonzero exit). Doc evals allow only
+      read/write/edit/grep/find/ls.
+    notable: >-
+      Measures whether documentation (or a skill) actually helps an agent, as a paired lift,
+      with order bias and missing-arm handling made explicit. Equivalent for fgOS: run a
+      task with and without a skill or instruction fragment and report lift, rather than
+      trusting that the text helps.
+    where:
+      - pi@cd9c7cd4bcb9:packages/evals/README.md#L9-L9
+      - pi@cd9c7cd4bcb9:packages/evals/README.md#L80-L87
+      - pi@cd9c7cd4bcb9:packages/evals/README.md#L91-L97
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 2
+      effort: 3
+      why: >-
+        a: instructions and skills are added on belief and never shown to help (failure
+        'agent works without context' and its mirror, bloat); b: grep of
+        distillery/documentation specs found no with/without ablation; d: a paired report
+        that fails on blocked pairs is a gate. Not run here.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: release-negative-fixtures
+    domains:
+      - testing-evals
+      - config-packaging
+    layer: validation
+    what: >-
+      tests/release/test-release-negative-fixtures.sh builds deliberately bad release inputs
+      and asserts each is refused: a native one-entry manifest used as an aggregate, an
+      implicit manifest mode, a duplicate target triple on merge, a tarball repacked with a
+      symlink entry (outer sha updated so only the entry-type check can catch it), and a
+      dirty tree packaged without the override. Only then does it assert exactly five clean
+      uniquely-named targets merge.
+    notable: >-
+      The verifier is proven by what it rejects, not only by one good artifact. The symlink
+      case re-signs the archive so the hash check passes and the type check is the only line
+      of defense, which isolates one behaviour per fixture (design-principles 8: one owning
+      proof). Cost: a fixture per refusal. fgOS release check proves 'no new red' but has no
+      table of known-bad inputs it must refuse.
+    where:
+      - symphony@2f0b257a0b14:tests/release/test-release-negative-fixtures.sh#L7-L51
+    contrast: new
+    host: packages/distribution (release check) tests
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 2
+      why: >-
+        a: a verifier that never sees a bad input can silently accept one (green faked by
+        absence); d: each refusal is a named fixture with its own owning check. Evidence 2:
+        one source, runnable script read in full.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: impact-registry-derived-closure-scoped-dev-loop
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      scripts/impact_registry.mjs derives a committed file->suites map from the verify
+      runner's own suite discovery: it walks each suite's transitive file closure over four
+      edge types (static imports, dynamic import(pathToFileURL), spawn/exec argv literals,
+      runModuleWorker targets), inverts it, writes scripts/impact-registry.json
+      deterministically, and `--check` byte-compares a recompute so CI catches drift.
+      `run_verify --impacted/--impacted-from-git` maps changed files through it; unmapped
+      files are listed loudly, and zero impacted suites is a loud pass that delegates the
+      full run to CI.
+    notable: >-
+      The relatedness map is DERIVED from what the suites actually import and spawn, never
+      hand-authored, so it cannot silently rot the way a hand list does (29 suites reach the
+      CLI only by spawning it, so a pure import graph would have missed them). The blind
+      spots (readFileSync fixtures, env-pointed paths, function-call indirection) are
+      documented and chosen to fail by under-connecting, which the full CI run catches,
+      because over-connecting would defeat scoping. Trade-off: the dev loop proves less per
+      change and leans on CI for the rest. For fgOS the affected set behind `fgos coding
+      test run --base` is whatever the project declares in `verify.tests`; a derived,
+      freshness-checked map is a way to make that selection mechanical for a target project
+      and to tell a lead which proofs a file touches before dispatch.
+    where:
+      - beehive@ec0bf319dd83:scripts/impact_registry.mjs#L1-L57
+      - beehive@ec0bf319dd83:scripts/run_verify.mjs#L600-L616
+      - beehive@ec0bf319dd83:scripts/run_verify.mjs#L809-L833
+      - beehive@ec0bf319dd83:docs/history/ci-owned-verify/CONTEXT.md#L26-L53
+    contrast: extends
+    host: domains/coding/instructions/coding-verification-discipline.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a hand-declared affected-test set drifts and under-selects, so a change passes
+        while the proof that covers it never ran; b: the host has the affected-test command
+        but no derived relatedness source; d: `--check` is a byte-compare gate; e: 29
+        spawn-only suites measured against the pure-import approach. One source;
+        ci-owned-verify-gate already records the --impacted flag, not the derivation.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: shrink-only-waiver-exhaustiveness-gate
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      Test cổng 'mỗi method của mọi role interface và mỗi trường request phải được ít nhất
+      một contract case gọi tới, hoặc nằm trong map waiver có lý do'. Cả hai vế đều suy ra
+      tự động (parse nguồn, đối chiếu reflection); waiver là shrink-only: mục nào không còn
+      trỏ method thật, hoặc đã được case phủ, làm test FAIL, nên PR viết case đầu tiên phải
+      xoá waiver trong cùng diff.
+    notable: >-
+      Biến 'độ phủ là nguyện vọng' thành thất bại có thể kiểm: thêm interface/method/trường
+      mới mà không có proof thì test đỏ; ngoại lệ vẫn ghi được nhưng phải có tên thật + lý
+      do trong diff reviewer đọc ('biến im lặng thành tranh luận'). Có test-của-test (census
+      so với reflection, và auditRoleCoverage nhận input giả để chứng minh cổng fail khi
+      đáng fail, chống vacuous pass). Gắn với nguyên tắc 'one proof' của fgOS: cách ép bằng
+      máy rằng mỗi hành vi có chủ sở hữu proof, và waiver tự chết khi hết cần. Đánh đổi: cần
+      parser nguồn + giữ census đúng.
+    where:
+      - beads@d021f43ba033:backend/conformance/role_coverage_gate_test.go#L11-L53
+      - beads@d021f43ba033:backend/conformance/request_field_coverage_gate_test.go#L30-L39
+    contrast: extends
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (testing, 'green from real behavior'). a: hành vi mới có thể vào mà không
+        có proof, rồi green thật nhưng rỗng (L5); b: design-principles #8 nêu nguyên tắc,
+        chưa thấy cổng đếm; d: thành check; e: thiếu proof không ai thấy (beads: ImportBatch
+        không có contract từ lúc viết). Một nguồn.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: autonomy-boundary-prose-regression-test
+    domains:
+      - testing-evals
+      - safety
+    layer: validation
+    what: >-
+      A regression test pins the advisory/autonomous boundary in text: the plan-complete
+      hook output must offer implement/validate/red-team and never say 'MUST invoke' or
+      '/ck:cook --auto'; plan and bootstrap skill references are scanned with negative
+      regexes for 'default --auto', 'safe to skip review gates', 'Cook Handoff Protocol',
+      and positive ones for 'User-Approved Cook Continuation'.
+    notable: >-
+      Autonomy creep happens in prose: one reworded reference makes a planning step
+      auto-chain into implementation. The source tests the instruction text and hook stdout
+      like code, with forbidden and required phrases, so the owner-approval boundary cannot
+      drift back without a red test. Trade-off: phrase-matching is brittle and tests
+      wording, not model behaviour. For fgOS it means: the 'ready plan runs without owner,
+      but approval gate before ready' law has no mechanical guard against a skill or hook
+      text that auto-advances; a small phrase-level test per boundary is cheap.
+    where:
+      - >-
+        claudekit-engineer@ed8a1fa7a9db:claude/hooks/__tests__/advisory-boundary-policy.test.cjs#L33-L139
+    contrast: new
+    host: >-
+      core/instructions/ready-plan-runs-unattended.md; core/skills/ (planning/cook skill
+      text)
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (unattended runs exceed approved frame; owner approval). a: a reworded
+        skill/hook can auto-advance past an approval gate; b: no phrase-level proof of the
+        boundary seen; d: a test; e: drift is silent. One source; effort 2 as it needs
+        per-boundary phrase sets.
+    final_score: 4
+    decision: {state: candidate}
+
+  - key: operator-overrule-log-measures-the-reviewer
+    domains:
+      - testing-evals
+      - self-improvement
+    layer: validation
+    what: >-
+      Every time an operator, or the agent acting for them, does something other than what a
+      stage returned, an entry is logged: the stage's finding, what was done instead, why,
+      and the run, model, round and prompt hash. Each entry is typed scope, wrong, better
+      fix, policy or taste. Review also has recorded eval sets, and a result folder per set
+      holds past runs as baselines.
+    notable: >-
+      A finding that keeps being overruled for the same reason means the stage's prompt or
+      the project policy is missing one sentence, or the stage should have asked. It
+      measures the reviewer from what people did, with no separate labelling work. The log
+      is only evidence; acting on a finding as given is not logged.
+    where:
+      - archon-software-factory@97958297ad02:evals/overrules/README.md#L1-L14
+      - archon-software-factory@97958297ad02:evals/README.md#L1-L12
+      - archon-software-factory@97958297ad02:evals/README.md#L67-L73
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a reviewer that is wrong in the same way repeatedly is never noticed; b: host has
+        no overrule record; d: becomes a recorded entry per overrule. One source.
+    final_score: 3
+    keywords:
+      - overrules
+      - eval-review
+    decision: {state: candidate}
 
   - key: black-box-conformance-suite
     domains:
@@ -291,6 +767,12 @@ lessons:
       run green **after the prune, in the same batch** ("verify later" = not ready).
       Surviving case(s) must still demonstrably catch what the pruned duplicates caught — "a
       quieter suite is not proof of a safe prune, a still-triggering guard is."
+    notable: >-
+      Test pruning may only merge near-duplicates into a table-driven test or delete a dead
+      case, never cut lines, and every touched suite must run green in the same batch.
+      Surviving cases must still catch what the removed ones caught, shown by a guard that
+      still triggers. The cost is a negative-control run per prune. For forgent it would
+      give principle 8's ban on weakening a proof a mechanical check.
     where: []
     legacy_where: '`bee-grooming/SKILL.md` §2 (test-prune).; beehive@1.18.3:bee-grooming/SKILL.md'
     contrast: extends
@@ -315,6 +797,133 @@ lessons:
       - table-driven merge
     decision: {state: candidate}
     legacy: true
+
+  - key: measure-a-stage-by-replaying-the-real-stage-on-recorded-cases
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      Review is measured by running the real review stage as a child run in its own worktree
+      per recorded case, applying the stored build as one commit on its base. A keyed-return
+      case passes only if a separate judge finds a finding naming the keyed defect; a
+      keyed-approve case passes on approve; reviewers are scored in both directions. Records
+      carry a hash of the stage prompt and policy, so changing either starts a new baseline.
+      A recorded round can be replayed twice, on a fresh review and on the review as
+      recorded, to isolate a change to the verdict stage. Cases come from changes that our
+      own checks passed and a later check found faulty.
+    notable: >-
+      What is measured is what runs. The instrument hash prevents comparing across prompt
+      changes. Complements the overrule log lesson with the replay machinery.
+    where:
+      - archon-software-factory@97958297ad02:eval-review-case/eval-review-case.yaml#L20-L48
+      - archon-software-factory@97958297ad02:eval-review-case/eval-review-case.yaml#L62-L101
+      - archon-software-factory@97958297ad02:eval-round/eval-round.yaml#L3-L7
+      - archon-software-factory@97958297ad02:eval-round/eval-round.yaml#L37-L81
+      - archon-software-factory@97958297ad02:evals/review/README.md#L9-L11
+      - archon-software-factory@97958297ad02:evals/review/archon/README.md#L3-L12
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 3
+      why: >-
+        a: a reviewer weakened by a prompt change is not noticed; b: no host replay of
+        recorded rounds; d: scripted scoring against a key; e: the source shows a measured
+        bench (20 replayed rounds, 18 of 20 versus 6). One source.
+    final_score: 2.67
+    keywords:
+      - replay
+      - key.json
+      - instrument
+    decision: {state: candidate}
+
+  - key: manifest-examples-tested-on-advertised-invoke-surface
+    domains:
+      - testing-evals
+      - integration-contract
+    layer: validation
+    what: >-
+      The `--help --json` manifest was billed as a tested contract, but its `examples[]`
+      used the legacy-helper grammar while `invoke` named the dispatcher; concatenating them
+      (what an agent does) gave a broken double-positional call, and the 'every example
+      runs' test executed against the legacy helper. Fix: examples are full dispatcher-form
+      (`bee cells list --json`), and the test tokenizes each example, asserts it starts with
+      `bee`, and runs it through the real dispatcher in an isolated fixture.
+    notable: >-
+      A contract claim is only as good as the surface the test exercises: test what the
+      manifest advertises (`invoke` + `examples`), never a convenient stand-in. Also note
+      the stale-comment residue: the registry header still describes the abandoned spawnSync
+      delegation, and bee.mjs documents the discrepancy instead of fixing it (out of the
+      cell's file scope). For fgOS: any contract file with examples (`backlog-door.v1.json`,
+      verb docs) should have one proof that runs each example through the real door.
+    where:
+      - beehive@aa8f54301c6d:skills/bee-hive/templates/tests/test_bee_cli.mjs#L105-L131
+      - beehive@aa8f54301c6d:skills/bee-hive/templates/lib/command-registry.mjs#L20-L25
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L25-L25
+      - beehive@aa8f54301c6d:docs/history/learnings/20260712-harness-integration.md#L35-L35
+    contrast: extends
+    host: packages/work-item/contracts/backlog-door.v1.json
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: fgOS contracts are Rust-owned and its doctrine already demands one
+        owning proof; the new part is the specific 'example runs through the advertised
+        door' check. a: contract examples that never execute drift silently; d: one test per
+        contract file. One source.
+    final_score: 2
+    decision: {state: candidate}
+
+  - key: extension-point-proof-by-hypothetical-test
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      An exit criterion ('adding a hypothetical routed signal touches only catalog data') is
+      proved by a test: it asserts the new signal name does not appear in the router's
+      source text, adds it to a copy of the catalog, and calls the same loader the module
+      uses at import, asserting the router now owns it with no source edit; a second test
+      does the same for a gate-policy trigger. Phase exit also required a 'paper
+      walk-through' of the second domain against every new API.
+    notable: >-
+      The proof is of a claim about the design ('data-driven'), not of a behavior, and it
+      fails if someone later hardcodes a name. Low cost, one test per extension point. Fits
+      the host when a plan claims 'add through, not alongside' (L10): the test names the
+      absent-from-source assertion.
+    where:
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/tests/test-orchestrator-signal-router.py#L1098-L1160
+      - marketing-cockpit@41d561981456
+    contrast: new
+    host: docs/platform/platform-foundations.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: a testing idiom for extension points; a: a hardcoded name in core is the
+        L10 failure; d: it is a test. Evidence 1. Effort 1.
+    final_score: 2
+    keywords:
+      - hypothetical signal
+      - exit criterion
+      - extension point test
+    decision: {state: candidate}
 
   - key: session-transcript-mining-tests
     domains:
@@ -365,6 +974,41 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: mixed-version-fleet-e2e
+    domains:
+      - testing-evals
+      - orchestration
+    layer: validation
+    what: >-
+      `mixed_versions.py` runs this build and an older released binary (path from
+      `REASON_NETWORK_OLD_BIN`) as machines of one team on isolated homes, with a locally
+      served signed relay list and trust keys, and asserts that the new proofs and invite
+      links leave the older machines working.
+    notable: >-
+      Compatibility is tested against the real previous binary, not a mock of the old wire,
+      which is the only proof that a rolling upgrade across machines keeps talking. Cost:
+      needs the network and a manually supplied old binary. For fgOS with a machine on
+      fg-server2 and another here, an old-head/new-head test would catch contract drift
+      between releases.
+    where:
+      - reason-network@ba138a77de03:tests/e2e/mixed_versions.py#L1-L40
+    contrast: new
+    host: docs/platform/packaging-distribution/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: heads on two machines run different activated releases and nothing proves they
+        still agree on the mailbox/request contract; b: no old-versus-new fleet test is
+        named. One source.
+    final_score: 2
+    decision: {state: candidate}
+
   - key: pressure-scenario-test-suite
     domains:
       - testing-evals
@@ -374,6 +1018,12 @@ lessons:
       test case is a pressure scenario combining at least 3 distinct pressures run against
       the skill, and the REFACTOR step requires re-running every existing scenario after any
       change, not just the new one.
+    notable: >-
+      Skill prompts are tested like production code: each case is a pressure scenario
+      combining at least three distinct pressures, and after any change every existing
+      scenario is re-run, not just the new one. It accepts the cost of running model-based
+      scenarios on every edit to catch rules that fail under pressure; for forgent it is a
+      missing test style for skills that agents must follow under load.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-writing-skills/SKILL.md
     contrast: new
@@ -398,6 +1048,50 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: detection-tests-engine-only-live-smoke-for-agents
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: craft
+    what: >-
+      Tests cover the detection engine with synthetic manifests (parsing, regions, gates,
+      priority, skip-state, source precedence, reload) and explicitly forbid tests that
+      classify captured or invented CLI screens against bundled agent rules or freeze rule
+      ids; agent-specific behaviour is proved by live smoke through the hot-reload loop,
+      recording CLI version, signals and outcomes.
+    notable: >-
+      The stated reason is sharp: engine tests prove the rules execute as written, not that
+      they match the current third-party CLI. So the proof of a third-party-dependent
+      behaviour is a recorded live observation with the version, and the fixture suite never
+      becomes a second copy of someone else's UI. A remotely published catalog
+      (`distribution/agent-detection/`) must match bundled manifests unless the validator
+      records an exact version-and-digest exception, and `release-docs-check` fails while
+      any unpublished exception remains. For fgOS this matches one-owning-proof (design
+      principle 8) and gives the rule for anything that depends on an external tool's
+      output.
+    where:
+      - herdr@fc0f99a5c54e:AGENTS.md#L199-L205
+    contrast: extends
+    host: core/instructions/design-principles.md (principle 8)
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: fgOS drives several agent CLIs, and tests that freeze their prompts break or
+        falsely pass on each CLI update (L5 green from real behaviour); b: principle 8 does
+        not name the third-party-output case. No d beyond a policy. One source.
+    final_score: 2
+    keywords:
+      - throwaway-repro
+      - hot-reload
+      - synthetic manifest
+    decision: {state: candidate}
+
   - key: drill-tmux-llm-actor-verifier-harness
     domains:
       - testing-evals
@@ -408,11 +1102,10 @@ lessons:
       actor simulating the user and an LLM verifier judging transcript compliance against
       YAML scenarios (`evals/scenarios/*.yaml`). Runs are explicitly "slow (3-30+ minutes
       each)" and real-money LLM calls, "not part of CI today."
-    notable: >-
-      Was previously a separate `obra/drill` git submodule, later "lifted" into the monorepo
-      via rsync with explicit excludes (`.git`, `.venv`, `results`, `.env`, `__pycache__`);
-      positioned as the authoritative behavioral coverage, with the hand-rolled `tests/`
-      bash/node suites kept as narrower supplementary regression checks.
+    notable: |-
+      Was previously a separate `obra/drill` git submodule, later "lifted" into the monorepo via rsync with explicit excludes (`.git`, `.venv`, `results`, `.env`, `__pycache__`); positioned as the authoritative behavioral coverage, with the hand-rolled `tests/` bash/node suites kept as narrower supplementary regression checks.
+
+      Update @522986dabe61: Stale naming: docs/testing.md#L8-L37 now calls the eval lab superpowers-evals with harness CLI Quorum (a Gauntlet QA agent) driven from evals/; 'Drill' was renamed. Public CI still only for static gates.
     where:
       - superpowers@3dcbd5c:docs/testing.md
     legacy_where: '`docs/testing.md` (not vendored in this clone — `evals/` absent).'
@@ -578,6 +1271,51 @@ lessons:
       - monolith split
       - shared test fixture
       - merge-contention hotspot
+    decision: {state: candidate}
+
+  - key: agent-behavior-not-tested-suite-scope
+    domains:
+      - testing-evals
+      - quality-gates
+    layer: validation
+    what: >-
+      Commit 485fd40 deletes the workflow simulations and replaces them with a suite that
+      installs the real binary into a temp git repo, runs the installed emitter and
+      validator over thirteen cases, snapshots the tree before and after to prove no
+      mutation, and prints "agent behavior not tested". Release claims are limited to fresh
+      install, navigation/authority text and update/conflict/recovery.
+    notable: >-
+      The honest-scope idea: instruction files and skill metadata are verified as
+      configuration, never as evidence that an agent followed them, and the suite says so in
+      its own success line. Trade-off: no behavioural coverage of agents at all, in exchange
+      for no fake coverage. Fits fgOS L5 ("green must come from real behavior"): a template
+      for naming what a green run does not prove. The snapshot-before/after no-write check
+      is reusable for read-only phases (confined discovery).
+    where:
+      - repository-harness@485fd4062be1:tests/workflow/test-repository-workflow.sh#L4-L10
+      - repository-harness@485fd4062be1:tests/workflow/test-onboarding-evidence.py#L20-L52
+      - repository-harness@485fd4062be1:docs/HARNESS.md#L25-L30
+    contrast: extends
+    host: core/instructions/definition-of-done.md (item 5)
+    score:
+      relevance: 1
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: adjacent to testing doctrine rather than the core domains. b: host DoD
+        says green must be real but has no convention for a suite stating its own
+        non-coverage; d: a fixed final line plus a tree-snapshot helper. One source. No
+        concrete present failure in the host was established (fact a unproven), so no fact
+        counts. No concrete present failure in the host was established (fact a unproven),
+        so no fact counts. No concrete present failure in the host was established (fact a
+        unproven), so no fact counts. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
+    final_score: 0
+    keywords:
+      - tree snapshot
+      - no agent simulation
     decision: {state: candidate}
 
   - key: doc-as-contract-grep-tests
@@ -896,6 +1634,12 @@ lessons:
       3 fixed diagnoses (skill was clear but ignored → add the letter/spirit line; skill
       should've said X → add it verbatim; missed section Y → make it more prominent, move it
       earlier).
+    notable: >-
+      In the REFACTOR step of skill TDD, after an agent chooses wrongly despite the skill,
+      ask it how the skill could be written so the right option is the only acceptable
+      answer, then route the reply into one of three fixed diagnoses. The cost is an extra
+      agent turn per failure. For forgent it is a wording step for improving skills, and the
+      text names no host failure.
     where: []
     legacy_where: '`bee-writing-skills/SKILL.md` §PHASE 3.; beehive@1.18.3:bee-writing-skills/SKILL.md'
     contrast: new
@@ -917,6 +1661,41 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: a-test-earns-its-place-by-failing-on-a-plausible-break
+    domains:
+      - testing-evals
+    layer: validation
+    what: >-
+      A test earns its place when a plausible break of behaviour that matters makes it fail
+      and nothing else does. Tests are judged by breaking the behaviour and by repeated runs
+      for flakiness. A missing test is never a finding by itself; one is requested only for
+      a line whose proof does not prove it. A test that guards nothing that matters is
+      removed, not repaired. On a repeat round an old test fault is a note unless the test
+      fails on its own.
+    notable: >-
+      The same family as fgOS design principle 8 (one owning proof, no weakening), with a
+      mechanical test: break it and see.
+    where:
+      - archon-software-factory@97958297ad02:tests/commands/tests.md#L5
+      - archon-software-factory@97958297ad02:tests/commands/tests.md#L37-L45
+      - archon-software-factory@97958297ad02:policy/tests.md#L9-L20
+    contrast: already-covered
+    host: core/instructions/design-principles.md
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        Covered in spirit by design principle 8; the break-and-repeat judging method is the
+        addition.
+    keywords:
+      - mutation
+      - flaky
+      - earns its place
+    decision: {state: candidate}
+
   - key: dev-test-workflow
     domains:
       - testing-evals
@@ -926,8 +1705,13 @@ lessons:
       everything including LLM-dependent tests; `npm test -- test/specific.test.ts` for one
       file. A hidden `/debug` command writes rendered TUI lines (with ANSI codes) plus the
       last messages sent to the LLM to `~/.pi/agent/pi-debug.log` for interactive debugging.
+    notable: >-
+      The source splits tests into a no-API-key suite and a full suite including LLM tests,
+      plus a hidden debug command dumping rendered TUI lines and last LLM messages to a log.
+      The trade-off is that the debug dump may expose prompts in a local file. It is pi's
+      own test entrypoint and sits outside forgent's goal.
     where:
-      - pi@e5dde9a:docs/development.md
+      - pi@e5dde9a:packages/coding-agent/docs/development.md
     legacy_where: '`docs/development.md` § Testing, § Debug Command'
     contrast: new
     score:
@@ -1192,7 +1976,7 @@ lessons:
       providers mid-session as a first-class scenario, not just single-provider streaming
       correctness.
     where:
-      - pi@e5dde9a:docs/custom-provider.md
+      - pi@e5dde9a:packages/coding-agent/docs/custom-provider.md
     legacy_where: '`docs/custom-provider.md` § Testing Your Implementation'
     contrast: new
     score:
@@ -1314,7 +2098,7 @@ lessons:
       cases đầy đủ.
     where:
       - repository-harness@9cc306d:.github/workflows/harness-cli-release.yml
-      - repository-harness@9cc306d:tests/release
+    legacy_where: repository-harness@9cc306d:tests/release
     contrast: already-covered
     host: core/instructions/definition-of-done.md
     score:
@@ -1327,6 +2111,7 @@ lessons:
         Host release gate (fgos release check, cargo/npm test) already smokes real
         artifacts.
     decision: {state: candidate}
+    legacy: true
 
   - key: repo-contract-test-suite
     domains:
@@ -1420,7 +2205,7 @@ lessons:
       fixed-format idea applied to ordinary test runs rather than skill-quality evals.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/test/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/report-format.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/test/references/report-format.md
     contrast: new
     score:
       relevance: 0
@@ -1445,6 +2230,11 @@ lessons:
       human diff review) is even offered — a mechanical precondition ahead of the human
       judgment step, so the human never reviews a diff that hasn't already cleared automated
       checks.
+    notable: >-
+      Two automated test suites must pass before the human diff review (Gate B) is even
+      offered, so a person never reviews a diff that has not cleared mechanical checks. The
+      trade-off is a slower path to review when suites are slow or flaky. Forgent's closing
+      gate already runs before land, so this agrees with the host rather than adding to it.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-evolving/SKILL.md
     contrast: already-covered

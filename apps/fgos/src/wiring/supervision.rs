@@ -31,7 +31,9 @@ use fgos_supervision::pending::PendingStore;
 use fgos_supervision::portfolio::{self, PendingWiden, Plan};
 use fgos_supervision::queue::{Queue, QueueError, Raised, RaisedEvent};
 use fgos_supervision::steps::Steps;
-use fgos_supervision::{keep, keeper, sources, standing_order_source, supervisor, wake, watcher};
+use fgos_supervision::{
+    keep, keeper, moot, park, sources, standing_order_source, supervisor, wake, watcher,
+};
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::cell::{Cell, OnceCell, RefCell};
@@ -1643,6 +1645,10 @@ impl portfolio::ArtifactRecord for DoorRecord {
             .into_iter()
             .map(|(address, artifact)| {
                 let claim = artifact.claim;
+                let parked = artifact.lifts.map(|lifts| portfolio::Parked {
+                    reason: artifact.reason.unwrap_or_default(),
+                    lifts,
+                });
                 (
                     address,
                     portfolio::ArtifactFacts {
@@ -1651,6 +1657,7 @@ impl portfolio::ArtifactRecord for DoorRecord {
                         host: claim.as_ref().map(|c| c.host.clone()),
                         pin: artifact.host,
                         prefer: artifact.prefer_host,
+                        parked,
                     },
                 )
             })
@@ -2751,6 +2758,118 @@ fn raise_ended_leads(root: &Path, plans: &[Plan], slept: &BTreeSet<String>, queu
     }
 }
 
+/// This machine's owner questions, folded; empty when the question log cannot be read, which reads as "not over".
+fn question_states(root: &Path) -> impl Fn(&str) -> Option<fgos_questions::store::State> {
+    use fgos_questions::store::{fold, LogOpener};
+    let folded = super::questions::HostLogOpener::reader()
+        .open(root)
+        .ok()
+        .flatten()
+        .and_then(|log| log.read().ok())
+        .map(|events| fold(&events));
+    move |id| Some(folded.as_ref()?.get(id)?.state)
+}
+
+struct HostLiftFacts<Q: Fn(&str) -> Option<fgos_questions::store::State>> {
+    question: Q,
+    record: DoorRecord,
+}
+
+impl<Q: Fn(&str) -> Option<fgos_questions::store::State>> park::LiftFacts for HostLiftFacts<Q> {
+    fn question_answered(&self, id: &str) -> bool {
+        use fgos_questions::store::State;
+        matches!(
+            (self.question)(id),
+            Some(State::Answered | State::Acked | State::Defaulted)
+        )
+    }
+    fn row_done(&self, id: &str) -> bool {
+        portfolio::ArtifactRecord::item_status(&self.record, id)
+            .is_ok_and(|status| status.as_deref() == Some("done"))
+    }
+}
+
+/// Wakes the one who has to act on a parked phase whose wait is over ([`park::wake_lifted`]), for this machine's plans.
+fn rule_park_lifted(root: &Path, plans: &[Plan], queue: &Queue) {
+    let (Ok(machine), Some(project)) = (
+        machine_id(),
+        wake::Project::project(&HostProject {
+            root: root.to_path_buf(),
+        }),
+    ) else {
+        return;
+    };
+    let here: Vec<Plan> = plans
+        .iter()
+        .filter(|p| {
+            p.status != "running"
+                || !matches!(
+                    portfolio::placement(p, &machine),
+                    portfolio::Placement::Elsewhere(_)
+                )
+        })
+        .cloned()
+        .collect();
+    let facts = HostLiftFacts {
+        question: question_states(root),
+        record: DoorRecord::reader(root),
+    };
+    let identity = HostIdentity {
+        root: root.to_path_buf(),
+    };
+    let live = |role: &str| {
+        matches!(
+            wake::Identity::holder(&identity, role),
+            wake::Holder::Live { project_id } if project_id == project.id
+        )
+    };
+    let host = host_binary();
+    let mail = |role: &str, text: &str| {
+        std::process::Command::new(&host)
+            .args(["mailbox", "send", "--to", role, "--wake", "--"])
+            .arg(text)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    };
+    let done = park::wake_lifted(
+        &park::lifted_phases(&here, &facts),
+        queue,
+        &live,
+        &mail,
+        &iso_of(now_secs()),
+    );
+    if let Err(e) = done {
+        raise_tending_failure(queue, "park-lifted", "queue", e.code);
+    }
+}
+
+/// Closes the open events whose cause is gone ([`moot::close_moot`]).
+fn rule_moot_events(root: &Path, queue: &Queue) {
+    use fgos_questions::store::State;
+    let question = question_states(root);
+    let closed = |id: &str| matches!(question(id), Some(State::Acked | State::Cancelled));
+    let coach_live = || {
+        let Some(project) = wake::Project::project(&HostProject {
+            root: root.to_path_buf(),
+        }) else {
+            return false;
+        };
+        let role = format!("head:coach-{}", portfolio::supervisor_name(&project.handle));
+        matches!(
+            wake::Identity::holder(
+                &HostIdentity {
+                    root: root.to_path_buf()
+                },
+                &role
+            ),
+            wake::Holder::Live { project_id } if project_id == project.id
+        )
+    };
+    if let Err(e) = moot::close_moot(queue, &closed, &coach_live) {
+        raise_tending_failure(queue, "moot-events", "queue", e.code);
+    }
+}
+
 /// Seconds an idle head's mail must wait, and a nudge must stay unanswered, before the next step:
 /// `watcher.sessionIdleLimit` periods of `watcher.idleIntervalSec`. A limit of 0 turns the wake off.
 fn idle_limit_sec(root: &Path) -> i64 {
@@ -2980,20 +3099,22 @@ fn tend_disk(root: &Path, raise: &dyn keeper::Raise, kept: &RefCell<Vec<keep::Ke
 
 /// The ticket step of a full tick: a `running` head ticket whose recorded runner is judged `Dead` is closed `failed`
 /// with code `runner-gone`, so its head can look idle again. A runner that is alive, unrecorded or unjudged (another
-/// host, no start time) leaves its ticket as it is. A ticket that cannot be written raises one keeper event.
+/// host, no start time) leaves its ticket as it is. It settles through the one door (`settle_dead_runner`), which
+/// first stops what a release or gate ticket left running: no later reader looks at a settled ticket again. A ticket
+/// that cannot be written, or a process that cannot be stopped, raises one keeper event.
 fn tend_tickets(root: &Path, raise: &dyn keeper::Raise) {
     use fgos_process::facts::{judge_here, Record, Verdict};
-    close_dead_runner_tickets(root, &iso_of(now_secs()), raise, &|runner| {
+    close_dead_runner_tickets(root, raise, &|runner| {
         runner.is_object() && judge_here(&Record::from_json(runner)) == Verdict::Dead
     });
 }
 
 fn close_dead_runner_tickets(
     root: &Path,
-    ended_at: &str,
     raise: &dyn keeper::Raise,
     runner_is_dead: &dyn Fn(&Value) -> bool,
 ) {
+    use fgos_run_supervisor::head_request::{settle_dead_runner, Settled};
     use fgos_run_supervisor::head_ticket;
     let Ok(heads) = std::fs::read_dir(root.join(".fgos/runtime/head-tickets")) else {
         return;
@@ -3010,17 +3131,13 @@ fn close_dead_runner_tickets(
             if ticket["state"] != "running" || !runner_is_dead(&ticket["runner"]) {
                 continue;
             }
-            let closed = head_ticket::close_runner_gone(&ticket, ended_at);
-            if let Err(e) = head_ticket::write(&path, &closed, false) {
-                let subject = format!("head:{}", head.file_name().to_string_lossy());
-                raise_tending_failure_with_detail(
-                    raise,
-                    "ticket-close",
-                    &subject,
-                    "ticket-write-failed",
-                    Some(&e.to_string()),
-                );
-            }
+            let (code, detail) = match settle_dead_runner(&path, &ticket) {
+                Ok(Settled::Changed | Settled::Stored(None)) => continue,
+                Ok(Settled::Stored(Some(left))) => ("ticket-process-left", left),
+                Err(e) => ("ticket-write-failed", e.to_string()),
+            };
+            let subject = format!("head:{}", head.file_name().to_string_lossy());
+            raise_tending_failure_with_detail(raise, "ticket-close", &subject, code, Some(&detail));
         }
     }
 }
@@ -6286,6 +6403,9 @@ fn run_keep(
     if !events_only {
         tend_on_keep(root, &queue, &tidied, &mut laps);
     }
+    // Before any wake: an event whose cause is gone wakes nobody.
+    rule_moot_events(root, &queue);
+    laps.done("moot");
     let main = fgos_git::main_checkout_root(root)
         .ok()
         .flatten()
@@ -6377,6 +6497,8 @@ fn tend_on_keep(root: &Path, queue: &Queue, kept: &RefCell<Vec<keep::Kept>>, lap
         laps.done("mail-nudge");
         raise_ended_leads(root, &snapshot.plans.borrow(), &slept, queue);
         laps.done("ended-leads");
+        rule_park_lifted(root, &snapshot.plans.borrow(), queue);
+        laps.done("park-lifted");
     }
     tend_tickets(root, queue);
     laps.done("tickets");
@@ -7153,6 +7275,37 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
     let (pending, warnings) = pending_store(root)
         .read_with_warnings(dir)
         .map_err(|e| refused("pending-widen-unreadable", e))?;
+    let mut warnings = warnings;
+    // The frame approved for the plan, which the head relay holds its lead's `workflow start` to: the fast lane's by
+    // admission, any other plan's by the owner's approval question. A store that cannot be read approves nothing.
+    let frame = if plan.is_fast() {
+        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
+        Some(json!({
+            "dispatches": frame.dispatches,
+            "mutatingDispatches": frame.mutating_dispatches,
+        }))
+    } else {
+        let main = fgos_git::main_checkout_root(root)
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| root.to_path_buf());
+        match super::backlog_host::approved_frame(&main, dir, "footprint-reader") {
+            Ok(approved) => approved.map(|(question, frame)| {
+                json!({
+                    "dispatches": frame.dispatches,
+                    "mutatingDispatches": frame.mutating_dispatches,
+                    "rigorFloors": frame.rigor_floors,
+                    "question": question,
+                })
+            }),
+            Err(why) => {
+                warnings.push(format!("approved frame unreadable: {why}"));
+                Some(json!({
+                    "dispatches": 0, "mutatingDispatches": 0, "rigorFloors": [], "question": "unreadable",
+                }))
+            }
+        }
+    };
     let mut answer = json!({
         "plan": dir,
         "footprint": plan.footprint,
@@ -7161,13 +7314,8 @@ fn run_footprint(root: &Path, dir: &str) -> Result<Value, CategorisedRefusal> {
             "phase": w.phase, "paths": w.paths, "criterion": w.criterion,
         })).collect::<Vec<_>>(),
     });
-    // The frame the plan's admission approved, which the head relay holds its lead's `workflow start` to.
-    if plan.is_fast() {
-        let frame = fgos_supervision::portfolio::vocabulary().fast_lane_frame;
-        answer["frameCeiling"] = json!({
-            "dispatches": frame.dispatches,
-            "mutatingDispatches": frame.mutating_dispatches,
-        });
+    if let Some(frame) = frame {
+        answer["frameCeiling"] = frame;
     }
     Ok(answer)
 }
@@ -7822,6 +7970,14 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
     let session = call.verb.starts_with("session ");
     let commits = matches!(call.verb, "session write" | "session save");
     let finishes = call.verb == "session finish";
+    // A forwarded verb the supervisor gives longer than one verb timeout is waited for as much longer.
+    let factor = match call.args["argv"].as_array() {
+        Some(argv) if call.verb == fgos_run_supervisor::head_request::FGOS_VERB => {
+            let words: Vec<&str> = argv.iter().filter_map(Value::as_str).collect();
+            fgos_run_supervisor::head_request::verb_timeout_factor(&words)
+        }
+        _ => 1,
+    };
     // A rotation that started nothing is the caller's refusal, by the reason the request answered.
     let rotates = call.verb == "session rotate";
     let rotated = format!(
@@ -7837,7 +7993,8 @@ pub fn send_confined(call: Result<crate::routing::ConfinedCall, String>) -> i32 
             if verb == "session write" {
                 confined_request_within(verb, args, prefix, SESSION_WRITE_TIMEOUT)
             } else {
-                confined_request(verb, args, prefix)
+                let timeout = fgos_run_supervisor::head_client::REPLY_TIMEOUT * factor;
+                confined_request_within(verb, args, prefix, timeout)
             }
         },
         std::time::Instant::now,
@@ -10300,13 +10457,74 @@ mod tests {
         write("alive.json", json!({"pid": 2, "mark": "alive"}));
         write("unrecorded.json", Value::Null);
         write("unjudged.json", json!({"pid": 4, "mark": "unjudged"}));
+        // A ticketed pack verb whose supervisor died with its step still running: no later reader looks at a settled
+        // ticket, so the keeper is the one to stop the step and remove its TMPDIR.
+        #[cfg(target_os = "linux")]
+        let (step, tmp) = {
+            use fgos_process::{facts, ProcId};
+            use std::io::BufRead;
+            use std::os::unix::process::CommandExt;
+            let mut command = std::process::Command::new("sh");
+            command
+                .args(["-c", "sleep 300 >/dev/null 2>&1 & echo $!; exec sleep 300"])
+                .stdout(std::process::Stdio::piped());
+            // SAFETY: setsid is async-signal-safe.
+            unsafe {
+                command.pre_exec(|| {
+                    libc::setsid();
+                    Ok(())
+                });
+            }
+            let mut leader = command.spawn().unwrap();
+            let mut line = String::new();
+            std::io::BufReader::new(leader.stdout.take().unwrap())
+                .read_line(&mut line)
+                .unwrap();
+            let step = ProcId(line.trim().parse().unwrap());
+            let mut runner = facts::identity_of(ProcId(leader.id()))
+                .unwrap()
+                .to_record()
+                .to_json();
+            runner["mark"] = json!("dead");
+            leader.kill().unwrap();
+            leader.wait().unwrap();
+            // SAFETY: getuid has no failure mode.
+            let tmp = PathBuf::from(format!("/var/tmp/fgos-v-{}", unsafe { libc::getuid() }))
+                .join(format!("k{}", std::process::id()));
+            std::fs::create_dir_all(&tmp).unwrap();
+            std::fs::write(
+                tickets.join("gate.json"),
+                json!({"id": "gate", "verb": "demo verify", "state": "running", "runner": runner,
+                       "gate": true, "tmpDir": tmp})
+                .to_string(),
+            )
+            .unwrap();
+            (step, tmp)
+        };
         let judge = |runner: &Value| runner["mark"] == "dead";
-        close_dead_runner_tickets(&root, "2026-12-20T00:00:00Z", &Sink, &judge);
+        close_dead_runner_tickets(&root, &Sink, &judge);
         let dead = state_of("dead.json");
         assert_eq!(
             (dead["state"].as_str(), dead["code"].as_str()),
             (Some("failed"), Some("runner-gone"))
         );
+        assert_eq!(
+            dead["message"],
+            "the runner of this ticket is gone; it never settled the ticket"
+        );
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(state_of("gate.json")["code"], "runner-gone");
+            assert!(!tmp.exists(), "the step's TMPDIR stayed");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while fgos_process::facts::relation_of(step).is_some_and(|r| !r.is_gone()) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "the orphaned step still runs"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         for stays in ["alive.json", "unrecorded.json", "unjudged.json"] {
             assert_eq!(state_of(stays)["state"], "running", "{stays}");
         }

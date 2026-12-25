@@ -67,12 +67,12 @@ lessons:
       evidence mới sau implement = **regression**, sau reject = **reconsideration** — đều
       cần acceptance mới; outcome observation ghi confirmed/ineffective/reverted theo lịch;
       legacy backfill conservative, hàng mơ hồ báo người chọn chứ không tự rewrite.
-    notable: >-
-      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving
-      nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per
-      item".
+    notable: |-
+      đo được "cải tiến có thực sự giúp không"; cùng gene 2-human-gates với bee-evolving nhưng dạng dữ liệu hóa hoàn toàn — hai bên hội tụ độc lập về "explicit accept per item".
+
+      Update @ec0bf319dd83: UNVERIFIABLE / LIKELY WRONG PIN. The mechanism strings it cites (--accept KEY, --outcome-after-traces, proposal_key SHA-256) have zero hits at both e70602a and ec0bf319dd83 outside mirrors; skills/bee-hive/templates/lib/backlog.mjs has only readBacklogCounts, rankBacklog, findDuplicateBacklogIds, featureBacklogRank and badge renderers. The live surface is `bee feedback rank` driven by bee-evolving (rank = pain x frequency x corroboration, SKILL.md#L47-L69). Re-check against decision 0008 or demote.
     where:
-      - beehive@e70602a:templates/lib/backlog.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
       - beehive@e70602a:docs/09-harness-course-adoption.md
     legacy_where: >-
       decision 0008, migrations 009–012, CLI `propose`/`backlog outcome record`/`query
@@ -158,10 +158,10 @@ lessons:
       versions with 5 trials each" showed identical quality scores whether or not the review
       loop ran, at ~25 minutes overhead versus an inline self-review checklist catching "3-5
       real bugs per run in ~30s."
-    notable: >-
-      A shipped feature reverted purely on eval evidence — the same evidentiary standard the
-      contributor guidelines demand of external PRs, applied to the maintainers' own prior
-      work.
+    notable: |-
+      A shipped feature reverted purely on eval evidence — the same evidentiary standard the contributor guidelines demand of external PRs, applied to the maintainers' own prior work.
+
+      Update @522986dabe61: Extended: skills/brainstorming/spec-document-reviewer-prompt.md deleted and replaced by builder-check-prompt.md (v7.0.0, RELEASE-NOTES.md#L234); plan-document-reviewer-prompt.md was also removed (L282). See builder-check lesson.
     where:
       - >-
         superpowers@3dcbd5c:docs/superpowers/specs/2026-01-22-document-review-system-design.md
@@ -272,12 +272,10 @@ lessons:
       covering the same ground will eventually drift apart — prefer consolidation."
       Retrieval-value test: doc riêng chỉ đáng giữ khi phủ sub-problem khác hoặc audience
       khác. Headless đánh dấu ambiguous là `status: stale`+reason; interactive hỏi.
-    notable: >-
-      THỨ FORGENT CHƯA CÓ. bee-compounding chỉ tích lũy (critical-patterns "keep it short
-      and current" là chỉ dẫn tay); CE biến bảo trì learning thành skill có kỷ luật
-      document-set-design — chống chính căn bệnh mọi memory layer mắc: drift + trùng lặp +
-      guidance lỗi thời thành nhiễu. Cặp bổ sung với compound-capture-grounded (capture) —
-      đây là garden.
+    notable: |-
+      THỨ FORGENT CHƯA CÓ. bee-compounding chỉ tích lũy (critical-patterns "keep it short and current" là chỉ dẫn tay); CE biến bảo trì learning thành skill có kỷ luật document-set-design — chống chính căn bệnh mọi memory layer mắc: drift + trùng lặp + guidance lỗi thời thành nhiễu. Cặp bổ sung với compound-capture-grounded (capture) — đây là garden.
+
+      Update @58772c33a194: ce-compound-refresh was folded into ce-compound as mode:refresh (fad10065909c, #1982); the cited skills/ce-compound-refresh/references/per-action-flows.md is gone at HEAD, the flows now live in skills/ce-compound/references/refresh/per-action-flows.md (plus classify, investigate, worth-audit, report); the Keep/Update/Consolidate/Replace/Delete mechanism holds. 58d1a83d adds a stale label cleared once settled (schema.yaml) and the grounding validators now only live under ce-compound/scripts.
     where:
       - compound-engineering-plugin@32fae6c:skills/ce-compound-refresh/SKILL.md
       - >-
@@ -331,6 +329,12 @@ lessons:
       `review` model slot (default opus, generation fallback), run it in the background
       where supported so it never blocks the interactive flow, cap fix-and-re-review loops
       at 2, then hand any remaining doubt to the human/caller rather than looping further.
+    notable: >-
+      Spawn a reviewer with no conversation history on a dedicated review model slot, run it
+      in the background so it does not block the interactive flow, cap fix-and-re-review
+      loops at two, and hand any remaining doubt to the human. It trades an extra model call
+      for a review not anchored on the author's context; for forgent it is a concrete,
+      capped history-free reviewer rule for quality-check.
     where: []
     legacy_where: >-
       `bee-exploring/SKILL.md` (Step 5), `bee-context-locking/SKILL.md` (Lock flow step 3),
@@ -408,7 +412,8 @@ lessons:
       intermediate escalation before the hard stop) generalizes beyond this one skill.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/autonomous-loop-protocol.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/autonomous-loop-protocol.md
     contrast: extends
     host: core/config-schema/watcher.schema.yaml
     score:
@@ -436,6 +441,12 @@ lessons:
       `state set --phase compounding-complete` is refused while any capped `behavior_change`
       cell remains unscribed; the only sanctioned override is `--waive-scribing-debt`, which
       itself logs a decision rather than silently bypassing the check.
+    notable: >-
+      A phase transition to compounding-complete is refused while behavior-change cells
+      remain undocumented, and the only override (--waive-scribing-debt) logs a decision
+      instead of bypassing silently. The trade-off is friction at close, relieved by an
+      auditable waiver. For forgent it matches the debt-ok model of plan-contract but adds a
+      refusal at the state door, supporting L5/L9.
     where: []
     legacy_where: beehive@1.3.9:.claude/skills/bee-compounding/SKILL.md
     contrast: extends
@@ -498,6 +509,85 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: observer-stages-run-isolated-and-in-shadow-so-they-cannot-fail-the-item
+    domains:
+      - self-improvement
+      - orchestration
+    layer: enforcement
+    what: >-
+      Complexity and cut-review run as separate workflows with overlap skip so their failure
+      can never fail the stage they watch. Observer runs can leave asks but never stop, end
+      or move the item. A single shadows setting (default off) turns on every judgment that
+      records what it would have done.
+    notable: >-
+      A new judgment starts as a recorded shadow, isolated from the path it observes, and is
+      promoted only after its record is compared with what happened.
+    where:
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L1408-L1436
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L91-L102
+      - archon-software-factory@97958297ad02:landed/landed.yaml#L41-L43
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: a new measurement or gate breaks the stage it is meant to observe; b: no observer
+        isolation rule; d: an observes flag and a setting. One source.
+    final_score: 3
+    keywords:
+      - shadows
+      - observes
+    decision: {state: candidate}
+
+  - key: diagnosing-session-evidence-only-reporter
+    domains:
+      - self-improvement
+      - skills
+    layer: content
+    what: >-
+      A diagnosing skill reads past agent session transcripts and reports what went wrong
+      with every finding cited as path:line. Rules: intake before analysis (a whole-session
+      'why' is a complaint, not a problem statement; if the human is away write the
+      questions and stop), seven parallel analyst subagents per dimension (timeline, plan
+      adherence, repeated work, stumbles, quality, request conflicts, cost/time) with any
+      uncited finding discarded, read-only, and the reporter never names a defect or
+      proposes a change; triage decides.
+    notable: >-
+      Separates evidence gathering from judgment: the reporter cannot be argued into a fix,
+      numbers must come from a command, and findings without a citation are dropped
+      mechanically. A context-safety rule (measure before reading, one record can be a
+      megabyte, never cat) protects the diagnosing session itself. For fgOS it is a template
+      for a session-forensics role next to friction records, which today record at the
+      moment of friction but have no after-the-fact transcript analysis protocol.
+    where:
+      - superpowers@522986dabe61:skills/diagnosing-superpowers/SKILL.md#L15-L27
+      - superpowers@522986dabe61:skills/diagnosing-superpowers/SKILL.md#L87-L110
+      - >-
+        superpowers@522986dabe61:skills/diagnosing-superpowers/references/context-safety.md#L1-L26
+    contrast: new
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (same obstacle hit repeatedly because nobody recorded it). a: friction is
+        recorded only live; b: no transcript-analysis protocol; d: citation requirement is
+        checkable. One source.
+    final_score: 3
+    decision: {state: candidate}
+
   - key: friction-backlog-outcome-loop
     domains:
       - self-improvement
@@ -508,7 +598,7 @@ lessons:
       tạo, actual outcome lúc đóng; grooming so dự đoán với thực tế.
     notable: '"prediction wrong is signal, not embarrassment" — học từ chính sai số dự đoán.'
     where:
-      - beehive@e70602a:templates/lib/backlog.mjs
+      - beehive@e70602a:skills/bee-hive/templates/lib/backlog.mjs
       - beehive@e70602a:docs/09-harness-course-adoption.md
     contrast: extends
     host: core/skills/_shared/friction-capture.md
@@ -527,39 +617,137 @@ lessons:
     final_score: 3
     decision: {state: candidate}
 
-  - key: audit-propose-pipeline
+  - key: backtest-an-admission-or-drain-against-what-maintainers-did
     domains:
       - self-improvement
-    layer: enforcement
+      - testing-evals
+    layer: validation
     what: >-
-      Phase 5 pipeline 3 nhánh: validate (`score-context` + `audit` entropy/drift) → check
-      (`verify-all`) → improve (`propose` sinh improvement proposals từ pattern friction +
-      intervention). Từ 9cc306d: `propose` là read-only, bulk `--commit` bị cấm — xem
-      proposal-lifecycle-explicit.
+      The drain's selection is backtested against what maintainers actually ordered in the
+      following three days, reading facts only and costing nothing without an explicit run
+      flag. The admit policy is measured in shadow only, and a past item's label is what
+      happened to it (no ruling or overrule means could have been auto), not what anyone
+      thought beforehand.
     notable: >-
-      self-improvement là pipeline cơ học audit được, không phải "agent tự nghĩ cách tốt
-      hơn".
+      Labels come from outcomes, so no manual labelling is needed. The README states what
+      the backtest cannot see.
     where:
-      - repository-harness@9cc306d:docs/decisions/0007-improvement-proposal-rules.md
-    legacy_where: >-
-      `docs/decisions/0007-improvement-proposal-rules.md`, decision 0008, CLI
-      `audit`/`propose` (PHASE5.md gốc đã removed, xem `maturity-ladder-h0-h5`.Status)
-    contrast: extends
-    host: docs/platform/observe/spec.md
+      - archon-software-factory@97958297ad02:evals/drain/README.md#L3-L4
+      - archon-software-factory@97958297ad02:evals/drain/README.md#L12-L14
+      - archon-software-factory@97958297ad02:evals/drain/README.md#L29-L37
+      - archon-software-factory@97958297ad02:evals/admit/README.md#L11-L13
+      - archon-software-factory@97958297ad02:.pack/pack.yaml#L112-L122
+    contrast: new
     score:
       relevance: 2
       facts:
         - a
+        - b
         - d
-      impact: 2
+      impact: 3
       evidence: 1
       effort: 2
       why: >-
-        a: friction patterns are recorded but turned into fixes by hand; d: read-only
-        propose then explicit accept as a gate.
-    final_score: 2
+        a: auto-admission is enabled without evidence of how often it would have agreed; b:
+        no host backtest for the secretary's ordering; d: a read-only script. One source.
+    final_score: 3
+    keywords:
+      - drain
+      - admit
+      - backtest
+      - as_of
     decision: {state: candidate}
-    legacy: true
+
+  - key: afg-choice-trail-blind-reader
+    domains:
+      - self-improvement
+      - quality-gates
+      - orchestration
+    layer: validation
+    what: >-
+      Beyond the ledger of landings, a run records each choice at the moment it is made
+      (chose: what, why, evidence commit/PR/issue; corrected only by a replacing row, never
+      edited). Before end, audit checks every uncorrected choice's evidence exists and what
+      test and review each adopted head has; then a fresh reader context, given the audit
+      files but not the token nor 'what matters', returns at most ten flags as strict JSON
+      that the script ingests. If no reader on an allowed model can run, the run says so
+      explicitly.
+    notable: >-
+      Gives the owner a reviewable account of an unattended run without its transcript, and
+      keeps the reviewer independent: no steer on importance, no write access, a flag cap
+      and text cap. The audit never fails the run (it informs), so it cannot be gamed into
+      blocking. Trade-off: a second context's cost per run. For fgOS it complements friction
+      and metrics records (what slowed us) with a record of what unattended heads chose, and
+      a blind check on it.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/trail.md#L1-L35
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L3544-L3560
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L3656-L3700
+    contrast: extends
+    host: core/instructions/record-friction-and-metrics.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (self-improvement, unattended safety). a: an unattended run decides on the
+        owner's behalf with no checkable account; b: friction/metrics record obstacles, not
+        choices, and no independent reader flags them; d: audit and flags are scripted
+        verbs. One source.
+    final_score: 3
+    decision: {state: candidate}
+
+  - key: retro-instruction-rule-verdicts
+    domains:
+      - self-improvement
+      - context-memory
+    layer: validation
+    what: >-
+      ce-retro audits an instruction file starting from the file, not the sessions: each
+      rule is dated by git log, then graded from session evidence (followed, needed, caused
+      friction, area reached at all) and from the repo's own checks, into one of five
+      verdicts (mattered, enforced by a check, wrong on the current tree, no sign it
+      mattered, not gradable). Rules guarding harm beyond the session (data loss, secrets,
+      force-push) are never proposed for removal on silence. A local ledger records each
+      decision (accepted/routed/rejected...) so later runs grade what landed and do not
+      re-propose what was rejected; transcript text is untrusted and never copied.
+    notable: >-
+      A rule that does nothing never produces friction, so friction-driven retros cannot
+      find it while every session pays to read it. The verdict set gives a removal a named
+      reason (a check holds it, or nothing shows it mattered) and the carve-out protects
+      rare-harm rules. Only the always-loaded cost is argued: removing is nearly free,
+      adding is paid by every session. For fgOS, the instruction-audit skill reviews
+      structure and enforcement but not whether sessions ever followed or needed a rule.
+    where:
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/ce-retro/references/instruction-audit.md#L5-L48
+      - compound-engineering-plugin@58772c33a194:skills/ce-retro/references/ledger.md#L1-L26
+      - compound-engineering-plugin@58772c33a194:skills/ce-retro/SKILL.md#L15-L19
+    contrast: extends
+    host: core/skills/instruction-audit/SKILL.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        In scope (instructions stay small and correct, learning from friction). a:
+        instructions too large or stale; b: instruction-audit has no session-evidence
+        verdicts or decision ledger; d: ledger writer script, verdict list becomes a report
+        schema. One source.
+    final_score: 3
+    decision: {state: candidate}
 
   - key: compound-capture-grounded
     domains:
@@ -1139,6 +1327,56 @@ lessons:
       - skill:ak-dogfood
     decision: {state: candidate}
 
+  - key: skill-wording-edits-from-eval-findings-under-a-size-cap
+    domains:
+      - self-improvement
+      - skills
+    layer: wording
+    what: >-
+      OKF's skill text is revised from the findings of a local eval run, and each revision
+      is a small commit that names the observed agent failure. Commit 9ba943a 'Tighten
+      attestation, identity, answer format, and skill triggers from eval findings' adds 'do
+      not show the value in any form, even inside an explanation' and 'never infer an id
+      from the machine'; commit aabe5cc records that a description sentence sending change
+      tasks to okf-generate made some agents skip okf-consume on read questions, so the
+      sentence moved to the body. Edits are bounded by a word cap (commit a4b2b3b trims
+      okf-generate to stay under it) and the test suite pins name, description length (at
+      most 1024) and body length (under 500 lines). The eval directory itself is local and
+      ignored, not shipped.
+    notable: >-
+      This is the self-improvement loop in its smallest form: eval result, one targeted
+      wording change, size gate, commit message that says which behavior it fixed. For fgOS
+      the useful parts are the commit-message convention (the failure the wording fixes is
+      the subject) and the hard size cap checked by a test, so a skill fix cannot grow the
+      always-loaded text without notice. It does not give a way to decide which finding to
+      fix first; the eval harness is not in the repo, so the loop cannot be replayed from
+      the source.
+    where:
+      - open-knowledge-format@dfef2d1572ab:tests/test_skills.py#L103-L118
+      - open-knowledge-format@9ba943afe5a8
+      - open-knowledge-format@aabe5cc29ab2
+      - open-knowledge-format@a4b2b3ba5dcb
+    contrast: extends
+    host: core/skills/_shared
+    score:
+      relevance: 2
+      facts: []
+      impact: 0
+      evidence: 1
+      effort: 1
+      why: >-
+        In scope (self-improvement, skills). b: fgOS skills have no per-skill size test tied
+        to a fix history that I found in this pass; d: lands as one test over skill
+        frontmatter and body size plus a commit-message habit. Evidence 1: single small
+        source, evals not visible. Effort 1. No concrete present failure in the host was
+        established (fact a unproven), so no fact counts.
+    final_score: 0
+    keywords:
+      - eval findings
+      - word cap
+      - skill triggers
+    decision: {state: candidate}
+
   - key: concepts-living-glossary
     domains:
       - self-improvement
@@ -1171,6 +1409,41 @@ lessons:
       - seed rules
       - scope discipline
     decision: {state: candidate}
+
+  - key: audit-propose-pipeline
+    domains:
+      - self-improvement
+    layer: enforcement
+    what: >-
+      Phase 5 pipeline 3 nhánh: validate (`score-context` + `audit` entropy/drift) → check
+      (`verify-all`) → improve (`propose` sinh improvement proposals từ pattern friction +
+      intervention). Từ 9cc306d: `propose` là read-only, bulk `--commit` bị cấm — xem
+      proposal-lifecycle-explicit.
+    notable: |-
+      self-improvement là pipeline cơ học audit được, không phải "agent tự nghĩ cách tốt hơn".
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@9cc306d:docs/decisions/0007-improvement-proposal-rules.md
+    legacy_where: >-
+      `docs/decisions/0007-improvement-proposal-rules.md`, decision 0008, CLI
+      `audit`/`propose` (PHASE5.md gốc đã removed, xem `maturity-ladder-h0-h5`.Status)
+    contrast: extends
+    host: docs/platform/observe/spec.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        a: friction patterns are recorded but turned into fixes by hand; d: read-only
+        propose then explicit accept as a gate.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
 
   - key: growth-rule-friction
     domains:
@@ -1205,12 +1478,10 @@ lessons:
       readiness by diffing commits since the base release against the staged
       `docs/next/CHANGELOG.md` and `docs/next/README.md`, checking issue-reference lines,
       and deciding when to run `just release-docs-check`.
-    notable: >-
-      The skill explicitly scopes itself to read-only analysis by default: "Do not edit
-      files during the audit unless the user explicitly asks to apply fixes." This is the
-      project using its own agent-skill mechanism to enforce its own release-doc-sync
-      process (`docs/next` staging → stable docs) rather than relying on a human remembering
-      the checklist.
+    notable: |-
+      The skill explicitly scopes itself to read-only analysis by default: "Do not edit files during the audit unless the user explicitly asks to apply fixes." This is the project using its own agent-skill mechanism to enforce its own release-doc-sync process (`docs/next` staging → stable docs) rather than relying on a human remembering the checklist.
+
+      Update @fc0f99a5c54e: Moved from .codex/skills/herdr-pre-release-audit to .agents/skills/herdr-pre-release-audit (same for triage); AGENTS.md now says to run it against the currently published stable tag and then `just pre-release-check`. Mechanism unchanged.
     where:
       - herdr@a0678a3:.codex/skills/herdr-pre-release-audit/SKILL.md
       - herdr@a0678a3:.codex/skills/herdr-pre-release-audit/references/pre-release-audit.md

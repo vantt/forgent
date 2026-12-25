@@ -3,6 +3,60 @@
 # facts); ranked lessons come first by final_score, then unranked ones by key.
 lessons:
 
+  - key: runs-after-gate-never-paused-in-headless
+    domains:
+      - workflow
+      - quality-gates
+    layer: validation
+    what: >-
+      The headless engine recognized approval gates only by the legacy `stage`/`stage_id`
+      linkage; every real gated workflow declared `runs_after`, so 0 of 29 gated workflows
+      ever paused: a fresh dispatch ran to completion with zero `review.pending` signals.
+      Fix: detect the gate after the named stage completes (`_gate_after_stage`), a
+      dedicated resume guard (`_runs_after_gate_already_passed`, because the old 'stage
+      completed' test is true on first execution), persist `current_stage` at pause time,
+      and emit the minimum `review.pending` payload.
+    notable: >-
+      The tests missed it because they hand-built an already-paused run and exercised only
+      the resume half, never the pause. Lessons for an unattended-run platform: (1) test a
+      gate from the first run to the pause, not only from a constructed pause; (2) a
+      gate-recognition function must cover every linkage form the data actually uses, and a
+      check should assert 'every declared gate is recognized by the engine'; (3) a resume
+      guard that infers 'already passed' from a status the ordinary path sets will defeat
+      the pause. The follow-up commit adds the same gate to social-production and notes it
+      'would never pause' without the fix.
+    where:
+      - marketing-cockpit@7adf7715c661
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/workflow-executor.py#L776-L811
+      - >-
+        marketing-cockpit@b8ab3db2ea9a:.fgOS/runtime/scripts/lib/workflow-executor.py#L871-L880
+    contrast: new
+    host: docs/platform/human-gate/spec.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - c
+        - d
+        - e
+      impact: 4
+      evidence: 2
+      effort: 1
+      why: >-
+        a: an unattended run goes through a human gate with no stop, exceeding its approved
+        frame; c: all 29 gated workflows, four named; d: a doctor or test can assert that
+        every declared gate maps to a recognized pause; e: the failure was silent, a clean
+        completion with no signal. Evidence 2: found and fixed in a commit with a number.
+        Effort 1: one test shape plus one coverage check.
+    final_score: 24
+    keywords:
+      - runs_after
+      - approval_gates
+      - pause
+      - review.pending
+    decision: {state: candidate}
+
   - key: unattended-triage-front-door
     domains:
       - workflow
@@ -114,40 +168,6 @@ lessons:
         return-to-caller). R3 chạm mọi skill; E2: CE production + beehive/distill đã có
         headless một phần; F1 convention. Hợp lúc forgent muốn skill gọi skill sạch
 
-  - key: symphony-ownership-boundary-enforced-by-test
-    domains:
-      - workflow
-    layer: enforcement
-    what: >-
-      Phase 5 (2026-07-21, decision 0023) biến ranh giới "Symphony sở hữu orchestration,
-      harness core không cài evaluation/orchestration machinery" (đã quyết @9cc306d, xem
-      `symphony-isolated-runner` moved-to-symphony) thành assertion CI thật:
-      install-boundary test kiểm default payload không chứa surface đó; chỉ còn generic
-      atomic primitives (work-graph read, compare-and-set, changeset apply) ở lại như
-      compatibility-only.
-    notable: biến "chúng tôi đã tách" (lời hứa doc) thành gate cơ học không thể trôi ngầm.
-    where:
-      - repository-harness@0a79bbe:tests/boundary/test-phase5-optional-consumer-split.sh
-    legacy_where: decision 0023, `tests/boundary/test-phase5-optional-consumer-split.sh`
-    contrast: extends
-    host: core/instructions/mission-boundary.md
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-        - e
-      impact: 4
-      evidence: 1
-      effort: 1
-      why: >-
-        a: install boundary violated silently (two mechanisms); b: mission-boundary is
-        prose; d: CI assertion on default payload; e: test proves it.
-    final_score: 12
-    decision: {state: candidate}
-    legacy: true
-
   - key: dual-hard-gate-scout-and-requirements
     domains:
       - workflow
@@ -170,8 +190,8 @@ lessons:
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/cook/SKILL.md
       - claudekit-engineer@ed8a1fa7:claude/skills/fix/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/diagnosis-protocol.md
-      - claudekit-engineer@ed8a1fa7:references/prevention-gate.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/diagnosis-protocol.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/fix/references/prevention-gate.md
     contrast: extends
     host: domains/coding/skills/fgos-coding-discovering/SKILL.md
     score:
@@ -208,6 +228,43 @@ lessons:
         exploring/planning skill prose, not a new subsystem; E1: one source, not yet
         dogfooded locally; F1: a documentation/prompt addition to existing skills, no code
 
+  - key: remaining-work-is-read-from-the-forge-not-the-change-text
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      After a merge, a script reads the source issue from the forge: closed, absent or a
+      work order means done; otherwise an agent judges what remains, and only the plan or a
+      recorded decision can name the next change. A failed forge read fails the run so it
+      does not show as done. The agent may not ask for something already settled.
+    notable: >-
+      Done is read from the system of record, never parsed from text, and an unknown is a
+      failure, not a pass.
+    where:
+      - archon-software-factory@97958297ad02:remaining/remaining.yaml#L2-L11
+      - archon-software-factory@97958297ad02:remaining/scripts/read.ts#L2-L9
+      - archon-software-factory@97958297ad02:remaining/commands/remaining.md#L33
+    contrast: extends
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 1
+      why: >-
+        a: an item is marked done while its issue still holds work; b: the host closes a row
+        only through a done plan but has no after-merge remaining-work read; d: a script.
+        One source.
+    final_score: 9
+    keywords:
+      - remaining
+      - issue state
+    decision: {state: candidate}
+
   - key: worktree-isolated-parallel-cook
     domains:
       - workflow
@@ -225,7 +282,7 @@ lessons:
       (`[[project_fanout_worktree_pin_race_forces_sequential]]`-shaped concern).
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/team/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/team-coordination-rules.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/team/references/team-coordination-rules.md
     contrast: extends
     host: core/skills/fgos-lock-fence/SKILL.md
     score:
@@ -300,6 +357,13 @@ lessons:
       not pay full context reads before it knows it is tiny." The mode gate also now
       **re-runs upward** the moment evidence demands escalation; de-escalation requires
       cited evidence (asymmetric).
+    notable: >-
+      Planning classifies the lane first, from the request text and at most two targeted
+      file reads, and only then does the lane-scaled bootstrap, so tiny work does not pay
+      full context reads. The mode gate re-runs upward when evidence demands, and
+      de-escalation needs cited evidence. The trade-off is a possibly wrong first
+      classification, covered by the asymmetric re-escalation. For forgent it supports
+      shipping faster by making cost proportional to lane.
     where: []
     legacy_where: '`bee-planning/SKILL.md` §1.; beehive@1.18.3:bee-planning/SKILL.md'
     contrast: extends
@@ -325,6 +389,51 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: second-pass-write-may-augment-never-shrink
+    domains:
+      - workflow
+      - orchestration
+    layer: enforcement
+    what: >-
+      When a later pass (the web pass) rewrites a concept that an earlier pass built from
+      real metadata, the write tool compares the new document with the one on disk and
+      refuses if the `# Schema` field set loses any field or the `sources` list gets
+      shorter. The error names up to ten missing fields and tells the agent to read the
+      existing doc again and re-call with everything preserved.
+    notable: >-
+      Pass ordering is enforced by the write tool, not by the prompt: the first pass owns
+      the facts taken from authoritative metadata, and a later pass may only add. A
+      merge-by-addition check on the two cheapest invariants (field names, source count) is
+      enough to stop the common loss of data in a re-synthesized document, and it needs no
+      model judgement. For fgOS this matches the rule that a producer keeps what it does not
+      own, applied to a second agent writing the same file in a different stage.
+    where:
+      - >-
+        open-knowledge-format@dfef2d1572ab:src/reference_agent/tools/bundle_tools.py#L153-L197
+      - open-knowledge-format@dfef2d1572ab:src/reference_agent/runner.py#L278-L298
+    contrast: new
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        In scope (workflow, orchestration). a: two stages writing the same artifact can drop
+        what the first stage computed, a collision inside one item; d: lands as a count/set
+        check in the stage's write path. Evidence 2: shipped in the reference agent with a
+        specific refusal text. Effort 1. peripheral: the pass agent scored it 2, a
+        refinement of a mechanism the host already has, not a new capability for the core
+        domain.
+    final_score: 8
+    keywords:
+      - augment not replace
+      - web pass
+      - schema field set
+    decision: {state: candidate}
+
   - key: phased-chain-with-four-gates
     domains:
       - workflow
@@ -339,7 +448,9 @@ lessons:
       The phase-enum refusal is a state-machine integrity guard discovered from a real
       failure — an agent inventing a plausible-looking phase name would silently break
       downstream routing, so the enum is closed rather than open.
-    where: []
+    where:
+      - beehive@e70602a:docs/03-workflow.md
+      - beehive@e70602a:AGENTS.md
     legacy_where: >-
       beehive@1.3.9:AGENTS.md; beehive@1.3.9:.claude/skills/bee-planning/SKILL.md;
       beehive@1.18.3:bee-qualifying/SKILL.md; beehive@1.18.3:bee-context-locking/SKILL.md
@@ -420,44 +531,50 @@ lessons:
       - inline reality check
     decision: {state: candidate}
 
-  - key: tiny-small-merged-gate-inverted-ordering
+  - key: afg-blocked-mode-tell-once
     domains:
       - workflow
+      - orchestration
+      - ux
     layer: enforcement
     what: >-
-      For `tiny`/`small` lanes (D5): draft the cell(s) and run the 5-part inline reality
-      check (MODE FIT/REPO FIT/ASSUMPTIONS/SMALLER PATH/PROOF SURFACE) **before** asking —
-      never persist-then-preview. One merged question replaces Gates 2+3 ("Work shape +
-      execution: I'm about to do X via Y, verified by Z. Approve?"); approval covers exactly
-      the previewed packet and sets both `approved_gates.shape` and
-      `approved_gates.execution` at once. Under bypass the question is skipped but the
-      reality check still runs — "bypass changes only whether the question is asked, never
-      whether the check runs."
+      When every landing waits on one parked repair of the default branch and a run has
+      already come back with nothing because of it, later runs do not start work: begin
+      returns mode=blocked with the item, the reason and the recommendation, and
+      tell_owner=true only the first time (a blocked row in the ledger remembers it). One
+      run a day still looks, and any change (tip moved, owner answered, something landed)
+      reopens it; a person can override with --anyway.
     notable: >-
-      "Execution approval is never granted before the execution package exists" — closes a
-      gap where a shape approval could be stretched to cover an unseen execution.
-    where: []
-    legacy_where: '`bee-planning/SKILL.md` §5.; beehive@1.18.3:bee-planning/SKILL.md'
-    contrast: extends
-    host: core/skills/_shared/plan-contract.md
+      Fixes two waits at once: the scheduler no longer burns runs that cannot land, and the
+      owner is told one time with a recommendation instead of once per schedule tick. The
+      trap it avoids is a stuck question silently turning every run into a no-op or into
+      repeated noise. For fgOS it is a model for a parked approval that should suppress
+      repeated wakes of the same head while still re-probing on a state change.
+    where:
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L1937-L1955
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L1983-L1989
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L7-L7
+    contrast: new
+    host: core/instructions/owner-communication.md
     score:
       relevance: 3
       facts:
         - a
         - b
-      impact: 2
+        - d
+        - e
+      impact: 4
       evidence: 1
-      effort: 1
+      effort: 2
       why: >-
-        a: persist-then-preview asks owner after work lands; b: no previewed-before-persist
-        rule; same as merged-gate-tiny-small.
+        Core domain (workflow). a: the owner is left waiting on a question that blocks
+        unrelated work, and is pinged repeatedly; b: no host rule suppresses repeat wakes on
+        one parked answer; d: ledger row + mode flag; e: silent, a run that finds nothing
+        looks like success. One source.
     final_score: 6
-    keywords:
-      - merged gate
-      - D5
-      - persist-then-preview
     decision: {state: candidate}
-    legacy: true
 
   - key: skill-dispatch-priority-and-red-flags
     domains:
@@ -500,6 +617,55 @@ lessons:
       - subagent bypass
     decision: {state: candidate}
 
+  - key: afg-park-typed-need-tried
+    domains:
+      - workflow
+      - orchestration
+    layer: enforcement
+    what: >-
+      An unattended run parks an item that only a person can settle with a typed record:
+      needs = authority|access|fact|later, plus what it tried, a recommendation, and for a
+      PR the quoted project instruction that reserves it. The script denies the park as
+      nothing-tried, instruction-missing, or nothing-refuses when the gate would in fact
+      allow it or refuses only for what the run can itself supply (a missing test, review or
+      a stale branch). A park that waits longer than a day carries an until (date or PR),
+      capped at 30 days.
+    notable: >-
+      Moves 'do not ask what you can decide' from etiquette into a refusal the machine
+      enforces: an agent cannot hand a question to the human until it has shown the attempt
+      and the gate that really refuses. Parking is per item, so the run goes on to the next
+      item. Trade-off: the denial logic needs to know which gate reasons a run can supply
+      (RUN_SUPPLIES). For fgOS it is a concrete mechanism for the 'owner asked what the
+      system could decide' failure, to sit beside the five-part question form.
+    where:
+      - compound-engineering-plugin@58772c33a194:skills/afg/references/run.md#L62-L66
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L3263-L3268
+      - >-
+        compound-engineering-plugin@58772c33a194:skills/afg/scripts/autonomous.py#L3296-L3304
+    contrast: extends
+    host: core/skills/_shared/owner-communication.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        Core domain (workflow). a: the owner is asked what the system could decide, or a
+        question blocks other work; b: the host's When-to-ask is judged by the agent, a
+        question with no proof of attempt is not refused; d: a refusal code in the
+        question/park door. One source.
+    final_score: 4.5
+    keywords:
+      - nothing-refuses
+      - park
+      - needs authority
+    decision: {state: candidate}
+
   - key: atomic-iteration-loop
     domains:
       - workflow
@@ -515,8 +681,9 @@ lessons:
       than iterating indefinitely or requiring a human to notice it's stuck.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/autonomous-loop-protocol.md
-      - claudekit-engineer@ed8a1fa7:references/git-memory-pattern.md
+      - >-
+        claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/autonomous-loop-protocol.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/ck-loop/references/git-memory-pattern.md
     contrast: new
     score:
       relevance: 3
@@ -580,37 +747,6 @@ lessons:
       - min_reviewers
       - status_groupsready
       - declarative gate
-    decision: {state: candidate}
-
-  - key: feature-intake-mandatory
-    domains:
-      - workflow
-    layer: enforcement
-    what: >-
-      Mọi prompt qua intake trước khi đổi code: 6 input types, 10 risk flags, hard gates
-      (auth/data loss/audit/external provider/validation removal); output format cố định
-      (Lane/Reason/Docs/Story/Validation); intake row ghi durable TRƯỚC khi implement, kể cả
-      việc tiny.
-    notable: >-
-      "The human does not need to classify risk. The harness does." — beehive thừa kế trực
-      tiếp cơ chế này.
-    where:
-      - repository-harness@14e6f10:docs/FEATURE_INTAKE.md
-    contrast: extends
-    host: core/skills/fgos-clarifying/SKILL.md
-    score:
-      relevance: 3
-      facts:
-        - a
-        - b
-        - d
-      impact: 3
-      evidence: 1
-      effort: 2
-      why: >-
-        a: work begins unrecorded and unclassified, even tiny; b: fgos-clarifying classifies
-        but durable intake row before implementing not forced; d: pre-implement check.
-    final_score: 4.5
     decision: {state: candidate}
 
   - key: lfg-autonomous-pipeline
@@ -696,6 +832,59 @@ lessons:
       - ceremony scaling
     decision: {state: candidate}
     legacy: true
+
+  - key: no-default-task-routing-consumer-owns-workflow
+    domains:
+      - workflow
+      - routing
+      - planning
+    layer: history
+    what: >-
+      Commit 485fd40 removes the harness default task routing: no read-only/change
+      classification at the entry, no ephemeral-plan versus plans/active rule, no mandatory
+      planning, no friction-reporting duty; the entry keeps six rules (scope, source
+      references, missing capabilities, authority, preserve state, explicit skills).
+      WORKFLOW.md states Harness "does not classify tasks, require plans, route requests to
+      skills, or govern the consumer's workflow"; plans and templates stay as optional
+      reference.
+    notable: >-
+      Strongest counter-example in the source to its own earlier request-class loop: after
+      three phases of task classification, lanes and planning rules, the owner moved
+      workflow ownership to the consumer and kept only authority, capability and evidence
+      rules, because bookkeeping competed with the repository for authority. The pin is the
+      tests (retired headings "Select The Work Shape" and "Bounded Change" must be absent).
+      It does not invalidate routing at fgOS, whose routing serves unattended multi-agent
+      runs that Harness does not run, but it names the cost: a mandatory classification step
+      every session pays for. Supersedes earlier request-class lessons here.
+    where:
+      - repository-harness@485fd4062be1:AGENTS.md#L6-L24
+      - repository-harness@485fd4062be1:docs/WORKFLOW.md#L42-L47
+      - repository-harness@485fd4062be1:docs/HARNESS.md#L8-L16
+      - >-
+        repository-harness@485fd4062be1:tests/installer/assert-agent-authority-contract.sh#L51-L52
+    contrast: contradicts
+    host: core/skills/fgos-routing; docs/platform/runner/contracts/routing-handoff.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - e
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        Primary domain workflow is core. a: failures_it_prevents #1 (context too large)
+        occurs when every session pays for a mandatory classification and planning preamble;
+        b: no host rule weighs the entry cost of classification per request; e: the change
+        was made after use, 3 phases earlier, and the repo shows the removal. One source,
+        and its context (no unattended runs) differs from fgOS, so facts c and d are not
+        claimed.
+    final_score: 4.5
+    keywords:
+      - request class
+      - consumer-owned workflow
+    decision: {state: candidate}
 
   - key: complexity-tiered-routing
     domains:
@@ -784,11 +973,10 @@ lessons:
       gate 5 loại chuẩn (brand_compliance / content_quality / seo_compliance /
       legal_compliance / factual_accuracy). Rigor (quick/standard/thorough/critical) điều
       biến depth.
-    notable: >-
-      workflow thuần declarative (không code) với context-budget per-stage (must/should/skip
-      giống repository-harness:context-rules-matrix nhưng ở tầng stage) + async gate qua
-      signal — pause/resume không block runtime; cognitive_tier per-stage là model-tier
-      routing nhúng trong định nghĩa.
+    notable: |-
+      workflow thuần declarative (không code) với context-budget per-stage (must/should/skip giống repository-harness:context-rules-matrix nhưng ở tầng stage) + async gate qua signal — pause/resume không block runtime; cognitive_tier per-stage là model-tier routing nhúng trong định nghĩa.
+
+      Update @b8ab3db2ea9a: workflow.schema.yaml is now 1.13.0 with a required auto_trigger_autonomy field (L1-L5), and the executor now honors the `runs_after` approval-gate linkage that all real workflows used (7adf7715). See new lessons auto-trigger-autonomy-tier-per-workflow and runs-after-gate-never-paused-in-headless.
     where:
       - marketing-cockpit@588d800:.fgOS/schemas/workflow.schema.yaml
       - marketing-cockpit@588d800:.fgOS/workflows/README.md
@@ -813,6 +1001,44 @@ lessons:
       - cognitive tier
       - async gate
       - context_rules
+    decision: {state: candidate}
+
+  - key: auto-trigger-autonomy-tier-per-workflow
+    domains:
+      - workflow
+      - safety
+    layer: enforcement
+    what: >-
+      Workflow schema 1.13.0 added a required `auto_trigger_autonomy` enum (L1-L5) for
+      signal-driven auto-dispatch: L1/L2 notify or require human approval before dispatch,
+      L3+ auto-dispatches. All existing workflows were backfilled to L2, 'the safest
+      backward-compatible choice; upgrade deliberately per workflow'. It is kept separate
+      from the general agent-oversight autonomy levels.
+    notable: >-
+      A required field with a conservative backfill forces a per-workflow decision about
+      unattended triggering and cannot be forgotten by a new workflow. Separating 'who may
+      start this' from 'how closely it is watched' avoids one overloaded level. Fits the
+      host's unattended-run frame as a per-item field.
+    where:
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/schemas/workflow.schema.yaml#L107-L110
+      - marketing-cockpit@b8ab3db2ea9a:.fgOS/schemas/workflow.schema.yaml#L5-L10
+    contrast: extends
+    host: docs/platform/human-gate/spec.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        peripheral: the host's gate levels already cover autonomy; a: an unattended trigger
+        can start work no human approved; d: a required schema field. Evidence 1. Effort 1.
+    final_score: 2
+    keywords:
+      - auto_trigger_autonomy
+      - L2 backfill
     decision: {state: candidate}
 
   - key: review-on-demand-only
@@ -844,8 +1070,8 @@ lessons:
       evidence: 1
       effort: 1
       why: >-
-        a: automatic review stage adds waiting but fgOS makes review part of done
-        (L5/closing gate); contradicts host stance.
+        peripheral: it contradicts the host stance that review is part of done (L5, closing
+        gate); recorded as a counter-position.
     final_score: 2
     keywords:
       - review on demand
@@ -854,66 +1080,93 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
-  - key: story-packets
+  - key: empty-success-outcome-onboarding
     domains:
       - workflow
-    layer: content
+      - self-improvement
+      - docs-style
+    layer: craft
     what: >-
-      Story = đơn vị việc có contract: status, lane, product contract, acceptance criteria,
-      design notes, validation matrix cells, harness delta, evidence; high-risk story =
-      folder 4 file (overview/design/execplan/validation).
-    notable: ceremony scale theo lane bằng cấu trúc file (1 file vs 4 file).
+      The onboarding skill may now return no proposals: when code, commands, tests and
+      examples already explain the inspected path it keeps references in the map and emits
+      empty claims and hunks, still inside an authenticated evidence bundle with all four
+      boundary rows. The auditor treats it as authenticated "no backfill proposed" and
+      states it does not prove there are no remaining gaps. Integration tests cover it,
+      including bytecode writes under read-only runs.
+    notable: >-
+      Makes "nothing to add" a first-class, verifiable result so an agent is not pushed to
+      create summary documentation just to produce a patch ("do not create summary
+      documentation merely to produce a patch"). The authentication stays so an empty result
+      is still evidence, not silence. For fgOS this matches the documentation door (grow an
+      existing unit, admit only when needed) and suggests the door and retrospective steps
+      accept an explicit no-change result with evidence.
     where:
-      - repository-harness@14e6f10:docs/templates/story.md
-      - repository-harness@14e6f10:docs/templates/high-risk-story
+      - repository-harness@485fd4062be1:.agents/skills/onboard-repository/SKILL.md#L233-L240
+      - repository-harness@485fd4062be1:.agents/skills/onboard-repository/SKILL.md#L356-L358
+      - >-
+        repository-harness@485fd4062be1:.agents/skills/audit-onboarding-proposal/SKILL.md#L126-L128
     contrast: extends
-    host: core/skills/_shared/plan-contract.md
+    host: core/instructions/documentation-door.md
     score:
-      relevance: 2
+      relevance: 1
       facts:
         - a
         - b
       impact: 2
       evidence: 1
-      effort: 2
+      effort: 1
       why: >-
-        a: unit of work lacks contract fields so done is unproven; b: plans carry criteria
-        but no evidence/validation-matrix packet; high-risk folder shape.
+        peripheral: onboarding of unknown repos is not the core. a: docs door/retrospective
+        steps that always demand an output create filler documentation (a documentation
+        drift of the L10 kind); b: host door has no explicit authenticated no-change outcome
+        that I found. One source.
     final_score: 2
+    keywords:
+      - no backfill
+      - empty claims
+    also_fits:
+      - skill:fgos-indexing
     decision: {state: candidate}
 
-  - key: control-plane-freeze-staged-runway
+  - key: acceptance-checklist-byte-preserving-edit
     domains:
       - workflow
-    layer: history
+      - tooling
+    layer: craft
     what: >-
-      Phase 4 (2026-07-21) đóng băng ghi SQLite lifecycle mặc định theo lộ trình 4 bước warn
-      → inventory → require-explicit-intent (`--compatibility-write`) → freeze; TRƯỚC khi
-      khoá, audit toàn bộ write-consumer thật (không đoán) — kết luận: không consumer nào
-      hiện tại chỉ tồn tại trong SQLite; protocol-v1 orchestrator và profile core+CLI được
-      miễn (đã chọn compatibility tường minh).
+      Acceptance criteria stay free-form markdown, but a parser exposes the checklist items
+      (bullet, `[ ]`/`[x]`, ignoring fenced code) so `br update --check-acceptance` can tick
+      or untick an item by 1-based index or unique text match, rewriting only the marker
+      character.
     notable: >-
-      khoá có runway/rollback thay vì cắt cứng; bảng write-consumer tách rõ ai bị khoá ai
-      không thay vì khoá đồng loạt.
+      A structured verb over human-editable text: the edit is byte-preserving (appends one
+      line, touches one character), which is what lets it bypass the overwrite guard without
+      weakening it. Embedded code-fence examples can never become editable requirements or
+      count as completed prerequisite evidence, and an unclosed fence blocks appends.
+      Selectors are numeric lists or one whole text. For fgOS plans carry [core]/[debt-ok]
+      marks and unmarked criteria count as core; a verb that ticks criteria with evidence
+      without rewriting the plan prose would stop agents from editing criteria text to make
+      a gate pass. Peripheral because the plan door already renders from facts.
     where:
-      - repository-harness@0a79bbe:docs/compatibility/phase-4-write-consumer-inventory.md
-    legacy_where: '`docs/compatibility/phase-4-write-consumer-inventory.md`, decision 0022'
-    contrast: extends
-    host: AGENTS.md
+      - beads-rust@e69db8ba203f:src/model/acceptance.rs#L1-L15
+      - beads-rust@e69db8ba203f:src/model/acceptance.rs#L52-L68
+    contrast: new
+    host: core/skills/_shared/plan-contract.md
     score:
-      relevance: 2
+      relevance: 1
       facts:
         - a
-        - e
-      impact: 2
+        - b
+        - d
+      impact: 3
       evidence: 1
       effort: 2
       why: >-
-        a: retiring a store without auditing real consumers breaks callers (L10); e: audit
-        found none; fgOS retires via same-change rule, staged runway is the contrast.
-    final_score: 2
+        peripheral: plans have a fact door already. a: free-text criteria rewritten to pass
+        a gate (L5 faked green); b: no host verb ticks one criterion; d: a verb with a
+        refusal. One source.
+    final_score: 1.5
     decision: {state: candidate}
-    legacy: true
 
   - key: repository-centered-default-workflow
     domains:
@@ -925,9 +1178,10 @@ lessons:
       đúng 10 file core (`AGENTS.md`, `WORKFLOW.md`, `docs/plans/`, `docs/decisions/` +
       templates); CLI+DB thành add-on cần flag `--with-cli`/`-WithCli` riêng, không tự kéo
       theo.
-    notable: >-
-      đo được bằng số, không chỉ tuyên bố: context bắt buộc giảm 59% (997 vs 2.413 từ); 8/8
-      rồi 6/6 validation gate pass trước khi activate.
+    notable: |-
+      đo được bằng số, không chỉ tuyên bố: context bắt buộc giảm 59% (997 vs 2.413 từ); 8/8 rồi 6/6 validation gate pass trước khi activate.
+
+      Update @485fd4062be1: Partly superseded: decision 0019 now marked historical for task-classification and mandatory-planning provisions; phase plan files deleted. The authority and evidence principles stand.
     where:
       - repository-harness@0a79bbe:docs/plans/completed/phase-1-workflow-decoupling.md
       - >-
@@ -948,8 +1202,8 @@ lessons:
       evidence: 1
       effort: 3
       why: >-
-        a: always-installed CLI/db machinery burdens small projects; b: fgOS install is one
-        bundle with no minimal core tier; 10-file default.
+        peripheral: an install-profile tiering idea (minimal core, CLI as add-on); a
+        packaging choice, not a workflow mechanism, and costly to adopt.
     final_score: 1.33
     decision: {state: candidate}
     legacy: true
@@ -967,9 +1221,8 @@ lessons:
       workflow-as-issues — mọi bước chạy đều là node đồ thị query được bằng cùng công cụ với
       task thường; đối lập fgOS (workflow schema riêng + state file riêng). Squash/burn là
       compaction có chủ đích của workflow đã xong.
-    where:
-      - beads@303e263:docs/workflows
-      - beads@303e263:docs/core-concepts
+    where: []
+    legacy_where: beads@303e263:docs/workflows; beads@303e263:docs/core-concepts
     contrast: extends
     host: core/skills/fgos-workflow/SKILL.md
     score:
@@ -981,8 +1234,9 @@ lessons:
       evidence: 1
       effort: 3
       why: >-
-        a: workflow state kept separate from the item graph diverges; b: fgOS workflow runs
-        are separate from backlog items; restructuring idea.
+        peripheral: a restructuring idea (workflow runs as issues in the item graph) with
+        heavy effort; host workflow runs are deliberately separate from backlog items and no
+        failure is named.
     final_score: 1.33
     keywords:
       - formula
@@ -991,6 +1245,7 @@ lessons:
       - bonding
       - squash
     decision: {state: candidate}
+    legacy: true
 
   - key: commit-split-heuristic
     domains:
@@ -1008,8 +1263,8 @@ lessons:
       "should this be one commit or several" to per-session judgment each time.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/git/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/commit-standards.md
-      - claudekit-engineer@ed8a1fa7:references/safety-protocols.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/git/references/commit-standards.md
+      - claudekit-engineer@ed8a1fa7:claude/skills/git/references/safety-protocols.md
     contrast: new
     score:
       relevance: 1
@@ -1106,7 +1361,7 @@ lessons:
       are directly comparable design points, not just an analogy.
     where:
       - claudekit-engineer@ed8a1fa7:claude/skills/xia/SKILL.md
-      - claudekit-engineer@ed8a1fa7:references/challenge-framework.md
+    legacy_where: claudekit-engineer@ed8a1fa7:references/challenge-framework.md
     contrast: new
     host: core/instructions/untrusted-input.md
     score:
@@ -1126,6 +1381,7 @@ lessons:
     also_fits:
       - skill:ak-xia
     decision: {state: candidate}
+    legacy: true
 
   - key: message-queue-steer-vs-followup
     domains:
@@ -1143,9 +1399,9 @@ lessons:
       steer is for redirecting the CURRENT task, follow-up is for appending a NEXT task, and
       both are independently batchable ("all" mode) vs throttled ("one-at-a-time").
     where:
-      - pi@e5dde9a:docs/usage.md
-      - pi@e5dde9a:docs/extensions.md
-      - pi@e5dde9a:docs/rpc.md
+      - pi@e5dde9a:packages/coding-agent/docs/usage.md
+      - pi@e5dde9a:packages/coding-agent/docs/extensions.md
+      - pi@e5dde9a:packages/coding-agent/docs/rpc.md
     legacy_where: >-
       `docs/usage.md` § Message Queue, `docs/extensions.md` § pi.sendMessage, `docs/rpc.md`
       § steer/follow_up commands
@@ -1276,6 +1532,123 @@ lessons:
     decision: {state: candidate}
     legacy: true
 
+  - key: a-reported-cause-is-a-hypothesis-disprove-it-first
+    domains:
+      - workflow
+      - self-improvement
+    layer: history
+    what: >-
+      Seven issues were filed in one day; every symptom was real, four named a cause that
+      measurement disproved (an ID allocator that does not exist, three 'inconsistent' names
+      that are one slug plus one drifting field, a verify run that nothing triggers, scratch
+      scripts bee never surfaces). Rule: treat the reported cause as a hypothesis, spend the
+      first move grepping for the code the report assumes exists and timing the behaviour it
+      assumes happens, and say plainly in the fix and the reply when it is 'symptom real,
+      cause wrong'. A related rule: a flag is honoured or explained, never silently dropped.
+    notable: >-
+      The reporter's explanation arrives in the title, where it reads as a finding and a
+      fixer scopes from it; three of the four would have sent the fix into code that does
+      not exist. This is the same posture as the host's investigating skill (prove the cause
+      before anything is planned) and as the contribution-review rule. Recorded as
+      independent corroboration with a measured 4-of-7 rate.
+    where:
+      - >-
+        beehive@ec0bf319dd83:docs/history/learnings/20260723-four-of-seven-bug-reports-named-the-wrong-cause.md#L14-L46
+    contrast: already-covered
+    host: domains/coding/skills/fgos-coding-investigating/SKILL.md
+    score:
+      relevance: 1
+      facts:
+        - a
+        - c
+        - e
+      impact: 3
+      evidence: 2
+      effort: 1
+      why: >-
+        Host already requires a proven cause before a fix; the source adds a measured 4-of-7
+        rate. Recorded, not ranked. peripheral: a working habit already covered by fgOS
+        investigating doctrine; recorded as corroboration, not a new capability.
+    decision: {state: candidate}
+
+  - key: backlog-event-sourced-pbis-crypto-ids-generated-view
+    domains:
+      - workflow
+      - integration-contract
+    layer: content
+    what: >-
+      backlog-unification (locked v2, plan documents only at this head) makes the
+      append-only machine store the one backlog: PBIs are `{kind:'pbi',
+      event:add|status|amend, id}` events in .bee/backlog.jsonl folded last-event-wins per
+      field, ids are `p-<8 hex>` from crypto randomness (no read-then-increment), CLI verbs
+      replace every hand edit, docs/backlog.md becomes a generated, CLI-owned, write-guarded
+      view (done and declined as one-line links so it stays short), and the status enum
+      matches reality (proposed, in-flight, parked, done, declined). Measured motive: 76
+      unique ids, a P50 duplicate from hand allocation, three decorated status cells that
+      exact-enum matching miscounted, five skills hand-editing one table.
+    notable: >-
+      Independent convergence with fgOS's work-item door: events are the truth, rendered
+      markdown is a projection, ids come from a mint door, and the herding classifier must
+      read the store, not the view. Recorded as corroboration (the host already uses p-<8
+      hex> ids) and for two details: a second writer of the view ('backlog rank --write') is
+      retired as the double-truth trap, and decorated values are normalised with their
+      decoration preserved in notes, never dropped. This is a plan, not shipped code, at
+      ec0bf319dd83 (no pbi events in backlog.mjs).
+    where:
+      - beehive@ec0bf319dd83:docs/history/backlog-unification/CONTEXT.md#L9-L36
+    contrast: already-covered
+    host: core/instructions/work-item-door.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - c
+        - e
+      impact: 3
+      evidence: 3
+      effort: 1
+      why: >-
+        a, c and e are shown by the source's own measured counts; evidence 3 because the
+        host reached the same design independently (work-item door, id minting). Recorded,
+        not ranked. peripheral: at this head the source has only a design for it
+        (backlog.mjs unchanged), and fgOS already keeps work items in the event record.
+    decision: {state: candidate}
+
+  - key: control-plane-freeze-staged-runway
+    domains:
+      - workflow
+    layer: history
+    what: >-
+      Phase 4 (2026-07-21) đóng băng ghi SQLite lifecycle mặc định theo lộ trình 4 bước warn
+      → inventory → require-explicit-intent (`--compatibility-write`) → freeze; TRƯỚC khi
+      khoá, audit toàn bộ write-consumer thật (không đoán) — kết luận: không consumer nào
+      hiện tại chỉ tồn tại trong SQLite; protocol-v1 orchestrator và profile core+CLI được
+      miễn (đã chọn compatibility tường minh).
+    notable: |-
+      khoá có runway/rollback thay vì cắt cứng; bảng write-consumer tách rõ ai bị khoá ai không thay vì khoá đồng loạt.
+
+      Update @485fd4062be1: Outcome known: the staged runway (0022) was superseded by the hard end-of-life in 0027; add as outcome. status: superseded-by:eol-by-deletion-consumer-bytes-preserved.
+    where:
+      - repository-harness@0a79bbe:docs/compatibility/phase-4-write-consumer-inventory.md
+    legacy_where: '`docs/compatibility/phase-4-write-consumer-inventory.md`, decision 0022'
+    contrast: extends
+    host: AGENTS.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - e
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: fgOS retires a store by moving every consumer in the same change (L10),
+        so the staged warn-to-freeze runway is the opposite of host practice; only the
+        consumer-audit step transfers.
+    status: superseded-by:eol-by-deletion-consumer-bytes-preserved
+    decision: {state: candidate}
+    legacy: true
+
   - key: diff-aware-test-selection
     domains:
       - workflow
@@ -1306,6 +1679,38 @@ lessons:
     keywords:
       - diff-aware testing
       - auto-escalation to full suite
+    decision: {state: candidate}
+
+  - key: feature-intake-mandatory
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      Mọi prompt qua intake trước khi đổi code: 6 input types, 10 risk flags, hard gates
+      (auth/data loss/audit/external provider/validation removal); output format cố định
+      (Lane/Reason/Docs/Story/Validation); intake row ghi durable TRƯỚC khi implement, kể cả
+      việc tiny.
+    notable: |-
+      "The human does not need to classify risk. The harness does." — beehive thừa kế trực tiếp cơ chế này.
+
+      Update @485fd4062be1: Removed: docs/FEATURE_INTAKE.md, hard-gates and lane-output-format gone (same for lane-output-format, hard-gates-intake). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/FEATURE_INTAKE.md
+    contrast: extends
+    host: core/skills/fgos-clarifying/SKILL.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+      impact: 3
+      evidence: 1
+      effort: 2
+      why: >-
+        a: work begins unrecorded and unclassified, even tiny; b: fgos-clarifying classifies
+        but durable intake row before implementing not forced; d: pre-implement check.
+    status: removed
     decision: {state: candidate}
 
   - key: gate-bypass-levels
@@ -1368,13 +1773,54 @@ lessons:
       impact: 0
       evidence: 1
       effort: 1
-      why: 'Outside goal: herdr usage modes for local/SSH/remote; no fgOS failure.'
+      why: >-
+        peripheral: herdr usage modes (local, SSH, remote) for a terminal multiplexer; no
+        fgOS failure.
     keywords:
       - local vs SSH vs --remote
       - thin client
       - clipboard image bridge
     also_fits:
       - upstream
+    decision: {state: candidate}
+
+  - key: pr-merged-gate-before-sync
+    domains:
+      - workflow
+      - quality-gates
+    layer: enforcement
+    what: >-
+      Run state keeps pr_status (missing, created, merged) as a column separate from the run
+      execution status. The web sync endpoint returns HTTP 409 'pull request must be marked
+      merged before sync' unless pr_status is merged, and the board shows Done only for a
+      completed run whose accepted changeset was synced. Merge is recorded by an explicit
+      pr-merged action in the local MVP; US-055 states it is a gate, not proof the changes
+      were applied.
+    notable: >-
+      Separates three completions that fgOS L9 names (run, merge, durable) as three stored
+      facts, and makes durable state move only after the merge fact exists. Trade-off: in
+      the MVP the merge fact is hand-marked, so the gate is only as honest as that action; a
+      poll of the real PR would be stronger. Confirms L9 from an independent source.
+    where:
+      - symphony@2f0b257a0b14:crates/harness-symphony/src/web.rs#L451-L458
+      - symphony@2f0b257a0b14:crates/harness-symphony/src/state.rs#L344-L350
+      - >-
+        symphony@2f0b257a0b14:docs/stories/epics/E08-symphony-web-ui-controller/US-055-pr-merged-gate-before-sync.md#L1-L45
+    contrast: already-covered
+    host: platform-foundations L9; fgos land / backlog done door
+    score:
+      relevance: 2
+      facts:
+        - a
+        - d
+      impact: 2
+      evidence: 2
+      effort: 1
+      why: >-
+        a: run called done before merge/durable; d: sync refuses with a typed 409 until
+        merge fact. Contrast already-covered because L9 and the backlog done-through-plan
+        door exist; value is independent convergence. peripheral: L9 and the backlog door
+        already cover it; the value is independent convergence, not a new capability.
     decision: {state: candidate}
 
   - key: prompt-templates-with-arg-substitution
@@ -1392,7 +1838,7 @@ lessons:
       rather than inventing new template syntax — lowers the learning curve for anyone who
       already writes bash.
     where:
-      - pi@e5dde9a:docs/prompt-templates.md
+      - pi@e5dde9a:packages/coding-agent/docs/prompt-templates.md
     contrast: already-covered
     host: core/prompt-templates
     score:
@@ -1435,7 +1881,9 @@ lessons:
       impact: 0
       evidence: 1
       effort: 2
-      why: 'Outside goal: herdr remote SSH attach details.'
+      why: >-
+        peripheral: herdr's remote SSH attach and binary bootstrap detail is outside fgOS's
+        goal; fgOS runs through its own supervisor and fgctl.
     keywords:
       - managed SSH config
       - control socket reuse
@@ -1458,7 +1906,7 @@ lessons:
       rành.
     where:
       - beehive@e70602a:skills/bee-exploring/SKILL.md
-      - beehive@e70602a:references/gray-area-probes.md
+      - beehive@e70602a:skills/bee-exploring/references/gray-area-probes.md
     legacy_where: '`skills/bee-exploring/SKILL.md` + `references/gray-area-probes.md`'
     contrast: already-covered
     host: core/skills/fgos-shaping/SKILL.md
@@ -1523,7 +1971,118 @@ lessons:
       why: >-
         peripheral: Duplicate of phased-chain-with-four-gates; fgOS workflows already stage
         with gates.
+    status: superseded-by:phased-chain-with-four-gates
     decision: {state: candidate}
+
+  - key: story-packets
+    domains:
+      - workflow
+    layer: content
+    what: >-
+      Story = đơn vị việc có contract: status, lane, product contract, acceptance criteria,
+      design notes, validation matrix cells, harness delta, evidence; high-risk story =
+      folder 4 file (overview/design/execplan/validation).
+    notable: |-
+      ceremony scale theo lane bằng cấu trúc file (1 file vs 4 file).
+
+      Update @485fd4062be1: Source path deleted at head (control plane and its docs removed by decision 0027 / ea7902d). status: removed.
+    where:
+      - repository-harness@14e6f10:docs/templates/story.md
+    legacy_where: repository-harness@14e6f10:docs/templates/high-risk-story
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 2
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 2
+      why: >-
+        peripheral: plan-contract already carries criteria and evidence; the story packet is
+        a template shape, not a missing mechanism.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
+  - key: symphony-ownership-boundary-enforced-by-test
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      Phase 5 (2026-07-21, decision 0023) biến ranh giới "Symphony sở hữu orchestration,
+      harness core không cài evaluation/orchestration machinery" (đã quyết @9cc306d, xem
+      `symphony-isolated-runner` moved-to-symphony) thành assertion CI thật:
+      install-boundary test kiểm default payload không chứa surface đó; chỉ còn generic
+      atomic primitives (work-graph read, compare-and-set, changeset apply) ở lại như
+      compatibility-only.
+    notable: |-
+      biến "chúng tôi đã tách" (lời hứa doc) thành gate cơ học không thể trôi ngầm.
+
+      Update @485fd4062be1: tests/boundary/test-phase5-optional-consumer-split.sh deleted. The boundary it guarded no longer exists (Symphony separate repo, protocol v1 EOL, decision 0023 superseded by 0027). status: removed.
+
+      Update @2f0b257a0b14: Source is repository-harness, not symphony, but symphony holds the counterpart (tests/compatibility/test-ownership-handoff-rollback.sh, docs/provenance/e11-us093-ownership-handoff.json): a rollback-tested handoff of story ownership with exactly one runnable owner asserted. Not re-lessoned; candidate extension.
+    where:
+      - repository-harness@0a79bbe:tests/boundary/test-phase5-optional-consumer-split.sh
+    legacy_where: decision 0023, `tests/boundary/test-phase5-optional-consumer-split.sh`
+    contrast: extends
+    host: core/instructions/mission-boundary.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+        - d
+        - e
+      impact: 4
+      evidence: 1
+      effort: 1
+      why: >-
+        a: install boundary violated silently (two mechanisms); b: mission-boundary is
+        prose; d: CI assertion on default payload; e: test proves it.
+    status: removed
+    decision: {state: candidate}
+    legacy: true
+
+  - key: tiny-small-merged-gate-inverted-ordering
+    domains:
+      - workflow
+    layer: enforcement
+    what: >-
+      For `tiny`/`small` lanes (D5): draft the cell(s) and run the 5-part inline reality
+      check (MODE FIT/REPO FIT/ASSUMPTIONS/SMALLER PATH/PROOF SURFACE) **before** asking —
+      never persist-then-preview. One merged question replaces Gates 2+3 ("Work shape +
+      execution: I'm about to do X via Y, verified by Z. Approve?"); approval covers exactly
+      the previewed packet and sets both `approved_gates.shape` and
+      `approved_gates.execution` at once. Under bypass the question is skipped but the
+      reality check still runs — "bypass changes only whether the question is asked, never
+      whether the check runs."
+    notable: >-
+      "Execution approval is never granted before the execution package exists" — closes a
+      gap where a shape approval could be stretched to cover an unseen execution.
+    where: []
+    legacy_where: '`bee-planning/SKILL.md` §5.; beehive@1.18.3:bee-planning/SKILL.md'
+    contrast: extends
+    host: core/skills/_shared/plan-contract.md
+    score:
+      relevance: 3
+      facts:
+        - a
+        - b
+      impact: 2
+      evidence: 1
+      effort: 1
+      why: >-
+        a: persist-then-preview asks owner after work lands; b: no previewed-before-persist
+        rule; same as merged-gate-tiny-small.
+    keywords:
+      - merged gate
+      - D5
+      - persist-then-preview
+    status: superseded-by:merged-gate-tiny-small
+    decision: {state: candidate}
+    legacy: true
 
   - key: user-instructions-precedence
     domains:

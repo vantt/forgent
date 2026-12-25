@@ -72,6 +72,10 @@ pub struct Rule {
     /// Why the row is there when the table made it rather than read it: the deny that stands for a domain pack whose
     /// rows were refused (`pack-rows-invalid: ...`), or the allow of a declared read.
     pub reason: Option<String>,
+    /// Set on a domain pack's ticket row (`ticket: {flags}`): the verb outlives the bound of a forwarded verb, so the
+    /// supervisor runs it as a ticket in a linked worktree the caller names, and the caller may pass `--worktree` and
+    /// these flags (no dashes), each with a value, and nothing else. No compiled row carries it.
+    pub ticket: Option<Vec<String>>,
 }
 
 /// The cage size of a persona: project paths it may write, whether it binds the mailbox or the peer sessions, and
@@ -159,6 +163,7 @@ fn rule_of(row: &Value) -> Rule {
             .unwrap_or_default(),
         target_at: row["targetAt"].as_u64().map(|at| at as usize),
         reason: None,
+        ticket: None,
     }
 }
 
@@ -232,6 +237,7 @@ fn pack_rules(
                 for row in rows {
                     let rule = Rule {
                         policy: Policy::Forward,
+                        ticket: row.get("ticket").map(|ticket| strings(&ticket["flags"])),
                         ..rule_of(row)
                     };
                     if rule.prefix.first() != Some(&pack) || rule.prefix.len() < 2 {
@@ -298,6 +304,7 @@ fn pack_rules(
                 limits: BTreeMap::new(),
                 target_at: None,
                 reason: Some(format!("pack-rows-invalid: {pack}: {detail}")),
+                ticket: None,
             }),
         }
     }
@@ -535,6 +542,11 @@ fn read_leaf(positional: &[String]) -> Option<&'static [String]> {
         .map(Vec::as_slice)
 }
 
+/// Whether the words after `fgos` name a leaf the command manifest or a pack declares `effect: read`.
+pub fn is_declared_read(argv: &[String]) -> bool {
+    read_leaf(&host_positionals(argv)).is_some()
+}
+
 /// The rule made for a declared read the persona has no row for: it runs the way the row the argv is routed by says,
 /// else it is forwarded.
 fn read_rule(leaf: &[String], argv: &[String]) -> Rule {
@@ -549,6 +561,7 @@ fn read_rule(leaf: &[String], argv: &[String]) -> Rule {
         limits: BTreeMap::new(),
         target_at: None,
         reason: Some(READ_REASON.to_owned()),
+        ticket: None,
     }
 }
 

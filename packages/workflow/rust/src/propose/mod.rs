@@ -716,9 +716,10 @@ fn commands_for(
                 &final_writes.join(","),
                 "--worktree",
                 &worktree,
-                "--verify",
-                &text("verify"),
             ]));
+            if !run_by_role(guide) {
+                flags.extend(args(&["--verify", &text("verify")]));
+            }
             flags.extend(input_flag.clone());
             run(
                 &format!("slice-{id}"),
@@ -1178,7 +1179,17 @@ fn finish(mut proposal: Map<String, Value>) -> Value {
 
 /// The slice list as the agent wrote it, checked: the refusals and the slices, each with `writes`, `dependsOn` and
 /// `inputs` as lists.
-fn check_manifest(manifest: &Value, repo: &dyn RepoReads) -> (Vec<Value>, Vec<Value>) {
+/// Whether the guide is run by a head role. A head passes no shell command to its workers (the host would run it
+/// outside the head's cage), so each unit is checked by the command the project declares for its capability.
+fn run_by_role(guide: &Value) -> bool {
+    guide.pointer("/runner/kind").and_then(Value::as_str) == Some("role")
+}
+
+fn check_manifest(
+    manifest: &Value,
+    repo: &dyn RepoReads,
+    role_run: bool,
+) -> (Vec<Value>, Vec<Value>) {
     let mut refusals = Vec::new();
     let Some(map) = manifest.as_object() else {
         refusals.push(refusal(
@@ -1296,7 +1307,7 @@ fn check_manifest(manifest: &Value, repo: &dyn RepoReads) -> (Vec<Value>, Vec<Va
                 &id,
             );
         }
-        if writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify")) {
+        if !role_run && writes_list.is_some_and(|w| !w.is_empty()) && !is_text(raw.get("verify")) {
             refuse("slice-verify-missing", "a writing slice needs a narrow pass/fail \"verify\" command: a reviewed run without one verifies nothing".into(), &id);
         }
         if obj.contains_key("dependsOn")
@@ -1501,7 +1512,7 @@ pub fn propose_from_slices(
             }
         }
     }
-    let (manifest_refusals, checked) = check_manifest(ask.manifest, repo);
+    let (manifest_refusals, checked) = check_manifest(ask.manifest, repo, run_by_role(ask.guide));
     refusals.extend(manifest_refusals);
     let mut roles: Vec<Option<String>> = Vec::new();
     for (role, activities) in activity_roles_of(guide) {
@@ -1888,6 +1899,7 @@ pub fn propose_from_request(
     request: &str,
     writes: &[String],
     verify: Option<&str>,
+    role_run: bool,
     worktree: Option<&str>,
     table: &SliceTable,
     ports: &dyn ProposePorts,
@@ -2003,13 +2015,14 @@ pub fn propose_from_request(
         );
         return answered(proposal, q);
     }
-    let Some(verify) = verify.filter(|v| has_text(v) && argument_safe(v)) else {
+    let verify = verify.filter(|v| !role_run && has_text(v) && argument_safe(v));
+    if !role_run && verify.is_none() {
         return refused(
             proposal,
             "slice-verify-missing",
             "a single run that writes needs a narrow pass/fail --verify command",
         );
-    };
+    }
     let added: Vec<String> = verdict["expansions"]
         .as_array()
         .into_iter()
@@ -2025,13 +2038,35 @@ pub fn propose_from_request(
     proposal.insert("kind".into(), json!("single-run"));
     proposal.insert("worktree".into(), json!(worktree));
     proposal.insert("branch".into(), json!(branch));
-    proposal.insert(
-        "slices".into(),
-        json!([{
-            "id": "request", "objective": request, "writes": writes, "finalWrites": final_writes, "verify": verify, "kind": kind,
-            "ruleId": judged["ruleId"], "capability": judged["capability"], "pattern": judged["pattern"], "rigor": rigor, "dispatch": true,
-        }]),
-    );
+    let mut slice = json!({
+        "id": "request", "objective": request, "writes": writes, "finalWrites": final_writes, "kind": kind,
+        "ruleId": judged["ruleId"], "capability": judged["capability"], "pattern": judged["pattern"], "rigor": rigor, "dispatch": true,
+    });
+    let mut run_argv = args(&[
+        "run",
+        request,
+        "--capability",
+        &capability,
+        "--rigor",
+        &rigor,
+        "--pattern",
+        &pattern,
+        "--writes",
+        &final_writes.join(","),
+        "--worktree",
+        &worktree,
+    ]);
+    if let Some(verify) = verify {
+        slice["verify"] = json!(verify);
+        run_argv.extend(args(&["--verify", verify]));
+    }
+    run_argv.push("--json".into());
+    let checked_by = if role_run {
+        "lệnh kiểm dự án khai cho capability này (unitVerify, không có thì verify)"
+    } else {
+        "lệnh anh đưa"
+    };
+    proposal.insert("slices".into(), json!([slice]));
     proposal.insert(
         "commands".into(),
         json!([
@@ -2043,24 +2078,12 @@ pub fn propose_from_request(
             ),
             command(
                 "run",
-                "one reviewed run, verified by the command given",
-                args(&[
-                    "run",
-                    request,
-                    "--capability",
-                    &capability,
-                    "--rigor",
-                    &rigor,
-                    "--pattern",
-                    &pattern,
-                    "--writes",
-                    &final_writes.join(","),
-                    "--worktree",
-                    &worktree,
-                    "--verify",
-                    verify,
-                    "--json"
-                ]),
+                if role_run {
+                    "one reviewed run, checked by the command the project declares"
+                } else {
+                    "one reviewed run, verified by the command given"
+                },
+                run_argv,
                 Map::new(),
             ),
         ]),
@@ -2080,7 +2103,7 @@ pub fn propose_from_request(
     let q = question(
         "size",
         format!("Yêu cầu nêu {} đường ({kind}, rigor {rigor}), nhỏ đủ để chạy bằng một lượt `fgos run` mà không cần mở case.", writes.len()),
-        format!("Bảng loại mảnh cho phép một lượt chạy đơn tới {max_paths} đường và rigor tới {max_rigor}; {added_note}lượt chạy được kiểm bằng lệnh anh đưa."),
+        format!("Bảng loại mảnh cho phép một lượt chạy đơn tới {max_paths} đường và rigor tới {max_rigor}; {added_note}lượt chạy được kiểm bằng {checked_by}."),
         &[
             ("Chạy một lượt đơn như dưới đây", format!("1 lượt ghi với {pattern}, rigor {rigor}; không có khung case nên không có lượt dự phòng")),
             ("Mở case đầy đủ", "khung có lượt dự phòng và gate, nhưng tốn thêm lượt đọc".into()),

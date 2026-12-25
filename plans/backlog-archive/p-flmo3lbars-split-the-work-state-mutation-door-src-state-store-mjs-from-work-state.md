@@ -1,7 +1,8 @@
 ---
 id: p-flmo3lbars
 title: Split the work-state mutation door src/state/store.mjs from work-state
-status: proposed
+status: wontfix
+statusC: dropped
 priority: P3
 area: unplaced
 workType: task

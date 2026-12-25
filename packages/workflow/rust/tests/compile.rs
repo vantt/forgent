@@ -71,6 +71,10 @@ fn against_itself(root: &Root, loosened_by: Option<&str>, check: bool) -> Result
             "q-yes" => Ok(()),
             other => Err(format!("question {other} is not answered Approve")),
         },
+        resolves: &|named| match named.name.starts_with("absent") {
+            true => Err("nothing ships it".into()),
+            false => Ok(()),
+        },
         only: None,
     })
     .map_err(|problems| problems.join("\n"))
@@ -270,6 +274,7 @@ fn a_change_that_loosens_is_refused_without_an_approved_question_and_is_recorded
             check: false,
             loosened_by: None,
             approve: &|_, _| Err("asked again".into()),
+            resolves: &|_| Ok(()),
             only: None,
         })
         .unwrap_or_else(|problems| panic!("{named}: {problems:?}"));
@@ -300,6 +305,7 @@ fn the_first_compile_of_a_project_reports_loosenings_against_the_release_and_ref
         check: false,
         loosened_by: None,
         approve: &|_, _| Err("never asked".into()),
+        resolves: &|_| Ok(()),
         only: None,
     })
     .unwrap();
@@ -320,8 +326,83 @@ fn the_sample_fixture_is_compiled_from_its_sources() {
         check: true,
         loosened_by: None,
         approve: &|_, _| Ok(()),
+        resolves: &|_| Ok(()),
         only: None,
     })
     .unwrap();
     assert_eq!(done.stale, Vec::<String>::new());
+}
+
+#[test]
+fn a_key_nothing_reads_fails_the_compile_but_not_the_load_of_the_form_in_force() {
+    let root = Root::new();
+    let good = "title: t\nsteps:\n  - id: s\n";
+    root.write(ONE, good);
+    compile_fixture(root.path()).unwrap();
+    for (bad, at) in [
+        (
+            guide(
+                "reviewer",
+                "    effects: none\n    proof: gate-verdict\n    persona: p\n",
+                ROW,
+            ),
+            "activity \"act\" has a key nothing reads: \"persona\"",
+        ),
+        (
+            guide(
+                "reviewer",
+                "    effects: none\n    proof: gate-verdict\n    unit: { personna: p }\n",
+                ROW,
+            ),
+            "activity \"act\" unit has a key nothing reads: \"personna\"",
+        ),
+        (
+            guide(
+                "reviewer\n        skill: x",
+                "    effects: none\n    proof: gate-verdict\n",
+                ROW,
+            ),
+            "operation \"s/op\" has a key nothing reads: \"skill\"",
+        ),
+    ] {
+        root.write(ONE, &bad);
+        let refused = against_itself(&root, None, true).unwrap_err();
+        assert!(refused.contains(at), "{refused}");
+    }
+
+    // A compiled file that already holds such a key still loads.
+    let mut compiled = root.compiled();
+    compiled["workflows"]["one"]["steps"][0]["operations"] =
+        json!([{ "id": "op", "leftover": true }]);
+    root.write(FILE, &compiled.to_string());
+    load_workflow("demo/one", None, root.path()).unwrap();
+}
+
+#[test]
+fn a_task_spec_skill_or_persona_that_does_not_resolve_fails_the_compile_by_name() {
+    let root = Root::new();
+    for (written, at) in [
+        (
+            "steps:\n  - id: s\n    skill: absent-skill\n",
+            "skill \"absent-skill\" does not resolve",
+        ),
+        (
+            "steps:\n  - id: s\n    operations:\n      - { id: op, taskSpec: absent-spec }\n",
+            "taskSpec \"absent-spec\" does not resolve",
+        ),
+        (
+            "steps:\n  - id: s\n    units:\n      - id: u\n        template: { capability: c, persona: absent-persona }\n",
+            "persona \"absent-persona\" does not resolve",
+        ),
+    ] {
+        root.write(ONE, written);
+        let refused = against_itself(&root, None, false).unwrap_err();
+        assert!(refused.contains(at), "{refused}");
+    }
+    // A task-spec the file does not write is filled in from the operation's id and is not looked up.
+    root.write(
+        ONE,
+        "steps:\n  - id: s\n    operations:\n      - id: absent-op\n",
+    );
+    against_itself(&root, None, false).unwrap();
 }
