@@ -3,7 +3,7 @@
 The full detail behind SKILL.md's Step 4.
 
 > **Background, then wait for the notification:** Rule: run-door-contract, in AGENTS.md; set in .fgos/instructions/effective/rules.json. The
-> pre-land verification (the affected tests, the closing gate) can run for minutes, well past the Bash tool's 120s
+> pre-land verification (`fgos coding verify`) can run for minutes, well past the Bash tool's 120s
 > default timeout; `fgos land` itself runs no command and may still wait for the merge slot.
 
 First run the pre-land verification of `domains/coding/AGENTS.md` in the

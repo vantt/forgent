@@ -25,8 +25,7 @@ Claim the plan and set it `running` (`fgos-workflow`, "Leading a plan", "Start")
    words: **is this still a fast job?** Read the ticket with `fgos request result <id> --wait 110`. If the reviewer ran
    on your own model, run it again on another (`--provider`). A blocking finding gets one fix round, then the reviewer
    reads that diff too. You never review your own work.
-4. **Verify** as the domain doctrine's pre-land verification says, without its closing gate step (a fast plan runs no
-   `fgos release check`), then `fgos plan-branch-push` and `fgos land <plan slug>/plan --note <text>` (the note, as the
+4. **Verify** as the domain doctrine's pre-land verification says, then `fgos plan-branch-push` and `fgos land <plan slug>/plan --note <text>` (the note, as the
    skill's "The land note" says).
 5. After the land set phase 1 `done` and the plan `done` (`fgos backlog set plan:<dir> --status done`). The next
    checkpoint closes the row, so a `keepOpen` the plan needs must be on main before that `done`.

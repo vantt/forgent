@@ -31,15 +31,6 @@ pub fn reap_release_checkouts(
     ReapReport::default()
 }
 
-/// Refused: a check checkout is only made by a release run, which needs the unix request socket.
-pub fn remove_check_checkout(
-    _run_host: &dyn Fn(&[&str]) -> Result<(), String>,
-    _path: &Path,
-    _tip: &str,
-) -> Result<(), String> {
-    Err("release check checkouts exist only where the head request socket runs (unix)".to_owned())
-}
-
 /// The roots a ticket would be looked for under: the head's cwd and the project root, each once.
 pub fn ticket_roots(cwd: &Path, project_root: &Path) -> Vec<PathBuf> {
     let mut roots = vec![cwd.to_path_buf()];

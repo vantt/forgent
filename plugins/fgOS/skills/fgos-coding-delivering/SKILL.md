@@ -3,7 +3,7 @@ name: fgos-coding-delivering
 user-invocable: false
 description: >-
   Deliver a ready coding plan as its lead: worktrees per phase, review of each
-  diff, syncs into the plan branch, land, closing gate. Use when a
+  diff, syncs into the plan branch, pre-land verify, land, close. Use when a
   lead runs the delivery of a coding plan. Examples: "the lead started for a
   plan", "run the next wave", "land the plan branch".
 ---
@@ -113,7 +113,7 @@ what they were before the merge), then sync again, or give the conflict to a str
 
 The plan branch lands with `fgos land <plan slug>/plan` after the pre-land verification of the domain doctrine on the
 plan branch: the land door runs no check of its own, so that verification is what proves the branch. The default land
-point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the closing gate
+point is the end of the last wave. You may land earlier at the end of a wave whose combined tree passes the pre-land verify
 and leaves the target coherent (no later wave must still change what this wave left half-done); say in your report which
 you chose and why. Before a land point, sync `origin/<target>` in the plan-branch worktree and verify that
 tree. A land removes no worktree: the landed one and its branch stay, and
@@ -137,9 +137,9 @@ it; a lesson the next lead needs is still recorded as a lesson (`fgos-leading`, 
 
 ## Close
 
-The domain doctrine's pre-land verification ends with the closing gate `fgos release check --worktree <path>` on the
-committed tip (the ticket's `result.tip`): commit first. It proves no new red against the target at the branch point, not
-target-wide green; red you did not cause goes to a trunk-red owner. Each `[live-proof]` criterion becomes one named
+The domain doctrine's pre-land verification is the closing gate, one command on the committed tip: commit first. It
+proves no new red against the target at the branch point, not target-wide green; trunk red it reports goes to a
+trunk-red owner. Each `[live-proof]` criterion becomes one named
 follow-up row: the closing report names its owner persona and its due instant (default: 24 hours after the release that
 carries the plan is activated), which the secretary writes on the row as `notBefore` and
 `waitingOn: owner:<persona>`. Then follow the cleanup, debt-recording and done steps of the unit

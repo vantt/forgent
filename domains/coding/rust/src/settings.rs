@@ -136,11 +136,28 @@ pub enum Moment {
     Groups(Vec<Vec<String>>),
 }
 
-/// `verify.moments.land` of the project at `root`; `None` when it writes none. A group is a non-empty list of names
+/// The moment `verify` runs when the caller names none, and the only one the pack ships an order for.
+pub const LAND: &str = "land";
+
+/// The names of the moments the project at `root` writes under `verify.moments`.
+pub fn declared_moments(root: &Path) -> Result<Vec<String>, String> {
+    let Some(value) = effective(root, "verify.moments")? else {
+        return Ok(Vec::new());
+    };
+    Ok(value.as_object().map_or_else(Vec::new, |moments| {
+        moments
+            .iter()
+            .filter(|(_, order)| !order.is_null())
+            .map(|(name, _)| name.clone())
+            .collect()
+    }))
+}
+
+/// `verify.moments.<name>` of the project at `root`; `None` when it writes none. A group is a non-empty list of names
 /// and a name runs once.
-pub fn land_moment(root: &Path) -> Result<Option<Moment>, String> {
-    let path = "verify.moments.land";
-    let Some(value) = effective(root, path)? else {
+pub fn moment(root: &Path, name: &str) -> Result<Option<Moment>, String> {
+    let path = format!("verify.moments.{name}");
+    let Some(value) = effective(root, &path)? else {
         return Ok(None);
     };
     if value.is_null() {

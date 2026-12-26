@@ -3413,7 +3413,7 @@ fn sweep_check_checkouts(main: &Path) -> Result<(), String> {
     let linked = fgos_run_supervisor::head_request::linked_worktree_roots(main);
     let report =
         fgos_run_supervisor::head_request::reap_release_checkouts(main, &linked, &|path, tip| {
-            fgos_run_supervisor::head_request::remove_check_checkout(
+            fgos_session_host::check_checkout::remove_check_checkout(
                 &|words| run_worktree_words(main, words),
                 path,
                 tip,

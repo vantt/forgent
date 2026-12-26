@@ -3,7 +3,7 @@
 //! changes, an unresolvable base, no checks and a nested call are refused by code.
 #![cfg(unix)]
 
-use fgos_coding::checks::{ladder, Ladder};
+use fgos_coding::checks::{ladder, Ladder, Moments};
 use fgos_coding::settings::{Moment, VerifyCheck};
 use fgos_coding::test::run::spawn_child;
 use fgos_coding::verify::{render_text, verify, Verified, VerifyInput, VerifyPorts, EVIDENCE_DIR};
@@ -67,11 +67,27 @@ fn run(repo: &Path, base: &str, checks: &[VerifyCheck], nested: bool) -> Result<
 
 fn run_ladder(repo: &Path, base: &str, ladder: &Ladder, nested: bool) -> Result<Verified, String> {
     let now = || "2026-12-17T00:00:00.000Z".to_owned();
+    let checkout = |tip: &str| {
+        let path = repo.parent().unwrap().join("branch-point");
+        git(
+            repo,
+            &["worktree", "add", "--detach", path.to_str().unwrap(), tip],
+        );
+        Ok(path)
+    };
+    let remove_checkout = |path: &Path, _tip: &str| {
+        git(
+            repo,
+            &["worktree", "remove", "--force", path.to_str().unwrap()],
+        );
+        Ok(())
+    };
     verify(
         &VerifyInput {
             root: repo,
             main: repo,
             base,
+            moment: "land",
             ladder,
             tests_digest: "tests-digest",
         },
@@ -80,6 +96,8 @@ fn run_ladder(repo: &Path, base: &str, ladder: &Ladder, nested: bool) -> Result<
             now: &now,
             nested,
             checks_to_stderr: false,
+            checkout: &checkout,
+            remove_checkout: &remove_checkout,
         },
     )
     .map_err(|r| r.code.to_owned())
@@ -242,7 +260,7 @@ fn argvs(ladder: &Ladder) -> Vec<String> {
 #[test]
 fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_checks_replace_it() {
     let (_repo_scratch, repo) = rust_project("[workspace]\n", &[]);
-    let defaults = ladder(&repo, Vec::new(), None).unwrap();
+    let defaults = ladder(&repo, Vec::new(), Moments::land(None)).unwrap();
     let merge_base = git(&repo, &["rev-parse", "main"]);
     let seen = std::cell::RefCell::new(Vec::new());
     let spawn = |spec: &fgos_coding::test::run::ChildSpec| {
@@ -256,6 +274,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             root: &repo,
             main: &repo,
             base: "main",
+            moment: "land",
             ladder: &defaults,
             tests_digest: "t",
         },
@@ -264,6 +283,8 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
             now: &now,
             nested: false,
             checks_to_stderr: false,
+            checkout: &|_| Err("every check is green".to_owned()),
+            remove_checkout: &|_, _| Ok(()),
         },
     )
     .unwrap();
@@ -278,7 +299,7 @@ fn a_rust_project_with_no_checks_runs_the_default_ladder_in_order_and_declared_c
     );
     assert_eq!(verified.evidence["checks"][3]["name"], "tests");
     let own = vec![check("own", "true")];
-    let declared = ladder(&repo, own.clone(), None).unwrap();
+    let declared = ladder(&repo, own.clone(), Moments::land(None)).unwrap();
     assert_eq!(declared.groups, [own]);
     assert!(declared.proposals.is_empty());
 }
@@ -296,7 +317,9 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
         .nth(1)
         .and_then(|l| l.trim().strip_prefix("run: "))
         .expect("the cargo clippy step of ci.yml");
-    let clippy = &ladder(&repo, Vec::new(), None).unwrap().groups[1][0];
+    let clippy = &ladder(&repo, Vec::new(), Moments::land(None))
+        .unwrap()
+        .groups[1][0];
     assert_eq!(clippy.name, "clippy");
     assert_eq!(clippy.run.join(" "), line);
 }
@@ -304,19 +327,24 @@ fn the_default_clippy_argv_is_the_cargo_clippy_step_of_ci() {
 #[test]
 fn no_language_and_no_checks_is_refused_and_a_node_only_project_gets_no_default_checks() {
     let (_scratch, repo, _) = repo();
-    assert!(ladder(&repo, Vec::new(), None).unwrap().groups.is_empty());
+    assert!(ladder(&repo, Vec::new(), Moments::land(None))
+        .unwrap()
+        .groups
+        .is_empty());
     assert_eq!(
         run(&repo, "main", &[], false),
         Err("verify-checks-undeclared".into())
     );
     fs::write(repo.join("package.json"), "{}\n").unwrap();
-    assert!(argvs(&ladder(&repo, Vec::new(), None).unwrap()).is_empty());
+    assert!(argvs(&ladder(&repo, Vec::new(), Moments::land(None)).unwrap()).is_empty());
 }
 
 #[test]
 fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written() {
     let (_bare_scratch, bare) = rust_project("[workspace]\n", &[]);
-    let proposals = ladder(&bare, Vec::new(), None).unwrap().proposals;
+    let proposals = ladder(&bare, Vec::new(), Moments::land(None))
+        .unwrap()
+        .proposals;
     assert_eq!(proposals.len(), 1);
     assert!(proposals[0].contains("lint baseline"), "{proposals:?}");
     assert_eq!(git(&bare, &["status", "--porcelain"]), "");
@@ -339,7 +367,7 @@ fn a_rust_project_without_a_lint_baseline_is_proposed_one_and_nothing_is_written
     ] {
         let (_repo_scratch, repo) = rust_project(cargo, &extra);
         assert!(
-            ladder(&repo, Vec::new(), None)
+            ladder(&repo, Vec::new(), Moments::land(None))
                 .unwrap()
                 .proposals
                 .is_empty(),
@@ -370,7 +398,11 @@ fn every_check_of_a_group_runs_and_a_red_group_stops_the_later_ones() {
         ..Ladder::default()
     };
     let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
-    assert_eq!(fs::read_to_string(&log).unwrap(), "one\ntwo\nthree\n");
+    // The two red checks ran once more at the branch point; the green one did not.
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        "one\ntwo\nthree\none\nthree\n"
+    );
     assert_eq!(verified.evidence["passed"], false);
     assert_eq!(verified.evidence["checks"].as_array().unwrap().len(), 3);
     assert_eq!(verified.not_started, ["four", "five"]);
@@ -416,7 +448,7 @@ fn a_written_moment_overrides_defaults_by_name_and_warns_about_what_it_leaves_ou
     let own = ladder(
         &repo,
         declared.clone(),
-        groups(&[&["lint", "clippy"], &["tests"]]),
+        Moments::land(groups(&[&["lint", "clippy"], &["tests"]])),
     )
     .unwrap();
     assert_eq!(own.groups[0], [declared[1].clone(), declared[0].clone()]);
@@ -438,13 +470,20 @@ fn a_written_moment_overrides_defaults_by_name_and_warns_about_what_it_leaves_ou
 fn the_default_order_keeps_the_defaults_a_project_did_not_override() {
     let (_scratch, repo) = rust_project("[workspace]\n", &[]);
     let declared = vec![check("build", "own-build")];
-    let kept = ladder(&repo, declared.clone(), Some(Moment::Default)).unwrap();
+    let kept = ladder(
+        &repo,
+        declared.clone(),
+        Moments::land(Some(Moment::Default)),
+    )
+    .unwrap();
     let ran: Vec<&str> = kept.groups.iter().map(|g| g[0].name.as_str()).collect();
     assert_eq!(ran, ["check", "clippy", "build", "tests"]);
     assert_eq!(kept.groups[2], declared);
     assert_eq!(
         kept.groups[0],
-        ladder(&repo, Vec::new(), None).unwrap().groups[0]
+        ladder(&repo, Vec::new(), Moments::land(None))
+            .unwrap()
+            .groups[0]
     );
     assert!(kept.warnings.is_empty());
     assert_eq!(kept.proposals.len(), 1);
@@ -453,7 +492,12 @@ fn the_default_order_keeps_the_defaults_a_project_did_not_override() {
 #[test]
 fn a_moment_naming_an_unknown_check_is_refused() {
     let (_scratch, repo) = rust_project("[workspace]\n", &[]);
-    let refused = ladder(&repo, Vec::new(), groups(&[&["check", "nope"]])).unwrap_err();
+    let refused = ladder(
+        &repo,
+        Vec::new(),
+        Moments::land(groups(&[&["check", "nope"]])),
+    )
+    .unwrap_err();
     assert_eq!(refused, "verify.moments.land: no check is named \"nope\"");
 }
 
@@ -471,4 +515,78 @@ fn a_check_is_handed_the_merge_base_the_changed_files_and_a_report() {
         fs::read_to_string(&log).unwrap(),
         format!("{merge_base}\nb.txt\nreported\n")
     );
+}
+
+/// Owns the comparison of a red check with the branch point: the verdict per origin, that only red checks run there,
+/// and that trunk red neither fails the branch nor keeps the later groups from running.
+#[test]
+fn a_red_check_fails_the_branch_only_when_the_branch_point_does_not_have_it_too() {
+    let (_scratch, repo, log) = repo();
+    let ran = |name: &str, script: &str| {
+        check(name, &format!("echo {name} >> {}; {script}", log.display()))
+    };
+    let ladder = Ladder {
+        groups: vec![
+            vec![
+                ran("green", "true"),
+                ran("trunk", "echo 'not ok 1 - alpha'; exit 1"),
+            ],
+            vec![ran("later", "true")],
+        ],
+        ..Ladder::default()
+    };
+    let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+    assert_eq!(verified.evidence["passed"], true);
+    assert_eq!(verified.evidence["checks"][1]["origin"], "inherited");
+    assert_eq!(verified.evidence["checks"][1]["failing"][0], "alpha");
+    assert!(verified.not_started.is_empty());
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        "green\ntrunk\ntrunk\nlater\n"
+    );
+    let text = render_text(&verified);
+    assert!(
+        text.contains("-- trunk red") && text.contains("(passed; trunk red: trunk)"),
+        "{text}"
+    );
+
+    // b.txt is only on the branch: green at the branch point, a further failing name, and a red naming nothing.
+    for (script, origin) in [
+        ("test ! -f b.txt", "introduced"),
+        (
+            "echo 'not ok 1 - alpha'; test -f b.txt && echo 'not ok 2 - beta'; exit 1",
+            "introduced",
+        ),
+        ("exit 1", "incomplete"),
+    ] {
+        let ladder = Ladder {
+            groups: vec![vec![check("red", script)], vec![check("later", "true")]],
+            ..Ladder::default()
+        };
+        let verified = run_ladder(&repo, "main", &ladder, false).unwrap();
+        assert_eq!(verified.evidence["passed"], false, "{script}");
+        assert_eq!(verified.evidence["checks"][0]["origin"], origin, "{script}");
+        assert_eq!(verified.not_started, ["later"], "{script}");
+    }
+}
+
+#[test]
+fn a_named_moment_runs_exactly_its_own_groups_and_has_no_pack_order() {
+    let (_scratch, repo) = rust_project("[workspace]\n", &[]);
+    let declared = vec![check("own", "true")];
+    let quick = Moments {
+        name: "quick",
+        order: groups(&[&["own"]]),
+        others: Vec::new(),
+    };
+    let ran = ladder(&repo, declared.clone(), quick).unwrap();
+    assert_eq!(ran.groups, std::slice::from_ref(&declared));
+    assert!(ran.warnings.is_empty(), "{:?}", ran.warnings);
+    let bare = Moments {
+        name: "quick",
+        order: Some(Moment::Default),
+        others: Vec::new(),
+    };
+    let refused = ladder(&repo, declared, bare).unwrap_err();
+    assert!(refused.starts_with("verify.moments.quick: "), "{refused}");
 }

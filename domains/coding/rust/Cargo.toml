@@ -31,6 +31,8 @@ fgos-process = { path = "../../../packages/process/rust" }
 # The capacity inbox a test run is handed to and the count of held seats; no supervisor code.
 fgos-run-supervisor = { path = "../../../packages/run-supervisor/rust", default-features = false }
 fgos-semantic-search = { path = "../../../packages/semantic-search/rust", features = ["index"] }
+# The one comparison of a red check with the branch point, and the check checkout it runs in.
+fgos-session-host = { path = "../../../packages/session-host/rust" }
 fgos-write-scope = { path = "../../../packages/write-scope" }
 fgos-yaml-doc = { path = "../../../packages/yaml-doc/rust" }
 # The import-specifier pattern of the Node adapter (src/test/node.rs); already in the workspace lock.

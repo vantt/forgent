@@ -138,14 +138,15 @@ fgos coding test run --record
 fgos coding test report
 ```
 
-**This is what the release check runs for a branch; it is not the check of
+**This is what `fgos coding verify` and the release run; it is not the check of
 record.** `npm test` on `main` stays the check of record and regenerates the
 map. A test the full run fails that the selection would have skipped is a miss
 to fix in the map, not a reason to widen the check by hand.
 
 ## `fgos coding verify`
 
-Runs the checks of the `land` moment in the current worktree, each as a list of
+The one command before a land. It runs the checks of one moment (`--moment
+<name>`, default `land`) in the current worktree, each as a list of
 words with no shell. The word `{base}` in a check becomes the merge base of the
 branch and `--base` (default `FGOS_VERIFY_BASE`, then `FGOS_RELEASE_BASE`, else
 `main`). Each check also gets `FGOS_VERIFY_BASE` (the merge base),
@@ -164,8 +165,17 @@ verify:
     land: [[fmt], [tests]]
 ```
 
-Every check of a group runs and all its reds are reported together. The next
-group starts only when the whole group is green; the answer names each check
+Every check of a group runs and all its reds are reported together. A red check
+runs again in a clean checkout of the merge base (only red checks do; its build
+output is its own, so expect a cold build):
+
+| At the merge base | Verdict | Effect |
+|---|---|---|
+| red, every failing test name of the branch run among its own | trunk red | does not fail the branch |
+| green, or a failing name it does not have | new red | fails |
+| red, and the check names no failing test; or the checkout could not be made | not compared | fails |
+
+The next group starts only when the group has no red that fails; the answer names each check
 that did not start (`<name>: not started`, `notStarted` with `--json`).
 
 The coding pack ships default checks and their order per language
@@ -179,7 +189,9 @@ after the other; Node has none). What a project does not write follows them:
 | `default` | a list | the pack's order; a check of the same name replaces the default's command |
 | groups | empty or a list | the written groups; names resolve against the defaults, overridden by the list |
 
-A moment that names a check nobody declares is refused `settings-invalid`. The
+A moment other than `land` runs exactly its own written groups. A name
+`verify.moments` does not write is refused `verify-moment-unknown`. A moment
+that names a check nobody declares is refused `settings-invalid`. The
 answer warns (`warning:`, `warnings` with `--json`) when a declared check does
 not run, and when a written moment leaves out a default check. In this
 repository the first group is the plan contract, authority diff, format check
@@ -195,7 +207,7 @@ merge base, the digests of the check and test policy, and each check's exit and
 time, at `.fgos/runtime/coding/verify/<tree>/<mergeBase>-<checksDigest>.json`
 of the main checkout. A run against another base or another policy never
 replaces an earlier record of the same tree. It exits 0 when every check passed
-and 1 when one failed, and refuses with exit 2 by code:
+or each red one is trunk red, and 1 otherwise, and refuses with exit 2 by code:
 `verify-checks-undeclared`, `verify-base-unresolvable`, `verify-tree-dirty`
 (commit first), `verify-tree-changed` (a check changed the tree; no evidence),
 and `verify-nested` (a check started verify again).

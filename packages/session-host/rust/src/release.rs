@@ -1234,13 +1234,15 @@ fn run_listed(
         .collect()
 }
 
-/// Sets the origin of every red check of `checks`, run on `tip`. A check that could not run is `environment`. The
+/// Sets the origin of every red check of `checks`, run on `tip`: the one comparison with the branch point, of
+/// `release check` and of a domain pack's pre-land verify.
+/// A check that could not run is `environment`. The
 /// others are judged at the branch point: a tip that is its own branch point inherits its red; a recorded green run
 /// of the branch point for the same checks and environment makes each red `introduced`; otherwise only the red
 /// checks run once more, narrowed to their failing tests (see `names_to_rerun`), in a check checkout of the branch point removed on every path. With no branch point, or
 /// with the tip's checkout kept where the branch point's would go, every red check is `incomplete`. Returns a note
 /// naming why the branch point was not measured, or a checkout that was not removed.
-fn mark_origins(
+pub fn mark_origins(
     ports: &dyn CheckPorts,
     tip: &str,
     checks: &mut [CheckResult],

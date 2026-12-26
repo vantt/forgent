@@ -53,10 +53,20 @@ properties:
             minLength: 1
   moments:
     $comment: "justification: read from the trusted main checkout with verify.checks, so a branch never chooses the order or leaves a check out of its own verify evidence; a head cannot change it (verify is a protected config path)"
-    description: "When the checks run and in which order. A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the whole group is green. A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout."
+    description: "When the checks run and in which order; the caller names the moment (`fgos coding verify --moment <name>`, default land). A moment is a list of groups of check names: every check of a group runs, its reds are reported together, and the next group starts only when the group has no new red (a red the branch point has too is trunk red). A name is one of the coding pack's default checks of the project's toolchains (Rust: check, clippy, build, tests) or of verify.checks, which overrides a default of the same name. Read whole from the trusted main checkout."
     type: object
     x-fgos-scope: both
     x-fgos-sensitivity: command
+    additionalProperties:
+      description: "The run of `fgos coding verify --moment <name>`: its own groups; the pack has a default order for land only."
+      type: array
+      minItems: 1
+      items:
+        type: array
+        minItems: 1
+        items:
+          type: string
+          minLength: 1
     properties:
       land:
         description: "The run of `fgos coding verify`, before a land. The word default takes the pack's order. Absent: a non-empty verify.checks is the whole run, one after the other, stopping at the first red one; an empty one takes the pack's order. Naming a check that does not exist is refused; a declared check or a default check that does not run is warned about."
