@@ -24,7 +24,8 @@ Capability: code:test. Implements D1 to D4 of
    Take its judged land as it is, whatever the number. Do not run it again to get another land.
 2. Check the judged land by hand once: `git diff --name-only <mainSha>^1 <mainSha>` lists Rust files, and the ticket file
    the script names holds the same `slotHeldMs` and step names.
-3. Write the report: the date and the machine of the run, the whole output of step 1 in a code block, and one line per
+3. Write the report: the date and the machine of the run, the release active at the run (`artifactDigest` in
+   `.fgos/installation/activation.json` of the main checkout) beside the one that ran the judged land, the whole output of step 1 in a code block, and one line per
    criterion.
 4. If `steps:` says `NOT transaction steps only`, criterion 2 is not met and Verify is red as it should be. Land the
    report, leave the plan running and the row open, change no code, and raise:
